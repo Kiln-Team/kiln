@@ -31,6 +31,7 @@ internal static class AiRuntime
     private static readonly HashSet<string> LifetimeWarnings = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
     private static IDisposable? _tick;
+    private static bool _redefined;   // under Gate: a variant's definition changed since the last look at Live
     private static long _now;
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -65,11 +66,9 @@ internal static class AiRuntime
         }
         lock (Gate)
         {
-            if (row == null && filter == null)
-            {
-                ByVariant.Remove(info.Variant);
-                return;
-            }
+            // what the old definition set on living creatures goes on the next tick (Redefined); its queued looks end now (Current)
+            _redefined |= ByVariant.Remove(info.Variant);
+            if (row == null && filter == null) return;
             ByVariant[info.Variant] = new AiCreature { Info = info, Row = row, Filter = filter, Context = ai.SenseFilterName is { } fn ? FilterContext(info.Mod, fn) ?? info.Owner.Mod : info.Owner.Mod, Every = ai.SenseEvery ?? 0.5, Range = Math.Max(ai.Sight ?? info.Sight, 8) * 1.25 };
         }
         if (filter != null) ObserveUnload(info.Mod, filter);
@@ -148,6 +147,7 @@ internal static class AiRuntime
         BeginBudget();
         _now = Clock.ElapsedMilliseconds;
         CheckMods();
+        Redefined();
         if (step % 24 == 11) Poll();
         List<Tracked> live;
         lock (Gate) live = Live.Values.ToList();
@@ -168,8 +168,7 @@ internal static class AiRuntime
                     context.Scheduler.Post(() =>
                     {
                         tr.LookPending = false;
-                        if (NpcServerSide.Now && World.Exists(tr.Entity) && tr.Lifetime == AiNative.Lifetime(tr.Entity) &&
-                            Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr)) Look(tr, filter);
+                        if (World.Exists(tr.Entity) && Current(tr)) Look(tr, filter);
                     });
                 }
             }
@@ -178,6 +177,45 @@ internal static class AiRuntime
     }
 
     private static bool Dead(EntityId e) => Creatures.Of(e).Inspect() is { HealthMax: > 0, Health: <= 0 };
+
+    private static bool Current(Tracked tr)
+    {
+        if (!NpcServerSide.Now || tr.Lifetime != AiNative.Lifetime(tr.Entity)) return false;
+        lock (Gate) return Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr) && Defined(tr.Creature);
+    }
+
+    // Under Gate.
+    private static bool Defined(AiCreature c) => ReferenceEquals(ByVariant.GetValueOrDefault(c.Info.Variant), c);
+
+    /// <summary>Creature blocks defined again: their living creatures drop what the old definition set (its row and its filter's answers,
+    /// not the pairs the same mod set with Factions.RelatePair) and take the new one.</summary>
+    internal static void Redefined()
+    {
+        List<(Tracked Old, AiCreature? Now)> changed;
+        lock (Gate)
+        {
+            if (!_redefined) return;
+            _redefined = false;
+            changed = Live.Values.Where(x => !Defined(x.Creature)).Select(x => (x, ByVariant.GetValueOrDefault(x.Creature.Info.Variant))).ToList();
+        }
+        foreach (var (old, now) in changed)
+        {
+            lock (Gate) Live.Remove(old.Entity.Value);
+            if (old.Lifetime != AiNative.Lifetime(old.Entity)) continue;   // the entity went, and its settings with it
+            GiveBack(old);
+            if (now != null) Track(now, old.Entity);
+        }
+    }
+
+    private static unsafe void GiveBack(Tracked tr)
+    {
+        var t = AiNative.T;
+        if (t == null) return;
+        var o = AiNative.Owner(tr.Creature.Info.Mod);
+        if (tr.Creature.Row != null) t->EntityRow(o, tr.Entity.Value, null);
+        foreach (var other in tr.Refused) t->PairSet(o, tr.Entity.Value, other, (uint)Relation.Game, 0);
+        tr.Refused.Clear();
+    }
 
     private static unsafe void Forget(Tracked tr)
     {
@@ -286,17 +324,21 @@ internal static class AiRuntime
         void Ask(EntityId other)
         {
             if (tr.FilterFailed || seen.Count >= 256 || other == tr.Entity || !seen.Add(other.Value)) return;
+            if (!Current(tr)) return;
             bool ok;
             Interlocked.Increment(ref FilterCalls);
             try { ok = filter(view, other); }
             catch (Exception x)
             {
                 BlocksBridge.Log(LogLevel.Error, $"blocks: creature {tr.Creature.Info.Name}: its sense filter threw, and is off for {tr.Entity}: {x.Message}");
+                if (!Current(tr)) return;
                 tr.FilterFailed = true;
                 tr.Refused.Clear();
                 t->PairClear(owner, tr.Entity.Value);
                 return;
             }
+            // The callback may retire its mod, redefine the block or replace the body.
+            if (!Current(tr)) return;
             if (!ok)
             {
                 Interlocked.Increment(ref FilterRefused);
