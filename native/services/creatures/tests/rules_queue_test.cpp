@@ -74,6 +74,10 @@ bool seh_current_entity(void*, uint32_t* out) {
 }
 RuleUses arsenal_uses() { return {}; }
 void brains_stop_walker(KilnEntity) {}
+KilnResult arsenal_record_of(KilnEntity, const uint8_t**) { return KILN_ERR_NOT_FOUND; }
+bool arsenal_layout_ready() { return true; }
+void arsenal_release_owner(KilnOwner) {}
+bool brains_switch_for(KilnEntity) { return true; }
 }
 
 int main() {
@@ -287,6 +291,41 @@ int main() {
         hi.reset();
         lo.reset();
         sel_fake.reset();
+    }
+    {
+        // A creature that waits is asked about once, and again whenever that answer cannot come any more.
+        const bool hooked = g_attack_hooks.exchange(true);  // an answer needs them; this test has no game to hook
+        const auto asks = [&] {
+            want(W_PICK, 2);
+            rules_pre_work();
+            const bool asked = !g_work.empty() && g_work.back().work.kind == KILN_RULE_WORK_PICK;
+            g_work.clear();
+            return asked;
+        };
+        g_want.clear();
+        g_work.clear();
+        check(asks() && !asks(), "one ask while its answer is open");
+        KilnAttackOverride answer{};
+        answer.size = sizeof answer;
+        answer.forced = -1;
+        answer.allow = ~0u;
+        check(attack_override_api(102, 2, &answer) == KILN_OK && attack_override_api(102, 2, nullptr) == KILN_OK && asks(), "an ended answer is asked for again");
+        check(attack_override_api(102, 2, &answer) == KILN_OK, "answered by an owner that goes");
+        rules_release_owner(102);
+        check(asks(), "an owner that went with its answer leaves no creature waiting");
+        check(attack_override_api(103, 2, nullptr) == KILN_OK, "open again");
+        g_work.assign(kMaxQueue, Work{});
+        want(W_PICK, 2);
+        want(W_CONDITION, 2, 9);
+        rules_pre_work();
+        g_work.clear();
+        want(W_CONDITION, 2, 9);
+        rules_pre_work();
+        check(g_work.size() == 1 && g_work.back().work.kind == KILN_RULE_WORK_CONDITION, "a condition a full queue dropped is asked again");
+        g_work.clear();
+        check(asks(), "a pick a full queue dropped is asked again");
+        g_tracks.clear();
+        g_attack_hooks = hooked;
     }
     if (retire_failures) {
         std::cerr << "creatures rule queue owner-retire: " << retire_failures << " failure(s)\n";
