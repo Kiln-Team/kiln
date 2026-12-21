@@ -153,9 +153,11 @@ Kiln client with the channel is connected (or the host can play locally).
 the clients step the fade. Off the tick thread they go out with the next server tick, in call order; on it, at once.
 `Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes anything). `Sound.VolumeOf` on the
 server reads the last volume sent (a fade's target: the server does not see the clients step it). The server keeps
-that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, or a mod's cooked
-one-shot has played its length plus the cooked-length margin; a sound whose end it cannot know (a game cue, a loop)
-is kept until stopped, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
+that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, a mod's cooked
+one-shot has played its length plus the cooked-length margin, or, for a Game or Ambience sound and a `PlayOn` one, its
+hosted world closes (since 0.2.0-dev.33.45: a client's world end stops those, and a mod for both sides stays loaded in the
+menu and the next world; a Music or Ui sound plays on into the host's menu and reads on); a sound whose end it cannot know
+(a game cue, a loop) is kept until then, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
 clients (50 ms fade), as a client does with its own, at most 256 a tick; when the server stops they go out at once. A
 late call (code of a mod that has unloaded) relays nothing (since 0.2.0-dev.33.45: before, it played on the clients, and a
 loop or music track stayed there).

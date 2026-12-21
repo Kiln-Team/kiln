@@ -920,6 +920,50 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         }
     }
 
+    // A hosted world closed. Its "both" mods stay loaded, so no unload ends their relayed sounds' records, but a client's world
+    // end stopped every Game and Ambience sound and every one that follows an entity (kiln.audio's WorldEnded). Those read null
+    // in the menu and the next world, and their mod's unload sends no stop for them; a Music or Ui sound plays on into the
+    // host's menu, so it reads on and is still stopped.
+    [Fact]
+    public void A_relayed_world_sound_ends_with_its_hosted_world_and_a_music_one_reads_on()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var at = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        var bed = Sound.Play2D(Cue, 0.5f, SoundScene.Ambience);
+        var music = Sound.Play2D(Cue, 0.5f, SoundScene.Music);
+        Sound.SetPitch(at, 2f);
+        Assert.Equal(0.5f, Sound.VolumeOf(at));
+        Assert.Equal(2f, Sound.PitchOf(at));
+        Assert.Equal(0.5f, Sound.VolumeOf(bed));
+
+        Lifecycle.Phase = ServerPhase.Idle;  // the menu, the mod still loaded
+        Assert.Null(Sound.VolumeOf(at));
+        Assert.Null(Sound.PitchOf(at));
+        Assert.Null(Sound.VolumeOf(bed));
+        Assert.Equal(0.5f, Sound.VolumeOf(music));
+
+        // the next hosted world: also one nothing read in between
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        var unread = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        Assert.Null(Sound.VolumeOf(unread));
+        Assert.Null(Sound.VolumeOf(at));
+        Assert.Equal(0.5f, Sound.VolumeOf(music));
+        var next = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        Assert.Equal(0.5f, Sound.VolumeOf(next));
+
+        Mod.Retire();  // stops for what may still play on a client: the music and this world's sound, none for the ended ones
+        var queued = AudioRelay.Queued;
+        while (AudioRelay.Queued > 0) AudioRelay.Flush();  // the queue is static: nothing left for the next test
+        Assert.Equal(2, queued);
+    }
+
     // ---- a body in fast flight (since 0.2.0-dev.33.31) ----
 
     private static readonly SoundId Shot = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b04");
