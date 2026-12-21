@@ -258,9 +258,10 @@ internal static partial class AudioRelay
         float radius, long fadeNs, EntityId player)
     {
         if (cue.IsNone) return SoundHandle.None;
-        Start();
         var owner = ModContext.CurrentMod;
-        if (owner is { Alive: false }) owner = null;  // a late call: relayed as before, but nothing here keeps the gone mod
+        // a late call of an unloaded mod plays nothing: no unload would stop it on the clients any more
+        if (owner is { Alive: false }) return SoundHandle.None;
+        Start();
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
         var speed = kind == KindOn ? Speed(entity) : 0;

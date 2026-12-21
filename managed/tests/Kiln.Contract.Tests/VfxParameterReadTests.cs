@@ -545,6 +545,55 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         HostAccess.Current = Mod;
     }
 
+    private static System.Collections.IDictionary Loops =>
+        (System.Collections.IDictionary)typeof(VfxRelay).GetField("Loops", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+    // A late call (the mod's leftover timer): no unload is left to stop its loop on the clients, and Loops kept the gone mod.
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_and_stores_nothing_on_it()
+    {
+        NoVfx();
+        var before = Mod.RetiringHandlers;
+        Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Assert.Equal(before + 1, Mod.RetiringHandlers);  // a live mod: watched once, its loops stop when it unloads
+        Mod.Retire();
+        var (recorded, loops) = (VfxRelay.Recorded, Loops.Count);
+        foreach (var play in new Func<VfxHandle>[]
+                 {
+                     () => Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped), () => Vfx.PlayAt(Fx, Here),
+                     () => Vfx.PlayFor(new EntityId(7), Fx, Here, lifetime: Vfx.UntilStopped),
+                 })
+            Assert.True(play().IsNone);
+        Assert.Equal((recorded, loops), (VfxRelay.Recorded, Loops.Count));
+        VfxCore.Owner();  // a client's own play asks for this
+        Assert.Equal(0, Mod.RetiringHandlers);
+    }
+
+    // Before, a Stop off the tick thread forgot the loop and then threw, so the mod's unload no longer stopped it on the
+    // clients that still play it.
+    [Fact]
+    public void A_relayed_stop_that_throws_off_the_tick_thread_leaves_the_loop_to_the_unloads_stop()
+    {
+        NoVfx();
+        var h = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Swap(typeof(VfxRelay), "_channel", new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 0));
+        Backend.TickThread = false;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => Vfx.Stop(h));
+            Assert.Throws<InvalidOperationException>(() => Vfx.Move(h, Here, null));
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.True(Loops.Contains(h.Value));
+        Swap(typeof(VfxRelay), "_channel", null);
+        Mod.Retire();
+        Assert.False(Loops.Contains(h.Value));
+    }
+
     [Fact]
     public void A_relayed_set_or_stop_that_throws_off_the_tick_thread_changes_nothing_the_reads_see()
     {

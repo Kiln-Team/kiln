@@ -156,7 +156,9 @@ server reads the last volume sent (a fade's target: the server does not see the 
 that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, or a mod's cooked
 one-shot has played its length plus the cooked-length margin; a sound whose end it cannot know (a game cue, a loop)
 is kept until stopped, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
-clients (50 ms fade), as a client does with its own, at most 256 a tick.
+clients (50 ms fade), as a client does with its own, at most 256 a tick; when the server stops they go out at once. A
+late call (code of a mod that has unloaded) relays nothing (since 0.2.0-dev.33.45: before, it played on the clients, and a
+loop or music track stayed there).
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8

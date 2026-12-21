@@ -745,6 +745,40 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Empty(_told);
     }
 
+    // A late call's sound would play on the clients with no unload left to stop it, and the watch stored a cleanup on the
+    // retired mod that never runs.
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_and_stores_nothing_on_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        var records = (System.Collections.ICollection)typeof(AudioRelay).GetField("Tokens", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        var at = new WorldPosition(1, 2, 3);
+        var before = Mod.RetiringHandlers;
+        var h = Sound.PlayAt(Cue, at, 0.5f);
+        Sound.PlayAt(Cue, at, 0.5f);
+        Assert.Equal(before + 1, Mod.RetiringHandlers);  // a live mod is watched once, and its unload runs its cleanup
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        Mod.Retire();
+        Assert.Null(Sound.VolumeOf(h));
+        while (AudioRelay.Queued > 0) AudioRelay.Flush();
+        foreach (var play in new Func<SoundHandle>[]
+                 {
+                     () => Sound.PlayAt(Cue, at, 0.5f), () => Sound.Play2D(Cue), () => Sound.PlayFor(new EntityId(7), Cue),
+                     () => Sound.PlayMusic(Track),
+                 })
+            Assert.True(play().IsNone);
+        Assert.Empty(records);
+        Assert.Equal(0, Mod.RetiringHandlers);
+        // a client's own play: kiln.audio refuses the revoked owner, and nothing is stored on the mod either
+        ClientIn(ClientState.Remote);
+        Audio();
+        Sound.Play2D(Cue);
+        Assert.Equal(0, Mod.RetiringHandlers);
+    }
+
     [Fact]
     public void A_loop_cooked_with_a_range_of_zero_is_heard_within_sixty_metres()
     {
@@ -837,6 +871,28 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
         Mod.Retire();
         Assert.Equal(0, AudioRelay.Queued);  // no tick follows
+    }
+
+    [Fact]
+    public void When_the_server_stops_off_the_tick_thread_the_stops_still_wait_for_a_tick()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        Sound.Play2D(Cue, 0.5f);
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Backend.TickThread = false;
+        try
+        {
+            Mod.Retire();  // the sends need the tick thread: nothing throws into the unload
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.Equal(1, AudioRelay.Queued);
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
     }
 
     [Fact]

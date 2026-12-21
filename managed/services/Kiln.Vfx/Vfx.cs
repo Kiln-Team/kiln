@@ -1012,8 +1012,9 @@ internal static unsafe class VfxCore
         if (mod is null) return null;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            // TryOnRetiring: a mod that is already gone (a late call) is not watched, so no cleanup is left stored on it and this
+            // set never holds it
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = VfxNative.T;
                     if (t != null)
@@ -1023,7 +1024,8 @@ internal static unsafe class VfxCore
                     }
                     VfxRelay.Retire(mod);
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod;
     }

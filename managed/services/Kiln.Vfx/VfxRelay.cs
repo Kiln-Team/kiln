@@ -239,6 +239,9 @@ internal static class VfxRelay
     public static VfxHandle Play(byte kind, Guid vfx, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
         long lifetimeNs, VfxParams? parameters, float radius, EntityId player)
     {
+        // a late call of an unloaded mod plays nothing (as Kiln.Audio's relay): no unload would stop its loop on the clients any
+        // more, and Loops would keep the gone mod for good
+        if (ModContext.CurrentMod is { Alive: false }) return VfxHandle.None;
         Start();
         var token = NextToken();
         var owner = VfxCore.Caller();  // watched: its loops stop and its records go when it unloads, also on a dedicated server
@@ -304,8 +307,11 @@ internal static class VfxRelay
             FastBody.Allowed(check, VerifyRadius));
     }
 
+    // Stop, Set and Move: off the tick thread with the relay open they throw before anything changes (as Kiln.Audio's Stop and
+    // the screen relay's): the host's own copy stays as the clients have it, and an unload still stops the loop on them.
     public static void Stop(VfxHandle h, bool immediate)
     {
+        var ch = SendsFrom("Vfx.Stop (server relay)");
         VfxHandle local;
         lock (Lock)
         {
@@ -313,29 +319,26 @@ internal static class VfxRelay
             Loops.Remove(h.Value);
         }
         if (!local.IsNone) Vfx.Stop(local, immediate);
-        SendStop(h.Value, immediate);
-        lock (Lock) Tokens.Remove(h.Value);  // once the stop went out: a stop that threw (off the tick thread) leaves it playing on the clients
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(h.Value, immediate)));
+        lock (Lock) Tokens.Remove(h.Value);
     }
 
-    private static void SendStop(uint token, bool immediate)
+    // The channel when this call sends to the clients (server code), after the tick-thread check; null when it sends nothing (no
+    // relay, or a hosting client's own thread, which plays only its own copy).
+    private static NetChannel? SendsFrom(string api)
     {
-        if (_channel is { } ch && !Client.IsClientThread)
-        {
-            Services.RequireTickThread("Vfx.Stop (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, immediate)));
-        }
+        if (_channel is not { } ch || Client.IsClientThread) return null;
+        Services.RequireTickThread(api);
+        return ch;
     }
 
     public static void Set(VfxHandle h, VfxParam param)
     {
+        var ch = SendsFrom("Vfx.Set (server relay)");
         VfxHandle local;
         lock (Lock) HostLocal.TryGetValue(h.Value, out local);
         if (!local.IsNone) VfxCore.SetLocal(local, param);
-        if (_channel is { } ch && !Client.IsClientThread)
-        {
-            Services.RequireTickThread("Vfx.Set (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new ParamMsg(h.Value, param)));
-        }
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new ParamMsg(h.Value, param)));
         lock (Lock)
             if (Tokens.TryGetValue(h.Value, out var s) && Plays(s)) Note(s, param);
     }
@@ -405,12 +408,12 @@ internal static class VfxRelay
     /// move theirs). <see cref="VfxMoveResult.Unavailable"/> without the channel and without a copy here.</summary>
     public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation)
     {
+        var ch = SendsFrom("Vfx.Move (server relay)");
         VfxHandle local;
         lock (Lock) HostLocal.TryGetValue(h.Value, out local);
         var here = local.IsNone ? VfxMoveResult.NotFound : VfxCore.MoveLocal(local, to, rotation);
-        if (_channel is { } ch && !Client.IsClientThread)
+        if (ch is not null)
         {
-            Services.RequireTickThread("Vfx.Move (server relay)");
             Interlocked.Add(ref _sent, ch.SendToAll(new MoveMsg(h.Value, to, rotation)));
             // the host's copy knows when the effect follows an entity: so does every client's
             return here == VfxMoveResult.Attached ? here : VfxMoveResult.Sent;
