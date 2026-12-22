@@ -602,7 +602,6 @@ fn the_shared_bridge_cases_hold() {
     }
 }
 
-/// The same for the site's links to one mod (`?project=…`), which only a build that reads them knows.
 /// Without the site's client (the Nexus Mods build) its mod links are links this Kiln cannot open.
 #[cfg(not(feature = "catalog"))]
 #[test]
@@ -612,6 +611,7 @@ fn without_the_client_a_mod_link_cannot_be_opened() {
     assert_eq!(known("kiln://crucible/mod/night-lamp/mv_0123456789abcdef"), UNKNOWN);
 }
 
+/// The same for the site's links to one mod (`?project=…`), which only a build that reads them knows.
 #[cfg(feature = "catalog")]
 #[test]
 fn the_shared_bridge_cases_for_a_mod_hold() {
