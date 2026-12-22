@@ -4,7 +4,8 @@
 //!
 //! The window then asks in this order, and nothing is written before the last: `mod_install_look` (what the site says of
 //! the link), `mod_install_view` (what that means for one profile or one server), `mod_install_start` (the engine's own
-//! install; for a server the download only, which the server's add flow then takes).
+//! install; for a server the download only, which the server's add flow then takes). The start looks at everything once
+//! more: what would not happen as the window said it is refused with the reason `changed`, and the window shows it anew.
 
 use super::TaskId;
 use super::app::{launcher_log, spawn_task, to_value};
@@ -17,7 +18,6 @@ use kiln_manage::crucible::site::install::{self, Found, Looked, Pulled};
 use kiln_manage::crucible::site::updates::Site;
 use kiln_manage::crucible::site::{ModLink, server};
 use kiln_manage::server::instance;
-use kiln_manage::updates::apply::Plan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -34,13 +34,16 @@ static PAUSED: AtomicBool = AtomicBool::new(false);
 /// What the open window was told, by its token. Records and plans never come back from the page.
 static OPEN: Mutex<BTreeMap<u64, Open>> = Mutex::new(BTreeMap::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
-/// Looks kept at once: a second link asks while the first is still shown.
-const KEPT: usize = 4;
+/// Looks kept at once, the newest: a second link asks while the first is still shown.
+const KEPT: usize = 8;
 
 struct Open {
     found: Arc<Found>,
-    profiles: BTreeMap<String, Plan>,
-    servers: BTreeMap<String, server::ServerPlan>,
+    /// What the window said, by profile and by server.
+    profiles: BTreeMap<String, install::View>,
+    servers: BTreeMap<String, server::ServerView>,
+    /// The site's versions a server's add flow was given.
+    given: BTreeMap<String, Vec<String>>,
 }
 
 pub(super) fn paused() -> bool {
@@ -84,14 +87,13 @@ pub enum Look {
     Unchecked { reason: String, page: String },
 }
 
-fn remember(found: Box<Found>) -> u64 {
-    let token = NEXT.fetch_add(1, Ordering::SeqCst);
+/// `token`: from before the site was asked, so the link that came last is the last to go, whichever answer is first.
+fn remember(token: u64, found: Box<Found>) {
     let mut open = OPEN.lock().unwrap();
-    open.insert(token, Open { found: found.into(), profiles: BTreeMap::new(), servers: BTreeMap::new() });
+    open.insert(token, Open { found: found.into(), profiles: BTreeMap::new(), servers: BTreeMap::new(), given: BTreeMap::new() });
     while open.len() > KEPT {
         open.pop_first();
     }
-    token
 }
 
 fn gone() -> Error {
@@ -99,7 +101,11 @@ fn gone() -> Error {
 }
 
 fn found_of(token: u64) -> Result<Arc<Found>, Error> {
-    OPEN.lock().unwrap().get(&token).map(|o| o.found.clone()).ok_or_else(gone)
+    of(token, |o| Some(o.found.clone()))
+}
+
+fn of<T>(token: u64, what: impl FnOnce(&Open) -> Option<T>) -> Result<T, Error> {
+    OPEN.lock().unwrap().get(&token).and_then(what).ok_or_else(gone)
 }
 
 /// What the site says of the link. Reads only.
@@ -112,10 +118,12 @@ pub async fn mod_install_look(link: String) -> Result<Look, Error> {
         let Some(connections) = Connections::new(false) else {
             return Ok(Look::Unchecked { reason: "closed".into(), page });
         };
+        let token = NEXT.fetch_add(1, Ordering::SeqCst);
         Ok(match install::look(&connections.site(&dirs), &link) {
             Looked::Found(found) => {
                 let about = found.about();
-                Look::Found { token: remember(found), about }
+                remember(token, found);
+                Look::Found { token, about }
             }
             Looked::Pulled { why, title, page, other } => Look::Pulled { why, title, page, other },
             Looked::NotFound { page } => Look::NotFound { page },
@@ -149,7 +157,7 @@ fn site_of<'a>(connections: &'a Option<Connections>, dirs: &'a kiln_manage::path
     connections.as_ref().map(|c| c.site(dirs)).ok_or_else(|| Error::new(kiln_manage::ErrorCode::Unsupported, "kiln.nexus is not open."))
 }
 
-/// What the window says about `target`, and keeps what its button will do. Reads only.
+/// What the window says about `target`, kept for its button. Reads only.
 #[tauri::command]
 pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>) -> Result<Value, Error> {
     blocking(move || {
@@ -160,16 +168,16 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
         with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
             let mut view = match &target {
                 Target::Profile { id } => {
-                    let (view, plan) = install::view(ctx, &site, &found, id)?;
+                    let (view, _) = install::view(ctx, &site, &found, id)?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
-                        open.profiles.insert(id.clone(), plan);
+                        open.profiles.insert(id.clone(), view.clone());
                     }
                     to_value(view)?
                 }
                 Target::Server { id } => {
-                    let (view, plan) = server::view(ctx, &site, &found, &instance::get(id)?)?;
+                    let (view, _) = server::view(ctx, &site, &found, &instance::get(id)?)?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
-                        open.servers.insert(id.clone(), plan);
+                        open.servers.insert(id.clone(), view.clone());
                     }
                     to_value(view)?
                 }
@@ -194,18 +202,27 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
     let name = found.about().title;
     match target {
         Target::Profile { id } => {
-            let plan = OPEN.lock().unwrap().get(&token).and_then(|o| o.profiles.get(&id).cloned()).ok_or_else(gone)?;
-            let plan = if confirmed { install::confirmed(&plan) } else { plan };
-            install_linked(app, game_id, plan, format!("Installing {name}")).await
+            let said = of(token, |o| o.profiles.get(&id).cloned())?;
+            install_linked(app, game_id, format!("Installing {name}"), move |ctx| {
+                let connections = Connections::new(false);
+                install::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &id, &said, confirmed)
+            }).await
         }
         Target::Server { id } => {
-            let plan = OPEN.lock().unwrap().get(&token).and_then(|o| o.servers.get(&id).cloned()).ok_or_else(gone)?;
+            let said = of(token, |o| o.servers.get(&id).cloned())?;
             let dirs = blocking(dirs).await?;
             Ok(spawn_task(&app, "mod_install_fetch", format!("Downloading {name}"), move |p| {
                 let connections = Connections::new(false);
                 let site = site_of(&connections, &dirs)?;
-                let refs = with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| server::fetch(ctx, &site, &plan, p))?;
+                let (plan, refs) = with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+                    let plan = server::as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
+                    let refs = server::fetch(ctx, &site, &plan, p)?;
+                    Ok((plan, refs))
+                })?;
                 launcher_log("links", &format!("{}: downloaded {} mod(s) for the server", plan.server, refs.len()));
+                if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
+                    open.given.insert(id, plan.versions());
+                }
                 Ok(serde_json::json!({ "refs": refs }))
             }))
         }
@@ -216,7 +233,7 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
 #[tauri::command]
 pub async fn mod_install_added(token: u64, server: String) -> Result<(), Error> {
     blocking(move || {
-        let versions = OPEN.lock().unwrap().get(&token).and_then(|o| o.servers.get(&server).map(server::ServerPlan::versions));
+        let versions = OPEN.lock().unwrap().get_mut(&token).and_then(|o| o.given.remove(&server));
         crate::commands::site::count(&dirs()?, versions.unwrap_or_default());
         Ok(())
     })

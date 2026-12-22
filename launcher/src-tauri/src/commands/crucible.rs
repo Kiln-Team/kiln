@@ -539,9 +539,13 @@ fn to_window(app: &AppHandle, got: Vec<String>) {
     // one mod of the site: its own window (commands/mod_install.rs). Without self-update such a link is not known at all.
     #[cfg(feature = "self-update")]
     let rest = {
-        let (site, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::crucible::site::ModLink::parse(url).is_some());
-        if !site.is_empty() {
+        use kiln_manage::crucible::site::{ModLink, configured};
+        let (site, mut rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| ModLink::parse(url).is_some());
+        if !site.is_empty() && configured() {
             super::mod_install::hold(app, site);
+        } else if !site.is_empty() {
+            // a build that cannot ask the site cannot open such a link either
+            rest.push(links::UNKNOWN.to_string());
         }
         rest
     };

@@ -293,15 +293,15 @@ mod imp {
             [one] => format!("Updating {one}"),
             many => format!("Updating {} mods", many.len()),
         };
-        Ok(start(&app, "mod_updates_update", title, dirs, game_id, plan, groups))
+        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, move |_| Ok(plan)))
     }
 
     /// A plan's downloads go in, as a task; its result is `{outcomes, asks}`.
-    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, plan: Plan,
-             groups: Option<Vec<String>>) -> TaskId {
+    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>,
+             plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> TaskId {
         spawn_task(app, task, title, move |p| {
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
+                let (outcomes, asks) = run(ctx, &plan(ctx)?, groups.as_deref(), p)?;
                 log_outcomes(&outcomes);
                 let mut outcomes = to_value(outcomes)?;
                 say_kiln(&mut outcomes);
@@ -310,10 +310,11 @@ mod imp {
         })
     }
 
-    /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs).
-    pub(in crate::commands) async fn install_linked(app: AppHandle, game_id: Option<String>, plan: Plan, title: String) -> Result<TaskId, Error> {
+    /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs), planned in the task.
+    pub(in crate::commands) async fn install_linked(app: AppHandle, game_id: Option<String>, title: String,
+                                                    plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> Result<TaskId, Error> {
         let dirs = blocking(dirs).await?;
-        Ok(start(&app, "mod_install", title, dirs, game_id, plan, None))
+        Ok(start(&app, "mod_install", title, dirs, game_id, None, plan))
     }
 
     /// The player said yes to what a new version brings along (an entry of `asks`).
