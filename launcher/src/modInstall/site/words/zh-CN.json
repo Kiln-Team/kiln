@@ -96,7 +96,7 @@
       "programs": "包含程序文件"
     },
     "into": "安装到",
-    "server": "服务端：{name}",
+    "servers": "本机上的服务器",
     "row": {
       "same": "你已经有这个版本了。",
       "inLibrary": "你已经有它了。",

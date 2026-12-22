@@ -99,7 +99,7 @@
       "programs": "Incluye archivos de programa"
     },
     "into": "Va a",
-    "server": "Servidor: {name}",
+    "servers": "Servidores en este PC",
     "row": {
       "same": "Ya tienes esta versión.",
       "inLibrary": "Ya lo tienes.",

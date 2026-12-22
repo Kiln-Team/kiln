@@ -16,10 +16,12 @@
 .k-mi-about { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .k-mi-facts { margin: 4px 0 0; padding-inline-start: 18px; }
 .k-mi-says { font-weight: 600; }
+.k-mi-row { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .k-mi-targets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .k-mi-target { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 12px; border: 1px solid var(--k-line); border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .k-mi-target.on { border-color: var(--k-gold-400); color: var(--k-gold-400); }
 .k-mi-target:disabled { cursor: default; opacity: .7; }
+.k-mi-install .k-mi-servers { flex-basis: 100%; margin-top: 4px; }
 .deck-dialog.k-mi-deck.full { width: 100%; max-width: 100%; height: 100%; max-height: 100%; }
 .deck-dialog.k-mi-deck.full .deck-dialog-body { flex: 1 1 auto; min-height: 0; }
 /* a title without a space in it must not push out of the window */

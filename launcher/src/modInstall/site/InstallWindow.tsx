@@ -278,8 +278,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   };
 
   const title = about?.title ?? (look?.state === "pulled" ? look.title : null) ?? s("install.title");
-  const targets = [...(profiles ?? []).map((p) => ({ t: { kind: "profile", id: p.id } as Target, name: p.name })),
-    ...(servers ?? []).map((x) => ({ t: { kind: "server", id: x.id } as Target, name: x.name }))];
+  // two lists: a profile may be named like a server ("Server: <name>" of one you joined)
+  const mine = (profiles ?? []).map((p) => ({ t: { kind: "profile", id: p.id } as Target, name: p.name }));
+  const hosted = (servers ?? []).map((x) => ({ t: { kind: "server", id: x.id } as Target, name: x.name }));
+  const choice = ({ t: to, name }: { t: Target; name: string }) => {
+    const on = target?.kind === to.kind && target.id === to.id;
+    return (
+      <button key={`${to.kind}/${to.id}`} type="button" role="radio" aria-checked={on} dir="auto" disabled={working}
+        className={"k-mi-target" + (on ? " on" : "")} data-testid={`mi-into-${to.kind}-${to.id}`} onClick={() => setTarget(to)}>
+        {name}
+      </button>
+    );
+  };
   const footer = (
     <>
       <Button variant="ghost" data-testid="mi-close" onClick={leave}>{working ? t("modInstall.window.background") : view ? t("common.cancel") : t("common.close")}</Button>
@@ -321,26 +331,20 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 </ul>
               </section>
             )}
-            {targets.length > 0 && (
+            {mine.length + hosted.length > 0 && (
               <section>
                 <h3 className="k-mi-head" id="mi-into">{s("install.into")}</h3>
                 <div className="k-mi-targets" role="radiogroup" aria-labelledby="mi-into">
-                  {targets.map(({ t: to, name }) => {
-                    const on = target?.kind === to.kind && target.id === to.id;
-                    return (
-                      <button key={`${to.kind}/${to.id}`} type="button" role="radio" aria-checked={on} dir="auto" disabled={working}
-                        className={"k-mi-target" + (on ? " on" : "")} data-testid={`mi-into-${to.kind}-${to.id}`} onClick={() => setTarget(to)}>
-                        {to.kind === "server" ? s("install.server", { name }) : name}
-                      </button>
-                    );
-                  })}
+                  {mine.map(choice)}
+                  {hosted.length > 0 && <p className="k-mi-servers k-hint">{s("install.servers")}</p>}
+                  {hosted.map(choice)}
                 </div>
               </section>
             )}
-            {profiles && !targets.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
+            {profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
             {target && !view && !failure && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
             {view && !failure && (
-              <div data-testid="mi-row" data-row={view.row}>
+              <div className="k-mi-row" data-testid="mi-row" data-row={view.row}>
                 {view.gameOnly ? <p className="k-mi-note warn">{s("install.gameOnly")}</p> : says(view) && <p className="k-mi-says">{says(view)}</p>}
                 {view.row === "older" && about.changes && <div className="k-mi-notes" dir="auto" tabIndex={0}>{plainNotes(about.changes)}</div>}
                 {view.withdrawn && <p className="k-mi-note warn">{s("install.withdrawn")}</p>}

@@ -96,7 +96,7 @@
       "programs": "프로그램 파일 포함"
     },
     "into": "설치 위치",
-    "server": "서버: {name}",
+    "servers": "이 PC의 서버",
     "row": {
       "same": "이미 이 버전이 있습니다.",
       "inLibrary": "이미 가지고 있습니다.",
