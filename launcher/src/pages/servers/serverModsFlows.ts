@@ -62,8 +62,8 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
  *  as they are now, not as the page last listed them (it may not have yet: an Update of a row the running Kiln reports
  *  before the folder's list is read); `onServer`, the page's list, only when that read fails. With neither, the add
  *  fails as a failed check does: an update is never put on without knowing what the copy it replaces does.
- *  `byHandAsked`: the window before this one had the player's yes to replacing the copies put there by hand. */
-export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null, byHandAsked = false): Promise<boolean> {
+ *  `saidYes`: the window before this one had the player's yes to replacing copies of these put there by hand. */
+export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null, saidYes?: LibraryRef[]): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
   try {
@@ -80,15 +80,14 @@ export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: 
     if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: s.name }), items.map((i) => i.name).join(", "));
     return false;
   }
-  const all = addAsk(go);
-  const ask = byHandAsked ? { ...all, byHand: [] } : all;
+  const ask = addAsk(go, saidYes);
   const others = go.filter((i) => !i.effects?.changesCharacters).length;
   const a = await asked(s, "add", ask, others);
   if (!a) return false;
   if (a === "keep") go = go.filter((i) => !i.effects?.changesCharacters);
   if (!go.length) return false;
   const entries = go.map((i) => i.entry);
-  const options: ServerAddOptions | undefined = askEmpty(all) ? undefined : { replaceByHand: true, changesCharacters: !askEmpty(ask) && a === "yes" };
+  const options: ServerAddOptions | undefined = askEmpty(addAsk(go)) ? undefined : { replaceByHand: true, changesCharacters: !askEmpty(ask) && a === "yes" };
   if (s.running && go.some((i) => i.live === "stop")) {
     // a stop disconnects the players: asked first, as the drop's dialog does
     const names = go.filter((i) => i.live === "stop").map((i) => i.name).join(", ");
