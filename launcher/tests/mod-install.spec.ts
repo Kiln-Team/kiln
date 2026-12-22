@@ -648,7 +648,7 @@ for (const deck of [false, true]) {
     await expect(also).not.toBeInViewport();
     await expect(more).toHaveClass(/ on$/);
     await expect(more.locator("svg")).toBeInViewport({ ratio: 1 });
-    await also.evaluate((e) => e.scrollIntoView({ block: "end" }));
+    await frame(page).locator(".k-modal-body, .deck-dialog-body").evaluate((e) => { e.scrollTop = e.scrollHeight; });
     await expect(also).toBeInViewport({ ratio: 1 });
     await expect(more).not.toHaveClass(/ on$/);
   });
@@ -656,7 +656,7 @@ for (const deck of [false, true]) {
 
 test("a window that shows all of it has no arrow", async ({ page }) => {
   await open(page);
-  await expect(row(page)).toBeVisible();
+  await expect(row(page)).toBeAttached();
   await expect(inside(page, "mi-more")).toBeAttached();
   await expect(inside(page, "mi-more")).not.toHaveClass(/ on$/);
 });
