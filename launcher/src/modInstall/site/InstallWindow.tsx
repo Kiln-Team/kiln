@@ -248,7 +248,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         // what the server's add flow asks, and what comes of it, is on the server's page alone: the player is taken there
         const add = async () => {
           navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
-          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running: view.running }, refs, null, own))
+          // (as it is now: it may have been started or stopped since the window looked)
+          const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => view.running);
+          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, own))
             await api.added(token, target.id).catch(() => {});
           void api.close(token).catch(() => {});
         };
