@@ -16,7 +16,7 @@ if (!targets.length) {
 }
 
 const FIXED = ["kiln.nexus", "k-site-", "site-note", "site-row", "site-remove", "site-goback", "site-owner", "site-brings",
-  "site-leaves", "site-question", "site-match", "site-look", "site-yes"];
+  "site-leaves", "site-question", "site-match", "site-look", "site-yes", "site-together"];
 
 function files(path: string, out: string[] = []): string[] {
   if (statSync(path).isDirectory()) for (const n of readdirSync(path)) files(join(path, n), out);
