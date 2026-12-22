@@ -71,10 +71,12 @@
   "install": {
     "title": "Von kiln.nexus installieren",
     "looking": "Mod wird nachgeschlagen …",
-    "notFound": "Kiln findet ihn nicht. Der Link ist vielleicht alt.",
-    "unchecked": "Der Mod konnte nicht geprüft werden. Nichts wurde installiert.",
-    "onHold": "Zurückgehalten, solange er geprüft wird.",
-    "takenDown": "Er wurde entfernt.",
+    "notFound": "Kiln findet die Mod nicht. Der Link ist vielleicht alt.",
+    "unchecked": "Die Mod konnte nicht geprüft werden. Es wurde nichts installiert.",
+    "tooOld": "Dieser Link braucht ein neueres Kiln. Aktualisiere zuerst Kiln.",
+    "changed": "Inzwischen hat sich etwas geändert. Es wurde noch nichts installiert.",
+    "onHold": "Zurückgehalten, solange sie geprüft wird.",
+    "takenDown": "kiln.nexus hat sie zurückgezogen.",
     "withdrawn": "Der Autor hat diese Version zurückgezogen.",
     "newest": "Neueste Version zeigen",
     "anyway": "Trotzdem installieren",
@@ -86,7 +88,7 @@
       "title": "Was die Prüfungen gefunden haben",
       "noCode": "Kein Code: nur Dateien und Daten",
       "incomplete": "Nicht jede Prüfung konnte laufen",
-      "failed": "Einige Prüfungen sind nicht bestanden",
+      "failed": "Nicht alle Prüfungen wurden bestanden",
       "nothing": "Die Prüfungen haben nichts gemeldet"
     },
     "fact": {
@@ -100,20 +102,21 @@
     },
     "into": "Kommt in",
     "servers": "Server auf diesem PC",
+    "otherServers": "Ein Server auf einem anderen Computer bekommt seine Mods auf seiner eigenen Seite.",
     "row": {
       "same": "Du hast diese Version schon.",
-      "inLibrary": "Du hast ihn schon.",
+      "inLibrary": "Du hast sie schon.",
       "newer": "Du hast {have}, das ist neuer.",
       "github": "Ersetzt deine Kopie von GitHub. Updates kommen dann von kiln.nexus.",
       "nexus": "Ersetzt deine Kopie von Nexus Mods. Updates kommen dann von kiln.nexus.",
       "file": "Ersetzt deine Kopie aus einer Datei. Updates kommen dann von kiln.nexus.",
-      "pack": "{pack} bringt diesen Mod mit und aktualisiert ihn.",
+      "pack": "{pack} bringt diese Mod mit und aktualisiert sie.",
       "kiln": "Braucht Kiln {need}, dieses Spiel hat {has}.",
       "kilnServer": "Braucht Kiln {need}, dieser Server hat {has}.",
       "noKiln": "Installiere zuerst Kiln.",
       "noKilnServer": "Dieser Server hat kein Kiln."
     },
-    "newOwner": "Er kommt jetzt von jemand anderem. Mach nur weiter, wenn du der Person vertraust.",
+    "newOwner": "Sie kommt jetzt von jemand anderem. Mach nur weiter, wenn du der Person vertraust.",
     "brings": {
       "one": "Bringt {count} Mod:",
       "other": "Bringt {count} Mods:"
@@ -127,7 +130,7 @@
     "neededBy": "benötigt von {by}",
     "leaves": "Nicht mehr enthalten und deshalb aus dem Profil entfernt: {names}",
     "players": "Mitspieler brauchen diese vielleicht auch: {names}",
-    "gameOnly": "Diesen Mod nutzt nur das Spiel, er kann nicht auf einen Server.",
+    "gameOnly": "Diese Mod läuft nur im Spiel, sie kann nicht auf einen Server.",
     "install": "Installieren",
     "addMine": "Zu Meine Mods hinzufügen",
     "addServer": "Zum Server hinzufügen",
@@ -139,9 +142,9 @@
     "installKiln": "Kiln installieren",
     "updateKiln": "Kiln updaten, dann installieren",
     "comesBack": "Dieses Fenster kommt zurück, sobald Kiln installiert ist.",
-    "running": "Das Spiel läuft. Es wird installiert, wenn du das Spiel schließt.",
+    "running": "Das Spiel läuft. Die Mod wird installiert, wenn du es schließt.",
     "working": "Wird installiert …",
     "done": "{name} installiert",
-    "failed": "Nichts wurde installiert"
+    "failed": "Es wurde nichts installiert"
   }
 }

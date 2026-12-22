@@ -26,11 +26,17 @@ export interface View {
   key?: string; have?: string; from?: "github" | "nexus" | "file"; pack?: string; keys?: string[];
   /** `needs-kiln`: the mod API the version needs, the Kiln in the game, and where a newer one can be had. */
   api?: string; has?: string; kiln?: "game" | "launcher" | null;
+  /** `elsewhere`: the player's copy has the higher version. */
+  newer?: boolean;
   also: { name: string; version: string; neededBy: string }[];
-  parts: { name: string; version: string; side: "server" | "client" | "both" }[];
+  /** `have`: the version of the copy a part takes the place of. */
+  parts: { name: string; version: string; side: "server" | "client" | "both"; have?: string | null }[];
   /** Profiles: mods the new version no longer holds. */
   leaves?: string[];
-  stopped: { message: string; pageUrl: string | null } | null;
+  /** `again`: it could not be found out just now. */
+  stopped: { message: string; pageUrl: string | null; again?: boolean } | null;
+  /** Kiln can't tell whether it fits the Kiln in the game. */
+  unknownFit?: boolean;
   newOwner: boolean;
   withdrawn: boolean;
   downloadBytes: number;
@@ -68,8 +74,10 @@ export type Fetched = { refs: LibraryRef[] };
 /** `kiln://crucible/mod/<slug>[/<mv_>]` without its version. */
 export const newestOf = (link: string): string => link.replace(/^(kiln:(\/\/)?crucible\/mod\/[^/?#]+).*$/i, "$1");
 
-/** The same link again this soon only brings the launcher forward. */
+/** The same link again this soon after it opened the window only brings the launcher forward. */
 export const AGAIN_MS = 5000;
+/** How long a link waits for a Kiln in the game: later nobody remembers it (as the inbox, crucible/links.rs). */
+export const FOR_KILN_MS = 3600_000;
 
 interface Store {
   /** The open window's link. */
@@ -81,7 +89,7 @@ interface Store {
   queue: string[];
   heard: Record<string, number>;
   /** A link that waits for a Kiln in the game: opened again once the game's Kiln is not `had` any more. */
-  forKiln: { link: string; had: string | null } | null;
+  forKiln: { link: string; had: string | null; at: number } | null;
   arrive: (link: string, now?: number) => void;
   /** Opens a link the window itself asks for (the newest version, Try again): no rule of arrival applies. */
   open: (link: string) => void;
@@ -100,14 +108,14 @@ export const useInstallStore = create<Store>((set, get) => ({
   arrive: (link, now = Date.now()) => {
     const s = get();
     const before = s.heard[link];
-    set({ heard: { ...s.heard, [link]: now } });
     if (link === s.link || (before !== undefined && now - before < AGAIN_MS)) return;
-    if (s.link && s.busy) set({ queue: [...s.queue.filter((l) => l !== link), link] });
+    const heard = { ...s.heard, [link]: now };
+    if (s.link && s.busy) set({ heard, queue: [...s.queue.filter((l) => l !== link), link] });
     // the window asks nothing and shows the newer one
-    else set({ link, seq: s.seq + 1, forKiln: null, busy: false });
+    else set({ heard, link, seq: s.seq + 1, forKiln: null, busy: false });
   },
   open: (link) => set((s) => ({ link, seq: s.seq + 1, forKiln: null, busy: false })),
   done: () => set((s) => ({ link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
   setBusy: (busy) => set({ busy }),
-  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had }, link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
 }));

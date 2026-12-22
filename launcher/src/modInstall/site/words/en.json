@@ -73,6 +73,8 @@
     "looking": "Looking up this mod…",
     "notFound": "Kiln can't find it. The link may be old.",
     "unchecked": "Couldn't check this mod. Nothing was installed.",
+    "tooOld": "This link needs a newer Kiln. Update Kiln first.",
+    "changed": "Something changed in the meantime. Nothing was installed yet.",
     "onHold": "On hold while it is checked.",
     "takenDown": "It was taken down.",
     "withdrawn": "Its author withdrew this version.",
@@ -100,6 +102,7 @@
     },
     "into": "Goes into",
     "servers": "Servers on this PC",
+    "otherServers": "A server on another computer gets its mods on its own page.",
     "row": {
       "same": "You have this version.",
       "inLibrary": "You already have it.",

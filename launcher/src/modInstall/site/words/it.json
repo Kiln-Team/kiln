@@ -73,6 +73,8 @@
     "looking": "Ricerca della mod…",
     "notFound": "Kiln non la trova. Il link forse è vecchio.",
     "unchecked": "Impossibile controllare la mod. Non è stato installato nulla.",
+    "tooOld": "Questo link richiede un Kiln più recente. Aggiorna prima Kiln.",
+    "changed": "Nel frattempo è cambiato qualcosa. Non è ancora stato installato nulla.",
     "onHold": "In sospeso mentre viene controllata.",
     "takenDown": "È stata rimossa.",
     "withdrawn": "L’autore ha ritirato questa versione.",
@@ -100,6 +102,7 @@
     },
     "into": "Va in",
     "servers": "Server su questo PC",
+    "otherServers": "Un server su un altro computer riceve le mod dalla sua pagina.",
     "row": {
       "same": "Hai già questa versione.",
       "inLibrary": "Ce l’hai già.",

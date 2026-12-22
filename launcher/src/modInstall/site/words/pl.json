@@ -79,6 +79,8 @@
     "looking": "Wyszukiwanie moda…",
     "notFound": "Kiln nie może go znaleźć. Link może być stary.",
     "unchecked": "Nie udało się sprawdzić moda. Nic nie zainstalowano.",
+    "tooOld": "Ten link wymaga nowszego Kiln. Najpierw zaktualizuj Kiln.",
+    "changed": "W międzyczasie coś się zmieniło. Nic jeszcze nie zainstalowano.",
     "onHold": "Wstrzymany na czas sprawdzania.",
     "takenDown": "Został zdjęty.",
     "withdrawn": "Autor wycofał tę wersję.",
@@ -106,6 +108,7 @@
     },
     "into": "Trafi do",
     "servers": "Serwery na tym komputerze",
+    "otherServers": "Mody na serwer na innym komputerze dodasz na jego stronie.",
     "row": {
       "same": "Masz już tę wersję.",
       "inLibrary": "Już go masz.",

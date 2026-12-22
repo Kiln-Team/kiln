@@ -12,8 +12,10 @@ export interface LinkCase {
   views?: Record<string, Partial<View>>;
   /** What the install adds. */
   mod?: { kind: ModKind; id: string; version: string };
-  /** The install ends this way instead. */
-  result?: "waiting" | "failed";
+  /** The install ends this way instead. `changed`: the window's answer is out of date, and `then` is what the site says
+   *  from now on. `authors`: other authors, unless the player said yes. */
+  result?: "waiting" | "failed" | "changed" | "authors";
+  then?: LinkCase;
   lookMs?: number;
   installMs?: number;
   /** No network: the first so many asks of that step fail. */
@@ -37,12 +39,13 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
   const looked = new Map<number, { link: string; case: LinkCase; about: About }>();
   let tokens = 0;
   const of = (token: unknown) => looked.get(token as number) ?? (() => { throw { code: "not_found", message: "That window's answer is gone. Click the link again." }; })();
-  const caseOf = (link: string): LinkCase => seed.cases?.[link] ?? {};
-  const failed = new Map<string, number>();
+  const moved = new Set<string>();
+  const caseOf = (link: string): LinkCase => { const c = seed.cases?.[link] ?? {}; return moved.has(link) ? c.then ?? {} : c; };
+  const lost = new Map<string, number>();
   const offline = (link: string, step: "view" | "start") => {
-    const n = failed.get(`${step} ${link}`) ?? 0;
+    const n = lost.get(`${step} ${link}`) ?? 0;
     if (n >= (caseOf(link).fail?.[step] ?? 0)) return;
-    failed.set(`${step} ${link}`, n + 1);
+    lost.set(`${step} ${link}`, n + 1);
     throw { code: "network", message: "kiln.nexus can't be reached." };
   };
 
@@ -52,7 +55,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
   };
 
   const viewOf = (c: LinkCase, target: { kind: string; id: string }): View => ({
-    row: "new", also: [], parts: [], leaves: [], stopped: null, newOwner: false, withdrawn: false, downloadBytes: 1_200_000, running: false,
+    row: "new", also: [], parts: [], leaves: [], stopped: null, newOwner: false, withdrawn: false, downloadBytes: 1_200_000, unknownFit: false, running: false,
     ...(target.kind === "server" ? { gameOnly: false, players: [] } : { serverBound: false, keepsNone: false }),
     ...c.view, ...c.views?.[`${target.kind}/${target.id}`],
   });
@@ -87,11 +90,17 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       const target = a.target as { kind: "profile" | "server"; id: string };
       const mod = c.mod ?? { kind: "kiln" as const, id: "night-lamp", version: about.version };
       const ref = (): LibraryRef => ({ ...mod, hash: deps.addDownload(mod.kind, mod.id, mod.version) });
+      const failed = (error: Record<string, unknown>) =>
+        ({ outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`], error }], asks: [] });
       return deps.startTask("mod_install", `Installing ${about.title}`, ["Downloading", "Checking the download"], () => {
+        if (c.result === "changed") {
+          moved.add(link);
+          throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
+        }
         if (target.kind === "server") return { refs: [ref()] };
-        if (c.result === "failed")
-          return { outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`],
-            error: { code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." } }], asks: [] };
+        if (c.result === "failed") return failed({ code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." });
+        if (c.result === "authors" && !a.confirmed)
+          return failed({ code: "conflict", message: "other authors", detail: { reason: "authors", name: about.title, candidate: ["Ash"], installed: ["Ember"] } });
         const r = ref();
         const p = deps.profile(target.id);
         const to = { ...r, version: mod.version };
