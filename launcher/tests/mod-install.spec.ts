@@ -104,7 +104,7 @@ for (const r of ROWS) {
 
 for (const look of ["new", "classic"] as const) {
   test(`a new mod goes into the profile in use, and Undo leaves nothing (${look} look)`, async ({ page }) => {
-    await open(page, { look, cases: { [A]: { lookMs: 800 } } });
+    await open(page, { look, cases: { [A]: { lookMs: 4000 } } });
     // it opens at once, with nothing to press but Close
     await expect(frame(page)).toContainText("Looking up this mod…");
     await expect.poll(() => buttons(page)).toEqual(["close"]);
@@ -537,7 +537,7 @@ test.describe("Deck", () => {
   }
 
   test("a full page: Close while it looks, a press too many installs nothing, A on Install does", async ({ page }) => {
-    await open(page, { deck: true, cases: { [A]: { lookMs: 1500 } } });
+    await open(page, { deck: true, cases: { [A]: { lookMs: 4000 } } });
     await expect(frame(page)).toContainText("Looking up this mod…");
     await expect(page.locator(".deck-dialog.k-mi-deck.full")).toHaveCount(1);
     await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
@@ -563,7 +563,7 @@ test.describe("Deck", () => {
     });
     // the screen's code comes late
     await page.route(/\/deck\/DeckApp\.tsx/, async (r) => { await new Promise((done) => setTimeout(done, 1200)); await r.continue(); });
-    await open(page, { deck: true, cases: { [A]: { lookMs: 2500 } } });
+    await open(page, { deck: true, cases: { [A]: { lookMs: 5000 } } });
     await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
     await expect(page.locator(".deck-overlays").getByTestId("install-window")).toHaveCount(1);
     expect(await page.evaluate(() => (window as unknown as { __strayWindow: boolean }).__strayWindow)).toBe(false);
