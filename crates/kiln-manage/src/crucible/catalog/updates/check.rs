@@ -86,6 +86,10 @@ impl Site<'_> {
             for copy in known {
                 ledger.put(copy);
             }
+            // a check may be about some mods only: the questions about the others stay
+            for t in targets {
+                ledger.questions.remove(&choice::key(t.library_ref.kind, &t.library_ref.id));
+            }
             let mut questions = BTreeMap::new();
             for t in targets.iter().filter(|t| sourceless(ledger, receipts, t)) {
                 let r = &t.library_ref;
@@ -115,7 +119,7 @@ impl Site<'_> {
                     });
                 }
             }
-            ledger.questions = questions;
+            ledger.questions.extend(questions);
         })
     }
 

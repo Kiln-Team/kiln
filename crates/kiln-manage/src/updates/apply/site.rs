@@ -38,7 +38,7 @@ pub trait SiteSteps {
     /// statuses of their own.
     fn siblings(&self, ctx: &Ctx, profile: &Profile, wanted: &[Wanted]) -> Vec<Wanted>;
     fn local(&self, ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<SiteLocal, Refused>;
-    fn release(&self, ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<SiteRelease, Refused>;
+    fn release(&self, ctx: &Ctx, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<SiteRelease, Refused>;
     /// What else comes or goes with the plan's mods (new parts of a download, parts that are gone, needed mods). A
     /// group with a mod that cannot go is blocked as a whole.
     fn complete(&self, ctx: &Ctx, profile: &Profile, plan: &mut Plan) -> Result<()>;

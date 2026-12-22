@@ -288,13 +288,17 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         Err(b) => return Ok(Err(b)),
     };
     let Some(source) = &s.source else { return Ok(Err(blocked(s, Why::Unavailable, format!("{name} has no place to update from."), None))) };
+    // the site's download that the Library holds already is still planned as that download: which mods come and go with
+    // it is the site's to say
+    #[cfg(feature = "catalog")]
+    let in_library = in_library && !holds_offered(read, s);
     let got = match source.provider {
         _ if in_library => from_library(ctx, r),
         Provider::Github => from_github(ctx, read, s, &version),
         Provider::Nexus => from_nexus(ctx, read, s),
         Provider::Crucible => from_crucible(ctx, s),
         #[cfg(feature = "catalog")]
-        Provider::Catalog => from_site(ctx, s),
+        Provider::Catalog => from_site(ctx, s, &LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() }),
     };
     let got = match got {
         Ok(x) => x,
@@ -594,9 +598,17 @@ fn site_local(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<Option<Decl
     site_of(ctx, &s.name)?.local(ctx, s).map(|l| l.declared).map_err(|(why, message)| refusal(why, message))
 }
 
+/// The Library's copy the status speaks of came out of the very file the site offers.
 #[cfg(feature = "catalog")]
-fn from_site(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<FromSource, Refusal> {
-    let got = site_of(ctx, &s.name)?.release(ctx, s).map_err(|(why, message)| refusal(why, message))?;
+fn holds_offered(read: &Read, s: &ModUpdateStatus) -> bool {
+    of_site(s) && s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref())
+        .is_some_and(|sha| read.receipts.receipt(&s.library_ref).and_then(|x| x.artifact_sha256.as_deref()) == Some(sha))
+}
+
+/// `from`: the copy the profile has.
+#[cfg(feature = "catalog")]
+fn from_site(ctx: &Ctx, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<FromSource, Refusal> {
+    let got = site_of(ctx, &s.name)?.release(ctx, s, from).map_err(|(why, message)| refusal(why, message))?;
     Ok(FromSource { source: got.source, published: got.published, notes: got.notes, size: got.size, declared: got.declared })
 }
 

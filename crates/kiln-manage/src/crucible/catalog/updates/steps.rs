@@ -13,7 +13,7 @@ use crate::semver::VersionRange;
 use crate::task::Progress;
 use crate::updates::apply::{
     Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, SiteLocal, SiteRelease, SiteSteps, Source, Wanted, Why,
-    change_notes, in_library, name_of, shown, version_of,
+    change_notes, in_library, name_of, newer, shown, version_of,
 };
 use crate::updates::choice::{self, Choice};
 use crate::updates::github_select::Declared;
@@ -129,18 +129,20 @@ impl Site<'_> {
         }
     }
 
-    /// The mods of the profile that are in the download with `mod_of`, or were in the one it came from.
-    fn others(&self, ctx: &Ctx, profile: &Profile, s: &ModUpdateStatus) -> Vec<(ModKind, ProfileMod)> {
-        let Some((project, mv)) = offered(s) else { return Vec::new() };
-        let Ok(record) = self.record_of(&project, &mv) else { return Vec::new() };
+    /// The mods of the profile that are in the offered download with the status's mod, or were in the one the profile's
+    /// copy came from, and the offered download's version.
+    fn others(&self, ctx: &Ctx, profile: &Profile, s: &ModUpdateStatus) -> Option<(String, Vec<(ModKind, ProfileMod)>)> {
+        let (project, mv) = offered(s)?;
+        let record = self.record_of(&project, &mv).ok()?;
         let ledger = Ledger::read(ctx.dirs);
-        let mine = ledger.of(&s.library_ref).map(|c| c.mods.clone()).unwrap_or_default();
+        let asked = &s.library_ref;
+        let mine = entry(profile, asked.kind, &asked.id).and_then(|m| ledger.of(&ref_of(asked.kind, m))).map(|c| c.mods.clone()).unwrap_or_default();
         let all = record.mods().into_iter().filter_map(|(k, m)| Some((kind_of(k)?, m.to_string()))).map(|m| (m, true))
             .chain(mine.into_iter().map(|m| (m, false)));
         let mut out: Vec<(ModKind, ProfileMod)> = Vec::new();
         for ((kind, id), in_new) in all {
             let Some(have) = entry(profile, kind, &id) else { continue };
-            if (kind, &have.id) == (s.library_ref.kind, &s.library_ref.id) || out.iter().any(|(k, m)| (*k, &m.id) == (kind, &have.id)) {
+            if (kind, &have.id) == (asked.kind, &asked.id) || out.iter().any(|(k, m)| (*k, &m.id) == (kind, &have.id)) {
                 continue;
             }
             let copy = ledger.of(&ref_of(kind, have));
@@ -151,7 +153,7 @@ impl Site<'_> {
             }
             out.push((kind, have.clone()));
         }
-        out
+        Some((record.version, out))
     }
 
     /// The mods `record` needs that neither the profile, the plan nor the Library has, from their projects. Err: one that
@@ -308,8 +310,16 @@ impl SiteSteps for Site<'_> {
         let key = |w: &Wanted| (w.status.library_ref.kind, w.status.library_ref.id.clone());
         let mut have: Vec<(ModKind, String)> = wanted.iter().map(key).collect();
         let mut out = Vec::new();
-        for w in wanted.iter().filter(|w| matches!(w.status.state, UpdateState::Available | UpdateState::NewUpload)) {
-            for (kind, m) in self.others(ctx, profile, &w.status) {
+        for w in wanted {
+            let r = &w.status.library_ref;
+            match w.status.state {
+                UpdateState::Available | UpdateState::NewUpload => {}
+                // the Library has the newer download already, this profile an older one
+                UpdateState::Current if entry(profile, r.kind, &r.id).is_some_and(|m| newer(&r.version, &m.version)) => {}
+                _ => continue,
+            }
+            let Some((version, others)) = self.others(ctx, profile, &w.status) else { continue };
+            for (kind, m) in others {
                 if have.contains(&(kind, m.id.clone())) {
                     continue;
                 }
@@ -318,6 +328,11 @@ impl SiteSteps for Site<'_> {
                 status.library_ref = ref_of(kind, &m);
                 status.installed_version = m.version.clone();
                 status.name = name_of(ctx.dirs, &status.library_ref);
+                // (the planner takes a `current` status only for the copy the Library has newer itself)
+                if status.state == UpdateState::Current {
+                    status.state = UpdateState::Available;
+                    status.candidate_version = Some(version.clone());
+                }
                 out.push(Wanted { status, confirmed: w.confirmed });
             }
         }
@@ -342,7 +357,7 @@ impl SiteSteps for Site<'_> {
         Ok(SiteLocal { declared })
     }
 
-    fn release(&self, ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<SiteRelease, (Why, String)> {
+    fn release(&self, ctx: &Ctx, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<SiteRelease, (Why, String)> {
         let unchecked = || (Why::NotChecked, format!("Couldn't check {}. Check for updates again.", s.name));
         let (project, mv) = offered(s).ok_or_else(unchecked)?;
         let record = self.record_of(&project, &mv).map_err(|f| refused(&s.name, &f))?;
@@ -353,7 +368,8 @@ impl SiteSteps for Site<'_> {
         let receipts = receipt::load(ctx.dirs).map_err(|_| unchecked())?;
         // a mod the new version no longer has is planned all the same, and taken out when the plan is put together
         let of = of_record(&record, r.kind, &r.id);
-        let had = ledger.of(r).and_then(|c| c.owner.clone());
+        // whose the copy is that the profile has, not the one the Library may hold already
+        let had = ledger.of(from).and_then(|c| c.owner.clone());
         let source = Source::Catalog {
             project: project.clone(),
             version_id: mv.clone(),
@@ -362,7 +378,7 @@ impl SiteSteps for Site<'_> {
             size: record.primary().size,
             beta: listed.release.as_ref().is_none_or(|e| e.mv != mv),
             signed: feed.generated / 1000,
-            same_source: self.same_source(&ledger, &receipts, r, &project),
+            same_source: self.same_source(&ledger, &receipts, from, &project),
             owner_changed: had.map(|had| had != listed.o),
         };
         Ok(SiteRelease {

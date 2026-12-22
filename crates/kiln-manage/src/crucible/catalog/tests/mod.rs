@@ -11,6 +11,8 @@ mod hosts;
 mod keys;
 mod records;
 mod site;
+mod updates;
+mod updates_world;
 
 use super::envelope::Check;
 use super::keys::{CATALOG_KINDS, Trusted};
