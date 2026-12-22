@@ -13,9 +13,17 @@ test("the same link again soon, or while its window is open, opens nothing new",
   now().arrive(A, 1000 + AGAIN_MS * 3);
   expect(now().seq).toBe(1);
   now().done();
+  // a click after that is a new one: only the clicks that opened a window count
   now().arrive(A, 1000 + AGAIN_MS * 3 + 1);
+  expect([now().link, now().seq]).toEqual([A, 3]);
+});
+
+test("a click too many right after the window was closed does not bring it back", () => {
+  now().arrive(A, 1000);
+  now().done();
+  now().arrive(A, 1000 + AGAIN_MS - 1);
   expect(now().link).toBeNull();
-  now().arrive(A, 1000 + AGAIN_MS * 5);
+  now().arrive(A, 1000 + AGAIN_MS);
   expect(now().link).toBe(A);
 });
 
@@ -51,7 +59,8 @@ test("a window closed while it installs leaves the next link free to take over",
 test("a link that waits for Kiln leaves its window, and a new link ends the wait", () => {
   now().arrive(A, 0);
   now().waitForKiln(A, null);
-  expect([now().link, now().forKiln]).toEqual([null, { link: A, had: null }]);
+  expect(now().link).toBeNull();
+  expect(now().forKiln).toMatchObject({ link: A, had: null });
   now().open(A);
   expect([now().link, now().forKiln]).toEqual([A, null]);
 });

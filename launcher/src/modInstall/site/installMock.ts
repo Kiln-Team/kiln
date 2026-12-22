@@ -12,6 +12,8 @@ export interface LinkCase {
   views?: Record<string, Partial<View>>;
   /** What the install adds. */
   mod?: { kind: ModKind; id: string; version: string };
+  /** The mod's picture, instead of one that works. */
+  picture?: string;
   /** The install ends this way instead. `changed`: the window's answer is out of date, and `then` is what the site says
    *  from now on. `authors`: other authors, unless the player said yes. */
   result?: "waiting" | "failed" | "changed" | "authors";
@@ -78,7 +80,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       };
       return c.lookMs ? new Promise((done) => setTimeout(() => done(answer()), c.lookMs)) : answer();
     },
-    mod_install_picture: (a) => { of(a.token); return PIXEL; },
+    mod_install_picture: (a) => of(a.token).case.picture ?? PIXEL,
     mod_install_view: (a) => {
       const l = of(a.token);
       offline(l.link, "view");

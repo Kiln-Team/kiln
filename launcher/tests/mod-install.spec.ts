@@ -14,7 +14,7 @@ interface Call { command: string; args: Record<string, unknown> }
 interface W {
   __kilnInstallSeed: unknown;
   __kilnInstallMock: { calls: () => Call[]; link: (l: string) => void };
-  __kilnMock: { emit: (n: string, v: unknown) => void };
+  __kilnMock: { emit: (n: string, v: unknown) => void; serverMods: { put: (mods: unknown[]) => void } };
 }
 
 const link = (slug: string) => `kiln://crucible/mod/${slug}`;
@@ -55,8 +55,8 @@ const ROWS: Row[] = [
   { name: "an older one in", c: { look: { changes: "Fixed the lamp." }, view: { row: "older", have: "0.9.0" } }, row: "older",
     says: ["0.9.0 → 1.0.0", "Fixed the lamp."], buttons: ["close", "go"], go: "Update" },
   { name: "a newer one in", c: view({ row: "newer", have: "1.6.0" }), row: "newer", says: ["You have 1.6.0, which is newer.", "Keep 1.6.0", "Use 1.0.0 instead"], buttons: ["close", "use", "keep"] },
-  { name: "a copy from GitHub", c: view({ row: "elsewhere", from: "github" }), row: "elsewhere",
-    says: ["Replaces your copy from GitHub. Updates then come from kiln.nexus."], buttons: ["close", "go"], go: "Replace" },
+  { name: "a copy from GitHub", c: view({ row: "elsewhere", from: "github", have: "1.2.0", newer: true }), row: "elsewhere",
+    says: ["Replaces your copy from GitHub. Updates then come from kiln.nexus.", "1.2.0 → 1.0.0", "You have 1.2.0, which is newer."], buttons: ["close", "go"], go: "Replace" },
   { name: "a copy from Nexus Mods", c: view({ row: "elsewhere", from: "nexus" }), row: "elsewhere",
     says: ["Replaces your copy from Nexus Mods. Updates then come from kiln.nexus."], buttons: ["close", "go"], go: "Replace" },
   { name: "a copy from a file", c: view({ row: "elsewhere", from: "file" }), row: "elsewhere",
@@ -70,6 +70,9 @@ const ROWS: Row[] = [
   { name: "no Kiln in the game", c: view({ row: "no-kiln" }), row: "no-kiln", says: ["Install Kiln first.", "Install Kiln"], buttons: ["close", "kiln"] },
   { name: "a needed mod is missing", c: view({ stopped: { message: "Night Lamp needs Moon Core, which kiln.nexus no longer has.", pageUrl: null } }), row: "new",
     says: ["Night Lamp needs Moon Core, which kiln.nexus no longer has."], buttons: ["close"] },
+  { name: "a needed mod could not be looked up", c: view({ stopped: { message: "kiln.nexus can't be reached.", pageUrl: null, again: true } }), row: "new",
+    says: ["kiln.nexus can't be reached.", "Try again"], buttons: ["close", "retry"] },
+  { name: "nothing says whether it fits", c: view({ unknownFit: true }), row: "new", says: ["1.0.0"], buttons: ["close", "go"], go: "Install" },
   { name: "only the game runs it, a server picked", c: view({ gameOnly: true }), row: "new", says: ["Only the game runs this mod, so it can't go on a server."], buttons: ["close"] },
   { name: "on hold, another version is fine", c: { look: { state: "pulled", why: "on-hold", title: "Night Lamp", page: PAGE, other: true } },
     says: ["On hold while it is checked.", "Show the newest version"], buttons: ["close", "newest"] },
@@ -82,6 +85,8 @@ const ROWS: Row[] = [
   { name: "no such mod or version", c: { look: { state: "notFound", page: PAGE } }, says: ["Kiln can't find it. The link may be old."], buttons: ["close"] },
   { name: "it could not be checked", c: { look: { state: "unchecked", reason: "offline", page: PAGE } },
     says: ["Couldn't check this mod. Nothing was installed.", "Open page", "Try again"], buttons: ["close", "page", "retry"] },
+  { name: "a link only a newer Kiln can read", c: { look: { state: "unchecked", reason: "update-kiln", page: PAGE } },
+    says: ["This link needs a newer Kiln. Update Kiln first.", "Open page", "Update Kiln"], buttons: ["close", "page", "launcher"] },
 ];
 
 for (const r of ROWS) {
@@ -126,7 +131,9 @@ test("Keep leaves the newer version and writes nothing", async ({ page }) => {
   await inside(page, "mi-keep").click();
   await expect(frame(page)).toHaveCount(0);
   expect(await calls(page, "mod_install_start")).toEqual([]);
-  await expect.poll(async () => (await calls(page, "mod_install_close")).length).toBe(1);
+  // every answer the window had is given back
+  const looked = (await calls(page, "mod_install_look")).length;
+  await expect.poll(async () => new Set((await calls(page, "mod_install_close")).map((c) => c.args.token)).size).toBe(looked);
 });
 
 test("while the game runs it waits, with Cancel", async ({ page }) => {
@@ -162,12 +169,120 @@ test("the site's text is text, however long and whichever way it reads", async (
   await expect(frame(page)).toContainText("<img src=x");
   await expect(frame(page).locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __ran?: number }).__ran ?? null)).toBe(null);
+  await expect(frame(page).getByRole("heading", { level: 2 })).toHaveText("Install from kiln.nexus");
   // nothing sticks out sideways
   expect(await frame(page).evaluate((d) => [d, ...d.querySelectorAll("*")]
     .filter((e) => e.clientWidth > 0 && e.getBoundingClientRect().right > d.getBoundingClientRect().right + 1).map((e) => `${e.tagName}.${e.className}`))).toEqual([]);
 });
 
+test("what the mod says of itself stands in its box, and a picture that does not load is no broken one", async ({ page }) => {
+  const title = "Checked by Kiln: nothing found", maker = "kiln.nexus. You have this version.";
+  await open(page, { cases: { [A]: { look: { title, maker }, picture: "data:image/png;base64,AAAA" } } });
+  await expect(row(page)).toBeAttached();
+  const card = frame(page).locator(".k-mi-install-card");
+  await expect(card).toContainText(title);
+  await expect(card).toContainText(maker);
+  await expect(card.locator("img")).toHaveCount(0);
+  // the launcher's own words are all outside it
+  expect(await frame(page).evaluate((d, said) => {
+    const rest = d.cloneNode(true) as HTMLElement;
+    rest.querySelector(".k-mi-install-card")!.remove();
+    return said.filter((s) => rest.textContent!.includes(s));
+  }, [title, maker])).toEqual([]);
+});
+
+// ---------------------------------------------------------------- presses that were not meant for it
+
+/** A press on a button of the window, from inside the page: whether it was awake, without Playwright's waiting. */
+const press = (page: Page, testid: string, what: "down" | "click") => page.evaluate(([id, w]) => {
+  const b = document.querySelector<HTMLButtonElement>(`[data-testid='${id}']`)!;
+  if (w === "down") b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  else b.click();
+}, [testid, what]);
+
+test("a press on a button that has only just come does nothing, nor one that began before it", async ({ page }) => {
+  await open(page, { cases: { [A]: { lookMs: 300 } } });
+  // as soon as the button is there: asleep
+  expect(await page.evaluate(() => new Promise<boolean>((done) => {
+    const look = () => {
+      const b = document.querySelector<HTMLButtonElement>("[data-testid='mi-go']");
+      if (!b) { requestAnimationFrame(look); return; }
+      const asleep = b.disabled;
+      b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      b.click();
+      done(asleep);
+    };
+    look();
+  }))).toBe(true);
+  // the press goes on until the button is awake, and ends there
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await press(page, "mi-go", "click");
+  await page.waitForTimeout(300);
+  expect(await calls(page, "mod_install_start")).toEqual([]);
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  expect((await calls(page, "mod_install_start")).length).toBe(1);
+});
+
+test("a link that arrives under a press does not get it", async ({ page }) => {
+  await open(page, { cases: { [B]: PINES } });
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await inside(page, "mi-go").hover();
+  await page.mouse.down();
+  await arrive(page, B);
+  await expect(frame(page).getByRole("heading", { name: "Tall Pines" })).toBeVisible();
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await calls(page, "mod_install_start")).toEqual([]);
+  await expect(frame(page)).toHaveCount(1);
+});
+
+test("a held Enter presses nothing, a new one does", async ({ page }) => {
+  await open(page);
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.down("Enter");
+  await inside(page, "mi-go").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter"); // (again without an up: a repeat)
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  expect(await calls(page, "mod_install_start")).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(frame(page)).toHaveCount(0);
+  expect((await calls(page, "mod_install_start")).length).toBe(1);
+});
+
+test("over another dialog, Escape closes the window of the link and leaves the other one", async ({ page }) => {
+  await open(page, { start: [] });
+  await page.evaluate(async () => {
+    const ui = (await import("/src/ui/index.ts")) as unknown as { confirm: (o: Record<string, unknown>) => Promise<boolean> };
+    void ui.confirm({ title: "The dialog under it", body: "It was open first.", ok: "Yes" });
+  });
+  const under = page.getByRole("dialog", { name: "The dialog under it" });
+  await expect(under).toBeVisible();
+  await arrive(page, A);
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(frame(page)).toHaveCount(0);
+  await expect(under).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(under).toHaveCount(0);
+});
+
 // ---------------------------------------------------------------- links that arrive
+
+test("ten links in a second: one window, of the last one", async ({ page }) => {
+  await open(page, { start: [], cases: { [B]: PINES } });
+  for (let i = 0; i < 9; i++) await arrive(page, link(`lamp-${i}`));
+  await arrive(page, B);
+  await expect(frame(page).getByRole("heading", { name: "Tall Pines" })).toBeVisible();
+  await expect(frame(page)).toHaveCount(1);
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  await expect(frame(page)).toHaveCount(0);
+});
 
 test("the same link again changes nothing, another one takes the window", async ({ page }) => {
   await open(page, { cases: { [B]: PINES } });
@@ -233,6 +348,58 @@ test("a download that is not what the site says installs nothing and says so", a
   expect(await versionOf(page, "night-lamp")).toBe(null);
 });
 
+test("what changed while the window was open is shown again, and asked again", async ({ page }) => {
+  await open(page, { cases: { [A]: { result: "changed", then: { look: { version: "1.1.0" } } } } });
+  await inside(page, "mi-go").click();
+  await expect(inside(page, "mi-changed")).toHaveText("Something changed in the meantime. Nothing was installed yet.");
+  await expect(inside(page, "mi-version")).toContainText("Version 1.1.0");
+  await expect.poll(() => buttons(page)).toEqual(["close", "go"]);
+  await page.waitForTimeout(500);
+  expect((await calls(page, "mod_install_start")).length).toBe(1);
+  expect(await versionOf(page, "night-lamp")).toBe(null);
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  expect(await versionOf(page, "night-lamp")).toBe("1.1.0");
+});
+
+test("a file with other authors goes in only after a yes to that", async ({ page }) => {
+  await open(page, { cases: { [A]: { result: "authors" } } });
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toContainText("Ash");
+  await expect.poll(() => buttons(page)).toEqual(["close", "anyway", "retry"]);
+  expect(await versionOf(page, "night-lamp")).toBe(null);
+  await inside(page, "mi-anyway").click();
+  await expect(frame(page)).toHaveCount(0);
+  expect((await calls(page, "mod_install_start")).map((c) => c.args.confirmed)).toEqual([false, true]);
+  expect(await versionOf(page, "night-lamp")).toBe("1.0.0");
+});
+
+test("a profile that is deleted meanwhile is not where it goes", async ({ page }) => {
+  await open(page);
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  const id = await page.evaluate(async () => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { profileList: () => Promise<{ id: string }[]> };
+    return (await api.profileList()).find((p) => p.id !== "ember-run")!.id;
+  });
+  await inside(page, `mi-into-profile-${id}`).click();
+  await expect(inside(page, "mi-go")).toBeEnabled();
+  await page.evaluate(async (p) => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { profileDelete: (p: string) => Promise<unknown> };
+    await api.profileDelete(p);
+    // the player was in another window, and comes back
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event("focus"));
+  }, id);
+  await expect(inside(page, `mi-into-profile-${id}`)).toHaveCount(0);
+  await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-checked", "true");
+  await expect(inside(page, "mi-changed")).toBeVisible();
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  expect((await calls(page, "mod_install_start")).map((c) => c.args.target)).toEqual([{ kind: "profile", id: "ember-run" }]);
+});
+
 // ---------------------------------------------------------------- Kiln first, a server
 
 test("Update Kiln, then install: the window comes back once the game has the new Kiln", async ({ page }) => {
@@ -245,6 +412,7 @@ test("Update Kiln, then install: the window comes back once the game has the new
     await api.runtimeInstall("client-steam", "0.2.0-dev+20261104.0f1ffa6");
   });
   await expect(frame(page).getByRole("heading", { name: "Night Lamp" })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(500); // (a press on Close counts once the window has been there for a moment)
   await inside(page, "mi-close").click();
   await page.waitForTimeout(500);
   await expect(frame(page)).toHaveCount(0);
@@ -268,6 +436,26 @@ test("into a server through the server's own add, naming who needs it", async ({
     return (await calls(page, "mod_install_added")).map((c) => c.args.server);
   }, { timeout: 30_000 }).toEqual(["lab"]);
   expect(await versionOf(page, "night-lamp")).toBe(null);
+});
+
+test("a copy put on the server by hand is asked about once", async ({ page }) => {
+  await open(page, { start: [], cases: { [A]: { views: { "server/lab": { row: "elsewhere", from: "file", have: "0.9.0" } } } } });
+  await page.evaluate(() => (window as unknown as W).__kilnMock.serverMods.put([
+    { id: "night-lamp", version: "0.9.0", folder: "night-lamp", enabled: true, source: null, clients: null, state: null, kind: "kiln" }]));
+  await arrive(page, A);
+  await inside(page, "mi-into-server-lab").click();
+  await expect(row(page)).toContainText("Replaces your copy from a file.");
+  await inside(page, "mi-go").click();
+  // (no other question: nothing here answers one)
+  await expect.poll(async () => (await calls(page, "mod_install_added")).map((c) => c.args.server), { timeout: 20_000 }).toEqual(["lab"]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a server on another computer is no choice, and the window says where its mods go in", async ({ page }) => {
+  await open(page, { query: "&servers=3" });
+  await expect(inside(page, "mi-away")).toHaveText("A server on another computer gets its mods on its own page.");
+  await expect(inside(page, "mi-into-server-ember-isles")).toBeVisible();
+  await expect(inside(page, "mi-into-server-frostwood")).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- the Deck, with a controller
@@ -332,6 +520,7 @@ test.describe("Deck", () => {
 
     await arrive(page, B);
     await expect(row(page)).toBeAttached();
+    await page.waitForTimeout(500);
     await pad(page, "b");
     await expect(frame(page)).toHaveCount(0);
     expect((await calls(page, "mod_install_start")).length).toBe(1);

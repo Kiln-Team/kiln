@@ -99,17 +99,23 @@ function useMeant(box: RefObject<HTMLElement | null>, what: unknown[]) {
       if (!e.repeat) press();
       else if (box.current?.closest('[role="dialog"]')?.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); }
     };
+    // (after the button's own handler: a press counts for one click)
+    const over = () => { began.current = null; };
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", key, true);
-    return () => { window.removeEventListener("pointerdown", press, true); window.removeEventListener("keydown", key, true); };
+    window.addEventListener("click", over);
+    return () => {
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("click", over);
+    };
   }, [box]);
-  // (a screen reader's press has no beginning)
-  const last = () => { const b = began.current; began.current = null; return b; };
   return {
     ready,
-    meant: () => { const b = last(); return ready && (!b || b.awake); },
+    // (a screen reader's press has no beginning)
+    meant: () => ready && (began.current?.awake ?? true),
     /** The window has been there for a moment: for Escape and B, and with `press` for the button Close. */
-    closes: (press = false) => ((press ? last()?.at : null) ?? performance.now()) - opened.current > SETTLE_MS,
+    closes: (press = false) => ((press ? began.current?.at : null) ?? performance.now()) - opened.current > SETTLE_MS,
   };
 }
 
@@ -183,6 +189,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const mine = [active.data?.profileId, profiles[0]?.id].find((id) => profiles.some((p) => p.id === id));
     const next: Target | null = mine ? { kind: "profile", id: mine } : servers?.[0] ? { kind: "server", id: servers[0].id } : null;
     if (next || target) setTarget(next);
+    if (target) setChanged(true);
   }, [working, target, profiles, servers, active.data, active.isPending, gameId, loading]);
 
   useEffect(() => {
@@ -226,14 +233,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           leave();
           setTimeout(() => sayResult(qc, at, result, !!view.keepsNone), 0);
         } else {
-          sayUpdated(qc, at, result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : [])), !!view.keepsNone, s("install.done", { name: about.title }));
+          sayUpdated(qc, at, result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : [])), !!view.keepsNone,
+            view.row === "older" ? undefined : s("install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
         }
       } else {
         const server = servers?.find((x) => x.id === target.id);
         const { refs } = await runTask<api.Fetched>(() => api.start(token, target, confirmed, gameId), { quiet: true });
         await refresh(qc).catch(() => {});
-        if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running: view.running }, refs, null, view.row === "elsewhere"))
+        // Replace was the yes to the link's own mods (a mod they need is named under its own list, and comes last)
+        const own = view.row === "elsewhere" ? refs.slice(0, refs.length - view.also.length) : [];
+        if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running: view.running }, refs, null, own))
           await api.added(token, target.id).catch(() => {});
       }
       leave();
