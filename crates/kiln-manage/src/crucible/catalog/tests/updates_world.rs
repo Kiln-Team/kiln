@@ -43,10 +43,12 @@ pub struct New<'a> {
     pub age: i64,
     /// (mod, the project that carries it)
     pub needs: &'a [(&'a str, Option<&'a str>)],
+    /// The catalog's kind word of the last mod; the others are Kiln mods.
+    pub kind: &'a str,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[] }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], kind: "kiln" }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest.
@@ -188,13 +190,14 @@ impl World {
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
         }).collect();
         let at = self.b.clock.load(Ordering::SeqCst);
-        let mut record = json!({"format": "crucible.mod-version", "id": mv, "project": project, "slug": v.project, "kind": "kiln",
+        let kind = |i: usize| if i + 1 == v.mods.len() { v.kind } else { "kiln" };
+        let mut record = json!({"format": "crucible.mod-version", "id": mv, "project": project, "slug": v.project, "kind": kind(0),
             "mod": v.mods[0], "version": v.version, "channel": if v.beta { "beta" } else { "release" },
             "files": [{"role": "primary", "name": format!("{}-{}.zip", v.project, v.version), "sha256": sha, "size": zip.len(),
                 "key": format!("f/{sha}.zip")}],
             "deps": deps, "api": v.api, "builds": ["any"], "side": "both", "published": at - v.age});
         if v.mods.len() > 1 {
-            record["parts"] = v.mods.iter().map(|m| json!({"kind": "kiln", "mod": m, "version": v.version, "side": "both", "api": v.api}))
+            record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": m, "version": v.version, "side": "both", "api": v.api}))
                 .collect::<Vec<_>>().into();
         }
         self.b.site.put(&record_url(&mv), ok(sign("signed-mod-version", record.to_string().as_bytes()).to_string().into_bytes()));

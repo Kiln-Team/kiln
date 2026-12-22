@@ -222,6 +222,11 @@ fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Re
         UpdateState::Available | UpdateState::NewUpload => {}
         UpdateState::Current if in_library => {}
         UpdateState::Current => return no(Why::NotNewer, format!("{name} has no newer version.")),
+        // the site offers nothing of the project any more: the mod's warning says so, and nothing failed to be asked
+        #[cfg(feature = "catalog")]
+        UpdateState::Unknown if of_site(s) && s.reason == Some(UnknownReason::ReleaseRemoved) => {
+            return no(Why::NotNewer, format!("{name} is not offered any more. What you have stays."));
+        }
         UpdateState::Unknown if s.reason == Some(UnknownReason::SourceConflict) => {
             return no(Why::NotChecked, format!("{name} now names another place to update from. Confirm it in the mod's menu, then check for updates again."));
         }

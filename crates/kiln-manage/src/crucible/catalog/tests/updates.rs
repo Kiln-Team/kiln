@@ -107,6 +107,8 @@ fn a_held_or_withdrawn_version_stays_and_is_not_offered() {
     assert_eq!((s.state, s.reason), (UpdateState::Unknown, Some(UnknownReason::ReleaseRemoved)), "{s:?}");
     let note = &w.notes()[0];
     assert_eq!((note.id.as_str(), note.gone, note.pulled, note.go_back.as_ref()), ("lamp", true, false, None));
+    // not a check that failed: nothing to try again
+    assert_eq!(w.plan(&["lamp"]).blocked[0].why, Why::NotNewer);
 
     let (mut w, first) = lamp("site-withdrawn");
     w.take_back("lamp", &first, "withdrawn");
@@ -398,4 +400,18 @@ fn needed_mods_come_along_and_a_missing_one_is_named() {
     assert_eq!(blocked.why, Why::Unavailable);
     assert!(blocked.message.contains("TALLOW") && blocked.message.contains("can't get from kiln.nexus"), "{}", blocked.message);
     assert_eq!(blocked.page_url.as_deref(), Some("https://example.org/tallow"));
+}
+
+#[test]
+fn a_kind_this_kiln_does_not_know_needs_a_newer_kiln() {
+    let (mut w, _) = lamp("site-kind");
+    // the mod itself, or one part of several
+    for (version, mods) in [("1.1.0", &["lamp"][..]), ("1.2.0", &["lamp", "glow"][..])] {
+        w.publish(New { kind: "hologram", ..new("lamp", version, mods) });
+        let plan = w.plan(&["lamp"]);
+        assert!(plan.groups.is_empty(), "{version}: {plan:?}");
+        let [blocked] = plan.blocked.as_slice() else { panic!("{version}: {plan:?}") };
+        assert_eq!(blocked.why, Why::NeedsNewerKiln, "{version}: {blocked:?}");
+        assert_eq!(w.mods(), ["lamp 1.0.0"]);
+    }
 }
