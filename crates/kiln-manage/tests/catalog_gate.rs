@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The catalog client (`src/crucible/catalog/`) is behind feature `catalog`: a build without it has none of its
-//! addresses, words, keys or format names, and nothing turns it on by default. This test runs without the feature.
+//! addresses, words, keys or format names, and nothing turns it on by default. This test runs without the feature and
+//! reads the sources: what is outside the client's folder says none of its words, and the folder is compiled only with
+//! the feature.
 
 use std::path::{Path, PathBuf};
 
@@ -22,44 +24,91 @@ const ITS_OWN: [&str; 13] = [
     "fPi5mG3YMsfYf6U61u+IpBJFpmp6wnCQGCrQFaLxvUM=",
 ];
 
+/// Where the programs that use this crate have their sources.
+const SOURCES: [&str; 4] = ["crates", "launcher", "runner", "tools"];
+
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+fn repo() -> PathBuf {
+    crate_dir().parent().and_then(Path::parent).unwrap().to_path_buf()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for e in std::fs::read_dir(dir).unwrap() {
-        let path = e.unwrap().path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+fn module() -> PathBuf {
+    repo().join("crates/kiln-manage/src/crucible/catalog")
+}
+
+fn read(path: &Path) -> String {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Files below `dir` that `wanted` takes, without what a build or a package manager made.
+fn files(dir: &Path, wanted: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let e = e.unwrap();
+        let (path, name) = (e.path(), e.file_name());
+        let kind = e.file_type().unwrap();
+        if kind.is_dir() {
+            if !["target", "node_modules", "dist", "gen", ".git"].iter().any(|n| name == *n) {
+                files(&path, wanted, out);
+            }
+        } else if kind.is_file() && wanted(&path) {
             out.push(path);
         }
     }
 }
 
+fn is_source(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["rs", "ts", "tsx", "js", "jsx", "mjs", "json", "html", "css", "toml", "conf", "nsi", "nsh", "wxs", "desktop", "py", "sh"].contains(&e)
+    })
+}
+
+/// The value of `CATALOG_KEY`, once it is filled in.
+fn shipped_key() -> Option<String> {
+    let keys = read(&module().join("keys.rs"));
+    let value = keys.split_once("pub const CATALOG_KEY: &str = \"").expect("CATALOG_KEY").1.split_once('"').unwrap().0;
+    (!value.is_empty()).then(|| value.to_string())
+}
+
 #[test]
 fn nothing_of_it_is_outside_its_folder() {
-    let src = crate_dir().join("src");
-    let module = src.join("crucible/catalog");
-    let mut files = Vec::new();
-    rust_files(&src, &mut files);
-    files.push(crate_dir().join("build.rs"));
+    let mut words: Vec<String> = ITS_OWN.iter().map(|w| w.to_string()).collect();
+    words.extend(shipped_key());
+    let mut sources = Vec::new();
+    for dir in SOURCES {
+        files(&repo().join(dir), &is_source, &mut sources);
+    }
+    // the front end, the launcher's Rust side and this crate are among them
+    for must in ["launcher/index.html", "launcher/src-tauri/Cargo.toml", "crates/kiln-manage/src/lib.rs", "runner/kilnctl/Cargo.toml"] {
+        assert!(sources.contains(&repo().join(must)), "{must} was not read");
+    }
+    let this = repo().join("crates/kiln-manage/tests/catalog_gate.rs");
     let mut found = Vec::new();
-    for file in files.iter().filter(|f| !f.starts_with(&module) && f.exists()) {
-        let text = read(file);
-        // the one line that names the module
-        let text = text.replace("pub mod catalog;", "");
-        for word in ITS_OWN {
-            if text.contains(word) {
-                found.push(format!("{}: {word}", file.display()));
-            }
+    for file in sources.iter().filter(|f| !f.starts_with(module()) && **f != this) {
+        let mut text = read(file);
+        if *file == repo().join("crates/kiln-manage/Cargo.toml") {
+            // a comment is in no build
+            text = manifest(&text).join("\n");
+        }
+        for word in words.iter().filter(|w| text.contains(w.as_str())) {
+            found.push(format!("{}: {word}", file.display()));
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The words are the client's: one that was renamed there would be looked for in vain.
+#[test]
+fn the_words_looked_for_are_the_ones_it_has() {
+    let mut sources = Vec::new();
+    files(&module(), &is_source, &mut sources);
+    let text: String = sources.iter().map(|f| read(f)).collect();
+    for word in ITS_OWN {
+        assert!(text.contains(word), "{word}");
+    }
 }
 
 #[test]
@@ -69,38 +118,92 @@ fn the_module_is_declared_only_with_its_feature() {
     let at = lines.iter().position(|l| *l == "pub mod catalog;").expect("the module is declared");
     assert!(lines[at - 1].starts_with("#[cfg(feature = \"catalog\")]"), "{}", lines[at - 1]);
     assert_eq!(lines.iter().filter(|l| l.ends_with("mod catalog;")).count(), 1);
+    // and no other file takes the folder in
+    let mut sources = Vec::new();
+    files(&repo().join("crates"), &|p| p.extension().is_some_and(|e| e == "rs"), &mut sources);
+    let this = repo().join("crates/kiln-manage/tests/catalog_gate.rs");
+    for file in sources.iter().filter(|f| !f.starts_with(module()) && **f != this) {
+        assert!(!read(file).contains("crucible/catalog"), "{}", file.display());
+    }
 }
 
 #[test]
 fn its_test_files_and_fixtures_are_in_test_code_only() {
-    let module = crate_dir().join("src/crucible/catalog");
-    for e in std::fs::read_dir(&module).unwrap() {
-        let path = e.unwrap().path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            let text = read(&path);
-            assert!(!text.contains("include_str!") && !text.contains("include_bytes!"), "{}", path.display());
-            assert!(!text.contains("fixtures/"), "{}", path.display());
-        }
+    let mut sources = Vec::new();
+    files(&module(), &|p| p.extension().is_some_and(|e| e == "rs"), &mut sources);
+    for path in sources.iter().filter(|p| !p.starts_with(module().join("tests"))) {
+        let text = read(path);
+        assert!(!text.contains("include_str!") && !text.contains("include_bytes!"), "{}", path.display());
+        assert!(!text.contains("fixtures/"), "{}", path.display());
     }
-    let text = read(&module.join("mod.rs"));
-    assert!(text.contains("#[cfg(test)]\nmod tests;") || text.contains("#[cfg(test)]\r\nmod tests;"));
+    let text = read(&module().join("mod.rs")).replace("\r\n", "\n");
+    assert!(text.contains("#[cfg(test)]\nmod tests;"));
 }
 
-/// Lines of a manifest without their comments.
-fn manifest(path: &Path) -> Vec<String> {
-    read(path).lines().map(|l| l.split(" #").next().unwrap_or("").trim().to_string()).filter(|l| !l.starts_with('#')).collect()
+/// A manifest's lines without their comments.
+fn manifest(text: &str) -> Vec<String> {
+    text.lines().map(|l| l.split(" #").next().unwrap_or("").trim().to_string()).filter(|l| !l.starts_with('#')).collect()
+}
+
+/// Whether a manifest turns this crate's feature on: `kiln-manage/catalog` in a feature, or `"catalog"` among the
+/// features of a `kiln-manage` dependency, on one line, over several, or as a table of its own.
+fn turns_it_on(text: &str) -> bool {
+    let lines = manifest(text);
+    let mut in_table = false;
+    let mut in_entry = false;
+    for line in &lines {
+        if line.ends_with(']') && line.strip_prefix('[').is_some_and(|l| l.starts_with(|c: char| c == '[' || c.is_ascii_alphabetic())) {
+            in_table = line.ends_with(".kiln-manage]");
+            in_entry = false;
+        }
+        in_entry |= line.starts_with("kiln-manage ") || line.starts_with("kiln-manage=") || line.starts_with("kiln-manage.");
+        if line.contains("kiln-manage/catalog") || line.contains("kiln-manage?/catalog") || ((in_table || in_entry) && line.contains("\"catalog\"")) {
+            return true;
+        }
+        // an entry over several lines ends where its table does
+        if in_entry && (line.ends_with('}') || (line.ends_with(']') && !line.contains('{')) || !line.contains(['{', '[', ',', '"'])) {
+            in_entry = false;
+        }
+    }
+    false
 }
 
 #[test]
 fn no_feature_and_no_program_turns_it_on() {
-    let own = manifest(&crate_dir().join("Cargo.toml"));
+    let own = manifest(&read(&crate_dir().join("Cargo.toml")));
     assert!(own.contains(&"default = []".to_string()));
     let naming: Vec<&String> = own.iter().filter(|l| l.contains("\"catalog\"") || l.contains("/catalog\"")).collect();
     assert!(naming.is_empty(), "{naming:?}");
-    let root = crate_dir().join("../..");
-    for other in ["launcher/src-tauri/Cargo.toml", "crates/kiln-cli/Cargo.toml", "runner/kilnctl/Cargo.toml"] {
-        for line in manifest(&root.join(other)) {
-            assert!(!(line.contains("kiln-manage") && (line.contains("\"catalog\"") || line.contains("kiln-manage/catalog"))), "{other}: {line}");
-        }
+    let mut manifests = vec![repo().join("Cargo.toml")];
+    for dir in SOURCES {
+        files(&repo().join(dir), &|p| p.file_name().is_some_and(|n| n == "Cargo.toml"), &mut manifests);
+    }
+    let users: Vec<&PathBuf> = manifests.iter().filter(|m| read(m).contains("kiln-manage")).collect();
+    assert!(users.len() >= 5, "{users:?}");
+    for user in users {
+        assert!(!turns_it_on(&read(user)), "{}", user.display());
+    }
+}
+
+#[test]
+fn every_way_to_turn_it_on_is_seen() {
+    for on in [
+        "[dependencies]\nkiln-manage = { path = \"x\", features = [\"zip\", \"catalog\"] }\n",
+        "[dependencies]\nkiln-manage = { path = \"x\", features = [\n    \"zip\",\n    \"catalog\",\n] }\n",
+        "[dependencies.kiln-manage]\npath = \"x\"\nfeatures = [\n  \"catalog\",\n]\n",
+        "[target.'cfg(windows)'.dependencies.kiln-manage]\nfeatures = [\"catalog\"]\n",
+        "[features]\nself-update = [\"kiln-manage/mod-updates\", \"kiln-manage/catalog\"]\n",
+        "[features]\nself-update = [\n  \"kiln-manage?/catalog\",\n]\n",
+        "[dependencies]\nkiln-manage.features = [\"catalog\"]\n",
+    ] {
+        assert!(turns_it_on(on), "{on}");
+    }
+    for off in [
+        // kiln-cli's own feature of that name
+        "[features]\ndefault = [\"catalog\", \"lint\"]\ncatalog = []\n[dependencies]\nkiln-manage = { path = \"x\", features = [\"full\"] }\n",
+        "[dependencies]\nkiln-manage = { path = \"x\" }\n[features]\ndefault = [\"catalog\"]\n",
+        "[dependencies]\n# kiln-manage/catalog\nkiln-manage = { path = \"x\" } # \"catalog\"\n",
+    ] {
+        assert!(!turns_it_on(off), "{off}");
     }
 }
