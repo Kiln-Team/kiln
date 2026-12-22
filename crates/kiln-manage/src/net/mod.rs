@@ -503,8 +503,9 @@ mod timeout_tests {
     #[test]
     fn a_silence_bound_leaves_the_whole_exchange_its_own_time() {
         let (silence, whole) = (Duration::from_secs(10), Duration::from_secs(60));
-        let limits = UreqTransport::limits_config(silence, silence, whole).timeouts();
-        assert_eq!((limits.connect, limits.recv_response, limits.per_read, limits.global), (Some(silence), Some(silence), Some(silence), Some(whole)));
+        let config = UreqTransport::limits_config(silence, silence, whole);
+        let limits = config.timeouts();
+        assert_eq!((limits.connect, limits.recv_response, config.timeout_per_read(), limits.global), (Some(silence), Some(silence), Some(silence), Some(whole)));
     }
 
     /// A server that accepts and never answers: the call fails within its bound instead of hanging. The listener is
