@@ -1,11 +1,14 @@
 // The windows a kiln:// link opens (src/shell/ModLinkHost.tsx) on the Deck, with a controller alone: they are mounted
-// beside the app, over whatever screen is there, and must have the controller while they are open.
+// beside the app, over whatever screen is there, and must have the controller while they are open. One picture (SHOTS=0
+// skips it).
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 type W = { __kilnMock: { emit: (n: string, v: unknown) => void }; __linkWindow?: string };
 type Kind = "unknown" | "review" | "locked";
+
+const SHOTS = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", ".out", "launcher", "link-windows");
 
 const emit = (page: Page, button: string, pressed: boolean) => page.evaluate(([b, p]) =>
   (window as unknown as W).__kilnMock.emit("kiln://gamepad", { kind: "button", button: b, pressed: p, repeat: false, device: "event9" }), [button, pressed] as const);
@@ -44,9 +47,9 @@ test("a mod by link: the box is ticked and Install pressed with the controller",
   expect(await at("mod-link-trust")).toBe(true);
   await pad(page, "a");
   await expect(page.getByTestId("mod-link-trust")).toBeChecked();
-  if (process.env.SHOTS_DIR) {
-    mkdirSync(process.env.SHOTS_DIR, { recursive: true });
-    await page.screenshot({ path: join(process.env.SHOTS_DIR, "deck-mod-link.png") });
+  if (process.env.SHOTS !== "0") {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, "deck-mod-link.png") });
   }
   for (const way of ["down", "right"]) if (!(await at("mod-link-install"))) await tap(page, way);
   expect(await at("mod-link-install")).toBe(true);

@@ -4,7 +4,8 @@
 //
 // Looked for: the site's address, its test ids, CSS classes and button ids, and its words in every language (a text
 // with a {placeholder} by its longest piece). A few words that today's launcher has anywhere else ("Install anyway") are
-// left out: they prove nothing. A whole sentence never is: one that stands elsewhere too was copied. Exit 0 clean, 1 hits, 2 bad use. A launcher binary carries its front end compressed: look at dist.
+// left out: they prove nothing. A whole sentence never is: one that stands elsewhere too was copied. Exit 0 clean,
+// 1 hits, 2 bad use. A launcher binary carries its front end compressed: look at dist.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
