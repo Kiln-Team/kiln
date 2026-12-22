@@ -1,6 +1,6 @@
-// The frame of the windows here: the desktop's Modal, or on the Deck a layer of its own that the controller drives (as
-// deck/ui.tsx's dialogs): the first useful button has the focus, B closes, the body scrolls with the right stick, and
-// the focus goes back where it was.
+// The frame of the windows here, and of the ones a link opens (shell/ModLinkHost.tsx, shell/DatapackHost.tsx): the
+// desktop's Modal, or on the Deck a layer of its own that the controller drives (as deck/ui.tsx's dialogs): the first
+// useful button has the focus, B closes, the body scrolls with the right stick, and the focus goes back where it was.
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import { candidates, focusEl, focusable } from "../deck/focus";
@@ -12,7 +12,7 @@ import { useT } from "../i18n";
 import { Modal, type ModalProps } from "../ui";
 import "./deck.css";
 
-export type FrameProps = Omit<ModalProps, "open" | "arch" | "locked"> & {
+export type FrameProps = Omit<ModalProps, "open" | "arch"> & {
   /** The hint bar's word for B (default "Close"). */
   backLabel?: string;
   /** What X and the like do in this window on the Deck. */
@@ -48,11 +48,11 @@ export function firstUseful(box: HTMLElement): HTMLElement | undefined {
     ?? all[0];
 }
 
-function DeckWindow({ title, children, footer, onClose, backLabel, actions, width, full }: FrameProps) {
+function DeckWindow({ title, children, footer, onClose, backLabel, actions, width, full, locked }: FrameProps) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const from = useRef(document.activeElement as HTMLElement | null);
-  useLayer(box, { actions: actions?.map((a) => ({ ...a, run: () => whenSettled(a.run) })), back: onClose, backLabel: backLabel ?? t("common.close"), modal: true });
+  useLayer(box, { actions: actions?.map((a) => ({ ...a, run: () => whenSettled(a.run) })), back: locked ? undefined : onClose, backLabel: locked ? undefined : backLabel ?? t("common.close"), modal: true });
   useStartFocus(box);
   useReturnFocus(from, box);
   return (

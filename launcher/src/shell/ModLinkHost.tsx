@@ -15,7 +15,8 @@ import { ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
 import { useT } from "../i18n";
-import { Banner, Button, KeyValue, Modal, runTask } from "../ui";
+import { Frame } from "../modInstall/Frame";
+import { Banner, Button, KeyValue, runTask } from "../ui";
 import { fmtBytes } from "../ui/format";
 import { useAddMods } from "./drop";
 import "../crucible/crucible.css";
@@ -49,10 +50,10 @@ export function ModLinkHost() {
 
 export function UnknownLink({ close }: { close: () => void }) {
   const t = useT();
-  return <Modal open onClose={close} title={t("modLink.unknownTitle")}
+  return <Frame onClose={close} title={t("modLink.unknownTitle")}
     footer={<Button variant="primary" onClick={close}>{t("common.ok")}</Button>}>
     <p data-testid="mod-link-unknown">{t("modLink.unknownText")}</p>
-  </Modal>;
+  </Frame>;
 }
 
 type Busy = "fetch" | "install" | null;
@@ -129,10 +130,10 @@ function ModLinkReview({ link, close, waiting, skipOthers }: { link: string; clo
           {t(busy === "fetch" ? "modLink.checking" : "modLink.check")}</Button>}
   </>;
 
-  return <Modal open onClose={cancel} locked={!!busy} title={t("modLink.title")} footer={footer}>
+  return <Frame onClose={cancel} locked={!!busy} title={t("modLink.title")} footer={footer} backLabel={t("common.cancel")}>
     <ModLinkBody info={info} fetched={fetched} trust={trust} onTrust={setTrust} disabled={!!busy} />
     {error && <div role="alert"><Banner tone="err">{error}</Banner></div>}
-  </Modal>;
+  </Frame>;
 }
 
 /** The modal's content for each step: the first look (`info`), then the review (`fetched`). */

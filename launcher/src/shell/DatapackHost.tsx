@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import { invalidateGame, qk, useGame, useGameStatus } from "../api/hooks";
 import { useT } from "../i18n";
-import { Banner, Button, Modal, runTask } from "../ui";
+import { Frame } from "../modInstall/Frame";
+import { Banner, Button, runTask } from "../ui";
 import { toast } from "../ui/Toast";
 
 export function DatapackHost() {
@@ -73,7 +74,7 @@ function DatapackReview({ link, close }: { link: string; close: () => void }) {
     }
   };
 
-  return <Modal open onClose={close} locked={busy} title={t("datapackImport.title")}
+  return <Frame onClose={close} locked={busy} title={t("datapackImport.title")} backLabel={t("common.cancel")}
     footer={<><Button disabled={busy} onClick={close}>{t("common.cancel")}</Button>
       {pack && <Button variant="primary" disabled={busy || !game || !reviewed || runtimeMissing}
         onClick={() => void add()}>{t(busy ? "datapackImport.adding" : reviewed?.kind === "library" ? "datapackImport.saveToLibrary" : reviewed?.previous ? "datapackImport.update" : "datapackImport.add")}</Button>}</>}>
@@ -91,7 +92,7 @@ function DatapackReview({ link, close }: { link: string; close: () => void }) {
       {runtimeMissing && <Banner tone="warn">{t("datapackImport.installKiln")}</Banner>}
     </> : !error && <p role="status">{t("datapackImport.loading")}</p>}
     {(targetError || error) && <div role="alert"><Banner tone="err">{targetError || error}</Banner></div>}
-  </Modal>;
+  </Frame>;
 }
 
 /** The two files Add writes, kept as escaped text even when a web link carries HTML. */
