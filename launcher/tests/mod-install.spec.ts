@@ -586,6 +586,9 @@ test.describe("Deck", () => {
   test("replacing a copy from elsewhere takes a held A, and B closes", async ({ page }) => {
     await open(page, { deck: true, cases: { [A]: view({ row: "elsewhere", from: "github" }) } });
     await expect(row(page)).toBeAttached();
+    // the hint for B says what the button says
+    await expect(inside(page, "mi-close")).toHaveText("Cancel");
+    await expect(page.locator(".deck-hint[data-hint='b']")).toHaveText("Cancel");
     await seek(page, "[data-deck-id='mi-go']");
     await pad(page, "a");
     expect(await calls(page, "mod_install_start")).toEqual([]);

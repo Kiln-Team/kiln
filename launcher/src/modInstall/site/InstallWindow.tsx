@@ -395,15 +395,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       </button>
     );
   };
+  // (the Deck's hint for B says the same word)
+  const leaves = working === "install" ? t("modInstall.window.background") : view || working ? t("common.cancel") : t("common.close");
   const footer = (
     <>
-      <Button variant="ghost" data-testid="mi-close" onClick={() => { if (closes(true)) leave(); }}>{working === "install" ? t("modInstall.window.background") : view || working ? t("common.cancel") : t("common.close")}</Button>
+      <Button variant="ghost" data-testid="mi-close" onClick={() => { if (closes(true)) leave(); }}>{leaves}</Button>
       {actions()}
     </>
   );
 
   return (
-    <Frame onClose={() => { if (closes()) leave(); }} title={s("install.title")} width={600} footer={footer} full>
+    <Frame onClose={() => { if (closes()) leave(); }} title={s("install.title")} width={600} footer={footer} backLabel={leaves} full>
       <div ref={box} className="k-mi k-mi-install" data-testid="install-window">
         {changed && <p className="k-mi-note warn" role="alert" data-testid="mi-changed">{s("install.changed")}</p>}
         {!about && name && <h3 className="k-mi-install-card k-mi-install-name" dir="auto">{name}</h3>}
