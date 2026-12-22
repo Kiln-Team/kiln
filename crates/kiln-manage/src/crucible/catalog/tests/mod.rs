@@ -8,6 +8,7 @@ mod envelope;
 mod feed;
 mod fixtures;
 mod hosts;
+mod install;
 mod keys;
 mod records;
 mod site;

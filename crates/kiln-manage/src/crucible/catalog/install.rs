@@ -234,6 +234,8 @@ pub struct View {
     pub stopped: Option<Stopped>,
     /// The project changed hands since the copy in the profile came in.
     pub new_owner: bool,
+    /// Its author withdrew this version: it is had only because the link names it, for a while yet.
+    pub withdrawn: bool,
     pub download_bytes: u64,
     /// A game of the profile runs: it goes in once that closes.
     pub running: bool,
@@ -276,11 +278,11 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
 
     let present: Vec<Have> = mods.iter().filter_map(|(k, id)| have(&profile, *k, id)).collect();
     // copies of this project's earlier versions that the new one no longer holds
-    let dropped: Vec<Have> = crate::manifest::ModKind::ALL
-        .into_iter()
-        .flat_map(|k| profile.mods.list(k).iter().filter_map(move |m| have(&profile, k, &m.id)))
-        .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project))
-        .collect();
+    let mut dropped: Vec<Have> = Vec::new();
+    for kind in ModKind::ALL {
+        dropped.extend(profile.mods.list(kind).iter().filter_map(|m| have(&profile, kind, &m.id))
+            .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project)));
+    }
     let same_file = |r: &LibraryRef| receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(record.primary().sha256.as_str());
     let is_this = |r: &LibraryRef| ledger.of(r).is_some_and(|c| c.project == project && c.is(&record.id)) || same_file(r);
     let of_this_project = |r: &LibraryRef| match ledger.of(r) {
@@ -423,6 +425,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         leaves: group.leaves.iter().map(|l| l.name.clone()).collect(),
         stopped,
         new_owner,
+        withdrawn: record.withdrawn,
         download_bytes,
         running: running.is_some(),
         server_bound: profile.server.is_some(),

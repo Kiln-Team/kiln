@@ -53,10 +53,12 @@ pub struct New<'a> {
     /// The site writes the mods' ids in capitals.
     pub capitals: bool,
     pub builds: &'a [&'a str],
+    /// One Kiln plugin DLL of this name and no manifest: a file that states no id of its own.
+    pub bare: Option<&'a str>,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"] }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
@@ -78,6 +80,16 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
             w.write_all(&data).unwrap();
         }
     }
+    w.finish().unwrap();
+    out.into_inner()
+}
+
+/// A zip with one Kiln plugin DLL and nothing that names it.
+fn bare_zip(dll: &str, version: &str) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut w = zip::ZipWriter::new(&mut out);
+    w.start_file(dll, zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(&crate::pe::build_test_dll(&["kiln_plugin_main"], version.as_bytes())).unwrap();
     w.finish().unwrap();
     out.into_inner()
 }
@@ -198,7 +210,10 @@ impl World {
     pub fn publish(&mut self, v: New) -> String {
         let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
         let project = id_of("prj_", v.project);
-        let zip = zip_of(v.mods, v.version, v.project, v.own, &[]);
+        let zip = match v.bare {
+            Some(dll) => bare_zip(dll, v.version),
+            None => zip_of(v.mods, v.version, v.project, v.own, &[]),
+        };
         let named = |m: &str| if v.capitals { m.to_uppercase() } else { m.to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
         let sha = crate::hash::sha256_hex(&zip);
@@ -234,8 +249,35 @@ impl World {
         } else {
             listed.release = Some(entry);
         }
+        self.page(v.project, &v.project.to_uppercase());
+        self.version_page(v.project, &mv, "published", at - v.age, v.mods);
         self.serve();
         mv
+    }
+
+    fn api(&self, path: &str, body: Value) {
+        self.b.site.put(&format!("{FROSTDEV}{path}"), ok(body.to_string().into_bytes()));
+    }
+
+    /// The project's page, as the API answers it.
+    pub fn page(&self, project: &str, title: &str) {
+        let body = json!({"id": id_of("prj_", project), "slug": project, "title": title, "summary": "", "icon": null,
+            "owner": {"name": "Ember"}, "team": null, "adult": false});
+        self.api(&format!("/projects/{project}"), body);
+    }
+
+    /// The version's page, as the API answers it; `at`: since when it is in `state`, milliseconds.
+    pub fn version_page(&self, project: &str, mv: &str, state: &str, at: i64, mods: &[&str]) {
+        let parts: Vec<Value> = if mods.len() > 1 {
+            mods.iter().map(|m| json!({"kind": "kiln", "mod": m, "name": format!("The {m}"), "version": "", "side": "both"})).collect()
+        } else {
+            Vec::new()
+        };
+        let when = crate::util::rfc3339(at / 1000);
+        self.api(&format!("/mod-versions/{mv}"), json!({"id": mv, "project": {"id": id_of("prj_", project), "slug": project, "title": project},
+            "version": "1.0.0", "channel": "release", "state": state, "stateAt": when, "published": when, "changelog": "Better lamps.",
+            "parts": parts, "deps": [], "checks": {"ok": true, "complete": true, "summary": {"passed": 3, "failed": 0, "unknown": 0}, "noCode": false},
+            "compat": {"state": "ok"}, "review": {"state": "done", "facts": []}}));
     }
 
     pub fn take_back(&mut self, project: &str, mv: &str, why: &str) {
