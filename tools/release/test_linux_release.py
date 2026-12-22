@@ -169,13 +169,34 @@ class LinuxReleaseTests(unittest.TestCase):
         problems = self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)
         self.assertTrue(any("lacks the GitHub beta update feed" in p for p in problems), problems)
 
-    def test_updater_scan_knows_the_installing_of_mod_updates(self):
-        marker = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["nexus"]
-        what, text = release.MOD_UPDATES
-        self.assertTrue(any(what in p for p in self.updater_check(marker + text)))
-        self.assertTrue(any(f"lacks {what}" in p for p in self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)))
-        engine = "".join(p.read_text(encoding="utf-8") for p in (HERE.parent.parent / "crates/kiln-manage/src/updates/before").glob("*.rs"))
-        self.assertIn(text.decode(), engine)
+    def test_updater_scan_knows_each_part_of_installing_mod_updates(self):
+        nexus = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["nexus"]
+        direct = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["direct"]
+        marks = [text for _, text in release.MOD_UPDATES]
+        for what, text in release.MOD_UPDATES:
+            # any one of them is enough to refuse a Nexus build
+            self.assertTrue(any(what in p for p in self.updater_check(nexus + b"\0" + text)), what)
+            # and a direct build without any one of them is missing part of the feature
+            rest = b"\0".join(m for m in marks if m != text)
+            lacks = self.updater_check(direct + b"\0" + rest, absent=False)
+            self.assertTrue(any(f"lacks {what}" in p for p in lacks), what)
+            self.assertFalse(any(f"lacks {w}" in p for p in lacks for w, t in release.MOD_UPDATES if t != text), lacks)
+
+    def test_each_mod_update_mark_is_still_in_the_code_it_stands_for(self):
+        # a file or a command as written, a serde key by its field: renaming either must change the list with it
+        repo = HERE.parent.parent
+        engine = repo / "crates/kiln-manage/src/updates"
+        sources = {
+            b"switching.json": (engine / "apply/switching.rs", '"switching.json"'),
+            b"dataSwapped": (engine / "before/store.rs", "data_swapped:"),
+            b"switchedOn": (engine / "history.rs", "switched_on:"),
+            b"sharedToo": (engine / "choice.rs", "shared_too:"),
+            b"kiln-update-stage": (engine / "apply/server/put.rs", '"kiln-update-stage"'),
+            b"mod_updates_apply_queued": (repo / "launcher/src-tauri/src/commands/mod_updates.rs", "fn mod_updates_apply_queued("),
+        }
+        self.assertEqual(sorted(sources), sorted(text for _, text in release.MOD_UPDATES))
+        for mark, (path, written) in sources.items():
+            self.assertIn(written, path.read_text(encoding="utf-8"), mark)
 
     def test_the_front_end_check_finds_the_words_of_installing_mod_updates(self):
         en = self.dir / "en.json"
@@ -198,8 +219,14 @@ class LinuxReleaseTests(unittest.TestCase):
         (dist / "index.js").write_text(json.dumps(words[:1]))
         self.assertNotEqual(run("--absent").returncode, 0)
         self.assertNotEqual(run("--present").returncode, 0)
+        # all the words, and no screen that says them
         (dist / "index.js").write_text(json.dumps(words))
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words) + ';t("modInstall.server.live")')
         self.assertEqual(run("--present").returncode, 0)
+        # a screen that came in past its stand-in: the words are left out all the same, its code asks for them
+        (dist / "index.js").write_text('const words={};x(t("modInstall.server.live"))')
+        self.assertNotEqual(run("--absent").returncode, 0)
         (dist / "index.js").unlink()
         self.assertNotEqual(run("--absent").returncode, 0, "no pages at all is not a clean build")
 

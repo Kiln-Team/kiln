@@ -631,8 +631,18 @@ UPDATE_FEEDS = [
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
 ]
-# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates); this is one of its sentences.
-MOD_UPDATES = ("installing mod updates (kiln_manage::updates)", b"has its own settings again.")
+# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates, and the launcher's commands for
+# it). One mark for each part only that has, none of them a sentence a player reads: a file it keeps, a key it writes, a
+# command. A direct build's launcher holds every one. Nothing in the Nexus Mods package may, and that includes the Kiln
+# runtime it carries: choose names no other part of Kiln has ("undo.json" is no mark, a runtime DLL holds it).
+MOD_UPDATES = [
+    ("updating mods: switching to the new versions (updates::apply)", b"switching.json"),
+    ("updating mods: the copy Undo goes back to (updates::before)", b"dataSwapped"),
+    ("updating mods: the list of updates (updates::history)", b"switchedOn"),
+    ("updating mods: automatic updates and choices (updates::auto, choice)", b"sharedToo"),
+    ("updating mods: a server's mods (updates::apply::server)", b"kiln-update-stage"),
+    ("updating mods: the launcher's commands (commands::mod_updates)", b"mod_updates_apply_queued"),
+]
 UPDATER_PLUGIN = ("the updater plugin (tauri-plugin-updater)", b"tauri-plugin-updater")
 LAUNCHER_BINARIES = ("kiln-launcher", "kiln-launcher.exe")
 BUILD_MARKERS = {
@@ -658,7 +668,7 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     pub = pubkey if pubkey is not None else open(pubkey_file, "rb").read().strip()
     if not pub:
         raise ValueError("empty updater public key")
-    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, MOD_UPDATES)]
+    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, *MOD_UPDATES)]
     needles.append(("the updater public key (tauri.conf.json)", pub, False))
     try:  # the key itself: the second line of the base64-decoded minisign public key file
         key_line = base64.b64decode(pub).splitlines()[1].strip()
@@ -846,6 +856,10 @@ def mod_update_sentences(path=MOD_UPDATE_WORDS):
     return sorted({s for s in leaves(own) if len(s) >= 20 and re.fullmatch(r"[A-Za-z0-9 ,.:]+", s) and s not in others})
 
 
+# A screen of installing mod updates asks for its words by name (`t("modInstall.…")`): its code alone, without the words.
+MOD_UPDATE_SCREEN = re.compile(rb"[\"'`]modInstall\.[A-Za-z]+(?:\.[A-Za-z]+)*")
+
+
 def cmd_frontend(a):
     needles = mod_update_sentences(a.words)
     if len(needles) < 10:
@@ -859,6 +873,11 @@ def cmd_frontend(a):
     if not pages:
         sys.exit(f"frontend: no built pages in {a.dist}")
     found = [s for s in needles if s.encode() in pages]
+    screens = sorted({m.group()[1:].decode() for m in MOD_UPDATE_SCREEN.finditer(pages)})
+    if a.absent and screens:
+        sys.exit(f"frontend: {a.dist}: the Nexus Mods build's pages hold screens of installing mod updates: {', '.join(screens[:8])}")
+    if a.present and not screens:
+        sys.exit(f"frontend: {a.dist}: no screen of installing mod updates in a direct build's pages")
     wrong = found if a.absent else [s for s in needles if s not in found]
     if wrong:
         for s in wrong[:20]:

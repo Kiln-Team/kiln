@@ -14,6 +14,7 @@ import { Frame } from "./Frame";
 import { HistoryWindow } from "./HistoryWindow";
 import { InstallHost } from "./site/InstallWindow";
 import { MatchWindow } from "./site/MatchWindow";
+import { ServerBackWindow } from "./Server";
 import { UndoWindow } from "./UndoWindow";
 import { UpdateWindow } from "./UpdateWindow";
 import { blockedSentence } from "./words";
@@ -21,7 +22,8 @@ import "./style.css";
 
 /** The mod a window was about. */
 const modOf = (win: Win): string | null =>
-  win.kind === "update" ? (win.mods?.[0] ?? null) : win.kind === "kiln" ? keyOf(win.blocked) : win.kind === "undo" && win.preview.mods.length === 1 ? keyOf(win.preview.mods[0]) : null;
+  win.kind === "update" ? (win.mods?.[0] ?? null) : win.kind === "kiln" ? keyOf(win.blocked) : win.kind === "undo" && win.preview.mods.length === 1 ? keyOf(win.preview.mods[0])
+    : win.kind === "server-back" && win.preview.entry.mods.length === 1 ? keyOf(win.preview.entry.mods[0]) : null;
 
 /** The button that opened a window often goes with it (the mod is updated now): the keyboard goes on at that mod's row,
  *  else at the list's own buttons, not at the top of the page. */
@@ -71,6 +73,7 @@ function Direct() {
     if (win.kind === "undo") return <UndoWindow key={seq} win={win} />;
     if (win.kind === "history") return <HistoryWindow key={seq} win={win} />;
     if (win.kind === "match") return <MatchWindow key={seq} win={win} />;
+    if (win.kind === "server-back") return <ServerBackWindow key={seq} win={win} />;
     const b = win.blocked;
     return (
       <Frame onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>

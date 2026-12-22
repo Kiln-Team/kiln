@@ -4501,11 +4501,66 @@
     },
     "typeToConfirm": "Escribir el nombre de un mod para quitarlo",
     "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
+    "sections": {
+      "general": {
+        "title": "General"
+      },
+      "mods": {
+        "title": "Mods y perfiles",
+        "say": "{name} está cargado en este juego. Aquí también están el comportamiento de los mods nuevos y la biblioteca con su carpeta de datos.",
+        "sayNone": "No hay ningún perfil cargado en este juego: su carpeta decide qué mods se ejecutan."
+      },
+      "game": {
+        "title": "Juego y Kiln"
+      },
+      "graphics": {
+        "title": "Gráficos"
+      },
+      "online": {
+        "title": "Actualizaciones y en línea"
+      },
+      "advanced": {
+        "title": "Avanzado"
+      }
+    },
+    "summary": {
+      "fireOn": "fuego encendido",
+      "fireOff": "fuego apagado",
+      "deck": {
+        "auto": "Modo Deck: auto",
+        "deck": "Modo Deck: siempre",
+        "desktop": "Modo Deck: desactivado"
+      },
+      "loaded": "{name} cargado",
+      "mods": {
+        "one": "{count} mod",
+        "other": "{count} mods"
+      },
+      "noProfile": "Ningún perfil cargado",
+      "kiln": "Kiln {version}",
+      "noKiln": "Kiln no instalado",
+      "noGame": "Juego no encontrado",
+      "noClient": "Sin cliente del juego",
+      "upscaler": {
+        "game": "FSR 3 del juego",
+        "amd": "AMD FSR",
+        "xess": "Intel XeSS"
+      },
+      "cap": "límite de {fps} FPS",
+      "noCap": "sin límite de FPS",
+      "nexusBuild": "Actualizaciones en Nexus Mods",
+      "nexusOut": "Nexus: sin sesión iniciada",
+      "advanced": "Renderizado, sandbox, kiln.json"
+    },
     "rows": {
       "backUpSaves": "Desactivado: Jugar no copia tus partidas.",
       "backUpSavesMore": "Kiln copia tus partidas al jugar cuando los mods cambiaron o cuando el juego arranca sin sus mods. Si lo desactivas, haz tu propia copia de seguridad. Las copias que haces en la página Partidas y su restauración funcionan como antes. Un mundo guardado sin sus mods puede perder lo que estos añadieron.",
       "removeReplaced": "Tras actualizar, quitar de la Biblioteca las versiones sin usar, salvo las guardadas para volver a una versión anterior.",
       "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Esta actualización también elimina las copias anteriores que deja fuera del número elegido. Desactivado: las versiones antiguas permanecen hasta Limpiar.",
+      "folderNotes": "Cada nota se muestra una vez, cuando es nueva.",
+      "dailyUpdates": "Lee las páginas de tus mods. Nunca instala nada.",
+      "typeToConfirm": "Desactivado: quitar un mod es un clic.",
+      "keepVersions": "Por mod, para Revertir en su menú. 0 no conserva ninguna.",
       "steamcmd": "Instala y actualiza tus servidores dedicados.",
       "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH.",
       "trayKeep": "Cerrar la ventana oculta Kiln en la bandeja. Sal desde su icono.",
@@ -4519,9 +4574,40 @@
       "tabs": "Elige qué páginas tienen pestaña. Una página oculta se sigue abriendo desde sus enlaces.",
       "tabsMore": "Perfiles, Catálogo, Runtime, Conflictos y Comunidad empiezan ocultas. La pestaña de una página oculta aparece mientras esa página está abierta, y la de Comunidad vuelve mientras el soporte de Kiln tenga una respuesta nueva para ti. Las actualizaciones del launcher mantienen las pestañas que elegiste."
     },
+    "more": "Más",
+    "less": "Menos",
+    "version": "Launcher {version}",
+    "nav": {
+      "label": "Secciones de configuración",
+      "groups": "Grupos de {section}",
+      "hits": {
+        "one": "{section}: {count} resultado",
+        "other": "{section}: {count} resultados"
+      }
+    },
+    "search": {
+      "label": "Buscar",
+      "key": "Ctrl F",
+      "clear": "Borrar la búsqueda",
+      "title": "Búsqueda",
+      "found": {
+        "one": "{count} ajuste coincide con «{query}».",
+        "other": "{count} ajustes coinciden con «{query}»."
+      },
+      "allIn": "Todo en {section}.",
+      "change": {
+        "one": "Cámbialo aquí o ábrelo en su sitio.",
+        "other": "Cámbialos aquí o abre uno en su sitio."
+      },
+      "none": "Nada coincide con «{query}».",
+      "foot": "La búsqueda lee el nombre de cada ajuste, su línea de ayuda y su texto de «Más», en el idioma del launcher. Enter abre la mejor coincidencia; Esc borra la búsqueda.",
+      "inMore": "En «Más»:",
+      "openIn": "Abrir en {section}"
+    },
     "groups": {
       "tray": "Bandeja y notificaciones",
       "assistants": "Asistentes de IA",
+      "adding": "Añadir y quitar mods",
       "tabs": "Pestañas"
     },
     "tray": {
@@ -5616,6 +5702,7 @@
       "emfTooNew": "Necesita {dep}; tienes {found}, que es demasiado nuevo.",
       "emfWithEmf": "Viene con la versión de EMF: añade el zip de EMF con Añadir mods.",
       "emfUpdateWithEmf": "Una versión más nueva viene con la de EMF: añade el zip de EMF con Añadir mods.",
+      "emfLuaKiln": "Kiln ya trae esta versión: actualiza Kiln y quita el mod lua propio de EMF si lo añadiste.",
       "emfSwitchOn": "Actívalo en esta lista.",
       "emfNotLoadingTip": "Su propia fila dice por qué.",
       "emfTooNewTip": "Busca una actualización de este mod.",
@@ -9634,7 +9721,7 @@
       "no": "Esta actualización ya no se puede deshacer.",
       "backTo": "{name} vuelve a {version}.",
       "asBefore": "{name} vuelve a como estaba.",
-      "settingsGone": "La copia de su configuración se limpió, así que la configuración se queda como está.",
+      "settingsGone": "La copia de sus ajustes se limpió, así que los ajustes se quedan como están.",
       "dataOf": "Datos de {name}",
       "keepData": "Conservar los datos de hoy",
       "oldData": "Usar los datos de antes",
@@ -9656,7 +9743,65 @@
       "sharedHint": "Déjalo desactivado salvo que sepas que tu servidor acepta otra versión.",
       "newer": "Un Kiln Launcher más nuevo guardó estas opciones, así que las actualizaciones automáticas están desactivadas.",
       "unreadable": "Kiln no puede leer las opciones guardadas, así que las actualizaciones automáticas están desactivadas. Al cambiar una se guardan de nuevo.",
-      "notSaved": "La opción no se guardó"
-    }
+      "notSaved": "La opción no se guardó",
+      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así una vez al día mientras estén activadas las actualizaciones automáticas. La comprobación solo lee las páginas que indican tus mods."
+    },
+    "server": {
+      "live": "Listo. Se activa en el próximo reinicio.",
+      "partWaiting": "Puede que solo una parte esté en el servidor. Retírala, o reinicia el servidor y mira qué se carga.",
+      "takeBack": "Retirar",
+      "takenBack": "Retirado. El servidor se queda con la versión que tiene.",
+      "backAtRestart": "Vuelve atrás en el próximo reinicio: {names}",
+      "backStaged": "El servidor sigue en marcha. Vuelve atrás en el próximo reinicio.",
+      "loaded": "Cargado en el último arranque: {names}",
+      "quiet": "Ahora en el servidor: {names}. El servidor no dice si se ha cargado.",
+      "half": "Solo se cargó parte de la actualización. No se cargaron: {names}",
+      "noneLoaded": "La actualización no se cargó: {names}",
+      "says": "El servidor dice sobre {name}: {why}",
+      "takeAll": "Retirar toda la actualización",
+      "planStaged": "El servidor sigue en marcha. La actualización se activa en su próximo reinicio.",
+      "auto": "Actualizar solos los mods de este servidor",
+      "autoHint": "Solo los mods puestos en Automáticas, y nunca uno que también necesiten los jugadores. Kiln nunca reinicia el servidor para ello.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod se actualizó solo.",
+        "other": "{server}: {count} mods se actualizaron solos."
+      },
+      "autoUpdatedMany": {
+        "one": "Los mods se actualizaron solos en {count} servidor.",
+        "other": "Los mods se actualizaron solos en {count} servidores."
+      },
+      "playersToo": "Los jugadores también actualizan",
+      "settingsAsk": "Los ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
+      "settingsKeep": "Conservar los ajustes de hoy",
+      "settingsBefore": "Usar los ajustes de antes",
+      "settingsKept": "Kiln guarda el otro juego de ajustes. No toca mundos ni partidas.",
+      "settingsByHand": "Los ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
+      "why": {
+        "needsStop": "{name} solo puede cambiar con el servidor parado. Páralo y luego actualiza.",
+        "byHand": "{name} se puso a mano en este servidor. Actualízalo desde la lista de mods del servidor, que pregunta antes.",
+        "asksFirst": "{name} cambia algo a los jugadores cuando entran, así que nunca se actualiza solo."
+      },
+      "short": {
+        "needsStop": "Para antes el servidor",
+        "byHand": "Puesto a mano",
+        "asksFirst": "Pregunta antes de cambiar"
+      },
+      "trouble": {
+        "silent": "El servidor no responde. Comprueba que está en marcha y que puedes llegar a él, y vuelve a intentarlo.",
+        "tooOld": "El Kiln de este servidor es demasiado antiguo para actualizar en marcha. Para el servidor y luego actualiza.",
+        "refused": "El servidor no lo aceptó: {message}",
+        "diskFull": "El disco del servidor está lleno. Libera espacio y vuelve a intentarlo.",
+        "rights": "Kiln no puede escribir en la carpeta del servidor. Comprueba de quién es y vuelve a intentarlo.",
+        "part": "La conexión se cortó a la mitad. Puede que solo una parte de esta actualización esté en el servidor. Cuando vuelva a responder, retira la actualización, o reinicia el servidor y mira qué se carga.",
+        "needsStop": "Esto solo puede cambiar con el servidor parado. Páralo y vuelve a intentarlo.",
+        "busy": "Hay otra actualización de este servidor en curso. Vuelve a intentarlo en un momento."
+      },
+      "unknown": {
+        "one": "Kiln no puede saber si {count} de estos mods sirve para este servidor.",
+        "other": "Kiln no puede saber si {count} de estos mods sirven para este servidor."
+      },
+      "unknownFit": "Kiln no puede saber si {name} {version} sirve para este servidor."
+    },
+    "whereHint": "Kiln busca ahí versiones más nuevas y descarga desde ahí cuando se actualiza el mod."
   }
 }

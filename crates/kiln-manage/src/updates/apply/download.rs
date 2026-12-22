@@ -25,14 +25,14 @@ fn download_dir(dirs: &DataDirs) -> PathBuf {
 }
 
 /// A group whose own downloads are in the Library.
-struct Got {
-    group: String,
-    mods: Vec<ReadyMod>,
+pub(super) struct Got {
+    pub(super) group: String,
+    pub(super) mods: Vec<ReadyMod>,
     /// What the archives held besides: they can satisfy a dependency.
-    extras: Vec<LibraryRef>,
-    notes: Vec<String>,
-    leaving: Vec<LeavingMod>,
-    from_site: Vec<SiteVersion>,
+    pub(super) extras: Vec<LibraryRef>,
+    pub(super) notes: Vec<String>,
+    pub(super) leaving: Vec<LeavingMod>,
+    pub(super) from_site: Vec<SiteVersion>,
 }
 
 /// An error that asks the player about a mod says which one: the yes is for that mod alone.
@@ -121,7 +121,7 @@ pub(crate) fn drop_old(dirs: &DataDirs) {
 
 // ------------------------------------------------------------------------------------------------ one group
 
-fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dyn Progress) -> Result<Got> {
+pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dyn Progress) -> Result<Got> {
     let mut got = Got { group: group.id.clone(), mods: Vec::new(), extras: Vec::new(), notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new() };
     for m in &group.mods {
         canceled(progress)?;
@@ -387,7 +387,7 @@ fn nexus_file(ctx: &Ctx, m: &PlanMod, mod_id: &str, file_id: &str, chain_id: &st
 // ------------------------------------------------------------------------------------------------ groups together
 
 /// Groups that need each other in their new versions become one: they go together or not at all.
-fn merged(dirs: &DataDirs, mut got: Vec<Got>) -> Result<Vec<Got>> {
+pub(super) fn merged(dirs: &DataDirs, mut got: Vec<Got>) -> Result<Vec<Got>> {
     let links = |a: &Got, b: &Got| {
         a.mods.iter().any(|m| needs(dirs, &m.to).iter().any(|(id, _)| b.mods.iter().any(|o| o.kind == m.kind && &o.id == id)))
     };
@@ -432,7 +432,7 @@ pub(super) fn changed(profile: &Profile, mods: &[ReadyMod], leaving: &[LeavingMo
     out
 }
 
-fn satisfies(version: &str, range: &str) -> bool {
+pub(super) fn satisfies(version: &str, range: &str) -> bool {
     match (VersionRange::try_parse(range), version_of(version)) {
         (Ok(range), Some(v)) => range.satisfies(&v),
         _ => true,
@@ -473,7 +473,7 @@ fn taken_back(ctx: &Ctx, r: &LibraryRef) -> bool {
 /// Adds what the new versions need and the profile does not have on: from the archives, the profile's switched-off mods
 /// or the Library. What cannot be found is left for the check that follows to report. A mod the player wants to stay,
 /// or a pack brings, keeps its version.
-fn complete(ctx: &Ctx, profile: &Profile, group: &mut Got) -> Result<()> {
+pub(super) fn complete(ctx: &Ctx, profile: &Profile, group: &mut Got) -> Result<()> {
     let dirs = ctx.dirs;
     let library: Vec<LibraryRef> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version, hash: v.hash }))
