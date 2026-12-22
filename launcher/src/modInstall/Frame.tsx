@@ -81,7 +81,8 @@ function useStartFocus(box: RefObject<HTMLDivElement | null>) {
       mine.current = pick;
       focusEl(pick);
     };
-    const onFocus = (e: FocusEvent) => { if (e.target !== mine.current) acted.current = true; };
+    // (the first focus of all is the launcher's too, whichever part of it was quicker: the player had nothing to move)
+    const onFocus = (e: FocusEvent) => { if (!mine.current) mine.current = e.target as HTMLElement; else if (e.target !== mine.current) acted.current = true; };
     const onClick = () => { acted.current = true; };
     el.addEventListener("focusin", onFocus);
     el.addEventListener("click", onClick);
