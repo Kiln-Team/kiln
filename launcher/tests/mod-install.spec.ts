@@ -255,8 +255,9 @@ test("a held Enter presses nothing, a new one does", async ({ page }) => {
 
 test("over another dialog, Escape closes the window of the link and leaves the other one", async ({ page }) => {
   await open(page, { start: [] });
+  await page.goto("/?look=new#/servers/lab/mods"); // (a page with a place for such a dialog)
   await page.evaluate(async () => {
-    const ui = (await import("/src/ui/index.ts")) as unknown as { confirm: (o: Record<string, unknown>) => Promise<boolean> };
+    const ui = (await import("/src/admin/ui/index.tsx")) as unknown as { confirm: (o: Record<string, unknown>) => Promise<boolean> };
     void ui.confirm({ title: "The dialog under it", body: "It was open first.", ok: "Yes" });
   });
   const under = page.getByRole("dialog", { name: "The dialog under it" });
@@ -272,10 +273,11 @@ test("over another dialog, Escape closes the window of the link and leaves the o
 
 // ---------------------------------------------------------------- links that arrive
 
-test("during the first setup there is no place for it yet, and the setup goes on", async ({ page }) => {
+test("during the first setup only a server on this PC can take it, and the setup goes on", async ({ page }) => {
   await open(page, { query: "&mock=fresh" });
-  await expect(frame(page)).toContainText("Install Kiln first.");
-  await expect.poll(() => buttons(page)).toEqual(["close"]);
+  await expect(row(page)).toBeAttached();
+  await expect(frame(page).getByRole("radio")).toHaveCount(1);
+  await expect(inside(page, "mi-into-server-lab")).toHaveAttribute("aria-checked", "true");
   const under = page.url();
   await page.waitForTimeout(500);
   await page.keyboard.press("Escape");
@@ -501,7 +503,8 @@ test.describe("Deck", () => {
       await pad(page, "down");
       if (await page.evaluate((e) => e === document.activeElement, was)) await pad(page, "right");
     }
-    expect(await at(page, selector), `the controller reaches ${selector}`).toBe(true);
+    const is = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120));
+    expect(await at(page, selector), `the controller reaches ${selector}, and is on ${is}`).toBe(true);
   }
 
   test("a full page: Close while it looks, a press too many installs nothing, A on Install does", async ({ page }) => {
