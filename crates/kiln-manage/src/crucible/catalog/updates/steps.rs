@@ -240,6 +240,9 @@ impl Site<'_> {
                 .filter(|r| in_library(self.client.dirs, r) && !self.taken_back(r))
                 .max_by(|a, b| crate::bundle::compare_versions(&a.version, &b.version));
             if let Some(r) = held {
+                // (what it needs itself may not be there any more)
+                let known = self.ledger().of(&r).and_then(|c| self.client.kept_record(&c.version_id).or_else(|| self.record_of(&c.project, &c.version_id).ok()));
+                queue.extend(known.iter().flat_map(|found| &found.deps).map(|d| (d.clone(), name.clone())));
                 out.push(Addition { kind, id: r.id, name, version: r.version, source: Source::Library { hash: r.hash }, needed_by: Some(needed_by) });
                 continue;
             }

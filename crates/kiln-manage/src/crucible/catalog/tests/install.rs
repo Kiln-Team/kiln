@@ -455,7 +455,7 @@ fn what_is_not_as_the_window_said_is_asked_again() {
     assert!(w.mods().is_empty());
 
     // a new owner, and a version taken down: the look itself is too old
-    for (tag, reason) in [("owner", Some("new-owner")), ("down", None)] {
+    for (tag, reason) in [("owner", Some("new-owner")), ("down", Some("revoked"))] {
         let mut w = world(&format!("changed-{tag}"));
         let mv = w.publish(new("lamps", "1.0.0", &["lamp"]));
         let (found, (said, _)) = (w.found("lamps", None), w.view("lamps", None));
@@ -513,19 +513,34 @@ fn undo_takes_every_mod_that_came_along_and_leaves_what_is_used() {
     w.publish(New { needs: &[("core", Some("core"))], stated: true, ..new("oil", "1.0.0", &["oil"]) });
     w.publish(New { needs: &[("oil", Some("oil")), ("core", Some("core"))], stated: true, ..new("lamps", "1.0.0", &["lamp"]) });
     let profile = |w: &World| std::fs::read_dir(w.b.dirs.profile(&w.pid)).unwrap().map(|e| e.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
-    let game = |w: &World| w.files_now().into_keys().filter(|p| p.starts_with(&w.game.path.display().to_string())).collect::<Vec<_>>();
+    // (files: the empty folder that the profile's mods are laid out in stays)
+    let game = |w: &World| w.files_now().into_iter().filter(|(p, hash)| !hash.is_empty() && p.starts_with(&w.game.path.display().to_string())).map(|(p, _)| p).collect::<Vec<_>>();
     let before = (profile(&w), game(&w));
     let history = updated(&w.press("lamps", None, false));
     assert_eq!(w.mods(), ["core 1.0.0", "lamp 1.0.0", "oil 1.0.0"]);
     w.undo(history);
     assert!(w.mods().is_empty(), "{:?}", w.mods());
-    assert_eq!((profile(&w), game(&w)), before, "no folder and no file of them stays");
+    assert_eq!((profile(&w), game(&w)), before, "no settings folder and no file of them stays");
 
     // a mod that came later uses the core
     let history = updated(&w.press("lamps", None, false));
     w.from_file_that_needs(&["stove"], "1.0.0", "mine", &["core"]);
     w.undo(history);
     assert_eq!(w.mods(), ["core 1.0.0", "stove 1.0.0"]);
+}
+
+#[test]
+fn a_needed_mod_from_the_library_brings_what_it_needs_itself() {
+    let mut w = world("needs-library");
+    w.publish(new("core", "1.0.0", &["core"]));
+    w.publish(New { needs: &[("core", Some("core"))], stated: true, ..new("oil", "1.0.0", &["oil"]) });
+    w.publish(New { needs: &[("oil", Some("oil"))], stated: true, ..new("lamps", "1.0.0", &["lamp"]) });
+    w.undo(updated(&w.press("lamps", None, false)));
+    assert!(w.mods().is_empty());
+    let (view, _) = w.view("lamps", None);
+    assert_eq!((view.row, view.also.iter().map(|a| a.needed_by.as_str()).collect::<Vec<_>>()), (Row::InLibrary, vec!["LAMPS", "oil"]));
+    updated(&w.press("lamps", None, false));
+    assert_eq!(w.mods(), ["core 1.0.0", "lamp 1.0.0", "oil 1.0.0"]);
 }
 
 #[test]
@@ -550,9 +565,9 @@ fn a_part_from_elsewhere_and_a_version_published_twice_are_told_apart() {
 
     // a version text that is no number: what the project offers now is the newer one
     let mut w = world("no-number");
-    let first = w.publish(new("lamps", "spring", &["lamp"]));
+    let first = w.publish(New { own: &[("lamp", "1.0.0")], ..new("lamps", "spring", &["lamp"]) });
     updated(&w.press("lamps", None, false));
-    w.publish(new("lamps", "autumn", &["lamp"]));
+    w.publish(New { own: &[("lamp", "1.0.1")], ..new("lamps", "autumn", &["lamp"]) });
     assert_eq!(w.row("lamps"), Row::Older { have: "spring".into() });
     updated(&w.press("lamps", None, false));
     assert_eq!(w.view("lamps", Some(&first)).0.row, Row::Newer { have: "autumn".into() });
@@ -563,7 +578,7 @@ fn a_linked_mod_from_another_source_still_asks() {
     let mut w = world("linked");
     let lamp = w.from_file(&["lamp"], "0.9.0", "mine");
     w.publish(new("lamps", "1.0.0", &["lamp"]));
-    w.questions();
+    w.check();
     assert!(w.answer("lamp", true));
     assert_eq!(w.row("lamps"), Row::Older { have: "0.9.0".into() });
     crate::updates::receipt::capture_github(&w.b.dirs, &lamp, "ember/lamp", "1", "v0.9.0", "2", &"b".repeat(64)).unwrap();
