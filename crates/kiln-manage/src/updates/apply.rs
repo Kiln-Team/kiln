@@ -15,9 +15,15 @@ mod download;
 pub(crate) use download::{alone, drop_old, pinned_file};
 mod env;
 mod planning;
+#[cfg(feature = "catalog")]
+mod site;
 mod switching;
 
-pub(super) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
+#[cfg(feature = "catalog")]
+pub use site::{SiteLocal, SiteRelease, SiteSteps};
+#[cfg(feature = "catalog")]
+pub(crate) use env::{change_notes, shown, version_of};
+pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
 pub use switching::{stop_for_tests, Step};
 
@@ -48,6 +54,9 @@ pub struct Ctx<'a> {
     /// Does this game run now? The launcher asks the process list. A game that is being started counts: its mods are read
     /// before its process can be seen.
     pub running: &'a dyn Fn(&GameInstall) -> Result<bool>,
+    /// The client of the site that publishes mods. None: off in this build.
+    #[cfg(feature = "catalog")]
+    pub site: Option<&'a dyn SiteSteps>,
 }
 
 // ------------------------------------------------------------------------------------------------ plan
@@ -73,6 +82,81 @@ pub enum Source {
     Crucible { pack_id: String, pack_name: String, version_id: String, sha256: String, size: u64 },
     /// The Library already has the newest version (another profile was updated): nothing to download.
     Library { hash: String },
+    /// A version of a project on the site that publishes mods; its signed record names the file.
+    #[cfg(feature = "catalog")]
+    Catalog {
+        project: String,
+        version_id: String,
+        /// The mod's own version in that download: what the profile will have.
+        version: String,
+        sha256: String,
+        size: u64,
+        /// The project's beta, offered because it has no release.
+        beta: bool,
+        /// When the site signed the list the version was found in (Unix seconds).
+        signed: i64,
+        /// Kiln saw the copy the profile has come from this project. None: it was only matched by its name.
+        same_source: Option<bool>,
+        /// The project has another owner than when the copy was installed. None: not known.
+        owner_changed: Option<bool>,
+    },
+}
+
+impl Source {
+    /// The file's SHA-256, when the source names it before the download.
+    pub(crate) fn sha256(&self) -> Option<&str> {
+        match self {
+            Source::Github { sha256, .. } | Source::Crucible { sha256, .. } => Some(sha256),
+            #[cfg(feature = "catalog")]
+            Source::Catalog { sha256, .. } => Some(sha256),
+            Source::Nexus { .. } | Source::Library { .. } => None,
+        }
+    }
+
+    /// The file's size, when the source says it before the download.
+    pub(crate) fn size(&self) -> Option<u64> {
+        match self {
+            Source::Github { size, .. } | Source::Crucible { size, .. } => Some(*size),
+            #[cfg(feature = "catalog")]
+            Source::Catalog { size, .. } => Some(*size),
+            Source::Nexus { .. } | Source::Library { .. } => None,
+        }
+    }
+}
+
+/// A mod that comes along with an update and is not in the profile: a new part of the download, or one the new version
+/// needs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Addition {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub source: Source,
+    /// The name of the mod that needs it; None: it is a new part of the download.
+    pub needed_by: Option<String>,
+}
+
+/// A mod that leaves the profile with an update: a part its new version no longer has. It stays in the Library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeavingMod {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    pub from: LibraryRef,
+    /// Whether it was switched on: Undo puts it back that way.
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// A version of a project on the site that a group installs: asked about again before it goes in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteVersion {
+    pub project: String,
+    pub version_id: String,
 }
 
 /// One mod of a group.
@@ -114,6 +198,12 @@ pub struct Group {
     /// Stable within one plan: `<kind>/<id>` of its first mod.
     pub id: String,
     pub mods: Vec<PlanMod>,
+    /// What comes along that the profile does not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brings: Vec<Addition>,
+    /// What leaves the profile with the update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaves: Vec<LeavingMod>,
 }
 
 /// Why a mod has no Update button.
@@ -246,6 +336,11 @@ pub struct Ready {
     /// One sentence each, for the player.
     #[serde(default)]
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<LeavingMod>,
+    /// What of this comes from the site: asked about again before it goes in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_site: Vec<SiteVersion>,
 }
 
 /// A group that did not go in. Its mods are as they were.

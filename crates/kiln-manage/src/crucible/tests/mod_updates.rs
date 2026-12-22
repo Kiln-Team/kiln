@@ -501,7 +501,7 @@ fn an_update_from_a_pack_goes_into_the_profile() {
 
     let provider = CrucibleProvider::new(&b, Crucible::new(&ep, &fake, "0"));
     let checked = check(&b, &provider, &CheckOptions { now: crate::util::now_unix(), ..opts() });
-    let ctx = Ctx { dirs: &b, game: None, github: &fake, nexus: None, crucible: Some(&cb), running: &|_| Ok(false) };
+    let ctx = Ctx { dirs: &b, game: None, github: &fake, nexus: None, crucible: Some(&cb), running: &|_| Ok(false), #[cfg(feature = "catalog")] site: None };
     let wanted = [Wanted { status: of(&checked, "alpha").clone(), confirmed: false }];
     let plan = apply::plan(&ctx, &main, &wanted, &mut NoProgress).unwrap();
     assert!(plan.blocked.is_empty(), "{:?}", plan.blocked);

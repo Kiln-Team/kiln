@@ -39,6 +39,9 @@ pub struct Entry {
     /// Mods (`<kind>/<id>`) that were off and were switched on: Undo switches them off.
     #[serde(default)]
     pub switched_on: Vec<String>,
+    /// Mods the update took out of the profile (their new version no longer has them): Undo puts them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<super::apply::LeavingMod>,
     /// What [`super::before::take`] copied before the switch.
     pub taken: Taken,
     /// The player went back from it: its new versions are not offered to this profile again.
@@ -156,7 +159,7 @@ mod tests {
             let id = next_id(&dirs).unwrap();
             let change = Change { kind: ModKind::Kiln, id: mod_id.into(), from: at(mod_id, "1.0.0"), to: at(mod_id, version) };
             record(&dirs, Entry { id, at: String::new(), profile: p.id.clone(), created: p.created.clone(), names: Vec::new(), changes: vec![change],
-                added: Vec::new(), switched_on: Vec::new(), taken: Taken::default(), undone: false }).unwrap();
+                added: Vec::new(), switched_on: Vec::new(), removed: Vec::new(), taken: Taken::default(), undone: false }).unwrap();
             id
         };
         let undone = add("undone", "1.1.0");

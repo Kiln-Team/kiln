@@ -66,6 +66,9 @@ pub struct UndoPreview {
     pub mods: Vec<PreviewMod>,
     /// The names of mods the update brought along that leave the profile again.
     pub leaves: Vec<String>,
+    /// The names of mods the update took out that come back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub returns: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -144,6 +147,17 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
             m.hash = c.from.hash.clone();
         }
     }
+    for gone in &e.removed {
+        // back in the profile since: that choice stands
+        if current(&after, gone.kind, &gone.id).is_some() {
+            continue;
+        }
+        if !in_library(dirs, &gone.from) {
+            return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
+                gone.name, gone.from.version)));
+        }
+        after.mods.list_mut(gone.kind).push(ProfileMod { id: gone.id.clone(), version: gone.from.version.clone(), hash: gone.from.hash.clone(), enabled: gone.enabled });
+    }
     for added in &e.added {
         if !current(&after, added.kind, &added.id).is_some_and(|m| is(m, added)) {
             continue;
@@ -210,6 +224,8 @@ pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
     let back = if e.undone { Err(Error::new(ErrorCode::Refused, "You already went back from this update.")) } else { back(dirs, &e, &profile) };
     let leaves = back.iter().flat_map(|b| e.added.iter().filter(|a| current(&profile, a.kind, &a.id).is_some() && current(&b.after, a.kind, &a.id).is_none()))
         .map(|a| name_of(dirs, a)).collect();
+    let returns = back.iter().flat_map(|b| e.removed.iter().filter(|r| current(&profile, r.kind, &r.id).is_none() && current(&b.after, r.kind, &r.id).is_some()))
+        .map(|r| r.name.clone()).collect();
     let why_not = back.err().map(|x| x.message);
     let games = games_of(dirs, &profile, &e);
     // a mod the update only switched on has no other version to go back to
@@ -229,7 +245,7 @@ pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
         PreviewMod { kind: c.kind, id: c.id.clone(), name: name_of(dirs, &c.to), from: c.from.version.clone(), to: c.to.version.clone(),
             settings: set.is_some(), data, data_also: sharers(dirs, &profile, &games, &c.id) }
     }).collect();
-    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods, leaves })
+    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods, leaves, returns })
 }
 
 /// The update Undo takes back for "Go back to <version>" in a mod's menu: the newest one that brought the version the
@@ -309,7 +325,8 @@ fn drop_journal(dirs: &DataDirs) -> Result<()> {
 fn mods_of(dirs: &DataDirs, e: &history::Entry, after: &Profile) -> Vec<UndoneMod> {
     let changed = e.changes.iter().map(|c| (c.kind, &c.id, &c.to));
     let added = e.added.iter().map(|a| (a.kind, &a.id, a));
-    changed.chain(added).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name_of(dirs, r),
+    let removed = e.removed.iter().map(|r| (r.kind, &r.id, &r.from));
+    changed.chain(added).chain(removed).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name_of(dirs, r),
         version: current(after, kind, id).map(|m| m.version.clone()) }).collect()
 }
 
@@ -417,7 +434,8 @@ pub fn recover(dirs: &DataDirs, running: &dyn Fn(&GameInstall) -> Result<bool>) 
             Err(x) => return Err(x),
         };
         let list = e.names.join(", ");
-        let saved = e.changes.iter().all(|c| current(&profile, c.kind, &c.id).is_some_and(|m| is(m, &c.from)));
+        let saved = e.changes.iter().all(|c| current(&profile, c.kind, &c.id).is_some_and(|m| is(m, &c.from)))
+            && e.removed.iter().all(|r| current(&profile, r.kind, &r.id).is_some());
         let busy = |p: &Path| one_runs(dirs, &[p.to_path_buf()], None, running).unwrap_or(true);
         // what waits for a version the profile does not list is dropped here too
         let mut notes = super::restore::apply(dirs, &e.profile, None, &busy);

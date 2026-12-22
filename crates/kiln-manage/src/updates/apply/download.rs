@@ -2,7 +2,7 @@
 
 use super::env::{self, authors, in_library, manifest, name_of, needs, newer, version_of, Runtime};
 use super::planning::canceled;
-use super::{Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
+use super::{Ctx, Failed, Fetched, Group, LeavingMod, Plan, PlanMod, Ready, ReadyMod, SiteVersion, Source};
 use crate::fetch::{Meter, PinnedFile, Stop};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
@@ -31,6 +31,8 @@ struct Got {
     /// What the archives held besides: they can satisfy a dependency.
     extras: Vec<LibraryRef>,
     notes: Vec<String>,
+    leaving: Vec<LeavingMod>,
+    from_site: Vec<SiteVersion>,
 }
 
 /// An error that asks the player about a mod says which one: the yes is for that mod alone.
@@ -78,7 +80,8 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
     for group in merged(ctx.dirs, got)? {
         canceled(progress)?;
         // as downloaded: what it would have brought along is not a mod that failed
-        let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new() };
+        let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
+            leaving: Vec::new(), from_site: Vec::new() };
         match finish(ctx, &profile.id, &games, group) {
             Ok(ready) => out.ready.push(ready),
             Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
@@ -119,7 +122,7 @@ pub(crate) fn drop_old(dirs: &DataDirs) {
 // ------------------------------------------------------------------------------------------------ one group
 
 fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dyn Progress) -> Result<Got> {
-    let mut got = Got { group: group.id.clone(), mods: Vec::new(), extras: Vec::new(), notes: Vec::new() };
+    let mut got = Got { group: group.id.clone(), mods: Vec::new(), extras: Vec::new(), notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new() };
     for m in &group.mods {
         canceled(progress)?;
         let have = profile.mods.list(m.kind).iter().find(|x| x.id == m.id)
@@ -131,8 +134,51 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
         let new = expected(ctx.dirs, m, &refs).map_err(|e| about(m, e))?;
         got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on: false });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
+        note_site(&mut got.from_site, &m.source);
+    }
+    #[cfg(feature = "catalog")]
+    for a in &group.brings {
+        canceled(progress)?;
+        if profile.mods.list(a.kind).iter().any(|x| x.id == a.id) {
+            continue;
+        }
+        let refs = site_fetch(ctx, a.kind, &a.id, &a.name, &a.source, progress)?;
+        let new = refs.iter().find(|r| r.kind == a.kind && r.id == a.id).cloned().ok_or_else(|| {
+            Error::new(ErrorCode::Refused, format!("The download for {} doesn't contain that mod, so Kiln didn't install it.", a.name))
+        })?;
+        got.notes.push(match &a.needed_by {
+            Some(by) => format!("{} is added: {by} needs it.", a.name),
+            None => format!("{} is added: it is part of the download now.", a.name),
+        });
+        got.mods.push(ReadyMod { kind: a.kind, id: a.id.clone(), name: a.name.clone(), from: None, to: new.clone(), switch_on: false });
+        got.extras.extend(refs.into_iter().filter(|r| *r != new));
+        note_site(&mut got.from_site, &a.source);
+    }
+    for gone in &group.leaves {
+        if profile.mods.list(gone.kind).iter().any(|x| x.id == gone.id && x.version == gone.from.version && x.hash == gone.from.hash) {
+            got.notes.push(format!("{} is taken out of the profile: it is no longer part of the download. It stays in the Library.", gone.name));
+            got.leaving.push(gone.clone());
+        }
     }
     Ok(got)
+}
+
+/// Remembers a version of the site that the group installs.
+fn note_site(versions: &mut Vec<SiteVersion>, source: &Source) {
+    #[cfg(feature = "catalog")]
+    if let Source::Catalog { project, version_id, .. } = source
+        && !versions.iter().any(|v| &v.version_id == version_id)
+    {
+        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone() });
+    }
+    #[cfg(not(feature = "catalog"))]
+    let _ = (versions, source);
+}
+
+#[cfg(feature = "catalog")]
+fn site_fetch(ctx: &Ctx, kind: ModKind, id: &str, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
+    let site = ctx.site.ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("This build of Kiln can't download {name} from its site.")))?;
+    site.fetch(ctx, kind, id, name, source, progress)
 }
 
 /// The entry for this mod among what was imported, and that it is one to switch to.
@@ -140,10 +186,16 @@ fn expected(dirs: &DataDirs, m: &PlanMod, refs: &[LibraryRef]) -> Result<Library
     let new = refs.iter().find(|r| r.kind == m.kind && r.id == m.id).cloned().ok_or_else(|| {
         Error::new(ErrorCode::Refused, format!("The download for {} doesn't contain that mod, so Kiln didn't install it.", m.name))
     })?;
-    if new.version == m.from.version && new.hash == m.from.hash {
+    // a download from the site may hold several mods, and not all of them change; its versions are not told apart by the
+    // mods' own version texts
+    #[cfg(feature = "catalog")]
+    let whole_download = matches!(m.source, Source::Catalog { .. });
+    #[cfg(not(feature = "catalog"))]
+    let whole_download = false;
+    if !whole_download && new.version == m.from.version && new.hash == m.from.hash {
         return Err(Error::new(ErrorCode::Refused, format!("The download for {} is what you already have.", m.name)));
     }
-    if newer(&m.from.version, &new.version) {
+    if !whole_download && newer(&m.from.version, &new.version) {
         return Err(Error::new(ErrorCode::Refused, format!("The download holds {} {}, which is older than the {} you have. Kiln didn't install it.",
             m.name, new.version, m.from.version)));
     }
@@ -160,10 +212,7 @@ fn expected(dirs: &DataDirs, m: &PlanMod, refs: &[LibraryRef]) -> Result<Library
 
 /// The Library entry that already holds exactly the bytes this source would send.
 pub(super) fn held(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, source: &Source) -> Option<LibraryRef> {
-    let sha = match source {
-        Source::Github { sha256, .. } | Source::Crucible { sha256, .. } => sha256,
-        Source::Nexus { .. } | Source::Library { .. } => return None,
-    };
+    let sha = source.sha256()?;
     receipts.receipts.iter()
         .find(|r| r.library_ref.kind == kind && r.library_ref.id == id && r.artifact_sha256.as_deref() == Some(sha))
         .map(|r| r.library_ref.clone())
@@ -172,6 +221,11 @@ pub(super) fn held(receipts: &receipt::ReceiptFile, kind: ModKind, id: &str, sou
 /// What the Library holds after this mod's source was asked: the entries of its archive.
 fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let receipts = receipt::load(ctx.dirs)?;
+    // the site's client looks at what the Library holds itself, and writes down where it is from
+    #[cfg(feature = "catalog")]
+    if matches!(m.source, Source::Catalog { .. }) {
+        return site_fetch(ctx, m.kind, &m.id, &m.name, &m.source, progress);
+    }
     if let Some(r) = held(&receipts, m.kind, &m.id, &m.source)
         && in_library(ctx.dirs, &r)
     {
@@ -205,6 +259,8 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
             };
             Ok(vec![crate::crucible::mod_updates::install(ctx.dirs, client, &request, progress)?.library_ref])
         }
+        #[cfg(feature = "catalog")]
+        Source::Catalog { .. } => site_fetch(ctx, m.kind, &m.id, &m.name, &m.source, progress),
     }
 }
 
@@ -329,6 +385,12 @@ fn merged(dirs: &DataDirs, mut got: Vec<Got>) -> Result<Vec<Got>> {
                 got[i].mods.extend(b.mods);
                 got[i].extras.extend(b.extras);
                 got[i].notes.extend(b.notes);
+                got[i].leaving.extend(b.leaving);
+                for version in b.from_site {
+                    if !got[i].from_site.contains(&version) {
+                        got[i].from_site.push(version);
+                    }
+                }
             }
             None => i += 1,
         }
@@ -337,8 +399,11 @@ fn merged(dirs: &DataDirs, mut got: Vec<Got>) -> Result<Vec<Got>> {
 }
 
 /// The profile with these changes in it, as the switch will save it.
-pub(super) fn changed(profile: &Profile, mods: &[ReadyMod]) -> Profile {
+pub(super) fn changed(profile: &Profile, mods: &[ReadyMod], leaving: &[LeavingMod]) -> Profile {
     let mut out = profile.clone();
+    for gone in leaving {
+        out.mods.list_mut(gone.kind).retain(|x| x.id != gone.id);
+    }
     for m in mods {
         let list = out.mods.list_mut(m.kind);
         match list.iter_mut().find(|x| x.id == m.id) {
@@ -438,9 +503,9 @@ fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
 }
 
 /// Why these changes cannot go into the profile as it is now (None: they can): what would stop loading.
-pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[ReadyMod])
+pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[ReadyMod], leaving: &[LeavingMod])
                        -> Result<Option<(Error, Option<String>)>> {
-    let after = changed(profile, mods);
+    let after = changed(profile, mods, leaving);
     let broken = env::breaks(ctx, games, profile, &after)?;
     let Some(first) = broken.first() else { return Ok(None) };
     // a new version that needs a newer Kiln than a game has
@@ -484,8 +549,9 @@ fn finish(ctx: &Ctx, profile: &str, games: &[Runtime], mut group: Got) -> std::r
     let fail = |e: Error| (e, None);
     let profile = crate::profile::get(ctx.dirs, profile).map_err(fail)?;
     complete(ctx.dirs, &profile, &mut group).map_err(fail)?;
-    if let Some(why) = obstacle(ctx, games, &profile, &group.mods).map_err(fail)? {
+    if let Some(why) = obstacle(ctx, games, &profile, &group.mods, &group.leaving).map_err(fail)? {
         return Err(why);
     }
-    Ok(Ready { profile: profile.id, created: profile.created, group: group.group, mods: group.mods, notes: group.notes })
+    Ok(Ready { profile: profile.id, created: profile.created, group: group.group, mods: group.mods, notes: group.notes,
+        leaving: group.leaving, from_site: group.from_site })
 }

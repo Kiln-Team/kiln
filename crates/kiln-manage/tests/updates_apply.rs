@@ -326,7 +326,7 @@ const CLOSED: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(false);
 const RUNNING: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(true);
 
 fn ctx<'a>(w: &'a World, hub: &'a Hub, running: &'a dyn Fn(&GameInstall) -> kiln_manage::Result<bool>) -> Ctx<'a> {
-    Ctx { dirs: &w.dirs, game: Some(&w.game), github: hub, nexus: None, crucible: None, running }
+    Ctx { dirs: &w.dirs, game: Some(&w.game), github: hub, nexus: None, crucible: None, running, #[cfg(feature = "catalog")] site: None }
 }
 
 /// (the ids updated, the errors of the groups that failed)
