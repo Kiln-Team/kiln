@@ -295,7 +295,10 @@ test.describe("Deck", () => {
     await page.waitForTimeout(60);
   }
   const at = (page: Page, selector: string) => page.evaluate((s) => !!document.activeElement?.matches(s), selector);
-  const focusNow = (page: Page) => page.evaluate(() => (document.activeElement?.outerHTML ?? "").slice(0, 90));
+  const focusNow = (page: Page) => page.evaluate(() => {
+    const at = (e: Element) => { const r = e.getBoundingClientRect(); return `${e.textContent} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}]`; };
+    return `${at(document.activeElement ?? document.body)} of ${[...document.querySelectorAll("[role=dialog] button:not([disabled])")].map(at).join(" | ")}`;
+  });
   async function seek(page: Page, selector: string) {
     const path = [await focusNow(page)];
     for (const way of ["down", "right", "down", "right", "down", "right", "down", "right", "down", "right", "down", "right"]) {
