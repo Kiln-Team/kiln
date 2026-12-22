@@ -11,6 +11,8 @@
 //! A check that failed, is stale or cannot tell never starts an install, and nothing is ever downgraded.
 
 mod download;
+#[cfg(feature = "catalog")]
+pub(crate) use download::{alone, drop_old, pinned_file};
 mod env;
 mod planning;
 mod switching;

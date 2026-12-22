@@ -43,6 +43,9 @@ full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart",
 # mod-updates: updating an installed mod in the launcher (updates::apply, before, history). Not in `full`: the Nexus Mods
 # build must not have it, so only the launcher's `self-update` turns it on.
 mod-updates = ["zip", "http"]
+# catalog: the client of a second source of mods (crucible::catalog). Not in `full` and in no default, like mod-updates,
+# which it needs for the download: a build without it has none of its code.
+catalog = ["mod-updates"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
 sfi-scan = ["dep:sfi-package", "dep:sfi-policy"]

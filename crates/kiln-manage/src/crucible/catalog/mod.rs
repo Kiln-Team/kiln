@@ -1,0 +1,497 @@
+//! kiln.nexus's catalog of mods, as the launcher reads it (the contract: Crucible's `docs/api-v1-mods.md`). Only the
+//! builds with feature `catalog` have any of it.
+//!
+//! - **Hosts**: frostdev.io first, kiln.nexus after a network failure or a 5xx. A host whose index does not offer
+//!   `mods` is skipped. At most 10 seconds a request ([`api_transport`]); `Retry-After` is obeyed per host, up to an
+//!   hour. No request carries a credential: before the site opens, 401, 403 and 404 mean "couldn't check".
+//! - **Trust**: installs come from signed records and the signed update feed only, checked against the keys compiled in
+//!   ([`keys`]); the API's answers are for showing. A check that did not succeed is never "up to date".
+//! - **Privacy**: nothing about the player's Library is ever sent.
+//! - **State**: `<data>/updates/crucible/`, bounded; a broken file in it is thrown away.
+//!
+//! | module | what |
+//! |---|---|
+//! | [`feed`] | the signed update feed, whole or split, with its checks |
+//! | [`record`] | a version's signed record, its `parts`, and the taken-back check |
+//! | `download` | a record's files, resumable and checked |
+//! | [`answers`] | the API's answers |
+//! | [`envelope`], [`keys`] | the signed envelope and who may sign what |
+
+pub mod answers;
+mod cache;
+mod download;
+pub mod envelope;
+mod failure;
+pub mod feed;
+pub mod keys;
+pub mod record;
+
+pub use answers::{Index, ModVersion, Project, ProjectRef, VersionItem, VersionsPage};
+pub use envelope::Check;
+pub use failure::{Failure, Unavailable};
+pub use feed::{Feed, FeedEntry, FeedProject, Need, Revoked, RevokedWhy};
+pub use record::{Part, Record, RecordDep, RecordFile, Want};
+
+use crate::manifest::ModKind;
+use crate::net::{self, Method, Policy, Request, Response, Transport, UreqTransport, policy};
+use crate::paths::DataDirs;
+use crate::semver::SemVersion;
+use cache::{ANSWERS, Cache};
+use keys::Trusted;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// The API's bases, in the order they are asked.
+pub const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
+/// The only host files come from.
+pub const CDN_HOST: &str = "cdn.frostdev.io";
+/// The hosts an index may name.
+const INDEX_HOSTS: [&str; 3] = [CDN_HOST, "kiln.nexus", "frostdev.io"];
+/// The longest one request may take.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a host's `Retry-After` is kept.
+const MAX_WAIT_SECS: u64 = 3600;
+/// How long an index is used before it is asked for again.
+const INDEX_FRESH_MS: i64 = 300 * 1000;
+const MAX_INDEX: u64 = 64 * 1024;
+const MAX_ANSWER: u64 = 1024 * 1024;
+const MAX_PICTURE: u64 = 8 * 1024 * 1024;
+const MAX_STATE: u64 = 256 * 1024;
+const STATE: &str = "state.json";
+
+/// The transport for every call but downloads: the 10-second bound.
+pub fn api_transport() -> UreqTransport {
+    UreqTransport::with_timeouts(REQUEST_TIMEOUT, REQUEST_TIMEOUT)
+}
+
+/// The transport for downloads: each read is bounded, a whole large file is not.
+pub fn file_transport() -> UreqTransport {
+    UreqTransport::new()
+}
+
+/// The Library source of a mod installed from a project: by id, never by slug (a slug is free again after a project
+/// is deleted).
+pub fn source_of(project: &str) -> String {
+    format!("crucible:{project}")
+}
+
+/// The project id of a Library source of this catalog.
+pub fn project_of_source(source: &str) -> Option<&str> {
+    source.strip_prefix("crucible:").filter(|p| envelope::is_project_id(p))
+}
+
+/// The catalog's kind word as Kiln's kind; None for one this Kiln does not know.
+pub fn mod_kind(word: &str) -> Option<ModKind> {
+    serde_json::from_value(serde_json::Value::String(word.to_string())).ok()
+}
+
+fn user_agent(version: &str) -> String {
+    format!("Kiln/{version} (launcher)")
+}
+
+fn system_clock() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct NetState {
+    /// Host name: asked to wait until, and by which status.
+    #[serde(default)]
+    waits: BTreeMap<String, Wait>,
+    /// API base: its last good index.
+    #[serde(default)]
+    index: BTreeMap<String, KeptIndex>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct Wait {
+    until: i64,
+    status: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KeptIndex {
+    fetched: i64,
+    index: Index,
+}
+
+#[derive(Serialize, Deserialize)]
+struct KeptAnswer {
+    fetched: i64,
+    body: serde_json::Value,
+}
+
+/// The catalog's client. Make one for a piece of work; what it remembers is on the disk.
+pub struct Client<'a> {
+    dirs: &'a DataDirs,
+    api: &'a dyn Transport,
+    files: &'a dyn Transport,
+    keys: Vec<Trusted>,
+    cache: Cache,
+    version: String,
+    clock: Box<dyn Fn() -> i64 + Send + Sync + 'a>,
+}
+
+impl<'a> Client<'a> {
+    /// `api`: [`api_transport`]; `files`: [`file_transport`].
+    pub fn new(dirs: &'a DataDirs, api: &'a dyn Transport, files: &'a dyn Transport) -> Client<'a> {
+        Client {
+            dirs,
+            api,
+            files,
+            keys: keys::production(),
+            cache: Cache::new(dirs),
+            version: crate::VERSION.to_string(),
+            clock: Box::new(system_clock),
+        }
+    }
+
+    /// The fixtures' test key, or a test's own. Never in a shipped path.
+    #[doc(hidden)]
+    pub fn with_keys_for_tests(mut self, keys: Vec<Trusted>) -> Client<'a> {
+        self.keys = keys;
+        self
+    }
+
+    #[doc(hidden)]
+    pub fn with_clock_for_tests(mut self, clock: impl Fn() -> i64 + Send + Sync + 'a) -> Client<'a> {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    #[doc(hidden)]
+    pub fn with_version_for_tests(mut self, version: &str) -> Client<'a> {
+        self.version = version.to_string();
+        self
+    }
+
+    /// Milliseconds since 1970 by this PC's clock.
+    fn now(&self) -> i64 {
+        (self.clock)()
+    }
+
+    // ------------------------------------------------------------------------------------------ one request
+
+    fn state(&self) -> NetState {
+        self.cache.read_json(STATE, MAX_STATE).unwrap_or_default()
+    }
+
+    /// Changes `state.json`; a disk that refuses loses only what would have been remembered.
+    fn change_state(&self, change: impl FnOnce(&mut NetState)) {
+        let Ok(_lock) = self.cache.lock("state.lock") else { return };
+        let mut st = self.state();
+        change(&mut st);
+        let _ = self.cache.write_json(STATE, &st);
+    }
+
+    /// Seconds a host still has to be left alone, and the status that asked for it.
+    fn waiting(&self, host: &str) -> Option<(u64, u16)> {
+        let w = *self.state().waits.get(host)?;
+        let left = w.until.saturating_sub(self.now());
+        // more than the longest wait: the clock went back, not a wait
+        (left > 0 && left <= MAX_WAIT_SECS as i64 * 1000).then(|| ((left as u64).div_ceil(1000), w.status))
+    }
+
+    fn note_wait(&self, host: &str, resp: &Response) {
+        let asked = resp.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok()).or_else(|| {
+            serde_json::from_slice::<serde_json::Value>(&resp.body).ok()?.get("retryAfter")?.as_u64()
+        });
+        // a 429 without a time: the contract's reads wait a minute
+        let Some(secs) = asked.or((resp.status == 429).then_some(60)).map(|s| s.min(MAX_WAIT_SECS)).filter(|s| *s > 0) else { return };
+        let (until, status) = (self.now().saturating_add(secs as i64 * 1000), resp.status);
+        self.change_state(|st| {
+            st.waits.insert(host.to_string(), Wait { until, status });
+        });
+    }
+
+    /// One request to a catalog host, without a credential. A host that asked for a wait is not asked.
+    fn send(&self, req: Request) -> Result<Response, Failure> {
+        let url = policy::parse_url(&req.url).map_err(|_| Failure::BAD_ANSWER)?;
+        if let Some((secs, _)) = self.waiting(&url.host) {
+            return Err(Failure::Unavailable(Unavailable::Wait(secs)));
+        }
+        let allowed = INDEX_HOSTS.iter().fold(Policy::new("kiln.nexus"), |p, h| p.plain_host(h));
+        match net::Client::new(allowed, self.api, &user_agent(&self.version)).send(req) {
+            Ok(resp) => {
+                if matches!(resp.status, 429 | 503) {
+                    self.note_wait(&url.host, &resp);
+                }
+                Ok(resp)
+            }
+            Err(e) if net::is_too_large(&e) => Err(Failure::BAD_ANSWER),
+            Err(e) if matches!(e.code, crate::ErrorCode::Network | crate::ErrorCode::Timeout | crate::ErrorCode::Io) => Err(Failure::OFFLINE),
+            Err(_) => Err(Failure::BAD_ANSWER),
+        }
+    }
+
+    /// What an answer that is not the file or the JSON means.
+    fn refused(&self, url: &str, status: u16, resp: &Response) -> Failure {
+        match status {
+            401 | 403 => Failure::Unavailable(Unavailable::Closed(status)),
+            404 => Failure::NotFound,
+            410 => Failure::Gone,
+            429 => {
+                let host = policy::parse_url(url).map(|u| u.host).unwrap_or_default();
+                let secs = self.waiting(&host).map(|(s, _)| s);
+                let said = resp.header("retry-after").and_then(|v| v.trim().parse().ok());
+                Failure::Unavailable(Unavailable::Wait(secs.or(said).unwrap_or(60)))
+            }
+            500..=599 => Failure::Unavailable(Unavailable::Server(status)),
+            _ => Failure::BAD_ANSWER,
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------ the index
+
+    /// An index this client may use: version 1 of the API, every address on a host it allows.
+    fn index_ok(ix: &Index) -> bool {
+        let address = |template: &str, placeholders: &[&str]| {
+            let filled = placeholders.iter().fold(template.to_string(), |t, p| t.replace(p, "0"));
+            !filled.contains(['{', '}']) && policy::parse_url(&filled).is_ok_and(|u| INDEX_HOSTS.contains(&u.host.as_str()))
+        };
+        ix.api == 1
+            && address(&ix.cdn, &[])
+            && address(&ix.feed, &[])
+            && address(&ix.shard, &["{shard}"])
+            && address(&ix.record, &["{id}"])
+            && address(&ix.file, &["{id}", "{n}", "{key}"])
+    }
+
+    /// The index as this Kiln may use it: it offers mods, and does not ask for a newer Kiln.
+    fn usable(&self, ix: Index) -> Result<Index, Failure> {
+        if !ix.has("mods") {
+            return Err(Failure::NO_CATALOG);
+        }
+        match (SemVersion::try_parse(&ix.min_client), SemVersion::try_parse(&self.version)) {
+            (Some(min), Some(have)) if have.compare(&min).is_lt() => Err(Failure::UpdateKiln { min: ix.min_client }),
+            (None, _) => Err(Failure::BAD_ANSWER),
+            _ => Ok(ix),
+        }
+    }
+
+    /// One host's index: the one of the last 5 minutes, else a fresh one, else (the host cannot be reached or sends
+    /// something Kiln does not allow) the last good one.
+    fn index_of(&self, base: &str) -> Result<Index, Failure> {
+        let host = policy::parse_url(base).map_err(|_| Failure::BAD_ANSWER)?.host;
+        match self.waiting(&host) {
+            Some((secs, 429)) => return Err(Failure::Unavailable(Unavailable::Wait(secs))),
+            Some((_, status)) => return Err(Failure::Unavailable(Unavailable::Server(status))),
+            None => {}
+        }
+        let kept = self.state().index.remove(base).filter(|k| Self::index_ok(&k.index));
+        let now = self.now();
+        if let Some(k) = &kept
+            && (0..INDEX_FRESH_MS).contains(&now.saturating_sub(k.fetched))
+        {
+            return self.usable(k.index.clone());
+        }
+        let url = format!("{base}/");
+        let failure = match self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_INDEX)) {
+            Ok(resp) => match resp.status {
+                200 => match serde_json::from_slice::<Index>(&resp.body).ok().filter(Self::index_ok) {
+                    Some(index) => {
+                        let keep = KeptIndex { fetched: now, index: index.clone() };
+                        self.change_state(|st| {
+                            st.index.insert(base.to_string(), keep);
+                        });
+                        return self.usable(index);
+                    }
+                    None => Failure::BAD_ANSWER,
+                },
+                // today's frostdev.io and a site without the catalog answer this for a path they do not have
+                404 => {
+                    self.change_state(|st| {
+                        st.index.remove(base);
+                    });
+                    return Err(Failure::NO_CATALOG);
+                }
+                status => {
+                    let f = self.refused(&url, status, &resp);
+                    if !matches!(f, Failure::Unavailable(Unavailable::Server(_) | Unavailable::BadAnswer)) {
+                        return Err(f);
+                    }
+                    f
+                }
+            },
+            Err(f) => f,
+        };
+        match kept {
+            Some(k) => self.usable(k.index),
+            None => Err(failure),
+        }
+    }
+
+    /// The first host whose index offers `feature`.
+    fn index_with(&self, feature: &str) -> Result<(&'static str, Index), Failure> {
+        let mut failure = Failure::NO_CATALOG;
+        for base in APIS {
+            match self.index_of(base) {
+                Ok(ix) if ix.has(feature) => return Ok((base, ix)),
+                Ok(_) => {}
+                Err(f) if ends_the_search(&f) => return Err(f),
+                Err(f) => failure = tell(failure, f),
+            }
+        }
+        Err(failure)
+    }
+
+    /// Seconds until the catalog can be asked again, when a host asked for a wait (429, or 503 with `Retry-After`): a
+    /// "Try again" button stays off until then. None: a request can be made now.
+    pub fn retry_after(&self) -> Option<u64> {
+        let mut least: Option<u64> = None;
+        for base in APIS {
+            let Ok(url) = policy::parse_url(base) else { continue };
+            let (secs, status) = self.waiting(&url.host)?;
+            least = Some(least.map_or(secs, |l| l.min(secs)));
+            // the other host is the same service, so a 429 ends the search
+            if status == 429 {
+                break;
+            }
+        }
+        least
+    }
+
+    /// The index of the host the client would ask.
+    pub fn index(&self) -> Result<Index, Failure> {
+        Ok(self.index_with("mods")?.1)
+    }
+
+    // ------------------------------------------------------------------------------------------ the API's answers
+
+    /// `GET path` on the first host that serves the catalog; the next one after a network failure or a 5xx.
+    fn api_get(&self, path: &str) -> Result<Response, Failure> {
+        let mut failure = Failure::NO_CATALOG;
+        for base in APIS {
+            match self.index_of(base) {
+                Ok(_) => {}
+                Err(f) if ends_the_search(&f) => return Err(f),
+                Err(f) => {
+                    failure = tell(failure, f);
+                    continue;
+                }
+            }
+            let url = format!("{base}{path}");
+            match self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_ANSWER)) {
+                Ok(resp) if resp.status == 200 => return Ok(resp),
+                Ok(resp) => match self.refused(&url, resp.status, &resp) {
+                    f @ Failure::Unavailable(Unavailable::Server(_)) => failure = f,
+                    f => return Err(f),
+                },
+                Err(Failure::Unavailable(Unavailable::Offline)) => failure = Failure::OFFLINE,
+                Err(f) => return Err(f),
+            }
+        }
+        Err(failure)
+    }
+
+    /// An answer of this path: a kept one younger than `max_age` seconds, else a fresh one. `fits` rejects one that is
+    /// not about what was asked for.
+    fn answer<T: DeserializeOwned>(&self, path: &str, max_age: i64, fits: impl Fn(&T) -> bool) -> Result<T, Failure> {
+        let name = format!("answers/{}.json", &crate::hash::sha256_hex(path.as_bytes())[..32]);
+        let now = self.now();
+        if let Some(k) = self.cache.read_json::<KeptAnswer>(&name, 2 * MAX_ANSWER)
+            && (0..max_age * 1000).contains(&now.saturating_sub(k.fetched))
+            && let Ok(v) = serde_json::from_value::<T>(k.body)
+            && fits(&v)
+        {
+            return Ok(v);
+        }
+        let resp = self.api_get(path)?;
+        let body: serde_json::Value = serde_json::from_slice(&resp.body).map_err(|_| Failure::BAD_ANSWER)?;
+        let value: T = serde_json::from_value(body.clone()).map_err(|_| Failure::BAD_ANSWER)?;
+        if !fits(&value) {
+            return Err(Failure::BAD_ANSWER);
+        }
+        // only for the next minutes, so a disk that refuses is no failure
+        let _ = self.cache.write_json(&name, &KeptAnswer { fetched: now, body });
+        self.cache.trim("answers", &ANSWERS);
+        Ok(value)
+    }
+
+    /// A project by its id or slug (a slug from a link is lower-cased, as the contract asks).
+    pub fn project(&self, id_or_slug: &str) -> Result<Project, Failure> {
+        let asked = project_address(id_or_slug)?;
+        self.answer(&format!("/projects/{asked}"), 60, |p: &Project| p.id == asked || p.slug == asked)
+    }
+
+    /// A project's newest 50 published versions, newest first.
+    pub fn versions(&self, id_or_slug: &str) -> Result<VersionsPage, Failure> {
+        let asked = project_address(id_or_slug)?;
+        self.answer(&format!("/projects/{asked}/versions?limit=50"), 60, |p: &VersionsPage| p.versions.iter().all(|v| envelope::is_version_id(&v.id)))
+    }
+
+    /// One version: its changelog, checks and dependencies, for showing.
+    pub fn version(&self, mv: &str) -> Result<ModVersion, Failure> {
+        if !envelope::is_version_id(mv) {
+            return Err(Failure::NotFound);
+        }
+        self.answer(&format!("/mod-versions/{mv}"), 300, |v: &ModVersion| v.id == mv)
+    }
+
+    /// The version a link names: an `mv_` id as it is, else the version number among the project's newest 50.
+    pub fn version_id(&self, project: &str, version: &str) -> Result<String, Failure> {
+        if envelope::is_version_id(version) {
+            return Ok(version.to_string());
+        }
+        self.versions(project)?.versions.into_iter().find(|v| v.version == version && v.state == "published").map(|v| v.id).ok_or(Failure::NotFound)
+    }
+
+    /// A picture of the file host, checked against the hash in its name. Pictures on other addresses are not fetched
+    /// (the closed site's picture route needs a sign-in this client does not have).
+    pub fn picture(&self, url: &str) -> Result<Vec<u8>, Failure> {
+        let sha = url
+            .strip_prefix("https://cdn.frostdev.io/im/")
+            .filter(|s| crate::release_binding::is_sha256_hex(s))
+            .ok_or(Failure::BAD_ANSWER)?;
+        let resp = self.send(Request::get(url).max_response(MAX_PICTURE))?;
+        if resp.status != 200 {
+            return Err(self.refused(url, resp.status, &resp));
+        }
+        let known = resp.body.starts_with(b"\x89PNG\r\n\x1a\n") || resp.body.starts_with(&[0xff, 0xd8, 0xff]);
+        if !known || crate::hash::sha256_hex(&resp.body) != sha {
+            return Err(Failure::BAD_ANSWER);
+        }
+        Ok(resp.body)
+    }
+
+    /// The anonymous install count, after an install: nothing is sent when the player turned counting off
+    /// (`counting`: the "Count my installs" setting). A count that fails is not tried again.
+    pub fn count_install(&self, mv: &str, counting: bool) {
+        if !counting || !envelope::is_version_id(mv) {
+            return;
+        }
+        for base in APIS {
+            match self.index_of(base) {
+                Ok(_) => {}
+                Err(f) if ends_the_search(&f) => return,
+                Err(_) => continue,
+            }
+            match self.send(Request::new(Method::Post, format!("{base}/mod-versions/{mv}/installed")).max_response(MAX_INDEX)) {
+                Ok(resp) if resp.status < 500 => return,
+                Err(f) if f != Failure::OFFLINE => return,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A project id, or a slug lower-cased.
+fn project_address(id_or_slug: &str) -> Result<String, Failure> {
+    if envelope::is_project_id(id_or_slug) {
+        return Ok(id_or_slug.to_string());
+    }
+    let slug = id_or_slug.to_ascii_lowercase();
+    if envelope::is_slug(&slug) { Ok(slug) } else { Err(Failure::NotFound) }
+}
+
+/// A host that refused the client, asked for a wait or wants a newer Kiln: the other host is the same service, so it
+/// is not asked instead.
+fn ends_the_search(f: &Failure) -> bool {
+    matches!(f, Failure::Unavailable(Unavailable::Closed(_) | Unavailable::Wait(_)) | Failure::UpdateKiln { .. })
+}
+
+/// Of the failures of the hosts asked, the one that says most: any beats "no catalog here".
+fn tell(had: Failure, new: Failure) -> Failure {
+    if new == Failure::NO_CATALOG { had } else { new }
+}

@@ -1,0 +1,270 @@
+//! A version's signed record (the contract's 5.2): the only thing Kiln installs from. Checked in the contract's
+//! order, for the version asked for, for the project the player chose it on, and against the feed's taken-back list.
+//! A file may hold several mods (`parts`), the main one first.
+
+use super::envelope::{self, Address, Check, required};
+use super::failure::Failure;
+use super::feed::{Feed, Need, RevokedWhy};
+use super::keys::Trusted;
+use super::{Client, mod_kind};
+use crate::manifest::ModKind;
+use crate::net::Request;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use unicode_normalization::UnicodeNormalization;
+
+/// The largest record taken.
+pub const MAX_RECORD: u64 = 1024 * 1024;
+/// The largest file a record may name.
+const MAX_FILE: u64 = 8 * 1024 * 1024 * 1024;
+/// Days a withdrawn version can still be installed by someone who names it.
+const GRACE_SECS: i64 = 30 * 24 * 60 * 60;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordFile {
+    pub role: String,
+    /// The name to save it as: a plain file name.
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+    /// `f/<sha256>.zip`.
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordDep {
+    /// `required`, `optional` or `incompatible`.
+    #[serde(rename = "type")]
+    pub kind_of: String,
+    pub kind: String,
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub range: String,
+    /// The catalog project that carries it.
+    #[serde(deserialize_with = "required")]
+    pub project: Option<String>,
+    /// For a dependency outside the catalog: what to show, and where to get it.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// One mod in a primary file that holds several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    pub kind: String,
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub version: String,
+    pub side: String,
+    #[serde(deserialize_with = "required")]
+    pub api: Option<String>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub id: String,
+    pub project: String,
+    pub slug: String,
+    pub kind: String,
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub version: String,
+    pub channel: String,
+    pub files: Vec<RecordFile>,
+    pub deps: Vec<RecordDep>,
+    #[serde(deserialize_with = "required")]
+    pub api: Option<String>,
+    pub builds: Vec<String>,
+    pub side: String,
+    /// Publish time, milliseconds since 1970.
+    pub published: i64,
+    /// Present only when the file holds more than one mod: see [`Record::mods`].
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<Part>>,
+}
+
+impl Record {
+    pub fn primary(&self) -> &RecordFile {
+        &self.files[0]
+    }
+
+    /// The mods the primary file holds as (kind word, mod id), the main one first.
+    pub fn mods(&self) -> Vec<(&str, &str)> {
+        match &self.parts {
+            Some(p) => p.iter().map(|p| (p.kind.as_str(), p.mod_id.as_str())).collect(),
+            None => vec![(self.kind.as_str(), self.mod_id.as_str())],
+        }
+    }
+
+    /// Whether the mods found in the downloaded file are exactly these: kind and id, letter case ignored. Otherwise
+    /// nothing goes into a profile.
+    pub fn holds_exactly(&self, found: &[(ModKind, &str)]) -> bool {
+        let Some(wanted) = self.mods().into_iter().map(|(k, m)| Some((mod_kind(k)?, m.to_ascii_lowercase()))).collect::<Option<BTreeSet<_>>>()
+        else {
+            return false;
+        };
+        let found: Vec<(ModKind, String)> = found.iter().map(|(k, m)| (*k, m.to_ascii_lowercase())).collect();
+        found.len() == wanted.len() && found.into_iter().collect::<BTreeSet<_>>() == wanted
+    }
+
+    /// Step 7's rules beyond the types: every value in the form the contract gives it.
+    fn well_formed(&self) -> bool {
+        let identity = |k: &str, m: &str| envelope::is_kind_word(k) && envelope::is_catalog_mod_id(m);
+        let mut names = BTreeSet::new();
+        let files = !self.files.is_empty()
+            && self.files.len() <= 64
+            && self.files.iter().enumerate().all(|(i, f)| {
+                (f.role == "primary") == (i == 0)
+                    && plain_file_name(&f.name)
+                    && names.insert(f.name.nfc().collect::<String>().to_lowercase())
+                    && crate::release_binding::is_sha256_hex(&f.sha256)
+                    && f.key == format!("f/{}.zip", f.sha256)
+                    && f.size <= MAX_FILE
+            })
+            && self.files.first().is_some_and(|f| {
+                let name = f.name.to_ascii_lowercase();
+                [".kiln", ".zip", ".7z"].iter().any(|e| name.ends_with(e))
+            });
+        let deps = self.deps.len() <= 256
+            && self.deps.iter().all(|d| {
+                identity(&d.kind, &d.mod_id)
+                    && d.project.as_deref().is_none_or(envelope::is_project_id)
+                    && d.url.as_deref().is_none_or(https_url)
+            });
+        let parts = self.parts.as_ref().is_none_or(|parts| {
+            let mut seen = BTreeSet::new();
+            (2..=20).contains(&parts.len())
+                && parts.iter().all(|p| identity(&p.kind, &p.mod_id) && seen.insert((p.kind.as_str(), p.mod_id.to_ascii_lowercase())))
+                && parts.first().is_some_and(|p| p.kind == self.kind && p.mod_id == self.mod_id)
+        });
+        envelope::is_version_id(&self.id)
+            && envelope::is_project_id(&self.project)
+            && identity(&self.kind, &self.mod_id)
+            && files
+            && deps
+            && parts
+    }
+}
+
+/// An absolute https address with a host and no user info, of at most 300 characters.
+fn https_url(url: &str) -> bool {
+    url.len() <= 300
+        && url.strip_prefix("https://").is_some_and(|rest| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            !authority.is_empty() && !authority.contains('@') && url.bytes().all(|b| (0x21..=0x7e).contains(&b))
+        })
+}
+
+/// The contract's form of a file name (1.10): one plain name that means the same file on every system.
+pub fn plain_file_name(name: &str) -> bool {
+    let format_character = |c: char| {
+        matches!(c, '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+    };
+    let edge = |c: char| c == '.' || c.is_whitespace();
+    !name.is_empty()
+        && name.len() <= 255
+        && name.chars().count() <= 200
+        && !name.chars().any(|c| c.is_control() || format_character(c) || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        && !name.starts_with(edge)
+        && !name.ends_with(edge)
+        && !crate::winpath::dos_device_name(name)
+}
+
+/// The signed file at a record's address: steps 1 to 7, then `other-id` and `other-project`.
+pub fn verify(bytes: &[u8], keys: &[Trusted], id: &str, project: Option<&str>) -> Result<Record, Check> {
+    let opened = envelope::open(bytes, keys, Address::Record)?;
+    let record: Record = envelope::shape(opened.payload)?;
+    if !record.well_formed() {
+        return Err(Check::BadPayload);
+    }
+    if record.id != id {
+        return Err(Check::OtherId);
+    }
+    if project.is_some_and(|p| p != record.project) {
+        return Err(Check::OtherProject);
+    }
+    Ok(record)
+}
+
+/// The last part of step 8: `feed` does not list the version as taken back, unless it was withdrawn and the player
+/// asked for exactly this version (`exact`), who then may have it for 30 days.
+pub fn check_revoked(record: &Record, feed: &Feed, exact: bool) -> Result<bool, Check> {
+    match feed.revoked(&record.id) {
+        None => Ok(false),
+        Some(r) if exact && r.why() == RevokedWhy::Withdrawn => Ok(true),
+        Some(_) => Err(Check::Revoked),
+    }
+}
+
+/// What a caller knows of the version it wants.
+#[derive(Debug, Clone, Copy)]
+pub struct Want<'a> {
+    pub id: &'a str,
+    /// The project it is installing for, whenever it knows one (a feed entry, the Library source, a page or a link).
+    pub project: Option<&'a str>,
+    /// A pack or a link names exactly this version.
+    pub exact: bool,
+}
+
+impl Client<'_> {
+    /// The record of a version, for installing it: the kept one or a fresh one, checked, and against a feed that passed
+    /// a check. Without such a feed there is no record ("couldn't check").
+    pub fn record(&self, want: &Want<'_>) -> Result<Record, Failure> {
+        if !envelope::is_version_id(want.id) {
+            return Err(Failure::NotFound);
+        }
+        let name = format!("records/{}.json", want.id);
+        let kept = self.cache.read(&name, MAX_RECORD).and_then(|b| match verify(&b, &self.keys, want.id, None) {
+            Ok(_) => Some(b),
+            Err(_) => {
+                self.cache.remove(&name);
+                None
+            }
+        });
+        let bytes = match kept {
+            Some(b) => b,
+            None => {
+                let (_, index) = self.index_with("mods")?;
+                let url = index.record.replace("{id}", want.id);
+                let resp = self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_RECORD))?;
+                if resp.status != 200 {
+                    return Err(self.refused(&url, resp.status, &resp));
+                }
+                resp.body
+            }
+        };
+        let record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
+        self.cache.write(&name, &bytes).map_err(Failure::disk)?;
+        self.cache.trim("records", &super::cache::RECORDS);
+        let feed = self.check_feed(Need::Projects(std::slice::from_ref(&record.project)))?;
+        if check_revoked(&record, &feed, want.exact).map_err(Failure::Untrusted)? {
+            self.still_in_grace(&record)?;
+        }
+        Ok(record)
+    }
+
+    /// A withdrawn version named exactly: the site still serves it, and not for longer than the grace period.
+    fn still_in_grace(&self, record: &Record) -> Result<(), Failure> {
+        let v = self.version(&record.id)?;
+        if v.project.id != record.project {
+            return Err(Failure::Untrusted(Check::OtherProject));
+        }
+        match v.state.as_str() {
+            "published" => Ok(()),
+            "withdrawn" => match crate::util::parse_rfc3339(&v.state_at) {
+                Some(at) if self.now() / 1000 - at <= GRACE_SECS => Ok(()),
+                Some(_) => Err(Failure::Gone),
+                None => Err(Failure::BAD_ANSWER),
+            },
+            _ => Err(Failure::Untrusted(Check::Revoked)),
+        }
+    }
+}
