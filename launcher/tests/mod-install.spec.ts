@@ -551,12 +551,22 @@ test.describe("Deck", () => {
     expect(await versionOf(page, "night-lamp")).toBe("1.0.0");
   });
 
-  test("a link at the start whose window is there before the Deck's own screen", async ({ page }) => {
+  test("a link at the start that is quicker than the Deck's own screen", async ({ page }) => {
+    // drawn into the page and moved to the Deck's screen later, the window would lose its focus: a press would close it
+    await page.addInitScript(() => {
+      const w = window as unknown as { __strayWindow: boolean };
+      w.__strayWindow = false;
+      new MutationObserver(() => {
+        const el = document.querySelector("[data-testid='install-window']");
+        if (el && !el.closest(".deck-overlays")) w.__strayWindow = true;
+      }).observe(document, { childList: true, subtree: true });
+    });
     // the screen's code comes late
     await page.route(/\/deck\/DeckApp\.tsx/, async (r) => { await new Promise((done) => setTimeout(done, 1200)); await r.continue(); });
     await open(page, { deck: true, cases: { [A]: { lookMs: 2500 } } });
     await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
     await expect(page.locator(".deck-overlays").getByTestId("install-window")).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as { __strayWindow: boolean }).__strayWindow)).toBe(false);
     // the look is done: the focus goes on, and a press for Close is none for what is there now
     await expect(row(page)).toBeAttached({ timeout: 10_000 });
     await expect.poll(() => at(page, "[role='radio'][aria-checked='true']")).toBe(true);
