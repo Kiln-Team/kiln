@@ -2,11 +2,13 @@
 //! ([`view`]), and the install ([`install`]). The install is the update engine's: the plan `view` made is downloaded,
 //! imported, switched and undone as an update is, one group with one save. Nothing is written before [`install`].
 
+use super::updates::ledger::Ledger;
 use super::updates::{Site, entry, lists, mods_of, of_record};
 use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Want};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
 use crate::modpack::pack::Pins;
+use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::apply::{
@@ -14,7 +16,7 @@ use crate::updates::apply::{
     shared_with_server, shown,
 };
 use crate::updates::github_select::{self, Declared};
-use crate::updates::receipt::ReceiptProvider;
+use crate::updates::receipt::{ReceiptFile, ReceiptProvider};
 use crate::updates::status::Compatibility;
 use crate::{Error, ErrorCode, Result};
 use serde::Serialize;
@@ -137,8 +139,12 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
 }
 
 impl Found {
+    pub(super) fn owner(&self) -> Option<&str> {
+        self.owner.as_deref()
+    }
+
     /// The mod's name as its file says it, else the project's.
-    fn name(&self, kind: ModKind, id: &str) -> String {
+    pub(super) fn name(&self, kind: ModKind, id: &str) -> String {
         let part = self.shown.as_ref().and_then(|v| {
             v.parts.iter().find(|p| super::mod_kind(&p.kind) == Some(kind) && p.mod_id.eq_ignore_ascii_case(id))
         });
@@ -149,7 +155,7 @@ impl Found {
         }
     }
 
-    fn source(&self, version: String, same_source: Option<bool>, owner_changed: Option<bool>) -> Source {
+    pub(super) fn source(&self, version: String, same_source: Option<bool>, owner_changed: Option<bool>) -> Source {
         Source::Catalog {
             project: self.project.id.clone(),
             version_id: self.record.id.clone(),
@@ -257,7 +263,52 @@ fn have(profile: &Profile, kind: ModKind, id: &str) -> Option<Have> {
     })
 }
 
-fn key(kind: ModKind, id: &str) -> String {
+/// The copies a profile or a server has, as they stand to one version of one project.
+pub(super) struct Copies<'a> {
+    pub dirs: &'a DataDirs,
+    pub ledger: &'a Ledger,
+    pub receipts: &'a ReceiptFile,
+    pub project: &'a str,
+    pub record: &'a Record,
+}
+
+impl Copies<'_> {
+    fn same_file(&self, r: &LibraryRef) -> bool {
+        self.receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(self.record.primary().sha256.as_str())
+    }
+
+    /// Exactly the version asked about.
+    pub fn is_this(&self, r: &LibraryRef) -> bool {
+        self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id)) || self.same_file(r)
+    }
+
+    pub fn of_this_project(&self, r: &LibraryRef) -> bool {
+        match self.ledger.of(r) {
+            Some(c) => c.project == self.project,
+            None => self.ledger.linked(r).is_some_and(|a| a.project == self.project) || self.same_file(r),
+        }
+    }
+
+    pub fn came_from(&self, r: &LibraryRef) -> From {
+        let provider = self.receipts.receipt(r).map(|x| x.provider);
+        let source = self.receipts.source(r.kind, &r.id).and_then(|s| s.spec.as_ref());
+        match (provider, source) {
+            (Some(ReceiptProvider::Github), _) => From::Github,
+            (Some(ReceiptProvider::Nexus), _) => From::Nexus,
+            (_, Some(crate::manifest::UpdatesSpec::Github { .. })) => From::Github,
+            (_, Some(crate::manifest::UpdatesSpec::Nexus { .. })) => From::Nexus,
+            _ => From::File,
+        }
+    }
+
+    /// What the Library holds of exactly this version.
+    pub fn held(&self, kind: ModKind, id: &str) -> Option<LibraryRef> {
+        self.ledger.entries.iter().find(|c| c.project == self.project && c.is(&self.record.id) && c.library_ref.kind == kind
+            && c.library_ref.id.eq_ignore_ascii_case(id) && in_library(self.dirs, &c.library_ref)).map(|c| c.library_ref.clone())
+    }
+}
+
+pub(super) fn key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
@@ -283,46 +334,25 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         dropped.extend(profile.mods.list(kind).iter().filter_map(|m| have(&profile, kind, &m.id))
             .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project)));
     }
-    let same_file = |r: &LibraryRef| receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(record.primary().sha256.as_str());
-    let is_this = |r: &LibraryRef| ledger.of(r).is_some_and(|c| c.project == project && c.is(&record.id)) || same_file(r);
-    let of_this_project = |r: &LibraryRef| match ledger.of(r) {
-        Some(c) => c.project == project,
-        None => ledger.linked(r).is_some_and(|a| a.project == project) || same_file(r),
-    };
-    let came_from = |r: &LibraryRef| {
-        let provider = receipts.receipt(r).map(|x| x.provider);
-        let source = receipts.source(r.kind, &r.id).and_then(|s| s.spec.as_ref());
-        match (provider, source) {
-            (Some(ReceiptProvider::Github), _) => From::Github,
-            (Some(ReceiptProvider::Nexus), _) => From::Nexus,
-            (_, Some(crate::manifest::UpdatesSpec::Github { .. })) => From::Github,
-            (_, Some(crate::manifest::UpdatesSpec::Nexus { .. })) => From::Nexus,
-            _ => From::File,
-        }
-    };
-    // what the Library holds of exactly this version
-    let held = |kind: ModKind, id: &str| {
-        ledger.entries.iter().find(|c| c.project == project && c.is(&record.id) && c.library_ref.kind == kind
-            && c.library_ref.id.eq_ignore_ascii_case(id) && in_library(dirs, &c.library_ref)).map(|c| c.library_ref.clone())
-    };
+    let copies = Copies { dirs, ledger: &ledger, receipts: &receipts, project, record };
 
     let main = present.iter().find(|h| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id));
-    let pack = present.iter().filter(|h| !is_this(&h.r)).find_map(|h| pins.by(h.kind, &h.r.id));
+    let pack = present.iter().filter(|h| !copies.is_this(&h.r)).find_map(|h| pins.by(h.kind, &h.r.id));
     let mut row = if let Some(first) = main.or_else(|| present.first()) {
-        if present.iter().all(|h| is_this(&h.r)) && dropped.is_empty() {
+        if present.iter().all(|h| copies.is_this(&h.r)) && dropped.is_empty() {
             Row::Same { key: key(first.kind, &first.r.id) }
         } else if let Some(pack) = pack {
             let keys = present.iter().filter(|h| pins.by(h.kind, &h.r.id).is_some()).map(|h| key(h.kind, &h.r.id)).collect();
             Row::Pack { pack: shown(pack), keys }
-        } else if let Some(other) = present.iter().find(|h| !of_this_project(&h.r)) {
-            Row::Elsewhere { have: other.r.version.clone(), from: came_from(&other.r) }
+        } else if let Some(other) = present.iter().find(|h| !copies.of_this_project(&h.r)) {
+            Row::Elsewhere { have: other.r.version.clone(), from: copies.came_from(&other.r) }
         } else {
             let have = ledger.of(&first.r).map_or_else(|| first.r.version.clone(), |c| c.version.clone());
             if newer(&have, &record.version) { Row::Newer { have } } else { Row::Older { have } }
         }
     } else if let Some(old) = dropped.first() {
         Row::Older { have: ledger.of(&old.r).map_or_else(|| old.r.version.clone(), |c| c.version.clone()) }
-    } else if mods.iter().all(|(k, id)| held(*k, id).is_some()) {
+    } else if mods.iter().all(|(k, id)| copies.held(*k, id).is_some()) {
         Row::InLibrary
     } else {
         Row::New
@@ -350,9 +380,9 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         for (kind, id) in &mods {
             let Some(of) = of_record(record, *kind, id) else { continue };
             let name = found.name(*kind, id);
-            let library = (row == Row::InLibrary).then(|| held(*kind, id)).flatten();
+            let library = (row == Row::InLibrary).then(|| copies.held(*kind, id)).flatten();
             match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
-                Some(h) if is_this(&h.r) => {}
+                Some(h) if copies.is_this(&h.r) => {}
                 Some(h) => {
                     let same_source = ledger.of(&h.r).map(|c| c.project == project)
                         .or_else(|| site.same_source(&h.r, project))

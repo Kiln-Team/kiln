@@ -198,7 +198,7 @@ pub fn from_bridge(text: &str) -> Option<String> {
         return None;
     }
     #[cfg(feature = "catalog")]
-    if let Some(link) = crate::crucible::catalog::ModLink::from_query(query) {
+    if let Some(link) = crate::crucible::site::ModLink::from_query(query) {
         return Some(link.url());
     }
     if let Some(pack) = query.strip_prefix("pack=") {

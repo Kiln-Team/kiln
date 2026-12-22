@@ -5,6 +5,9 @@ use super::updates_world::*;
 use super::*;
 use crate::crucible::catalog::ModLink;
 use crate::crucible::catalog::install::{self, Found, From, Looked, Pulled, Row, View};
+use crate::crucible::catalog::server::{self, ServerPlan, ServerView};
+use crate::server::add::{AddOptions, add_with};
+use crate::server::instance::{InstanceKind, ServerInstance, ServerRunner};
 use crate::manifest::ModKind;
 use crate::modpack::pack;
 use crate::task::NoProgress;
@@ -142,7 +145,8 @@ fn no_kiln_and_a_newer_kiln_stop_it() {
     let mut w = world("kiln");
     w.publish(New { api: ">=0.9.0", ..new("lamps", "1.0.0", &["lamp"]) });
     let (view, plan) = w.view("lamps", None);
-    assert_eq!(view.row, Row::NeedsKiln { api: ">=0.9.0".into(), has: "0.2.0-dev".into() });
+    let Row::NeedsKiln { api, has } = &view.row else { panic!("{:?}", view.row) };
+    assert!(api == ">=0.9.0" && has.starts_with("0.2.0-dev"), "{api} {has}");
     assert!(plan.groups.is_empty());
     std::fs::remove_file(w.game.path.join("kiln/kiln-core.dll")).unwrap();
     assert_eq!(w.row("lamps"), Row::NoKiln);
@@ -347,4 +351,93 @@ fn a_file_that_states_no_id_goes_in_and_updates_under_the_sites() {
     updated(&w.update(&plan));
     assert_eq!(w.ids(ModKind::Plugin).len(), 1);
     assert!(w.ids(ModKind::Plugin)[0].starts_with("lamp-plugin "), "{:?}", w.ids(ModKind::Plugin));
+}
+
+impl World {
+    /// A server on this PC, with a Kiln that says no version (so nothing is ruled out).
+    fn server(&self) -> ServerInstance {
+        let dir = self.game.path.parent().unwrap().join("server");
+        std::fs::create_dir_all(dir.join("kiln")).unwrap();
+        std::fs::write(dir.join("kiln/kiln-core.dll"), b"core").unwrap();
+        std::fs::write(dir.join(crate::game::SERVER_EXE), b"").unwrap();
+        ServerInstance {
+            id: "local".into(), name: "Fake server".into(), kind: InstanceKind::Local, dir: Some(dir), port: 15637, query_port: 15637,
+            wine: None, policy: "any".into(), source: "launcher".into(), remote: None, runner: ServerRunner::Windows, prefix: None,
+            backup_dir: None, kilnctl: None, stop_timeout_s: 90,
+        }
+    }
+
+    fn on_server(&self, to: &ServerInstance, slug: &str) -> (ServerView, ServerPlan) {
+        let found = self.found(slug, None);
+        self.with_ctx(false, |ctx, site| server::view(ctx, site, &found, to).unwrap())
+    }
+
+    /// The window's button, then the server's own add flow.
+    fn onto(&self, to: &ServerInstance, slug: &str, options: AddOptions) -> crate::Result<()> {
+        let (_, plan) = self.on_server(to, slug);
+        let refs = self.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap());
+        add_with(&self.b.dirs, to, &refs, options, &mut NoProgress).map(drop)
+    }
+}
+
+#[test]
+fn a_mod_goes_onto_a_server_through_its_own_add_flow() {
+    let mut w = world("server");
+    let to = w.server();
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    w.publish(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) });
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert_eq!(view.row, Row::New);
+    assert_eq!(view.players, ["The lamp"]);
+    assert_eq!(view.also.iter().map(|a| a.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
+    assert_eq!(plan.versions().len(), 2);
+    assert!(!view.running && !view.game_only);
+    assert_eq!(w.downloads(), 0, "looking downloads nothing");
+
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    let there = crate::server::control::mods(&to).unwrap();
+    assert_eq!(there.len(), 2, "{there:?}");
+    assert!(w.mods().is_empty(), "nothing goes into the profile");
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert!(matches!(view.row, Row::Same { .. }), "{:?}", view.row);
+    assert!(plan.is_empty());
+
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    assert_eq!(w.on_server(&to, "lamps").0.row, Row::Older { have: "1.0.0".into() });
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    assert!(matches!(w.on_server(&to, "lamps").0.row, Row::Same { .. }));
+}
+
+#[test]
+fn a_copy_put_on_a_server_by_hand_is_replaced_only_on_a_yes() {
+    let mut w = world("server-by-hand");
+    let to = w.server();
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    let folder = to.dir.as_ref().unwrap().join("kiln/mods/lamp");
+    std::fs::create_dir_all(&folder).unwrap();
+    let manifest = serde_json::json!({"id": "lamp", "name": "Lamp", "version": "0.5.0", "apiVersion": "0.2", "side": "both",
+        "entryAssembly": "M.dll", "authors": ["Me"]});
+    std::fs::write(folder.join("kiln.mod.json"), manifest.to_string()).unwrap();
+    std::fs::write(folder.join("M.dll"), b"mine").unwrap();
+    let (view, _) = w.on_server(&to, "lamps");
+    assert_eq!(view.row, Row::Elsewhere { have: "0.5.0".into(), from: From::File });
+    let no = w.onto(&to, "lamps", AddOptions::default()).unwrap_err();
+    assert_eq!(no.code, crate::ErrorCode::ConsentRequired, "{}", no.message);
+    assert_eq!(std::fs::read(folder.join("M.dll")).unwrap(), b"mine");
+    w.onto(&to, "lamps", AddOptions { replace_by_hand: true, changes_characters: false }).unwrap();
+    assert_ne!(std::fs::read(folder.join("M.dll")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_server_without_kiln_and_a_mod_only_the_game_runs() {
+    let mut w = world("server-no");
+    let to = w.server();
+    w.publish(New { side: "client", ..new("lamps", "1.0.0", &["lamp"]) });
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert!(view.game_only && plan.is_empty() && view.players.is_empty());
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    std::fs::remove_file(to.dir.as_ref().unwrap().join("kiln/kiln-core.dll")).unwrap();
+    let (view, plan) = w.on_server(&to, "oil");
+    assert_eq!(view.row, Row::NoKiln);
+    assert!(plan.is_empty());
 }

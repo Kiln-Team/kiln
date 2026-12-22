@@ -20,6 +20,7 @@
 //! | `download` | a record's files, resumable and checked |
 //! | `link` | the site's `kiln://crucible/mod/…` link |
 //! | [`install`] | installing the mod a link names |
+//! | [`server`] | the same onto a server on this PC |
 //! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
@@ -33,6 +34,7 @@ mod feed;
 pub mod install;
 pub mod keys;
 mod link;
+pub mod server;
 mod record;
 #[cfg(test)]
 mod tests;

@@ -22,7 +22,7 @@ mod switching;
 #[cfg(feature = "catalog")]
 pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
-pub(crate) use env::{Runtime, change_notes, games, shown, version_of};
+pub(crate) use env::{Runtime, change_notes, games, installed_kiln, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
 pub use switching::{stop_for_tests, Step};

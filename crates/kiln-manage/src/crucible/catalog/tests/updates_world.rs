@@ -55,10 +55,12 @@ pub struct New<'a> {
     pub builds: &'a [&'a str],
     /// One Kiln plugin DLL of this name and no manifest: a file that states no id of its own.
     pub bare: Option<&'a str>,
+    /// Where the download runs (`both`, `client`, `server`).
+    pub side: &'a str,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, side: "both" }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
@@ -99,6 +101,8 @@ pub struct Listed {
     /// Empty: the site gives none.
     pub owner: String,
     pub ids: Vec<String>,
+    /// The catalog's kind word of an id that is not a Kiln mod.
+    pub kinds: BTreeMap<String, String>,
     pub release: Option<Value>,
     pub beta: Option<Value>,
 }
@@ -178,7 +182,7 @@ impl World {
         let generated = self.b.clock.load(Ordering::SeqCst);
         let entries: Vec<(String, Value)> = self.projects.iter().map(|(name, l)| {
             let p = id_of("prj_", name);
-            let ids: Vec<Value> = l.ids.iter().map(|m| json!(["kiln", m])).collect();
+            let ids: Vec<Value> = l.ids.iter().map(|m| json!([l.kinds.get(m).map_or("kiln", String::as_str), m])).collect();
             (p.clone(), json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta}))
         }).collect();
         let signed = |kind: &str, v: Value| sign(kind, v.to_string().as_bytes()).to_string().into_bytes();
@@ -229,9 +233,9 @@ impl World {
             "mod": named(v.mods[0]), "version": v.version, "channel": if v.beta { "beta" } else { "release" },
             "files": [{"role": "primary", "name": format!("{}-{}.zip", v.project, v.version), "sha256": sha, "size": zip.len(),
                 "key": format!("f/{sha}.zip")}],
-            "deps": deps, "api": v.api, "builds": v.builds, "side": "both", "published": at - v.age});
+            "deps": deps, "api": v.api, "builds": v.builds, "side": v.side, "published": at - v.age});
         if v.mods.len() > 1 {
-            record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": named(m), "version": own(m), "side": "both", "api": v.api}))
+            record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": named(m), "version": own(m), "side": v.side, "api": v.api}))
                 .collect::<Vec<_>>().into();
         }
         self.b.site.put(&record_url(&mv), ok(sign("signed-mod-version", record.to_string().as_bytes()).to_string().into_bytes()));
@@ -239,9 +243,10 @@ impl World {
         let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": v.builds, "sha": [sha]});
         self.files.insert(mv.clone(), sha);
         let listed = self.projects.entry(v.project.to_string()).or_insert_with(|| Listed { owner: "aaaaaaaaaaaa".into(), ..Listed::default() });
-        for m in v.mods {
+        for (i, m) in v.mods.iter().enumerate() {
             if !listed.ids.iter().any(|x| x.eq_ignore_ascii_case(m)) {
                 listed.ids.push(named(m));
+                listed.kinds.insert(named(m), kind(i).to_string());
             }
         }
         if v.beta {
