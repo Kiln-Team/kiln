@@ -588,7 +588,7 @@ test.describe("Deck", () => {
     await expect(row(page)).toBeAttached();
     // the hint for B says what the button says
     await expect(inside(page, "mi-close")).toHaveText("Cancel");
-    await expect(page.locator(".deck-hint[data-hint='b']")).toHaveText("Cancel");
+    await expect(page.locator(".deck-hint[data-hint='b'] > span:last-child")).toHaveText("Cancel");
     await seek(page, "[data-deck-id='mi-go']");
     await pad(page, "a");
     expect(await calls(page, "mod_install_start")).toEqual([]);
