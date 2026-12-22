@@ -8,6 +8,7 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import { linkMock, type LinkSeed } from "./site/installMock";
 import { siteMock, type SiteSeed } from "./site/mock";
 
 type Handler = (args: Record<string, unknown>) => unknown;
@@ -57,6 +58,8 @@ export interface InstallMockSeed {
   applied?: Outcome[];
   /** kiln.nexus (./site/mock.ts). */
   site?: SiteSeed;
+  /** The window of a mod's link (./site/installMock.ts). */
+  links?: LinkSeed;
 }
 
 export interface InstallMockDeps {
@@ -225,8 +228,21 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     emit("kiln://mod-updates-news", null);
   };
 
+  const link = linkMock(seed.links, emit, {
+    ...deps,
+    profile: profileOf,
+    save: (profile) => { handlers.profile_save({ profile }); },
+    record: (profile, added, name) => {
+      const history = entries.length + 1;
+      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes: [], added, undone: false,
+        notes: [], auto: false, told: false });
+      return history;
+    },
+  });
+
   if (typeof window !== "undefined") {
     (window as unknown as { __kilnInstallMock?: unknown }).__kilnInstallMock = {
+      link: link.arrive,
       set: (key: string, patch: InstallMockMod) => mods.set(key, { ...mods.get(key), ...patch }),
       running: setRunning,
       note: (s: string) => notes.push(s),
@@ -307,6 +323,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     }, 120),
     mod_updates_match: (a) => site.match(a),
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
+    ...link.handlers,
   };
   return Object.fromEntries(Object.entries(answers).map(([command, f]) => [command, (args: Record<string, unknown>) => {
     calls.push({ command, args: clone(args) });

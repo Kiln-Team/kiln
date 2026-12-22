@@ -1,0 +1,113 @@
+// "Install with Kiln" for one mod of kiln.nexus: the commands of src-tauri/src/commands/mod_install.rs, and which link the
+// window shows. A link only opens the window.
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
+import { isTauri, loadMock, toKilnError, type GameId, type LibraryRef, type TaskId } from "../../api/commands";
+
+export const INSTALL_EVENT = "kiln://mod-install";
+
+export interface Fact { id: string; label: string; names: string[] }
+export interface About {
+  token: number; title: string; maker: string | null; summary: string; version: string; beta: boolean; size: number; adult: boolean;
+  page: string; picture: boolean; facts: Fact[]; checks: { ok: boolean; complete: boolean; noCode: boolean } | null;
+  changes: string | null; withdrawn: boolean;
+  /** The site offers another version that is fine. */
+  other: boolean;
+}
+export type Look =
+  | ({ state: "found" } & About)
+  | { state: "pulled"; why: "on-hold" | "taken-down" | "withdrawn"; title: string | null; page: string; other: boolean }
+  | { state: "notFound"; page: string }
+  | { state: "unchecked"; reason: string; page: string };
+
+export type RowName = "new" | "in-library" | "same" | "older" | "newer" | "elsewhere" | "pack" | "needs-kiln" | "no-kiln";
+export interface View {
+  row: RowName;
+  key?: string; have?: string; from?: "github" | "nexus" | "file"; pack?: string; keys?: string[];
+  /** `needs-kiln`: the mod API the version needs, the Kiln in the game, and where a newer one can be had. */
+  api?: string; has?: string; kiln?: "game" | "launcher" | null;
+  also: { name: string; version: string; neededBy: string }[];
+  parts: { name: string; version: string; side: "server" | "client" | "both" }[];
+  /** Profiles: mods the new version no longer holds. */
+  leaves?: string[];
+  stopped: { message: string; pageUrl: string | null } | null;
+  newOwner: boolean;
+  withdrawn: boolean;
+  downloadBytes: number;
+  running: boolean;
+  serverBound?: boolean;
+  keepsNone?: boolean;
+  /** Servers: only the game runs this download; and the mods whoever joins may need too. */
+  gameOnly?: boolean;
+  players?: string[];
+}
+
+export type Target = { kind: "profile"; id: string } | { kind: "server"; id: string };
+
+async function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  try {
+    return isTauri() ? await tauriInvoke<T>(command, args) : await (await loadMock()).mockInvoke<T>(command, args);
+  } catch (e) {
+    throw toKilnError(e);
+  }
+}
+
+export const links = () => call<string[]>("mod_install_links");
+export const look = (link: string) => call<Look>("mod_install_look", { link });
+export const picture = (token: number) => call<string | null>("mod_install_picture", { token });
+export const view = (token: number, target: Target, gameId: GameId | null) => call<View>("mod_install_view", { token, target, gameId });
+/** Task result: an update's `{outcomes, asks}` for a profile, `{refs}` for a server. */
+export const start = (token: number, target: Target, confirmed: boolean, gameId: GameId | null) =>
+  call<TaskId>("mod_install_start", { token, target, confirmed, gameId });
+export const added = (token: number, server: string) => call<null>("mod_install_added", { token, server });
+export const close = (token: number) => call<null>("mod_install_close", { token });
+/** The link waits in the inbox and the launcher restarts into its update. Resolves only if that failed. */
+export const restart = (link: string) => call<null>("mod_install_restart", { link });
+export type Fetched = { refs: LibraryRef[] };
+
+/** `kiln://crucible/mod/<slug>[/<mv_>]` without its version. */
+export const newestOf = (link: string): string => link.replace(/^(kiln:(\/\/)?crucible\/mod\/[^/?#]+).*$/i, "$1");
+
+/** The same link again this soon only brings the launcher forward. */
+export const AGAIN_MS = 5000;
+
+interface Store {
+  /** The open window's link. */
+  link: string | null;
+  /** Counts the windows: each starts with its own state. */
+  seq: number;
+  /** The open window installs: a newer link waits for its turn. */
+  busy: boolean;
+  queue: string[];
+  heard: Record<string, number>;
+  /** A link that waits for a Kiln in the game: opened again once the game's Kiln is not `had` any more. */
+  forKiln: { link: string; had: string | null } | null;
+  arrive: (link: string, now?: number) => void;
+  /** Opens a link the window itself asks for (the newest version, Try again): no rule of arrival applies. */
+  open: (link: string) => void;
+  done: () => void;
+  setBusy: (busy: boolean) => void;
+  waitForKiln: (link: string, had: string | null) => void;
+}
+
+export const useInstallStore = create<Store>((set, get) => ({
+  link: null,
+  seq: 0,
+  busy: false,
+  queue: [],
+  heard: {},
+  forKiln: null,
+  arrive: (link, now = Date.now()) => {
+    const s = get();
+    const before = s.heard[link];
+    set({ heard: { ...s.heard, [link]: now } });
+    if (link === s.link || (before !== undefined && now - before < AGAIN_MS)) return;
+    if (s.link && s.busy) set({ queue: [...s.queue.filter((l) => l !== link), link] });
+    // the window asks nothing and shows the newer one
+    else set({ link, seq: s.seq + 1, forKiln: null, busy: false });
+  },
+  open: (link) => set((s) => ({ link, seq: s.seq + 1, forKiln: null, busy: false })),
+  done: () => set((s) => ({ link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  setBusy: (busy) => set({ busy }),
+  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had }, link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+}));

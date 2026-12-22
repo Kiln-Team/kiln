@@ -64,5 +64,79 @@
   },
   "wait": {
     "beta": "ベータ版です。"
+  },
+  "install": {
+    "title": "kiln.nexus からインストール",
+    "looking": "この MOD を調べています…",
+    "notFound": "Kiln では見つかりません。リンクが古い可能性があります。",
+    "unchecked": "この MOD を確認できませんでした。何もインストールされていません。",
+    "onHold": "確認中のため保留されています。",
+    "takenDown": "削除されました。",
+    "withdrawn": "作者がこのバージョンを取り下げました。",
+    "newest": "最新版を表示",
+    "anyway": "それでもインストール",
+    "by": "作者: {name}",
+    "version": "バージョン {version}",
+    "beta": "ベータ版",
+    "adult": "成人向けコンテンツ",
+    "checks": {
+      "title": "チェックで見つかった内容",
+      "noCode": "コードなし: ファイルとデータのみ",
+      "incomplete": "一部のチェックは実行できませんでした",
+      "failed": "一部のチェックに合格していません",
+      "nothing": "チェックで指摘された点はありません"
+    },
+    "fact": {
+      "network": "ネットワークを使用できます",
+      "process": "プログラムを起動します",
+      "registry": "Windows レジストリを読み書きします",
+      "native-code": "ネイティブコードを含みます",
+      "scripts": "スクリプトを含みます",
+      "files-outside": "ゲームと Kiln のフォルダー外のファイルを読み書きできます",
+      "programs": "プログラムファイルを含みます"
+    },
+    "into": "インストール先",
+    "server": "サーバー: {name}",
+    "row": {
+      "same": "このバージョンは入っています。",
+      "inLibrary": "すでに持っています。",
+      "newer": "より新しい {have} が入っています。",
+      "github": "GitHub から入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
+      "nexus": "Nexus Mods から入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
+      "file": "ファイルから入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
+      "pack": "この MOD は {pack} に含まれ、そこから更新されます。",
+      "kiln": "Kiln {need} が必要です。このゲームは {has} です。",
+      "kilnServer": "Kiln {need} が必要です。このサーバーは {has} です。",
+      "noKiln": "先に Kiln をインストールしてください。",
+      "noKilnServer": "このサーバーには Kiln がありません。"
+    },
+    "newOwner": "公開者が変わりました。信頼できる場合のみ進めてください。",
+    "brings": {
+      "other": "{count} 個の MOD が入っています:"
+    },
+    "side": {
+      "both": "ゲームとサーバー",
+      "client": "ゲームのみ",
+      "server": "サーバーのみ"
+    },
+    "also": "一緒にインストール:",
+    "neededBy": "{by} に必要",
+    "leaves": "含まれなくなったためプロファイルから外れます: {names}",
+    "players": "参加するプレイヤーにも必要になる場合があります: {names}",
+    "gameOnly": "この MOD はゲームでのみ動くため、サーバーには入れられません。",
+    "install": "インストール",
+    "addMine": "マイ MOD に追加",
+    "addServer": "サーバーに追加",
+    "show": "表示する",
+    "openPack": "パックを開く",
+    "replace": "置き換える",
+    "keep": "{version} のままにする",
+    "use": "代わりに {version} を使う",
+    "installKiln": "Kiln をインストール",
+    "updateKiln": "Kiln を更新してからインストール",
+    "comesBack": "Kiln が入るとこのウィンドウが再び開きます。",
+    "working": "インストール中…",
+    "done": "{name} をインストールしました",
+    "failed": "何もインストールされませんでした"
   }
 }

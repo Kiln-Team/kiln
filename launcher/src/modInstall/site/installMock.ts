@@ -1,0 +1,97 @@
+// The window of a mod's link in the browser mock (../mock.ts registers it). A test seeds `window.__kilnInstallSeed.links`:
+// `start` are the links that wait when the launcher opens, `cases` what each link answers; `__kilnInstallMock.link(l)`
+// is one that arrives later. A link without a case is a new mod.
+import type { LibraryRef, ModKind, Profile } from "../../api/commands";
+import type { About, View } from "./install";
+
+export interface LinkCase {
+  /** Over the found mod; with `state`, the whole answer of the look instead. */
+  look?: Record<string, unknown>;
+  /** Over the row of a new mod, for every target; `views` by `kind/id` of the target. */
+  view?: Partial<View>;
+  views?: Record<string, Partial<View>>;
+  /** What the install adds. */
+  mod?: { kind: ModKind; id: string; version: string };
+  /** The install ends this way instead. */
+  result?: "waiting" | "failed";
+  lookMs?: number;
+  installMs?: number;
+}
+export interface LinkSeed { start?: string[]; cases?: Record<string, LinkCase> }
+
+export interface LinkMockDeps {
+  startTask: (kind: string, title: string, steps: readonly string[], finish: () => unknown, stepMs?: number) => string;
+  addDownload: (kind: ModKind, id: string, version: string) => string;
+  profile: (id: string) => Profile;
+  save: (profile: Profile) => void;
+  /** Writes the install down, so Undo works. -> its number. */
+  record: (profile: string, added: LibraryRef[], name: string) => number;
+}
+
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpMIQAAAABJRU5ErkJggg==";
+
+export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unknown) => void, deps: LinkMockDeps) {
+  let pending = [...(seed.start ?? [])];
+  const looked = new Map<number, { link: string; case: LinkCase; about: About }>();
+  let tokens = 0;
+  const of = (token: unknown) => looked.get(token as number) ?? (() => { throw { code: "not_found", message: "That window's answer is gone. Click the link again." }; })();
+  const caseOf = (link: string): LinkCase => seed.cases?.[link] ?? {};
+
+  const arrive = (link: string) => {
+    pending.push(link);
+    emit("kiln://mod-install", { count: pending.length });
+  };
+
+  const viewOf = (c: LinkCase, target: { kind: string; id: string }): View => ({
+    row: "new", also: [], parts: [], leaves: [], stopped: null, newOwner: false, withdrawn: false, downloadBytes: 1_200_000, running: false,
+    ...(target.kind === "server" ? { gameOnly: false, players: [] } : { serverBound: false, keepsNone: false }),
+    ...c.view, ...c.views?.[`${target.kind}/${target.id}`],
+  });
+
+  const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
+    mod_install_links: () => { const got = pending; pending = []; return got; },
+    mod_install_look: (a) => {
+      const link = a.link as string;
+      const c = caseOf(link);
+      const answer = () => {
+        if (c.look?.state) return c.look;
+        const token = ++tokens;
+        const about: About = {
+          token, title: "Night Lamp", maker: "Ember", summary: "A lamp that stays on at night.", version: "1.0.0", beta: false, size: 1_200_000, adult: false,
+          page: "https://kiln.nexus/mods/night-lamp", picture: true, facts: [], checks: { ok: true, complete: true, noCode: false }, changes: null,
+          withdrawn: false, other: false, ...(c.look as Partial<About>),
+        };
+        looked.set(token, { link, case: c, about });
+        return { state: "found", ...about };
+      };
+      return c.lookMs ? new Promise((done) => setTimeout(() => done(answer()), c.lookMs)) : answer();
+    },
+    mod_install_picture: (a) => { of(a.token); return PIXEL; },
+    mod_install_view: (a) => viewOf(of(a.token).case, a.target as { kind: string; id: string }),
+    mod_install_start: (a) => {
+      const { case: c, about } = of(a.token);
+      const target = a.target as { kind: "profile" | "server"; id: string };
+      const mod = c.mod ?? { kind: "kiln" as const, id: "night-lamp", version: about.version };
+      const ref = (): LibraryRef => ({ ...mod, hash: deps.addDownload(mod.kind, mod.id, mod.version) });
+      return deps.startTask("mod_install", `Installing ${about.title}`, ["Downloading", "Checking the download"], () => {
+        if (target.kind === "server") return { refs: [ref()] };
+        if (c.result === "failed")
+          return { outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`],
+            error: { code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." } }], asks: [] };
+        const r = ref();
+        const p = deps.profile(target.id);
+        const to = { ...r, version: mod.version };
+        const ready = { profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [],
+          mods: [{ kind: mod.kind, id: mod.id, name: about.title, from: null, to, switchOn: true }] };
+        if (c.result === "waiting" || viewOf(c, target).running) return { outcomes: [{ state: "waiting", ...ready }], asks: [] };
+        const list = p.mods[mod.kind] ?? [];
+        deps.save({ ...p, mods: { ...p.mods, [mod.kind]: [...list.filter((m) => m.id !== mod.id), { id: mod.id, version: mod.version, hash: r.hash, enabled: true }] } });
+        return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r], about.title), notActivated: [] }], asks: [] };
+      }, c.installMs ?? 120);
+    },
+    mod_install_added: () => null,
+    mod_install_close: (a) => { looked.delete(a.token as number); return null; },
+    mod_install_restart: () => null,
+  };
+  return { handlers, arrive };
+}

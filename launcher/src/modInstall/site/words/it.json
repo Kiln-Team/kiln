@@ -67,5 +67,80 @@
   },
   "wait": {
     "beta": "È una beta."
+  },
+  "install": {
+    "title": "Installa da kiln.nexus",
+    "looking": "Ricerca della mod…",
+    "notFound": "Kiln non la trova. Il link forse è vecchio.",
+    "unchecked": "Impossibile controllare la mod. Non è stato installato nulla.",
+    "onHold": "In sospeso mentre viene controllata.",
+    "takenDown": "È stata rimossa.",
+    "withdrawn": "L’autore ha ritirato questa versione.",
+    "newest": "Mostra l’ultima versione",
+    "anyway": "Installa comunque",
+    "by": "di {name}",
+    "version": "Versione {version}",
+    "beta": "Beta",
+    "adult": "Contenuti per adulti",
+    "checks": {
+      "title": "Cosa hanno trovato i controlli",
+      "noCode": "Nessun codice: solo file e dati",
+      "incomplete": "Non è stato possibile eseguire tutti i controlli",
+      "failed": "Alcuni controlli non sono stati superati",
+      "nothing": "I controlli non hanno segnalato nulla"
+    },
+    "fact": {
+      "network": "Può usare la rete",
+      "process": "Avvia programmi",
+      "registry": "Legge o scrive nel registro di Windows",
+      "native-code": "Contiene codice nativo",
+      "scripts": "Contiene script",
+      "files-outside": "Può leggere o scrivere file fuori dalle cartelle del gioco e di Kiln",
+      "programs": "Include file di programma"
+    },
+    "into": "Va in",
+    "server": "Server: {name}",
+    "row": {
+      "same": "Hai già questa versione.",
+      "inLibrary": "Ce l’hai già.",
+      "newer": "Hai la {have}, che è più recente.",
+      "github": "Sostituisce la tua copia da GitHub. Gli aggiornamenti arriveranno da kiln.nexus.",
+      "nexus": "Sostituisce la tua copia da Nexus Mods. Gli aggiornamenti arriveranno da kiln.nexus.",
+      "file": "Sostituisce la tua copia installata da un file. Gli aggiornamenti arriveranno da kiln.nexus.",
+      "pack": "{pack} include questa mod e la aggiorna.",
+      "kiln": "Richiede Kiln {need}, questo gioco ha {has}.",
+      "kilnServer": "Richiede Kiln {need}, questo server ha {has}.",
+      "noKiln": "Installa prima Kiln.",
+      "noKilnServer": "Questo server non ha Kiln."
+    },
+    "newOwner": "Ora la pubblica un’altra persona. Continua solo se ti fidi.",
+    "brings": {
+      "one": "Porta {count} mod:",
+      "other": "Porta {count} mod:"
+    },
+    "side": {
+      "both": "gioco e server",
+      "client": "solo gioco",
+      "server": "solo server"
+    },
+    "also": "Installa anche:",
+    "neededBy": "richiesto da {by}",
+    "leaves": "Non ne fa più parte, quindi esce dal profilo: {names}",
+    "players": "Chi si unisce potrebbe averne bisogno: {names}",
+    "gameOnly": "Questa mod la usa solo il gioco, quindi non può andare su un server.",
+    "install": "Installa",
+    "addMine": "Aggiungi a Le mie mod",
+    "addServer": "Aggiungi al server",
+    "show": "Mostrala",
+    "openPack": "Apri il pacchetto",
+    "replace": "Sostituisci",
+    "keep": "Tieni la {version}",
+    "use": "Usa invece la {version}",
+    "installKiln": "Installa Kiln",
+    "updateKiln": "Aggiorna Kiln, poi installa",
+    "comesBack": "Questa finestra torna quando Kiln è installato.",
+    "working": "Installazione…",
+    "done": "{name} installata",
+    "failed": "Non è stato installato nulla"
   }
 }

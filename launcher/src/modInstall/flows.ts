@@ -119,7 +119,7 @@ function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = f
 }
 
 /** "Ready. It goes in when you close the game.", with Cancel. */
-function sayWaiting(qc: QueryClient, waiting: Ready[]) {
+export function sayWaiting(qc: QueryClient, waiting: Ready[]) {
   for (const r of waiting) {
     const names = r.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
     // (there the mod's page and its row have the Cancel)

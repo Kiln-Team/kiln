@@ -67,5 +67,80 @@
   },
   "wait": {
     "beta": "It is a beta."
+  },
+  "install": {
+    "title": "Install from kiln.nexus",
+    "looking": "Looking up this mod…",
+    "notFound": "Kiln can't find it. The link may be old.",
+    "unchecked": "Couldn't check this mod. Nothing was installed.",
+    "onHold": "On hold while it is checked.",
+    "takenDown": "It was taken down.",
+    "withdrawn": "Its author withdrew this version.",
+    "newest": "Show the newest version",
+    "anyway": "Install anyway",
+    "by": "by {name}",
+    "version": "Version {version}",
+    "beta": "Beta",
+    "adult": "Adult content",
+    "checks": {
+      "title": "What the checks found",
+      "noCode": "No code: files and data only",
+      "incomplete": "Not every check could run",
+      "failed": "Some checks did not pass",
+      "nothing": "The checks raised nothing"
+    },
+    "fact": {
+      "network": "Can use the network",
+      "process": "Starts programs",
+      "registry": "Reads or writes the Windows registry",
+      "native-code": "Contains native code",
+      "scripts": "Contains scripts",
+      "files-outside": "Can read or write files outside the game and Kiln folders",
+      "programs": "Includes program files"
+    },
+    "into": "Goes into",
+    "server": "Server: {name}",
+    "row": {
+      "same": "You have this version.",
+      "inLibrary": "You already have it.",
+      "newer": "You have {have}, which is newer.",
+      "github": "Replaces your copy from GitHub. Updates then come from kiln.nexus.",
+      "nexus": "Replaces your copy from Nexus Mods. Updates then come from kiln.nexus.",
+      "file": "Replaces your copy from a file. Updates then come from kiln.nexus.",
+      "pack": "{pack} brings this mod and updates it.",
+      "kiln": "Needs Kiln {need}, this game has {has}.",
+      "kilnServer": "Needs Kiln {need}, this server has {has}.",
+      "noKiln": "Install Kiln first.",
+      "noKilnServer": "This server has no Kiln."
+    },
+    "newOwner": "It comes from someone else now. Go on only if you trust them.",
+    "brings": {
+      "one": "Brings {count} mod:",
+      "other": "Brings {count} mods:"
+    },
+    "side": {
+      "both": "game and server",
+      "client": "game only",
+      "server": "server only"
+    },
+    "also": "Also installs:",
+    "neededBy": "needed by {by}",
+    "leaves": "No longer part of it, so it leaves the profile: {names}",
+    "players": "Players who join may need these too: {names}",
+    "gameOnly": "Only the game runs this mod, so it can't go on a server.",
+    "install": "Install",
+    "addMine": "Add to My mods",
+    "addServer": "Add to the server",
+    "show": "Show it",
+    "openPack": "Open the pack",
+    "replace": "Replace",
+    "keep": "Keep {version}",
+    "use": "Use {version} instead",
+    "installKiln": "Install Kiln",
+    "updateKiln": "Update Kiln, then install",
+    "comesBack": "This window comes back once Kiln is in.",
+    "working": "Installing…",
+    "done": "{name} installed",
+    "failed": "Nothing was installed"
   }
 }

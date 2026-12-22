@@ -17,13 +17,15 @@ export type FrameProps = Omit<ModalProps, "open" | "arch" | "locked"> & {
   backLabel?: string;
   /** What X and the like do in this window on the Deck. */
   actions?: DeckAction[];
+  /** On the Deck: the whole screen. */
+  full?: boolean;
 };
 
 export const useOnDeck = () => isDeckPath(useLocation().pathname);
 
 export function Frame(props: FrameProps) {
-  const { backLabel, actions, ...modal } = props;
-  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} /> : <Modal open {...modal} />;
+  const { backLabel, actions, full, ...modal } = props;
+  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} full={full} /> : <Modal open {...modal} />;
 }
 
 /** The button a window starts on: one marked for it, the chosen one of a choice, the primary one, else the first in the
@@ -39,7 +41,7 @@ export function firstUseful(box: HTMLElement): HTMLElement | undefined {
     ?? all[0];
 }
 
-function DeckWindow({ title, children, footer, onClose, backLabel, actions, width }: FrameProps) {
+function DeckWindow({ title, children, footer, onClose, backLabel, actions, width, full }: FrameProps) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const from = useRef(document.activeElement as HTMLElement | null);
@@ -48,7 +50,7 @@ function DeckWindow({ title, children, footer, onClose, backLabel, actions, widt
   useReturnFocus(from, box);
   return (
     <Overlay name="mod-updates">
-      <div ref={box} className={"deck-dialog k-mi-deck" + ((width ?? 520) >= 560 ? " wide" : "")} role="dialog" aria-modal="true"
+      <div ref={box} className={"deck-dialog k-mi-deck" + ((width ?? 520) >= 560 ? " wide" : "") + (full ? " full" : "")} role="dialog" aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined} data-mi-window="" data-deck-settle="">
         <h2 className="deck-dialog-title">{title}</h2>
         <div className="deck-dialog-body deck-scroll">{children}</div>

@@ -67,5 +67,80 @@
   },
   "wait": {
     "beta": "É uma versão beta."
+  },
+  "install": {
+    "title": "Instalar do kiln.nexus",
+    "looking": "Procurando este mod…",
+    "notFound": "O Kiln não o encontra. O link pode ser antigo.",
+    "unchecked": "Não foi possível verificar este mod. Nada foi instalado.",
+    "onHold": "Retido enquanto é verificado.",
+    "takenDown": "Foi removido.",
+    "withdrawn": "O autor retirou esta versão.",
+    "newest": "Mostrar a versão mais recente",
+    "anyway": "Instalar mesmo assim",
+    "by": "de {name}",
+    "version": "Versão {version}",
+    "beta": "Beta",
+    "adult": "Conteúdo adulto",
+    "checks": {
+      "title": "O que as verificações encontraram",
+      "noCode": "Sem código: só arquivos e dados",
+      "incomplete": "Nem todas as verificações puderam ser feitas",
+      "failed": "Algumas verificações não passaram",
+      "nothing": "As verificações não apontaram nada"
+    },
+    "fact": {
+      "network": "Pode usar a rede",
+      "process": "Inicia programas",
+      "registry": "Lê ou grava no registro do Windows",
+      "native-code": "Contém código nativo",
+      "scripts": "Contém scripts",
+      "files-outside": "Pode ler ou gravar arquivos fora das pastas do jogo e do Kiln",
+      "programs": "Inclui arquivos de programa"
+    },
+    "into": "Vai para",
+    "server": "Servidor: {name}",
+    "row": {
+      "same": "Você já tem esta versão.",
+      "inLibrary": "Você já o tem.",
+      "newer": "Você tem a {have}, que é mais nova.",
+      "github": "Substitui sua cópia do GitHub. As atualizações passam a vir do kiln.nexus.",
+      "nexus": "Substitui sua cópia do Nexus Mods. As atualizações passam a vir do kiln.nexus.",
+      "file": "Substitui sua cópia instalada de um arquivo. As atualizações passam a vir do kiln.nexus.",
+      "pack": "{pack} traz este mod e o atualiza.",
+      "kiln": "Precisa do Kiln {need}; este jogo tem o {has}.",
+      "kilnServer": "Precisa do Kiln {need}; este servidor tem o {has}.",
+      "noKiln": "Instale o Kiln primeiro.",
+      "noKilnServer": "Este servidor não tem o Kiln."
+    },
+    "newOwner": "Agora vem de outra pessoa. Continue só se você confiar nela.",
+    "brings": {
+      "one": "Traz {count} mod:",
+      "other": "Traz {count} mods:"
+    },
+    "side": {
+      "both": "jogo e servidor",
+      "client": "só no jogo",
+      "server": "só no servidor"
+    },
+    "also": "Também instala:",
+    "neededBy": "exigido por {by}",
+    "leaves": "Não faz mais parte, então sai do perfil: {names}",
+    "players": "Quem entrar também pode precisar destes: {names}",
+    "gameOnly": "Só o jogo usa este mod, então ele não pode ir para um servidor.",
+    "install": "Instalar",
+    "addMine": "Adicionar a Meus mods",
+    "addServer": "Adicionar ao servidor",
+    "show": "Mostrar",
+    "openPack": "Abrir o pacote",
+    "replace": "Substituir",
+    "keep": "Manter a {version}",
+    "use": "Usar a {version}",
+    "installKiln": "Instalar o Kiln",
+    "updateKiln": "Atualizar o Kiln e depois instalar",
+    "comesBack": "Esta janela volta quando o Kiln estiver instalado.",
+    "working": "Instalando…",
+    "done": "{name} instalado",
+    "failed": "Nada foi instalado"
   }
 }

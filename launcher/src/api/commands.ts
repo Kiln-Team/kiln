@@ -4051,6 +4051,7 @@ export interface KilnEvents {
   "kiln://mod-updates": import("./updates").CheckReport;
   /** Something happened to a mod update without a click: `mod_updates_news` has it (../modInstall). */
   "kiln://mod-updates-news": null;
+  "kiln://mod-install": { count: number };
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's
