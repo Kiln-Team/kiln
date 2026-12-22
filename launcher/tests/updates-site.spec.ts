@@ -89,6 +89,8 @@ for (const look of ["new", "classic"] as const) {
     await expect(note).toContainText("kiln.nexus took down Weather Plus 1.4.2. Update to 1.5.0.");
     await expect(note.getByRole("button")).toHaveText(["Update 1.5.0", "What's new", "Go back to 1.3.0", "Remove"]);
     await expect(page.getByTestId("details-update").getByTestId("row-update")).toHaveCount(1);
+    // the classic row is too narrow for both beside the panel, and a cut button is no button: the panel has it
+    if (look === "classic") await expect(row(page, "Weather Plus").getByTestId("row-update")).toBeHidden();
     await note.getByTestId("row-update").click();
     await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.5.0");
     await expect(note).toHaveCount(0);
@@ -107,11 +109,11 @@ test("a choice about updates counts for all mods of a download, and says so", as
   await expect(row(page, "New Items").getByTestId("row-update")).toBeVisible({ timeout: 10_000 });
   const panel = page.getByTestId("details-update");
   await openDetails(page, "New Items");
-  await expect(panel.getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
+  await expect(panel.getByTestId("site-together")).toHaveText("Counts for both mods of New Items.");
   await panel.getByRole("radio", { name: "Automatic" }).click();
   await expect(panel.getByRole("radio", { name: "Automatic" })).toBeChecked();
   await openDetails(page, "Night Sky");
-  await expect(panel.getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
+  await expect(panel.getByTestId("site-together")).toHaveText("Counts for both mods of New Items.");
   await expect(panel.getByRole("radio", { name: "Automatic" })).toBeChecked();
   expect((await calls(page, "mod_updates_set")).map((c) => c.args)).toEqual([{ change: { what: "mod", kind: "kiln", id: "new-items", choice: "automatic" } }]);
 });
@@ -203,6 +205,8 @@ test("Update all leaves a new owner out until the yes, and says what comes and g
   const group = (name: string) => win(page).getByTestId("update-group").filter({ hasText: name });
   await expect(group("New Items").getByRole("switch")).toBeDisabled();
   await expect(group("New Items").getByRole("switch")).not.toBeChecked();
+  // what is asked is as easy to read as the rest
+  await expect(group("New Items").locator(".k-mi-mods")).toHaveCSS("opacity", "1");
   await expect(win(page).getByTestId("update-go")).toHaveText("Update 1 mod");
   await expect(group("Weather Plus").getByTestId("site-brings")).toHaveText("Also adds Cloud Core 1.0.0, which Weather Plus needs.");
   await expect(group("Weather Plus").getByTestId("site-leaves")).toHaveText("Takes out Drizzle: the new version no longer has it.");
@@ -325,7 +329,7 @@ test("on the Deck a new owner takes a held A, and the focus never starts on it",
   await open(page, { seed: { site: { from: HANDS, downloads: [PACK] } }, deck: true });
   await mods(page);
   await openMod(page, "new-items");
-  await expect(modPage(page).getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
+  await expect(modPage(page).getByTestId("site-together")).toHaveText("Counts for both mods of New Items.");
   await seek(page, id("mi-update"));
   await pad(page, "a");
   await expect(deckWin(page).getByTestId("site-owner")).toContainText("New Items changed hands");

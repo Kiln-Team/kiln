@@ -45,6 +45,7 @@
     "privacy": "Sprawdzanie aktualizacji nigdy nie mówi nam, jakie masz mody: launcher pobiera jedną publiczną listę."
   },
   "choice": {
+    "both": "Dotyczy obu modów z {name}.",
     "together": {
       "one": "Dotyczy {count} moda z {name}.",
       "few": "Dotyczy wszystkich {count} modów z {name}.",

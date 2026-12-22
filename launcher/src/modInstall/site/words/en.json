@@ -41,6 +41,7 @@
     "privacy": "Checking for updates never tells us which mods you have: the launcher downloads one public list."
   },
   "choice": {
+    "both": "Counts for both mods of {name}.",
     "together": {
       "one": "Counts for {count} mod of {name}.",
       "other": "Counts for all {count} mods of {name}."

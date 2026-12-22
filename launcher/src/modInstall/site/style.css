@@ -6,4 +6,4 @@
 .k-site-owner { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-block: 4px; }
 .k-site-owner > p { margin: 0; }
 /* beside the open panel a row is narrow: it keeps the words, the panel has the buttons (as ../style.css does) */
-.k-mods.has-detail .k-mod-note .k-site-row .k-link { display: none; }
+.k-mods.has-detail .k-mod-note .k-site-row .k-link, .k-mods.has-detail .k-mod-note > .k-site-row.warn ~ .k-mi-offer { display: none; }

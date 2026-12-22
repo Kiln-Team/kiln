@@ -4,7 +4,7 @@
     "harmful": "Peut être dangereux",
     "pulled": "Retiré de kiln.nexus",
     "newOwner": "Nouveau propriétaire sur kiln.nexus",
-    "gone": "Plus sur kiln.nexus",
+    "gone": "N'est plus sur kiln.nexus",
     "outdated": "Échec au test d'un Kiln plus récent"
   },
   "note": {
@@ -41,6 +41,7 @@
     "privacy": "La recherche de mises à jour ne nous dit jamais quels mods vous avez : le launcher télécharge une seule liste publique."
   },
   "choice": {
+    "both": "Vaut pour les deux mods de {name}.",
     "together": {
       "one": "Vaut pour {count} mod de {name}.",
       "other": "Vaut pour les {count} mods de {name}."

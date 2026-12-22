@@ -41,6 +41,7 @@
     "privacy": "Buscar actualizaciones nunca nos dice qué mods tienes: el launcher descarga una sola lista pública."
   },
   "choice": {
+    "both": "Vale para los dos mods de {name}.",
     "together": {
       "one": "Vale para {count} mod de {name}.",
       "other": "Vale para los {count} mods de {name}."

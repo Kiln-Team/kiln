@@ -206,7 +206,7 @@ function PlanGroup({ group, choose, keepsNone, on, locked, said, onYes, onChange
   const site = useSiteT();
   const names = group.mods.map((m) => m.name).join(", ");
   return (
-    <li className={"k-mi-item" + (choose ? " choose" : "") + (on ? "" : " off")} data-testid="update-group">
+    <li className={"k-mi-item" + (choose ? " choose" : "") + (on || locked ? "" : " off")} data-testid="update-group">
       {choose && <Toggle checked={on} disabled={locked} onChange={onChange} aria-label={t("modInstall.window.include", { name: names })} />}
       <div className="k-mi-mods">
         {group.mods.map((m) => (

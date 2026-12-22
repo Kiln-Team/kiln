@@ -41,6 +41,7 @@
     "privacy": "Die Suche nach Updates verrät uns nie, welche Mods du hast: Der Launcher lädt eine einzige öffentliche Liste."
   },
   "choice": {
+    "both": "Gilt für beide Mods von {name}.",
     "together": {
       "one": "Gilt für {count} Mod von {name}.",
       "other": "Gilt für alle {count} Mods von {name}."

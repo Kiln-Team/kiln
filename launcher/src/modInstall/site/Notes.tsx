@@ -131,7 +131,7 @@ export function SiteTogether({ mi, mod, className }: { mi: ModInstall; mod: RowM
   const site = useSiteT();
   const key = mod.kind ? keyOf({ kind: mod.kind, id: mod.id }) : "";
   const all = mi.data.site?.downloads.find((d) => d.mods.includes(key));
-  return all ? <p className={className} data-testid="site-together">{site("choice.together", { count: all.mods.length, name: all.name })}</p> : null;
+  return all ? <p className={className} data-testid="site-together">{site(all.mods.length === 2 ? "choice.both" : "choice.together", { count: all.mods.length, name: all.name })}</p> : null;
 }
 
 /** How many mods the questions are about: one of them can be about a whole download. */
