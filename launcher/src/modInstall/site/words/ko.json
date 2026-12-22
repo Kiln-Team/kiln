@@ -135,6 +135,7 @@
     "installKiln": "Kiln 설치",
     "updateKiln": "Kiln 업데이트 후 설치",
     "comesBack": "Kiln이 설치되면 이 창이 다시 열립니다.",
+    "running": "게임이 실행 중입니다. 게임을 닫으면 설치됩니다.",
     "working": "설치 중…",
     "done": "{name} 설치됨",
     "failed": "아무것도 설치되지 않았습니다"

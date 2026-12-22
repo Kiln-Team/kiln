@@ -135,6 +135,7 @@
     "installKiln": "安装 Kiln",
     "updateKiln": "先更新 Kiln 再安装",
     "comesBack": "Kiln 装好后，此窗口会再次出现。",
+    "running": "游戏正在运行。关闭游戏后即会安装。",
     "working": "正在安装…",
     "done": "已安装 {name}",
     "failed": "没有安装任何内容"

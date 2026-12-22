@@ -16,6 +16,8 @@ export interface LinkCase {
   result?: "waiting" | "failed";
   lookMs?: number;
   installMs?: number;
+  /** No network: the first so many asks of that step fail. */
+  fail?: { view?: number; start?: number };
 }
 export interface LinkSeed { start?: string[]; cases?: Record<string, LinkCase> }
 
@@ -36,6 +38,13 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
   let tokens = 0;
   const of = (token: unknown) => looked.get(token as number) ?? (() => { throw { code: "not_found", message: "That window's answer is gone. Click the link again." }; })();
   const caseOf = (link: string): LinkCase => seed.cases?.[link] ?? {};
+  const failed = new Map<string, number>();
+  const offline = (link: string, step: "view" | "start") => {
+    const n = failed.get(`${step} ${link}`) ?? 0;
+    if (n >= (caseOf(link).fail?.[step] ?? 0)) return;
+    failed.set(`${step} ${link}`, n + 1);
+    throw { code: "network", message: "kiln.nexus can't be reached." };
+  };
 
   const arrive = (link: string) => {
     pending.push(link);
@@ -67,9 +76,14 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       return c.lookMs ? new Promise((done) => setTimeout(() => done(answer()), c.lookMs)) : answer();
     },
     mod_install_picture: (a) => { of(a.token); return PIXEL; },
-    mod_install_view: (a) => viewOf(of(a.token).case, a.target as { kind: string; id: string }),
+    mod_install_view: (a) => {
+      const l = of(a.token);
+      offline(l.link, "view");
+      return viewOf(l.case, a.target as { kind: string; id: string });
+    },
     mod_install_start: (a) => {
-      const { case: c, about } = of(a.token);
+      const { link, case: c, about } = of(a.token);
+      offline(link, "start");
       const target = a.target as { kind: "profile" | "server"; id: string };
       const mod = c.mod ?? { kind: "kiln" as const, id: "night-lamp", version: about.version };
       const ref = (): LibraryRef => ({ ...mod, hash: deps.addDownload(mod.kind, mod.id, mod.version) });

@@ -139,6 +139,7 @@
     "installKiln": "Install Kiln",
     "updateKiln": "Update Kiln, then install",
     "comesBack": "This window comes back once Kiln is in.",
+    "running": "The game is running. It goes in when you close the game.",
     "working": "Installing…",
     "done": "{name} installed",
     "failed": "Nothing was installed"

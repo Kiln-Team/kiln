@@ -139,6 +139,7 @@
     "installKiln": "Installer Kiln",
     "updateKiln": "Mettre Kiln à jour, puis installer",
     "comesBack": "Cette fenêtre reviendra une fois Kiln en place.",
+    "running": "Le jeu est en cours. L’installation se fera quand vous le fermerez.",
     "working": "Installation…",
     "done": "{name} installé",
     "failed": "Rien n’a été installé"

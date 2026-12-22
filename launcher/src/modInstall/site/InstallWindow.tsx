@@ -360,7 +360,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 )}
                 {(view.leaves?.length ?? 0) > 0 && <p className="k-mi-note warn">{s("install.leaves", { names: view.leaves!.join(", ") })}</p>}
                 {onServer && (view.players?.length ?? 0) > 0 && <p data-testid="mi-players">{s("install.players", { names: view.players!.join(", ") })}</p>}
-                {view.running && !onServer && !["same", "pack"].includes(view.row) && <p className="k-mi-note">{t("modInstall.ask.running")}</p>}
+                {view.running && !onServer && !["same", "pack"].includes(view.row) && <p className="k-mi-note">{s("install.running")}</p>}
                 {view.serverBound && <p className="k-mi-note warn">{t("modInstall.ask.serverProfile")}</p>}
                 {view.keepsNone && <p className="k-mi-note warn">{t("modInstall.ask.keepsNone")}</p>}
                 {view.stopped && (

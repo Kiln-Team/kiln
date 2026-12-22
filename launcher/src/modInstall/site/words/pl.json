@@ -147,6 +147,7 @@
     "installKiln": "Zainstaluj Kiln",
     "updateKiln": "Zaktualizuj Kiln, potem zainstaluj",
     "comesBack": "To okno wróci, gdy Kiln będzie zainstalowany.",
+    "running": "Gra jest uruchomiona. Instalacja nastąpi po jej zamknięciu.",
     "working": "Instalowanie…",
     "done": "Zainstalowano {name}",
     "failed": "Nic nie zainstalowano"

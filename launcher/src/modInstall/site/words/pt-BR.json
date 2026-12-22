@@ -139,6 +139,7 @@
     "installKiln": "Instalar o Kiln",
     "updateKiln": "Atualizar o Kiln e depois instalar",
     "comesBack": "Esta janela volta quando o Kiln estiver instalado.",
+    "running": "O jogo está aberto. A instalação acontece quando você fechar o jogo.",
     "working": "Instalando…",
     "done": "{name} instalado",
     "failed": "Nada foi instalado"
