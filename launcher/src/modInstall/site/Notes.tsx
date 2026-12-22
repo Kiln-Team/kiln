@@ -117,7 +117,7 @@ export function SiteDeckNote({ mi, mod, note, update }: { mi: ModInstall; mod: R
   const back = useWayBack(mi, mod, note);
   const sentences = useSentences(mi, mod, note);
   return (
-    <div className="k-mi-page-line k-site-deck" data-testid="deck-site-note">
+    <div className={"k-mi-page-line k-site-deck" + (note.pulled ? " warn" : "")} data-testid="deck-site-note">
       {sentences.map((s) => <p key={s} className="deck-note">{s}</p>)}
       {update}
       {note.pulled && back && <DeckButton id="site-goback" autoFocus={!update} onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</DeckButton>}
