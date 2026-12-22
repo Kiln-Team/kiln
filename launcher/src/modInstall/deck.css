@@ -16,6 +16,11 @@
 .deck .deck-dialog.k-mi-deck .k-btn, .deck .deck-dialog .k-mi-page .k-btn { min-height: 3.75rem; padding: .25rem 1.75rem; border-radius: .75rem; font-size: 1.375rem; white-space: normal; scroll-margin: 1rem; }
 .deck .deck-dialog.k-mi-deck .k-link { font-size: 1.25rem; min-height: 2.75rem; padding: 0 .5rem; border-radius: .375rem; scroll-margin: 1rem; }
 .deck .deck-dialog.k-mi-deck .deck-dialog-buttons { flex-wrap: wrap; }
+/* (a held button is as large as the others) */
+.deck .deck-dialog.k-mi-deck .deck-dialog-buttons .deck-btn { min-height: 3.75rem; padding: .25rem 1.75rem; font-size: 1.375rem; }
+/* the windows of a link (../shell/ModLinkHost.tsx) */
+.deck .deck-dialog.k-mi-deck .k-kv, .deck .deck-dialog.k-mi-deck .kcr-warn, .deck .deck-dialog.k-mi-deck .kcr-tick { font-size: 1.125rem; }
+.deck .deck-dialog.k-mi-deck .k-check { width: 1.75rem; height: 1.75rem; background-size: 1.25rem 1.25rem; margin: 0; scroll-margin: 1rem; }
 .deck .deck-dialog.k-mi-deck .k-mi-actions { gap: .75rem; }
 /* long texts are one scroll, the window's: the right stick moves it */
 .deck .deck-dialog.k-mi-deck .k-mi-notes { max-height: none; overflow: visible; font-size: 1.125rem; scroll-margin: 1rem; }
