@@ -218,15 +218,16 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   };
 
   const onServer = target?.kind === "server";
+  // while it installs they stay where they are, off: a second click there must not land on another button
   const button = (id: string, label: string, run: () => void, opts: { primary?: boolean; held?: boolean } = {}) =>
     opts.held && deck
-      ? <HoldButton key={id} id={`mi-${id}`} onConfirm={run}>{label}</HoldButton>
-      : <Button key={id} variant={opts.primary ? "primary" : undefined} data-testid={`mi-${id}`} onClick={run}>{label}</Button>;
+      ? <HoldButton key={id} id={`mi-${id}`} disabled={working} onConfirm={run}>{label}</HoldButton>
+      : <Button key={id} variant={opts.primary ? "primary" : undefined} data-testid={`mi-${id}`} disabled={working} onClick={run}>{label}</Button>;
   const newest = () => button("newest", s("install.newest"), () => useInstallStore.getState().open(newestOf(link)));
 
   /** The buttons of the row, beside Close. */
   const actions = (): ReactNode[] => {
-    if (!look || working) return [];
+    if (!look) return [];
     if (look.state === "pulled") return look.other ? [newest()] : [];
     if (look.state === "notFound") return [];
     if (look.state === "unchecked")

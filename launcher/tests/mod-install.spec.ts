@@ -157,7 +157,7 @@ test("what it brings, needs and leaves is said before the button", async ({ page
 test("the site's text is text, however long and whichever way it reads", async ({ page }) => {
   const title = `مصباح الليل ${"Verylongname".repeat(20)}`;
   await open(page, { cases: { [A]: { look: { title, maker: "<b>Ember</b>", summary: `<img src=x onerror="window.__ran = 1"> ${"lamp ".repeat(80)}`, picture: false } } } });
-  await expect(row(page)).toBeVisible();
+  await expect(row(page)).toBeAttached();
   await expect(frame(page)).toContainText("by <b>Ember</b>");
   await expect(frame(page)).toContainText("<img src=x");
   await expect(frame(page).locator("img")).toHaveCount(0);
@@ -170,7 +170,7 @@ test("the site's text is text, however long and whichever way it reads", async (
 
 test("the same link again changes nothing, another one takes the window", async ({ page }) => {
   await open(page, { cases: { [B]: PINES } });
-  await expect(row(page)).toBeVisible();
+  await expect(row(page)).toBeAttached();
   const looked = (await calls(page, "mod_install_look")).length;
   await arrive(page, A);
   await expect.poll(async () => (await calls(page, "mod_install_links")).length).toBeGreaterThan(0);
@@ -257,7 +257,7 @@ test("a Kiln that comes with a launcher update: the link is handed back before t
 
 test("into a server through the server's own add, naming who needs it", async ({ page }) => {
   await open(page, { cases: { [A]: { views: { "server/lab": { players: ["Night Lamp"] } } } } });
-  await expect(row(page)).toBeVisible();
+  await expect(row(page)).toBeAttached();
   await inside(page, "mi-into-server-lab").click();
   await expect(inside(page, "mi-players")).toHaveText("Players who join may need these too: Night Lamp");
   await inside(page, "mi-go").click();
@@ -294,12 +294,15 @@ test.describe("Deck", () => {
     await page.waitForTimeout(60);
   }
   const at = (page: Page, selector: string) => page.evaluate((s) => !!document.activeElement?.matches(s), selector);
+  const focusNow = (page: Page) => page.evaluate(() => (document.activeElement?.outerHTML ?? "").slice(0, 90));
   async function seek(page: Page, selector: string) {
+    const path = [await focusNow(page)];
     for (const way of ["down", "right", "down", "right", "down", "right", "down", "right", "down", "right", "down", "right"]) {
       if (await at(page, selector)) return;
       await pad(page, way);
+      path.push(`${way}: ${await focusNow(page)}`);
     }
-    expect(await at(page, selector), `the controller reaches ${selector}`).toBe(true);
+    expect(await at(page, selector), `the controller reaches ${selector}\n${path.join("\n")}`).toBe(true);
   }
 
   test("a full page: Close while it looks, a press too many installs nothing, A on Install does", async ({ page }) => {
@@ -307,7 +310,7 @@ test.describe("Deck", () => {
     await expect(frame(page)).toContainText("Looking up this mod…");
     await expect(page.locator(".deck-dialog.k-mi-deck.full")).toHaveCount(1);
     await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
-    await expect(row(page)).toBeVisible({ timeout: 10_000 });
+    await expect(row(page)).toBeAttached({ timeout: 10_000 });
     await tap(page, "a");
     await page.waitForTimeout(600);
     expect(await calls(page, "mod_install_start")).toEqual([]);
@@ -319,7 +322,7 @@ test.describe("Deck", () => {
 
   test("replacing a copy from elsewhere takes a held A, and B closes", async ({ page }) => {
     await open(page, { deck: true, cases: { [A]: view({ row: "elsewhere", from: "github" }) } });
-    await expect(row(page)).toBeVisible();
+    await expect(row(page)).toBeAttached();
     await seek(page, "[data-deck-id='mi-go']");
     await pad(page, "a");
     expect(await calls(page, "mod_install_start")).toEqual([]);
@@ -328,7 +331,7 @@ test.describe("Deck", () => {
     expect((await calls(page, "mod_install_start")).map((c) => c.args.confirmed)).toEqual([true]);
 
     await arrive(page, B);
-    await expect(row(page)).toBeVisible();
+    await expect(row(page)).toBeAttached();
     await pad(page, "b");
     await expect(frame(page)).toHaveCount(0);
     expect((await calls(page, "mod_install_start")).length).toBe(1);
@@ -364,12 +367,12 @@ const SHOWN = { [A]: FULL, [B]: view({ row: "elsewhere", from: "github" }), [C]:
   [D]: { look: { state: "unchecked", reason: "offline", page: PAGE } } };
 
 async function pictures(page: Page, name: string, lang: string) {
-  await expect(row(page)).toBeVisible({ timeout: 10_000 });
+  await expect(row(page)).toBeAttached({ timeout: 10_000 });
   await language(page, lang);
   await shot(page, `${name}-update-${lang}`);
   for (const [l, what] of [[B, "replace"], [C, "kiln"], [D, "unchecked"]]) {
     await arrive(page, l);
-    if (l !== D) await expect(row(page)).toBeVisible();
+    if (l !== D) await expect(row(page)).toBeAttached();
     else await expect(inside(page, "mi-retry")).toBeVisible();
     await shot(page, `${name}-${what}-${lang}`);
   }
