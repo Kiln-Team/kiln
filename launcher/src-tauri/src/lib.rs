@@ -108,6 +108,8 @@ pub fn run(program: &'static program::Program) {
         None => builder,
     };
     builder
+        // a restart must not repeat this start's link or file
+        .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
             // the release version the relay hears, as About shows it (commands/community.rs)
