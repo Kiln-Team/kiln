@@ -46,42 +46,37 @@ fn projects() {
     for name in names {
         let p: Project = check(
             &name,
-            &["id", "slug", "url", "title", "summary", "icon", "cover", "owner", "team", "kinds", "sides", "categories", "adult", "downloads", "published",
-                "updated", "latest", "upvotes", "comments", "lang", "body", "images", "banner", "links", "licence", "members", "latestRelease", "latestBeta",
-                "created"],
+            &["id", "slug", "title", "summary", "icon", "owner", "team", "adult"],
         );
-        assert!(crate::crucible::catalog::envelope::is_project_id(&p.id), "{name}");
+        let shown = json(&name);
+        assert_eq!(Some(p.page().as_str()), shown["url"].as_str(), "{name}");
+        let maker = if shown["team"].is_null() { &shown["owner"] } else { &shown["team"] };
+        assert_eq!(p.maker(), maker["name"].as_str(), "{name}");
     }
 }
 
 #[test]
 fn versions() {
-    let page: VersionsPage = check("versions.json", &["versions", "next"]);
+    let page: VersionsPage = check("versions.json", &["versions"]);
     assert!(!page.versions.is_empty());
 }
 
 #[test]
 fn mod_versions() {
-    let names: Vec<String> = named("mod-version").into_iter().filter(|n| !["mod-version-notes.json", "mod-version-report.json"].contains(&n.as_str())).collect();
+    let names: Vec<String> = named("mod-version");
     assert!(names.len() >= 6, "{names:?}");
     for name in names {
         let v: ModVersion = check(
             &name,
-            &["id", "project", "version", "channel", "state", "stateAt", "published", "api", "builds", "side", "changelog", "files", "deps", "downloads",
-                "checks", "compat", "review", "record"],
+            &["id", "project", "version", "channel", "state", "stateAt", "published", "changelog", "parts", "deps", "checks", "compat", "review"],
         );
-        assert!(v.parts.is_empty(), "{name}");
+        assert_eq!(v.parts.len(), if name == "mod-version-parts.json" { 4 } else { 0 }, "{name}");
     }
 }
 
 #[test]
 fn a_mod_version_of_several_mods_names_them() {
-    let mut v = json("mod-version.json");
-    v["parts"] = serde_json::json!([
-        {"kind": "emf", "mod": "beastmaster", "name": "Beastmaster", "version": "1.2.0", "side": "both"},
-        {"kind": "eml", "mod": "emf_beastmaster_bear", "name": "emf_beastmaster_bear", "version": "", "side": "both"}
-    ]);
-    let v: ModVersion = serde_json::from_value(v).unwrap();
-    assert_eq!(v.parts.len(), 2);
-    assert_eq!((v.parts[0].mod_id.as_str(), v.parts[1].version.as_str()), ("beastmaster", ""));
+    let v: ModVersion = serde_json::from_value(json("mod-version-parts.json")).unwrap();
+    let named: Vec<(&str, &str)> = v.parts.iter().map(|p| (p.kind.as_str(), p.name.as_str())).collect();
+    assert_eq!(named, [("emf", "Wildfold"), ("eml", "Wildfold: Bear"), ("eml", "Wildfold: Herds"), ("eml", "Wildfold: Trails")]);
 }

@@ -1,0 +1,120 @@
+{
+  "id": "prj_oprr2re5lk7rpkcbncfvq67kiq",
+  "slug": "wildfold",
+  "url": "https://kiln.nexus/mods/wildfold",
+  "title": "Wildfold",
+  "summary": "Tame the beasts of the wilds and take them along.",
+  "icon": "https://cdn.frostdev.io/im/23115a26ba6baf89087d28596c65c1eabc841a7ca3210607a1389b1615e0291a",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/1834d6d797c943c99c7e14a769dc37371f16cef3ef24cc9470a6deee33ac8f03",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000003",
+    "name": "Mossgate",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "emf",
+      "label": "EMF mod",
+      "needs": "Kiln runs it through its EMF support"
+    },
+    {
+      "id": "eml",
+      "label": "EML mod",
+      "needs": "Kiln runs it through its EML support"
+    }
+  ],
+  "sides": [
+    "client",
+    "server"
+  ],
+  "categories": [
+    "world"
+  ],
+  "adult": false,
+  "downloads": 640,
+  "published": "2026-12-11T12:00:00.000Z",
+  "updated": "2026-12-17T12:00:00.000Z",
+  "latest": {
+    "id": "mv_m4nwrnb3vub4ifpmiiar35sbdw",
+    "version": "1.0.0",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 0,
+  "comments": 0,
+  "lang": "en",
+  "body": "## Wildfold\n\nTame the beasts of the wilds and take them along.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_rhjm2cd2k6g7i45tv3mdyh2f4j",
+      "url": "https://cdn.frostdev.io/im/6a1decccb0c9b97da26f3a4849c93f07e5be29dafb1ed90e38b55c0d7751e8ad",
+      "thumb": "https://cdn.frostdev.io/im/1834d6d797c943c99c7e14a769dc37371f16cef3ef24cc9470a6deee33ac8f03",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_nh3shzcbaacg2siy5vej36weoh",
+      "url": "https://cdn.frostdev.io/im/76d6c6ee289c0d85ee06baa7472472b32474e82b4d5711ec68fb1d07d58edb47",
+      "thumb": "https://cdn.frostdev.io/im/48ba6a01ff5d05f30c142a4eda81670a174299a475c5914c402c4be5800e2b44",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_m4nwrnb3vub4ifpmiiar35sbdw",
+    "version": "1.0.0",
+    "channel": "release",
+    "published": "2026-12-17T12:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "both",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-17T12:01:10.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-12-10T12:00:00.000Z"
+}

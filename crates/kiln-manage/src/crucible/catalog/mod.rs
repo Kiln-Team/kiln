@@ -6,29 +6,32 @@
 //!   hour. No request carries a credential: before the site opens, 401, 403 and 404 mean "couldn't check".
 //! - **Trust**: installs come from signed records and the signed update feed only, checked against the keys compiled in
 //!   ([`keys`]); the API's answers are for showing. A check that did not succeed is never "up to date".
-//! - **Privacy**: nothing about the player's Library is ever sent.
+//! - **Privacy**: no request has a list of the player's mods, an account or an id of the player or the PC. What a single
+//!   one says: a split feed's shards, that something in that 256th of the catalog is installed or shown (`feed`); a
+//!   record, a file, a page or a picture, that this mod is looked at, installed or updated now. A host also gets back
+//!   the `ETag` it gave with the feed.
 //! - **State**: `<data>/updates/crucible/`, bounded; a broken file in it is thrown away.
 //!
 //! | module | what |
 //! |---|---|
-//! | [`feed`] | the signed update feed, whole or split, with its checks |
-//! | [`record`] | a version's signed record, its `parts`, and the taken-back check |
+//! | `feed` | the signed update feed, whole or split, with its checks |
+//! | `record` | a version's signed record, its `parts`, and the taken-back check |
 //! | `download` | a record's files, resumable and checked |
 //! | [`answers`] | the API's answers |
-//! | [`envelope`], [`keys`] | the signed envelope and who may sign what |
+//! | `envelope`, [`keys`] | the signed envelope and who may sign what |
 
 pub mod answers;
 mod cache;
 mod download;
-pub mod envelope;
+mod envelope;
 mod failure;
-pub mod feed;
+mod feed;
 pub mod keys;
-pub mod record;
+mod record;
 #[cfg(test)]
 mod tests;
 
-pub use answers::{Index, ModVersion, Project, ProjectRef, VersionItem, VersionsPage};
+pub use answers::{ModVersion, Project, ProjectRef, VersionItem};
 pub use envelope::Check;
 pub use failure::{Failure, Unavailable};
 pub use feed::{Feed, FeedEntry, FeedProject, Need, Revoked, RevokedWhy};
@@ -38,6 +41,7 @@ use crate::manifest::ModKind;
 use crate::net::{self, Method, Policy, Request, Response, Transport, UreqTransport, policy};
 use crate::paths::DataDirs;
 use crate::semver::SemVersion;
+use answers::{Index, VersionsPage};
 use cache::{ANSWERS, Cache};
 use keys::Trusted;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -45,13 +49,13 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The API's bases, in the order they are asked.
-pub const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
+const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
 /// The only host files come from.
-pub const CDN_HOST: &str = "cdn.frostdev.io";
+const CDN_HOST: &str = "cdn.frostdev.io";
 /// The hosts an index may name.
 const INDEX_HOSTS: [&str; 3] = [CDN_HOST, "kiln.nexus", "frostdev.io"];
 /// The longest one request may take.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a host's `Retry-After` is kept.
 const MAX_WAIT_SECS: u64 = 3600;
 /// How long an index is used before it is asked for again.
@@ -246,11 +250,15 @@ impl<'a> Client<'a> {
 
     // ------------------------------------------------------------------------------------------ the index
 
-    /// An index this client may use: version 1 of the API, every address on a host it allows.
+    /// An index this client may use: version 1 of the API, every address a plain one on a host it allows (no `.` or `..`
+    /// step, nothing percent-encoded that could hide one).
     fn index_ok(ix: &Index) -> bool {
         let address = |template: &str, placeholders: &[&str]| {
             let filled = placeholders.iter().fold(template.to_string(), |t, p| t.replace(p, "0"));
-            !filled.contains(['{', '}']) && policy::parse_url(&filled).is_ok_and(|u| INDEX_HOSTS.contains(&u.host.as_str()))
+            !filled.contains(['{', '}', '%'])
+                && policy::parse_url(&filled).is_ok_and(|u| {
+                    INDEX_HOSTS.contains(&u.host.as_str()) && !u.path_and_query.split(['/', '?']).any(|step| matches!(step, "." | ".."))
+                })
         };
         ix.api == 1
             && address(&ix.cdn, &[])
@@ -309,7 +317,11 @@ impl<'a> Client<'a> {
                     return Err(Failure::NO_CATALOG);
                 }
                 status => {
-                    let f = self.refused(&url, status, &resp);
+                    let f = match self.refused(&url, status, &resp) {
+                        // of an index "gone" says nothing about a mod
+                        Failure::Gone => Failure::BAD_ANSWER,
+                        f => f,
+                    };
                     if !matches!(f, Failure::Unavailable(Unavailable::Server(_) | Unavailable::BadAnswer)) {
                         return Err(f);
                     }
@@ -336,27 +348,6 @@ impl<'a> Client<'a> {
             }
         }
         Err(failure)
-    }
-
-    /// Seconds until the catalog can be asked again, when a host asked for a wait (429, or 503 with `Retry-After`): a
-    /// "Try again" button stays off until then. None: a request can be made now.
-    pub fn retry_after(&self) -> Option<u64> {
-        let mut least: Option<u64> = None;
-        for base in APIS {
-            let Ok(url) = policy::parse_url(base) else { continue };
-            let (secs, status) = self.waiting(&url.host)?;
-            least = Some(least.map_or(secs, |l| l.min(secs)));
-            // the other host is the same service, so a 429 ends the search
-            if status == 429 {
-                break;
-            }
-        }
-        least
-    }
-
-    /// The index of the host the client would ask.
-    pub fn index(&self) -> Result<Index, Failure> {
-        Ok(self.index_with("mods")?.1)
     }
 
     // ------------------------------------------------------------------------------------------ the API's answers
@@ -405,7 +396,7 @@ impl<'a> Client<'a> {
         if !fits(&value) {
             return Err(Failure::BAD_ANSWER);
         }
-        // only for the next minutes, so a disk that refuses is no failure
+        // only for the next minutes (no page is shown from it later), so a disk that refuses is no failure
         let _ = self.cache.write_json(&name, &KeptAnswer { fetched: now, body });
         self.cache.trim("answers", &ANSWERS);
         Ok(value)
@@ -414,13 +405,17 @@ impl<'a> Client<'a> {
     /// A project by its id or slug (a slug from a link is lower-cased, as the contract asks).
     pub fn project(&self, id_or_slug: &str) -> Result<Project, Failure> {
         let asked = project_address(id_or_slug)?;
-        self.answer(&format!("/projects/{asked}"), 60, |p: &Project| p.id == asked || p.slug == asked)
+        self.answer(&format!("/projects/{asked}"), 60, |p: &Project| {
+            // both go on from here: the id into the Library's source, the slug into the page's address
+            envelope::is_project_id(&p.id) && envelope::is_slug(&p.slug) && (p.id == asked || p.slug == asked)
+        })
     }
 
     /// A project's newest 50 published versions, newest first.
-    pub fn versions(&self, id_or_slug: &str) -> Result<VersionsPage, Failure> {
+    pub fn versions(&self, id_or_slug: &str) -> Result<Vec<VersionItem>, Failure> {
         let asked = project_address(id_or_slug)?;
-        self.answer(&format!("/projects/{asked}/versions?limit=50"), 60, |p: &VersionsPage| p.versions.iter().all(|v| envelope::is_version_id(&v.id)))
+        let fits = |p: &VersionsPage| p.versions.iter().all(|v| envelope::is_version_id(&v.id));
+        Ok(self.answer(&format!("/projects/{asked}/versions?limit=50"), 60, fits)?.versions)
     }
 
     /// One version: its changelog, checks and dependencies, for showing.
@@ -428,7 +423,7 @@ impl<'a> Client<'a> {
         if !envelope::is_version_id(mv) {
             return Err(Failure::NotFound);
         }
-        self.answer(&format!("/mod-versions/{mv}"), 300, |v: &ModVersion| v.id == mv)
+        self.answer(&format!("/mod-versions/{mv}"), 300, |v: &ModVersion| v.id == mv && envelope::is_project_id(&v.project.id))
     }
 
     /// The version a link names: an `mv_` id as it is, else the version number among the project's newest 50.
@@ -436,7 +431,7 @@ impl<'a> Client<'a> {
         if envelope::is_version_id(version) {
             return Ok(version.to_string());
         }
-        self.versions(project)?.versions.into_iter().find(|v| v.version == version && v.state == "published").map(|v| v.id).ok_or(Failure::NotFound)
+        self.versions(project)?.into_iter().find(|v| v.version == version && v.state == "published").map(|v| v.id).ok_or(Failure::NotFound)
     }
 
     /// A picture of the file host, checked against the hash in its name. Pictures on other addresses are not fetched

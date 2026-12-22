@@ -2,6 +2,7 @@
 
 use super::site::{Answer, ok, status, with_header};
 use super::*;
+use crate::crucible::catalog::answers::Index;
 use crate::crucible::catalog::{REQUEST_TIMEOUT, project_of_source, source_of};
 use crate::net::Method;
 use std::time::Duration;
@@ -22,6 +23,10 @@ fn bench(name: &str) -> Bench {
 
 fn title(b: &Bench) -> Result<String, Failure> {
     Ok(b.client().project(PROJECT)?.title)
+}
+
+fn index(b: &Bench) -> Result<Index, Failure> {
+    b.client().index_with("mods").map(|(_, ix)| ix)
 }
 
 fn index_with_change(change: impl Fn(&mut serde_json::Value)) -> Answer {
@@ -75,7 +80,7 @@ fn a_host_without_mods_is_skipped() {
     b.site.put(&format!("{FROSTDEV}/"), packs_only());
     b.site.put(&format!("{NEXUS}/"), status(404));
     assert_eq!(title(&b), Err(unavailable(Unavailable::NoCatalog)));
-    assert_eq!(b.client().index().unwrap_err(), unavailable(Unavailable::NoCatalog));
+    assert_eq!(index(&b).unwrap_err(), unavailable(Unavailable::NoCatalog));
 }
 
 #[test]
@@ -86,6 +91,12 @@ fn a_refusal_means_couldnt_check_and_is_not_taken_to_the_other_host() {
         assert_eq!(title(&b), Err(unavailable(Unavailable::Closed(code))));
         assert_eq!(b.site.urls(), [format!("{FROSTDEV}/")]);
     }
+    // an index that is "gone" says nothing about the mod
+    let b = Bench::new("index-gone");
+    for base in [FROSTDEV, NEXUS] {
+        b.site.put(&format!("{base}/"), status(410));
+    }
+    assert_eq!(title(&b), Err(unavailable(Unavailable::BadAnswer)));
     // the site before its opening: nothing at frostdev.io, a sign-in at kiln.nexus
     let b = bench("closed");
     b.site.put(&format!("{FROSTDEV}/"), status(404));
@@ -106,25 +117,31 @@ fn a_project_that_is_not_there_is_not_found_and_a_taken_down_one_is_gone() {
 #[test]
 fn an_index_is_kept_for_5_minutes_and_then_asked_for_again() {
     let b = bench("index-kept");
-    let index = format!("{FROSTDEV}/");
-    b.client().index().unwrap();
+    let address = format!("{FROSTDEV}/");
+    index(&b).unwrap();
     b.advance(4 * MINUTE);
-    b.client().index().unwrap();
-    assert_eq!(b.site.asked(&index), 1);
+    index(&b).unwrap();
+    assert_eq!(b.site.asked(&address), 1);
     b.advance(2 * MINUTE);
-    b.client().index().unwrap();
-    assert_eq!(b.site.asked(&index), 2);
+    index(&b).unwrap();
+    assert_eq!(b.site.asked(&address), 2);
 }
 
 #[test]
 fn an_index_with_an_address_elsewhere_is_not_used() {
-    let elsewhere: [fn(&mut serde_json::Value); 6] = [
+    let elsewhere: [fn(&mut serde_json::Value); 12] = [
         |ix| ix["feed"] = "https://evil.example.com/feed.json".into(),
         |ix| ix["record"] = "http://cdn.frostdev.io/m/mv/{id}.json".into(),
         |ix| ix["file"] = "https://cdn.frostdev.io:8443/{key}".into(),
         |ix| ix["shard"] = "https://{shard}.example.com/feed.json".into(),
         |ix| ix["cdn"] = "https://cdn.frostdev.io.example.com".into(),
         |ix| ix["record"] = "https://cdn.frostdev.io/{who}".into(),
+        |ix| ix["file"] = "https://me@cdn.frostdev.io/{key}".into(),
+        |ix| ix["file"] = "https://cdn.frostdev.io@example.com/{key}".into(),
+        |ix| ix["record"] = "https://kiln.nexus/api/v1/../../login/signout?{id}".into(),
+        |ix| ix["record"] = "https://kiln.nexus/api/%2e%2e/login/{id}".into(),
+        |ix| ix["feed"] = "https://cdn.frostdev.io/u/./feed.json".into(),
+        |ix| ix["feed"] = "ftp://cdn.frostdev.io/feed.json".into(),
     ];
     for change in elsewhere {
         let b = Bench::new("index-elsewhere");
@@ -132,14 +149,14 @@ fn an_index_with_an_address_elsewhere_is_not_used() {
         for base in [FROSTDEV, NEXUS] {
             b.site.put(&format!("{base}/"), index_with_change(change));
         }
-        assert_eq!(b.client().index().unwrap_err(), unavailable(Unavailable::BadAnswer));
+        assert_eq!(index(&b).unwrap_err(), unavailable(Unavailable::BadAnswer));
     }
     // after a good one, a bad one does not replace it
     let b = bench("index-last-good");
-    let good = b.client().index().unwrap();
+    let good = index(&b).unwrap();
     b.advance(6 * MINUTE);
     b.site.put(&format!("{FROSTDEV}/"), index_with_change(elsewhere[0]));
-    assert_eq!(b.client().index().unwrap(), good);
+    assert_eq!(index(&b).unwrap(), good);
 }
 
 #[test]
@@ -147,7 +164,7 @@ fn the_contract_index_of_the_closed_site_names_addresses_on_kiln_nexus() {
     let b = Bench::new("index-closed");
     b.site.put(&format!("{FROSTDEV}/"), status(404));
     b.site.put(&format!("{NEXUS}/"), ok(fixture("index-closed.json")));
-    assert_eq!(b.client().index().unwrap().feed, format!("{NEXUS}/feed"));
+    assert_eq!(index(&b).unwrap().feed, format!("{NEXUS}/feed"));
 }
 
 #[test]
@@ -169,9 +186,7 @@ fn a_429_is_obeyed_for_the_time_it_names() {
     b.advance(30 * 1000);
     assert_eq!(title(&b), Err(unavailable(Unavailable::Wait(90))));
     assert_eq!(b.site.urls(), Vec::<String>::new());
-    assert_eq!(b.client().retry_after(), Some(90));
     b.advance(91 * 1000);
-    assert_eq!(b.client().retry_after(), None);
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
 }
 
@@ -193,12 +208,10 @@ fn a_wait_is_at_most_an_hour_and_a_503_wait_sends_the_client_to_the_other_host()
     b.advance(2 * MINUTE);
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
     assert!(b.site.urls().iter().all(|u| u.starts_with(NEXUS)), "frostdev.io is left alone: {:?}", b.site.urls());
-    assert_eq!(b.client().retry_after(), None, "the other host can be asked");
-    // both hosts busy: the shorter of the two waits
+    // both hosts busy
     b.site.first(&project_url(NEXUS), with_header(503, "Retry-After", "60", ""));
     b.advance(2 * MINUTE);
     assert_eq!(title(&b), Err(unavailable(Unavailable::Server(503))));
-    assert_eq!(b.client().retry_after(), Some(60));
 }
 
 #[test]
@@ -225,11 +238,11 @@ fn a_hostile_answer_is_refused() {
         ok(deep.clone()),
         ok("<html>sign in</html>"),
         ok("[]"),
-        project(|p| p["downloads"] = "many".into()),
-        project(|p| p["downloads"] = (-1).into()),
+        project(|p| p["adult"] = "no".into()),
+        project(|p| p["slug"] = "../../login".into()),
         project(|p| p["id"] = "prj_aaaaaaaaaaaaaaaaaaaaaaaaaa".into()),
         project(|p| {
-            p.as_object_mut().unwrap().remove("licence");
+            p.as_object_mut().unwrap().remove("adult");
         }),
     ];
     for answer in hostile {
