@@ -155,10 +155,12 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
         let new = refs.iter().find(|r| r.kind == a.kind && r.id.eq_ignore_ascii_case(&a.id)).cloned().ok_or_else(|| {
             Error::new(ErrorCode::Refused, format!("The download for {} doesn't contain that mod, so Kiln didn't install it.", a.name))
         })?;
-        got.notes.push(match &a.needed_by {
-            Some(by) => format!("{} is added: {by} needs it.", a.name),
-            None => format!("{} is added: it is part of the download now.", a.name),
-        });
+        match &a.needed_by {
+            Some(by) => got.notes.push(format!("{} is added: {by} needs it.", a.name)),
+            // (an install is all of the download: nothing of it is new)
+            None if !group.mods.is_empty() => got.notes.push(format!("{} is added: it is part of the download now.", a.name)),
+            None => {}
+        }
         got.mods.push(ReadyMod { kind: a.kind, id: new.id.clone(), name: a.name.clone(), from: None, to: new.clone(), switch_on: false });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
         note_site(&mut got.from_site, &a.source);
