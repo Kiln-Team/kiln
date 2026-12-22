@@ -1,14 +1,20 @@
 {
   "from": "Do kiln.nexus",
   "row": {
+    "harmful": "Pode ser nocivo",
     "pulled": "Retirado do kiln.nexus",
     "newOwner": "Novo dono no kiln.nexus",
     "gone": "Não está mais no kiln.nexus",
     "outdated": "Falhou no teste com um Kiln novo"
   },
   "note": {
-    "pulled": "O kiln.nexus retirou {name} {version}. Remova o mod ou volte a uma versão anterior. O Kiln não o remove sozinho.",
-    "pulledNoBack": "O kiln.nexus retirou {name} {version}. O Kiln não o remove sozinho.",
+    "harmful": "{name} {version} pode ser nocivo, por isso o kiln.nexus o retirou.",
+    "pulled": "O kiln.nexus retirou {name} {version}.",
+    "update": "Atualize para {to}.",
+    "back": "Volte para {to} ou remova o mod.",
+    "remove": "Remova o mod.",
+    "stays": "A versão {to} saiu, mas você escolheu ficar nesta. Para recebê-la, escolha “{ask}”.",
+    "itself": "O Kiln não o remove sozinho.",
     "gone": "O kiln.nexus não oferece mais {name}. A versão que você tem fica.",
     "outdated": "O kiln.nexus testou {name} {version} de novo com um Kiln mais novo, e não passou. Pode não funcionar.",
     "newOwner": "{name} mudou de dono no kiln.nexus: agora outra pessoa publica o mod. Ele não se atualiza sozinho.",
@@ -34,13 +40,20 @@
     },
     "privacy": "Procurar atualizações nunca nos conta quais mods você tem: o launcher baixa uma única lista pública."
   },
+  "choice": {
+    "together": {
+      "one": "Vale para {count} mod de {name}.",
+      "other": "Vale para todos os {count} mods de {name}."
+    }
+  },
   "owner": {
     "title": "{name} mudou de dono",
     "body": "Agora outra pessoa publica o mod no kiln.nexus. Atualize só se confiar nela.",
     "source": "A atualização viria de um lugar diferente da sua cópia. Atualize só se confiar.",
     "yes": "Atualizar do novo dono",
     "yesSource": "Atualizar de lá",
-    "said": "Você disse sim. Entra com o botão Atualizar."
+    "said": "Você disse sim. Entra com o botão Atualizar.",
+    "look": "Ver a atualização"
   },
   "plan": {
     "beta": "Esta é uma versão beta: o projeto ainda não tem versão final.",

@@ -281,8 +281,10 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_set: (a) => {
       const c = a.change as Change;
       if (c.what === "mod") {
-        if (c.choice === "ask") delete choices.mods[`${c.kind}/${c.id}`];
-        else choices.mods[`${c.kind}/${c.id}`] = c.choice;
+        for (const key of site.chosenWith(`${c.kind}/${c.id}`)) {
+          if (c.choice === "ask") delete choices.mods[key];
+          else choices.mods[key] = c.choice;
+        }
       } else if (c.what === "automatic") choices.automatic = c.on;
       else choices.sharedToo = c.on;
       return clone(choices);

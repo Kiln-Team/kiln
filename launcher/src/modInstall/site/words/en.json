@@ -1,14 +1,20 @@
 {
   "from": "From kiln.nexus",
   "row": {
-    "pulled": "Pulled from kiln.nexus",
+    "harmful": "May be harmful",
+    "pulled": "Taken down by kiln.nexus",
     "newOwner": "New owner on kiln.nexus",
     "gone": "No longer on kiln.nexus",
     "outdated": "Failed a newer Kiln check"
   },
   "note": {
-    "pulled": "kiln.nexus took back {name} {version}. Remove it, or go back to an earlier version. Kiln doesn't remove it by itself.",
-    "pulledNoBack": "kiln.nexus took back {name} {version}. Kiln doesn't remove it by itself.",
+    "harmful": "{name} {version} may be harmful, so kiln.nexus took it down.",
+    "pulled": "kiln.nexus took down {name} {version}.",
+    "update": "Update to {to}.",
+    "back": "Go back to {to}, or remove it.",
+    "remove": "Remove it.",
+    "stays": "Version {to} is out, but you chose to keep this one. To get it, choose “{ask}”.",
+    "itself": "Kiln doesn't remove it by itself.",
     "gone": "kiln.nexus no longer offers {name}. The version you have stays.",
     "outdated": "kiln.nexus checked {name} {version} again with a newer Kiln, and it didn't pass. It may not work.",
     "newOwner": "{name} changed hands on kiln.nexus: someone else publishes it now. It doesn't update by itself.",
@@ -34,13 +40,20 @@
     },
     "privacy": "Checking for updates never tells us which mods you have: the launcher downloads one public list."
   },
+  "choice": {
+    "together": {
+      "one": "Counts for {count} mod of {name}.",
+      "other": "Counts for all {count} mods of {name}."
+    }
+  },
   "owner": {
     "title": "{name} changed hands",
     "body": "Someone else publishes it on kiln.nexus now. Update it only if you trust them.",
     "source": "This would update from somewhere else than your copy came from. Update it only if you trust it.",
     "yes": "Update from the new owner",
     "yesSource": "Update from there",
-    "said": "You said yes. It goes in with the Update button."
+    "said": "You said yes. It goes in with the Update button.",
+    "look": "Look at the update"
   },
   "plan": {
     "beta": "This is a beta: the project has no release yet.",

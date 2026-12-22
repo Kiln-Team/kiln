@@ -1,14 +1,20 @@
 {
   "from": "De kiln.nexus",
   "row": {
+    "harmful": "Puede ser dañino",
     "pulled": "Retirado de kiln.nexus",
     "newOwner": "Nuevo dueño en kiln.nexus",
     "gone": "Ya no está en kiln.nexus",
     "outdated": "No pasó la prueba con un Kiln nuevo"
   },
   "note": {
-    "pulled": "kiln.nexus ha retirado {name} {version}. Quítalo o vuelve a una versión anterior. Kiln no lo quita por su cuenta.",
-    "pulledNoBack": "kiln.nexus ha retirado {name} {version}. Kiln no lo quita por su cuenta.",
+    "harmful": "{name} {version} puede ser dañino, por eso kiln.nexus lo ha retirado.",
+    "pulled": "kiln.nexus ha retirado {name} {version}.",
+    "update": "Actualízalo a {to}.",
+    "back": "Vuelve a {to} o quítalo.",
+    "remove": "Quítalo.",
+    "stays": "Ya está la versión {to}, pero elegiste quedarte en esta. Para tenerla, elige «{ask}».",
+    "itself": "Kiln no lo quita por su cuenta.",
     "gone": "kiln.nexus ya no ofrece {name}. La versión que tienes se queda.",
     "outdated": "kiln.nexus volvió a probar {name} {version} con un Kiln más nuevo y no pasó la prueba. Puede que no funcione.",
     "newOwner": "{name} ha cambiado de manos en kiln.nexus: ahora lo publica otra persona. No se actualiza solo.",
@@ -34,13 +40,20 @@
     },
     "privacy": "Buscar actualizaciones nunca nos dice qué mods tienes: el launcher descarga una sola lista pública."
   },
+  "choice": {
+    "together": {
+      "one": "Vale para {count} mod de {name}.",
+      "other": "Vale para los {count} mods de {name}."
+    }
+  },
   "owner": {
     "title": "{name} ha cambiado de manos",
     "body": "Ahora lo publica otra persona en kiln.nexus. Actualízalo solo si te fías de ella.",
     "source": "La actualización vendría de un sitio distinto al de tu copia. Actualízalo solo si te fías.",
     "yes": "Actualizar desde el nuevo dueño",
     "yesSource": "Actualizar desde allí",
-    "said": "Has dicho que sí. Entra con el botón Actualizar."
+    "said": "Has dicho que sí. Entra con el botón Actualizar.",
+    "look": "Ver la actualización"
   },
   "plan": {
     "beta": "Es una beta: el proyecto aún no tiene versión final.",

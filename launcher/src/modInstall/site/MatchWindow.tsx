@@ -1,5 +1,5 @@
-// "Is this mod the one on kiln.nexus?": one list with switches, asked once per mod. The answer is kept; a yes means its
-// updates come from there, and never by themselves when only the name matched. Both looks.
+// "Is this mod the one on kiln.nexus?": one list with switches, asked once per download. The answer is kept; a yes means
+// its updates come from there, and never by themselves when only the name matched. Both looks.
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useT } from "../../i18n";
@@ -21,7 +21,7 @@ export function MatchWindow({ win }: { win: Extract<Win, { kind: "match" }> }) {
   const qc = useQueryClient();
   const { at, questions } = win;
   // the same file is on already; a name alone is for the player to say
-  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(questions.map((q) => [keyFor(q), q.versionId !== null])));
+  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(questions.map((q) => [keyFor(q), q.file !== null])));
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -36,7 +36,7 @@ export function MatchWindow({ win }: { win: Extract<Win, { kind: "match" }> }) {
     }
     closeWindow();
     await refresh(qc, at.profile).catch(() => {});
-    const yes = questions.map(keyFor).filter((k) => on[k]);
+    const yes = questions.filter((q) => on[keyFor(q)]).flatMap((q) => q.mods);
     if (yes.length) await checkNow(qc, yes);
   };
 
@@ -52,10 +52,10 @@ export function MatchWindow({ win }: { win: Extract<Win, { kind: "match" }> }) {
         <ul className="k-mi-list">
           {questions.map((q) => (
             <li key={keyFor(q)} className="k-mi-item choose" data-testid="site-question">
-              <Toggle checked={on[keyFor(q)]} aria-label={site("match.use", { name: q.name })} onChange={(yes) => setOn((was) => ({ ...was, [keyFor(q)]: yes }))} />
+              <Toggle checked={on[keyFor(q)]} aria-label={site("match.use", { name: q.names.join(", ") })} onChange={(yes) => setOn((was) => ({ ...was, [keyFor(q)]: yes }))} />
               <div className="k-mi-mods">
-                <p className="k-mi-line"><strong><bdi>{q.name}</bdi></strong><code className="k-mono"><bdi>{q.libraryRef.version}</bdi></code></p>
-                <p className="k-hint">{site(q.versionId !== null ? "match.sameFile" : "match.sameName")}</p>
+                <p className="k-mi-line"><strong><bdi>{q.names.join(", ")}</bdi></strong><code className="k-mono"><bdi>{q.libraryRef.version}</bdi></code></p>
+                <p className="k-hint">{site(q.file !== null ? "match.sameFile" : "match.sameName")}</p>
               </div>
             </li>
           ))}

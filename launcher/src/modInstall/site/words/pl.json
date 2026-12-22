@@ -1,14 +1,20 @@
 {
   "from": "Z kiln.nexus",
   "row": {
+    "harmful": "Może być szkodliwy",
     "pulled": "Wycofany z kiln.nexus",
     "newOwner": "Nowy właściciel na kiln.nexus",
     "gone": "Nie ma już na kiln.nexus",
     "outdated": "Nie przeszedł testu z nowszym Kilnem"
   },
   "note": {
-    "pulled": "kiln.nexus wycofał {name} {version}. Usuń moda albo wróć do wcześniejszej wersji. Kiln sam go nie usuwa.",
-    "pulledNoBack": "kiln.nexus wycofał {name} {version}. Kiln sam go nie usuwa.",
+    "harmful": "{name} {version} może być szkodliwy, dlatego kiln.nexus go wycofał.",
+    "pulled": "kiln.nexus wycofał {name} {version}.",
+    "update": "Zaktualizuj do {to}.",
+    "back": "Wróć do {to} albo usuń moda.",
+    "remove": "Usuń moda.",
+    "stays": "Jest już wersja {to}, ale ten mod ma zostać przy obecnej. Aby ją dostać, wybierz „{ask}”.",
+    "itself": "Kiln sam go nie usuwa.",
     "gone": "kiln.nexus nie oferuje już {name}. Twoja wersja zostaje.",
     "outdated": "kiln.nexus sprawdził ponownie {name} {version} z nowszym Kilnem i test się nie udał. Może nie działać.",
     "newOwner": "{name} zmienił właściciela na kiln.nexus: teraz publikuje go ktoś inny. Nie zaktualizuje się sam.",
@@ -38,13 +44,22 @@
     },
     "privacy": "Sprawdzanie aktualizacji nigdy nie mówi nam, jakie masz mody: launcher pobiera jedną publiczną listę."
   },
+  "choice": {
+    "together": {
+      "one": "Dotyczy {count} moda z {name}.",
+      "few": "Dotyczy wszystkich {count} modów z {name}.",
+      "many": "Dotyczy wszystkich {count} modów z {name}.",
+      "other": "Dotyczy wszystkich {count} moda z {name}."
+    }
+  },
   "owner": {
     "title": "{name} zmienił właściciela",
     "body": "Teraz publikuje go na kiln.nexus ktoś inny. Aktualizuj tylko, jeśli mu ufasz.",
     "source": "Aktualizacja pochodziłaby z innego miejsca niż Twoja kopia. Aktualizuj tylko, jeśli temu ufasz.",
     "yes": "Aktualizuj od nowego właściciela",
     "yesSource": "Aktualizuj stamtąd",
-    "said": "Zgoda udzielona. Wejdzie po naciśnięciu Aktualizuj."
+    "said": "Zgoda udzielona. Wejdzie po naciśnięciu Aktualizuj.",
+    "look": "Zobacz aktualizację"
   },
   "plan": {
     "beta": "To wersja beta: projekt nie ma jeszcze wydania.",

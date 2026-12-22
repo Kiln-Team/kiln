@@ -1,14 +1,20 @@
 {
   "from": "Von kiln.nexus",
   "row": {
+    "harmful": "Vielleicht schädlich",
     "pulled": "Von kiln.nexus zurückgezogen",
     "newOwner": "Neuer Besitzer auf kiln.nexus",
     "gone": "Nicht mehr auf kiln.nexus",
     "outdated": "Test mit neuerem Kiln nicht bestanden"
   },
   "note": {
-    "pulled": "kiln.nexus hat {name} {version} zurückgezogen. Entferne die Mod oder geh auf eine frühere Version zurück. Kiln entfernt sie nicht von selbst.",
-    "pulledNoBack": "kiln.nexus hat {name} {version} zurückgezogen. Kiln entfernt die Mod nicht von selbst.",
+    "harmful": "{name} {version} könnte schädlich sein, deshalb hat kiln.nexus die Version zurückgezogen.",
+    "pulled": "kiln.nexus hat {name} {version} zurückgezogen.",
+    "update": "Aktualisiere auf {to}.",
+    "back": "Geh auf {to} zurück oder entferne die Mod.",
+    "remove": "Entferne die Mod.",
+    "stays": "Version {to} ist da, aber du wolltest bei dieser bleiben. Wähle „{ask}“, um sie zu bekommen.",
+    "itself": "Kiln entfernt die Mod nicht von selbst.",
     "gone": "kiln.nexus bietet {name} nicht mehr an. Deine Version bleibt.",
     "outdated": "kiln.nexus hat {name} {version} mit einem neueren Kiln erneut geprüft, und die Prüfung ist fehlgeschlagen. Die Mod läuft vielleicht nicht.",
     "newOwner": "{name} hat auf kiln.nexus den Besitzer gewechselt: Jetzt veröffentlicht jemand anderes die Mod. Sie aktualisiert sich nicht von selbst.",
@@ -34,13 +40,20 @@
     },
     "privacy": "Die Suche nach Updates verrät uns nie, welche Mods du hast: Der Launcher lädt eine einzige öffentliche Liste."
   },
+  "choice": {
+    "together": {
+      "one": "Gilt für {count} Mod von {name}.",
+      "other": "Gilt für alle {count} Mods von {name}."
+    }
+  },
   "owner": {
     "title": "{name} hat den Besitzer gewechselt",
     "body": "Jetzt veröffentlicht jemand anderes die Mod auf kiln.nexus. Aktualisiere nur, wenn du der Person vertraust.",
     "source": "Dieses Update käme von woanders als deine Kopie. Aktualisiere nur, wenn du der Quelle vertraust.",
     "yes": "Vom neuen Besitzer aktualisieren",
     "yesSource": "Von dort aktualisieren",
-    "said": "Du hast zugestimmt. Es kommt mit dem Knopf „Aktualisieren“."
+    "said": "Du hast zugestimmt. Es kommt mit dem Knopf „Aktualisieren“.",
+    "look": "Update ansehen"
   },
   "plan": {
     "beta": "Das ist eine Beta: Das Projekt hat noch keine fertige Version.",

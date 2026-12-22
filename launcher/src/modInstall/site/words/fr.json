@@ -1,14 +1,20 @@
 {
   "from": "De kiln.nexus",
   "row": {
+    "harmful": "Peut être dangereux",
     "pulled": "Retiré de kiln.nexus",
     "newOwner": "Nouveau propriétaire sur kiln.nexus",
     "gone": "Plus sur kiln.nexus",
     "outdated": "Échec au test d'un Kiln plus récent"
   },
   "note": {
-    "pulled": "kiln.nexus a retiré {name} {version}. Retirez-le ou revenez à une version antérieure. Kiln ne le retire pas de lui-même.",
-    "pulledNoBack": "kiln.nexus a retiré {name} {version}. Kiln ne le retire pas de lui-même.",
+    "harmful": "{name} {version} peut être dangereux : kiln.nexus l'a donc retiré.",
+    "pulled": "kiln.nexus a retiré {name} {version}.",
+    "update": "Mettez-le à jour vers {to}.",
+    "back": "Revenez à {to} ou retirez-le.",
+    "remove": "Retirez-le.",
+    "stays": "La version {to} est sortie, mais vous avez choisi de rester sur celle-ci. Pour l'avoir, choisissez « {ask} ».",
+    "itself": "Kiln ne le retire pas de lui-même.",
     "gone": "kiln.nexus ne propose plus {name}. La version que vous avez reste.",
     "outdated": "kiln.nexus a revérifié {name} {version} avec un Kiln plus récent, et la vérification a échoué. Ce mod risque de ne pas fonctionner.",
     "newOwner": "{name} a changé de mains sur kiln.nexus : quelqu'un d'autre le publie désormais. Il ne se met pas à jour tout seul.",
@@ -34,13 +40,20 @@
     },
     "privacy": "La recherche de mises à jour ne nous dit jamais quels mods vous avez : le launcher télécharge une seule liste publique."
   },
+  "choice": {
+    "together": {
+      "one": "Vaut pour {count} mod de {name}.",
+      "other": "Vaut pour les {count} mods de {name}."
+    }
+  },
   "owner": {
     "title": "{name} a changé de mains",
     "body": "Quelqu'un d'autre le publie désormais sur kiln.nexus. Ne le mettez à jour que si vous lui faites confiance.",
     "source": "La mise à jour viendrait d'ailleurs que votre copie. Ne l'installez que si vous faites confiance à cette source.",
     "yes": "Mettre à jour depuis le nouveau propriétaire",
     "yesSource": "Mettre à jour depuis là-bas",
-    "said": "Vous avez dit oui. Elle s'installe avec le bouton Mettre à jour."
+    "said": "Vous avez dit oui. Elle s'installe avec le bouton Mettre à jour.",
+    "look": "Voir la mise à jour"
   },
   "plan": {
     "beta": "C'est une bêta : le projet n'a pas encore de version finale.",

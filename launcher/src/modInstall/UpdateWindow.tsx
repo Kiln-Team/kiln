@@ -13,7 +13,7 @@ import { Frame } from "./Frame";
 import { cancelWaiting, cancelWork, closeWindow, goBack, notUpdated, openWindow, refresh, runPlan, sayResult, updateMany, updateNow, useModInstallStore,
   type Ended, type Win, type Work } from "./flows";
 import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout } from "./words";
-import { groupNeedsYes, SiteGroupNotes, SiteResultYes, siteReason } from "./site/Plan";
+import { forSite, groupNeedsYes, SiteGroupNotes } from "./site/Plan";
 import { needsYes } from "./site/types";
 import { useSiteT } from "./site/words";
 
@@ -243,6 +243,7 @@ const without = (result: Ended, gone: Outcome): Ended => ({ ...result, outcomes:
  *  thing at a time: while one is tried again the other buttons wait. */
 function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: number; result: Ended; sourceMoved: SourceMoved }) {
   const t = useT();
+  const site = useSiteT();
   const qc = useQueryClient();
   const { at, plan } = win;
   const [busy, setBusy] = useState<string | null>(null);
@@ -277,7 +278,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     if (!(await at.flush())) return;
     const fresh = await api.plan(at.gameId, at.profile, f.mods, [...agreed.current]);
     for (const m of plan?.groups.flatMap((g) => g.mods) ?? []) for (const r of planReasons(t, m)) told.current.add(r);
-    if (fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m).some((r) => !told.current.has(r)))) {
+    if (fresh.groups.some(groupNeedsYes) || fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m).some((r) => !told.current.has(r)))) {
       openWindow({ kind: "update", at, mods: f.mods, plan: fresh });
       return;
     }
@@ -370,8 +371,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                     {said.detail && <p className="k-hint">{said.detail}</p>}
                     <div className="k-mi-actions">
                       {retry && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
-                      {asks && (siteReason(f)
-                        ? <SiteResultYes failed={f} busy={busy === f.group} disabled={waits(f.group)} onYes={() => void again(f, questionAbout(f))} />
+                      {asks && (forSite(f)
+                        ? <Button size="s" data-testid="result-look" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{site("owner.look")}</Button>
                         : <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>)}
                       {f.api && f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />

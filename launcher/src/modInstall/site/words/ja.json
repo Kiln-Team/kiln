@@ -1,14 +1,20 @@
 {
   "from": "kiln.nexus から",
   "row": {
+    "harmful": "有害の可能性あり",
     "pulled": "kiln.nexus で取り下げ",
     "newOwner": "kiln.nexus の所有者が変更",
     "gone": "kiln.nexus で公開終了",
     "outdated": "新しい Kiln の確認で不合格"
   },
   "note": {
-    "pulled": "kiln.nexus が {name} {version} を取り下げました。削除するか、以前のバージョンに戻してください。Kiln が勝手に削除することはありません。",
-    "pulledNoBack": "kiln.nexus が {name} {version} を取り下げました。Kiln が勝手に削除することはありません。",
+    "harmful": "{name} {version} は有害な可能性があるため、kiln.nexus が取り下げました。",
+    "pulled": "kiln.nexus が {name} {version} を取り下げました。",
+    "update": "{to} に更新してください。",
+    "back": "{to} に戻すか、削除してください。",
+    "remove": "削除してください。",
+    "stays": "バージョン {to} が出ていますが、今のバージョンのままにする設定です。更新するには「{ask}」を選んでください。",
+    "itself": "Kiln が勝手に削除することはありません。",
     "gone": "kiln.nexus は {name} の配布をやめました。お手元のバージョンはそのまま残ります。",
     "outdated": "kiln.nexus が {name} {version} を新しい Kiln で再確認したところ、通りませんでした。動かないかもしれません。",
     "newOwner": "{name} は kiln.nexus で持ち主が変わり、今は別の人が公開しています。自動では更新されません。",
@@ -16,21 +22,26 @@
   },
   "match": {
     "strip": {
-      "other": "{count} 件の MOD が kiln.nexus のものと一致しそうです。"
+      "other": "{count} 件のモッドが kiln.nexus のものと一致しそうです。"
     },
     "open": "確認",
-    "title": "kiln.nexus の MOD",
-    "intro": "kiln.nexus から更新したい MOD をオンにしてください。今は何もインストールされません。",
+    "title": "kiln.nexus のモッド",
+    "intro": "kiln.nexus から更新したいモッドをオンにしてください。今は何もインストールされません。",
     "sameFile": "同じファイルが kiln.nexus にあります。",
-    "sameName": "同じ名前のプロジェクトがあります。同じ MOD とは限りません。",
+    "sameName": "同じ名前のプロジェクトがあります。同じモッドとは限りません。",
     "use": "{name} を kiln.nexus から更新する",
     "save": "保存",
     "later": "あとで",
     "failed": "回答を保存できませんでした",
     "deck": {
-      "other": "kiln.nexus の MOD かも: {count} 件"
+      "other": "kiln.nexus のモッドかも: {count} 件"
     },
-    "privacy": "更新の確認で、あなたの MOD が私たちに伝わることはありません。ランチャーは公開リストを 1 つダウンロードするだけです。"
+    "privacy": "更新の確認で、あなたのモッドが私たちに伝わることはありません。ランチャーは公開リストを 1 つダウンロードするだけです。"
+  },
+  "choice": {
+    "together": {
+      "other": "{name} のモッド {count} 件すべてに適用されます。"
+    }
   },
   "owner": {
     "title": "{name} の持ち主が変わりました",
@@ -38,7 +49,8 @@
     "source": "お手元のコピーとは別の場所からの更新になります。信頼できる場合だけ更新してください。",
     "yes": "新しい持ち主から更新",
     "yesSource": "そこから更新",
-    "said": "承認しました。「更新」ボタンで反映されます。"
+    "said": "承認しました。「更新」ボタンで反映されます。",
+    "look": "更新を見る"
   },
   "plan": {
     "beta": "これはベータ版です。このプロジェクトには正式版がまだありません。",

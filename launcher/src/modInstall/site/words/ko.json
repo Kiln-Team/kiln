@@ -1,14 +1,20 @@
 {
   "from": "kiln.nexus에서",
   "row": {
+    "harmful": "해로울 수 있음",
     "pulled": "kiln.nexus에서 내려감",
     "newOwner": "kiln.nexus 새 소유자",
     "gone": "kiln.nexus에 더는 없음",
     "outdated": "새 Kiln 확인 통과 못 함"
   },
   "note": {
-    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸어요. 제거하거나 이전 버전으로 되돌리세요. Kiln이 알아서 제거하지는 않아요.",
-    "pulledNoBack": "kiln.nexus가 {name} {version}을(를) 내렸어요. Kiln이 알아서 제거하지는 않아요.",
+    "harmful": "{name} {version}은(는) 해로울 수 있어서 kiln.nexus가 내렸어요.",
+    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸어요.",
+    "update": "{to}(으)로 업데이트하세요.",
+    "back": "{to}(으)로 되돌리거나 제거하세요.",
+    "remove": "제거하세요.",
+    "stays": "{to} 버전이 나왔지만 지금 버전을 유지하기로 했어요. 받으려면 “{ask}”를 고르세요.",
+    "itself": "Kiln이 알아서 제거하지는 않아요.",
     "gone": "kiln.nexus에서 {name}을(를) 더는 제공하지 않아요. 지금 버전은 그대로 남아요.",
     "outdated": "kiln.nexus가 {name} {version}을(를) 더 새로운 Kiln으로 다시 확인했는데 통과하지 못했어요. 작동하지 않을 수 있어요.",
     "newOwner": "kiln.nexus에서 {name}의 주인이 바뀌어 이제 다른 사람이 올려요. 자동으로 업데이트되지 않아요.",
@@ -32,13 +38,19 @@
     },
     "privacy": "업데이트를 확인해도 어떤 모드가 있는지 저희는 알 수 없어요. 런처는 공개 목록 하나만 내려받아요."
   },
+  "choice": {
+    "together": {
+      "other": "{name}의 모드 {count}개 모두에 적용돼요."
+    }
+  },
   "owner": {
     "title": "{name}의 주인이 바뀌었어요",
     "body": "이제 kiln.nexus에서 다른 사람이 올려요. 그 사람을 믿을 때만 업데이트하세요.",
     "source": "지금 가진 파일과 다른 곳에서 업데이트돼요. 믿을 수 있을 때만 업데이트하세요.",
     "yes": "새 주인의 버전으로 업데이트",
     "yesSource": "그곳에서 업데이트",
-    "said": "동의했어요. 업데이트 버튼을 누르면 반영돼요."
+    "said": "동의했어요. 업데이트 버튼을 누르면 반영돼요.",
+    "look": "업데이트 보기"
   },
   "plan": {
     "beta": "베타예요. 이 프로젝트에는 아직 정식 버전이 없어요.",

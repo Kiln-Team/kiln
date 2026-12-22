@@ -1,14 +1,20 @@
 {
   "from": "Da kiln.nexus",
   "row": {
+    "harmful": "Potrebbe essere dannosa",
     "pulled": "Ritirata da kiln.nexus",
     "newOwner": "Nuovo proprietario su kiln.nexus",
     "gone": "Non più su kiln.nexus",
     "outdated": "Test con un Kiln nuovo non superato"
   },
   "note": {
-    "pulled": "kiln.nexus ha ritirato {name} {version}. Rimuovila o torna a una versione precedente. Kiln non la rimuove da solo.",
-    "pulledNoBack": "kiln.nexus ha ritirato {name} {version}. Kiln non la rimuove da solo.",
+    "harmful": "{name} {version} potrebbe essere dannosa, per questo kiln.nexus l'ha ritirata.",
+    "pulled": "kiln.nexus ha ritirato {name} {version}.",
+    "update": "Aggiornala a {to}.",
+    "back": "Torna a {to} o rimuovila.",
+    "remove": "Rimuovila.",
+    "stays": "È uscita la versione {to}, ma hai scelto di restare a questa. Per averla, scegli «{ask}».",
+    "itself": "Kiln non la rimuove da solo.",
     "gone": "kiln.nexus non offre più {name}. La versione che hai resta.",
     "outdated": "kiln.nexus ha ricontrollato {name} {version} con un Kiln più recente, e non ha superato la prova. Potrebbe non funzionare.",
     "newOwner": "{name} ha cambiato mano su kiln.nexus: ora la pubblica un'altra persona. Non si aggiorna da sola.",
@@ -34,13 +40,20 @@
     },
     "privacy": "La ricerca degli aggiornamenti non ci dice mai quali mod hai: il launcher scarica un solo elenco pubblico."
   },
+  "choice": {
+    "together": {
+      "one": "Vale per {count} mod di {name}.",
+      "other": "Vale per tutte le {count} mod di {name}."
+    }
+  },
   "owner": {
     "title": "{name} ha cambiato mano",
     "body": "Ora su kiln.nexus la pubblica un'altra persona. Aggiornala solo se ti fidi.",
     "source": "L'aggiornamento arriverebbe da un posto diverso da quello della tua copia. Aggiornala solo se ti fidi.",
     "yes": "Aggiorna dal nuovo proprietario",
     "yesSource": "Aggiorna da lì",
-    "said": "Hai detto di sì. Entra con il pulsante Aggiorna."
+    "said": "Hai detto di sì. Entra con il pulsante Aggiorna.",
+    "look": "Guarda l'aggiornamento"
   },
   "plan": {
     "beta": "È una beta: il progetto non ha ancora una versione finale.",

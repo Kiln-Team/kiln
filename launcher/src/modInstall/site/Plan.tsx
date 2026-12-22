@@ -10,19 +10,9 @@ import "./style.css";
 
 export const groupNeedsYes = (g: Group) => g.mods.some(needsYes);
 
-/** A group that did not go in for want of that yes. */
-export const siteReason = (f: Failed): "new-owner" | "new-source" | null => {
-  const reason = (f.error.detail as { reason?: unknown } | null | undefined)?.reason;
-  return reason === "new-owner" || reason === "new-source" ? reason : null;
-};
-
-/** The yes, in the window that says what did not go in. */
-export function SiteResultYes({ failed, busy, disabled, onYes }: { failed: Failed; busy: boolean; disabled: boolean; onYes: () => void }) {
-  const site = useSiteT();
-  const words = site(siteReason(failed) === "new-owner" ? "owner.yes" : "owner.yesSource");
-  return useOnDeck() ? <HoldButton id={`site-yes-${failed.group}`} disabled={disabled} onConfirm={onYes}>{words}</HoldButton>
-    : <Button size="s" data-testid="site-yes" loading={busy} disabled={disabled} onClick={onYes}>{words}</Button>;
-}
+/** A group that did not go in for want of that yes. It is given in the window of a new plan alone, which knows whose
+ *  project it is now. */
+export const forSite = (f: Failed): boolean => ["new-owner", "new-source"].includes((f.error.detail as { reason?: string } | null | undefined)?.reason ?? "");
 
 /** `said`: the player already said yes in this window. */
 export function SiteGroupNotes({ group, said, onYes }: { group: Group; said: boolean; onYes: () => void }) {

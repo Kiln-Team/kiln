@@ -10,7 +10,7 @@ import { Button, Segmented, Spinner, toast } from "../ui";
 import type { ChoiceName, Offer } from "./api";
 import { keyOf } from "./api";
 import { cancelWaiting, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
-import { noteOf, SiteDetails, SiteRowNote } from "./site/Notes";
+import { leadsToUpdate, noteOf, SiteDetails, SiteRowNote, SiteTogether } from "./site/Notes";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
 
@@ -165,13 +165,15 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const says = rowSays(mi, mod);
   const note = noteOf(mi, mod);
   if (!source && !pack && !back && !says) return null;
+  const line = says && mi.state(mod) ? <UpdateLine mi={mi} mod={mod} detail /> : null;
+  const leads = leadsToUpdate(mi, mod);
   // a mod no version of which ever installs itself says so as soon as Automatic is chosen, not after the first miss
   const never = mi.neverAutomatic(mod);
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   return (
     <section className="k-mi-details" data-testid="details-update">
-      {note && <SiteDetails mi={mi} mod={mod} note={note} />}
-      {says && mi.state(mod) && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>}
+      {note && <SiteDetails mi={mi} mod={mod} note={note} update={leads && line} />}
+      {line && !leads && <div className="k-mi-details-line">{line}</div>}
       {why && <p className="k-mi-note" data-testid="details-waits">{t("modInstall.wait.prefix", { why })}</p>}
       {source && (
         <div className="k-mi-choice">
@@ -183,6 +185,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
               { id: "stay", label: t("modInstall.choice.stay", { version: mod.entry.version }) },
             ]}
             onChange={(c) => void setChoice(qc, { what: "mod", kind, id: mod.id, choice: c })} />
+          <SiteTogether mi={mi} mod={mod} className="k-hint" />
           {choice === "automatic" && !never && !mi.data.choices.automatic && (
             <p className="k-mi-note">
               <span>{t("modInstall.choice.mainOff")}</span>
