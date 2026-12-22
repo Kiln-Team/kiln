@@ -75,6 +75,8 @@ const INDEX_FRESH_MS: i64 = 300 * 1000;
 const MAX_INDEX: u64 = 64 * 1024;
 const MAX_ANSWER: u64 = 1024 * 1024;
 const MAX_PICTURE: u64 = 8 * 1024 * 1024;
+/// The longest side of a picture, in pixels: the site's own limit. A small file can claim any size.
+const MAX_EDGE: u32 = 2560;
 const MAX_STATE: u64 = 256 * 1024;
 const STATE: &str = "state.json";
 
@@ -104,6 +106,20 @@ pub fn configured() -> bool {
 /// is deleted).
 pub fn source_of(project: &str) -> String {
     format!("crucible:{project}")
+}
+
+/// A PNG that a window can draw: not an animation, and not more pixels than the site's largest picture.
+fn is_still_png(data: &[u8]) -> bool {
+    let mut at = 8;
+    let fits = crate::mod_icons::png_header(data).is_some_and(|h| h.width <= MAX_EDGE && h.height <= MAX_EDGE);
+    while fits && let Some(&[a, b, c, d, ref kind @ ..]) = data.get(at..at + 8) {
+        match kind {
+            b"IDAT" => return true,
+            b"acTL" => return false,
+            _ => at += 12 + u32::from_be_bytes([a, b, c, d]) as usize,
+        }
+    }
+    false
 }
 
 /// The project id of a Library source of this catalog.
@@ -456,16 +472,8 @@ impl<'a> Client<'a> {
         self.answer(&format!("/mod-versions/{mv}"), 300, |v: &ModVersion| v.id == mv && envelope::is_project_id(&v.project.id))
     }
 
-    /// The version a link names: an `mv_` id as it is, else the version number among the project's newest 50.
-    pub fn version_id(&self, project: &str, version: &str) -> Result<String, Failure> {
-        if envelope::is_version_id(version) {
-            return Ok(version.to_string());
-        }
-        self.versions(project)?.into_iter().find(|v| v.version == version && v.state == "published").map(|v| v.id).ok_or(Failure::NotFound)
-    }
-
-    /// A picture of the file host, checked against the hash in its name. Pictures on other addresses are not fetched
-    /// (the closed site's picture route needs a sign-in this client does not have).
+    /// A project's icon from the file host: a PNG, checked against the hash in its name. Pictures on other addresses are
+    /// not fetched (the closed site's picture route needs a sign-in this client does not have).
     pub fn picture(&self, url: &str) -> Result<Vec<u8>, Failure> {
         let sha = url
             .strip_prefix("https://cdn.frostdev.io/im/")
@@ -475,8 +483,7 @@ impl<'a> Client<'a> {
         if resp.status != 200 {
             return Err(self.refused(url, resp.status, &resp));
         }
-        let known = resp.body.starts_with(b"\x89PNG\r\n\x1a\n") || resp.body.starts_with(&[0xff, 0xd8, 0xff]);
-        if !known || crate::hash::sha256_hex(&resp.body) != sha {
+        if !is_still_png(&resp.body) || crate::hash::sha256_hex(&resp.body) != sha {
             return Err(Failure::BAD_ANSWER);
         }
         Ok(resp.body)

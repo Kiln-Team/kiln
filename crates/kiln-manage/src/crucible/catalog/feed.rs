@@ -273,7 +273,12 @@ impl Feed {
 
     /// Why the project's latest taken-back version was.
     pub(super) fn revoked_of(&self, project: &str) -> Option<RevokedWhy> {
-        self.revoked.iter().rev().find(|r| r.p == project).map(Revoked::why)
+        // (the list's order says nothing: what may come back first, then what is worst)
+        self.revoked.iter().filter(|r| r.p == project).map(Revoked::why).min_by_key(|why| match why {
+            RevokedWhy::Hidden => 0,
+            RevokedWhy::Harmful | RevokedWhy::Removed => 1,
+            RevokedWhy::Withdrawn => 2,
+        })
     }
 
     pub(super) fn generated(&self) -> i64 {

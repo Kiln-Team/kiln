@@ -274,15 +274,11 @@ fn an_answer_is_kept_for_a_minute_and_a_broken_one_thrown_away() {
 }
 
 #[test]
-fn a_link_names_a_project_by_slug_and_a_version_by_number() {
+fn a_project_is_asked_for_by_its_address() {
     let b = bench("link");
     let slug = format!("{FROSTDEV}/projects/steady-lanterns");
     b.site.put(&slug, ok(fixture("project.json")));
-    b.site.put(&format!("{slug}/versions?limit=50"), ok(fixture("versions.json")));
     assert_eq!(b.client().project("Steady-Lanterns").unwrap().id, PROJECT);
-    assert_eq!(b.client().version_id("steady-lanterns", "1.4.0").unwrap(), RECORD);
-    assert_eq!(b.client().version_id("steady-lanterns", RECORD).unwrap(), RECORD);
-    assert_eq!(b.client().version_id("steady-lanterns", "9.9.9"), Err(Failure::NotFound));
     b.site.forget();
     for bad in ["", "a", "../me", "steady/lanterns", "steady lanterns", "steady-lanterns?x=1", "%2e%2e"] {
         assert_eq!(b.client().project(bad).unwrap_err(), Failure::NotFound, "{bad:?}");
@@ -293,17 +289,22 @@ fn a_link_names_a_project_by_slug_and_a_version_by_number() {
 
 #[test]
 fn a_picture_comes_only_from_the_file_host_and_matches_its_name() {
-    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), b"not much of a picture"].concat();
+    let png = crate::mod_icons::tests::header(256, 256, 6, &[]);
     let url = format!("https://cdn.frostdev.io/im/{}", crate::hash::sha256_hex(&png));
     let b = bench("picture");
     b.site.put(&url, ok(png.clone()));
     assert_eq!(b.client().picture(&url).unwrap(), png);
     b.site.put(&url, ok(b"\x89PNG\r\n\x1a\nanother".to_vec()));
     assert_eq!(b.client().picture(&url), Err(unavailable(Unavailable::BadAnswer)));
-    let html = b"<html></html>".to_vec();
-    let html_url = format!("https://cdn.frostdev.io/im/{}", crate::hash::sha256_hex(&html));
-    b.site.put(&html_url, ok(html));
-    assert_eq!(b.client().picture(&html_url), Err(unavailable(Unavailable::BadAnswer)));
+    // no PNG, a broken one, more pixels than the site has pictures of, an animation: the bytes are the ones named, all the same
+    use crate::mod_icons::tests::header;
+    for bad in [b"<html></html>".to_vec(), b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(), b"\xff\xd8\xff\xe0 jpeg".to_vec(), png[..40].to_vec(),
+        [b"\x89PNG\r\n\x1a\n".as_slice(), b"not much of a picture"].concat(), header(40_000, 40_000, 6, &[]), header(2561, 1, 6, &[]),
+        header(64, 64, 6, &[(b"acTL", &[0, 0, 0, 9, 0, 0, 0, 0])])] {
+        let url = format!("https://cdn.frostdev.io/im/{}", crate::hash::sha256_hex(&bad));
+        b.site.put(&url, ok(bad));
+        assert_eq!(b.client().picture(&url), Err(unavailable(Unavailable::BadAnswer)));
+    }
     b.site.forget();
     for other in ["https://example.com/im/a", "https://cdn.frostdev.io/im/../x", "https://kiln.nexus/api/v1/pictures/1"] {
         assert!(b.client().picture(other).is_err(), "{other}");
