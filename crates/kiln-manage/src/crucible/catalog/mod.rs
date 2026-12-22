@@ -87,6 +87,12 @@ pub fn file_transport() -> UreqTransport {
     UreqTransport::new()
 }
 
+/// Whether this build carries the server's key. Without it nothing from the site can be believed, so programs do not
+/// ask it anything.
+pub fn configured() -> bool {
+    !keys::CATALOG_KEY.is_empty()
+}
+
 /// The Library source of a mod installed from a project: by id, never by slug (a slug is free again after a project
 /// is deleted).
 pub fn source_of(project: &str) -> String {

@@ -39,6 +39,9 @@ pub mod updates;
 /// Installing mod updates (direct builds only).
 #[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
 pub mod mod_updates;
+/// kiln.nexus as a source of mod updates (direct builds only).
+#[cfg(feature = "self-update")]
+pub(crate) mod site;
 pub mod vendor;
 pub mod community;
 pub mod pack;
@@ -366,6 +369,7 @@ pub const NAMES: &[&str] = &[
     "mod_updates_manage",
     "mod_updates_auto",
     "mod_updates_news",
+    "mod_updates_match",
     "app_desktop_set",
     "app_locales",
     "app_sandbox_set",

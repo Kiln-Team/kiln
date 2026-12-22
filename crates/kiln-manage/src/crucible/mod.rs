@@ -18,6 +18,9 @@
 
 #[cfg(feature = "catalog")] // not in a build without it: the launcher turns it on where it may (see Cargo.toml)
 pub mod catalog;
+/// The same client under the name programs use.
+#[cfg(feature = "catalog")]
+pub use catalog as site;
 pub mod dev;
 pub mod links;
 /// Update checks for Library mods with no source of their own: newer versions in Crucible packs, and their install.

@@ -443,6 +443,7 @@ pub fn run() {
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_manage,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_auto,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_news,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_match,
             commands::app::app_desktop_set,
             commands::app::app_locales,
             commands::app::app_sandbox_set,

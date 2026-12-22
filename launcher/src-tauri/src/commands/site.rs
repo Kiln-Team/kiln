@@ -1,0 +1,70 @@
+//! kiln.nexus in the launcher's mod updates (`kiln_manage::crucible::site`). Direct builds only, like the rest of mod
+//! updates: the Nexus Mods build has nothing of it. A build without the site's key asks it nothing.
+
+use crate::state::{blocking, dirs};
+use kiln_manage::crucible::site::updates::ledger::{Ledger, Question};
+use kiln_manage::crucible::site::updates::{Site, SiteNote};
+use kiln_manage::crucible::site::{self, Client};
+use kiln_manage::manifest::ModKind;
+use kiln_manage::net::UreqTransport;
+use kiln_manage::paths::DataDirs;
+use kiln_manage::Error;
+use serde::Serialize;
+
+/// The connections one piece of work uses.
+pub(crate) struct Connections {
+    api: UreqTransport,
+    feed: UreqTransport,
+    files: UreqTransport,
+}
+
+impl Connections {
+    /// None: there is nothing to ask. `quick`: at Play and when a game closes, where the site's list gets no longer
+    /// than any other answer.
+    pub(crate) fn new(quick: bool) -> Option<Connections> {
+        site::configured().then(|| Connections {
+            api: site::api_transport(),
+            feed: if quick { site::api_transport() } else { site::feed_transport() },
+            files: site::file_transport(),
+        })
+    }
+
+    pub(crate) fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
+        Site::new(Client::new(dirs, &self.api, &self.feed, &self.files))
+    }
+}
+
+/// Counts the installs the work made, unless the player turned counting off. Nobody waits for it.
+pub(crate) fn count(dirs: &DataDirs, installed: Vec<String>) {
+    let counting = crate::state::read_settings().is_ok_and(|s| s.crucible_stats);
+    if installed.is_empty() || !counting {
+        return;
+    }
+    let dirs = dirs.clone();
+    std::thread::spawn(move || {
+        if let Some(c) = Connections::new(false) {
+            let site = c.site(&dirs);
+            for version in installed {
+                site.client().count_install(&version, counting);
+            }
+        }
+    });
+}
+
+/// What the mod list shows of the site: notes on installed mods, and the mods the player is asked about.
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct Said {
+    notes: Vec<SiteNote>,
+    questions: Vec<Question>,
+}
+
+/// From what is on the disk: no request. A part that cannot be read is left out, never the Update buttons.
+pub(crate) fn said(dirs: &DataDirs, profile: &str) -> Said {
+    let Some(connections) = Connections::new(true) else { return Said::default() };
+    let site = connections.site(dirs);
+    Said { notes: site.notes(profile).unwrap_or_default(), questions: site.questions() }
+}
+
+pub(super) async fn answer(kind: ModKind, id: String, yes: bool) -> Result<bool, Error> {
+    blocking(move || Ledger::change(&dirs()?, |ledger| ledger.answer(kind, &id, yes))).await
+}

@@ -168,8 +168,9 @@ fn turns_it_on(text: &str) -> bool {
     false
 }
 
+/// The launcher's `self-update` is the one place: the direct builds have it, the Nexus Mods build does not.
 #[test]
-fn no_feature_and_no_program_turns_it_on() {
+fn only_the_launchers_self_update_turns_it_on() {
     let own = manifest(&read(&crate_dir().join("Cargo.toml")));
     assert!(own.contains(&"default = []".to_string()));
     let naming: Vec<&String> = own.iter().filter(|l| l.contains("\"catalog\"") || l.contains("/catalog\"")).collect();
@@ -180,8 +181,16 @@ fn no_feature_and_no_program_turns_it_on() {
     }
     let users: Vec<&PathBuf> = manifests.iter().filter(|m| read(m).contains("kiln-manage")).collect();
     assert!(users.len() >= 5, "{users:?}");
+    let launcher = repo().join("launcher/src-tauri/Cargo.toml");
     for user in users {
-        assert!(!turns_it_on(&read(user)), "{}", user.display());
+        let text = read(user);
+        if *user != launcher {
+            assert!(!turns_it_on(&text), "{}", user.display());
+            continue;
+        }
+        let (self_update, rest): (Vec<String>, Vec<String>) = manifest(&text).into_iter().partition(|l| l.starts_with("self-update = ["));
+        assert!(self_update.len() == 1 && self_update[0].contains("\"kiln-manage/catalog\""), "{self_update:?}");
+        assert!(!turns_it_on(&rest.join("\n")), "something else in the launcher turns it on too");
     }
 }
 

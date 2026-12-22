@@ -66,6 +66,12 @@ mod imp {
     /// Calls `f` with everything the engine cannot find out by itself. `game_id`: the game on screen.
     fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
                    f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
+        with_ctx_at(false, dirs, game_id, running, f)
+    }
+
+    /// `quick`: what a window or a start waits for, with no long read.
+    fn with_ctx_at<T>(quick: bool, dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
+                      f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
         let game = game_id.and_then(|id| game(id).ok());
         // (not the check's connection: that one has a deadline for the whole request, and a download takes longer)
         let github = net::UreqTransport::new();
@@ -73,7 +79,15 @@ mod imp {
         let service = crate::commands::crucible::service().ok();
         let version = crate::commands::crucible::launcher_version();
         let crucible = service.as_ref().map(|(endpoints, t)| Crucible::new(endpoints, t.as_ref() as &dyn Transport, &version));
-        f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running })
+        let connections = crate::commands::site::Connections::new(quick);
+        let site = connections.as_ref().map(|c| c.site(dirs));
+        let out = f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running,
+            site: site.as_ref().map(|s| s as &dyn apply::SiteSteps) });
+        // (also after a failure: what did go in is counted)
+        if let Some(s) = &site {
+            crate::commands::site::count(dirs, s.take_installed());
+        }
+        out
     }
 
     /// Where a Kiln that admits `api` can be had: "game" (this launcher brings it), "launcher" (a launcher update
@@ -184,6 +198,8 @@ mod imp {
             "trouble": loaded.trouble,
             "updates": mine.len(),
             "news": news,
+            // what kiln.nexus says of installed mods besides an update, and the mods it may know
+            "site": crate::commands::site::said(dirs, profile),
         }))
     }
 
@@ -250,8 +266,11 @@ mod imp {
     /// The mods of `ready` that no chosen group of the plan shows. (Groups that turn out to need each other are one after
     /// the download: each of them was shown.)
     fn brought(plan: &Plan, groups: Option<&[String]>, ready: &Ready) -> Vec<String> {
-        let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).flat_map(|g| &g.mods).collect();
-        ready.mods.iter().filter(|m| !chosen.iter().any(|p| p.kind == m.kind && p.id == m.id)).map(|m| choice::key(m.kind, &m.id)).collect()
+        let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
+        // what the plan said comes along was shown with the group
+        let shown = |m: &apply::ReadyMod| chosen.iter().any(|g| g.mods.iter().any(|p| p.kind == m.kind && p.id == m.id)
+            || g.brings.iter().any(|a| a.kind == m.kind && a.id == m.id));
+        ready.mods.iter().filter(|m| !shown(m)).map(|m| choice::key(m.kind, &m.id)).collect()
     }
 
     pub(super) async fn update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
@@ -292,7 +311,7 @@ mod imp {
         if apply::queued(dirs)?.is_empty() {
             return Ok(Vec::new());
         }
-        with_ctx(dirs, game_id, running, |ctx| {
+        with_ctx_at(true, dirs, game_id, running, |ctx| {
             let outcomes = apply::apply_queued(ctx, None)?;
             log_outcomes(&outcomes);
             Ok(outcomes)
@@ -458,9 +477,9 @@ mod imp {
             };
             let plan = Plan {
                 profile: "main".into(), blocked: Vec::new(), running: None, server_bound: false, keeps_none: false, download_bytes: 0,
-                groups: ["tool", "lib"].map(|id| apply::Group { id: format!("kiln/{id}"), mods: vec![planned(id)] }).into(),
+                groups: ["tool", "lib"].map(|id| apply::Group { id: format!("kiln/{id}"), mods: vec![planned(id)], brings: Vec::new(), leaves: Vec::new() }).into(),
             };
-            let ready = |ids: &[&str]| Ready { profile: "main".into(), created: String::new(), group: "kiln/tool".into(), notes: Vec::new(),
+            let ready = |ids: &[&str]| Ready { profile: "main".into(), created: String::new(), group: "kiln/tool".into(), notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new(),
                 mods: ids.iter().map(|id| apply::ReadyMod { kind: ModKind::Kiln, id: id.to_string(), name: id.to_string(), from: None, to: of(id), switch_on: false }).collect() };
             let none: [String; 0] = [];
             assert_eq!(brought(&plan, None, &ready(&["tool", "lib"])), none);
@@ -477,7 +496,7 @@ mod imp {
             let entry = |id: u64, from: &str, to: &str, created: &str, undone: bool| history::Entry {
                 id, at: String::new(), profile: "main".into(), created: created.into(), names: vec!["Lamp".into()],
                 changes: vec![before::Change { kind: ModKind::Kiln, id: "lamp".into(), from: at(from), to: at(to) }],
-                added: Vec::new(), switched_on: Vec::new(), taken: Default::default(), undone,
+                added: Vec::new(), switched_on: Vec::new(), removed: Vec::new(), taken: Default::default(), undone,
             };
             let root = std::env::temp_dir().join(format!("kiln-launcher-go-back-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -593,6 +612,12 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
 
 /// What happened without a click and was not told yet: `{notes: string[], applied: apply::Outcome[]}`, each once. Asked
 /// when the window opens and at every `kiln://mod-updates-news`.
+/// The player's answer to "is this your mod?" about a mod that has no update source.
+#[tauri::command]
+pub async fn mod_updates_match(kind: kiln_manage::manifest::ModKind, id: String, yes: bool) -> Result<bool, Error> {
+    crate::commands::site::answer(kind, id, yes).await
+}
+
 #[tauri::command]
 pub async fn mod_updates_news() -> Result<Value, Error> {
     crate::commands::app::to_value(imp::news())
