@@ -103,6 +103,16 @@ pub enum Source {
 }
 
 impl Source {
+    /// What only the player's yes lets in: a project that changed hands, or a copy that did not come from it.
+    #[cfg(feature = "catalog")]
+    pub(crate) fn needs_yes(&self) -> Option<&'static str> {
+        match self {
+            Source::Catalog { owner_changed: Some(true), .. } => Some("new-owner"),
+            Source::Catalog { same_source: Some(false), .. } => Some("new-source"),
+            _ => None,
+        }
+    }
+
     /// The file's SHA-256, when the source names it before the download.
     pub(crate) fn sha256(&self) -> Option<&str> {
         match self {

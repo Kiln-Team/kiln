@@ -3,6 +3,7 @@
 
 use super::updates_world::*;
 use super::*;
+use crate::ErrorCode;
 use crate::crucible::catalog::updates::How;
 use crate::crucible::catalog::updates::ledger::Ledger;
 use crate::manifest::ModKind;
@@ -166,13 +167,26 @@ fn a_new_owner_is_told_and_nothing_installs_itself() {
     assert!(report.updated.is_empty(), "{report:?}");
     assert_eq!(report.waiting[0].rules, [Rule::OtherOwner], "{report:?}");
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
+    // by hand it goes in only with a yes, and nothing is downloaded before that
+    let mut plan = w.plan(&["lamp"]);
+    let refused = w.update(&plan);
+    let [Outcome::Failed(f)] = &refused[..] else { panic!("{refused:?}") };
+    assert_eq!((f.error.code, f.error.detail.as_ref().unwrap()["reason"].as_str()), (ErrorCode::Conflict, Some("new-owner")), "{f:?}");
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+    let held = crate::library::list(&w.b.dirs, None).unwrap().into_iter().filter(|e| e.id == "lamp").flat_map(|e| e.versions).count();
+    assert_eq!(held, 1);
     // nor after the file is in the Library: what counts is whose the copy in the profile is
-    let plan = w.plan(&["lamp"]);
+    plan.groups[0].mods[0].confirmed = true;
     w.with_ctx(false, |ctx, _| apply::fetch(ctx, &plan, None, &mut NoProgress).unwrap());
     let report = pass(&w);
     assert!(report.updated.is_empty(), "{report:?}");
     assert_eq!(report.waiting[0].rules, [Rule::OtherOwner], "{report:?}");
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    let mut plan = w.plan(&["lamp"]);
+    plan.groups[0].mods[0].confirmed = true;
+    updated(&w.update(&plan));
+    assert_eq!(w.mods(), ["lamp 1.1.0"]);
 }
 
 /// One automatic pass at the site's time.

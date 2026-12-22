@@ -224,6 +224,10 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
     // the site's client looks at what the Library holds itself, and writes down where it is from
     #[cfg(feature = "catalog")]
     if matches!(m.source, Source::Catalog { .. }) {
+        if !m.confirmed && let Some(reason) = m.source.needs_yes() {
+            return Err(Error::new(ErrorCode::Conflict, format!("{} comes from someone else now. Update it only if you trust them.", m.name))
+                .with_detail(serde_json::json!({ "reason": reason })));
+        }
         return site_fetch(ctx, m.kind, &m.id, &m.name, &m.source, progress);
     }
     if let Some(r) = held(&receipts, m.kind, &m.id, &m.source)
