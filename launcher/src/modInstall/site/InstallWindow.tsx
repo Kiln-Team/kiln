@@ -128,7 +128,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const { game, loading } = useGame();
   const gameId = game?.id ?? null;
   const profiles = useProfiles().data;
-  const allServers = useServers().data;
+  // (the Deck's screens have no servers, so nothing there could show what a server's add flow asks)
+  const known = useServers().data;
+  const allServers = deck ? undefined : known;
   const servers = allServers?.filter(takes);
   const active = useActiveProfile(gameId);
   const [look, setLook] = useState<Look | null>(null);
@@ -243,8 +245,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         await refresh(qc).catch(() => {});
         // Replace was the yes to the link's own mods (a mod they need is named under its own list, and comes last)
         const own = view.row === "elsewhere" ? refs.slice(0, refs.length - view.also.length) : [];
-        if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running: view.running }, refs, null, own))
-          await api.added(token, target.id).catch(() => {});
+        // what the server's add flow asks, and what comes of it, is on the server's page alone: the player is taken there
+        const add = async () => {
+          navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
+          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running: view.running }, refs, null, own))
+            await api.added(token, target.id).catch(() => {});
+          void api.close(token).catch(() => {});
+        };
+        held.current = null;
+        if (here()) { leave(); await add(); }
+        // the window was closed: nothing takes them away from where they are now
+        else toast.ok(`${about.title} ${about.version}`, undefined, { ms: 0, actions: [{ label: s("install.addServer"), onClick: () => void add() }] });
       }
       leave();
     } catch (e) {

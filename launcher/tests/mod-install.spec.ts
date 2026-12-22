@@ -451,6 +451,34 @@ test("into a server through the server's own add, naming who needs it", async ({
   expect(await versionOf(page, "night-lamp")).toBe(null);
 });
 
+test("what the server's own add asks is asked on its page, wherever the link came in", async ({ page }) => {
+  // (a mod for another loader: the server has to stop for it)
+  await open(page, { cases: { [A]: { mod: { kind: "shroudforge", id: "night-lamp", version: "1.0.0" } } } });
+  await inside(page, "mi-into-server-lab").click();
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/servers\/lab\/mods/);
+  await page.getByRole("button", { name: "Stop, install, start again" }).click();
+  await expect.poll(async () => (await calls(page, "mod_install_added")).map((c) => c.args.server), { timeout: 30_000 }).toEqual(["lab"]);
+  await expect.poll(async () => (await calls(page, "mod_install_close")).length).toBeGreaterThan(0);
+});
+
+test("a window closed while it downloads for a server asks nothing and offers it after", async ({ page }) => {
+  await open(page, { cases: { [A]: { installMs: 1500 } } });
+  const before = page.url();
+  await inside(page, "mi-into-server-lab").click();
+  await inside(page, "mi-go").click();
+  await expect(inside(page, "mi-close")).toHaveText("Keep going in the background");
+  await inside(page, "mi-close").click();
+  const said = toast(page, "Night Lamp 1.0.0");
+  await expect(said).toBeVisible({ timeout: 15_000 });
+  expect(page.url()).toBe(before);
+  expect(await calls(page, "mod_install_added")).toEqual([]);
+  await said.getByRole("button", { name: "Add to the server" }).click();
+  await expect(page).toHaveURL(/#\/servers\/lab\/mods/);
+  await expect.poll(async () => (await calls(page, "mod_install_added")).map((c) => c.args.server), { timeout: 20_000 }).toEqual(["lab"]);
+});
+
 test("a copy put on the server by hand is asked about once", async ({ page }) => {
   await open(page, { start: [], cases: { [A]: { views: { "server/lab": { row: "elsewhere", from: "file", have: "0.9.0" } } } } });
   await page.evaluate(() => (window as unknown as W).__kilnMock.serverMods.put([
@@ -520,6 +548,13 @@ test.describe("Deck", () => {
     await pad(page, "a");
     await expect(frame(page)).toHaveCount(0);
     expect(await versionOf(page, "night-lamp")).toBe("1.0.0");
+  });
+
+  test("no server is offered: the Deck's screens have none", async ({ page }) => {
+    await open(page, { deck: true });
+    await expect(row(page)).toBeAttached();
+    await expect(inside(page, "mi-into-profile-ember-run")).toBeVisible();
+    await expect(inside(page, "mi-into-server-lab")).toHaveCount(0);
   });
 
   test("replacing a copy from elsewhere takes a held A, and B closes", async ({ page }) => {
