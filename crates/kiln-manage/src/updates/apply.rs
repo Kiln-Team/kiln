@@ -22,7 +22,7 @@ mod switching;
 #[cfg(feature = "catalog")]
 pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
-pub(crate) use env::{change_notes, shown, version_of};
+pub(crate) use env::{Runtime, change_notes, games, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
 pub use switching::{stop_for_tests, Step};
@@ -102,6 +102,9 @@ pub enum Source {
         owner: Option<String>,
         /// The project has another owner than when the copy was installed. None: not known.
         owner_changed: Option<bool>,
+        /// The player's link named this very version: its author withdrawing it does not stop it within the site's days.
+        #[serde(default)]
+        named: bool,
     },
 }
 
@@ -173,6 +176,9 @@ pub struct SiteVersion {
     /// Whose the project was when the update was planned.
     #[serde(default)]
     pub owner: Option<String>,
+    /// The player's link named it, see the site's [`Source`].
+    #[serde(default)]
+    pub named: bool,
 }
 
 /// One mod of a group.

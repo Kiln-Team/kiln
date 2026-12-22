@@ -271,6 +271,15 @@ impl Feed {
         Ok(self.projects.iter().find(|p| p.p == id))
     }
 
+    /// Why the project's latest taken-back version was.
+    pub(super) fn revoked_of(&self, project: &str) -> Option<RevokedWhy> {
+        self.revoked.iter().rev().find(|r| r.p == project).map(Revoked::why)
+    }
+
+    pub(super) fn generated(&self) -> i64 {
+        self.generated
+    }
+
     /// Whether and why a version of a project was taken back.
     pub fn revoked(&self, project: &str, mv: &str) -> Result<Option<&Revoked>, Failure> {
         self.has_shard_of(project)?;

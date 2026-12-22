@@ -175,10 +175,10 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
 /// Remembers a version of the site that the group installs.
 fn note_site(versions: &mut Vec<SiteVersion>, source: &Source) {
     #[cfg(feature = "catalog")]
-    if let Source::Catalog { project, version_id, owner, .. } = source
+    if let Source::Catalog { project, version_id, owner, named, .. } = source
         && !versions.iter().any(|v| &v.version_id == version_id)
     {
-        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone(), owner: owner.clone() });
+        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone(), owner: owner.clone(), named: *named });
     }
     #[cfg(not(feature = "catalog"))]
     let _ = (versions, source);

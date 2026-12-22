@@ -15,7 +15,7 @@ use crate::Result;
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One game of a profile.
-pub(super) struct Runtime {
+pub(crate) struct Runtime {
     pub game: GameInstall,
     pub side: RunSide,
     /// The installed Kiln's version and mod API. None: this cannot be told, so no release is known to fit.
@@ -23,7 +23,7 @@ pub(super) struct Runtime {
 }
 
 /// The games `profile` is written into, and the launcher's selected game.
-pub(super) fn games(ctx: &Ctx, profile: &str) -> Result<Vec<Runtime>> {
+pub(crate) fn games(ctx: &Ctx, profile: &str) -> Result<Vec<Runtime>> {
     let mut games = crate::modpack::pack::games_of(ctx.dirs, profile)?;
     if let Some(g) = ctx.game
         && !games.iter().any(|x| x.id == g.id || x.path == g.path)

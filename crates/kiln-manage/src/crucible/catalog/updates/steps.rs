@@ -49,22 +49,22 @@ pub fn record_install(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, own
 }
 
 /// The mods a record's file holds, without the ones of a kind this Kiln does not know.
-fn mods_of(record: &Record) -> Vec<(ModKind, String)> {
+pub(in crate::crucible::catalog) fn mods_of(record: &Record) -> Vec<(ModKind, String)> {
     record.mods().into_iter().filter_map(|(k, m)| Some((mod_kind(k)?, m.to_string()))).collect()
 }
 
 /// What a record says of one of its mods: its own version (the download's when it has none), side and API range.
-struct OfRecord {
-    version: String,
-    side: Side,
-    api: Option<String>,
+pub(in crate::crucible::catalog) struct OfRecord {
+    pub version: String,
+    pub side: Side,
+    pub api: Option<String>,
 }
 
-fn side(word: &str) -> Side {
+pub(in crate::crucible::catalog) fn side(word: &str) -> Side {
     serde_json::from_value(serde_json::Value::String(word.to_string())).unwrap_or(Side::Both)
 }
 
-fn of_record(record: &Record, kind: ModKind, id: &str) -> Option<OfRecord> {
+pub(in crate::crucible::catalog) fn of_record(record: &Record, kind: ModKind, id: &str) -> Option<OfRecord> {
     let is = |k: &str, m: &str| mod_kind(k) == Some(kind) && m.eq_ignore_ascii_case(id);
     match &record.parts {
         Some(parts) => parts.iter().find(|p| is(&p.kind, &p.mod_id)).map(|p| OfRecord {
@@ -99,7 +99,7 @@ fn versions_of(group: &Group) -> BTreeSet<(String, String)> {
     group.mods.iter().filter_map(|m| from(&m.source)).map(|(p, v)| (p.to_string(), v.to_string())).collect()
 }
 
-fn entry<'a>(profile: &'a Profile, kind: ModKind, id: &str) -> Option<&'a ProfileMod> {
+pub(in crate::crucible::catalog) fn entry<'a>(profile: &'a Profile, kind: ModKind, id: &str) -> Option<&'a ProfileMod> {
     profile.mods.list(kind).iter().find(|m| m.id.eq_ignore_ascii_case(id))
 }
 
@@ -108,7 +108,7 @@ fn copy_in(profile: &Profile, kind: ModKind, id: &str) -> Option<LibraryRef> {
     entry(profile, kind, id).map(|m| LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })
 }
 
-fn lists(mods: &[(ModKind, String)], kind: ModKind, id: &str) -> bool {
+pub(in crate::crucible::catalog) fn lists(mods: &[(ModKind, String)], kind: ModKind, id: &str) -> bool {
     mods.iter().any(|(k, m)| *k == kind && m.eq_ignore_ascii_case(id))
 }
 
@@ -134,13 +134,18 @@ fn unchecked(name: &str) -> Refused {
 }
 
 /// Why a group cannot go, with the page of the mod it is about when that is another one.
-type Stopped = (Why, String, Option<String>);
+pub(in crate::crucible::catalog) type Stopped = (Why, String, Option<String>);
 
 impl Site<'_> {
     /// The record of a version, against a feed that passed a check within the last minute.
     fn record_of(&self, project: &str, version_id: &str) -> std::result::Result<Record, Failure> {
+        self.record_named(project, version_id, false)
+    }
+
+    /// [`Site::record_of`]; `named`: the player's link names this very version, so a withdrawn one is still had for a while.
+    pub(in crate::crucible::catalog) fn record_named(&self, project: &str, version_id: &str, named: bool) -> std::result::Result<Record, Failure> {
         let feed = self.checked()?;
-        self.client.record_by(&Want { id: version_id, project: Some(project), exact: false }, &feed)
+        self.client.record_by(&Want { id: version_id, project: Some(project), exact: named }, &feed)
     }
 
     /// The version of this mod in the download `mv`, when that download's record is here.
@@ -150,7 +155,7 @@ impl Site<'_> {
 
     /// The mod is another source's, whatever a download of `project` holds: its copy came from there, the player chose
     /// one for it or said that it is not the project's, or its own manifest names one.
-    fn elsewhere(&self, r: &LibraryRef, project: &str) -> bool {
+    pub(in crate::crucible::catalog) fn elsewhere(&self, r: &LibraryRef, project: &str) -> bool {
         let Ok(receipts) = self.receipts() else { return true };
         if receipts.manual(r.kind, &r.id).is_some() {
             return true;
@@ -166,7 +171,7 @@ impl Site<'_> {
     }
 
     /// Whether the copy in `r` came from `project`, as Kiln saw. None: nothing says.
-    fn same_source(&self, r: &LibraryRef, project: &str) -> Option<bool> {
+    pub(in crate::crucible::catalog) fn same_source(&self, r: &LibraryRef, project: &str) -> Option<bool> {
         match self.ledger().of(r) {
             Some(copy) => Some(copy.project == project),
             None => self.receipts().ok()?.receipt(r).and_then(SourceReceipt::source).map(|_| false),
@@ -199,7 +204,7 @@ impl Site<'_> {
 
     /// The mods `record` needs that neither the profile nor the plan has: the Library's when it has one that fits, else
     /// the ones their projects offer. Err: one that cannot be had here, or one that cannot stay beside it.
-    fn needed(&self, profile: &Profile, record: &Record, by: &str, planned: &[(ModKind, String)]) -> std::result::Result<Vec<Addition>, Stopped> {
+    pub(in crate::crucible::catalog) fn needed(&self, profile: &Profile, record: &Record, by: &str, planned: &[(ModKind, String)]) -> std::result::Result<Vec<Addition>, Stopped> {
         let feed = self.checked().map_err(|f| { let (why, message) = refused(by, &f); (why, message, None) })?;
         let library = crate::library::list(self.client.dirs, None).unwrap_or_default();
         let mut out: Vec<Addition> = Vec::new();
@@ -263,6 +268,7 @@ impl Site<'_> {
                     same_source: None,
                     owner: listed.o.clone(),
                     owner_changed: None,
+                    named: false,
                 },
                 needed_by: Some(needed_by),
             });
@@ -451,6 +457,7 @@ impl SiteSteps for Site<'_> {
             same_source: self.same_source(from, project),
             owner: listed.o.clone(),
             owner_changed: ledger.owner_of(from, project).zip(listed.o.as_deref()).map(|(had, now)| had != now),
+            named: false,
         };
         Ok(SiteRelease {
             source,
@@ -481,9 +488,9 @@ impl SiteSteps for Site<'_> {
     }
 
     fn fetch(&self, ctx: &Ctx, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
-        let Source::Catalog { project, version_id, owner, .. } = source else { return Err(Error::invalid("not a version of the site")) };
+        let Source::Catalog { project, version_id, owner, named, .. } = source else { return Err(Error::invalid("not a version of the site")) };
         // asked about again: what was planned may have been taken back since, or have changed hands
-        let record = self.record_of(project, version_id)?;
+        let record = self.record_named(project, version_id, *named)?;
         if self.checked()?.project(project)?.map(|p| &p.o) != Some(owner) {
             return Err(Error::new(ErrorCode::Conflict, format!("{name} comes from someone else now. Update it only if you trust them."))
                 .with_detail(serde_json::json!({ "reason": "new-owner" })));
@@ -511,6 +518,7 @@ impl SiteSteps for Site<'_> {
         for v in &ready.from_site {
             match feed.revoked(&v.project, &v.version_id).map_err(|_| waits())?.map(|r| r.why()) {
                 Some(RevokedWhy::Harmful) => return Err(harmful()),
+                Some(RevokedWhy::Withdrawn) if v.named => {}
                 Some(_) => return Err(gone()),
                 None => {}
             }

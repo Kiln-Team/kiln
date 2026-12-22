@@ -20,6 +20,7 @@ mod steps;
 pub use ledger::{How, Installed, Question};
 pub use notes::{Asked, Pulled, SiteNote, Together};
 pub use steps::record_install;
+pub(in crate::crucible::catalog) use steps::{entry, lists, mods_of, of_record};
 
 use super::{Client, Failure, Feed};
 use crate::Result;
@@ -72,7 +73,7 @@ impl<'a> Site<'a> {
     }
 
     /// [`Client::check_feed`], once a minute at most.
-    fn checked(&self) -> std::result::Result<Rc<Feed>, Failure> {
+    pub(in crate::crucible::catalog) fn checked(&self) -> std::result::Result<Rc<Feed>, Failure> {
         let now = self.client.now();
         if let Some((at, answer)) = self.asked.borrow().as_ref()
             && (0..ASKED_GOOD_MS).contains(&now.saturating_sub(*at))
@@ -97,11 +98,11 @@ impl<'a> Site<'a> {
         self.kept().filter(|f| self.client.is_good(f)).ok_or(Failure::NOT_CHECKED)
     }
 
-    fn ledger(&self) -> Rc<Ledger> {
+    pub(in crate::crucible::catalog) fn ledger(&self) -> Rc<Ledger> {
         self.ledger.borrow_mut().get_or_insert_with(|| Rc::new(Ledger::read(self.client.dirs))).clone()
     }
 
-    fn receipts(&self) -> Result<Rc<ReceiptFile>> {
+    pub(in crate::crucible::catalog) fn receipts(&self) -> Result<Rc<ReceiptFile>> {
         if let Some(known) = self.receipts.borrow().as_ref() {
             return Ok(known.clone());
         }

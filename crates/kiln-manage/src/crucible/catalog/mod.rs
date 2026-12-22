@@ -19,6 +19,7 @@
 //! | `record` | a version's signed record, its `parts`, and the taken-back check |
 //! | `download` | a record's files, resumable and checked |
 //! | `link` | the site's `kiln://crucible/mod/…` link |
+//! | [`install`] | installing the mod a link names |
 //! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
@@ -29,6 +30,7 @@ mod download;
 mod envelope;
 mod failure;
 mod feed;
+pub mod install;
 pub mod keys;
 mod link;
 mod record;
