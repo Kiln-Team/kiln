@@ -272,6 +272,17 @@ test("over another dialog, Escape closes the window of the link and leaves the o
 
 // ---------------------------------------------------------------- links that arrive
 
+test("during the first setup there is no place for it yet, and the setup goes on", async ({ page }) => {
+  await open(page, { query: "&mock=fresh" });
+  await expect(frame(page)).toContainText("Install Kiln first.");
+  await expect.poll(() => buttons(page)).toEqual(["close"]);
+  const under = page.url();
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Escape");
+  await expect(frame(page)).toHaveCount(0);
+  expect(page.url()).toBe(under);
+});
+
 test("ten links in a second: one window, of the last one", async ({ page }) => {
   await open(page, { start: [], cases: { [B]: PINES } });
   for (let i = 0; i < 9; i++) await arrive(page, link(`lamp-${i}`));
