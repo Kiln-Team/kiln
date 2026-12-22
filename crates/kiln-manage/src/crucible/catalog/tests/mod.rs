@@ -12,6 +12,7 @@ mod keys;
 mod records;
 mod site;
 mod updates;
+mod updates_edges;
 mod updates_world;
 
 use super::envelope::Check;

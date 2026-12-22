@@ -167,7 +167,7 @@ pub(crate) fn authored(kind: ModKind, folder: &std::path::Path) -> Option<Update
     crate::manifest::parse_updates(&root).0
 }
 
-fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
+pub(crate) fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
     if r.kind != ModKind::Kiln {
         return None;
     }

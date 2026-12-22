@@ -139,18 +139,27 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
     #[cfg(feature = "catalog")]
     for a in &group.brings {
         canceled(progress)?;
-        if profile.mods.list(a.kind).iter().any(|x| x.id == a.id) {
+        if profile.mods.list(a.kind).iter().any(|x| x.id.eq_ignore_ascii_case(&a.id)) {
             continue;
         }
-        let refs = site_fetch(ctx, a.kind, &a.id, &a.name, &a.source, progress)?;
-        let new = refs.iter().find(|r| r.kind == a.kind && r.id == a.id).cloned().ok_or_else(|| {
+        let refs = match &a.source {
+            Source::Library { hash } => {
+                let r = LibraryRef { kind: a.kind, id: a.id.clone(), version: a.version.clone(), hash: hash.clone() };
+                if !in_library(ctx.dirs, &r) {
+                    return Err(Error::new(ErrorCode::NotFound, format!("{} is no longer in the Library. Check for updates again.", a.name)));
+                }
+                vec![r]
+            }
+            source => site_fetch(ctx, &a.name, source, progress)?,
+        };
+        let new = refs.iter().find(|r| r.kind == a.kind && r.id.eq_ignore_ascii_case(&a.id)).cloned().ok_or_else(|| {
             Error::new(ErrorCode::Refused, format!("The download for {} doesn't contain that mod, so Kiln didn't install it.", a.name))
         })?;
         got.notes.push(match &a.needed_by {
             Some(by) => format!("{} is added: {by} needs it.", a.name),
             None => format!("{} is added: it is part of the download now.", a.name),
         });
-        got.mods.push(ReadyMod { kind: a.kind, id: a.id.clone(), name: a.name.clone(), from: None, to: new.clone(), switch_on: false });
+        got.mods.push(ReadyMod { kind: a.kind, id: new.id.clone(), name: a.name.clone(), from: None, to: new.clone(), switch_on: false });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
         note_site(&mut got.from_site, &a.source);
     }
@@ -166,19 +175,19 @@ fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dy
 /// Remembers a version of the site that the group installs.
 fn note_site(versions: &mut Vec<SiteVersion>, source: &Source) {
     #[cfg(feature = "catalog")]
-    if let Source::Catalog { project, version_id, .. } = source
+    if let Source::Catalog { project, version_id, owner, .. } = source
         && !versions.iter().any(|v| &v.version_id == version_id)
     {
-        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone() });
+        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone(), owner: owner.clone() });
     }
     #[cfg(not(feature = "catalog"))]
     let _ = (versions, source);
 }
 
 #[cfg(feature = "catalog")]
-fn site_fetch(ctx: &Ctx, kind: ModKind, id: &str, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
+fn site_fetch(ctx: &Ctx, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let site = ctx.site.ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("This build of Kiln can't download {name} from its site.")))?;
-    site.fetch(ctx, kind, id, name, source, progress)
+    site.fetch(ctx, name, source, progress)
 }
 
 /// The entry for this mod among what was imported, and that it is one to switch to.
@@ -228,7 +237,7 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
             return Err(Error::new(ErrorCode::Conflict, format!("{} comes from someone else now. Update it only if you trust them.", m.name))
                 .with_detail(serde_json::json!({ "reason": reason })));
         }
-        return site_fetch(ctx, m.kind, &m.id, &m.name, &m.source, progress);
+        return site_fetch(ctx, &m.name, &m.source, progress);
     }
     if let Some(r) = held(&receipts, m.kind, &m.id, &m.source)
         && in_library(ctx.dirs, &r)
@@ -264,7 +273,7 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
             Ok(vec![crate::crucible::mod_updates::install(ctx.dirs, client, &request, progress)?.library_ref])
         }
         #[cfg(feature = "catalog")]
-        Source::Catalog { .. } => site_fetch(ctx, m.kind, &m.id, &m.name, &m.source, progress),
+        Source::Catalog { .. } => site_fetch(ctx, &m.name, &m.source, progress),
     }
 }
 
@@ -446,13 +455,28 @@ fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<
     Ok(crate::modpack::pack::Pins::of(dirs, &profile.id)?.by(kind, id).map(|pack| format!("it comes from {pack}")))
 }
 
+/// The site that publishes mods took this copy's version back.
+fn taken_back(ctx: &Ctx, r: &LibraryRef) -> bool {
+    #[cfg(feature = "catalog")]
+    {
+        ctx.site.is_some_and(|site| site.taken_back(r))
+    }
+    #[cfg(not(feature = "catalog"))]
+    {
+        let _ = (ctx, r);
+        false
+    }
+}
+
 /// Adds what the new versions need and the profile does not have on: from the archives, the profile's switched-off mods
 /// or the Library. What cannot be found is left for the check that follows to report. A mod the player wants to stay,
 /// or a pack brings, keeps its version.
-fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
+fn complete(ctx: &Ctx, profile: &Profile, group: &mut Got) -> Result<()> {
+    let dirs = ctx.dirs;
     let library: Vec<LibraryRef> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version, hash: v.hash }))
         .collect();
+    let usable = |r: &LibraryRef| !taken_back(ctx, r);
     let mut at = 0;
     while at < group.mods.len() {
         let of = group.mods[at].clone();
@@ -471,7 +495,7 @@ fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
             let not_older = |r: &LibraryRef| current.as_ref().is_none_or(|c| !newer(&c.version, &r.version));
             let pick = newest(group.extras.iter().filter(|r| not_older(r)), kind, &id, &range)
                 .or_else(|| current.clone().filter(|c| satisfies(&c.version, &range)))
-                .or_else(|| newest(library.iter().filter(|r| not_older(r)), kind, &id, &range));
+                .or_else(|| newest(library.iter().filter(|r| r.kind == kind && r.id == id && not_older(r) && usable(r)), kind, &id, &range));
             let Some(to) = pick else { continue };
             let off = !have.is_some_and(|m| m.enabled);
             let name = name_of(dirs, &to);
@@ -489,7 +513,11 @@ fn complete(dirs: &DataDirs, profile: &Profile, group: &mut Got) -> Result<()> {
             group.mods.push(ReadyMod { kind, id, name, from: current, to, switch_on });
         }
     }
-    // a newer version in an archive of another mod of this profile goes in too
+    // a newer version in an archive of another mod of this profile goes in too. What a download from the site holds was
+    // planned mod by mod: one that was left out has another source, or is newer
+    if !group.from_site.is_empty() {
+        return Ok(());
+    }
     let entries = history::list(dirs)?;
     for r in group.extras.clone() {
         let Some(have) = profile.mods.list(r.kind).iter().find(|m| m.id == r.id && m.enabled) else { continue };
@@ -552,7 +580,7 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
 fn finish(ctx: &Ctx, profile: &str, games: &[Runtime], mut group: Got) -> std::result::Result<Ready, (Error, Option<String>)> {
     let fail = |e: Error| (e, None);
     let profile = crate::profile::get(ctx.dirs, profile).map_err(fail)?;
-    complete(ctx.dirs, &profile, &mut group).map_err(fail)?;
+    complete(ctx, &profile, &mut group).map_err(fail)?;
     if let Some(why) = obstacle(ctx, games, &profile, &group.mods, &group.leaving).map_err(fail)? {
         return Err(why);
     }

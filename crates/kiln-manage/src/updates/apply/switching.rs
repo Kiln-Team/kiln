@@ -157,12 +157,18 @@ fn unqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
     if queue.groups.len() == had { Ok(()) } else { save_queue(dirs, &queue) }
 }
 
-/// The profile and the new version of every mod that waits, or whose switch a crash cut off. Changes nothing, and fails
-/// on a file it cannot read.
+/// The new version of every mod that waits, or whose switch a crash cut off, and what an update took out of a profile
+/// and Undo puts back: each with who needs it. Changes nothing, and fails on a file it cannot read.
 pub(super) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     let waiting = crate::util::read_json::<Queue>(&file(dirs, QUEUE_FILE))?.map(|q| q.groups).unwrap_or_default();
     let cut_off = crate::util::read_json::<Journal>(&file(dirs, JOURNAL_FILE))?.map(|j| j.ready);
-    Ok(waiting.into_iter().chain(cut_off).flat_map(|r| r.mods.into_iter().map(move |m| (r.profile.clone(), m.to))).collect())
+    let mut out: Vec<(String, LibraryRef)> = waiting.into_iter().chain(cut_off)
+        .flat_map(|r| r.mods.into_iter().map(move |m| (format!("{} (waiting update)", r.profile), m.to))).collect();
+    // (the earlier version of a mod that stayed is crate::kept's to keep)
+    if crate::kept::keep_count(dirs) > 0 {
+        out.extend(history::kept_out(dirs)?.into_iter().map(|(profile, r)| (format!("{profile} (undo)"), r)));
+    }
+    Ok(out)
 }
 
 pub(super) fn queued(dirs: &DataDirs) -> Result<Vec<Ready>> {
@@ -378,7 +384,7 @@ fn still_offered(ctx: &Ctx, ready: &Ready) -> Result<()> {
     }
     #[cfg(feature = "catalog")]
     if let Some(site) = ctx.site {
-        return site.check_again(ctx, ready);
+        return site.check_again(ready);
     }
     let _ = ctx;
     // (not a code that takes it off the waiting list: it waits for a Kiln that can ask)
@@ -392,7 +398,7 @@ fn went_in(ctx: &Ctx, ready: &Ready, outcome: &Outcome) {
         && !ready.from_site.is_empty()
         && matches!(outcome, Outcome::Updated(s) if s.history > 0)
     {
-        site.switched(ctx, ready);
+        site.switched(ready);
     }
     #[cfg(not(feature = "catalog"))]
     let _ = (ctx, ready, outcome);

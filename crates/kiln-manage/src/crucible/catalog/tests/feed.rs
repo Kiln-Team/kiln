@@ -55,9 +55,11 @@ fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
     assert_eq!(release.mv, RECORD);
     assert_eq!(feed.newest(PROJECT).unwrap(), Some(&release));
     assert_eq!(feed.by_identity("kiln", "Steady-Lanterns").unwrap().iter().map(|p| p.p.as_str()).collect::<Vec<_>>(), [PROJECT]);
-    assert_eq!(feed.by_sha(&release.sha[0]).unwrap().unwrap().0.p, PROJECT);
-    assert_eq!(feed.by_sha(&"0".repeat(64)).unwrap(), None);
-    assert_eq!(why(&feed, PROJECT, QUARANTINED), Some(RevokedWhy::Quarantined));
+    let by_file = |kind: &str, id: &str, sha: &str| feed.by_file(kind, id, sha).unwrap().map(|(p, e)| (p.p.clone(), e.mv.clone()));
+    assert_eq!(by_file("kiln", "Steady-Lanterns", &release.sha[0]), Some((PROJECT.to_string(), RECORD.to_string())));
+    assert_eq!(by_file("kiln", "cinder-library", &release.sha[0]), None, "the file of a mod it is not");
+    assert_eq!(by_file("kiln", "steady-lanterns", &"0".repeat(64)), None);
+    assert_eq!(why(&feed, PROJECT, QUARANTINED), Some(RevokedWhy::Harmful));
     assert_eq!(why(&feed, PROJECT, WITHDRAWN), Some(RevokedWhy::Withdrawn));
     assert_eq!(why(&feed, PROJECT, RECORD), None);
     let first = b.site.seen().into_iter().find(|s| s.url == FEED_URL).unwrap();
@@ -230,7 +232,7 @@ fn a_split_feed_is_fetched_whole_and_unchanged_shards_come_from_the_cache() {
     assert_eq!(feed.newest(PROJECT).unwrap().unwrap().mv, RECORD);
     assert!(feed.project(LIBRARY).unwrap().is_some());
     assert!(feed.revoked.iter().any(|r| r.mv == QUARANTINED));
-    assert_eq!(feed.by_sha(&"0".repeat(64)), Ok(None), "every shard is here");
+    assert_eq!(feed.by_file("kiln", "steady-lanterns", &"0".repeat(64)), Ok(None), "every shard is here");
     // no shard is listed for it: the feed holds nothing of it
     assert_eq!(feed.newest("prj_ipveuec6kkdykeljtkhqddd3ab"), Ok(None));
     assert_eq!(b.client().kept_feed(), Some(feed.clone()));
@@ -241,7 +243,7 @@ fn a_split_feed_is_fetched_whole_and_unchanged_shards_come_from_the_cache() {
     assert_eq!(lost.project(LIBRARY), Err(NOT_CHECKED));
     assert_eq!(lost.newest(LIBRARY), Err(NOT_CHECKED));
     assert_eq!(lost.revoked(LIBRARY, LIBRARY_RECORD), Err(NOT_CHECKED));
-    assert_eq!(lost.by_sha(&"0".repeat(64)), Err(NOT_CHECKED));
+    assert_eq!(lost.by_file("kiln", "steady-lanterns", &"0".repeat(64)), Err(NOT_CHECKED));
     assert_eq!(lost.by_identity("kiln", "cinder-library"), Err(NOT_CHECKED));
     assert_eq!(b.client().last_check().unwrap().newest(LIBRARY), Err(NOT_CHECKED), "nor from the last check");
     // and inside the 10 minutes it is fetched again against the kept index

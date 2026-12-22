@@ -4116,13 +4116,14 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     Ok(ReplacedDll { entry: next, notices })
 }
 
-/// The versions that updates waiting for a game to close bring (`updates::apply`), as `<profile> (waiting update)`.
+/// The versions that updates waiting for a game to close bring (`updates::apply`), as `<profile> (waiting update)`, and
+/// the mods an update took out that Undo puts back, as `<profile> (undo)`.
 #[cfg(feature = "mod-updates")]
 fn waiting_updates(dirs: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
-    Ok(crate::updates::apply::needed(dirs)?.into_iter().map(|(profile, r)| {
+    Ok(crate::updates::apply::needed(dirs)?.into_iter().map(|(by, r)| {
         let mut mods = crate::profile::ProfileMods::default();
         mods.list_mut(r.kind).push(crate::profile::ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
-        (format!("{profile} (waiting update)"), mods)
+        (by, mods)
     }).collect())
 }
 

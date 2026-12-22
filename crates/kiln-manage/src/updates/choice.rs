@@ -151,13 +151,16 @@ pub fn set_server(dirs: &DataDirs, server: &str, on: bool) -> Result<Choices> {
 
 /// One mod's choice.
 pub fn set_mod(dirs: &DataDirs, kind: ModKind, id: &str, choice: Choice) -> Result<Choices> {
-    change(dirs, |c| match choice {
-        Choice::Ask => {
-            c.mods.remove(&key(kind, id));
-        }
-        _ => {
-            c.mods.insert(key(kind, id), choice);
-        }
+    set_mods(dirs, &[(kind, id.to_string())], choice)
+}
+
+/// One choice for several mods.
+pub(crate) fn set_mods(dirs: &DataDirs, mods: &[(ModKind, String)], choice: Choice) -> Result<Choices> {
+    change(dirs, |c| for (kind, id) in mods {
+        match choice {
+            Choice::Ask => c.mods.remove(&key(*kind, id)),
+            _ => c.mods.insert(key(*kind, id), choice),
+        };
     })
 }
 

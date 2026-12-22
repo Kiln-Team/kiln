@@ -15,6 +15,7 @@ use crate::updates::apply::{self, Ctx, Outcome, Plan, Wanted};
 use crate::updates::choice::{self, Choice};
 use crate::updates::coordinator::{self, CheckOptions};
 use crate::updates::{ModUpdateStatus, UpdateProvider};
+use crate::crucible::catalog::updates::ledger::Question;
 use crate::{bundle, install};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -43,22 +44,34 @@ pub struct New<'a> {
     pub age: i64,
     /// (mod, the project that carries it)
     pub needs: &'a [(&'a str, Option<&'a str>)],
+    /// (mod, the versions of it that this one does not work with)
+    pub clashes: &'a [(&'a str, &'a str)],
     /// The catalog's kind word of the last mod; the others are Kiln mods.
     pub kind: &'a str,
+    /// The mods with a version of their own: with the same one, their files are the same.
+    pub own: &'a [(&'a str, &'a str)],
+    /// The site writes the mods' ids in capitals.
+    pub capitals: bool,
+    pub builds: &'a [&'a str],
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], kind: "kiln" }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"] }
 }
 
-/// The zip of a version: one folder per mod, each with its manifest.
-pub fn zip_of(mods: &[&str], version: &str, salt: &str) -> Vec<u8> {
+/// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
+/// what the first one's manifest says it needs.
+fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[&str]) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
-    for id in mods {
-        let manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": "both",
+    for (i, id) in mods.iter().enumerate() {
+        let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
+        let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": "both",
             "entryAssembly": "M.dll", "authors": ["Ember"]});
+        if i == 0 && !depends.is_empty() {
+            manifest["dependencies"] = depends.iter().map(|d| (d.to_string(), json!("*"))).collect::<serde_json::Map<_, _>>().into();
+        }
         let code = format!("{id} {version} {salt} {}", "x".repeat(2048));
         for (name, data) in [("kiln.mod.json", serde_json::to_vec(&manifest).unwrap()), ("M.dll", code.into_bytes())] {
             w.start_file(format!("{id}/{name}"), o).unwrap();
@@ -71,6 +84,7 @@ pub fn zip_of(mods: &[&str], version: &str, salt: &str) -> Vec<u8> {
 
 #[derive(Default, Clone)]
 pub struct Listed {
+    /// Empty: the site gives none.
     pub owner: String,
     pub ids: Vec<String>,
     pub release: Option<Value>,
@@ -109,6 +123,8 @@ pub struct World {
     pub pid: String,
     pub projects: BTreeMap<String, Listed>,
     pub revoked: Vec<Value>,
+    /// The sha256 of each version's file.
+    pub files: BTreeMap<String, String>,
     pub split: bool,
     seq: u64,
 }
@@ -134,7 +150,7 @@ pub fn world(tag: &str) -> World {
     game::write_record(&b.dirs, &game, None).unwrap();
     let pid = profile::create(&b.dirs, "Main", None).unwrap().id;
     profile::activate(&b.dirs, &pid, &game).unwrap();
-    World { b, game, pid, projects: BTreeMap::new(), revoked: Vec::new(), split: false, seq: 4000 }
+    World { b, game, pid, projects: BTreeMap::new(), revoked: Vec::new(), files: BTreeMap::new(), split: false, seq: 4000 }
 }
 
 impl World {
@@ -182,31 +198,35 @@ impl World {
     pub fn publish(&mut self, v: New) -> String {
         let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
         let project = id_of("prj_", v.project);
-        let zip = zip_of(v.mods, v.version, v.project);
+        let zip = zip_of(v.mods, v.version, v.project, v.own, &[]);
+        let named = |m: &str| if v.capitals { m.to_uppercase() } else { m.to_string() };
+        let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
         let sha = crate::hash::sha256_hex(&zip);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {
             Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
             None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
-        }).collect();
+        }).chain(v.clashes.iter().map(|(m, range)| json!({"type": "incompatible", "kind": "kiln", "mod": m, "range": range, "project": null,
+            "name": m.to_uppercase(), "url": null}))).collect();
         let at = self.b.clock.load(Ordering::SeqCst);
         let kind = |i: usize| if i + 1 == v.mods.len() { v.kind } else { "kiln" };
         let mut record = json!({"format": "crucible.mod-version", "id": mv, "project": project, "slug": v.project, "kind": kind(0),
-            "mod": v.mods[0], "version": v.version, "channel": if v.beta { "beta" } else { "release" },
+            "mod": named(v.mods[0]), "version": v.version, "channel": if v.beta { "beta" } else { "release" },
             "files": [{"role": "primary", "name": format!("{}-{}.zip", v.project, v.version), "sha256": sha, "size": zip.len(),
                 "key": format!("f/{sha}.zip")}],
-            "deps": deps, "api": v.api, "builds": ["any"], "side": "both", "published": at - v.age});
+            "deps": deps, "api": v.api, "builds": v.builds, "side": "both", "published": at - v.age});
         if v.mods.len() > 1 {
-            record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": m, "version": v.version, "side": "both", "api": v.api}))
+            record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": named(m), "version": own(m), "side": "both", "api": v.api}))
                 .collect::<Vec<_>>().into();
         }
         self.b.site.put(&record_url(&mv), ok(sign("signed-mod-version", record.to_string().as_bytes()).to_string().into_bytes()));
         self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
-        let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": ["any"], "sha": [sha]});
+        let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": v.builds, "sha": [sha]});
+        self.files.insert(mv.clone(), sha);
         let listed = self.projects.entry(v.project.to_string()).or_insert_with(|| Listed { owner: "aaaaaaaaaaaa".into(), ..Listed::default() });
         for m in v.mods {
-            if !listed.ids.iter().any(|x| x == m) {
-                listed.ids.push(m.to_string());
+            if !listed.ids.iter().any(|x| x.eq_ignore_ascii_case(m)) {
+                listed.ids.push(named(m));
             }
         }
         if v.beta {
@@ -223,6 +243,12 @@ impl World {
         self.serve();
     }
 
+    /// The version may do harm: its file is named too.
+    pub fn harmful(&mut self, project: &str, mv: &str) {
+        self.revoked.push(json!({"mv": mv, "p": id_of("prj_", project), "why": "quarantined", "sha": [self.files[mv]]}));
+        self.serve();
+    }
+
     /// The project offers nothing (on hold).
     pub fn hold(&mut self, project: &str) {
         let l = self.projects.get_mut(project).unwrap();
@@ -230,8 +256,8 @@ impl World {
         self.serve();
     }
 
-    pub fn changes_hands(&mut self, project: &str) {
-        self.projects.get_mut(project).unwrap().owner = "bbbbbbbbbbbb".into();
+    pub fn belongs_to(&mut self, project: &str, owner: &str) {
+        self.projects.get_mut(project).unwrap().owner = owner.into();
         self.serve();
     }
 
@@ -260,15 +286,20 @@ impl World {
         for r in &refs {
             self.add_to(&self.pid, r);
         }
-        let owner = client.last_check().ok().and_then(|f| f.project(&record.project).ok().flatten().map(|p| p.o.clone()));
+        let owner = client.last_check().ok().and_then(|f| f.project(&record.project).ok().flatten().and_then(|p| p.o.clone()));
         record_install(&self.b.dirs, &refs, &record, owner.as_deref(), How::Install).unwrap();
         refs
     }
 
     /// A file the player brought themselves: into the Library and the profile, with nothing about the site.
     pub fn from_file(&self, mods: &[&str], version: &str, salt: &str) -> Vec<LibraryRef> {
+        self.from_file_that_needs(mods, version, salt, &[])
+    }
+
+    /// `depends`: what the first mod says it needs.
+    pub fn from_file_that_needs(&self, mods: &[&str], version: &str, salt: &str, depends: &[&str]) -> Vec<LibraryRef> {
         let path = self.b.dirs.root.parent().unwrap().join(format!("file-{}-{version}-{salt}.zip", mods[0]));
-        std::fs::write(&path, zip_of(mods, version, salt)).unwrap();
+        std::fs::write(&path, zip_of(mods, version, salt, &[], depends)).unwrap();
         let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
         let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
         for r in &refs {
@@ -304,6 +335,20 @@ impl World {
         let mut p = profile::get(&self.b.dirs, &self.pid).unwrap();
         p.mods.kiln.iter_mut().find(|m| m.id == id).unwrap().enabled = false;
         profile::save(&self.b.dirs, &p).unwrap();
+    }
+
+    pub fn take_out(&self, id: &str) {
+        let mut p = profile::get(&self.b.dirs, &self.pid).unwrap();
+        p.mods.kiln.retain(|m| m.id != id);
+        profile::save(&self.b.dirs, &p).unwrap();
+    }
+
+    /// The questions, as the mods' names and whether the file is the site's.
+    pub fn questions(&self) -> Vec<(String, bool)> {
+        let mut out: Vec<(String, bool)> = self.site().questions().into_iter()
+            .map(|(q, mut names): (Question, _)| { names.sort(); (names.join(" "), q.file.is_some()) }).collect();
+        out.sort();
+        out
     }
 
     pub fn site(&self) -> Nexus<'_> {
@@ -344,7 +389,10 @@ impl World {
     }
 
     pub fn with_ctx<T>(&self, running: bool, f: impl FnOnce(&Ctx, &Nexus) -> T) -> T {
-        let site = self.site();
+        self.with_site(self.site(), running, f)
+    }
+
+    pub fn with_site<T>(&self, site: Nexus, running: bool, f: impl FnOnce(&Ctx, &Nexus) -> T) -> T {
         let running: &dyn Fn(&GameInstall) -> crate::Result<bool> = if running { &RUNNING } else { &CLOSED };
         let ctx = Ctx { dirs: &self.b.dirs, game: Some(&self.game), github: &self.b.site, nexus: None, crucible: None, running, site: Some(&site) };
         f(&ctx, &site)
@@ -366,6 +414,33 @@ impl World {
 
     pub fn update(&self, plan: &Plan) -> Vec<Outcome> {
         self.with_ctx(false, |ctx, _| apply::update(ctx, plan, None, &mut NoProgress).unwrap())
+    }
+
+    /// The plan's download, with a game of the profile running: it waits.
+    pub fn update_later(&self, plan: &Plan) {
+        let done = self.with_ctx(true, |ctx, _| apply::update(ctx, plan, None, &mut NoProgress).unwrap());
+        assert!(done.iter().all(|o| matches!(o, Outcome::Waiting(_))), "{done:?}");
+    }
+
+    /// The game was closed.
+    pub fn apply_queued(&self) -> Vec<Outcome> {
+        self.with_ctx(false, |ctx, _| apply::apply_queued(ctx, None).unwrap())
+    }
+
+    /// What the rows of a profile offer, and why the others do not.
+    pub fn offers_in(&self, pid: &str) -> apply::Offers {
+        let statuses = self.check();
+        self.with_ctx(false, |ctx, _| apply::offers(ctx, pid, &statuses).unwrap())
+    }
+
+    pub fn undo(&self, history: u64) {
+        crate::updates::before::undo(&self.b.dirs, Some(&self.game), &CLOSED, history, &[]).unwrap();
+    }
+
+    /// What the list says after a check.
+    pub fn notes_now(&self) -> Vec<SiteNote> {
+        self.check();
+        self.notes()
     }
 
     pub fn notes(&self) -> Vec<SiteNote> {

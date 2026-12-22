@@ -20,7 +20,7 @@ mod site;
 mod switching;
 
 #[cfg(feature = "catalog")]
-pub use site::{SiteLocal, SiteRelease, SiteSteps};
+pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
 pub(crate) use env::{change_notes, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
@@ -97,6 +97,9 @@ pub enum Source {
         signed: i64,
         /// Kiln saw the copy the profile has come from this project. None: it was only matched by its name.
         same_source: Option<bool>,
+        /// The mark of whose the project is, as the plan saw it: a download of somebody else's by then is refused. None:
+        /// the site gives none.
+        owner: Option<String>,
         /// The project has another owner than when the copy was installed. None: not known.
         owner_changed: Option<bool>,
     },
@@ -167,6 +170,9 @@ pub struct LeavingMod {
 pub struct SiteVersion {
     pub project: String,
     pub version_id: String,
+    /// Whose the project was when the update was planned.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 /// One mod of a group.
@@ -458,13 +464,13 @@ pub fn cancel(dirs: &DataDirs, profile: &str, group: &str) -> Result<bool> {
     switching::cancel(dirs, profile, group)
 }
 
-/// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network: call it when a
-/// game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
+/// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network, but for one
+/// question about what came from a site that publishes mods: call it when a game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
 pub fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outcome>> {
     switching::apply_queued(ctx, profile)
 }
 
-/// The Library entries that waiting updates bring, with their profile: Clean up leaves them.
+/// The Library entries that waiting updates bring and that Undo puts back, with who needs them: Clean up leaves them.
 pub(crate) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     switching::needed(dirs)
 }

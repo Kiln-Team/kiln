@@ -4,7 +4,6 @@
 
 use super::{Ctx, Plan, Ready, Source, Wanted, Why};
 use crate::library::LibraryRef;
-use crate::manifest::ModKind;
 use crate::profile::Profile;
 use crate::task::Progress;
 use crate::updates::github_select::Declared;
@@ -13,13 +12,6 @@ use crate::Result;
 
 /// Why the site's client has no answer for a mod: the sentence is the player's.
 pub type Refused = (Why, String);
-
-/// What is known of a new version without asking the site.
-#[derive(Debug, Clone, Default)]
-pub struct SiteLocal {
-    /// What it declares it needs, as far as known.
-    pub declared: Option<Declared>,
-}
 
 /// The new version of an installed mod, as its signed record names it.
 #[derive(Debug, Clone)]
@@ -32,20 +24,30 @@ pub struct SiteRelease {
     pub declared: Option<Declared>,
 }
 
-/// The site's client, as an update uses it.
+/// The site's client, as an update uses it. `s` is always a status of the site's.
 pub trait SiteSteps {
-    /// The other mods of the profile that came in the same download as one of `wanted` and have to go with it, as
-    /// statuses of their own.
-    fn siblings(&self, ctx: &Ctx, profile: &Profile, wanted: &[Wanted]) -> Vec<Wanted>;
-    fn local(&self, ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<SiteLocal, Refused>;
-    fn release(&self, ctx: &Ctx, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<SiteRelease, Refused>;
+    /// `wanted`, and the other mods of the profile that go with one of them because they are of one download. Such a
+    /// mod's own status stays when it says the same.
+    fn with_siblings(&self, ctx: &Ctx, profile: &Profile, wanted: &[Wanted]) -> Vec<Wanted>;
+    /// The version `s` offers, when it is a newer one than the copy `have`. No request.
+    fn newer_than(&self, s: &ModUpdateStatus, have: &LibraryRef) -> Option<String>;
+    /// Whether the version `s` offers is the one that brought these copies together. No request.
+    fn brought(&self, s: &ModUpdateStatus, copies: &[&LibraryRef]) -> bool;
+    /// The site took this copy's version back. No request.
+    fn taken_back(&self, r: &LibraryRef) -> bool;
+    /// What the version `s` offers declares it needs, as far as known. No request.
+    fn local(&self, s: &ModUpdateStatus) -> std::result::Result<Option<Declared>, Refused>;
+    /// The version `s` offers is marked as working with these builds of the game, or with any. No request.
+    fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool;
+    /// `from`: the copy the profile has.
+    fn release(&self, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<SiteRelease, Refused>;
     /// What else comes or goes with the plan's mods (new parts of a download, parts that are gone, needed mods). A
     /// group with a mod that cannot go is blocked as a whole.
-    fn complete(&self, ctx: &Ctx, profile: &Profile, plan: &mut Plan) -> Result<()>;
+    fn complete(&self, profile: &Profile, plan: &mut Plan);
     /// The download of `source`, checked and in the Library. -> the entries it brought.
-    fn fetch(&self, ctx: &Ctx, kind: ModKind, id: &str, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>>;
+    fn fetch(&self, ctx: &Ctx, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>>;
     /// Asked right before a group goes in: an error keeps it out (a version pulled since it was downloaded).
-    fn check_again(&self, ctx: &Ctx, ready: &Ready) -> Result<()>;
+    fn check_again(&self, ready: &Ready) -> Result<()>;
     /// The group is in the profile now.
-    fn switched(&self, ctx: &Ctx, ready: &Ready);
+    fn switched(&self, ready: &Ready);
 }

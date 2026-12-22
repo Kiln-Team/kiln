@@ -2,15 +2,15 @@
 //! judged against the feed; the ones without any source that the site may know are written down as questions.
 
 use super::Site;
-use super::ledger::{How, Installed, Ledger, Question};
-use crate::crucible::catalog::{Failure, Feed, FeedEntry, FeedProject, Unavailable, mod_kind, source_of};
+use super::ledger::{Installed, Ledger, Question, SameFile};
+use crate::crucible::catalog::{Failure, Feed, Unavailable, source_of};
 use crate::library::LibraryRef;
-use crate::manifest::{ModKind, Side};
+use crate::manifest::Side;
 use crate::task::Progress;
 use crate::updates::apply::version_of;
 use crate::updates::choice;
 use crate::updates::github_select::{self, Declared};
-use crate::updates::receipt::{self, ReceiptFile, SourceReceipt};
+use crate::updates::receipt::{ReceiptFile, SourceReceipt};
 use crate::updates::{
     CandidateIdentity, CheckItem, CheckOptions, Coverage, ModUpdateStatus, Provider, SourceInfo, SourceOrigin, Target, UnknownReason,
     UpdateProvider, UpdateState,
@@ -24,12 +24,12 @@ pub(super) fn page(slug: &str) -> String {
     format!("https://kiln.nexus/mods/{slug}")
 }
 
-/// Why a check that did not pass leaves a status.
+/// Why a check that did not pass leaves a status. `NotChecked` is not among them: a mod nobody asked about yet says
+/// nothing in its row, and one whose check failed has to.
 fn why(f: &Failure) -> UnknownReason {
     match f {
-        Failure::Unavailable(Unavailable::Offline | Unavailable::Server(_)) => UnknownReason::Network,
         Failure::Unavailable(Unavailable::Wait(_)) => UnknownReason::RateLimited,
-        _ => UnknownReason::NotChecked,
+        _ => UnknownReason::Network,
     }
 }
 
@@ -52,7 +52,7 @@ fn claim_of<'a>(ledger: &'a Ledger, receipts: &ReceiptFile, t: &Target) -> Optio
     if receipts.receipt(r).and_then(SourceReceipt::source).is_some() {
         return None;
     }
-    ledger.answered(r).filter(|a| a.yes).map(|a| Claim { project: &a.project, copy: None })
+    ledger.linked(r).map(|a| Claim { project: &a.project, copy: None })
 }
 
 /// The mod has no place to update from and nothing was said about it yet: the site may be asked about.
@@ -66,87 +66,75 @@ fn sourceless(ledger: &Ledger, receipts: &ReceiptFile, t: &Target) -> bool {
         && receipts.source(r.kind, &r.id).is_none()
 }
 
-/// What the site's list says of the copy.
-fn seen(project: &FeedProject, entry: &FeedEntry, library_ref: LibraryRef, sha256: &str) -> Installed {
-    let mods = project.ids.iter().filter_map(|(k, m)| Some((mod_kind(k)?, m.clone()))).collect();
-    Installed { library_ref, project: project.p.clone(), version_id: Some(entry.mv.clone()), version: Some(entry.v.clone()),
-        owner: Some(project.o.clone()), sha256: Some(sha256.to_string()), slug: None, mods, how: How::Seen }
+/// "Is this mod that project?", when one project holds the mod's identity: with the version when the file is the one
+/// the site lists for it. Several projects for one name: no question, no guess.
+fn question(t: &Target, receipts: &ReceiptFile, feed: &Feed) -> std::result::Result<Option<Question>, Failure> {
+    let r = &t.library_ref;
+    let kind = r.kind.as_str();
+    let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()).or(t.package_sha256.as_deref());
+    let by_file = match sha {
+        Some(sha) => feed.by_file(kind, &r.id, sha)?
+            .map(|(p, e)| (p, Some(SameFile { version_id: e.mv.clone(), version: e.v.clone(), sha256: sha.to_string() }))),
+        None => None,
+    };
+    let found = match by_file {
+        Some(found) => Some(found),
+        None => match feed.by_identity(kind, &r.id)?.as_slice() {
+            [one] => Some((*one, None)),
+            _ => None,
+        },
+    };
+    Ok(found.map(|(project, file)| Question { library_ref: r.clone(), name: t.name.clone(), project: project.p.clone(), owner: project.o.clone(), file }))
 }
 
 impl Site<'_> {
-    /// Writes down which copies hold a file the site lists, and the questions about mods without a source: by the file
-    /// first, else by the mod's identity when exactly one project holds it.
+    /// Writes down the questions about mods without a source.
     fn match_library(&self, targets: &[Target], receipts: &ReceiptFile, feed: &Feed) -> Result<()> {
-        let known: Vec<Installed> = receipts.receipts.iter().filter_map(|r| {
-            let sha = r.artifact_sha256.as_deref()?;
-            let (project, entry) = feed.by_sha(sha).ok()??;
-            Some(seen(project, entry, r.library_ref.clone(), sha))
-        }).collect();
         Ledger::change(self.client.dirs, |ledger| {
-            for copy in known {
-                ledger.put(copy);
+            let mut asked = BTreeMap::new();
+            for t in targets.iter().filter(|t| sourceless(ledger, receipts, t)) {
+                match question(t, receipts, feed) {
+                    Ok(Some(q)) => {
+                        asked.insert(choice::key(t.library_ref.kind, &t.library_ref.id), q);
+                    }
+                    Ok(None) => {}
+                    // a part of the list is not here: what was asked before stays asked
+                    Err(_) => return,
+                }
             }
             // a check may be about some mods only: the questions about the others stay
             for t in targets {
                 ledger.questions.remove(&choice::key(t.library_ref.kind, &t.library_ref.id));
             }
-            let mut questions = BTreeMap::new();
-            for t in targets.iter().filter(|t| sourceless(ledger, receipts, t)) {
-                let r = &t.library_ref;
-                let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()).or(t.package_sha256.as_deref());
-                let by_file = match sha.map(|sha| feed.by_sha(sha)) {
-                    Some(Ok(found)) => found,
-                    Some(Err(_)) => return,
-                    None => None,
-                };
-                let found = match by_file {
-                    Some((project, entry)) => Some((project, Some(entry))),
-                    None => match feed.by_identity(r.kind.as_str(), &t.mod_id) {
-                        // several projects for one name: no question, no guess
-                        Ok(hits) => (hits.len() == 1).then(|| (hits[0], None)),
-                        Err(_) => return,
-                    },
-                };
-                if let Some((project, entry)) = found {
-                    questions.insert(choice::key(r.kind, &r.id), Question {
-                        library_ref: r.clone(),
-                        name: t.name.clone(),
-                        project: project.p.clone(),
-                        version_id: entry.map(|e| e.mv.clone()),
-                        version: entry.map(|e| e.v.clone()),
-                        owner: Some(project.o.clone()),
-                        sha256: entry.and(sha).map(str::to_string),
-                    });
-                }
-            }
-            ledger.questions.extend(questions);
+            ledger.questions.extend(asked);
         })
     }
 
     /// The status of one of the site's mods by a feed that passed its checks.
     fn judge(&self, mut s: ModUpdateStatus, t: &Target, claim: &Claim, feed: &Feed, opts: &CheckOptions) -> ModUpdateStatus {
         s.coverage = Coverage::Complete;
-        let entry = match feed.newest(claim.project) {
-            Ok(Some(e)) => e,
-            // on hold, withdrawn or gone: not offered any more
-            Ok(None) => return s.unknown(UnknownReason::ReleaseRemoved),
-            Err(_) => return s.unknown(UnknownReason::NotChecked),
+        let r = &t.library_ref;
+        let entry = match feed.project(claim.project).and_then(|p| Ok(p.zip(feed.newest(claim.project)?))) {
+            // (a project that no longer has this very mod offers nothing for it, whatever else it has)
+            Ok(Some((project, entry))) if project.holds(r.kind.as_str(), &r.id) => entry,
+            // on hold, withdrawn, gone or somebody else's by now: not offered any more
+            Ok(_) => return s.unknown(UnknownReason::ReleaseRemoved),
+            Err(_) => return s.unknown(UnknownReason::Network),
         };
         s.candidate_identity = Some(CandidateIdentity {
             release_id: Some(entry.mv.clone()),
             artifact_sha256: entry.sha.first().cloned(),
             ..Default::default()
         });
-        let have = claim.copy.and_then(|c| c.version_id.as_deref());
-        let from = claim.copy.and_then(|c| c.version.as_deref()).unwrap_or(&t.library_ref.version);
-        let state = if have == Some(entry.mv.as_str()) {
+        let from = claim.copy.map_or(r.version.as_str(), |c| c.version.as_str());
+        let state = if claim.copy.is_some_and(|c| c.is(&entry.mv)) {
             UpdateState::Current
         } else {
             match version_of(&entry.v).zip(version_of(from)).map(|(new, old)| new.compare(&old)) {
                 // never a downgrade
                 Some(Ordering::Less) => UpdateState::Current,
                 Some(Ordering::Greater) => UpdateState::Available,
-                Some(Ordering::Equal) if have.is_some() => UpdateState::NewUpload,
+                Some(Ordering::Equal) if claim.copy.is_some() => UpdateState::NewUpload,
                 // matched by name, and the same number: nobody knows whether these are the same bytes
                 Some(Ordering::Equal) => return s.unknown(UnknownReason::SameVersionUnbound),
                 None => return s.unknown(UnknownReason::NonSemver),
@@ -156,7 +144,7 @@ impl Site<'_> {
             s.candidate_version = Some(entry.v.clone());
             // (the list does not say the side: the record does, before anything is installed)
             let declared = entry.api.clone().map(|api_version| Declared { side: Side::Both, api_version });
-            s.compatibility = github_select::compatibility_for_kind(declared.as_ref(), &opts.api_version, t.side, t.library_ref.kind);
+            s.compatibility = github_select::compatibility_for_kind(declared.as_ref(), &opts.api_version, t.side, r.kind);
         }
         s.with_state(state)
     }
@@ -180,6 +168,24 @@ impl Site<'_> {
             None => s,
         }
     }
+
+    /// The version the last list offers for `s`, by its number.
+    pub(super) fn offered_version(&self, s: &ModUpdateStatus, project: &str, mv: &str) -> Option<String> {
+        let feed = self.kept();
+        let entry = feed.as_ref().and_then(|f| f.newest(project).ok().flatten()).filter(|e| e.mv == mv);
+        entry.map(|e| e.v.clone()).or_else(|| s.candidate_version.clone())
+    }
+
+    /// Whether version `v` of `project` is a newer one than the copy `have`: by the download's number for a copy that
+    /// is known to be the project's, by the mod's own for one the player brought.
+    pub(super) fn is_newer(&self, project: &str, mv: &str, v: &str, have: &LibraryRef) -> bool {
+        let order = |new: &str, old: &str| version_of(new).zip(version_of(old)).map(|(new, old)| new.compare(&old));
+        match self.ledger().of(have).filter(|c| c.project == project) {
+            // (the same number may be published again)
+            Some(copy) => !copy.is(mv) && matches!(order(v, &copy.version), Some(Ordering::Greater | Ordering::Equal)),
+            None => order(self.part_version(mv, have).as_deref().unwrap_or(v), &have.version) == Some(Ordering::Greater),
+        }
+    }
 }
 
 impl UpdateProvider for Site<'_> {
@@ -196,24 +202,21 @@ impl UpdateProvider for Site<'_> {
         if targets.is_empty() {
             return Ok(Vec::new());
         }
-        let answer = if opts.offline { self.client.last_check() } else { self.client.check_feed() };
+        let answer = if opts.offline { self.last() } else { self.checked() };
         // a check that failed still knows what an earlier one saw, and says that it is old
         let (feed, failed) = match answer {
             Ok(f) => (Some(f), None),
-            Err(f) => (self.client.kept_feed(), Some(why(&f))),
+            Err(f) => (self.kept(), Some(why(&f))),
         };
-        let receipts = receipt::load(self.client.dirs)?;
+        self.read_again();
+        let receipts = self.receipts()?;
         if let Some(feed) = &feed {
             self.match_library(targets, &receipts, feed)?;
         }
-        let ledger = Ledger::read(self.client.dirs);
+        self.read_again();
+        let ledger = self.ledger();
         Ok(targets.iter()
-            .map(|t| claim_of(&ledger, &receipts, t).map(|claim| self.status(t, &claim, feed.as_ref(), failed, opts)))
+            .map(|t| claim_of(&ledger, &receipts, t).map(|claim| self.status(t, &claim, feed.as_deref(), failed, opts)))
             .collect())
     }
-}
-
-/// The mod kind of a catalog word, for callers that only have the word.
-pub(super) fn kind_of(word: &str) -> Option<ModKind> {
-    mod_kind(word)
 }

@@ -1,7 +1,7 @@
 //! Where the Library's copies came from on kiln.nexus: `<data>/updates/crucible/installed.json`. Written when Kiln
-//! downloads a version, when the player says which project a mod of theirs is, and when a check finds that a copy's
-//! file is one the site lists. It is not `receipts.json`: a build without this module drops what it does not know
-//! there. A file that cannot be read is set aside, not removed: the player's answers are in it.
+//! downloads a version and when the player says which project a mod of theirs is. It is not `receipts.json`: a build
+//! without this module drops what it does not know there. A file that cannot be read is set aside, not removed: the
+//! player's answers are in it.
 
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
@@ -15,33 +15,20 @@ use std::path::PathBuf;
 const FORMAT: u32 = 1;
 /// The most copies remembered; the ones written first go first.
 const MAX_ENTRIES: usize = 4000;
+/// The most earlier versions remembered of one copy.
+const MAX_ALSO: usize = 32;
 
-/// How Kiln knows that a copy is a project's.
+/// How Kiln knows that a copy is a project's. A mod that only has the project's name is not in this list: the player's
+/// answer about it is ([`Answer`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum How {
     /// Kiln downloaded it from the site.
     Install,
-    /// The player said it is that project, and its file is one the site lists.
+    /// The player said it is that project, and its file is the one the site lists.
     Hash,
-    /// The player said it is that project; only the mod's name matched.
-    Name,
     /// A pack brought it, and the pack says it is that version.
     Pack,
-    /// Its file is one the site lists, and the player has not said anything: only for the warning on a pulled version.
-    Seen,
-}
-
-impl How {
-    /// Kiln or the player says whose it is: a check asks that project about it.
-    pub(super) fn confirmed(self) -> bool {
-        !matches!(self, How::Seen)
-    }
-
-    /// Kiln saw the bytes: a name alone never makes an automatic update.
-    pub(super) fn saw_the_file(self) -> bool {
-        matches!(self, How::Install | How::Hash | How::Pack)
-    }
 }
 
 /// One copy in the Library.
@@ -50,18 +37,37 @@ impl How {
 pub struct Installed {
     pub library_ref: LibraryRef,
     pub project: String,
-    /// The project's version it is. None: matched by name, so nobody knows which.
-    pub version_id: Option<String>,
+    /// The project's version it is: the one written down last.
+    pub version_id: String,
+    /// Other versions with this very copy in them: what a new version did not change is one entry of the Library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     /// That version's number (the whole download's, not the mod's own).
-    pub version: Option<String>,
-    /// The project's owner mark when this was written.
+    pub version: String,
+    /// The project's owner mark when this was written. None: the site gave none.
     pub owner: Option<String>,
-    pub sha256: Option<String>,
+    pub sha256: String,
     pub slug: Option<String>,
-    /// Every mod of that download, as (kind, id); empty when not known.
+    /// Every mod of that download, as (kind, id), as far as known.
     #[serde(default)]
     pub mods: Vec<(ModKind, String)>,
     pub how: How,
+}
+
+impl Installed {
+    pub fn versions(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.version_id.as_str()).chain(self.also.iter().map(String::as_str))
+    }
+
+    /// Whether the copy is in the version `mv`.
+    pub fn is(&self, mv: &str) -> bool {
+        self.versions().any(|v| v == mv)
+    }
+
+    /// Whether the two came in one download.
+    pub fn came_with(&self, other: &Installed) -> bool {
+        self.project == other.project && self.versions().any(|v| other.is(v))
+    }
 }
 
 /// "Is your mod this project?", asked once.
@@ -71,11 +77,24 @@ pub struct Question {
     pub library_ref: LibraryRef,
     pub name: String,
     pub project: String,
-    /// Set when the file is one the site lists.
-    pub version_id: Option<String>,
-    pub version: Option<String>,
     pub owner: Option<String>,
-    pub sha256: Option<String>,
+    /// Set when the file is the one the site lists.
+    pub file: Option<SameFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SameFile {
+    pub version_id: String,
+    pub version: String,
+    pub sha256: String,
+}
+
+impl Question {
+    /// The mods of one download are one question: the same project, and the same file (or none).
+    pub fn same_as(&self, other: &Question) -> bool {
+        self.project == other.project && self.file == other.file
+    }
 }
 
 /// What the player said, kept for good.
@@ -83,6 +102,9 @@ pub struct Question {
 pub struct Answer {
     pub project: String,
     pub yes: bool,
+    /// Whose the project was when the player was asked.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,43 +154,75 @@ impl Ledger {
         Ok(out)
     }
 
-    /// What is known for sure of this copy.
+    /// What is known of this copy.
     pub fn of(&self, r: &LibraryRef) -> Option<&Installed> {
-        self.any(r).filter(|i| i.how.confirmed())
-    }
-
-    /// That, or what a check saw in its file.
-    pub fn any(&self, r: &LibraryRef) -> Option<&Installed> {
         self.entries.iter().find(|i| &i.library_ref == r)
     }
 
-    /// Writes down a copy, in the place of what was known of it. What a check merely saw never replaces that.
-    pub fn put(&mut self, new: Installed) {
-        match self.entries.iter_mut().find(|i| i.library_ref == new.library_ref) {
-            Some(i) if new.how == How::Seen && i.how.confirmed() => {}
-            // a check does not know the slug: what an install learned stays
-            Some(i) => {
-                let slug = new.slug.clone().or_else(|| i.slug.clone().filter(|_| i.project == new.project));
-                *i = Installed { slug, ..new };
-            }
-            None => self.entries.push(new),
-        }
+    /// The project the player linked a mod to by its name alone.
+    pub fn linked(&self, r: &LibraryRef) -> Option<&Answer> {
+        self.answered(r).filter(|a| a.yes)
     }
 
     pub fn answered(&self, r: &LibraryRef) -> Option<&Answer> {
         self.answers.get(&choice::key(r.kind, &r.id))
     }
 
-    /// The player's answer to the question about the mod `kind`/`id`. -> false: nothing was asked.
+    /// Whose the project of this copy was when it came in, or when the player linked the mod to it.
+    pub fn owner_of(&self, r: &LibraryRef, project: &str) -> Option<&str> {
+        match self.of(r) {
+            Some(copy) => copy.owner.as_deref().filter(|_| copy.project == project),
+            None => self.linked(r).filter(|a| a.project == project).and_then(|a| a.owner.as_deref()),
+        }
+    }
+
+    /// Writes down a copy, in the place of what was known of it. Of the same project, that stays known as another
+    /// version it is in.
+    pub fn put(&mut self, new: Installed) {
+        let Some(at) = self.entries.iter().position(|i| i.library_ref == new.library_ref) else {
+            self.entries.push(new);
+            return;
+        };
+        let had = self.entries.remove(at);
+        let same = had.project == new.project;
+        let mut also: Vec<String> = if same { had.also.into_iter().chain([had.version_id]).filter(|v| *v != new.version_id).collect() } else { Vec::new() };
+        also.drain(..also.len().saturating_sub(MAX_ALSO));
+        // the slug is a page's address: one that was learned stays while nobody knows better
+        let slug = new.slug.clone().or(had.slug.filter(|_| same));
+        self.entries.push(Installed { slug, also, ..new });
+    }
+
+    /// The player's answer to the question about the mod `kind`/`id`, and about the others of its download. -> false:
+    /// nothing was asked.
     pub fn answer(&mut self, kind: ModKind, id: &str, yes: bool) -> bool {
-        let key = choice::key(kind, id);
-        let Some(q) = self.questions.remove(&key) else { return false };
-        self.answers.insert(key, Answer { project: q.project.clone(), yes });
-        if yes && q.version_id.is_some() {
-            let mods = vec![(q.library_ref.kind, q.library_ref.id.clone())];
-            self.put(Installed { library_ref: q.library_ref, project: q.project, version_id: q.version_id, version: q.version, owner: q.owner,
-                sha256: q.sha256, slug: None, mods, how: How::Hash });
+        let Some(asked) = self.questions.get(&choice::key(kind, id)).cloned() else { return false };
+        let (answered, open): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut self.questions).into_iter().partition(|(_, q)| q.same_as(&asked));
+        self.questions = open;
+        let mods: Vec<(ModKind, String)> = answered.values().map(|q| (q.library_ref.kind, q.library_ref.id.clone())).collect();
+        for (key, q) in answered {
+            self.answers.insert(key, Answer { project: q.project.clone(), yes, owner: q.owner.clone() });
+            if let Some(file) = q.file.filter(|_| yes) {
+                self.put(Installed { library_ref: q.library_ref, project: q.project, version_id: file.version_id, also: Vec::new(), version: file.version,
+                    owner: q.owner, sha256: file.sha256, slug: None, mods: mods.clone(), how: How::Hash });
+            }
         }
         true
+    }
+
+    /// The mods that came with `kind`/`id` from its project, itself among them: they are one download, so one choice
+    /// counts for all of them. Empty: it is not the site's, or the only one.
+    pub fn download_of(&self, kind: ModKind, id: &str) -> Vec<(ModKind, String)> {
+        let is = |k: &ModKind, m: &str| *k == kind && m.eq_ignore_ascii_case(id);
+        let Some(project) = self.entries.iter().rev().find(|e| is(&e.library_ref.kind, &e.library_ref.id)).map(|e| &e.project) else { return Vec::new() };
+        let mut out: Vec<(ModKind, String)> = Vec::new();
+        // the Library's own spelling of an id first
+        let refs = self.entries.iter().filter(|e| &e.project == project).map(|e| (e.library_ref.kind, &e.library_ref.id));
+        let named = self.entries.iter().filter(|e| &e.project == project).flat_map(|e| e.mods.iter().map(|(k, m)| (*k, m)));
+        for (k, m) in refs.chain(named) {
+            if !out.iter().any(|(had, x)| *had == k && x.eq_ignore_ascii_case(m)) {
+                out.push((k, m.clone()));
+            }
+        }
+        if out.len() > 1 { out } else { Vec::new() }
     }
 }

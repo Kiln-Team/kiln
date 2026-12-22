@@ -633,14 +633,35 @@ impl Judge<'_> {
     }
 }
 
+/// The source is asked about this very mod, by its name, when its update is planned. The pass does that only for the
+/// mods set to Automatic and what goes with them.
+fn by_name(s: &ModUpdateStatus) -> bool {
+    #[cfg(feature = "catalog")]
+    {
+        s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)
+    }
+    #[cfg(not(feature = "catalog"))]
+    {
+        let _ = s;
+        false
+    }
+}
+
+/// `s` needs one of `chosen`, or one of them needs it.
+fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
+    let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
+    chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
+}
+
 fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress,
             report: &mut Report) -> Result<()> {
     let choices = choice::load(dirs).choices;
     let chosen = |s: &ModUpdateStatus| choices.of(s.library_ref.kind, &s.library_ref.id) == Choice::Automatic;
     // Every newer version, so the plan sees what goes together; and a chosen mod whose newer version the Library
     // already has (a pass that was interrupted after its download).
+    let asked = |s: &ModUpdateStatus| chosen(s) || !by_name(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c)));
     let wanted: Vec<Wanted> = statuses.iter()
-        .filter(|s| matches!(s.state, UpdateState::Available | UpdateState::NewUpload) || (s.state == UpdateState::Current && chosen(s)))
+        .filter(|s| (matches!(s.state, UpdateState::Available | UpdateState::NewUpload) && asked(s)) || (s.state == UpdateState::Current && chosen(s)))
         .map(|s| Wanted { status: s.clone(), confirmed: false })
         .collect();
     if !choices.automatic || !wanted.iter().any(|w| chosen(&w.status)) {
@@ -675,7 +696,11 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
     }
     let mut eligible = Vec::new();
     for g in &plan.groups {
-        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        let mut judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        // the plan says already that mods come or go with it: nothing is downloaded to find that out
+        if !g.brings.is_empty() || !g.leaves.is_empty() {
+            judged.iter_mut().filter(|(_, rules)| !rules.contains(&Rule::BringsAnother)).for_each(|(_, rules)| rules.push(Rule::BringsAnother));
+        }
         // a group no rule is against is one the player chose as a whole (Rule::NotChosen)
         if !judge.hold(&judged, report) {
             eligible.push(g.id.clone());
@@ -687,9 +712,14 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
 
     let fetched = updates.fetch(&plan, &eligible, progress)?;
     for failed in &fetched.failed {
-        let other_authors = failed.error.detail.as_ref().is_some_and(|d| d["reason"] == "authors");
-        if let Some(g) = plan.groups.iter().find(|g| g.id == failed.group).filter(|_| other_authors) {
-            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![Rule::OtherAuthor], None)));
+        let asks = failed.error.detail.as_ref().and_then(|d| match d["reason"].as_str()? {
+            "authors" => Some(Rule::OtherAuthor),
+            // it changed hands between the plan and the download
+            "new-owner" => Some(Rule::OtherOwner),
+            _ => None,
+        });
+        if let Some((g, rule)) = plan.groups.iter().find(|g| g.id == failed.group).zip(asks) {
+            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![rule], None)));
         } else {
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }

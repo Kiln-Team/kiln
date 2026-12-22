@@ -110,6 +110,20 @@ pub fn list(dirs: &DataDirs) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// The mods that updates took out of a profile and that are still out of it, as they were: what Undo needs. Changes
+/// nothing, and fails on a list it cannot read.
+pub(crate) fn kept_out(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
+    let entries = crate::util::read_json::<File>(&path(dirs))?.map(|f| f.entries).unwrap_or_default();
+    let mut out = Vec::new();
+    for e in entries.into_iter().filter(|e| !e.undone && !e.removed.is_empty()) {
+        let Ok(p) = crate::profile::get(dirs, &e.profile) else { continue };
+        if e.is_of(&p) {
+            out.extend(e.removed.into_iter().filter(|gone| !p.mods.list(gone.kind).iter().any(|m| m.id == gone.id)).map(|gone| (e.profile.clone(), gone.from)));
+        }
+    }
+    Ok(out)
+}
+
 /// Marks an entry as taken back (Undo). -> false: there is no such entry.
 pub fn mark_undone(dirs: &DataDirs, id: u64) -> Result<bool> {
     let _lock = super::lock(dirs)?;

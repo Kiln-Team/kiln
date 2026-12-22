@@ -231,6 +231,26 @@ impl Client<'_> {
     /// The record of a version, for installing it: the kept one or a fresh one, checked, and against a feed that passed
     /// a check. Without such a feed there is no record ("couldn't check").
     pub fn record(&self, want: &Want<'_>) -> Result<Record, Failure> {
+        let record = self.signed_record(want)?;
+        self.not_taken_back(record, &self.check_feed()?, want.exact)
+    }
+
+    /// [`Client::record`] against a feed the caller has just had from [`Client::check_feed`].
+    pub(super) fn record_by(&self, want: &Want<'_>, feed: &Feed) -> Result<Record, Failure> {
+        self.not_taken_back(self.signed_record(want)?, feed, want.exact)
+    }
+
+    fn not_taken_back(&self, mut record: Record, feed: &Feed, exact: bool) -> Result<Record, Failure> {
+        if check_revoked(&record, feed, exact)? {
+            self.still_in_grace(&record)?;
+            record.withdrawn = true;
+        }
+        Ok(record)
+    }
+
+    /// The record of a version, the kept one or a fresh one, checked for what was asked: whether the version was taken
+    /// back since is not looked at yet.
+    fn signed_record(&self, want: &Want<'_>) -> Result<Record, Failure> {
         if !envelope::is_version_id(want.id) {
             return Err(Failure::NotFound);
         }
@@ -254,14 +274,9 @@ impl Client<'_> {
                 resp.body
             }
         };
-        let mut record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
+        let record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
         self.cache.write(&name, &bytes).map_err(Failure::disk)?;
         self.cache.trim("records", &super::cache::RECORDS);
-        let feed = self.check_feed()?;
-        if check_revoked(&record, &feed, want.exact)? {
-            self.still_in_grace(&record)?;
-            record.withdrawn = true;
-        }
         Ok(record)
     }
 

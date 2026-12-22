@@ -76,7 +76,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
     #[cfg(feature = "catalog")]
     let wanted = match ctx.site {
         Some(site) => {
-            with_siblings = wanted.iter().cloned().chain(site.siblings(ctx, &profile, wanted)).collect();
+            with_siblings = site.with_siblings(ctx, &profile, wanted);
             &with_siblings[..]
         }
         None => wanted,
@@ -94,6 +94,11 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
         match one(ctx, &profile, &games, &mut read, &status)? {
             Ok((mut m, needs)) => {
                 m.confirmed = w.confirmed;
+                // whose the mod is now is only known here: that yes is given to the plan, which names it
+                #[cfg(feature = "catalog")]
+                if m.source.needs_yes().is_some() {
+                    m.confirmed = false;
+                }
                 found.push((m, needs));
             }
             Err(b) => blocked.push(b),
@@ -112,7 +117,7 @@ pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut d
     };
     #[cfg(feature = "catalog")]
     if let Some(site) = ctx.site {
-        site.complete(ctx, &profile, &mut plan)?;
+        site.complete(&profile, &mut plan);
     }
     plan.download_bytes = download_bytes(&read, &plan.groups);
     Ok(plan)
@@ -190,22 +195,19 @@ fn blocked(s: &ModUpdateStatus, why: Why, message: String, api: Option<String>) 
     }
 }
 
-/// The status is of a version on the site that publishes mods: that site's version ids say what is newer, not the
-/// mods' own version texts, and the check never offers an older one.
-fn of_site(s: &ModUpdateStatus) -> bool {
+/// What the site that publishes mods offers for the profile's own copy: its version ids say what is newer, not the mods'
+/// own version texts. None: the status is another source's. Some(None): nothing newer.
+fn from_site_for(ctx: &Ctx, s: &ModUpdateStatus, have: &LibraryRef) -> Option<Option<String>> {
     #[cfg(feature = "catalog")]
-    {
-        s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)
+    if s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog) {
+        return Some(ctx.site.and_then(|site| site.newer_than(s, have)));
     }
-    #[cfg(not(feature = "catalog"))]
-    {
-        let _ = s;
-        false
-    }
+    let _ = (ctx, s, have);
+    None
 }
 
 /// The checks that need no network: the profile, the check's answer, what the player chose, and a pack.
-fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Result<Known, Blocked> {
+fn known(ctx: &Ctx, profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Result<Known, Blocked> {
     let r = &s.library_ref;
     let name = &s.name;
     let no = |why: Why, message: String| Err(blocked(s, why, message, None));
@@ -214,17 +216,19 @@ fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Re
     let Some(have) = profile.mods.list(r.kind).iter().find(|m| m.id == r.id) else {
         return no(Why::Unavailable, format!("{name} is not in this profile."));
     };
-    // the check speaks of the Library's newest version: this profile may still have an older one
-    let in_library = s.state == UpdateState::Current
+    let of_site = from_site_for(ctx, s, &LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() });
+    // the check speaks of the Library's newest version: this profile may still have an older one. The site's own version
+    // is planned as its download also when the Library holds it: what comes and goes with it is the site's to say, and
+    // whether it still offers it
+    let in_library = of_site.is_none() && s.state == UpdateState::Current
         && newer(&r.version, &have.version)
         && s.candidate_version.as_deref().is_none_or(|c| same_version(c, &r.version) || same_version(c, &s.installed_version));
     match s.state {
-        UpdateState::Available | UpdateState::NewUpload => {}
-        UpdateState::Current if in_library => {}
-        UpdateState::Current => return no(Why::NotNewer, format!("{name} has no newer version.")),
+        UpdateState::Available | UpdateState::NewUpload if of_site != Some(None) || s.stale => {}
+        UpdateState::Current if in_library || matches!(of_site, Some(Some(_))) => {}
+        UpdateState::Available | UpdateState::NewUpload | UpdateState::Current => return no(Why::NotNewer, format!("{name} has no newer version.")),
         // the site offers nothing of the project any more: the mod's warning says so, and nothing failed to be asked
-        #[cfg(feature = "catalog")]
-        UpdateState::Unknown if of_site(s) && s.reason == Some(UnknownReason::ReleaseRemoved) => {
+        UpdateState::Unknown if of_site.is_some() && s.reason == Some(UnknownReason::ReleaseRemoved) && !s.stale => {
             return no(Why::NotNewer, format!("{name} is not offered any more. What you have stays."));
         }
         UpdateState::Unknown if s.reason == Some(UnknownReason::SourceConflict) => {
@@ -237,16 +241,17 @@ fn known(profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Re
     if s.stale || !fresh {
         return no(Why::NotChecked, again);
     }
-    let version = if in_library { Some(r.version.clone()) } else { s.candidate_version.clone() };
+    let by_site = of_site.is_some();
+    let version = of_site.flatten().or_else(|| if in_library { Some(r.version.clone()) } else { s.candidate_version.clone() });
     let Some(version) = version else { return no(Why::NotChecked, again) };
     // a new upload of a file may keep its version number; nothing is ever downgraded
-    if !of_site(s) && (newer(&have.version, &version) || (s.state == UpdateState::Available && same_version(&version, &have.version))) {
+    if !by_site && (newer(&have.version, &version) || (s.state == UpdateState::Available && same_version(&version, &have.version))) {
         return no(Why::NotNewer, format!("{name} {version} is not newer than the {} you have.", have.version));
     }
     if read.choices.of(r.kind, &r.id) == Choice::Stay {
         return no(Why::Stays, format!("{name} stays on {}, as you chose. Change that in the mod's menu to update it.", have.version));
     }
-    if went_back(read, profile, s, &version) {
+    if went_back(ctx, read, profile, s, &version) {
         return no(Why::Undone, format!("You went back from {name} {version}, so it isn't offered again. You can still pick it in the mod's menu."));
     }
     match read.pins.as_ref().map(|pins| pins.by(r.kind, &r.id)) {
@@ -288,15 +293,11 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
        -> Result<std::result::Result<(PlanMod, Vec<String>), Blocked>> {
     let r = &s.library_ref;
     let name = &s.name;
-    let Known { version, in_library, have } = match known(profile, read, s) {
+    let Known { version, in_library, have } = match known(ctx, profile, read, s) {
         Ok(k) => k,
         Err(b) => return Ok(Err(b)),
     };
     let Some(source) = &s.source else { return Ok(Err(blocked(s, Why::Unavailable, format!("{name} has no place to update from."), None))) };
-    // the site's download that the Library holds already is still planned as that download: which mods come and go with
-    // it is the site's to say
-    #[cfg(feature = "catalog")]
-    let in_library = in_library && !holds_offered(read, s);
     let got = match source.provider {
         _ if in_library => from_library(ctx, r),
         Provider::Github => from_github(ctx, read, s, &version),
@@ -318,6 +319,13 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     let (fit, side) = match verdict(ctx, games, s, &version, got.declared.as_ref()) {
         Ok(x) => x,
         Err(b) => return Ok(Err(b)),
+    };
+    // not marked for the build of the game here: it may work, and nobody says so
+    #[cfg(feature = "catalog")]
+    let fit = match ctx.site.filter(|_| source.provider == Provider::Catalog) {
+        Some(site) if fit == Compatibility::Compatible
+            && !site.marked_for(s, &games.iter().filter_map(|g| g.game.build_id.as_deref()).collect::<Vec<_>>()) => Compatibility::Unknown,
+        _ => fit,
     };
     Ok(Ok((
         PlanMod {
@@ -361,7 +369,7 @@ pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> 
             continue;
         }
         let s = &named(s);
-        let checked = known(&profile, &read, s).and_then(|k| {
+        let checked = known(ctx, &profile, &read, s).and_then(|k| {
             let declared = match s.source.as_ref().map(|x| x.provider) {
                 _ if k.in_library => from_library(ctx, r).map(|x| x.declared),
                 Some(Provider::Github) => github_local(&read, s, &k.version).and_then(|x| match x.identity_sha256 {
@@ -418,11 +426,19 @@ pub(super) fn together(ctx: &Ctx, statuses: &[ModUpdateStatus], keys: &[String])
 }
 
 /// The player went back from this version in this profile. The same file counts under any spelling of its version.
-fn went_back(read: &Read, profile: &Profile, s: &ModUpdateStatus, version: &str) -> bool {
+fn went_back(ctx: &Ctx, read: &Read, profile: &Profile, s: &ModUpdateStatus, version: &str) -> bool {
     let r = &s.library_ref;
+    #[cfg(feature = "catalog")]
+    if s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog) {
+        // the site's version is a whole download: it is the same one when it brought all that this update did
+        return read.history.iter()
+            .filter(|e| history::left_behind(std::slice::from_ref(*e), profile).any(|c| c.kind == r.kind && c.id == r.id))
+            .any(|e| ctx.site.is_some_and(|site| site.brought(s, &e.changes.iter().map(|c| &c.to).chain(&e.added).collect::<Vec<_>>())));
+    }
+    let _ = ctx;
     let sha = s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref());
     history::left_behind(&read.history, profile).filter(|c| c.kind == r.kind && c.id == r.id).any(|c| {
-        (!of_site(s) && same_version(&c.to.version, version))
+        same_version(&c.to.version, version)
             || sha.is_some_and(|sha| read.receipts.receipt(&c.to).and_then(|x| x.artifact_sha256.as_deref()) == Some(sha))
     })
 }
@@ -600,20 +616,13 @@ fn site_of<'a>(ctx: &Ctx<'a>, name: &str) -> std::result::Result<&'a dyn super::
 
 #[cfg(feature = "catalog")]
 fn site_local(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<Option<Declared>, Refusal> {
-    site_of(ctx, &s.name)?.local(ctx, s).map(|l| l.declared).map_err(|(why, message)| refusal(why, message))
-}
-
-/// The Library's copy the status speaks of came out of the very file the site offers.
-#[cfg(feature = "catalog")]
-fn holds_offered(read: &Read, s: &ModUpdateStatus) -> bool {
-    of_site(s) && s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref())
-        .is_some_and(|sha| read.receipts.receipt(&s.library_ref).and_then(|x| x.artifact_sha256.as_deref()) == Some(sha))
+    site_of(ctx, &s.name)?.local(s).map_err(|(why, message)| refusal(why, message))
 }
 
 /// `from`: the copy the profile has.
 #[cfg(feature = "catalog")]
 fn from_site(ctx: &Ctx, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<FromSource, Refusal> {
-    let got = site_of(ctx, &s.name)?.release(ctx, s, from).map_err(|(why, message)| refusal(why, message))?;
+    let got = site_of(ctx, &s.name)?.release(s, from).map_err(|(why, message)| refusal(why, message))?;
     Ok(FromSource { source: got.source, published: got.published, notes: got.notes, size: got.size, declared: got.declared })
 }
 

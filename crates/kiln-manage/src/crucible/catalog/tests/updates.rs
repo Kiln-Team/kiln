@@ -4,7 +4,7 @@
 use super::updates_world::*;
 use super::*;
 use crate::ErrorCode;
-use crate::crucible::catalog::updates::How;
+use crate::crucible::catalog::updates::Pulled;
 use crate::crucible::catalog::updates::ledger::Ledger;
 use crate::manifest::ModKind;
 use crate::task::NoProgress;
@@ -14,7 +14,7 @@ use crate::updates::before;
 use crate::updates::{Provider, UnknownReason, UpdateState};
 
 /// "lamp" 1.0.0 installed from the site.
-fn lamp(tag: &str) -> (World, String) {
+pub fn lamp(tag: &str) -> (World, String) {
     let mut w = world(tag);
     let first = w.publish(new("lamp", "1.0.0", &["lamp"]));
     w.install(&first);
@@ -46,7 +46,7 @@ fn an_update_is_found_installed_counted_and_undone() {
     assert_eq!(w.mods(), ["lamp 1.1.0"]);
     assert_eq!(w.status("lamp").state, UpdateState::Current);
 
-    before::undo(&w.b.dirs, Some(&w.game), &CLOSED, history, &[]).unwrap();
+    w.undo(history);
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
@@ -106,7 +106,7 @@ fn a_held_or_withdrawn_version_stays_and_is_not_offered() {
     let s = w.status("lamp");
     assert_eq!((s.state, s.reason), (UpdateState::Unknown, Some(UnknownReason::ReleaseRemoved)), "{s:?}");
     let note = &w.notes()[0];
-    assert_eq!((note.id.as_str(), note.gone, note.pulled, note.go_back.as_ref()), ("lamp", true, false, None));
+    assert_eq!((note.id.as_str(), note.gone, note.pulled, note.go_back.as_ref()), ("lamp", true, None, None));
     // not a check that failed: nothing to try again
     assert_eq!(w.plan(&["lamp"]).blocked[0].why, Why::NotNewer);
 
@@ -114,21 +114,24 @@ fn a_held_or_withdrawn_version_stays_and_is_not_offered() {
     w.take_back("lamp", &first, "withdrawn");
     w.check();
     let note = &w.notes()[0];
-    assert_eq!((note.gone, note.pulled), (true, false), "{note:?}");
+    assert_eq!((note.gone, note.pulled), (true, None), "{note:?}");
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
 #[test]
 fn a_pulled_version_warns_offers_the_earlier_one_and_is_never_removed() {
-    for why in ["quarantined", "removed", "something-new"] {
-        let (mut w, _) = lamp(&format!("site-pulled-{why}"));
+    // (`quarantined` that names no file is a takedown, not a file that may do harm)
+    for (why, file, says) in [("quarantined", true, Pulled::Harmful), ("quarantined", false, Pulled::Removed), ("removed", false, Pulled::Removed),
+        ("something-new", false, Pulled::Removed)]
+    {
+        let (mut w, _) = lamp(&format!("site-pulled-{why}-{file}"));
         let second = w.publish(new("lamp", "1.1.0", &["lamp"]));
         updated(&w.update(&w.plan(&["lamp"])));
         w.hold("lamp");
-        w.take_back("lamp", &second, why);
+        if file { w.harmful("lamp", &second) } else { w.take_back("lamp", &second, why) }
         w.check();
         let note = w.notes().remove(0);
-        assert!(note.pulled, "{why}: {note:?}");
+        assert_eq!(note.pulled, Some(says), "{why}: {note:?}");
         assert_eq!(note.go_back.as_ref().map(|r| r.version.as_str()), Some("1.0.0"), "{why}");
         assert_eq!(note.page_url.as_deref(), Some("https://kiln.nexus/mods/lamp"));
         assert_eq!(w.mods(), ["lamp 1.1.0"], "nothing is removed");
@@ -137,24 +140,46 @@ fn a_pulled_version_warns_offers_the_earlier_one_and_is_never_removed() {
         w.offline(true);
         w.b.advance(10 * 24 * HOUR);
         w.check();
-        assert!(w.notes()[0].pulled, "{why}");
+        assert_eq!(w.notes()[0].pulled, Some(says), "{why}");
         w.check_offline();
-        assert!(w.notes()[0].pulled, "{why}");
+        assert_eq!(w.notes()[0].pulled, Some(says), "{why}");
     }
 }
 
+/// The very bytes the site has, from somewhere else.
 #[test]
-fn a_version_that_came_from_a_file_still_warns_when_pulled() {
+fn a_harmful_file_warns_wherever_it_came_from_and_a_takedown_only_who_has_it_from_the_site() {
     let mut w = world("site-pulled-file");
     let first = w.publish(new("lamp", "1.0.0", &["lamp"]));
-    // the very bytes the site has
     w.from_file(&["lamp"], "1.0.0", "lamp");
     w.check();
     assert_eq!(w.notes(), []);
-    w.take_back("lamp", &first, "quarantined");
+    // the true author's own file may be what was taken down
+    w.take_back("lamp", &first, "removed");
+    w.check();
+    assert_eq!(w.notes(), []);
+
+    let mut w = world("site-pulled-linked");
+    let first = w.publish(new("lamp", "1.0.0", &["lamp"]));
+    w.from_file(&["lamp"], "1.0.0", "lamp");
+    w.check();
+    assert!(w.site().answer(ModKind::Kiln, "lamp", true).unwrap());
+    w.take_back("lamp", &first, "removed");
+    w.check();
+    assert_eq!(w.notes().remove(0).pulled, Some(Pulled::Removed), "the player said it is that project");
+
+    let mut w = world("site-harmful-file");
+    let first = w.publish(new("lamp", "1.0.0", &["lamp"]));
+    w.from_file(&["lamp"], "1.0.0", "lamp");
+    w.harmful("lamp", &first);
     w.check();
     let note = w.notes().remove(0);
-    assert!(note.pulled && note.go_back.is_none(), "{note:?}");
+    assert_eq!((note.pulled, note.go_back.as_ref(), note.gone), (Some(Pulled::Harmful), None, false), "{note:?}");
+    assert_eq!(w.mods(), ["lamp 1.0.0"], "nothing is removed");
+    // the same warning for a mod without anything of the site in the Library, offline
+    w.offline(true);
+    w.b.advance(20 * 24 * HOUR);
+    assert_eq!(w.notes().remove(0).pulled, Some(Pulled::Harmful));
 }
 
 #[test]
@@ -162,7 +187,7 @@ fn a_new_owner_is_told_and_nothing_installs_itself() {
     let (mut w, _) = lamp("site-owner");
     w.automatic("lamp");
     w.publish(new("lamp", "1.1.0", &["lamp"]));
-    w.changes_hands("lamp");
+    w.belongs_to("lamp", "bbbbbbbbbbbb");
     w.check();
     assert!(w.notes()[0].owner_changed);
     let report = pass(&w);
@@ -192,10 +217,10 @@ fn a_new_owner_is_told_and_nothing_installs_itself() {
 }
 
 /// One automatic pass at the site's time.
-fn pass(w: &World) -> auto::Report {
+pub fn pass(w: &World) -> auto::Report {
     let statuses = w.check();
     let pass = Pass { profile: &w.pid, busy: &|| false, now: w.secs() };
-    w.with_ctx(false, |ctx, _| auto::run(ctx, &statuses, &pass, &mut NoProgress))
+    w.with_site(w.site().unattended(), false, |ctx, _| auto::run(ctx, &statuses, &pass, &mut NoProgress))
 }
 
 #[test]
@@ -240,9 +265,7 @@ fn a_mod_from_elsewhere_is_asked_about_once_and_a_name_alone_never_installs_itse
     w.from_file(&["kettle"], "1.0.0", "mine"); // the site does not know it
     let statuses = w.check();
     assert!(statuses.iter().all(|s| s.source.as_ref().is_none_or(|x| x.provider != Provider::Catalog)), "nothing before an answer: {statuses:?}");
-    let mut asked: Vec<(String, bool)> = w.site().questions().into_iter().map(|q| (q.library_ref.id, q.version_id.is_some())).collect();
-    asked.sort();
-    assert_eq!(asked, [("bell".to_string(), false), ("lamp".to_string(), true)]);
+    assert_eq!(w.questions(), [("BELL".to_string(), false), ("LAMP".to_string(), true)]);
 
     assert!(w.site().answer(ModKind::Kiln, "lamp", true).unwrap());
     assert!(w.site().answer(ModKind::Kiln, "bell", true).unwrap());
@@ -251,7 +274,7 @@ fn a_mod_from_elsewhere_is_asked_about_once_and_a_name_alone_never_installs_itse
     assert_eq!(w.status_in(&statuses, "lamp").state, UpdateState::Current);
     let bell = w.status_in(&statuses, "bell");
     assert_eq!((bell.state, bell.candidate_version.as_deref()), (UpdateState::Available, Some("1.0.0")), "{bell:?}");
-    assert_eq!(w.site().questions(), []);
+    assert_eq!(w.questions(), []);
 
     // matched by name only: it has the Update button, and never installs itself
     w.automatic("bell");
@@ -271,8 +294,8 @@ fn a_no_is_kept() {
     assert!(w.site().answer(ModKind::Kiln, "lamp", false).unwrap());
     let s = w.status("lamp");
     assert!(s.source.as_ref().is_none_or(|x| x.provider != Provider::Catalog), "{s:?}");
-    assert_eq!(w.site().questions(), []);
-    assert!(Ledger::read(&w.b.dirs).entries.iter().all(|e| e.how == How::Seen));
+    assert_eq!(w.questions(), []);
+    assert_eq!(Ledger::read(&w.b.dirs).entries, []);
 }
 
 #[test]
@@ -288,11 +311,11 @@ fn two_profiles_are_updated_one_at_a_time() {
     assert_eq!(w.mods_of(&other), ["lamp 1.1.0"]);
 }
 
-const FOUR: &[&str] = &["wild", "bear", "herds", "trails"];
-const NEXT: &[&str] = &["wild", "bear", "herds", "packs"];
+pub const FOUR: &[&str] = &["wild", "bear", "herds", "trails"];
+pub const NEXT: &[&str] = &["wild", "bear", "herds", "packs"];
 
 /// The four mods of "wild" 1.0.0 installed, "herds" switched off, and 1.1.0 published with one part less and one more.
-fn wild(tag: &str) -> World {
+pub fn wild(tag: &str) -> World {
     let mut w = world(tag);
     let first = w.publish(new("wild", "1.0.0", FOUR));
     w.install(&first);
@@ -301,8 +324,8 @@ fn wild(tag: &str) -> World {
     w
 }
 
-const BEFORE: [&str; 4] = ["bear 1.0.0", "herds 1.0.0 off", "trails 1.0.0", "wild 1.0.0"];
-const AFTER: [&str; 4] = ["bear 1.1.0", "herds 1.1.0 off", "packs 1.1.0", "wild 1.1.0"];
+pub const BEFORE: [&str; 4] = ["bear 1.0.0", "herds 1.0.0 off", "trails 1.0.0", "wild 1.0.0"];
+pub const AFTER: [&str; 4] = ["bear 1.1.0", "herds 1.1.0 off", "packs 1.1.0", "wild 1.1.0"];
 
 #[test]
 fn a_download_of_several_mods_goes_in_as_one_and_undo_puts_it_all_back() {
@@ -322,7 +345,7 @@ fn a_download_of_several_mods_goes_in_as_one_and_undo_puts_it_all_back() {
     assert_eq!(w.mods(), AFTER);
     let preview = before::preview(&w.b.dirs, history).unwrap();
     assert_eq!((preview.possible, preview.returns.as_slice()), (true, ["TRAILS".to_string()].as_slice()), "{preview:?}");
-    before::undo(&w.b.dirs, Some(&w.game), &CLOSED, history, &[]).unwrap();
+    w.undo(history);
     assert_eq!(w.mods(), BEFORE);
 }
 
@@ -358,13 +381,11 @@ fn a_version_pulled_while_it_waits_for_the_game_does_not_go_in() {
     let (mut w, _) = lamp("site-waiting");
     let second = w.publish(new("lamp", "1.1.0", &["lamp"]));
     let plan = w.plan(&["lamp"]);
-    let done = w.with_ctx(true, |ctx, _| apply::update(ctx, &plan, None, &mut NoProgress).unwrap());
-    assert!(matches!(done.as_slice(), [Outcome::Waiting(_)]), "{done:?}");
-    w.take_back("lamp", &second, "quarantined");
-    w.check();
-    let done = w.with_ctx(false, |ctx, _| apply::apply_queued(ctx, None).unwrap());
+    w.update_later(&plan);
+    w.take_back("lamp", &second, "removed");
+    let done = w.apply_queued();
     let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
-    assert!(f.error.message.contains("took back"), "{}", f.error.message);
+    assert!(f.error.message.contains("no longer offers"), "{}", f.error.message);
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
     assert_eq!(apply::queued(&w.b.dirs).unwrap(), []);
 }
@@ -374,10 +395,11 @@ fn a_waiting_update_goes_in_when_the_game_closes_even_offline() {
     let (mut w, _) = lamp("site-waiting-offline");
     w.publish(new("lamp", "1.1.0", &["lamp"]));
     let plan = w.plan(&["lamp"]);
-    w.with_ctx(true, |ctx, _| apply::update(ctx, &plan, None, &mut NoProgress).unwrap());
+    w.update_later(&plan);
+    // for weeks: the last list that passed counts
     w.offline(true);
-    let done = w.with_ctx(false, |ctx, _| apply::apply_queued(ctx, None).unwrap());
-    updated(&done);
+    w.b.advance(20 * 24 * HOUR);
+    updated(&w.apply_queued());
     assert_eq!(w.mods(), ["lamp 1.1.0"]);
 }
 
@@ -390,7 +412,7 @@ fn needed_mods_come_along_and_a_missing_one_is_named() {
     assert_eq!(plan.groups[0].brings.iter().map(|a| (a.id.as_str(), a.version.as_str())).collect::<Vec<_>>(), [("lib", "2.0.0")], "{plan:?}");
     let history = updated(&w.update(&plan));
     assert_eq!(w.mods(), ["lamp 1.1.0", "lib 2.0.0"]);
-    before::undo(&w.b.dirs, Some(&w.game), &CLOSED, history, &[]).unwrap();
+    w.undo(history);
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 
     w.publish(New { needs: &[("tallow", None)], ..new("lamp", "1.2.0", &["lamp"]) });

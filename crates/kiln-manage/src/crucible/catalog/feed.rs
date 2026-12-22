@@ -51,8 +51,9 @@ pub struct FeedEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FeedProject {
     pub p: String,
-    /// The owner mark: it changes when the project changes hands.
-    pub o: String,
+    /// The owner mark: it changes when the project changes hands. None: the site gives none, so nobody can tell.
+    #[serde(default, deserialize_with = "mark")]
+    pub o: Option<String>,
     /// Every identity the project holds, as (kind, mod id), its parts' too.
     pub ids: Vec<(String, String)>,
     #[serde(deserialize_with = "required")]
@@ -61,12 +62,25 @@ pub struct FeedProject {
     pub beta: Option<FeedEntry>,
 }
 
+/// An owner mark; an empty one is none.
+fn mark<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.filter(|m| !m.trim().is_empty()))
+}
+
+impl FeedProject {
+    /// Whether the project holds the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).
+    pub fn holds(&self, kind: &str, id: &str) -> bool {
+        self.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))
+    }
+}
+
 /// Why a version was taken back. A word Kiln does not know counts as `Removed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevokedWhy {
-    /// A scan or staff pulled it: warn whoever has it.
-    Quarantined,
-    /// A takedown: warn whoever has it.
+    /// `quarantined` with its files named: it may do harm. Whoever has one of the files is warned, wherever it is from.
+    Harmful,
+    /// A takedown, also one that reads `quarantined` (it names no files): only whoever has it from the site is warned,
+    /// since the same bytes may be the true author's own file from elsewhere.
     Removed,
     /// Its author withdrew it: not offered any more; what is installed keeps working.
     Withdrawn,
@@ -79,12 +93,15 @@ pub struct Revoked {
     pub mv: String,
     pub p: String,
     pub why: String,
+    /// The sha256 of the files of a version that may do harm, without the ones a good version still has.
+    #[serde(default)]
+    pub sha: Option<Vec<String>>,
 }
 
 impl Revoked {
     pub fn why(&self) -> RevokedWhy {
         match self.why.as_str() {
-            "quarantined" => RevokedWhy::Quarantined,
+            "quarantined" if self.sha.is_some() => RevokedWhy::Harmful,
             "withdrawn" => RevokedWhy::Withdrawn,
             "hidden" => RevokedWhy::Hidden,
             _ => RevokedWhy::Removed,
@@ -271,14 +288,25 @@ impl Feed {
     /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).
     pub fn by_identity(&self, kind: &str, id: &str) -> Result<Vec<&FeedProject>, Failure> {
         self.has_every_shard()?;
-        Ok(self.projects.iter().filter(|p| p.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))).collect())
+        Ok(self.projects.iter().filter(|p| p.holds(kind, id)).collect())
     }
 
-    /// The project and entry one of whose files has this sha256.
-    pub fn by_sha(&self, sha256: &str) -> Result<Option<(&FeedProject, &FeedEntry)>, Failure> {
-        self.has_every_shard()?;
-        let mut entries = self.projects.iter().flat_map(|p| p.release.iter().chain(p.beta.iter()).map(move |e| (p, e)));
-        Ok(entries.find(|(_, e)| e.sha.iter().any(|s| s == sha256)))
+    /// The one project that holds the mod `kind`/`id` and whose current version's main file has this sha256. Somebody
+    /// else's upload of the same file is no match, nor is a file beside the main one.
+    pub fn by_file(&self, kind: &str, id: &str, sha256: &str) -> Result<Option<(&FeedProject, &FeedEntry)>, Failure> {
+        let holders = self.by_identity(kind, id)?;
+        let mut found = holders.into_iter()
+            .filter_map(|p| p.release.iter().chain(p.beta.iter()).find(|e| e.sha.first().is_some_and(|s| s == sha256)).map(|e| (p, e)));
+        Ok(found.next().filter(|_| found.next().is_none()))
+    }
+
+    /// Whether this is a file of a version that may do harm.
+    pub fn harmful_file(&self, sha256: &str) -> bool {
+        self.revoked.iter().filter(|r| r.why() == RevokedWhy::Harmful).flat_map(|r| r.sha.iter().flatten()).any(|s| s == sha256)
+    }
+
+    pub(super) fn names_harmful_files(&self) -> bool {
+        self.revoked.iter().any(|r| r.why() == RevokedWhy::Harmful)
     }
 }
 
@@ -366,10 +394,13 @@ impl Client<'_> {
     /// What the last check found, without a request. "Couldn't check" when none passed in the last day (or the PC's
     /// clock went back behind it), or when its feed is over 48 hours old by now.
     pub fn last_check(&self) -> Result<Feed, Failure> {
+        self.kept_feed().filter(|f| self.is_good(f)).ok_or(Failure::NOT_CHECKED)
+    }
+
+    /// Whether a kept feed still counts as a check that passed.
+    pub(super) fn is_good(&self, f: &Feed) -> bool {
         let now = self.now();
-        self.kept_feed()
-            .filter(|f| (0..=CHECK_GOOD_MS).contains(&now.saturating_sub(f.checked)) && !stale(f.generated, now))
-            .ok_or(Failure::NOT_CHECKED)
+        (0..=CHECK_GOOD_MS).contains(&now.saturating_sub(f.checked)) && !stale(f.generated, now)
     }
 
     /// The versions taken back by the last feed that passed, of whatever age and without a request: for the warning on
