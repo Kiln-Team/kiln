@@ -93,7 +93,7 @@ export async function checkNow(qc: QueryClient, again?: string[]) {
     const n = r.mods.filter((m) => up.hasUpdate(m) && !m.stale).length;
     const unknown = uncheckedCount(r) + r.mods.filter((m) => up.hasUpdate(m) && m.stale).length;
     const unchecked = t("shell.modUpdates.unchecked", { count: unknown });
-    if (n) toast.info(t("shell.modUpdates.found", { count: n }), foundDetail());
+    if (n) toast.info(t("shell.modUpdates.found", { count: n }), unknown ? `${foundDetail()} ${unchecked}` : foundDetail());
     // nobody answered: "No updates found" would be a guess
     else if (unknown && unknown === r.mods.filter((m) => m.source && m.state !== "disabled").length) toast.info(t("shell.modUpdates.checkFailed"), unchecked);
     else toast.ok(t("shell.modUpdates.none"), unknown ? unchecked : undefined);

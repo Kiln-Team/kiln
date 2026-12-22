@@ -1,5 +1,5 @@
 // kiln.nexus in mod updates, as the player sees it (browser mock: src/modInstall/site/mock.ts over the install mock):
-// the warning on a pulled version, the one list of mods that may be the site's, and the yes before a mod that changed
+// the warning on a version taken down, the one list of mods that may be the site's, and the yes before a mod that changed
 // hands goes in, in both desktop looks and on the Deck with a controller. The last tests take the pictures in English,
 // German and French (SHOTS=0 skips).
 import { mkdirSync } from "node:fs";
@@ -18,9 +18,10 @@ interface W {
 }
 interface Plan { groups: { mods: { id: string; confirmed: boolean }[] }[] }
 
-const PULLED = { key: "kiln/weather-plus", version: "1.4.2", name: "Weather Plus", pulled: true, goBack: { kind: "kiln", id: "weather-plus", version: "1.3.0", hash: "mock-older" } };
+const PULLED = { key: "kiln/weather-plus", version: "1.4.2", name: "Weather Plus", pulled: "harmful", goBack: { kind: "kiln", id: "weather-plus", version: "1.3.0", hash: "mock-older" } };
 const NOTES = [PULLED, { key: "kiln/big-stacks", name: "Big Stacks", gone: true }, { key: "kiln/more-hotbars", name: "More Hotbars", outdated: true }];
 const QUESTIONS = [{ key: "kiln/night-sky", name: "Night Sky", version: "0.9.0", sameFile: true }, { key: "native/hud-tweaks", name: "HUD Tweaks", version: "1.0.0" }];
+const PACK = { name: "New Items", mods: ["kiln/new-items", "kiln/night-sky"] };
 const HANDS = { "kiln/new-items": { ownerChanged: true } };
 const MORE = {
   "kiln/weather-plus": {
@@ -53,10 +54,10 @@ const openDetails = async (page: Page, name: string) => {
 };
 
 for (const look of ["new", "classic"] as const) {
-  test(`a pulled version says so in its row and page, with Remove and Go back (${look} look)`, async ({ page }) => {
+  test(`a version taken down says so in its row and page, with Go back and Remove (${look} look)`, async ({ page }) => {
     await open(page, { seed: { site: { notes: NOTES } }, look });
     const line = row(page, "Weather Plus").getByTestId("site-row");
-    await expect(line).toContainText("Pulled from kiln.nexus", { timeout: 10_000 });
+    await expect(line).toContainText("May be harmful", { timeout: 10_000 });
     await expect(line.getByTestId("site-remove")).toHaveText("Remove");
     await expect(line.getByTestId("site-goback")).toHaveText("Go back to 1.3.0");
     await expect(row(page, "Big Stacks").getByTestId("site-row")).toHaveText("No longer on kiln.nexus");
@@ -64,7 +65,7 @@ for (const look of ["new", "classic"] as const) {
 
     await openDetails(page, "Weather Plus");
     const note = page.getByTestId("site-note");
-    await expect(note).toContainText("kiln.nexus took back Weather Plus 1.4.2. Remove it, or go back to an earlier version. Kiln doesn't remove it by itself.");
+    await expect(note).toContainText("Weather Plus 1.4.2 may be harmful, so kiln.nexus took it down. Go back to 1.3.0, or remove it. Kiln doesn't remove it by itself.");
     // Kiln removes nothing by itself: Remove is the list's own dialog
     await note.getByTestId("site-note-remove").click();
     await expect(win(page)).toContainText("Weather Plus");
@@ -76,7 +77,71 @@ for (const look of ["new", "classic"] as const) {
     await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.3.0");
     await expect(row(page, "Weather Plus").getByTestId("site-row")).toHaveCount(0);
   });
+
+  test(`a version taken down leads with its Update when a newer one is good (${look} look)`, async ({ page }) => {
+    await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, site: { notes: [{ ...PULLED, pulled: "removed" }] } }, look });
+    // (the row has its Update button; the other ways out are on the page)
+    await expect(row(page, "Weather Plus").getByTestId("site-row")).toHaveText("Taken down by kiln.nexus", { timeout: 10_000 });
+    await expect(row(page, "Weather Plus").getByTestId("row-update")).toHaveText("Update 1.5.0");
+
+    await openDetails(page, "Weather Plus");
+    const note = page.getByTestId("site-note");
+    await expect(note).toContainText("kiln.nexus took down Weather Plus 1.4.2. Update to 1.5.0.");
+    await expect(note.getByRole("button")).toHaveText(["Update 1.5.0", "What's new", "Go back to 1.3.0", "Remove"]);
+    await expect(page.getByTestId("details-update").getByTestId("row-update")).toHaveCount(1);
+    await note.getByTestId("row-update").click();
+    await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.5.0");
+    await expect(note).toHaveCount(0);
+  });
 }
+
+test("a version taken down that the player keeps says how to get the newer one", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, choices: { "kiln/weather-plus": "stay" }, site: { notes: [PULLED] } } });
+  await expect(row(page, "Weather Plus").getByTestId("site-row")).toContainText("May be harmful", { timeout: 10_000 });
+  await openDetails(page, "Weather Plus");
+  await expect(page.getByTestId("site-note")).toContainText("Version 1.5.0 is out, but you chose to keep this one. To get it, choose “Ask me”. Go back to 1.3.0, or remove it.");
+});
+
+test("a choice about updates counts for all mods of a download, and says so", async ({ page }) => {
+  await open(page, { seed: { site: { downloads: [PACK] } } });
+  await expect(row(page, "New Items").getByTestId("row-update")).toBeVisible({ timeout: 10_000 });
+  const panel = page.getByTestId("details-update");
+  await openDetails(page, "New Items");
+  await expect(panel.getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
+  await panel.getByRole("radio", { name: "Automatic" }).click();
+  await expect(panel.getByRole("radio", { name: "Automatic" })).toBeChecked();
+  await openDetails(page, "Night Sky");
+  await expect(panel.getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
+  await expect(panel.getByRole("radio", { name: "Automatic" })).toBeChecked();
+  expect((await calls(page, "mod_updates_set")).map((c) => c.args)).toEqual([{ change: { what: "mod", kind: "kiln", id: "new-items", choice: "automatic" } }]);
+});
+
+/** From now on the check says this of a mod that comes from kiln.nexus. */
+async function fromSite(page: Page, mod: string, patch: Record<string, unknown>) {
+  await page.evaluate(async ([m, p]) => {
+    const mock = (window as unknown as { __kilnUpdatesMock: { set: (id: string, patch: unknown) => void } }).__kilnUpdatesMock;
+    mock.set(m as string, { source: { provider: "catalog", destination: "kiln.nexus", origin: "receipt", authenticated: false }, ...(p as object) });
+    const api = (await import("/src/api/updates.ts")) as unknown as { updatesCheck: (r: unknown) => Promise<unknown> };
+    await api.updatesCheck({ offline: true });
+  }, [mod, patch] as const);
+}
+
+test("a check of kiln.nexus that failed says Couldn't check wherever the mod shows", async ({ page }) => {
+  await open(page);
+  await expect(row(page, "New Items").getByTestId("row-update")).toBeVisible({ timeout: 10_000 });
+  await fromSite(page, "weather-plus", { state: "unknown", reason: "network", stale: true });
+  await expect(row(page, "Weather Plus").getByTestId("row-blocked")).toContainText("Couldn't check");
+  await expect(row(page, "Weather Plus").getByTestId("row-update")).toHaveCount(0);
+  await openDetails(page, "Weather Plus");
+  await expect(page.getByTestId("details-update")).toContainText("Couldn't check Weather Plus. Check again.");
+
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(toast(page, "1 mod has an update")).toContainText("could not be checked.");
+  await page.getByTestId("update-all").click();
+  await expect(win(page).getByTestId("update-group")).toHaveCount(1);
+  await expect(win(page).getByTestId("update-blocked")).toContainText("Weather Plus");
+  await expect(win(page).getByTestId("update-blocked")).toContainText("Couldn't check");
+});
 
 test("mods that may be on kiln.nexus are asked about in one list, once", async ({ page }) => {
   await open(page, { seed: { site: { questions: QUESTIONS } } });
@@ -101,6 +166,17 @@ test("mods that may be on kiln.nexus are asked about in one list, once", async (
   await expect(strip).toHaveCount(0);
   expect((await calls(page, "mod_updates_match")).map((c) => c.args)).toEqual([
     { kind: "kiln", id: "night-sky", yes: true }, { kind: "native", id: "hud-tweaks", yes: false }]);
+});
+
+test("the mods of one download are one question, and all of them are checked after a yes", async ({ page }) => {
+  await open(page, { seed: { site: { questions: [{ ...QUESTIONS[0], with: [{ key: "kiln/new-items", name: "New Items" }] }] } } });
+  await expect(page.getByTestId("site-questions")).toHaveText("2 mods look like ones on kiln.nexus.", { timeout: 10_000 });
+  await page.getByTestId("site-look").click();
+  await expect(win(page).getByTestId("site-question")).toHaveCount(1);
+  await expect(win(page).getByTestId("site-question")).toContainText("Night Sky, New Items");
+  await win(page).getByTestId("site-save").click();
+  await expect(win(page)).toHaveCount(0);
+  expect((await calls(page, "mod_updates_match")).map((c) => c.args)).toEqual([{ kind: "kiln", id: "night-sky", yes: true }]);
 });
 
 test("a mod that changed hands goes in only after a yes", async ({ page }) => {
@@ -139,11 +215,16 @@ test("Update all leaves a new owner out until the yes, and says what comes and g
 
 test("a new owner the check did not know is asked about when the engine refuses", async ({ page }) => {
   const refused = { code: "conflict", message: "New Items comes from someone else now.", detail: { reason: "new-owner" } };
-  await open(page, { seed: { mods: { "kiln/new-items": { fail: refused } } } });
+  await open(page, { seed: { mods: { "kiln/new-items": { fail: refused } }, site: { from: { "kiln/new-items": { ownerChanged: true, late: true } } } } });
   await row(page, "New Items").getByTestId("row-update").click();
   const result = win(page).getByTestId("result-failed");
   await expect(result).toContainText("New Items changed hands.");
-  await result.getByTestId("site-yes").click();
+  // the yes is given where the new plan names the change, never on what the old one knew
+  await expect(result.getByTestId("site-yes")).toHaveCount(0);
+  await result.getByTestId("result-look").click();
+  await expect(win(page).getByTestId("update-go")).toBeDisabled();
+  await win(page).getByTestId("site-yes").click();
+  await win(page).getByTestId("update-go").click();
   await expect.poll(() => versionOf(page, "new-items")).toBe("1.1.0");
 });
 
@@ -241,9 +322,10 @@ test("on the Deck the matching list opens from the Mods screen, and starts on No
 });
 
 test("on the Deck a new owner takes a held A, and the focus never starts on it", async ({ page }) => {
-  await open(page, { seed: { site: { from: HANDS } }, deck: true });
+  await open(page, { seed: { site: { from: HANDS, downloads: [PACK] } }, deck: true });
   await mods(page);
   await openMod(page, "new-items");
+  await expect(modPage(page).getByTestId("site-together")).toHaveText("Counts for all 2 mods of New Items.");
   await seek(page, id("mi-update"));
   await pad(page, "a");
   await expect(deckWin(page).getByTestId("site-owner")).toContainText("New Items changed hands");
@@ -260,13 +342,14 @@ test("on the Deck a new owner takes a held A, and the focus never starts on it",
   await expect.poll(() => versionOf(page, "new-items")).toBe("1.1.0");
 });
 
-test("on the Deck a pulled version warns on its row and page, with Go back and Remove", async ({ page }) => {
+test("on the Deck a version taken down warns on its row and page, with Go back and Remove", async ({ page }) => {
   await open(page, { seed: { site: { notes: NOTES } }, deck: true });
   await mods(page);
-  await expect(page.locator(id("mod-kiln-weather-plus"))).toContainText("Pulled from kiln.nexus");
+  await expect(page.locator(id("mod-kiln-weather-plus"))).toContainText("May be harmful");
   await openMod(page, "weather-plus");
   const note = modPage(page).getByTestId("deck-site-note");
-  await expect(note).toContainText("kiln.nexus took back Weather Plus 1.4.2.");
+  await expect(note).toContainText("Weather Plus 1.4.2 may be harmful, so kiln.nexus took it down.");
+  await expect(page.locator(id("site-goback"))).toBeFocused();
   await seek(page, id("site-remove"));
   await pad(page, "a");
   await expect(page.locator('[data-deck-dialog="remove"]')).toBeVisible();
@@ -279,6 +362,18 @@ test("on the Deck a pulled version warns on its row and page, with Go back and R
   await seek(page, id("site-goback"));
   await pad(page, "a");
   await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.3.0");
+});
+
+test("on the Deck a version taken down starts on its Update, and one press puts the good one in", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, site: { notes: NOTES } }, deck: true });
+  await mods(page);
+  await openMod(page, "weather-plus");
+  await expect(modPage(page).getByTestId("deck-site-note")).toContainText("Update to 1.5.0.");
+  await expect(page.locator(id("mi-update"))).toHaveCount(1);
+  await expect(page.locator(id("mi-update"))).toBeFocused();
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.5.0");
+  await expect(modPage(page).getByTestId("deck-site-note")).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- pictures
@@ -300,7 +395,7 @@ async function shot(page: Page, name: string) {
   await page.waitForTimeout(450); // windows scale in (k-pop)
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });
 }
-const all = { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, site: { notes: NOTES, questions: QUESTIONS, from: { ...HANDS, ...MORE } } };
+const all = { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, site: { notes: NOTES, questions: QUESTIONS, downloads: [{ name: "Weather Plus", mods: ["kiln/weather-plus", "kiln/big-stacks"] }], from: { ...HANDS, ...MORE } } };
 
 for (const lang of ["en", "de", "fr"]) {
   for (const look of ["new", "classic"] as const) {
@@ -308,6 +403,7 @@ for (const lang of ["en", "de", "fr"]) {
       test.skip(process.env.SHOTS === "0", "pictures are off");
       await open(page, { seed: all, look });
       await expect(page.getByTestId("site-questions")).toBeVisible({ timeout: 10_000 });
+      await fromSite(page, "weather-plus", { state: "available", candidateVersion: "1.5.0" });
       await language(page, lang);
       await shot(page, `${look}-list-${lang}`);
       await page.locator('button[data-mod-key$="weather-plus"]').first().click();
@@ -327,6 +423,7 @@ for (const lang of ["en", "de", "fr"]) {
   test(`pictures: Deck, ${lang}`, async ({ page }) => {
     test.skip(process.env.SHOTS === "0", "pictures are off");
     await open(page, { seed: all, deck: true });
+    await fromSite(page, "weather-plus", { state: "available", candidateVersion: "1.5.0" });
     await mods(page);
     await language(page, lang);
     await shot(page, `deck-list-${lang}`);
