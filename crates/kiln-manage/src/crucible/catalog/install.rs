@@ -4,6 +4,7 @@
 
 use super::updates::ledger::Ledger;
 use super::updates::{Site, entry, lists, mods_of, of_record};
+use super::answers::Fact;
 use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Want};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
@@ -138,7 +139,71 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
     }))
 }
 
+/// What the window says of the mod itself, wherever it goes. Every text is the site's, cut to a line it can show.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    pub title: String,
+    pub maker: Option<String>,
+    pub summary: String,
+    pub version: String,
+    pub beta: bool,
+    pub size: u64,
+    pub adult: bool,
+    pub page: String,
+    pub picture: bool,
+    /// What the site's checks found, as facts.
+    pub facts: Vec<Fact>,
+    /// None: the version's page could not be read, so nothing is said of the checks.
+    pub checks: Option<Checked>,
+    pub changes: Option<String>,
+    pub withdrawn: bool,
+    /// The project offers another version that is fine.
+    pub other: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Checked {
+    pub ok: bool,
+    pub complete: bool,
+    pub no_code: bool,
+}
+
+/// How many facts, and names of one fact, the window takes.
+const FACTS: usize = 20;
+
+/// The mod's picture as a `data:` address; None: it has none, or it cannot be had from the site's own file host.
+pub fn picture(site: &Site, found: &Found) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = site.client().picture(found.project.icon.as_deref()?).ok()?;
+    let kind = if bytes.starts_with(b"\x89PNG") { "png" } else { "jpeg" };
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 impl Found {
+    pub fn about(&self) -> About {
+        let page = self.shown.as_ref();
+        About {
+            title: shown(&self.project.title),
+            maker: self.project.maker().map(shown),
+            summary: shown(&self.project.summary),
+            version: shown(&self.record.version),
+            beta: self.record.channel != "release",
+            size: self.record.primary().size,
+            adult: self.project.adult,
+            page: self.project.page(),
+            picture: self.project.icon.is_some(),
+            facts: page.map(|v| v.review.facts.iter().take(FACTS).map(|f| Fact {
+                id: shown(&f.id), label: shown(&f.label), names: f.names.iter().take(FACTS).map(|n| shown(n)).collect(),
+            }).collect()).unwrap_or_default(),
+            checks: page.map(|v| Checked { ok: v.checks.ok, complete: v.checks.complete, no_code: v.checks.no_code }),
+            changes: page.and_then(|v| change_notes(&v.changelog)),
+            withdrawn: self.record.withdrawn,
+            other: self.other,
+        }
+    }
+
     pub(super) fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
     }
@@ -509,14 +574,18 @@ fn kiln_stops(games: &[Runtime], found: &Found, mods: &[(ModKind, String)]) -> O
     None
 }
 
-/// Carries out the plan of a [`view`]. `confirmed`: the button the player pressed answers what the window asked (a copy
-/// from elsewhere is replaced, an older version is used, the project has a new owner, other authors).
-pub fn install(ctx: &Ctx, plan: &Plan, confirmed: bool, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
+/// `plan` with the player's yes to what the window asked about the copies it replaces (a copy from elsewhere, an older
+/// version, a new owner, other authors).
+pub fn confirmed(plan: &Plan) -> Plan {
     let mut plan = plan.clone();
-    if confirmed {
-        for m in plan.groups.iter_mut().flat_map(|g| &mut g.mods) {
-            m.confirmed = true;
-        }
+    for m in plan.groups.iter_mut().flat_map(|g| &mut g.mods) {
+        m.confirmed = true;
     }
+    plan
+}
+
+/// Carries out the plan of a [`view`]. `yes`: the button the player pressed answers what the window asked.
+pub fn install(ctx: &Ctx, plan: &Plan, yes: bool, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
+    let plan = if yes { confirmed(plan) } else { plan.clone() };
     apply::update(ctx, &plan, None, progress)
 }

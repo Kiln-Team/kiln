@@ -488,6 +488,11 @@ fn reader() -> bool {
     if crate::instance::leaving() {
         return false;
     }
+    // a link put back for the launcher this one restarts into
+    #[cfg(feature = "self-update")]
+    if super::mod_install::paused() {
+        return false;
+    }
     let mut inst = INSTANCE.lock().unwrap();
     if inst.is_some() {
         return true;
@@ -531,6 +536,15 @@ fn keep(got: Vec<String>) -> usize {
 /// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
     let (datapacks, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
+    // one mod of the site: its own window (commands/mod_install.rs). Without self-update such a link is not known at all.
+    #[cfg(feature = "self-update")]
+    let rest = {
+        let (site, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::crucible::site::ModLink::parse(url).is_some());
+        if !site.is_empty() {
+            super::mod_install::hold(app, site);
+        }
+        rest
+    };
     // the window that asks about a mod link also says when Kiln cannot open one (shell/ModLinkHost.tsx)
     let (mods, crucible): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::install_link::accepted(url) || url == links::UNKNOWN);
     if mods.iter().any(|url| url == links::UNKNOWN) {

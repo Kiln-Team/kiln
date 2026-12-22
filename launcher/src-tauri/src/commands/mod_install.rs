@@ -1,0 +1,260 @@
+//! The window of "Install with Kiln" for one mod of kiln.nexus (kiln_manage::crucible::site::{install, server}). Direct
+//! builds only, like the rest of mod updates. A link only opens the window: it arrives as Crucible's links do
+//! (commands/crucible.rs: `link_entry`, the inbox, `to_window`), waits here, and `kiln://mod-install` says how many wait.
+//!
+//! The window then asks in this order, and nothing is written before the last: `mod_install_look` (what the site says of
+//! the link), `mod_install_view` (what that means for one profile or one server), `mod_install_start` (the engine's own
+//! install; for a server the download only, which the server's add flow then takes).
+
+use super::TaskId;
+use super::app::{launcher_log, spawn_task, to_value};
+use super::mod_updates::{install_linked, kiln_from, running_or_starting, with_ctx};
+use super::site::Connections;
+use crate::state::{blocking, dirs};
+use kiln_manage::Error;
+use kiln_manage::crucible::links;
+use kiln_manage::crucible::site::install::{self, Found, Looked, Pulled};
+use kiln_manage::crucible::site::updates::Site;
+use kiln_manage::crucible::site::{ModLink, server};
+use kiln_manage::server::instance;
+use kiln_manage::updates::apply::Plan;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
+
+/// `{count}` links wait (`mod_install_links`).
+pub const EVENT: &str = "kiln://mod-install";
+
+static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The inbox is left alone: a link put back into it is the next launcher's ([`mod_install_restart`]).
+static PAUSED: AtomicBool = AtomicBool::new(false);
+/// What the open window was told, by its token. Records and plans never come back from the page.
+static OPEN: Mutex<BTreeMap<u64, Open>> = Mutex::new(BTreeMap::new());
+static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Looks kept at once: a second link asks while the first is still shown.
+const KEPT: usize = 4;
+
+struct Open {
+    found: Arc<Found>,
+    profiles: BTreeMap<String, Plan>,
+    servers: BTreeMap<String, server::ServerPlan>,
+}
+
+pub(super) fn paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
+
+/// Keeps the newest 20 links for the window and says so.
+pub(super) fn hold(app: &AppHandle, links: Vec<String>) {
+    let count = keep(links);
+    let _ = app.emit(EVENT, serde_json::json!({ "count": count }));
+}
+
+fn keep(links: Vec<String>) -> usize {
+    let mut pending = LINKS.lock().unwrap();
+    pending.extend(links);
+    let excess = pending.len().saturating_sub(20);
+    pending.drain(..excess);
+    pending.len()
+}
+
+fn take_links() -> Vec<String> {
+    std::mem::take(&mut *LINKS.lock().unwrap())
+}
+
+/// Links that arrived since the last call (drained), in the order they came.
+#[tauri::command]
+pub async fn mod_install_links() -> Result<Vec<String>, Error> {
+    Ok(take_links())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "state")]
+pub enum Look {
+    Found {
+        token: u64,
+        #[serde(flatten)]
+        about: install::About,
+    },
+    Pulled { why: Pulled, title: Option<String>, page: String, other: bool },
+    NotFound { page: String },
+    Unchecked { reason: String, page: String },
+}
+
+fn remember(found: Box<Found>) -> u64 {
+    let token = NEXT.fetch_add(1, Ordering::SeqCst);
+    let mut open = OPEN.lock().unwrap();
+    open.insert(token, Open { found: found.into(), profiles: BTreeMap::new(), servers: BTreeMap::new() });
+    while open.len() > KEPT {
+        open.pop_first();
+    }
+    token
+}
+
+fn gone() -> Error {
+    Error::new(kiln_manage::ErrorCode::NotFound, "That window's answer is gone. Click the link again.")
+}
+
+fn found_of(token: u64) -> Result<Arc<Found>, Error> {
+    OPEN.lock().unwrap().get(&token).map(|o| o.found.clone()).ok_or_else(gone)
+}
+
+/// What the site says of the link. Reads only.
+#[tauri::command]
+pub async fn mod_install_look(link: String) -> Result<Look, Error> {
+    blocking(move || {
+        let link = ModLink::parse(&link).ok_or_else(|| Error::invalid("That is not a link to a mod."))?;
+        let dirs = dirs()?;
+        let page = format!("https://kiln.nexus/mods/{}", link.slug);
+        let Some(connections) = Connections::new(false) else {
+            return Ok(Look::Unchecked { reason: "closed".into(), page });
+        };
+        Ok(match install::look(&connections.site(&dirs), &link) {
+            Looked::Found(found) => {
+                let about = found.about();
+                Look::Found { token: remember(found), about }
+            }
+            Looked::Pulled { why, title, page, other } => Look::Pulled { why, title, page, other },
+            Looked::NotFound { page } => Look::NotFound { page },
+            Looked::Unchecked { reason, page } => Look::Unchecked { reason: reason.into(), page },
+        })
+    })
+    .await
+}
+
+/// The mod's picture as a `data:` address; None: it has none, or it cannot be had.
+#[tauri::command]
+pub async fn mod_install_picture(token: u64) -> Result<Option<String>, Error> {
+    blocking(move || {
+        let found = found_of(token)?;
+        let dirs = dirs()?;
+        Ok(Connections::new(false).and_then(|c| install::picture(&c.site(&dirs), &found)))
+    })
+    .await
+}
+
+/// Where the mod goes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Target {
+    Profile { id: String },
+    Server { id: String },
+}
+
+/// A part of the site's answer the window cannot be built without.
+fn site_of<'a>(connections: &'a Option<Connections>, dirs: &'a kiln_manage::paths::DataDirs) -> Result<Site<'a>, Error> {
+    connections.as_ref().map(|c| c.site(dirs)).ok_or_else(|| Error::new(kiln_manage::ErrorCode::Unsupported, "kiln.nexus is not open."))
+}
+
+/// What the window says about `target`, and keeps what its button will do. Reads only.
+#[tauri::command]
+pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>) -> Result<Value, Error> {
+    blocking(move || {
+        let found = found_of(token)?;
+        let dirs = dirs()?;
+        let connections = Connections::new(false);
+        let site = site_of(&connections, &dirs)?;
+        with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+            let mut view = match &target {
+                Target::Profile { id } => {
+                    let (view, plan) = install::view(ctx, &site, &found, id)?;
+                    if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
+                        open.profiles.insert(id.clone(), plan);
+                    }
+                    to_value(view)?
+                }
+                Target::Server { id } => {
+                    let (view, plan) = server::view(ctx, &site, &found, &instance::get(id)?)?;
+                    if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
+                        open.servers.insert(id.clone(), plan);
+                    }
+                    to_value(view)?
+                }
+            };
+            // where the Kiln it needs can be had: "game", "launcher", or nowhere yet
+            if let Some(api) = view.get("api").and_then(Value::as_str) {
+                let newer = crate::selfupdate::status().available.and_then(|a| a.api);
+                view["kiln"] = kiln_from(api, newer.as_deref()).map_or(Value::Null, Value::from);
+            }
+            Ok(view)
+        })
+    })
+    .await
+}
+
+/// The window's button. For a profile the task installs (`{outcomes, asks}`, as an update's); for a server it downloads,
+/// and its result is the Library entries for the server's add flow (`{refs}`). `confirmed`: the button answers what the
+/// window asked (a copy from elsewhere is replaced, an older version is used, the project has a new owner).
+#[tauri::command]
+pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confirmed: bool, game_id: Option<String>) -> Result<TaskId, Error> {
+    let found = found_of(token)?;
+    let name = found.about().title;
+    match target {
+        Target::Profile { id } => {
+            let plan = OPEN.lock().unwrap().get(&token).and_then(|o| o.profiles.get(&id).cloned()).ok_or_else(gone)?;
+            let plan = if confirmed { install::confirmed(&plan) } else { plan };
+            install_linked(app, game_id, plan, format!("Installing {name}")).await
+        }
+        Target::Server { id } => {
+            let plan = OPEN.lock().unwrap().get(&token).and_then(|o| o.servers.get(&id).cloned()).ok_or_else(gone)?;
+            let dirs = blocking(dirs).await?;
+            Ok(spawn_task(&app, "mod_install_fetch", format!("Downloading {name}"), move |p| {
+                let connections = Connections::new(false);
+                let site = site_of(&connections, &dirs)?;
+                let refs = with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| server::fetch(ctx, &site, &plan, p))?;
+                launcher_log("links", &format!("{}: downloaded {} mod(s) for the server", plan.server, refs.len()));
+                Ok(serde_json::json!({ "refs": refs }))
+            }))
+        }
+    }
+}
+
+/// The server's add flow put them on: they count as installed (unless the player turned counting off).
+#[tauri::command]
+pub async fn mod_install_added(token: u64, server: String) -> Result<(), Error> {
+    blocking(move || {
+        let versions = OPEN.lock().unwrap().get(&token).and_then(|o| o.servers.get(&server).map(server::ServerPlan::versions));
+        crate::commands::site::count(&dirs()?, versions.unwrap_or_default());
+        Ok(())
+    })
+    .await
+}
+
+/// The window closed.
+#[tauri::command]
+pub async fn mod_install_close(token: u64) -> Result<(), Error> {
+    OPEN.lock().unwrap().remove(&token);
+    Ok(())
+}
+
+/// The link goes back into the inbox, then the launcher restarts into its update: the new one opens the window again,
+/// once. Returns only on failure.
+#[tauri::command]
+pub async fn mod_install_restart(app: AppHandle, link: String) -> Result<(), Error> {
+    let link = ModLink::parse(&link).ok_or_else(|| Error::invalid("That is not a link to a mod."))?;
+    // from here this launcher reads no more of the inbox: the link is the next one's
+    PAUSED.store(true, Ordering::SeqCst);
+    let restarted = blocking(dirs).await
+        .and_then(|d| links::queue(&d, &link.url()))
+        .and_then(|file| crate::selfupdate::restart(&app).inspect_err(|_| {
+            let _ = std::fs::remove_file(&file);
+        }));
+    PAUSED.store(false, Ordering::SeqCst);
+    restarted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_wait_for_the_window_once_and_only_the_newest_twenty() {
+        assert_eq!(keep((0..25).map(|i| format!("kiln://crucible/mod/m{i}")).collect()), 20);
+        let got = take_links();
+        assert_eq!((got.len(), got[0].as_str()), (20, "kiln://crucible/mod/m5"));
+        assert!(take_links().is_empty());
+    }
+}

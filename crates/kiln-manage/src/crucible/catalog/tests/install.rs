@@ -388,7 +388,7 @@ fn a_mod_goes_onto_a_server_through_its_own_add_flow() {
     w.publish(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) });
     let (view, plan) = w.on_server(&to, "lamps");
     assert_eq!(view.row, Row::New);
-    assert_eq!(view.players, ["The lamp"]);
+    assert_eq!(view.players, ["LAMPS"]);
     assert_eq!(view.also.iter().map(|a| a.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
     assert_eq!(plan.versions().len(), 2);
     assert!(!view.running && !view.game_only);

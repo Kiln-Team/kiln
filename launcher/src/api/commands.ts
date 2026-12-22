@@ -4006,6 +4006,7 @@ export const COMMANDS = [
   "mod_updates_auto",
   "mod_updates_news",
   "mod_updates_match",
+  "mod_install_links", "mod_install_look", "mod_install_picture", "mod_install_view", "mod_install_start", "mod_install_added", "mod_install_close", "mod_install_restart",
   "app_desktop_set",
   "app_locales",
   "app_sandbox_set",

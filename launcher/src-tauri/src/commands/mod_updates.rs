@@ -18,6 +18,8 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
+pub(super) use imp::{install_linked, kiln_from, running_or_starting, with_ctx};
+
 mod imp {
     use super::*;
     use crate::commands::app::{launcher_log, spawn_task, to_value};
@@ -54,7 +56,7 @@ mod imp {
     static NEWS: Mutex<News> = Mutex::new(News { notes: Vec::new(), applied: Vec::new() });
 
     /// The game runs, or this launcher is starting it: its mods are read before its process can be seen.
-    fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
+    pub(in crate::commands) fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
         Ok(kiln_manage::proc::find_game(g)?.is_some() || crate::commands::launch::busy_starting(&g.id))
     }
 
@@ -64,7 +66,7 @@ mod imp {
     }
 
     /// Calls `f` with everything the engine cannot find out by itself. `game_id`: the game on screen.
-    fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
+    pub(in crate::commands) fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
                    f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
         with_ctx_at(Pace::Work, dirs, game_id, running, f)
     }
@@ -101,7 +103,7 @@ mod imp {
 
     /// Where a Kiln that admits `api` can be had: "game" (this launcher brings it), "launcher" (a launcher update
     /// brings it, `newer` being that update's mod API), or None: none is out.
-    fn kiln_from(api: &str, newer: Option<&str>) -> Option<&'static str> {
+    pub(in crate::commands) fn kiln_from(api: &str, newer: Option<&str>) -> Option<&'static str> {
         let need = ApiRequirement::try_parse(api).ok()?;
         let admits = |v: &str| SemVersion::try_parse(v).is_some_and(|v| need.admits_here(&v));
         if admits(kiln_manage::profile::KILN_API) {
@@ -251,7 +253,7 @@ mod imp {
     /// A downloaded group that waits for a yes: it would change a mod the player did not agree to.
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
-    struct Ask {
+    pub(super) struct Ask {
         #[serde(flatten)]
         ready: Ready,
         /// `<kind>/<id>` of those mods: added, switched on, or updated along although the player left them out.
@@ -291,7 +293,13 @@ mod imp {
             [one] => format!("Updating {one}"),
             many => format!("Updating {} mods", many.len()),
         };
-        Ok(spawn_task(&app, "mod_updates_update", title, move |p| {
+        Ok(start(&app, "mod_updates_update", title, dirs, game_id, plan, groups))
+    }
+
+    /// A plan's downloads go in, as a task; its result is `{outcomes, asks}`.
+    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, plan: Plan,
+             groups: Option<Vec<String>>) -> TaskId {
+        spawn_task(app, task, title, move |p| {
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
                 let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
                 log_outcomes(&outcomes);
@@ -299,7 +307,13 @@ mod imp {
                 say_kiln(&mut outcomes);
                 Ok(serde_json::json!({ "outcomes": outcomes, "asks": asks }))
             })
-        }))
+        })
+    }
+
+    /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs).
+    pub(in crate::commands) async fn install_linked(app: AppHandle, game_id: Option<String>, plan: Plan, title: String) -> Result<TaskId, Error> {
+        let dirs = blocking(dirs).await?;
+        Ok(start(&app, "mod_install", title, dirs, game_id, plan, None))
     }
 
     /// The player said yes to what a new version brings along (an entry of `asks`).
