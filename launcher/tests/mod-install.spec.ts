@@ -295,18 +295,14 @@ test.describe("Deck", () => {
     await page.waitForTimeout(60);
   }
   const at = (page: Page, selector: string) => page.evaluate((s) => !!document.activeElement?.matches(s), selector);
-  const focusNow = (page: Page) => page.evaluate(() => {
-    const at = (e: Element) => { const r = e.getBoundingClientRect(); return `${e.textContent} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}]`; };
-    return `${at(document.activeElement ?? document.body)} of ${[...document.querySelectorAll("[role=dialog] button:not([disabled])")].map(at).join(" | ")}`;
-  });
+  /** Down as far as it goes, then right, as a player walks to the buttons under the choices. */
   async function seek(page: Page, selector: string) {
-    const path = [await focusNow(page)];
-    for (const way of ["down", "right", "down", "right", "down", "right", "down", "right", "down", "right", "down", "right"]) {
-      if (await at(page, selector)) return;
-      await pad(page, way);
-      path.push(`${way}: ${await focusNow(page)}`);
+    for (let i = 0; i < 12 && !(await at(page, selector)); i++) {
+      const was = await page.evaluateHandle(() => document.activeElement);
+      await pad(page, "down");
+      if (await page.evaluate((e) => e === document.activeElement, was)) await pad(page, "right");
     }
-    expect(await at(page, selector), `the controller reaches ${selector}\n${path.join("\n")}`).toBe(true);
+    expect(await at(page, selector), `the controller reaches ${selector}`).toBe(true);
   }
 
   test("a full page: Close while it looks, a press too many installs nothing, A on Install does", async ({ page }) => {
