@@ -29,7 +29,7 @@ const MAX_STATE: u64 = 64 * 1024;
 const STATE: &str = "feed-state.json";
 const FEED: &str = "feed.json";
 const SHARDS: &str = "shards";
-const SHARD_BOUND: Bound = Bound { files: 256, bytes: 64 * 1024 * 1024 };
+const SHARD_BOUND: Bound = Bound { files: 256, bytes: 64 * 1024 * 1024, age: None };
 
 /// A project's current release or beta.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -404,6 +404,7 @@ impl Client<'_> {
     /// says it is unchanged. Every failure means "not checked": what was kept is not replaced.
     pub fn check_feed(&self, need: Need<'_>) -> Result<Feed, Failure> {
         let _alone = self.cache.lock("feed.lock").map_err(Failure::disk)?;
+        self.cache.drop_leftovers();
         let mut st = self.feed_state();
         let now = self.now();
         let head = self.kept_head();

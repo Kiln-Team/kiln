@@ -2,6 +2,7 @@
 //! are signed with a test key that only test code trusts, and [`sign`] makes more with it.
 
 mod answers;
+mod cache;
 mod download;
 mod envelope;
 mod feed;
