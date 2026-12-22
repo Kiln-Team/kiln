@@ -4,7 +4,7 @@
 
 use super::envelope::{self, Address, Check, required};
 use super::failure::Failure;
-use super::feed::{Feed, Need, RevokedWhy};
+use super::feed::{Feed, RevokedWhy};
 use super::keys::Trusted;
 use super::{Client, mod_kind};
 use crate::manifest::ModKind;
@@ -257,7 +257,7 @@ impl Client<'_> {
         let mut record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
         self.cache.write(&name, &bytes).map_err(Failure::disk)?;
         self.cache.trim("records", &super::cache::RECORDS);
-        let feed = self.check_feed(Need::Projects(std::slice::from_ref(&record.project)))?;
+        let feed = self.check_feed()?;
         if check_revoked(&record, &feed, want.exact)? {
             self.still_in_grace(&record)?;
             record.withdrawn = true;

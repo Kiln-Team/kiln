@@ -3,7 +3,7 @@
 use super::*;
 use crate::crucible::catalog::feed::{Head, verify_head, verify_shard};
 use crate::crucible::catalog::record::{check_revoked, verify};
-use crate::crucible::catalog::{Feed, Need};
+use crate::crucible::catalog::Feed;
 
 #[derive(Debug, Clone, Copy)]
 enum Offered {
@@ -61,7 +61,7 @@ const TABLE: &[(&str, Offered, bool, &str)] = &[
 fn kept_feed() -> Feed {
     let b = Bench::new("table");
     b.open_site_with_feed();
-    b.client().check_feed(Need::All).unwrap()
+    b.client().check_feed().unwrap()
 }
 
 fn offer(file: &str, offered: Offered, kept: &Feed, with_kept: bool) -> Result<(), Check> {

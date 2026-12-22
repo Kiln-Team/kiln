@@ -114,7 +114,7 @@ impl Bench {
     /// A client as a build would make it, but trusting the test key and reading the test's clock.
     pub fn client(&self) -> Client<'_> {
         let clock = self.clock.clone();
-        Client::new(&self.dirs, &self.site, &self.site)
+        Client::new(&self.dirs, &self.site, &self.site, &self.site)
             .with_keys_for_tests(test_keys())
             .with_clock_for_tests(move || clock.load(Ordering::SeqCst))
             .with_version_for_tests("0.2.0-dev.33.26")

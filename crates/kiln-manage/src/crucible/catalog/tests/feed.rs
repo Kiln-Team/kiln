@@ -3,7 +3,7 @@
 
 use super::site::{Answer, ok, status, with_header};
 use super::*;
-use crate::crucible::catalog::{Feed, Need, RevokedWhy};
+use crate::crucible::catalog::{Feed, RevokedWhy};
 
 /// Past the 10 minutes in which the site is not asked again.
 const LATER: i64 = 11 * MINUTE;
@@ -17,7 +17,7 @@ fn serve(b: &Bench, name: &str) {
 }
 
 fn check(b: &Bench) -> Result<u64, Failure> {
-    b.client().check_feed(Need::All).map(|f| f.seq)
+    b.client().check_feed().map(|f| f.seq)
 }
 
 fn kept_seq(b: &Bench) -> Option<u64> {
@@ -49,7 +49,7 @@ fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
     let b = Bench::new("feed-kept");
     b.open_site_with_feed();
     assert_eq!(kept_seq(&b), None);
-    let feed = b.client().check_feed(Need::All).unwrap();
+    let feed = b.client().check_feed().unwrap();
     assert_eq!((feed.seq, feed.generated, feed.checked, feed.projects.len()), (4182, NOW - HOUR, NOW, 18));
     let release = feed.project(PROJECT).unwrap().unwrap().release.clone().unwrap();
     assert_eq!(release.mv, RECORD);
@@ -65,12 +65,12 @@ fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
 
     b.advance(9 * MINUTE);
     b.site.forget();
-    assert_eq!(b.client().check_feed(Need::All).unwrap(), feed);
+    assert_eq!(b.client().check_feed().unwrap(), feed);
     assert_eq!(b.site.urls(), Vec::<String>::new());
 
     b.advance(2 * MINUTE);
     b.site.put(FEED_URL, status(304));
-    let again = b.client().check_feed(Need::All).unwrap();
+    let again = b.client().check_feed().unwrap();
     assert_eq!(again.checked, NOW + 11 * MINUTE);
     assert_eq!(b.site.seen().last().unwrap().header("If-None-Match"), Some("\"f4182\""));
     assert_eq!(b.client().kept_feed(), Some(again));
@@ -221,45 +221,41 @@ fn a_broken_kept_file_is_thrown_away_and_the_highest_seq_still_counts() {
 }
 
 #[test]
-fn a_split_feed_fetches_only_the_shards_asked_for() {
+fn a_split_feed_is_fetched_whole_and_unchanged_shards_come_from_the_cache() {
     let b = Bench::new("split");
     b.serve_split();
-    let ours = [PROJECT.to_string()];
-    let feed = b.client().check_feed(Need::Projects(&ours)).unwrap();
+    let feed = b.client().check_feed().unwrap();
     assert_eq!(feed.seq, 4190);
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("72")]);
-    assert_eq!(feed.projects.iter().map(|p| p.p.as_str()).collect::<Vec<_>>(), [PROJECT]);
+    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")]);
     assert_eq!(feed.newest(PROJECT).unwrap().unwrap().mv, RECORD);
-    // its shard is listed and was not fetched: never "nothing new", never "nothing wrong"
-    assert_eq!(feed.project(LIBRARY), Err(NOT_CHECKED));
-    assert_eq!(feed.newest(LIBRARY), Err(NOT_CHECKED));
-    assert_eq!(feed.revoked(LIBRARY, LIBRARY_RECORD), Err(NOT_CHECKED));
-    assert_eq!(feed.by_sha(&"0".repeat(64)), Err(NOT_CHECKED));
-    assert_eq!(feed.by_identity("kiln", "cinder-library"), Err(NOT_CHECKED));
-    assert_eq!(b.client().last_check().unwrap().newest(LIBRARY), Err(NOT_CHECKED), "nor from the kept one");
-    // no shard is listed for it: the feed holds nothing of it
-    assert_eq!(feed.newest("prj_ipveuec6kkdykeljtkhqddd3ab"), Ok(None));
-
-    // inside the 10 minutes another project's shard is fetched against the kept index
-    b.site.forget();
-    b.advance(MINUTE);
-    let other = [LIBRARY.to_string()];
-    let feed = b.client().check_feed(Need::Projects(&other)).unwrap();
-    assert_eq!(b.site.urls(), [shard_url("a9")]);
-    assert!(feed.project(LIBRARY).unwrap().is_some() && feed.project(PROJECT).unwrap().is_some());
-
-    b.site.forget();
-    let feed = b.client().check_feed(Need::All).unwrap();
-    assert_eq!(b.site.urls(), [shard_url("0f"), shard_url("b5")]);
+    assert!(feed.project(LIBRARY).unwrap().is_some());
     assert!(feed.revoked.iter().any(|r| r.mv == QUARANTINED));
     assert_eq!(feed.by_sha(&"0".repeat(64)), Ok(None), "every shard is here");
+    // no shard is listed for it: the feed holds nothing of it
+    assert_eq!(feed.newest("prj_ipveuec6kkdykeljtkhqddd3ab"), Ok(None));
     assert_eq!(b.client().kept_feed(), Some(feed.clone()));
+
+    // a shard the disk lost: what is in it is "couldn't check", never "nothing new" or "nothing wrong"
+    std::fs::remove_file(b.cache("shards/a9.json")).unwrap();
+    let lost = b.client().kept_feed().unwrap();
+    assert_eq!(lost.project(LIBRARY), Err(NOT_CHECKED));
+    assert_eq!(lost.newest(LIBRARY), Err(NOT_CHECKED));
+    assert_eq!(lost.revoked(LIBRARY, LIBRARY_RECORD), Err(NOT_CHECKED));
+    assert_eq!(lost.by_sha(&"0".repeat(64)), Err(NOT_CHECKED));
+    assert_eq!(lost.by_identity("kiln", "cinder-library"), Err(NOT_CHECKED));
+    assert_eq!(b.client().last_check().unwrap().newest(LIBRARY), Err(NOT_CHECKED), "nor from the last check");
+    // and inside the 10 minutes it is fetched again against the kept index
+    b.site.forget();
+    b.advance(MINUTE);
+    let feed = b.client().check_feed().unwrap();
+    assert_eq!(b.site.urls(), [shard_url("a9")]);
+    assert!(feed.project(LIBRARY).unwrap().is_some() && feed.project(PROJECT).unwrap().is_some());
 
     // the index unchanged: the shards held are not fetched again
     b.advance(LATER);
     b.site.forget();
     b.site.put(FEED_URL, status(304));
-    assert_eq!(b.client().check_feed(Need::All).unwrap().projects, feed.projects);
+    assert_eq!(b.client().check_feed().unwrap().projects, feed.projects);
     assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string()]);
 }
 
@@ -289,16 +285,16 @@ fn a_shard_that_is_missing_or_wrong_fails_the_whole_check_and_keeps_what_was_the
     }
 }
 
-/// The requests of a split feed are the shards' addresses and nothing else: no project, no list, no id.
+/// The requests of a check are the same whatever is installed: the feed's address and every shard's, with no id of
+/// anything.
 #[test]
-fn the_requests_say_no_more_than_which_shards() {
+fn the_requests_say_nothing_about_the_player() {
     let b = Bench::new("feed-privacy");
     b.serve_split();
-    let ours = [PROJECT.to_string(), LIBRARY.to_string()];
-    b.client().check_feed(Need::Projects(&ours)).unwrap();
+    b.client().check_feed().unwrap();
     b.advance(LATER);
-    b.client().check_feed(Need::Projects(&ours)).unwrap();
-    let fixed = [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("72"), shard_url("a9")];
+    b.client().check_feed().unwrap();
+    let fixed = [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")];
     for s in b.site.seen() {
         assert!(fixed.contains(&s.url), "{}", s.url);
         assert_eq!(s.body_len, 0);
@@ -306,11 +302,6 @@ fn the_requests_say_no_more_than_which_shards() {
             assert!(["accept", "user-agent", "if-none-match"].contains(&name.to_ascii_lowercase().as_str()), "{name}: {value}");
         }
     }
-    // and a whole feed is the same request whatever is installed
-    let b = Bench::new("feed-privacy-whole");
-    b.open_site_with_feed();
-    b.client().check_feed(Need::Projects(&ours)).unwrap();
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string()]);
 }
 
 // ------------------------------------------------------------------------------------------------ the kept `seq`
@@ -394,7 +385,7 @@ fn an_old_check_is_couldnt_check_and_its_warnings_stay() {
     b.open_site_with_feed();
     assert_eq!(b.client().last_check(), Err(NOT_CHECKED), "never checked");
     assert_eq!(b.client().known_revoked(), []);
-    let feed = b.client().check_feed(Need::All).unwrap();
+    let feed = b.client().check_feed().unwrap();
     b.site.forget();
     b.advance(DAY);
     assert_eq!(b.client().last_check(), Ok(feed.clone()));

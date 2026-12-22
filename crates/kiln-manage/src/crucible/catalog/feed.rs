@@ -1,10 +1,10 @@
 //! The update feed (the contract's 5.3 and 5.4): every project's newest version and every version taken back, signed.
-//! Whole, or split into shards under a signed index, of which only the ones asked for are fetched. The highest `seq`
+//! Whole, or split into shards under a signed index, of which every one is fetched (unchanged ones come from the cache). The highest `seq`
 //! accepted is kept, a feed older than 48 hours is a failed check, and the feed's address is asked at most once in 10
 //! minutes.
 //!
-//! What the requests say: a whole feed is one fixed address, the same for everybody. A split one says which shards are
-//! asked for: that at least one project in each of them (one of 256 parts of the catalog) is installed or shown.
+//! What the requests say: nothing about the player. The addresses of a whole or a split feed are the same for
+//! everybody, so checking for updates never tells the site which mods a player has.
 
 use super::cache::Bound;
 use super::envelope::{self, Address, Check, required};
@@ -210,27 +210,6 @@ pub(super) fn verify_shard(bytes: &[u8], keys: &[Trusted], of: &ShardRef, seq: u
     Ok(Shard { projects: p.projects, revoked: p.revoked })
 }
 
-/// What of a split feed has to be held. A whole feed has everything.
-#[derive(Debug, Clone, Copy)]
-pub enum Need<'a> {
-    /// Every shard: to match mods without a source by their files' hashes.
-    All,
-    /// The shards of these projects (installed from the catalog, or shown).
-    Projects(&'a [String]),
-}
-
-impl Need<'_> {
-    fn of(self, refs: &[ShardRef]) -> Vec<&ShardRef> {
-        match self {
-            Need::All => refs.iter().collect(),
-            Need::Projects(ids) => {
-                let wanted: BTreeSet<String> = ids.iter().map(|p| shard_of(p)).collect();
-                refs.iter().filter(|r| wanted.contains(&r.n)).collect()
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SplitHeld {
     /// Every shard the index lists: what is not listed holds nothing.
@@ -239,7 +218,8 @@ struct SplitHeld {
 }
 
 /// A feed that passed its checks. Every question to it is answered with `Err` ("couldn't check") when the part of a
-/// split feed that has the answer was not fetched, so that never reads as "nothing new" or "nothing wrong".
+/// split feed that has the answer is not held (the disk lost its copy), so that never reads as "nothing new" or
+/// "nothing wrong".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
     pub(super) seq: u64,
@@ -288,14 +268,13 @@ impl Feed {
         Ok(p.release.as_ref().filter(fine).or_else(|| p.beta.as_ref().filter(fine)))
     }
 
-    /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does). Needs a
-    /// check of [`Need::All`].
+    /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).
     pub fn by_identity(&self, kind: &str, id: &str) -> Result<Vec<&FeedProject>, Failure> {
         self.has_every_shard()?;
         Ok(self.projects.iter().filter(|p| p.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))).collect())
     }
 
-    /// The project and entry one of whose files has this sha256. Needs a check of [`Need::All`].
+    /// The project and entry one of whose files has this sha256.
     pub fn by_sha(&self, sha256: &str) -> Result<Option<(&FeedProject, &FeedEntry)>, Failure> {
         self.has_every_shard()?;
         let mut entries = self.projects.iter().flat_map(|p| p.release.iter().chain(p.beta.iter()).map(move |e| (p, e)));
@@ -402,7 +381,7 @@ impl Client<'_> {
 
     /// Checks the feed: the newest one the site has, or the kept one when it was asked less than 10 minutes ago or
     /// says it is unchanged. Every failure means "not checked": what was kept is not replaced.
-    pub fn check_feed(&self, need: Need<'_>) -> Result<Feed, Failure> {
+    pub fn check_feed(&self) -> Result<Feed, Failure> {
         let _alone = self.cache.lock("feed.lock").map_err(Failure::disk)?;
         self.cache.drop_leftovers();
         let mut st = self.feed_state();
@@ -424,9 +403,9 @@ impl Client<'_> {
                 if stale(kept.head.generated(), now) {
                     return Err(Failure::Untrusted(Check::Stale));
                 }
-                if missing(&kept, need) {
+                if missing(&kept) {
                     let (_, index) = self.index_with("feed")?;
-                    let fetched = self.complete(&index, &mut kept, need)?;
+                    let fetched = self.complete(&index, &mut kept)?;
                     self.keep_shards(&fetched)?;
                 }
                 return Ok(assemble(kept, st.checked));
@@ -440,7 +419,7 @@ impl Client<'_> {
         }
         // no answer at all (or a wait, when nothing was sent) is not held against the 10 minutes: "Try again" works as
         // soon as the line is back
-        let resp = match self.send(req) {
+        let resp = match self.send_over(self.feed, req) {
             Err(f @ Failure::Unavailable(Unavailable::Offline | Unavailable::Wait(_))) => return Err(f),
             other => other,
         };
@@ -449,7 +428,7 @@ impl Client<'_> {
             200 => {
                 let head = verify_head(&resp.body, &self.keys, floor, now).map_err(Failure::Untrusted)?;
                 let mut next = Kept { head, shards: BTreeMap::new() };
-                let fetched = self.complete(&index, &mut next, need)?;
+                let fetched = self.complete(&index, &mut next)?;
                 let tag = resp.header("etag").filter(|t| is_etag(t)).map(str::to_string);
                 self.keep(&next, &resp.body, &fetched)?;
                 st.seq = next.head.seq();
@@ -462,7 +441,7 @@ impl Client<'_> {
                 if stale(kept.head.generated(), now) {
                     return Err(Failure::Untrusted(Check::Stale));
                 }
-                let fetched = self.complete(&index, &mut kept, need)?;
+                let fetched = self.complete(&index, &mut kept)?;
                 self.keep_shards(&fetched)?;
                 Ok(kept)
             }
@@ -488,13 +467,13 @@ impl Client<'_> {
         }
     }
 
-    /// Fetches the shards `need` asks for that are not held, each checked against the index. One that cannot be had or
+    /// Fetches every shard of the index that is not held, each checked against it. One that cannot be had or
     /// does not check fails the whole check. Returns the fetched files, to be kept once everything passed: a failed
     /// check leaves what was held as it was.
-    fn complete(&self, index: &Index, kept: &mut Kept, need: Need<'_>) -> Result<Vec<(String, Vec<u8>)>, Failure> {
+    fn complete(&self, index: &Index, kept: &mut Kept) -> Result<Vec<(String, Vec<u8>)>, Failure> {
         let mut fetched = Vec::new();
         let Head::Split { seq, generated, shards } = &kept.head else { return Ok(fetched) };
-        for r in need.of(shards) {
+        for r in shards {
             if kept.shards.contains_key(&r.n) {
                 continue;
             }
@@ -504,7 +483,7 @@ impl Client<'_> {
                 continue;
             }
             let url = index.shard.replace("{shard}", &r.n);
-            let resp = match self.send(Request::get(&url).header("Accept", "application/json").max_response(r.size)) {
+            let resp = match self.send_over(self.feed, Request::get(&url).header("Accept", "application/json").max_response(r.size)) {
                 // longer than the index says: not the file it names
                 Err(Failure::Unavailable(Unavailable::BadAnswer)) => return Err(Failure::Untrusted(Check::ShardMismatch)),
                 other => other?,
@@ -561,10 +540,10 @@ fn is_etag(tag: &str) -> bool {
     (2..=200).contains(&quoted.len()) && quoted.starts_with('"') && quoted.ends_with('"') && tag.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }
 
-fn missing(kept: &Kept, need: Need<'_>) -> bool {
+fn missing(kept: &Kept) -> bool {
     match &kept.head {
         Head::Whole { .. } => false,
-        Head::Split { shards, .. } => need.of(shards).iter().any(|r| !kept.shards.contains_key(&r.n)),
+        Head::Split { shards, .. } => shards.iter().any(|r| !kept.shards.contains_key(&r.n)),
     }
 }
 

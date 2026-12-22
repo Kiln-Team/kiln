@@ -2,14 +2,15 @@
 //! builds with feature `catalog` have any of it.
 //!
 //! - **Hosts**: frostdev.io first, kiln.nexus after a network failure or a 5xx. A host whose index does not offer
-//!   `mods` is skipped. At most 10 seconds a request ([`api_transport`]); `Retry-After` is obeyed per host, up to an
-//!   hour. No request carries a credential: before the site opens, 401, 403 and 404 mean "couldn't check".
+//!   `mods` is skipped. At most 10 seconds a request ([`api_transport`]), 60 for the feed and each of its shards with
+//!   no pause over 10 ([`feed_transport`]); `Retry-After` is obeyed per host, up to an hour. No request carries a
+//!   credential: before the site opens, 401, 403 and 404 mean "couldn't check".
 //! - **Trust**: installs come from signed records and the signed update feed only, checked against the keys compiled in
 //!   ([`keys`]); the API's answers are for showing. A check that did not succeed is never "up to date".
-//! - **Privacy**: no request has a list of the player's mods, an account or an id of the player or the PC. What a single
-//!   one says: a split feed's shards, that something in that 256th of the catalog is installed or shown (`feed`); a
-//!   record, a file, a page or a picture, that this mod is looked at, installed or updated now. A host also gets back
-//!   the `ETag` it gave with the feed.
+//! - **Privacy**: no request has a list of the player's mods, an account or an id of the player or the PC, and the feed
+//!   is always fetched whole (every shard of a split one), so checking for updates says nothing about which mods there
+//!   are. A record, a file, a page or a picture says that this mod is looked at, installed or updated now. A host also
+//!   gets back the `ETag` it gave with the feed.
 //! - **State**: `<data>/updates/crucible/`, bounded; a broken file in it is thrown away.
 //!
 //! | module | what |
@@ -34,7 +35,7 @@ mod tests;
 pub use answers::{ModVersion, Project, ProjectRef, VersionItem};
 pub use envelope::Check;
 pub use failure::{Failure, Unavailable};
-pub use feed::{Feed, FeedEntry, FeedProject, Need, Revoked, RevokedWhy};
+pub use feed::{Feed, FeedEntry, FeedProject, Revoked, RevokedWhy};
 pub use record::{Part, Record, RecordDep, RecordFile, Want};
 
 use crate::manifest::ModKind;
@@ -54,8 +55,10 @@ const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
 const CDN_HOST: &str = "cdn.frostdev.io";
 /// The hosts an index may name.
 const INDEX_HOSTS: [&str; 3] = [CDN_HOST, "kiln.nexus", "frostdev.io"];
-/// The longest one request may take.
+/// The longest one request may take, and the longest pause in one of the feed's.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest the feed, or one of its shards, may take from end to end.
+const FEED_TIMEOUT: Duration = Duration::from_secs(60);
 /// The longest a host's `Retry-After` is kept.
 const MAX_WAIT_SECS: u64 = 3600;
 /// How long an index is used before it is asked for again.
@@ -66,9 +69,15 @@ const MAX_PICTURE: u64 = 8 * 1024 * 1024;
 const MAX_STATE: u64 = 256 * 1024;
 const STATE: &str = "state.json";
 
-/// The transport for every call but downloads: the 10-second bound.
+/// The transport for every call but the feed's and downloads: the 10-second bound.
 pub fn api_transport() -> UreqTransport {
     UreqTransport::with_timeouts(REQUEST_TIMEOUT, REQUEST_TIMEOUT)
+}
+
+/// The transport for the feed and its shards, which everybody fetches whole. A caller that keeps the player waiting
+/// (Play) gives [`api_transport`] here instead.
+pub fn feed_transport() -> UreqTransport {
+    UreqTransport::with_silence_bound(REQUEST_TIMEOUT, FEED_TIMEOUT)
 }
 
 /// The transport for downloads: each read is bounded, a whole large file is not.
@@ -132,6 +141,7 @@ struct KeptAnswer {
 pub struct Client<'a> {
     dirs: &'a DataDirs,
     api: &'a dyn Transport,
+    feed: &'a dyn Transport,
     files: &'a dyn Transport,
     keys: Vec<Trusted>,
     cache: Cache,
@@ -140,11 +150,12 @@ pub struct Client<'a> {
 }
 
 impl<'a> Client<'a> {
-    /// `api`: [`api_transport`]; `files`: [`file_transport`].
-    pub fn new(dirs: &'a DataDirs, api: &'a dyn Transport, files: &'a dyn Transport) -> Client<'a> {
+    /// `api`: [`api_transport`]; `feed`: [`feed_transport`]; `files`: [`file_transport`].
+    pub fn new(dirs: &'a DataDirs, api: &'a dyn Transport, feed: &'a dyn Transport, files: &'a dyn Transport) -> Client<'a> {
         Client {
             dirs,
             api,
+            feed,
             files,
             keys: keys::production(),
             cache: Cache::new(dirs),
@@ -213,12 +224,16 @@ impl<'a> Client<'a> {
 
     /// One request to a catalog host, without a credential. A host that asked for a wait is not asked.
     fn send(&self, req: Request) -> Result<Response, Failure> {
+        self.send_over(self.api, req)
+    }
+
+    fn send_over(&self, transport: &dyn Transport, req: Request) -> Result<Response, Failure> {
         let url = policy::parse_url(&req.url).map_err(|_| Failure::BAD_ANSWER)?;
         if let Some((secs, _)) = self.waiting(&url.host) {
             return Err(Failure::Unavailable(Unavailable::Wait(secs)));
         }
         let allowed = INDEX_HOSTS.iter().fold(Policy::new("kiln.nexus"), |p, h| p.plain_host(h));
-        match net::Client::new(allowed, self.api, &user_agent(&self.version)).send(req) {
+        match net::Client::new(allowed, transport, &user_agent(&self.version)).send(req) {
             Ok(resp) => {
                 if matches!(resp.status, 429 | 503) {
                     self.note_wait(&url.host, &resp);

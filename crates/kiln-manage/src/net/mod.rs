@@ -438,6 +438,11 @@ impl ureq::unversioned::resolver::Resolver for FixedResolver {
 #[cfg(feature = "http")]
 impl UreqTransport {
     fn bounded_config(connect: std::time::Duration, response: std::time::Duration) -> ureq::config::Config {
+        // the whole exchange, whatever phase stalls (a TLS handshake that never completes, a body that trickles)
+        Self::limits_config(connect, response, connect.max(response))
+    }
+
+    fn limits_config(connect: std::time::Duration, response: std::time::Duration, whole: std::time::Duration) -> ureq::config::Config {
         ureq::Agent::config_builder()
             .https_only(true)
             .http_status_as_error(false)
@@ -448,8 +453,7 @@ impl UreqTransport {
             .timeout_connect(Some(connect))
             .timeout_recv_response(Some(response))
             .timeout_per_read(Some(response))
-            // the whole exchange, whatever phase stalls (a TLS handshake that never completes, a body that trickles)
-            .timeout_global(Some(connect.max(response)))
+            .timeout_global(Some(whole))
             .build()
     }
 
@@ -459,6 +463,17 @@ impl UreqTransport {
     pub fn with_timeouts(connect: std::time::Duration, response: std::time::Duration) -> UreqTransport {
         let agent = ureq::Agent::with_parts(
             Self::bounded_config(connect, response),
+            ureq::unversioned::transport::DefaultConnector::new(),
+            VettingResolver(ureq::unversioned::resolver::DefaultResolver::default()),
+        );
+        UreqTransport { agent }
+    }
+
+    /// For a larger read that a slow line has to get through: `silence` for reaching the host, for the answer and for
+    /// every pause in it, `whole` for the exchange from end to end.
+    pub fn with_silence_bound(silence: std::time::Duration, whole: std::time::Duration) -> UreqTransport {
+        let agent = ureq::Agent::with_parts(
+            Self::limits_config(silence, silence, whole),
             ureq::unversioned::transport::DefaultConnector::new(),
             VettingResolver(ureq::unversioned::resolver::DefaultResolver::default()),
         );
@@ -483,6 +498,13 @@ mod timeout_tests {
         let timeout = Duration::from_secs(10);
         let limits = UreqTransport::bounded_config(timeout, timeout).timeouts();
         assert_eq!(limits.global, Some(timeout), "the update check has one ten-second request budget");
+    }
+
+    #[test]
+    fn a_silence_bound_leaves_the_whole_exchange_its_own_time() {
+        let (silence, whole) = (Duration::from_secs(10), Duration::from_secs(60));
+        let limits = UreqTransport::limits_config(silence, silence, whole).timeouts();
+        assert_eq!((limits.connect, limits.recv_response, limits.per_read, limits.global), (Some(silence), Some(silence), Some(silence), Some(whole)));
     }
 
     /// A server that accepts and never answers: the call fails within its bound instead of hanging. The listener is

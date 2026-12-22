@@ -2,11 +2,11 @@
 
 use super::site::ok;
 use super::*;
-use crate::crucible::catalog::{Need, Want};
+use crate::crucible::catalog::Want;
 use std::time::{Duration, SystemTime};
 
 fn check(b: &Bench) -> Result<u64, Failure> {
-    b.client().check_feed(Need::All).map(|f| f.seq)
+    b.client().check_feed().map(|f| f.seq)
 }
 
 fn names(dir: &std::path::Path) -> Vec<String> {
@@ -64,7 +64,7 @@ fn a_disk_that_refuses_is_no_check() {
     let updates = crate::updates::root_of(&b.dirs);
     std::fs::create_dir_all(updates.parent().unwrap()).unwrap();
     std::fs::write(&updates, "a file where the folder has to be").unwrap();
-    assert!(matches!(b.client().check_feed(Need::All), Err(Failure::Disk(_))));
+    assert!(matches!(b.client().check_feed(), Err(Failure::Disk(_))));
     assert_eq!(b.client().last_check(), Err(unavailable(Unavailable::NotChecked)));
     assert!(matches!(b.client().record(&Want { id: RECORD, project: None, exact: false }), Err(Failure::Disk(_))));
 }
@@ -81,7 +81,7 @@ fn launchers_at_once_ask_for_the_feed_once_and_agree() {
                     let ours = [if i % 2 == 0 { PROJECT } else { LIBRARY }.to_string()];
                     // what another one reads meanwhile is a whole feed or none
                     let _ = b.client().last_check();
-                    b.client().check_feed(Need::Projects(&ours)).map(|f| (f.seq, f.newest(&ours[0]).map(|e| e.is_some())))
+                    b.client().check_feed().map(|f| (f.seq, f.newest(&ours[0]).map(|e| e.is_some())))
                 })
             })
             .collect();
