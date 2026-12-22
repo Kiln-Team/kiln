@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import { candidates, focusEl, focusable } from "../deck/focus";
-import { topLayer, useLayer, type DeckAction } from "../deck/layers";
+import { topLayer, useLayer, useLayers, type DeckAction } from "../deck/layers";
 import { isDeckPath } from "../deck/mode";
 import { whenSettled } from "../deck/settle";
 import { Overlay, useReturnFocus } from "../deck/ui";
@@ -25,7 +25,14 @@ export const useOnDeck = () => isDeckPath(useLocation().pathname);
 
 export function Frame(props: FrameProps) {
   const { backLabel, actions, full, ...modal } = props;
-  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} full={full} /> : <Modal open {...modal} />;
+  const deck = useOnDeck();
+  // a window at the launcher's start waits for the Deck's own screen: it is drawn into that, and moved there later it
+  // would have lost its focus, and with it what A presses
+  const screen = useLayers((s) => s.stack.some((l) => !l.modal));
+  const up = useRef(false);
+  up.current ||= screen;
+  if (!deck) return <Modal open {...modal} />;
+  return up.current ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} full={full} /> : null;
 }
 
 /** The button a window starts on: one marked for it, the chosen one of a choice, the primary one, else the first in the
@@ -81,8 +88,7 @@ function useStartFocus(box: RefObject<HTMLDivElement | null>) {
       mine.current = pick;
       focusEl(pick);
     };
-    // (the first focus of all is the launcher's too, whichever part of it was quicker: the player had nothing to move)
-    const onFocus = (e: FocusEvent) => { if (!mine.current) mine.current = e.target as HTMLElement; else if (e.target !== mine.current) acted.current = true; };
+    const onFocus = (e: FocusEvent) => { if (e.target !== mine.current) acted.current = true; };
     const onClick = () => { acted.current = true; };
     el.addEventListener("focusin", onFocus);
     el.addEventListener("click", onClick);
