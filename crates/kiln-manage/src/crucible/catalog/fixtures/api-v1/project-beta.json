@@ -1,0 +1,139 @@
+{
+  "id": "prj_ypdko37asisb3tqhla6bvprjxt",
+  "slug": "roofline-tools",
+  "url": "https://kiln.nexus/mods/roofline-tools",
+  "title": "Roofline Tools",
+  "summary": "Snap roof pieces to a ridge line and fill the gaps for you.",
+  "icon": "https://cdn.frostdev.io/im/d60ffa3070d7a08e5064192bc2218506df414713f62d267f7d5263dd12f2d48d",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/9b75f15dc7c07fefc22ccc195edcc3bf40abfc235209de7875d871c22c1e107a",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000001",
+    "name": "Emberline",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "kiln",
+      "label": "Kiln mod",
+      "needs": null
+    }
+  ],
+  "sides": [
+    "client"
+  ],
+  "categories": [
+    "building"
+  ],
+  "adult": false,
+  "downloads": 15120,
+  "published": "2026-10-29T12:00:00.000Z",
+  "updated": "2026-12-17T20:00:00.000Z",
+  "latest": {
+    "id": "mv_uxosbkkjr2npl7he2xecf6lhke",
+    "version": "2.1.3",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 21,
+  "comments": 0,
+  "lang": "en",
+  "body": "## Roofline Tools\n\nSnap roof pieces to a ridge line and fill the gaps for you.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_3otzajyqsmmv7e64vwcsuoqho4",
+      "url": "https://cdn.frostdev.io/im/49fd7c4df781224453a80dd5f752106de2e798d5df33bdc9f44163dd2d864714",
+      "thumb": "https://cdn.frostdev.io/im/7fb36b7057f580779653f173fa41c8738a9762270ebf685eb7ac8ef080c129ae",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_zevvixdzdqspfidwuwamnouxvs",
+      "url": "https://cdn.frostdev.io/im/5861ccf95eeceec4eecb719cf8e27d813d45f07cde156ae8768bf96e68b8ae92",
+      "thumb": "https://cdn.frostdev.io/im/9b75f15dc7c07fefc22ccc195edcc3bf40abfc235209de7875d871c22c1e107a",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    },
+    {
+      "user": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "role": "maintainer",
+      "credit": "art"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_uxosbkkjr2npl7he2xecf6lhke",
+    "version": "2.1.3",
+    "channel": "release",
+    "published": "2026-12-10T11:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "client",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-10T11:01:10.000Z"
+    }
+  },
+  "latestBeta": {
+    "id": "mv_moqngyfhbxv7v43gzr6skldhmv",
+    "version": "2.2.0-beta.1",
+    "channel": "beta",
+    "published": "2026-12-17T20:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "client",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-17T20:01:10.000Z"
+    }
+  },
+  "created": "2026-10-28T12:00:00.000Z"
+}

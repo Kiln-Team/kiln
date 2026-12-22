@@ -1,0 +1,2 @@
+# the split index names each shard by its size and sha256: these files are read byte for byte
+* -text

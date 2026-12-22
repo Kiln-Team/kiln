@@ -1,0 +1,85 @@
+{
+  "versions": [
+    {
+      "id": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+      "version": "1.4.0",
+      "channel": "release",
+      "state": "published",
+      "published": "2026-12-18T09:30:00.000Z",
+      "api": ">=0.2.60",
+      "builds": [
+        "any"
+      ],
+      "side": "client",
+      "compat": {
+        "state": "verified",
+        "kiln": "0.2.0-dev.33.18",
+        "api": "0.2.67",
+        "at": "2026-12-18T09:31:10.000Z"
+      },
+      "downloads": 9117,
+      "size": 153755
+    },
+    {
+      "id": "mv_ukmjceo3rjwb7uova7h5j2pk7m",
+      "version": "1.3.2",
+      "channel": "release",
+      "state": "published",
+      "published": "2026-12-14T09:30:00.000Z",
+      "api": ">=0.2.60",
+      "builds": [
+        "any"
+      ],
+      "side": "client",
+      "compat": {
+        "state": "verified",
+        "kiln": "0.2.0-dev.33.18",
+        "api": "0.2.67",
+        "at": "2026-12-14T09:31:10.000Z"
+      },
+      "downloads": 6078,
+      "size": 318920
+    },
+    {
+      "id": "mv_jjo2o3z7jp63eau37chpv6hyq4",
+      "version": "1.4.0-beta.2",
+      "channel": "beta",
+      "state": "published",
+      "published": "2026-12-13T09:30:00.000Z",
+      "api": ">=0.2.60",
+      "builds": [
+        "any"
+      ],
+      "side": "client",
+      "compat": {
+        "state": "verified",
+        "kiln": "0.2.0-dev.33.18",
+        "api": "0.2.67",
+        "at": "2026-12-13T09:31:10.000Z"
+      },
+      "downloads": 4558,
+      "size": 215928
+    },
+    {
+      "id": "mv_gglqqnqqedzzz6qtggadu6zffi",
+      "version": "1.3.0",
+      "channel": "release",
+      "state": "published",
+      "published": "2026-12-02T09:30:00.000Z",
+      "api": ">=0.2.60",
+      "builds": [
+        "any"
+      ],
+      "side": "client",
+      "compat": {
+        "state": "verified",
+        "kiln": "0.2.0-dev.33.18",
+        "api": "0.2.67",
+        "at": "2026-12-02T09:31:10.000Z"
+      },
+      "downloads": 3646,
+      "size": 406514
+    }
+  ],
+  "next": null
+}

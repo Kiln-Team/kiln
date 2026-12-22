@@ -1,0 +1,123 @@
+{
+  "id": "prj_mjwxxhyauqmmeawj6ba5jpkxtj",
+  "slug": "server-bell",
+  "url": "https://kiln.nexus/mods/server-bell",
+  "title": "Server Bell",
+  "summary": "Rings a bell in chat before the server restarts.",
+  "icon": null,
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/12eb6d85b4953a8e9c5b8e3bd52f00682ed70578aa9788e5b078eeb5f30e9408",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": null,
+  "team": {
+    "slug": "hearth-crew",
+    "name": "Hearth Crew",
+    "icon": null
+  },
+  "kinds": [
+    {
+      "id": "kiln",
+      "label": "Kiln mod",
+      "needs": null
+    }
+  ],
+  "sides": [
+    "server"
+  ],
+  "categories": [
+    "server"
+  ],
+  "adult": false,
+  "downloads": 4400,
+  "published": "2026-11-11T12:00:00.000Z",
+  "updated": "2026-12-01T12:00:00.000Z",
+  "latest": {
+    "id": "mv_ebpdededega2rj3q3nqclmji4v",
+    "version": "1.0.0",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 6,
+  "comments": 4,
+  "lang": "en",
+  "body": "## Server Bell\n\nRings a bell in chat before the server restarts.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_r3cjcd3uoiyyqoc7ztpwr6mrht",
+      "url": "https://cdn.frostdev.io/im/04ee11a0b525d18981ba2b4dcc21d37e87182a70d0ebac4e3757a8e810e14b9a",
+      "thumb": "https://cdn.frostdev.io/im/12eb6d85b4953a8e9c5b8e3bd52f00682ed70578aa9788e5b078eeb5f30e9408",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_2w2k2yh36qnqj2ubd7tln3vb5y",
+      "url": "https://cdn.frostdev.io/im/ddcc85c827a8f37782523cabdfb506331888e33e7bb7039e1a5651abd91769fe",
+      "thumb": "https://cdn.frostdev.io/im/51e15e9c7f45d4755835f0894c87282cb39f9031e54ba5fe4078d35c51b9c64a",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": null
+    },
+    {
+      "user": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "role": "maintainer",
+      "credit": "German text"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_ebpdededega2rj3q3nqclmji4v",
+    "version": "1.0.0",
+    "channel": "release",
+    "published": "2026-12-01T12:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "server",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-01T12:01:10.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-11-10T12:00:00.000Z"
+}

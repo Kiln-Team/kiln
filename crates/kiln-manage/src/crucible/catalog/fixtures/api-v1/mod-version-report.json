@@ -1,0 +1,135 @@
+{
+  "format": 1,
+  "kind": "kiln.mod-check",
+  "tool": "kiln-manage",
+  "version": "0.2.70",
+  "ok": true,
+  "complete": true,
+  "input": {
+    "name": "steady-lanterns-1.4.0.kiln",
+    "type": "kiln",
+    "size": 153755,
+    "sha256": "c38e9e1e393fb2fa83b18f92939c74211402676b733c3e58633f06a1b4d1b16b"
+  },
+  "refused": [],
+  "detect": {
+    "kind": "kiln",
+    "path": "",
+    "id": "steady-lanterns",
+    "version": "1.4.0",
+    "name": "Steady Lanterns",
+    "reason": "kiln.mod.json"
+  },
+  "mods": [
+    {
+      "kind": "kiln",
+      "modKind": "kiln",
+      "id": "steady-lanterns",
+      "version": "1.4.0",
+      "name": "Steady Lanterns",
+      "path": "",
+      "runs": true,
+      "side": "client",
+      "apiRange": {
+        "range": ">=0.2.60",
+        "satisfied": true
+      },
+      "manifest": {
+        "id": "steady-lanterns",
+        "name": "Steady Lanterns",
+        "version": "1.4.0",
+        "authors": [
+          "Emberline"
+        ],
+        "api": ">=0.2.60"
+      }
+    }
+  ],
+  "manifest": {
+    "id": "steady-lanterns",
+    "name": "Steady Lanterns",
+    "version": "1.4.0",
+    "authors": [
+      "Emberline"
+    ],
+    "api": ">=0.2.60"
+  },
+  "compat": {
+    "state": "pass",
+    "kiln": "0.2.0-dev.33.18",
+    "api": "0.2.67",
+    "runs": true,
+    "apiRange": {
+      "range": ">=0.2.60",
+      "satisfied": true
+    },
+    "deps": [],
+    "side": "client",
+    "features": {
+      "needs": [],
+      "unavailable": []
+    },
+    "checks": [
+      {
+        "code": "manifest",
+        "state": "pass",
+        "ok": true,
+        "reason": "kiln.mod.json is valid: steady-lanterns 1.4.0",
+        "mod": "steady-lanterns"
+      },
+      {
+        "code": "api",
+        "state": "pass",
+        "ok": true,
+        "reason": "Needs Kiln API 0.2.60 or later. Kiln's current API is 0.2.67.",
+        "mod": "steady-lanterns"
+      },
+      {
+        "code": "assembly",
+        "state": "pass",
+        "ok": true,
+        "reason": "GoodMod.dll is a .NET assembly",
+        "mod": "steady-lanterns"
+      }
+    ]
+  },
+  "archive": {
+    "format": "kiln",
+    "entries": 2,
+    "size": 153755,
+    "expanded": 3218,
+    "ratio": 1.5,
+    "largest": 3072,
+    "nested": 0,
+    "unreadable": 0
+  },
+  "files": [
+    {
+      "path": "GoodMod/GoodMod.dll",
+      "size": 3072,
+      "sha256": "20661ca418dfbab26f85b6cc3fcff09b58b50f0d216c1850d602883398a8e87c",
+      "type": "pe",
+      "code": true
+    },
+    {
+      "path": "GoodMod/kiln.mod.json",
+      "size": 146,
+      "sha256": "fb0d1fdc0c1d48c080605fcc381da1785c93c1daec232109eb100a29c9a39667",
+      "type": "text",
+      "code": false
+    }
+  ],
+  "code": {
+    "managed": [
+      "GoodMod/GoodMod.dll"
+    ],
+    "native": [],
+    "scripts": [],
+    "touches": [],
+    "evidence": []
+  },
+  "catalog": {
+    "generated": "2026-12-18T09:31:10.000Z",
+    "identities": 18
+  }
+}

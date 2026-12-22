@@ -1,0 +1,427 @@
+{
+  "format": "crucible.feed",
+  "seq": 4182,
+  "generated": 1797678000000,
+  "projects": [
+    {
+      "p": "prj_ebwrc4dpac7lroudamcnxkr2m2",
+      "o": "d01da419a119",
+      "ids": [
+        [
+          "kiln",
+          "tidewatch"
+        ]
+      ],
+      "release": {
+        "mv": "mv_ihg5heq4iqkk2qf3cgf675ckbu",
+        "v": "0.3.0",
+        "api": ">=0.2.60",
+        "b": [
+          "client-21469873"
+        ],
+        "sha": [
+          "1b886451c4e50cdf8c2d7a5eed94f629f613f9fbaa38e1ec681903829bb1dd71"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_f2be5tmfhs4abu3vpzjvctkulv",
+      "o": "b3e4a186a5a5",
+      "ids": [
+        [
+          "xhl",
+          "whetstone"
+        ]
+      ],
+      "release": {
+        "mv": "mv_jue444nyy55taoo2pkt6pe7ulw",
+        "v": "0.4.1",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "714e10300e7eb6308d0999d52fd88838e2e10485cfda2b4193a3fd4f3539745e"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+      "o": "b46e6ff71888",
+      "ids": [
+        [
+          "kiln",
+          "cinder-library"
+        ]
+      ],
+      "release": {
+        "mv": "mv_o34ccae6l6xnnnzbnzta7svoed",
+        "v": "4.2.1",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "b5ab0b7e79992612f978fe738e35bfb50e9208067caf1be3ec3a4c5331fe2878"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_gr5bvi4cie34piolcjdxeowmw6",
+      "o": "03997663bfaa",
+      "ids": [
+        [
+          "kiln",
+          "hearthside-portraits"
+        ]
+      ],
+      "release": {
+        "mv": "mv_ug352b5mbwsvv7o2iyrukwinjc",
+        "v": "1.0.2",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "918f87e1b90c249487b092d59a6d41854cb5ec29b1a987dff46e8d2d1e9b9885"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_inhpwmylgokltussjf52melvzy",
+      "o": "17e1d97c83c8",
+      "ids": [
+        [
+          "plugin",
+          "bellows"
+        ]
+      ],
+      "release": {
+        "mv": "mv_gtvyv7vtlhd6g66i2yxuwnmi5b",
+        "v": "1.0.1",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "ecc3b488487877d443e3cc11fde6077a285ba56372d216351a0ff414cfd206c0"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_ipveuec6kkdykeljtkhqddd3ab",
+      "o": "81b4435dfe95",
+      "ids": [
+        [
+          "kiln",
+          "quiet-workshop"
+        ]
+      ],
+      "release": {
+        "mv": "mv_iin4aabo3ykjkz6zm75mhryb73",
+        "v": "0.9.2",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "3e2181f04de3a144d5633a28ada8a56eceae74f9935e184a9e9a51f9167c00e8"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_kxpdhnndotnq2jm4xui372zxco",
+      "o": "c085c066987e",
+      "ids": [
+        [
+          "kiln",
+          "velvet-hours"
+        ]
+      ],
+      "release": {
+        "mv": "mv_2v7h5voukahvbbds36psgljp2m",
+        "v": "1.0.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "4e331372ceb347c07aab46a1414ebb8063a3a378afc4aef24d535d7145a4211d"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_lysgub6bml6pegju2rwfwd6lam",
+      "o": "11a63efb56eb",
+      "ids": [
+        [
+          "kiln",
+          "ashfall-nights"
+        ]
+      ],
+      "release": {
+        "mv": "mv_2wu5kybz5crjpeleslwjcmgfvx",
+        "v": "0.2.0",
+        "api": ">=0.2.60",
+        "b": [
+          "client-21469873",
+          "client-21311402"
+        ],
+        "sha": [
+          "7d50fe486ed4952a6b281a27ffc55bab34d9b6293f16c8d06cdb9c892356631f"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_mjwxxhyauqmmeawj6ba5jpkxtj",
+      "o": "5700af387433",
+      "ids": [
+        [
+          "kiln",
+          "server-bell"
+        ]
+      ],
+      "release": {
+        "mv": "mv_ebpdededega2rj3q3nqclmji4v",
+        "v": "1.0.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "b78fb0f74425e71c8095cc9fea002c9ef3b27a1071cca0dcbe2234e8d5cd1541"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_q7hy3kmyqlxlyvqcppjvehibxs",
+      "o": "4a3e2ca452c2",
+      "ids": [
+        [
+          "kiln",
+          "packmule"
+        ]
+      ],
+      "release": {
+        "mv": "mv_zgfndhgpck67zj7zzhupzw6tsg",
+        "v": "1.3.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "9e4f39402f24b732e7770c5c7ff944fc93535e7b3b507e8a585d68c1f58ec923"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_qtkjdncrhfbo3smxigyl4czu7h",
+      "o": "894aa4c99b40",
+      "ids": [
+        [
+          "native",
+          "fogline-compass"
+        ]
+      ],
+      "release": {
+        "mv": "mv_23qlmslj4yimep4f3rnn4t5xeo",
+        "v": "1.2.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "aea5e7ce8fa01d56b94c30b1161ace17aba199fa9fe37115b84bdf0996a7faeb"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_qy2jnln2uelrgnv7l4aajb4n63",
+      "o": "87e167751fbe",
+      "ids": [
+        [
+          "kiln",
+          "steady-lanterns"
+        ]
+      ],
+      "release": {
+        "mv": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+        "v": "1.4.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "c38e9e1e393fb2fa83b18f92939c74211402676b733c3e58633f06a1b4d1b16b"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_rwqmdls56djlyfz5pmihalcbf5",
+      "o": "2b1adf943629",
+      "ids": [
+        [
+          "kiln",
+          "marker-paint"
+        ]
+      ],
+      "release": {
+        "mv": "mv_qldi6viet7oqi4f3yt4u2q4cf5",
+        "v": "0.5.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "28bc5a26527755088d68659a58cdb425f5e9eb9bd153a71616dc6617c9d9e2ce"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_snlqbfp73jrw22j6yivhghju55",
+      "o": "3bdbefcd7012",
+      "ids": [
+        [
+          "kiln",
+          "gravel-roads"
+        ]
+      ],
+      "release": {
+        "mv": "mv_xbq6eor2yqbqtk2lt6fopsyls2",
+        "v": "1.0.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "9fb11458fa2ba6d3cc5bb8a1a60dc368eac1b060ad7a71f82430d2a3679dd281"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_taip3ptucdialc2vpekm5pnhqx",
+      "o": "44fd968e8d4f",
+      "ids": [
+        [
+          "emf",
+          "mirebrook-wildlife"
+        ]
+      ],
+      "release": {
+        "mv": "mv_bmfuk5duygpgex76a5lqzspggr",
+        "v": "2.0.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "de63665f4e84e633588fb0c1ec1f6788f8c95bead10f75c3f87709747806dac7"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_w6yyewgmqyflhjflbmbkk6e3co",
+      "o": "f2cfc1588f29",
+      "ids": [
+        [
+          "kiln",
+          "stack-tally"
+        ]
+      ],
+      "release": {
+        "mv": "mv_fwzdf63crrlj7rh2cka7ycitez",
+        "v": "1.1.0",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "acab8ea46ebd4f7494445f67423f4e0e744cbcdd1a7876c04b5ec1bb08641218"
+        ]
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_y42ibxlu5mzlsmqalqe4izjs64",
+      "o": "760c7a4f6b8c",
+      "ids": [
+        [
+          "kiln",
+          "longhouse-kit"
+        ]
+      ],
+      "release": {
+        "mv": "mv_yvinnzvgyt6ez3zn6ieqykcimx",
+        "v": "1.0.4",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "fda9e385e52b28f231263811ad9e02afd7ce14a8eb249d5058c5c4271725d6a9"
+        ],
+        "c": "stale"
+      },
+      "beta": null
+    },
+    {
+      "p": "prj_ypdko37asisb3tqhla6bvprjxt",
+      "o": "8ee0f4d90e94",
+      "ids": [
+        [
+          "kiln",
+          "roofline-tools"
+        ]
+      ],
+      "release": {
+        "mv": "mv_uxosbkkjr2npl7he2xecf6lhke",
+        "v": "2.1.3",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "7d6cf2f0127815c844fdca35a8e67d1b6b19f5cbb3ce52285cc5c75f85780dd2"
+        ]
+      },
+      "beta": {
+        "mv": "mv_moqngyfhbxv7v43gzr6skldhmv",
+        "v": "2.2.0-beta.1",
+        "api": ">=0.2.60",
+        "b": [
+          "any"
+        ],
+        "sha": [
+          "a0d2c8b43c5ae0da7b6f51fa8a8c8f39d5cf282804c8ee0192b7b56afdc4e35a"
+        ]
+      }
+    }
+  ],
+  "revoked": [
+    {
+      "mv": "mv_ejmagru5dmcejekwue5x73memw",
+      "p": "prj_taip3ptucdialc2vpekm5pnhqx",
+      "why": "quarantined"
+    },
+    {
+      "mv": "mv_r4e5xrktu3soa6vfntuwbf22jb",
+      "p": "prj_ipveuec6kkdykeljtkhqddd3ab",
+      "why": "withdrawn"
+    }
+  ]
+}

@@ -25,6 +25,8 @@ mod failure;
 pub mod feed;
 pub mod keys;
 pub mod record;
+#[cfg(test)]
+mod tests;
 
 pub use answers::{Index, ModVersion, Project, ProjectRef, VersionItem, VersionsPage};
 pub use envelope::Check;

@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "minClient": "0.2.0-dev.33.18",
+  "features": [
+    "packs",
+    "blueprints",
+    "mods",
+    "feed"
+  ],
+  "cdn": "https://cdn.frostdev.io",
+  "feed": "https://kiln.nexus/api/v1/feed",
+  "shard": "https://kiln.nexus/api/v1/feed/{shard}",
+  "record": "https://kiln.nexus/api/v1/mod-versions/{id}/record",
+  "file": "https://kiln.nexus/api/v1/mod-versions/{id}/download/{n}"
+}

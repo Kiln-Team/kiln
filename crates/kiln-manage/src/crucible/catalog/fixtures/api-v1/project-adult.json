@@ -1,0 +1,114 @@
+{
+  "id": "prj_gr5bvi4cie34piolcjdxeowmw6",
+  "slug": "hearthside-portraits",
+  "url": "https://kiln.nexus/mods/hearthside-portraits",
+  "title": "Hearthside Portraits",
+  "summary": "Painted portraits for the hall walls, some of them nudes.",
+  "icon": "https://cdn.frostdev.io/im/f71b6f1452719ee2093beddb32b7b29482a4464d129d91f5c3571ec93adc3aa6",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/5963b418297984d45dbdeaf6456c4b49d4b3c92201fa213f6a303f72ccdae34b",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000002",
+    "name": "Tallow & Wick",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "kiln",
+      "label": "Kiln mod",
+      "needs": null
+    }
+  ],
+  "sides": [
+    "client"
+  ],
+  "categories": [
+    "building"
+  ],
+  "adult": true,
+  "downloads": 8120,
+  "published": "2026-11-08T12:00:00.000Z",
+  "updated": "2026-12-08T18:00:00.000Z",
+  "latest": {
+    "id": "mv_ug352b5mbwsvv7o2iyrukwinjc",
+    "version": "1.0.2",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 11,
+  "comments": 0,
+  "lang": "en",
+  "body": "## Hearthside Portraits\n\nPainted portraits for the hall walls, some of them nudes.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_3fzezxj7aiso2oerau32oxndla",
+      "url": "https://cdn.frostdev.io/im/2b95cc5d7f87ee8f6297a8b5b4d389477f79e54fc1c151bf1a4b2baa9d9ec3d6",
+      "thumb": "https://cdn.frostdev.io/im/5963b418297984d45dbdeaf6456c4b49d4b3c92201fa213f6a303f72ccdae34b",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_qrw5tqeeu5b2cn2imggz57gke7",
+      "url": "https://cdn.frostdev.io/im/3f0edc05b5ae1f1502045b65deb96eb9419e95957645e3abc070e4a5c5df500e",
+      "thumb": "https://cdn.frostdev.io/im/5be390b3dcd23ce353baf6e8bc190e75ab3304820ae9982290f436743be20ed2",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": null,
+    "name": "All rights reserved",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_ug352b5mbwsvv7o2iyrukwinjc",
+    "version": "1.0.2",
+    "channel": "release",
+    "published": "2026-12-08T18:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "client",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-08T18:01:10.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-11-07T12:00:00.000Z"
+}
