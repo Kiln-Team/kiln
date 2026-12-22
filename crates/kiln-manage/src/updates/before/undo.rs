@@ -158,17 +158,19 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
         }
         after.mods.list_mut(gone.kind).push(ProfileMod { id: gone.id.clone(), version: gone.from.version.clone(), hash: gone.from.hash.clone(), enabled: gone.enabled });
     }
-    for added in &e.added {
-        if !current(&after, added.kind, &added.id).is_some_and(|m| is(m, added)) {
-            continue;
-        }
-        let wanted = ModKind::ALL.iter().find_map(|k| after.mods.list(*k).iter()
-            .filter(|m| !(*k == added.kind && m.id == added.id) && m.enabled)
-            .map(|m| entry_of(*k, m)).find(|r| needs(dirs, r).iter().any(|(id, _)| *id == added.id)).map(|r| name_of(dirs, &r)));
-        match wanted {
-            Some(by) => notes.push(format!("{} stays: {by} needs it.", name_of(dirs, added))),
-            None => after.mods.list_mut(added.kind).retain(|m| m.id != added.id),
-        }
+    // what came along goes together: one of them stays only for a mod that stays
+    let mut leaving: Vec<&LibraryRef> = e.added.iter().filter(|a| current(&after, a.kind, &a.id).is_some_and(|m| is(m, a))).collect();
+    loop {
+        let staying: Vec<LibraryRef> = ModKind::ALL.iter().flat_map(|k| after.mods.list(*k).iter().filter(|m| m.enabled).map(|m| entry_of(*k, m)))
+            .filter(|r| !leaving.iter().any(|a| a.kind == r.kind && a.id == r.id)).collect();
+        let wanted = leaving.iter().enumerate().find_map(|(at, a)| {
+            staying.iter().find(|r| needs(dirs, r).iter().any(|(id, _)| *id == a.id)).map(|by| (at, name_of(dirs, by)))
+        });
+        let Some((at, by)) = wanted else { break };
+        notes.push(format!("{} stays: {by} needs it.", name_of(dirs, leaving.remove(at))));
+    }
+    for a in leaving {
+        after.mods.list_mut(a.kind).retain(|m| m.id != a.id);
     }
     for key in &e.switched_on {
         for k in ModKind::ALL {
