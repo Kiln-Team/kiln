@@ -45,6 +45,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `rate` | per second; at most 64 spawn per tick | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
+| `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
 | `maxCount` | alive at once, 1 to 4096 | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
@@ -104,9 +105,9 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 |---|---|---|---|---|
 | `color` | `VfxEffectParameterColor` `0x53039620`, RGBA8 sRGB | 0–3 | white | tints particles and light; alpha multiplies alpha |
 | `size` | `VfxEffectParameterFloat` `0x90b5085d` | 4–7 | 1 | particle size |
-| `speed` | float | 8–11 | 1 | start speed |
+| `speed` | float | 8–11 | 1 | start speed, and the emitter's clock for a particle with `"time": "speed"` |
 | `brightness` | float | 12–15 | 1 | particle colour and light |
-| `count` | float | 16–19 | 1 | burst and rate |
+| `count` | float | 16–19 | 1 | burst and rate. A burst keeps at least one particle above 0, and what a count above 1 adds comes only as far as `maxCount` has room at that moment |
 | `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
@@ -203,27 +204,30 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
                 "entries": 3, "emitters": 1, "killTime": 10, "loops": false, "stopAfterSeconds": 0.918,
                 "status": "registered" } ],
   "errors": [], "warnings": [], "notes": [], "refusedMods": [],
-  "budget": { "vfx": { "game": 1575, "mods": 1, "capacity": 2048 },
-              "meshes": { "game": 638, "mods": 1, "capacity": 1024 },
-              "meshBytes": { "game": 17567564, "mods": 140, "capacity": 17825792, "margin": 16384 },
+  "budget": { "vfx": { "game": 1611, "mods": 1, "capacity": 2048 },
+              "meshes": { "game": 655, "mods": 1, "capacity": 1024 },
+              "meshBytes": { "game": 17789548, "mods": 140, "capacity": 17825792, "margin": 16384 },
               "sounds": { "game": 6, "mods": 0, "capacity": 16 },
               "curves": { "game": 8, "mods": 0, "capacity": 16 } } }
 ```
 
 - `notes`: what a block chose on purpose and is still worth knowing (`gameSpriteModule`). Kiln.Blocks logs only the `warnings`.
 - `status`: `"registered"` means the game has this block with this definition; `"pending"` means it's there from the next start. A block with errors isn't listed.
-- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16. `Vfx.PlayAt` without a `lifetime` applies it on its own. It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
+- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16, at speed 1. `Vfx.PlayAt` without a `lifetime` applies it on its own; for particles with `"time": "speed"` it takes the delay and the duration at the speed the play starts with (held to 1/16 at least). It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
 - `budget`: this document alone, against the game's numbers. The boot count over all mods is what decides; `build_status` returns it in the same shape, with `"fingerprint"`.
 - The manifest rule (`clients`) is checked at boot, not here. A pending file stays until deleted, even if the mod stops defining that block.
 
 ## The limits and the checks before them
-All of these abort the game when hit. Each has a check that runs first, and a failed check logs a line.
+All of these abort the game when hit. Each has a check that runs first, and a failed check logs a line. The game's numbers below are client
+27410447's. The VFX, mesh, curve and material counts are read from the running game's `enshrouded.kfc`. The mesh memory isn't in its tables, only in the
+compressed resources, so it is a number measured per client (`GameCounts::mesh_bytes`); `test_the_rules_hold_for_every_game_mesh` checks it against
+the installed game. Blocks add 280 B of meshes at most, so a stale number refuses or lets through nothing by itself.
 
 | In the game | Limit | Check |
 |---|---|---|
-| "too many vfx resources" | 2,048; the game uses 1,575, so 473 for all mods | Budget: the whole mod is refused, and the log says which limit |
-| "too many vfx meshes" | 1,024; the game uses 638, so 386 | Budget |
-| "out of vfx mesh memory" | 17,825,792 B; the game uses 17,567,564. About 240 KB is left after a 16 KB margin | Budget. Kiln's quad takes 140 B |
+| "too many vfx resources" | 2,048; the game uses 1,611, so 437 for all mods | Budget: the whole mod is refused, and the log says which limit |
+| "too many vfx meshes" | 1,024; the game uses 655, so 369 | Budget |
+| "out of vfx mesh memory" | 17,825,792 B; the game uses 17,789,548. About 20 KB is left for all mods together after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
 | "too many streamed textures" | 16,384 slots, one reserved; the game uses 14,169, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
@@ -289,7 +293,7 @@ harness in `native/services/vfx/shaders/test`. The binding layouts: both games' 
 `bindings.json`, the layout each build gets, the late check's refusals, and a made-up layout that moves slots, whose rebuilt modules run on the harness
 at its numbers exactly as the committed ones do at theirs.
 
-With the game installed (read only, skipped otherwise): the same rules hold for all 1,575 VFX, 638 meshes and 145 textures of the client. The hand-written
+With the game installed (read only, skipped otherwise): the same rules hold for all 1,611 VFX, 655 meshes and 145 textures of the client. The hand-written
 layouts match its reflection, and the fingerprint and budget match its files.
 
 ## After a game update

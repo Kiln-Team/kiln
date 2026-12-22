@@ -20,8 +20,9 @@ Status:
   - Every cooked file decodes and re-encodes byte for byte with tools/kfc.
   - The native encoder equals the Python reference byte for byte.
   - Re-encoding vanilla sounds reproduces the game's own bytes.
-- **In game: not yet heard.** Playback is `kiln.audio` / `Kiln.Audio`. Until a real client confirms it, treat every
-  in-game claim here as unproven.
+- **In game:** inline sounds (1 s or less) and streamed sounds (longer) have been heard. Streamed sounds were silent
+  up to Kiln 0.2.0-dev.33.26. Playback is `kiln.audio` / `Kiln.Audio`; treat other in-game claims here as
+  unproven until a client confirms them.
 
 ## The rule: ship sources and a recipe, never game data
 A mod folder holds only what its author made: audio files, JSON, code. The cook runs locally:
@@ -66,7 +67,8 @@ mods/MySounds/
 - **Length:**
   - up to 1 s (48,000 frames): stored inline in the sound resource and ready at once;
   - longer: a streamed blob. The first play of a streamed sound waits for its read (`docs/re/audio.md` 3.2). For
-    instant effects keep clips at 1 s or less.
+    instant effects keep clips at 1 s or less. On Kiln 0.2.0-dev.33.26 and older a mod's streamed sound never played;
+    33.27 fixes it for packages already cooked.
 - **Levels:** the game's English voice-over sits around −28 dBFS active RMS with cue volume 0.7; UI −30, enemy
   effects −23 (`docs/re/audio.md` 1.3).
   - `"normalize": -28` sets a sound's active RMS (50 ms blocks above −50 dBFS), capped so the peak stays at or below
@@ -211,6 +213,11 @@ python3 tools/soundcook/soundcook.py recipe mods/MySounds/assets/cook.json --che
   `--check` tests exactly that, without the game. The report also records each input's sha256 and layout and the
   game's version and exe sha256, so a launcher can re-cook overrides after a game update. A game update that removes
   a vanilla cue stops the cook with "input … is not in …".
+- **A game sound that is gone** (since 0.2.0-dev.33.27). When a game update takes away one of the game's sounds that a
+  cue names as a take (its GUID, or an `@input` used only as a take), the cue is cooked with the takes that are left and
+  the cook prints `warning: this game build no longer has …`. It still fails when none is left, and for any other
+  missing take: a mistyped GUID, or a sound of your own that is missing. Kiln knows the game's sounds by a list it
+  carries (`tools/soundcook/types/game-sounds.bin`).
 
 Single files, to try settings:
 ```sh
@@ -229,7 +236,8 @@ Each output is decoded again with tools/kfc and checked:
   - 48,000 Hz, FramelessQOA;
   - QOA size = ceil(frames/20)·8·channels;
   - inline exactly when ≤ 48,000 frames;
-  - the streamed ContentHash is kiln.assets' hash of the blob;
+  - the streamed ContentHash is kiln.assets' key of the blob (kiln.assets serves the sound under the game's own hash,
+    [assets.md](../services/assets.md) "Sound blobs");
   - clipping ≤ 0.1 % of samples;
   - SNR of the decoded audio against what was encoded. Below 6 dB fails; below 30 dB warns, which is normal for
     noise-like sources (wind, rain): listen with `soundcook.py wav`;
@@ -315,8 +323,8 @@ Its managed part logs one PASS/FAIL line per check:
 - where kiln.assets runs, each voice-over reads back as cooked.
 
 ## Limits
-- **Not heard in game yet.** Serving works the way it does for models: the sound system looks resources and blobs up
-  through the slots kiln.assets hooks (`docs/re/audio.md` 3.2). Playback still needs a real client.
+- **In game.** Inline sounds (1 s or less) have been heard, and since Kiln 0.2.0-dev.33.27 streamed ones too. Up to
+  33.26 the game's loader refused those.
 - **Loops.** FramelessQOA stores no predictor state, so a loop can only restart from the encoder's start state, as
   a first play does. The cook codes a loop's first slice from silence; a loop that starts near zero comes out
   cleanest. How the game's mixer restarts a looping instance is not verified (client checklist).

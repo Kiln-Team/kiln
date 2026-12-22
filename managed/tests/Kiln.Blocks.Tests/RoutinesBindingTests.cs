@@ -590,7 +590,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var legacy = RoutineRegistry.Find(_day)!.Plan;
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
         {
-            Windows = [new(0, 0, new JobTask("mill", 2, 1, 0), AllDay: true)],
+            Windows = [new(0, 0, new JobTask { Station = "mill", Radius = 2, Height = 1, Minutes = 0 }, AllDay: true)],
         });
         var plan = RoutineRegistry.Find(handle)!.Plan;
         book.Record(7, ModId, legacy, false, 5);
@@ -619,7 +619,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "journey", new RoutineBlock
         {
             Version = 2,
-            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
         });
         var plan = RoutineRegistry.Find(handle)!.Plan;
         book.Record(8, ModId, plan, false, 5);
@@ -654,7 +654,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         var book = UseBook();
         var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
         {
-            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
         });
         RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
         RoutineTravelDriver.Flags = () => 0;
@@ -721,6 +721,47 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Assert.DoesNotContain(Calls, c => c.Function == "remove");                // nothing in kiln.routines to remove
         var e = Assert.IsType<RoutineAssignmentChangedEvent>(_events[^1]);
         Assert.Equal(("Removed", RoutineAssignmentState.Removed, 4ul), (e.Reason, e.After.Assignment, e.After.Revision));
+    }
+
+    // What Kiln still runs of a mod as it takes it down (the retired instance on the tick) drops a saved routine of the mod
+    // that waits to be bound again, as on 33.23. Nothing is claimed or queued for the leaving owner: kiln.routines drops an
+    // unloading owner's queued changes, and takes its routines off the villagers when the owner is revoked. Once a reload of
+    // the mod runs, the row is that instance's and the old one changes nothing.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mods_own_clean_up_still_drops_a_saved_routine_the_restart_refused(bool reloaded)
+    {
+        // a mod id of its own: the other tests' instances of routine-test stay loaded, and would count as a reload
+        var id = reloaded ? "routine-reloaded" : "routine-cleanup";
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", ""), ModOwner, "");
+        HostAccess.Current = mod;
+        try
+        {
+            var day = Define(new ModBlocks(id, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+            var book = UseBook();
+            RoutineSaves.OwnerLoaded = m => m == id;
+            RoutineSaves.OwnerOf = m => m == id ? ModOwner : 0;
+            var plan = RoutineRegistry.Find(day)!.Plan;
+            book.LastRevision = 3;
+            book.Assignments.Add(new SavedRoutine { NpcId = 7, Owner = id, Key = plan.Key, PlanVersion = plan.Version, ContentHash = "changed", Revision = 3 });
+            RoutineSaves.Tick();
+            mod.Retire();                                                    // HostAccess.Current is still the instance
+            var claims = Claims.Count;
+            if (reloaded) HostAccess.CreateContext(new ModInfo(id, id, "1", ""), ModOwner + 1, "");
+            var removed = Routines.Remove(_villager);
+            Assert.True(removed.IsCompletedSuccessfully);
+            Assert.Equal(reloaded ? new RoutineResult(false, "Revoked", 7, 0) : new RoutineResult(true, null, 7, 4), removed.Result);
+            Assert.Equal(reloaded ? 1 : 0, book.Assignments.Count);
+            Assert.Equal(claims, Claims.Count);
+            Assert.DoesNotContain(Calls, c => c.Function == "remove");
+            // with nothing saved to drop, it answers Revoked as before
+            Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), Routines.Remove(_villager).Result);
+        }
+        finally
+        {
+            RoutineRegistry.Forget(id);
+        }
     }
 
     [Fact]

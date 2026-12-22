@@ -792,7 +792,7 @@
         "sigdb/symbols/client.d/stations-craft-ui.json:29",
         "native/services/items/stations.cpp:7363-7379",
         "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:153",
-        "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:801"
+        "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:803"
       ],
       "confidence": "checked",
       "note": "No binder of its own: the code checks feat(\"stations.craft_ui\") and lowers crafting.source_ui alongside (native/services/items/stations.cpp:6036, 6040). Same symbol set as stations.craft_ui in sigdb."
@@ -5103,15 +5103,15 @@
         {
           "symbol": "WorldDestroy",
           "mode": "observe",
-          "at": "native/core/src/tick.cpp:1121"
+          "at": "native/core/src/tick.cpp:1132"
         }
       ],
       "api": [
         "World lifecycle events"
       ],
       "evidence": [
-        "native/core/src/tick.cpp:1014-1025",
-        "native/core/src/tick.cpp:1119-1123"
+        "native/core/src/tick.cpp:1025-1036",
+        "native/core/src/tick.cpp:1130-1134"
       ],
       "confidence": "checked",
       "note": "the WorldDestroy detour waits for the world's jobs, then calls on with the same argument (it reads the world's kind byte only)"

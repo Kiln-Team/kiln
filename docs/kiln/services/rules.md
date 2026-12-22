@@ -185,7 +185,8 @@ only this waiver stays off, its reason is logged once, and the other Creative ru
   (`ClientOf` says `Simulated`).
 - **Creative mode** is this service's too: `Creative.Set(player, on)` → `CreativeResult(Ok, On, Message)`,
   `Creative.IsOn`, `Creative.Players`, `Creative.Status()`, and the `/creative` command (docs/kiln/commands.md). It is
-  the `creative` preset as one Kiln-owned rule set per player; it ends with off, a leave, or the world closing.
+  the `creative` preset as one Kiln-owned rule set per player; it ends with off, a leave, or the world closing. Since 1.0
+  a mod that has already unloaded cannot turn it on (`Ok` false, the message says so); it can still turn it off.
 - **NoClip** has its own switch here: `NoClip.Set(player, on)` and `NoClip.SetQuietly(player, on)` (no routine chat
   notices; since 0.2.0-dev.32.9) → `NoClipResult(Ok, On, Reason, Message)`, `NoClip.Of(player)` → `NoClipState`,
   `NoClip.Available`, `PlayerNoClipEndedEvent`, and the `/noclip` command (see "NoClip" below).
@@ -223,7 +224,8 @@ The limits are:
 `allowInvulnerable`, `allowWater`, `minBuildCost`, `maxDigDamage`, `maxHealthFloor`, `maxStaminaFloor`, `maxManaFloor`,
 `allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s; any
 other value also holds a Creative boost strength's final speed, see "Glider boost strength"), `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
-`allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (**false** by default),
+`allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (true since
+0.2.0-dev.33.27, false before; see "Character flight"),
 `allowNoClip` (**false** by default: a tool for admins and for debugging), `minSkillCost` (0..1, default 0: the lowest
 `SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30), `maxToolRadius` (1..4, default 4:
 the largest `DigRadius`, `RakeRadius`, `OvergrowthRadius`, `DecayRadius` any rule set may give; 1 turns larger radii off,
@@ -1105,9 +1107,15 @@ seen the teleport", never as a false `Landed`.
 
 ## Character flight
 `PlayerRules.CharacterFlight` (`Off`, `Unlimited`, `BuildingArea`; JSON `"characterFlight": "Unlimited"`) lets the
-character itself fly, unlike the game's building fly mode. **Off on every server** until its `rules.json` sets
-`"allowCharacterFlight": true` (new; tested on fewer setups than the rest). Creative mode turns it on per player from the
-menu, `/creative flight unlimited|buildingarea|off [player]` or `Creative.SetFlight(player, mode)`; any rule set can
+character itself fly, unlike the game's building fly mode. Nobody flies until Creative mode or a
+rule set turns it on for them, and `"allowCharacterFlight": false` in the server's `rules.json` forbids it for everyone.
+Since 0.2.0-dev.33.27 the file allows it by default. An existing `rules.json` in which that line still stands as an older
+Kiln wrote it (`false`, Kiln's comment above it, nothing added) is changed to `true` once, and kiln.log says so. A `false`
+you set after that stays. Only the old text brings the change back: a restored backup, or 33.26 or older run in between.
+A `false` with a comment of your own above it stays in every case.
+
+Creative mode turns it on per player: in the menu (every player who is in Creative mode can, not only admins), with
+`/creative flight unlimited|buildingarea|off [player]` or `Creative.SetFlight(player, mode)`; any rule set can
 ask for it too (an explicit `Off` wins, then the widest mode). Like the glider it runs in the player's prediction, so
 it is held back until the game confirms its flight hooks on Kiln's v4 rules channel.
 
@@ -1245,7 +1253,7 @@ A lab (a spawned player character, its PlayerInput's held bits written by the te
 on): `character flight: state rva 0x1e043f, gravity 0xa0f1f, mover 0x1d09d0`, `airborne with the rule, the character
 takes off: state 11, 20.0 m up`, `it hovers with no input: +0.00 m over 50 steps`, `holding jump climbs: +11.0 m over 30
 steps`, `holding sneak sinks and lands it: state 0, grounded True`, `turned off in the air, it falls: -8.6 m over 20
-steps`. Without `allowCharacterFlight`: `Character flight stays off ... this server's rules.json does not allow it`.
+steps`. With `"allowCharacterFlight": false`: `Character flight stays off ... this server's rules.json does not allow it`.
 
 ### Vertical speed (since 0.2.0-dev.33.23)
 How fast the flight goes up and down is a rule: `PlayerRules.FlightVerticalSpeed` in m/s (null = 8, the speed before
@@ -1375,9 +1383,10 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
   notices. Both return the same `NoClipResult`, including its message, and follow the same permission, policy, rule
   ownership and collision-restoration rules. Safety notices that come with `PlayerNoClipEndedEvent` (death, teleport or
   being returned to open space, including after rejoining) are still sent after a silent toggle.
-- `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client` or `denied`) when the server's rules.json does not
-  allow it, when the player's game has no Kiln or has not confirmed the hook, or when another rule set says
-  `NoClip = false` for the player. Turning it off never throws.
+- `NoClip.Set` refuses (`Ok` false, `Reason` `policy`, `client`, `denied` or `unloaded`) when the server's rules.json does
+  not allow it, when the player's game has no Kiln or has not confirmed the hook, when another rule set says
+  `NoClip = false` for the player, or (since 1.0) when the mod that asks has already unloaded. Turning it off never throws,
+  and still works from a mod's unload code.
 - `/noclip` (toggles for the one who runs it), `/noclip on|off [player]`, `/noclip status`: Kiln's command, permission
   node `kiln.command.noclip`, level Admin (a hosted world's host and the console have it).
 

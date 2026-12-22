@@ -64,9 +64,9 @@ constexpr ContentHash kGameSpriteModule{25472, 3784673541u, 3277134358u, 3282807
 // Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
 // mod that would overflow gets nothing registered.
 struct GameCounts {
-    // vfx and meshes: client 27410447 (svn 1326332), used when this game's own can't be read.
+    // vfx, meshes and mesh_bytes: client 27410447 (svn 1326332). The counts are the fallback for a game whose directory can't be read.
     uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
-    uint64_t mesh_bytes = 17567564;  // svn 1287369: the sum of every VfxMeshResource blob, all loaded at init
+    uint64_t mesh_bytes = 17789548;  // the sum of every VfxMeshResource blob, all loaded at init. Not in the directory's tables: measured per build
     // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
     uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
     uint32_t streamed_textures = 14169;   // distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
@@ -284,6 +284,7 @@ struct ParticleDef {
     uint32_t burst = 0;
     float rate = 0, duration = 0, delay = 0;
     bool has_duration = false, loop = false;
+    bool speed_time = false; // "time": "speed": the emitter's clock runs at the play's speed (KE_FLAG_SPEED_TIME)
     uint32_t max_count = 0;  // 0: derived
     Rangef life{1, 1}, speed{1, 1}, spin, roll;  // spin and roll in radians
     uint32_t spread = 0;     // KS_SPREAD_*
@@ -686,12 +687,22 @@ bool builtin_mesh(const std::string& name, BuiltMesh* out);
 // 28*V + 2*I padded to a multiple of 28. Exposed for lint and tests.
 Bytes pad_mesh_blob(Bytes blob);
 
+// How long a one-shot runs. What an emitter with "time": "speed" takes to spawn everything depends on the play's speed; its last particles
+// then live as long as ever.
+struct PlayLength {
+    float fixed = 0;                    // seconds, whatever the speed
+    float emission = 0, after = 0;      // of the emitters on the play's clock: the longest delay and duration at speed 1, and the longest rest
+    // Seconds at that speed. Below 1/KX_MAX_FACTOR (0 too, where such an emitter stands still) it counts as that: an effect that nobody stops has an end.
+    float at(float speed) const;
+};
+
 // The bytes of one VfxResource, with `mesh_of` and `tex_of` giving the GUIDs of what a particle names.
 struct BuiltVfx {
     Guid guid;
     Bytes resource;
     uint32_t entries = 0, emitters = 0, kill_time = 0, max_count_total = 0;
     float stop_after = -1;   // seconds until Kiln should stop a one-shot play. < 0: it runs until stopped
+    PlayLength length;       // the same, for a play at any speed
     bool loops = false;
 };
 // `modules`: the module set its particles name (null: the committed modules). `decal_guids`: the RenderDecal of each of def.decals.
@@ -715,6 +726,7 @@ struct BuiltBlock {
     uint32_t entries = 0, emitters = 0, kill_time = 0;
     uint32_t decals = 0;  // ground decals it draws (0 when they are off)
     float stop_after = -1;
+    PlayLength length;
     bool loops = false;
     uint64_t definition = 0;  // a hash of the block's JSON: a same definition need not be rebuilt
 };
@@ -897,7 +909,7 @@ bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* ou
 bool read_game_materials(const std::string& path, std::set<Guid>* out);
 // Whether the directory lists a content blob.
 bool kfc_has_content(const std::string& path, const ContentHash& hash);
-// GameCounts for this game: counts from the bundles, the rest from the values measured on the fingerprint's build.
+// GameCounts for this game: counts from the bundles, the rest from the values measured on the build GameCounts names.
 GameCounts game_counts_from(const std::map<uint32_t, KfcBundle>& bundles);
 
 }  // namespace kvb

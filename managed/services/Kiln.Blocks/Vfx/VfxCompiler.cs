@@ -13,8 +13,8 @@ namespace Kiln;
 
 internal static partial class Compiler
 {
-    /// <summary>The room for new VFX when the game's own count isn't known: its 2,048 less the 1,575 it has. The builder reads the real one.</summary>
-    internal const int VfxRoom = 2048 - 1575;
+    /// <summary>The room for new VFX when the game's own count isn't known: its 2,048 less the 1,611 it has (client 27410447). The builder reads the real one.</summary>
+    internal const int VfxRoom = 2048 - 1611;
 
     private static readonly JsonSerializerOptions VfxWrite = new()
     {
@@ -34,13 +34,13 @@ internal static partial class Compiler
         var guid = BlockIds.Derive(mod, "vfx", v.Was ?? name);
         VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's six for it (WithVfxParameters, VfxCarried)
         var definition = VfxDefinition(v);
-        var (seconds, loops) = VfxTiming.Of(v);
+        var (length, loops) = VfxTiming.Length(v);
         // the relay sends a running effect with decals to players who come later (VfxRelay.Resend)
-        VfxRelay.NoteDecals(guid, v.Decals is { Count: > 0 } ? loops ? VfxRelay.LoopKillSeconds : seconds : null);
+        VfxRelay.NoteDecals(guid, v.Decals is { Count: > 0 } ? loops ? new(VfxRelay.LoopKillSeconds) : length : null);
         low.Json["vfx"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
         low.Json["loops"] = loops;
-        if (!loops) low.Json["seconds"] = Math.Round(seconds, 3);
+        if (!loops) low.Json["seconds"] = Math.Round(length.At(1), 3);
 
         var handle = new VfxBlockHandle(mod, name, guid, v, VfxBlockStatus.NotHere);
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one

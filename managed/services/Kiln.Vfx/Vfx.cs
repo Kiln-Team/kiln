@@ -842,8 +842,8 @@ public static unsafe partial class Vfx
     /// <summary>The handle's state. Client: kiln.vfx's. Server (since 1.0, a relayed handle): as the server knows it,
     /// <see cref="VfxState.Playing"/> until <see cref="Stop"/>, its mod unloading, its hosted world closing
     /// (<see cref="VfxEndReason.WorldEnded"/>) or its lifetime (60 s for a one-shot without one: the server has no VFX to ask its
-    /// length), then <see cref="VfxState.Stopped"/> for 60 s (sooner past 2,048 records, which
-    /// drop the ended ones first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
+    /// length), then <see cref="VfxState.Stopped"/> for 60 s (less when the server relayed so many effects that it holds more
+    /// than 32,768: the ended ones go first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
     /// that has unloaded. Any thread.</summary>
     /// <seealso cref="Stop"/>
     [AnyThread]
@@ -1192,7 +1192,10 @@ internal static unsafe class VfxCore
     /// <summary>Kiln's play parameter <c>age</c>, by name and type.</summary>
     public static bool IsAge(VfxParam param) => param.Hash == AgeHash && param.Type == VfxLayouts.TypeFloat;
 
-    private static readonly uint AgeHash = VfxParam.Fnv1a("age");
+    /// <summary>Kiln's play parameter <c>speed</c>, by name and type.</summary>
+    public static bool IsSpeed(VfxParam param) => param.Hash == SpeedHash && param.Type == VfxLayouts.TypeFloat;
+
+    private static readonly uint AgeHash = VfxParam.Fnv1a("age"), SpeedHash = VfxParam.Fnv1a("speed");
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> AgeRefused = new();
 
     /// <summary>A Set of <c>age</c> on a running Kiln effect changes nothing: the modules read it when the effect starts. Once per mod.</summary>

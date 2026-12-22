@@ -5,6 +5,7 @@
 // such sound when the game sends it there; mods hear it through Audio.OnGamepadVibration, Kiln's own "Controller rumble"
 // setting through GameRumble. One native subscription (Kiln's own owner) serves every managed handler; it exists only while
 // a handler does (kiln.audio hooks the game only while someone listens). docs/kiln/services/audio.md, docs/re/pad-rumble.md.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -61,10 +62,14 @@ public static class Audio
     ///     PadRumble.Play(e.Controller, 0.5f * e.Intensity, 0.2f * e.Intensity, TimeSpan.FromMilliseconds(150), fade: true));
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose handler this is
     public static IDisposable OnGamepadVibration(Action<GamepadVibrationEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GamepadVibrations.Add(ModContext.CurrentMod, handler);
+        // a late call adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+        return ModContext.TryCaller("Audio.OnGamepadVibration", Assembly.GetCallingAssembly(), out var mod, handler)
+            ? GamepadVibrations.Add(mod, handler)
+            : GamepadVibrations.Nothing(mod);
     }
 }
 
@@ -82,12 +87,16 @@ internal static unsafe class GamepadVibrations
     }
 
     private static readonly object Lock = new();      // the handler list (the callback never takes it)
-    private static readonly object SyncLock = new();  // the native subscription (never taken inside the callback)
+    private static readonly object SyncLock = new();  // the native subscription state and pending unsubscribes (never held across UnsubscribeVibration)
+    private static readonly Queue<(nint Table, ulong Handle)> PendingUnsubs = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static Sub[] _subs = [];
-    private static ulong _native;  // the subscription's handle (0: none)
-    private static int _probe;     // 1: subscribe answered OK once; -1: UNAVAILABLE; 0: not asked
-    private static int _faults;    // the callback's own faults, logged once
+    private static ulong _native;       // the subscription's handle (0: none)
+    private static ulong _subSeq;       // monotonic generation passed as user* to SubscribeVibration
+    private static ulong _activeSubId;  // generation allowed to dispatch in OnVibration (0: none)
+    private static bool _unsubRunning;  // serializes background UnsubscribeVibration calls (at most one at a time)
+    private static int _probe;          // 1: subscribe answered OK once; -1: UNAVAILABLE; 0: not asked
+    private static int _faults;         // the callback's own faults, logged once
     [ThreadStatic] private static int _dispatching;
 
     /// <summary>Handlers now.</summary>
@@ -127,18 +136,30 @@ internal static unsafe class GamepadVibrations
         var sub = new Sub(mod, handler);
         lock (Lock)
         {
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (!mod.TryOnRetiring(() => Retire(mod)))
+                {
+                    ModContext.LateCall("Audio.OnGamepadVibration", mod);
+                    sub.Removed = true;
+                    return sub;
+                }
+                Watched.Add(mod);
+            }
             _subs = [.. _subs, sub];
-            if (mod is not null && Watched.Add(mod))
-                mod.Retiring += () => Retire(mod);
         }
         if (mod is { Alive: false })
         {
-            Retire(mod);  // retirement may have taken its callback snapshot before the hook above
+            Retire(mod);  // it is being retired: its cleanup may have run already
             return sub;
         }
         Sync();
         return sub;
     }
+
+    /// <summary>What a late call gets: a handle that holds nothing (disposing it does nothing).</summary>
+    internal static Sub Nothing(ModContext? mod) => new(mod, static (_, _) => { }) { Removed = true };
 
     internal static void Remove(Sub sub)
     {
@@ -163,8 +184,9 @@ internal static unsafe class GamepadVibrations
         Sync();
     }
 
-    /// <summary>The native subscription follows the handlers: there while one is. Inside the callback (a handler disposing
-    /// itself) it is done on a worker: unsubscribe waits for a call in flight to end.</summary>
+    /// <summary>The native subscription follows the handlers: there while one is. Unsubscribes run serialized on a
+    /// ThreadPool worker outside SyncLock so a blocked sound-thread callback cannot stall Dispose, Retire, or a later
+    /// Subscribe on the tick thread.</summary>
     private static void Sync()
     {
         if (_dispatching > 0)
@@ -173,14 +195,18 @@ internal static unsafe class GamepadVibrations
             return;
         }
         if (!AudioNative.HasVibration) return;
+        var startWorker = false;
         lock (SyncLock)
         {
             var want = Volatile.Read(ref _subs).Length > 0;
             var t = AudioNative.T;
+            if (t == null) return;
             if (want && _native == 0)
             {
+                var subId = ++_subSeq;
                 var h = 0UL;
-                var rc = t->SubscribeVibration(0, &OnVibration, null, &h);
+                Volatile.Write(ref _activeSubId, subId);
+                var rc = t->SubscribeVibration(0, &OnVibration, (void*)subId, &h);
                 if (rc == AudioNative.Ok)
                 {
                     Volatile.Write(ref _native, h);
@@ -188,14 +214,51 @@ internal static unsafe class GamepadVibrations
                 }
                 else
                 {
+                    Volatile.Write(ref _activeSubId, 0UL);
                     if (rc == AudioNative.Unavailable) _probe = -1;
                     AudioLog.Info($"the game's vibration sounds are not reported here (kiln.audio subscribe_vibration: {rc})");
                 }
             }
             else if (!want && _native != 0)
             {
-                t->UnsubscribeVibration(_native);
+                var handle = _native;
                 Volatile.Write(ref _native, 0UL);
+                Volatile.Write(ref _activeSubId, 0UL);
+                PendingUnsubs.Enqueue(((nint)t, handle));
+                if (!_unsubRunning)
+                {
+                    _unsubRunning = true;
+                    startWorker = true;
+                }
+            }
+        }
+        // Unsafe: the worker serves every mod, so it must not run as the one whose Dispose started it
+        if (startWorker) ThreadPool.UnsafeQueueUserWorkItem(static _ => DrainUnsubscribes(), null);
+    }
+
+    private static void DrainUnsubscribes()
+    {
+        while (true)
+        {
+            nint table;
+            ulong handle;
+            lock (SyncLock)
+            {
+                if (PendingUnsubs.Count == 0)
+                {
+                    _unsubRunning = false;
+                    Monitor.PulseAll(SyncLock);
+                    return;
+                }
+                (table, handle) = PendingUnsubs.Dequeue();
+            }
+            try
+            {
+                ((AudioNative.Table*)table)->UnsubscribeVibration(handle);
+            }
+            catch (Exception e)
+            {
+                AudioLog.Warn($"vibration unsubscribe {handle}: {e.Message}");
             }
         }
     }
@@ -205,6 +268,7 @@ internal static unsafe class GamepadVibrations
     {
         try
         {
+            if ((ulong)user != Volatile.Read(ref _activeSubId)) return;
             Dispatch(v);
         }
         catch (Exception e)
@@ -277,9 +341,26 @@ internal static unsafe class GamepadVibrations
             (v->Flags & AudioNative.VibrationExtraRumble) != 0, PadRumble.ActiveController, listener);
     }
 
+    /// <summary>Tests: waits until any background native unsubscribes have drained.</summary>
+    internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 30_000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        lock (SyncLock)
+        {
+            while (_unsubRunning || PendingUnsubs.Count > 0)
+            {
+                var left = (int)(deadline - Environment.TickCount64);
+                if (left <= 0) return false;
+                Monitor.Wait(SyncLock, left);
+            }
+            return true;
+        }
+    }
+
     /// <summary>Tests: no handlers, no subscription, nothing asked.</summary>
     internal static void ResetForTests()
     {
+        WaitUnsubscribeIdleForTests();
         lock (Lock)
         {
             _subs = [];
@@ -288,7 +369,9 @@ internal static unsafe class GamepadVibrations
         lock (SyncLock)
         {
             _native = 0;
+            Volatile.Write(ref _activeSubId, 0UL);
             _probe = 0;
+            PendingUnsubs.Clear();
         }
         _faults = 0;
     }
