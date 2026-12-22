@@ -3,8 +3,8 @@
 //   bun scripts/catalog-off-check.ts <dist dir or file>...
 //
 // Looked for: the site's address, its test ids, CSS classes and button ids, and its words in every language (a text
-// with a {placeholder} by its longest piece). A text that today's launcher has anywhere else is left out: it proves
-// nothing. Exit 0 clean, 1 hits, 2 bad use. A launcher binary carries its front end compressed: look at dist.
+// with a {placeholder} by its longest piece). A few words that today's launcher has anywhere else ("Install anyway") are
+// left out: they prove nothing. A whole sentence never is: one that stands elsewhere too was copied. Exit 0 clean, 1 hits, 2 bad use. A launcher binary carries its front end compressed: look at dist.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -39,13 +39,16 @@ const elsewhere = files(src)
   .map((f) => readFileSync(f, "utf8"))
   .join("\n");
 
+// Chinese, Japanese and Korean say in 6 characters what takes 14 in English
+const CJK = /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/;
+const atLeast = (v: string, cjk: number, other: number) => v.length >= (CJK.test(v) ? cjk : other);
+
 const words = join(src, "modInstall", "site", "words");
 const own = readdirSync(words)
   .flatMap((f) => values(JSON.parse(readFileSync(join(words, f), "utf8"))))
   .map(piece)
-  // Chinese, Japanese and Korean say in 6 characters what takes 14 in English
-  .filter((v) => v.length >= (/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(v) ? 6 : 14))
-  .filter((v) => !elsewhere.includes(v));
+  .filter((v) => atLeast(v, 6, 14))
+  .filter((v) => atLeast(v, 24, 36) || !elsewhere.includes(v));
 if (own.length < 100) {
   console.error(`only ${own.length} texts to look for in ${words}`);
   process.exit(2);
