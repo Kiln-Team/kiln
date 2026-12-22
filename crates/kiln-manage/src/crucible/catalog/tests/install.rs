@@ -9,10 +9,12 @@ use crate::crucible::catalog::server::{self, ServerPlan, ServerView};
 use crate::library;
 use crate::server::add::{AddOptions, add_with};
 use crate::server::instance::{InstanceKind, ServerInstance, ServerRunner};
-use crate::manifest::ModKind;
+use crate::manifest::{ModKind, UpdatesSpec};
 use crate::modpack::pack;
 use crate::task::NoProgress;
 use crate::updates::apply::{self, Outcome, Plan};
+use crate::updates::receipt;
+use crate::updates::status::SourceOrigin;
 
 fn link(slug: &str, mv: Option<&str>) -> ModLink {
     ModLink { slug: slug.into(), version: mv.map(str::to_string) }
@@ -576,12 +578,14 @@ fn a_part_from_elsewhere_and_a_version_published_twice_are_told_apart() {
 #[test]
 fn a_linked_mod_from_another_source_still_asks() {
     let mut w = world("linked");
-    let lamp = w.from_file(&["lamp"], "0.9.0", "mine");
+    w.from_file(&["lamp"], "0.9.0", "mine");
     w.publish(new("lamps", "1.0.0", &["lamp"]));
     w.check();
     assert!(w.answer("lamp", true));
     assert_eq!(w.row("lamps"), Row::Older { have: "0.9.0".into() });
-    crate::updates::receipt::capture_github(&w.b.dirs, &lamp, "ember/lamp", "1", "v0.9.0", "2", &"b".repeat(64)).unwrap();
+    // (what a check writes down of a mod that names its GitHub page)
+    let github = UpdatesSpec::Github { repository: "ember/lamp".into(), tag_pattern: "v{version}".into(), asset: None, channel: Default::default() };
+    receipt::update(&w.b.dirs, |f| { f.accept(ModKind::Kiln, "lamp", &github, SourceOrigin::Manifest, 1_800_000_000); (true, ()) }).unwrap();
     assert_eq!(w.row("lamps"), Row::Elsewhere { have: "0.9.0".into(), from: From::Github, newer: false });
 }
 

@@ -17,7 +17,7 @@ use crate::updates::apply::{
 };
 use crate::updates::github_select::{self, Declared};
 use crate::updates::receipt::{ReceiptFile, ReceiptProvider};
-use crate::updates::status::Compatibility;
+use crate::updates::status::{Compatibility, Provider};
 use crate::{Error, ErrorCode, Result};
 use serde::Serialize;
 
@@ -389,12 +389,10 @@ impl Copies<'_> {
     }
 
     /// Not this project's, as far as Kiln knows: only the player's yes puts this version in its place. (A mod the player
-    /// linked to the project is its own, unless the copy came from another source.)
+    /// linked to the project is its own, unless it has another source.)
     pub fn elsewhere(&self, site: &Site, r: &LibraryRef) -> bool {
-        match site.same_source(r, self.project) {
-            Some(same) => !same,
-            None => self.receipts.manual(r.kind, &r.id).is_some() || !self.ledger.linked(r).is_some_and(|a| a.project == self.project),
-        }
+        let known = self.ledger.of(r).is_some() || self.ledger.linked(r).is_some_and(|a| a.project == self.project);
+        !known || site.elsewhere(r, self.project)
     }
 
     /// The version a copy has: the download's number where Kiln knows it, else the mod's own.
@@ -413,12 +411,9 @@ impl Copies<'_> {
 
     pub fn came_from(&self, r: &LibraryRef) -> From {
         let provider = self.receipts.receipt(r).map(|x| x.provider);
-        let source = self.receipts.source(r.kind, &r.id).and_then(|s| s.spec.as_ref());
-        match (provider, source) {
-            (Some(ReceiptProvider::Github), _) => From::Github,
-            (Some(ReceiptProvider::Nexus), _) => From::Nexus,
-            (_, Some(crate::manifest::UpdatesSpec::Github { .. })) => From::Github,
-            (_, Some(crate::manifest::UpdatesSpec::Nexus { .. })) => From::Nexus,
+        match (provider, self.receipts.source(r.kind, &r.id).map(|s| s.identity.provider)) {
+            (Some(ReceiptProvider::Github), _) | (_, Some(Provider::Github)) => From::Github,
+            (Some(ReceiptProvider::Nexus), _) | (_, Some(Provider::Nexus)) => From::Nexus,
             _ => From::File,
         }
     }
