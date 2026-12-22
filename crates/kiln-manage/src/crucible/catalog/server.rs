@@ -2,7 +2,7 @@
 //! the download into the Library ([`fetch`]). Putting it on the server is the server's own add flow, with its own
 //! questions (`server::add`): nothing here writes into a server's folder.
 
-use super::install::{Also, Copies, FilePart, Found, From, Row, Stopped, key};
+use super::install::{Also, Copies, FilePart, Found, From, Row, Stopped, changed, has_core, key};
 use super::updates::{Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
@@ -45,7 +45,7 @@ pub struct ServerPlan {
     mods: Vec<(ModKind, String)>,
     /// From the site: a mod's name and its version there.
     site: Vec<(String, Source)>,
-    /// Already in the Library.
+    /// Needed mods the Library has.
     library: Vec<LibraryRef>,
 }
 
@@ -88,7 +88,7 @@ fn as_profile(instance: &ServerInstance, have: &[ServerMod]) -> Profile {
 /// Why the Kiln on the server rules the version out. A server with a Kiln Kiln cannot name is not ruled out.
 fn kiln_stops(ctx: &Ctx, instance: &ServerInstance, found: &Found, mods: &[(ModKind, String)]) -> Result<Option<Row>> {
     let dir = instance.local_dir()?;
-    if !dir.join("kiln").join("kiln-core.dll").is_file() {
+    if !has_core(dir) {
         return Ok(Some(Row::NoKiln));
     }
     let game = GameInstall {
@@ -111,13 +111,12 @@ fn kiln_stops(ctx: &Ctx, instance: &ServerInstance, found: &Found, mods: &[(ModK
 /// What the window says about `instance`, and what its button brings into the Library before the server's add flow
 /// runs. Reads only.
 pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) -> Result<(ServerView, ServerPlan)> {
-    let dirs = ctx.dirs;
     let record = &found.record;
     let project = found.project.id.as_str();
     let have = crate::server::control::mods(instance)?;
     let ledger = site.ledger();
     let receipts = site.receipts()?;
-    let copies = Copies { dirs, ledger: &ledger, receipts: &receipts, project, record };
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
     let all = mods_of(record);
     if all.is_empty() {
         return Err(Error::new(ErrorCode::Unsupported, "This is a kind of mod this Kiln doesn't know. Update Kiln first."));
@@ -129,25 +128,23 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
         .filter_map(|(k, id)| have.iter().find(|m| kind_of(m) == *k && m.id.eq_ignore_ascii_case(id)))
         .collect();
     let is_this = |m: &ServerMod| m.source.as_ref().is_some_and(|r| copies.is_this(r));
-    // by hand: nothing says it is this project's
-    let of_this = |m: &ServerMod| m.source.as_ref().is_some_and(|r| copies.of_this_project(r));
-    let version = |m: &ServerMod| {
-        m.source.as_ref().and_then(|r| ledger.of(r)).map(|c| c.version.clone()).or_else(|| m.version.clone()).unwrap_or_default()
-    };
-    let held: Vec<Option<LibraryRef>> = mods.iter().map(|(k, id)| copies.held(*k, id)).collect();
+    let version = |m: &ServerMod| m.source.as_ref().map_or_else(|| shown(m.version.as_deref().unwrap_or_default()), |r| copies.version(r));
+    let held = site.held(record).is_some();
 
-    let mut row = if let Some(first) = present.first() {
-        if present.len() == mods.len() && present.iter().all(|m| is_this(m)) {
-            Row::Same { key: key(kind_of(first), &first.id) }
-        } else if let Some(other) = present.iter().find(|m| !of_this(m)) {
-            let from = other.source.as_ref().map_or(From::File, |r| copies.came_from(r));
-            Row::Elsewhere { have: version(other), from }
-        } else if newer(&version(first), &record.version) {
-            Row::Newer { have: version(first) }
-        } else {
-            Row::Older { have: version(first) }
-        }
-    } else if !game_only && held.iter().all(Option::is_some) {
+    let changing: Vec<&ServerMod> = present.iter().copied().filter(|m| !is_this(m)).collect();
+    // (by hand: nothing says it is this project's)
+    let other = changing.iter().find(|m| m.source.as_ref().is_none_or(|r| copies.elsewhere(site, r)));
+    let mut row = if let Some(other) = other {
+        let have = shown(other.version.as_deref().unwrap_or_default());
+        let to = of_record(record, kind_of(other), &other.id).map_or_else(|| record.version.clone(), |of| of.version);
+        let from = other.source.as_ref().map_or(From::File, |r| copies.came_from(r));
+        Row::Elsewhere { newer: newer(&have, &to), have, from }
+    } else if let Some(old) = changing.first() {
+        let older = old.source.as_ref().is_some_and(|r| copies.is_older(r, found.newest()));
+        if older { Row::Newer { have: version(old) } } else { Row::Older { have: version(old) } }
+    } else if let Some(first) = present.first().filter(|_| present.len() == mods.len()) {
+        Row::Same { key: key(kind_of(first), &first.id) }
+    } else if !game_only && held {
         Row::InLibrary
     } else {
         Row::New
@@ -166,7 +163,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
     let mut new_owner = false;
     let mut sizes: Vec<(String, u64)> = Vec::new();
     if !settled {
-        for ((kind, id), held) in mods.iter().zip(&held) {
+        for (kind, id) in &mods {
             let Some(of) = of_record(record, *kind, id) else { continue };
             let on_server = present.iter().find(|m| kind_of(m) == *kind && m.id.eq_ignore_ascii_case(id));
             if on_server.is_some_and(|m| is_this(m)) {
@@ -177,16 +174,13 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
                 .zip(found.owner())
                 .is_some_and(|(had, now)| had != now);
             plan.mods.push((*kind, id.clone()));
-            match held {
-                Some(r) => plan.library.push(r.clone()),
-                None => {
-                    plan.site.push((found.name(*kind, id), found.source(of.version.clone(), None, None)));
-                    sizes.push((record.id.clone(), record.primary().size));
-                }
+            plan.site.push((found.name(*kind, id), found.source(of.version.clone(), None, None)));
+            if !held {
+                sizes.push((record.id.clone(), record.primary().size));
             }
         }
         let profile = as_profile(instance, &have);
-        match site.needed(&profile, record, &shown(&found.project.title), &all) {
+        match site.needed(&profile, record, &found.title(), &all) {
             Ok(needed) => {
                 for a in needed {
                     also.push(Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() });
@@ -204,8 +198,8 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
                     }
                 }
             }
-            Err((_, message, page_url)) => {
-                stopped = Some(Stopped { message, page_url });
+            Err(why) => {
+                stopped = Some(Stopped::of(why));
                 plan.mods.clear();
                 plan.site.clear();
                 plan.library.clear();
@@ -215,14 +209,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
     sizes.sort();
     sizes.dedup();
 
-    let parts: Vec<FilePart> = match &record.parts {
-        Some(parts) => parts.iter().filter_map(|p| Some((super::mod_kind(&p.kind)?, p))).map(|(kind, p)| FilePart {
-            name: found.name(kind, &p.mod_id),
-            version: shown(if p.version.is_empty() { &record.version } else { &p.version }),
-            side: p.side.clone(),
-        }).collect(),
-        None => Vec::new(),
-    };
+    let parts = found.parts(|kind, id| changing.iter().find(|m| kind_of(m) == kind && m.id.eq_ignore_ascii_case(id)).map(|m| version(m)));
     let players = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
     let view = ServerView {
         row,
@@ -237,6 +224,14 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
         running: crate::server::run::pid(instance).is_some(),
     };
     Ok((view, plan))
+}
+
+/// Right after the button: what it brings now, if that is what the window `said` (as [`super::install::as_shown`]).
+pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance, said: &ServerView, yes: bool) -> Result<ServerPlan> {
+    let (now, plan) = view(ctx, site, found, instance)?;
+    let asks = now.new_owner || now.withdrawn || matches!(now.row, Row::Newer { .. } | Row::Elsewhere { .. });
+    let same = ServerView { running: said.running, download_bytes: said.download_bytes, ..now } == *said;
+    if !same || plan.is_empty() || (asks && !yes) { Err(changed()) } else { Ok(plan) }
 }
 
 /// Brings what [`view`] planned into the Library (the engine's own download, checks and records). -> the entries to give

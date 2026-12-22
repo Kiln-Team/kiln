@@ -6,6 +6,7 @@ use super::*;
 use crate::crucible::catalog::ModLink;
 use crate::crucible::catalog::install::{self, Found, From, Looked, Pulled, Row, View};
 use crate::crucible::catalog::server::{self, ServerPlan, ServerView};
+use crate::library;
 use crate::server::add::{AddOptions, add_with};
 use crate::server::instance::{InstanceKind, ServerInstance, ServerRunner};
 use crate::manifest::ModKind;
@@ -116,7 +117,13 @@ fn a_copy_from_elsewhere_is_replaced_and_a_packs_stays_the_packs() {
     let mut w = world("elsewhere");
     let lamp = w.from_file(&["lamp"], "0.9.0", "mine");
     w.publish(new("lamps", "1.0.0", &["lamp"]));
-    assert_eq!(w.row("lamps"), Row::Elsewhere { have: "0.9.0".into(), from: From::File });
+    let theirs = Row::Elsewhere { have: "0.9.0".into(), from: From::File, newer: false };
+    assert_eq!(w.row("lamps"), theirs);
+    // without the yes to that, the engine itself says no
+    let (view, plan) = w.view("lamps", None);
+    let done = w.with_ctx(false, |ctx, _| install::install(ctx, &plan, false, &mut NoProgress).unwrap());
+    assert!(matches!(done.as_slice(), [Outcome::Failed(_)]), "{done:?}");
+    assert_eq!(w.start(&w.found("lamps", None), &view, false).unwrap_err().detail.unwrap()["reason"], "changed");
     assert_eq!(w.mods(), ["lamp 0.9.0"]);
 
     let instance = w.b.dirs.profile(&w.pid).join("pack");
@@ -135,7 +142,7 @@ fn a_copy_from_elsewhere_is_replaced_and_a_packs_stays_the_packs() {
     assert!(plan.groups.is_empty());
 
     pack::set_managed(&w.b.dirs, &w.pid, ModKind::Kiln, "lamp", true).unwrap();
-    assert_eq!(w.row("lamps"), Row::Elsewhere { have: "0.9.0".into(), from: From::File });
+    assert_eq!(w.row("lamps"), theirs);
     updated(&w.press("lamps", None, true));
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
@@ -148,6 +155,10 @@ fn no_kiln_and_a_newer_kiln_stop_it() {
     let Row::NeedsKiln { api, has } = &view.row else { panic!("{:?}", view.row) };
     assert!(api == ">=0.9.0" && has.starts_with("0.2.0-dev"), "{api} {has}");
     assert!(plan.groups.is_empty());
+    // a Kiln that somebody built: it is there, and rules nothing out
+    std::fs::write(w.game.path.join("kiln/kiln-core.dll"), b"another build").unwrap();
+    let (view, _) = w.view("lamps", None);
+    assert!(view.row == Row::New && view.unknown_fit, "{view:?}");
     std::fs::remove_file(w.game.path.join("kiln/kiln-core.dll")).unwrap();
     assert_eq!(w.row("lamps"), Row::NoKiln);
     assert!(w.mods().is_empty());
@@ -353,6 +364,233 @@ fn a_file_that_states_no_id_goes_in_and_updates_under_the_sites() {
     assert!(w.ids(ModKind::Plugin)[0].starts_with("lamp-plugin "), "{:?}", w.ids(ModKind::Plugin));
 }
 
+#[test]
+fn the_sites_id_never_makes_a_file_with_two_mods_one() {
+    let mut w = world("two-unnamed");
+    w.publish(New { kind: "plugin", bare: Some("First.dll|Second.dll"), ..new("lamps", "1.0.0", &["lamp-plugin"]) });
+    let done = w.press("lamps", None, false);
+    assert!(matches!(done.as_slice(), [Outcome::Failed(_)]), "{done:?}");
+    assert!(w.ids(ModKind::Plugin).is_empty());
+    assert!(library::list(&w.b.dirs, None).unwrap().is_empty(), "nothing of it stays in the Library");
+}
+
+#[test]
+fn a_file_says_its_own_id_whatever_the_site_says() {
+    let mut w = world("own-id");
+    w.publish(New { listed: Some("torch"), ..new("lamps", "1.0.0", &["lamp"]) });
+    let done = w.press("lamps", None, false);
+    assert!(matches!(done.as_slice(), [Outcome::Failed(_)]), "{done:?}");
+    assert!(w.mods().is_empty() && library::list(&w.b.dirs, None).unwrap().is_empty());
+}
+
+impl World {
+    /// The window's button as the launcher presses it: the window `said` this a while ago.
+    fn start(&self, found: &Found, said: &View, yes: bool) -> crate::Result<Vec<Outcome>> {
+        self.with_ctx(false, |ctx, site| {
+            let plan = install::as_shown(ctx, site, found, &self.pid, said, yes)?;
+            install::install(ctx, &plan, false, &mut NoProgress)
+        })
+    }
+
+    /// Every file of the PC but what the client keeps of the site's answers, with its content.
+    fn files_now(&self) -> std::collections::BTreeMap<String, String> {
+        fn walk(dir: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                match std::fs::read(&p) {
+                    Ok(b) => { out.insert(p.display().to_string(), crate::hash::sha256_hex(&b)); }
+                    Err(_) => { out.insert(p.display().to_string(), String::new()); walk(&p, out); }
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        walk(self.b.dirs.root.parent().unwrap(), &mut out);
+        let kept = self.b.cache("state.json").parent().unwrap().display().to_string();
+        out.retain(|p, _| !p.starts_with(&kept) && !kept.starts_with(p));
+        out
+    }
+}
+
+fn changed(e: crate::Result<Vec<Outcome>>) -> bool {
+    e.is_err_and(|e| e.detail.is_some_and(|d| d["reason"] == "changed"))
+}
+
+#[test]
+fn looking_writes_nothing_and_asks_only_the_site() {
+    let mut w = world("reads");
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    w.publish(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) });
+    let to = w.server();
+    let before = w.files_now();
+    w.b.site.forget();
+    let found = w.found("lamps", None);
+    w.with_ctx(false, |ctx, site| {
+        install::picture(site, &found);
+        install::view(ctx, site, &found, &w.pid).unwrap();
+        server::view(ctx, site, &found, &to).unwrap();
+    });
+    assert_eq!(w.files_now(), before);
+    let hosts = ["https://frostdev.io/", "https://kiln.nexus/", "https://cdn.frostdev.io/"];
+    assert!(w.b.site.urls().iter().all(|u| hosts.iter().any(|h| u.starts_with(h))), "{:?}", w.b.site.urls());
+    assert_eq!(w.downloads(), 0);
+}
+
+#[test]
+fn what_is_not_as_the_window_said_is_asked_again() {
+    // the mod came in by other means
+    let mut w = world("changed-in");
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    let (found, (said, _)) = (w.found("lamps", None), w.view("lamps", None));
+    w.from_file(&["lamp"], "0.9.0", "mine");
+    assert!(changed(w.start(&found, &said, false)));
+    assert_eq!(w.mods(), ["lamp 0.9.0"]);
+
+    // another version of a mod it needs
+    let mut w = world("changed-needs");
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    w.publish(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) });
+    let (found, (said, _)) = (w.found("lamps", None), w.view("lamps", None));
+    w.publish(new("oil", "1.1.0", &["oil"]));
+    assert!(changed(w.start(&found, &said, false)));
+    assert!(w.mods().is_empty());
+
+    // a new owner, and a version taken down: the look itself is too old
+    for (tag, reason) in [("owner", Some("new-owner")), ("down", None)] {
+        let mut w = world(&format!("changed-{tag}"));
+        let mv = w.publish(new("lamps", "1.0.0", &["lamp"]));
+        let (found, (said, _)) = (w.found("lamps", None), w.view("lamps", None));
+        if tag == "owner" { w.belongs_to("lamps", "bbbbbbbbbbbb") } else { w.take_back("lamps", &mv, "removed") }
+        match w.start(&found, &said, false).unwrap().as_slice() {
+            [Outcome::Failed(f)] => assert_eq!(f.error.detail.as_ref().and_then(|d| d["reason"].as_str()), reason, "{f:?}"),
+            other => panic!("{tag}: {other:?}"),
+        }
+        assert!(w.mods().is_empty());
+    }
+
+    // nothing changed: it goes in
+    let mut w = world("changed-not");
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    let (found, (said, _)) = (w.found("lamps", None), w.view("lamps", None));
+    updated(&w.start(&found, &said, false).unwrap());
+    // and a second press finds it there
+    assert!(changed(w.start(&found, &said, false)));
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+}
+
+#[test]
+fn a_copy_in_the_library_is_not_added_once_its_version_was_pulled() {
+    let mut w = world("inlib-pulled");
+    let mv = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    updated(&w.press("lamps", None, false));
+    w.take_out("lamp");
+    let found = w.found("lamps", None);
+    let ((said, _), had) = (w.view("lamps", None), w.downloads());
+    assert_eq!(said.row, Row::InLibrary);
+    // while the window is open
+    w.take_back("lamps", &mv, "removed");
+    let done = w.start(&found, &said, false).unwrap();
+    assert!(matches!(done.as_slice(), [Outcome::Failed(_)]), "{done:?}");
+    assert!(w.mods().is_empty());
+    assert_eq!(w.downloads(), had);
+
+    // while it waits for the game to close
+    let mut w = world("inlib-waits");
+    let mv = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    updated(&w.press("lamps", None, false));
+    w.take_out("lamp");
+    let (_, plan) = w.view("lamps", None);
+    w.update_later(&plan);
+    w.take_back("lamps", &mv, "removed");
+    assert!(matches!(w.apply_queued().as_slice(), [Outcome::Failed(_)]));
+    assert!(w.mods().is_empty());
+}
+
+#[test]
+fn undo_takes_every_mod_that_came_along_and_leaves_what_is_used() {
+    let mut w = world("undo-chain");
+    // (the lamp and its oil both need the core)
+    w.publish(new("core", "1.0.0", &["core"]));
+    w.publish(New { needs: &[("core", Some("core"))], stated: true, ..new("oil", "1.0.0", &["oil"]) });
+    w.publish(New { needs: &[("oil", Some("oil")), ("core", Some("core"))], stated: true, ..new("lamps", "1.0.0", &["lamp"]) });
+    let profile = |w: &World| std::fs::read_dir(w.b.dirs.profile(&w.pid)).unwrap().map(|e| e.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
+    let game = |w: &World| w.files_now().into_keys().filter(|p| p.starts_with(&w.game.path.display().to_string())).collect::<Vec<_>>();
+    let before = (profile(&w), game(&w));
+    let history = updated(&w.press("lamps", None, false));
+    assert_eq!(w.mods(), ["core 1.0.0", "lamp 1.0.0", "oil 1.0.0"]);
+    w.undo(history);
+    assert!(w.mods().is_empty(), "{:?}", w.mods());
+    assert_eq!((profile(&w), game(&w)), before, "no folder and no file of them stays");
+
+    // a mod that came later uses the core
+    let history = updated(&w.press("lamps", None, false));
+    w.from_file_that_needs(&["stove"], "1.0.0", "mine", &["core"]);
+    w.undo(history);
+    assert_eq!(w.mods(), ["core 1.0.0", "stove 1.0.0"]);
+}
+
+#[test]
+fn a_first_install_says_nothing_of_new_parts() {
+    let mut w = world("notes");
+    w.publish(new("bundle", "1.0.0", &["lamp", "chair"]));
+    match w.press("bundle", None, false).as_slice() {
+        [Outcome::Updated(s)] => assert!(s.notes.is_empty(), "{:?}", s.notes),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_part_from_elsewhere_and_a_version_published_twice_are_told_apart() {
+    // the player's own copy is newer than what the link offers, in a file with two mods
+    let mut w = world("parts-have");
+    w.from_file(&["chair"], "2.0.0", "mine");
+    w.publish(new("bundle", "1.0.0", &["lamp", "chair"]));
+    let (view, _) = w.view("bundle", None);
+    assert_eq!(view.row, Row::Elsewhere { have: "2.0.0".into(), from: From::File, newer: true });
+    assert_eq!(view.parts.iter().map(|p| p.have.as_deref()).collect::<Vec<_>>(), [None, Some("2.0.0")]);
+
+    // a version text that is no number: what the project offers now is the newer one
+    let mut w = world("no-number");
+    let first = w.publish(new("lamps", "spring", &["lamp"]));
+    updated(&w.press("lamps", None, false));
+    w.publish(new("lamps", "autumn", &["lamp"]));
+    assert_eq!(w.row("lamps"), Row::Older { have: "spring".into() });
+    updated(&w.press("lamps", None, false));
+    assert_eq!(w.view("lamps", Some(&first)).0.row, Row::Newer { have: "autumn".into() });
+}
+
+#[test]
+fn a_linked_mod_from_another_source_still_asks() {
+    let mut w = world("linked");
+    let lamp = w.from_file(&["lamp"], "0.9.0", "mine");
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    w.questions();
+    assert!(w.answer("lamp", true));
+    assert_eq!(w.row("lamps"), Row::Older { have: "0.9.0".into() });
+    crate::updates::receipt::capture_github(&w.b.dirs, &lamp, "ember/lamp", "1", "v0.9.0", "2", &"b".repeat(64)).unwrap();
+    assert_eq!(w.row("lamps"), Row::Elsewhere { have: "0.9.0".into(), from: From::Github, newer: false });
+}
+
+#[test]
+fn a_needed_mod_that_cannot_be_checked_can_be_tried_again() {
+    let mut w = world("needs-later");
+    let helper = w.publish(new("helpers", "1.0.0", &["helper"]));
+    w.publish(New { needs: &[("helper", Some("helpers"))], ..new("lamps", "1.0.0", &["lamp"]) });
+    w.b.site.put(&record_url(&helper), status(503));
+    let stopped = w.view("lamps", None).0.stopped.unwrap();
+    assert!(stopped.again && !stopped.message.contains("updates"), "{stopped:?}");
+}
+
+#[test]
+fn a_name_of_nothing_is_the_address() {
+    let mut w = world("blank");
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    for (title, seen) in [("\u{200b}\u{feff}\u{3164}", "lamps"), ("\u{200d}\u{200d}", "lamps"), ("Night\u{200b}\n\n\u{2028}Lamp", "Night Lamp")] {
+        w.page("lamps", title);
+        w.b.advance(20 * MINUTE);
+        assert_eq!(w.found("lamps", None).about().title, seen);
+    }
+}
+
 impl World {
     /// A server on this PC, with a Kiln that says no version (so nothing is ruled out).
     fn server(&self) -> ServerInstance {
@@ -420,7 +658,7 @@ fn a_copy_put_on_a_server_by_hand_is_replaced_only_on_a_yes() {
     std::fs::write(folder.join("kiln.mod.json"), manifest.to_string()).unwrap();
     std::fs::write(folder.join("M.dll"), b"mine").unwrap();
     let (view, _) = w.on_server(&to, "lamps");
-    assert_eq!(view.row, Row::Elsewhere { have: "0.5.0".into(), from: From::File });
+    assert_eq!(view.row, Row::Elsewhere { have: "0.5.0".into(), from: From::File, newer: false });
     let no = w.onto(&to, "lamps", AddOptions::default()).unwrap_err();
     assert_eq!(no.code, crate::ErrorCode::ConsentRequired, "{}", no.message);
     assert_eq!(std::fs::read(folder.join("M.dll")).unwrap(), b"mine");

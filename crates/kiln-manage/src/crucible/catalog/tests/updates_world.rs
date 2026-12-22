@@ -53,14 +53,18 @@ pub struct New<'a> {
     /// The site writes the mods' ids in capitals.
     pub capitals: bool,
     pub builds: &'a [&'a str],
-    /// One Kiln plugin DLL of this name and no manifest: a file that states no id of its own.
+    /// One Kiln plugin DLL of this name and no manifest: a file that states no id of its own. (Two names with a `|`: two.)
     pub bare: Option<&'a str>,
+    /// The first mod's own manifest says what it needs too.
+    pub stated: bool,
+    /// The site gives its mod this id, whatever the file says.
+    pub listed: Option<&'a str>,
     /// Where the download runs (`both`, `client`, `server`).
     pub side: &'a str,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, side: "both" }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both" }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
@@ -90,8 +94,10 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
 fn bare_zip(dll: &str, version: &str) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
-    w.start_file(dll, zip::write::SimpleFileOptions::default()).unwrap();
-    w.write_all(&crate::pe::build_test_dll(&["kiln_plugin_main"], version.as_bytes())).unwrap();
+    for dll in dll.split('|') {
+        w.start_file(dll, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&crate::pe::build_test_dll(&["kiln_plugin_main"], format!("{version} {dll}").as_bytes())).unwrap();
+    }
     w.finish().unwrap();
     out.into_inner()
 }
@@ -214,11 +220,12 @@ impl World {
     pub fn publish(&mut self, v: New) -> String {
         let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
         let project = id_of("prj_", v.project);
+        let needs: Vec<&str> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| *m).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
-            None => zip_of(v.mods, v.version, v.project, v.own, &[]),
+            None => zip_of(v.mods, v.version, v.project, v.own, &needs),
         };
-        let named = |m: &str| if v.capitals { m.to_uppercase() } else { m.to_string() };
+        let named = |m: &str| if v.capitals { m.to_uppercase() } else { v.listed.unwrap_or(m).to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
         let sha = crate::hash::sha256_hex(&zip);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {

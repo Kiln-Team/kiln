@@ -9,11 +9,10 @@ use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Wa
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
 use crate::modpack::pack::Pins;
-use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::apply::{
-    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, change_notes, games, in_library, name_of, newer,
+    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, change_notes, games, name_of, newer,
     shared_with_server, shown,
 };
 use crate::updates::github_select::{self, Declared};
@@ -55,6 +54,8 @@ pub struct Found {
     pub other: bool,
     /// The link named this version.
     named: bool,
+    /// The version the project offers now.
+    newest: Option<String>,
     owner: Option<String>,
     beta: bool,
     /// When the site signed its list (Unix seconds).
@@ -129,6 +130,7 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
     let beta = record.channel != "release" || listed.release.as_ref().is_none_or(|e| e.mv != mv);
     Looked::Found(Box::new(Found {
         named: link.version.is_some(),
+        newest: newest.map(|e| e.mv.clone()),
         owner: listed.o.clone(),
         beta,
         signed: feed.generated() / 1000,
@@ -177,15 +179,20 @@ const FACTS: usize = 20;
 pub fn picture(site: &Site, found: &Found) -> Option<String> {
     use base64::Engine as _;
     let bytes = site.client().picture(found.project.icon.as_deref()?).ok()?;
-    let kind = if bytes.starts_with(b"\x89PNG") { "png" } else { "jpeg" };
-    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 impl Found {
+    /// The project's title; one with nothing to read is its address.
+    pub(super) fn title(&self) -> String {
+        let title = shown(&self.project.title);
+        if title.chars().any(|c| !matches!(c, '\u{200c}' | '\u{200d}')) { title } else { self.project.slug.clone() }
+    }
+
     pub fn about(&self) -> About {
         let page = self.shown.as_ref();
         About {
-            title: shown(&self.project.title),
+            title: self.title(),
             maker: self.project.maker().map(shown),
             summary: shown(&self.project.summary),
             version: shown(&self.record.version),
@@ -215,9 +222,23 @@ impl Found {
         });
         match part {
             Some(p) => shown(&p.name),
-            None if self.record.parts.is_none() => shown(&self.project.title),
+            None if self.record.parts.is_none() => self.title(),
             None => shown(id),
         }
+    }
+
+    /// The mods of a file that holds several. `have`: the version of the copy one takes the place of.
+    pub(super) fn parts(&self, have: impl Fn(ModKind, &str) -> Option<String>) -> Vec<FilePart> {
+        self.record.parts.iter().flatten().filter_map(|p| Some((super::mod_kind(&p.kind)?, p))).map(|(kind, p)| FilePart {
+            name: self.name(kind, &p.mod_id),
+            version: shown(if p.version.is_empty() { &self.record.version } else { &p.version }),
+            side: p.side.clone(),
+            have: have(kind, &p.mod_id),
+        }).collect()
+    }
+
+    pub(super) fn newest(&self) -> Option<&str> {
+        self.newest.as_deref()
     }
 
     pub(super) fn source(&self, version: String, same_source: Option<bool>, owner_changed: Option<bool>) -> Source {
@@ -257,7 +278,8 @@ pub enum Row {
     Same { key: String },
     Older { have: String },
     Newer { have: String },
-    Elsewhere { have: String, from: From },
+    /// `newer`: the player's copy has the higher version.
+    Elsewhere { have: String, from: From, newer: bool },
     /// `keys`: the mods of the download that `pack` brings.
     Pack { pack: String, keys: Vec<String> },
     /// `api`: the mod API the version needs; `has`: the Kiln in a game of the profile.
@@ -282,6 +304,8 @@ pub struct FilePart {
     pub version: String,
     /// `server`, `client` or `both`.
     pub side: String,
+    /// The version of the copy it takes the place of.
+    pub have: Option<String>,
 }
 
 /// Why it cannot go into this profile, and the page to get what is missing.
@@ -290,6 +314,14 @@ pub struct FilePart {
 pub struct Stopped {
     pub message: String,
     pub page_url: Option<String>,
+    /// It could not be found out just now: asking again helps.
+    pub again: bool,
+}
+
+impl Stopped {
+    pub(super) fn of((why, message, page_url): super::updates::Stopped) -> Self {
+        Self { message, page_url, again: why == Why::NotChecked }
+    }
 }
 
 /// What the window says about one profile.
@@ -308,12 +340,22 @@ pub struct View {
     /// Its author withdrew this version: it is had only because the link names it, for a while yet.
     pub withdrawn: bool,
     pub download_bytes: u64,
+    /// Kiln can't tell whether it fits the Kiln in the game.
+    pub unknown_fit: bool,
     /// A game of the profile runs: it goes in once that closes.
     pub running: bool,
     pub server_bound: bool,
     pub keeps_none: bool,
 }
 
+impl View {
+    /// Only the player's yes lets it in.
+    fn asks(&self) -> bool {
+        self.new_owner || self.withdrawn || matches!(self.row, Row::Newer { .. } | Row::Elsewhere { .. })
+    }
+}
+
+#[derive(Clone)]
 struct Have {
     kind: ModKind,
     r: LibraryRef,
@@ -330,7 +372,6 @@ fn have(profile: &Profile, kind: ModKind, id: &str) -> Option<Have> {
 
 /// The copies a profile or a server has, as they stand to one version of one project.
 pub(super) struct Copies<'a> {
-    pub dirs: &'a DataDirs,
     pub ledger: &'a Ledger,
     pub receipts: &'a ReceiptFile,
     pub project: &'a str,
@@ -347,11 +388,27 @@ impl Copies<'_> {
         self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id)) || self.same_file(r)
     }
 
-    pub fn of_this_project(&self, r: &LibraryRef) -> bool {
-        match self.ledger.of(r) {
-            Some(c) => c.project == self.project,
-            None => self.ledger.linked(r).is_some_and(|a| a.project == self.project) || self.same_file(r),
+    /// Not this project's, as far as Kiln knows: only the player's yes puts this version in its place. (A mod the player
+    /// linked to the project is its own, unless the copy came from another source.)
+    pub fn elsewhere(&self, site: &Site, r: &LibraryRef) -> bool {
+        match site.same_source(r, self.project) {
+            Some(same) => !same,
+            None => self.receipts.manual(r.kind, &r.id).is_some() || !self.ledger.linked(r).is_some_and(|a| a.project == self.project),
         }
+    }
+
+    /// The version a copy has: the download's number where Kiln knows it, else the mod's own.
+    pub fn version(&self, r: &LibraryRef) -> String {
+        shown(self.ledger.of(r).map_or(&r.version, |c| &c.version))
+    }
+
+    /// Whether the version asked about is an older one than the copy `r`. (The same number may be published again.)
+    pub fn is_older(&self, r: &LibraryRef, newest: Option<&str>) -> bool {
+        let Some(copy) = self.ledger.of(r).filter(|c| c.project == self.project) else {
+            // one the player linked is known by its own number alone
+            return of_record(self.record, r.kind, &r.id).is_some_and(|of| newer(&r.version, &of.version));
+        };
+        newer(&copy.version, &self.record.version) || newest.is_some_and(|mv| mv != self.record.id && copy.is(mv))
     }
 
     pub fn came_from(&self, r: &LibraryRef) -> From {
@@ -364,12 +421,6 @@ impl Copies<'_> {
             (_, Some(crate::manifest::UpdatesSpec::Nexus { .. })) => From::Nexus,
             _ => From::File,
         }
-    }
-
-    /// What the Library holds of exactly this version.
-    pub fn held(&self, kind: ModKind, id: &str) -> Option<LibraryRef> {
-        self.ledger.entries.iter().find(|c| c.project == self.project && c.is(&self.record.id) && c.library_ref.kind == kind
-            && c.library_ref.id.eq_ignore_ascii_case(id) && in_library(self.dirs, &c.library_ref)).map(|c| c.library_ref.clone())
     }
 }
 
@@ -399,25 +450,27 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         dropped.extend(profile.mods.list(kind).iter().filter_map(|m| have(&profile, kind, &m.id))
             .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project)));
     }
-    let copies = Copies { dirs, ledger: &ledger, receipts: &receipts, project, record };
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
+    let held = site.held(record).is_some();
 
-    let main = present.iter().find(|h| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id));
-    let pack = present.iter().filter(|h| !copies.is_this(&h.r)).find_map(|h| pins.by(h.kind, &h.r.id));
-    let mut row = if let Some(first) = main.or_else(|| present.first()) {
-        if present.iter().all(|h| copies.is_this(&h.r)) && dropped.is_empty() {
-            Row::Same { key: key(first.kind, &first.r.id) }
-        } else if let Some(pack) = pack {
-            let keys = present.iter().filter(|h| pins.by(h.kind, &h.r.id).is_some()).map(|h| key(h.kind, &h.r.id)).collect();
-            Row::Pack { pack: shown(pack), keys }
-        } else if let Some(other) = present.iter().find(|h| !copies.of_this_project(&h.r)) {
-            Row::Elsewhere { have: other.r.version.clone(), from: copies.came_from(&other.r) }
-        } else {
-            let have = ledger.of(&first.r).map_or_else(|| first.r.version.clone(), |c| c.version.clone());
-            if newer(&have, &record.version) { Row::Newer { have } } else { Row::Older { have } }
-        }
-    } else if let Some(old) = dropped.first() {
-        Row::Older { have: ledger.of(&old.r).map_or_else(|| old.r.version.clone(), |c| c.version.clone()) }
-    } else if mods.iter().all(|(k, id)| copies.held(*k, id).is_some()) {
+    // the main mod first
+    let is_main = |h: &&Have| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id);
+    let main_first = |list: Vec<&'_ Have>| -> Option<Have> { list.iter().copied().find(is_main).or(list.first().copied()).cloned() };
+    let changing: Vec<&Have> = present.iter().filter(|h| !copies.is_this(&h.r)).chain(&dropped).collect();
+    let pack = changing.iter().find_map(|h| pins.by(h.kind, &h.r.id));
+    let other = changing.iter().find(|h| copies.elsewhere(site, &h.r));
+    let mut row = if let Some(pack) = pack {
+        let keys = present.iter().chain(&dropped).filter(|h| pins.by(h.kind, &h.r.id).is_some()).map(|h| key(h.kind, &h.r.id)).collect();
+        Row::Pack { pack: shown(pack), keys }
+    } else if let Some(other) = other {
+        let to = of_record(record, other.kind, &other.r.id).map_or_else(|| record.version.clone(), |of| of.version);
+        Row::Elsewhere { have: shown(&other.r.version), from: copies.came_from(&other.r), newer: newer(&other.r.version, &to) }
+    } else if let Some(old) = main_first(changing.clone()) {
+        let have = copies.version(&old.r);
+        if copies.is_older(&old.r, found.newest.as_deref()) { Row::Newer { have } } else { Row::Older { have } }
+    } else if let Some(first) = main_first(present.iter().collect()) {
+        Row::Same { key: key(first.kind, &first.r.id) }
+    } else if held {
         Row::InLibrary
     } else {
         Row::New
@@ -445,13 +498,11 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         for (kind, id) in &mods {
             let Some(of) = of_record(record, *kind, id) else { continue };
             let name = found.name(*kind, id);
-            let library = (row == Row::InLibrary).then(|| copies.held(*kind, id)).flatten();
             match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
                 Some(h) if copies.is_this(&h.r) => {}
                 Some(h) => {
-                    let same_source = ledger.of(&h.r).map(|c| c.project == project)
-                        .or_else(|| site.same_source(&h.r, project))
-                        .or_else(|| site.elsewhere(&h.r, project).then_some(false));
+                    // (what the window calls somebody else's, the engine takes only with a yes)
+                    let same_source = if copies.elsewhere(site, &h.r) { Some(false) } else { site.same_source(&h.r, project) };
                     let owner_changed = ledger.owner_of(&h.r, project).zip(found.owner.as_deref()).map(|(had, now)| had != now);
                     new_owner |= owner_changed == Some(true);
                     group.mods.push(PlanMod {
@@ -473,12 +524,10 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
                     });
                 }
                 None if lists(&before, *kind, id) => {}
+                // (also when the Library has it: the download is left out then, but not the last look at whether it was pulled)
                 None => {
-                    let (version, source) = match library {
-                        Some(r) => (r.version.clone(), Source::Library { hash: r.hash }),
-                        None => (of.version.clone(), found.source(of.version.clone(), None, None)),
-                    };
-                    group.brings.push(Addition { kind: *kind, id: id.clone(), name, version, source, needed_by: None });
+                    let source = found.source(of.version.clone(), None, None);
+                    group.brings.push(Addition { kind: *kind, id: id.clone(), name, version: of.version, source, needed_by: None });
                 }
             }
         }
@@ -486,13 +535,13 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
             group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled });
         }
         let planned: Vec<(ModKind, String)> = mods.iter().cloned().chain(dropped.iter().map(|h| (h.kind, h.r.id.clone()))).collect();
-        match site.needed(&profile, record, &shown(&found.project.title), &planned) {
+        match site.needed(&profile, record, &found.title(), &planned) {
             Ok(needed) => {
                 also = needed.iter().map(|a| Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() })
                     .collect();
                 group.brings.extend(needed);
             }
-            Err((_, message, page_url)) => stopped = Some(Stopped { message, page_url }),
+            Err(why) => stopped = Some(Stopped::of(why)),
         }
     }
 
@@ -501,17 +550,15 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         .chain(group.brings.iter().filter_map(|a| downloads(&a.source))).collect();
     files.sort();
     files.dedup();
+    files.retain(|(version, _)| !held || *version != record.id);
     let download_bytes = files.iter().map(|(_, size)| size).sum();
 
     let running = crate::modpack::pack::running_game(dirs, &profile.id, &mut |g| (ctx.running)(g))?;
-    let parts = match &record.parts {
-        Some(parts) => parts.iter().filter_map(|p| Some((super::mod_kind(&p.kind)?, p))).map(|(kind, p)| FilePart {
-            name: found.name(kind, &p.mod_id),
-            version: shown(if p.version.is_empty() { &record.version } else { &p.version }),
-            side: p.side.clone(),
-        }).collect(),
-        None => Vec::new(),
-    };
+    let parts = found.parts(|kind, id| {
+        present.iter().find(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && !copies.is_this(&h.r)).map(|h| copies.version(&h.r))
+    });
+    let unknown_fit = !settled && mods.iter().filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
+        .any(|(kind, of)| fit(&games, found, kind, &of.api, of.side) == Compatibility::Unknown);
     let keeps_none = crate::kept::keep_count(dirs) == 0;
     let view = View {
         row,
@@ -522,6 +569,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         new_owner,
         withdrawn: record.withdrawn,
         download_bytes,
+        unknown_fit,
         running: running.is_some(),
         server_bound: profile.server.is_some(),
         keeps_none,
@@ -537,6 +585,10 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         profile: profile.id,
     };
     Ok((view, plan))
+}
+
+pub(super) fn has_core(folder: &std::path::Path) -> bool {
+    folder.join("kiln").join("kiln-core.dll").is_file()
 }
 
 fn fit(games: &[Runtime], found: &Found, kind: ModKind, api: &Option<String>, side: Side) -> Compatibility {
@@ -556,9 +608,9 @@ fn fit(games: &[Runtime], found: &Found, kind: ModKind, api: &Option<String>, si
 }
 
 /// Without Kiln in any game of the profile nothing goes in; a version that needs a newer mod API than one of them has
-/// waits for a Kiln update.
+/// waits for a Kiln update. A Kiln that cannot be named (one of another build) rules nothing out.
 fn kiln_stops(games: &[Runtime], found: &Found, mods: &[(ModKind, String)]) -> Option<Row> {
-    if games.iter().all(|g| g.kiln.is_none()) {
+    if !games.iter().any(|g| g.kiln.is_some() || has_core(&g.game.path)) {
         return Some(Row::NoKiln);
     }
     for (kind, id) in mods {
@@ -582,6 +634,25 @@ pub fn confirmed(plan: &Plan) -> Plan {
         m.confirmed = true;
     }
     plan
+}
+
+/// What the window said is not what would happen now.
+pub(super) fn changed() -> Error {
+    Error::new(ErrorCode::Conflict, "Something changed while this window was open, so nothing was installed.")
+        .with_detail(serde_json::json!({ "reason": "changed" }))
+}
+
+/// Right after the button: what it does now, if that is what the window `said`. `yes`: the button answers what the window
+/// asked. Err with the reason `changed`: the window has to show it anew first (the mod came in meanwhile, a needed one is
+/// another, the profile is a server's now).
+pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &View, yes: bool) -> Result<Plan> {
+    let (now, plan) = view(ctx, site, found, profile)?;
+    // (a game that started or closed changes when it goes in, which the outcome says)
+    let same = View { running: said.running, download_bytes: said.download_bytes, ..now.clone() } == *said;
+    if !same || plan.groups.is_empty() || (now.asks() && !yes) {
+        return Err(changed());
+    }
+    Ok(if yes { confirmed(&plan) } else { plan })
 }
 
 /// Carries out the plan of a [`view`]. `yes`: the button the player pressed answers what the window asked.

@@ -130,7 +130,7 @@ fn refused(name: &str, f: &Failure) -> Refused {
 }
 
 fn unchecked(name: &str) -> Refused {
-    (Why::NotChecked, format!("Couldn't check {name}. Check for updates again."))
+    (Why::NotChecked, format!("Couldn't check {name} on kiln.nexus. Try again in a moment."))
 }
 
 /// Why a group cannot go, with the page of the mod it is about when that is another one.
@@ -495,13 +495,10 @@ impl SiteSteps for Site<'_> {
             return Err(Error::new(ErrorCode::Conflict, format!("{name} comes from someone else now. Update it only if you trust them."))
                 .with_detail(serde_json::json!({ "reason": "new-owner" })));
         }
-        // what the Library holds of exactly this version
-        let held: Vec<LibraryRef> = self.ledger().entries.iter()
-            .filter(|c| c.how != How::Pack && &c.project == project && c.is(version_id) && in_library(ctx.dirs, &c.library_ref))
-            .map(|c| c.library_ref.clone())
-            .collect();
-        let have_all = record.mods().iter().all(|(k, m)| held.iter().any(|r| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m)));
-        let refs = if have_all { held } else { self.bring(ctx, name, &record, progress)? };
+        let refs = match self.held(&record) {
+            Some(held) => held,
+            None => self.bring(ctx, name, &record, progress)?,
+        };
         // (also of what was here: the player has said yes to this owner, or was not asked)
         record_install(ctx.dirs, &refs, &record, owner.as_deref(), How::Install)?;
         self.read_again();
@@ -555,6 +552,15 @@ impl SiteSteps for Site<'_> {
 }
 
 impl Site<'_> {
+    /// What the Library holds of exactly this version: all its mods, or None.
+    pub(in crate::crucible::catalog) fn held(&self, record: &Record) -> Option<Vec<LibraryRef>> {
+        let held: Vec<LibraryRef> = self.ledger().entries.iter()
+            .filter(|c| c.how != How::Pack && c.project == record.project && c.is(&record.id) && in_library(self.client.dirs, &c.library_ref))
+            .map(|c| c.library_ref.clone())
+            .collect();
+        record.mods().iter().all(|(k, m)| held.iter().any(|r| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m))).then_some(held)
+    }
+
     /// The download of `record`, checked and imported. -> its mods.
     fn bring(&self, ctx: &Ctx, name: &str, record: &Record, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
         let file = self.client.download_locked(record, 0, progress)?;
@@ -570,14 +576,18 @@ impl Site<'_> {
         let report = crate::library::with_import_hints(hints, || crate::library::import(ctx.dirs, std::slice::from_ref(&file), progress))?;
         let skipped = report.skipped.first().map(|s| format!(" {}", s.reason)).unwrap_or_default();
         let mut refs: Vec<LibraryRef> = Vec::new();
-        for r in report.imported.into_iter().chain(report.existing) {
+        for r in report.imported.iter().chain(&report.existing) {
             // (a mod that is in the archive twice is one entry)
-            if !refs.contains(&r) {
-                refs.push(r);
+            if !refs.contains(r) {
+                refs.push(r.clone());
             }
         }
         let found: Vec<(ModKind, &str)> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
         if !record.holds_exactly(&found) {
+            // nothing of it stays: with the site's id for a file that states none, it would look like this mod
+            for r in &report.imported {
+                let _ = crate::library::remove(ctx.dirs, r, false);
+            }
             return Err(Error::new(ErrorCode::Refused,
                 format!("The file of {name} from kiln.nexus doesn't hold exactly the mods the site says, so Kiln didn't install it.{skipped}")));
         }
