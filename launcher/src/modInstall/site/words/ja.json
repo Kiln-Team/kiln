@@ -4,13 +4,13 @@
     "pulled": "kiln.nexus で取り下げ",
     "newOwner": "kiln.nexus の所有者が変更",
     "gone": "kiln.nexus で公開終了",
-    "outdated": "この Kiln では未確認"
+    "outdated": "新しい Kiln の確認で不合格"
   },
   "note": {
     "pulled": "kiln.nexus が {name} {version} を取り下げました。削除するか、以前のバージョンに戻してください。Kiln が勝手に削除することはありません。",
     "pulledNoBack": "kiln.nexus が {name} {version} を取り下げました。Kiln が勝手に削除することはありません。",
     "gone": "kiln.nexus は {name} の配布をやめました。お手元のバージョンはそのまま残ります。",
-    "outdated": "kiln.nexus によると、{name} {version} は今の Kiln で確認されていません。",
+    "outdated": "kiln.nexus が {name} {version} を新しい Kiln で再確認したところ、通りませんでした。動かないかもしれません。",
     "newOwner": "{name} は kiln.nexus で持ち主が変わり、今は別の人が公開しています。自動では更新されません。",
     "with": "{names} と同じダウンロードに入っていました。"
   },

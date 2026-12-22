@@ -60,7 +60,7 @@ for (const look of ["new", "classic"] as const) {
     await expect(line.getByTestId("site-remove")).toHaveText("Remove");
     await expect(line.getByTestId("site-goback")).toHaveText("Go back to 1.3.0");
     await expect(row(page, "Big Stacks").getByTestId("site-row")).toHaveText("No longer on kiln.nexus");
-    await expect(row(page, "More Hotbars").getByTestId("site-row")).toHaveText("Not checked with this Kiln");
+    await expect(row(page, "More Hotbars").getByTestId("site-row")).toHaveText("Failed a newer Kiln check");
 
     await openDetails(page, "Weather Plus");
     const note = page.getByTestId("site-note");

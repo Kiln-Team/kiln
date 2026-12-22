@@ -9,7 +9,7 @@ export interface SiteNote {
   pulled: boolean;
   /** The site offers nothing of this project any more. */
   gone: boolean;
-  /** Not verified with today's Kiln. */
+  /** It failed a later check against a newer Kiln. */
   outdated: boolean;
   ownerChanged: boolean;
   /** With `pulled`: the newest earlier version in the Library that was not pulled itself. */

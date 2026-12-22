@@ -4,13 +4,13 @@
     "pulled": "Ritirata da kiln.nexus",
     "newOwner": "Nuovo proprietario su kiln.nexus",
     "gone": "Non più su kiln.nexus",
-    "outdated": "Non provata con questo Kiln"
+    "outdated": "Test con un Kiln nuovo non superato"
   },
   "note": {
     "pulled": "kiln.nexus ha ritirato {name} {version}. Rimuovila o torna a una versione precedente. Kiln non la rimuove da solo.",
     "pulledNoBack": "kiln.nexus ha ritirato {name} {version}. Kiln non la rimuove da solo.",
     "gone": "kiln.nexus non offre più {name}. La versione che hai resta.",
-    "outdated": "Secondo kiln.nexus, {name} {version} non è stata provata con il Kiln di oggi.",
+    "outdated": "kiln.nexus ha ricontrollato {name} {version} con un Kiln più recente, e non ha superato la prova. Potrebbe non funzionare.",
     "newOwner": "{name} ha cambiato mano su kiln.nexus: ora la pubblica un'altra persona. Non si aggiorna da sola.",
     "with": "È arrivata nello stesso download di {names}."
   },

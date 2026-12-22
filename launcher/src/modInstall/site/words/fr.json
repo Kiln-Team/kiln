@@ -4,13 +4,13 @@
     "pulled": "Retiré de kiln.nexus",
     "newOwner": "Nouveau propriétaire sur kiln.nexus",
     "gone": "Plus sur kiln.nexus",
-    "outdated": "Pas vérifié avec ce Kiln"
+    "outdated": "Échec au test d'un Kiln plus récent"
   },
   "note": {
     "pulled": "kiln.nexus a retiré {name} {version}. Retirez-le ou revenez à une version antérieure. Kiln ne le retire pas de lui-même.",
     "pulledNoBack": "kiln.nexus a retiré {name} {version}. Kiln ne le retire pas de lui-même.",
     "gone": "kiln.nexus ne propose plus {name}. La version que vous avez reste.",
-    "outdated": "D'après kiln.nexus, {name} {version} n'a pas été vérifié avec le Kiln d'aujourd'hui.",
+    "outdated": "kiln.nexus a revérifié {name} {version} avec un Kiln plus récent, et la vérification a échoué. Ce mod risque de ne pas fonctionner.",
     "newOwner": "{name} a changé de mains sur kiln.nexus : quelqu'un d'autre le publie désormais. Il ne se met pas à jour tout seul.",
     "with": "Il est arrivé dans le même téléchargement que {names}."
   },

@@ -4,13 +4,13 @@
     "pulled": "Отозван на kiln.nexus",
     "newOwner": "Новый владелец на kiln.nexus",
     "gone": "Больше нет на kiln.nexus",
-    "outdated": "Не проверен с этим Kiln"
+    "outdated": "Не прошёл проверку с новым Kiln"
   },
   "note": {
     "pulled": "kiln.nexus отозвал {name} {version}. Уберите мод или вернитесь к прежней версии. Сам Kiln его не убирает.",
     "pulledNoBack": "kiln.nexus отозвал {name} {version}. Сам Kiln его не убирает.",
     "gone": "kiln.nexus больше не предлагает {name}. Ваша версия остаётся.",
-    "outdated": "По данным kiln.nexus, {name} {version} не проверялся с нынешним Kiln.",
+    "outdated": "kiln.nexus заново проверил {name} {version} с более новым Kiln, и проверка не пройдена. Мод может не работать.",
     "newOwner": "У {name} на kiln.nexus сменился владелец: теперь его публикует кто-то другой. Сам он не обновляется.",
     "with": "Он пришёл одной загрузкой вместе с: {names}."
   },

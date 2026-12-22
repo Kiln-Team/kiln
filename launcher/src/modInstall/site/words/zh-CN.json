@@ -4,13 +4,13 @@
     "pulled": "kiln.nexus 已撤下",
     "newOwner": "kiln.nexus 上换了所有者",
     "gone": "kiln.nexus 上已不再提供",
-    "outdated": "未在此 Kiln 上验证"
+    "outdated": "未通过新版 Kiln 的检查"
   },
   "note": {
     "pulled": "kiln.nexus 撤下了 {name} {version}。请移除它,或回退到早先的版本。Kiln 不会自行移除。",
     "pulledNoBack": "kiln.nexus 撤下了 {name} {version}。Kiln 不会自行移除。",
     "gone": "kiln.nexus 不再提供 {name}。你现有的版本会保留。",
-    "outdated": "kiln.nexus 表示 {name} {version} 尚未在当前的 Kiln 上验证。",
+    "outdated": "kiln.nexus 用更新的 Kiln 重新检查了 {name} {version}，结果没有通过。它可能无法运行。",
     "newOwner": "{name} 在 kiln.nexus 上换了主人,现在由别人发布。它不会自动更新。",
     "with": "它和 {names} 来自同一个下载。"
   },

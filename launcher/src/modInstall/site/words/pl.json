@@ -4,13 +4,13 @@
     "pulled": "Wycofany z kiln.nexus",
     "newOwner": "Nowy właściciel na kiln.nexus",
     "gone": "Nie ma już na kiln.nexus",
-    "outdated": "Niesprawdzony z tym Kilnem"
+    "outdated": "Nie przeszedł testu z nowszym Kilnem"
   },
   "note": {
     "pulled": "kiln.nexus wycofał {name} {version}. Usuń moda albo wróć do wcześniejszej wersji. Kiln sam go nie usuwa.",
     "pulledNoBack": "kiln.nexus wycofał {name} {version}. Kiln sam go nie usuwa.",
     "gone": "kiln.nexus nie oferuje już {name}. Twoja wersja zostaje.",
-    "outdated": "Według kiln.nexus {name} {version} nie był sprawdzany z dzisiejszym Kilnem.",
+    "outdated": "kiln.nexus sprawdził ponownie {name} {version} z nowszym Kilnem i test się nie udał. Może nie działać.",
     "newOwner": "{name} zmienił właściciela na kiln.nexus: teraz publikuje go ktoś inny. Nie zaktualizuje się sam.",
     "with": "Przyszedł w jednym pobraniu z: {names}."
   },

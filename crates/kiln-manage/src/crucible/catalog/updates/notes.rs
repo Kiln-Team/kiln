@@ -27,7 +27,7 @@ pub struct SiteNote {
     pub pulled: bool,
     /// The site offers nothing of this project any more (on hold, withdrawn): what is installed stays.
     pub gone: bool,
-    /// The site marks this version as not verified with today's Kiln.
+    /// The site's `stale`: the version failed a later check against a newer Kiln.
     pub outdated: bool,
     /// The project has another owner than when this copy was installed.
     pub owner_changed: bool,
