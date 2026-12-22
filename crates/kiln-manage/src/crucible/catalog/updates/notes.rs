@@ -3,7 +3,7 @@
 //! request.
 
 use super::Site;
-use super::ledger::{Ledger, Question};
+use super::ledger::Question;
 use super::steps::page_of;
 use crate::crucible::catalog::{Feed, RevokedWhy};
 use crate::library::LibraryRef;
@@ -56,6 +56,18 @@ pub struct Together {
     /// The name of its main mod.
     pub name: String,
     /// `<kind>/<id>`, at least two.
+    pub mods: Vec<String>,
+}
+
+/// A question, asked once for all mods of a download.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Asked {
+    /// About its first mod: the answer to it counts for all.
+    #[serde(flatten)]
+    pub question: Question,
+    /// The names of all of them, and what they are called elsewhere (`<kind>/<id>`).
+    pub names: Vec<String>,
     pub mods: Vec<String>,
 }
 
@@ -187,23 +199,16 @@ impl Site<'_> {
         Ok(out)
     }
 
-    /// The player's answer to the question about the mod `kind`/`id`, and about the others of its download. -> false:
-    /// nothing was asked.
-    pub fn answer(&self, kind: ModKind, id: &str, yes: bool) -> Result<bool> {
-        let answered = Ledger::change(self.client.dirs, |ledger| ledger.answer(kind, id, yes))?;
-        self.read_again();
-        Ok(answered)
-    }
-
-    /// The questions the player has not answered, about mods still in the Library: one for each download, by its first
-    /// mod, with the names of all of them.
-    pub fn questions(&self) -> Vec<(Question, Vec<String>)> {
-        let mut out: Vec<(Question, Vec<String>)> = Vec::new();
+    /// The questions the player has not answered, about mods still in the Library: one for each download.
+    pub fn questions(&self) -> Vec<Asked> {
+        let mut out: Vec<Asked> = Vec::new();
         for q in self.ledger().questions.values().filter(|q| in_library(self.client.dirs, &q.library_ref)) {
-            match out.iter_mut().find(|(first, _)| first.same_as(q)) {
-                Some((_, names)) => names.push(q.name.clone()),
-                None => out.push((q.clone(), vec![q.name.clone()])),
-            }
+            let at = out.iter().position(|a| a.question.same_as(q)).unwrap_or_else(|| {
+                out.push(Asked { question: q.clone(), names: Vec::new(), mods: Vec::new() });
+                out.len() - 1
+            });
+            out[at].names.push(q.name.clone());
+            out[at].mods.push(choice::key(q.library_ref.kind, &q.library_ref.id));
         }
         out
     }

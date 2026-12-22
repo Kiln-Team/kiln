@@ -15,7 +15,7 @@ use crate::updates::apply::{self, Ctx, Outcome, Plan, Wanted};
 use crate::updates::choice::{self, Choice};
 use crate::updates::coordinator::{self, CheckOptions};
 use crate::updates::{ModUpdateStatus, UpdateProvider};
-use crate::crucible::catalog::updates::ledger::Question;
+use crate::crucible::catalog::updates::ledger::Ledger;
 use crate::{bundle, install};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -346,9 +346,14 @@ impl World {
     /// The questions, as the mods' names and whether the file is the site's.
     pub fn questions(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = self.site().questions().into_iter()
-            .map(|(q, mut names): (Question, _)| { names.sort(); (names.join(" "), q.file.is_some()) }).collect();
+            .map(|mut q| { q.names.sort(); (q.names.join(" "), q.question.file.is_some()) }).collect();
         out.sort();
         out
+    }
+
+    /// The player's answer. -> false: nothing was asked.
+    pub fn answer(&self, id: &str, yes: bool) -> bool {
+        Ledger::change(&self.b.dirs, |l| l.answer(ModKind::Kiln, id, yes)).unwrap()
     }
 
     pub fn site(&self) -> Nexus<'_> {

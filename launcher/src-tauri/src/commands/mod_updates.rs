@@ -66,11 +66,20 @@ mod imp {
     /// Calls `f` with everything the engine cannot find out by itself. `game_id`: the game on screen.
     fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
                    f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
-        with_ctx_at(false, dirs, game_id, running, f)
+        with_ctx_at(Pace::Work, dirs, game_id, running, f)
     }
 
-    /// `quick`: what a window or a start waits for, with no long read.
-    fn with_ctx_at<T>(quick: bool, dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
+    /// What waits for the work.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Pace {
+        Work,
+        /// A start: no long read.
+        Quick,
+        /// Nobody: nothing is asked that only a window shows.
+        Unattended,
+    }
+
+    fn with_ctx_at<T>(pace: Pace, dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
                       f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
         let game = game_id.and_then(|id| game(id).ok());
         // (not the check's connection: that one has a deadline for the whole request, and a download takes longer)
@@ -79,8 +88,8 @@ mod imp {
         let service = crate::commands::crucible::service().ok();
         let version = crate::commands::crucible::launcher_version();
         let crucible = service.as_ref().map(|(endpoints, t)| Crucible::new(endpoints, t.as_ref() as &dyn Transport, &version));
-        let connections = crate::commands::site::Connections::new(quick);
-        let site = connections.as_ref().map(|c| c.site(dirs));
+        let connections = crate::commands::site::Connections::new(pace == Pace::Quick);
+        let site = connections.as_ref().map(|c| c.site(dirs)).map(|s| if pace == Pace::Unattended { s.unattended() } else { s });
         let out = f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running,
             site: site.as_ref().map(|s| s as &dyn apply::SiteSteps) });
         // (also after a failure: what did go in is counted)
@@ -269,7 +278,7 @@ mod imp {
         let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
         // what the plan said comes along was shown with the group
         let shown = |m: &apply::ReadyMod| chosen.iter().any(|g| g.mods.iter().any(|p| p.kind == m.kind && p.id == m.id)
-            || g.brings.iter().any(|a| a.kind == m.kind && a.id == m.id));
+            || g.brings.iter().any(|a| a.kind == m.kind && a.id.eq_ignore_ascii_case(&m.id)));
         ready.mods.iter().filter(|m| !shown(m)).map(|m| choice::key(m.kind, &m.id)).collect()
     }
 
@@ -306,12 +315,12 @@ mod imp {
         .await
     }
 
-    /// What waits for a closed game goes in, for every profile. No network.
+    /// What waits for a closed game goes in, for every profile. No network but for one look at the site's list.
     fn apply_queued(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>) -> Result<Vec<Outcome>, Error> {
         if apply::queued(dirs)?.is_empty() {
             return Ok(Vec::new());
         }
-        with_ctx_at(true, dirs, game_id, running, |ctx| {
+        with_ctx_at(Pace::Quick, dirs, game_id, running, |ctx| {
             let outcomes = apply::apply_queued(ctx, None)?;
             log_outcomes(&outcomes);
             Ok(outcomes)
@@ -412,7 +421,7 @@ mod imp {
             to_value(match change {
                 Change::Automatic { on } => choice::set_automatic(&dirs, on)?,
                 Change::SharedToo { on } => choice::set_shared_too(&dirs, on)?,
-                Change::Mod { kind, id, choice } => choice::set_mod(&dirs, kind, &id, choice)?,
+                Change::Mod { kind, id, choice } => choice::set_mods(&dirs, &crate::commands::site::chosen_with(&dirs, kind, &id), choice)?,
             })
         })
         .await
@@ -435,7 +444,7 @@ mod imp {
                 crate::commands::app::busy_besides(AUTO_TASK)
                     || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
             };
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+            with_ctx_at(Pace::Unattended, &dirs, game_id.as_deref(), &running_or_starting, |ctx| {
                 let report = auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p);
                 for s in &report.updated {
                     let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
@@ -610,14 +619,14 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
     imp::automatic(app, game_id, profile).await
 }
 
-/// What happened without a click and was not told yet: `{notes: string[], applied: apply::Outcome[]}`, each once. Asked
-/// when the window opens and at every `kiln://mod-updates-news`.
 /// The player's answer to "is this your mod?" about a mod that has no update source.
 #[tauri::command]
 pub async fn mod_updates_match(kind: kiln_manage::manifest::ModKind, id: String, yes: bool) -> Result<bool, Error> {
     crate::commands::site::answer(kind, id, yes).await
 }
 
+/// What happened without a click and was not told yet: `{notes: string[], applied: apply::Outcome[]}`, each once. Asked
+/// when the window opens and at every `kiln://mod-updates-news`.
 #[tauri::command]
 pub async fn mod_updates_news() -> Result<Value, Error> {
     crate::commands::app::to_value(imp::news())

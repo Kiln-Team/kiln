@@ -171,7 +171,7 @@ fn a_mod_linked_by_its_name_is_asked_about_when_its_project_changes_hands() {
     w.publish(new("bell", "1.0.0", &["bell"]));
     w.from_file(&["bell"], "0.9.0", "mine");
     w.check();
-    assert!(w.site().answer(ModKind::Kiln, "bell", true).unwrap());
+    assert!(w.answer("bell", true));
     w.belongs_to("bell", "bbbbbbbbbbbb");
     assert!(w.notes_now()[0].owner_changed);
     assert_eq!(reason(failed(&w.update(&w.plan(&["bell"])))), Some("new-owner"));
@@ -203,7 +203,7 @@ fn another_project_with_the_same_file_or_the_same_name_is_no_match() {
     w.check();
     // (the project that holds the name is asked about, by the name alone)
     assert_eq!(w.questions(), [("LAMP".to_string(), false)]);
-    assert!(w.site().questions()[0].0.project != id_of("prj_", "thief"), "{thief}");
+    assert!(w.site().questions()[0].question.project != id_of("prj_", "thief"), "{thief}");
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn a_copy_the_player_brought_is_never_made_older_or_replaced_unasked() {
     w.publish(New { own: &[("bear", "0.3.0")], ..new("wild", "2.0.0", &["wild", "bear"]) });
     w.from_file(&["bear"], "0.4.0", "mine");
     w.check();
-    assert!(w.site().answer(ModKind::Kiln, "bear", true).unwrap());
+    assert!(w.answer("bear", true));
     let plan = w.plan(&["bear"]);
     assert_eq!(stays(&plan).0, Why::NotNewer, "{plan:?}");
 }
@@ -248,13 +248,14 @@ fn the_mods_of_one_file_are_one_question_and_one_answer() {
     w.from_file(FOUR, "1.0.0", "wild");
     w.check();
     assert_eq!(w.questions(), [("BEAR HERDS TRAILS WILD".to_string(), true)]);
+    assert_eq!(w.site().questions()[0].mods.len(), 4, "the check after the answer is about all of them");
     // offline, and with a part of the list missing, what was asked stays asked
     w.offline(true);
     w.b.advance(HOUR);
     w.check();
     assert_eq!(w.questions().len(), 1);
     w.offline(false);
-    assert!(w.site().answer(ModKind::Kiln, "herds", true).unwrap());
+    assert!(w.answer("herds", true));
     assert_eq!(w.questions(), []);
     assert_eq!(Ledger::read(&w.b.dirs).entries.len(), 4);
     // from now on they are the site's

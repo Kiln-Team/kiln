@@ -2,8 +2,8 @@
 //! updates: the Nexus Mods build has nothing of it. A build without the site's key asks it nothing.
 
 use crate::state::{blocking, dirs};
-use kiln_manage::crucible::site::updates::ledger::{Ledger, Question};
-use kiln_manage::crucible::site::updates::{Site, SiteNote};
+use kiln_manage::crucible::site::updates::ledger::Ledger;
+use kiln_manage::crucible::site::updates::{Asked, Site, SiteNote, Together};
 use kiln_manage::crucible::site::{self, Client};
 use kiln_manage::manifest::ModKind;
 use kiln_manage::net::UreqTransport;
@@ -51,18 +51,33 @@ pub(crate) fn count(dirs: &DataDirs, installed: Vec<String>) {
     });
 }
 
-/// What the mod list shows of the site: notes on installed mods, and the mods the player is asked about.
+/// What the mod list shows of the site: notes on installed mods, the mods the player is asked about, and the mods that
+/// came in one download.
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct Said {
     notes: Vec<SiteNote>,
-    questions: Vec<Question>,
+    questions: Vec<Asked>,
+    downloads: Vec<Together>,
 }
 
 /// From what is on the disk: no request. A part that cannot be read is left out, never the Update buttons.
 pub(crate) fn said(dirs: &DataDirs, profile: &str) -> Said {
     let Some(connections) = Connections::new(true) else { return Said::default() };
     let site = connections.site(dirs);
-    Said { notes: site.notes(profile).unwrap_or_default(), questions: site.questions() }
+    Said {
+        notes: site.notes(profile).unwrap_or_default(),
+        questions: site.questions(),
+        downloads: site.downloads(profile).unwrap_or_default(),
+    }
+}
+
+/// The mods a choice about `kind`/`id` counts for: all of its download.
+pub(crate) fn chosen_with(dirs: &DataDirs, kind: ModKind, id: &str) -> Vec<(ModKind, String)> {
+    let mut mods = Ledger::read(dirs).download_of(kind, id);
+    if !mods.iter().any(|(k, m)| *k == kind && m == id) {
+        mods.push((kind, id.to_string()));
+    }
+    mods
 }
 
 pub(super) async fn answer(kind: ModKind, id: String, yes: bool) -> Result<bool, Error> {

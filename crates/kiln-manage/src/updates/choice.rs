@@ -155,7 +155,7 @@ pub fn set_mod(dirs: &DataDirs, kind: ModKind, id: &str, choice: Choice) -> Resu
 }
 
 /// One choice for several mods.
-pub(crate) fn set_mods(dirs: &DataDirs, mods: &[(ModKind, String)], choice: Choice) -> Result<Choices> {
+pub fn set_mods(dirs: &DataDirs, mods: &[(ModKind, String)], choice: Choice) -> Result<Choices> {
     change(dirs, |c| for (kind, id) in mods {
         match choice {
             Choice::Ask => c.mods.remove(&key(*kind, id)),

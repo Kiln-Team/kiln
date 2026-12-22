@@ -6,7 +6,6 @@ use super::*;
 use crate::ErrorCode;
 use crate::crucible::catalog::updates::Pulled;
 use crate::crucible::catalog::updates::ledger::Ledger;
-use crate::manifest::ModKind;
 use crate::task::NoProgress;
 use crate::updates::apply::{self, Outcome, Step, Why};
 use crate::updates::auto::{self, Pass, Rule};
@@ -163,7 +162,7 @@ fn a_harmful_file_warns_wherever_it_came_from_and_a_takedown_only_who_has_it_fro
     let first = w.publish(new("lamp", "1.0.0", &["lamp"]));
     w.from_file(&["lamp"], "1.0.0", "lamp");
     w.check();
-    assert!(w.site().answer(ModKind::Kiln, "lamp", true).unwrap());
+    assert!(w.answer("lamp", true));
     w.take_back("lamp", &first, "removed");
     w.check();
     assert_eq!(w.notes().remove(0).pulled, Some(Pulled::Removed), "the player said it is that project");
@@ -267,9 +266,9 @@ fn a_mod_from_elsewhere_is_asked_about_once_and_a_name_alone_never_installs_itse
     assert!(statuses.iter().all(|s| s.source.as_ref().is_none_or(|x| x.provider != Provider::Catalog)), "nothing before an answer: {statuses:?}");
     assert_eq!(w.questions(), [("BELL".to_string(), false), ("LAMP".to_string(), true)]);
 
-    assert!(w.site().answer(ModKind::Kiln, "lamp", true).unwrap());
-    assert!(w.site().answer(ModKind::Kiln, "bell", true).unwrap());
-    assert!(!w.site().answer(ModKind::Kiln, "cask", true).unwrap(), "nothing was asked");
+    assert!(w.answer("lamp", true));
+    assert!(w.answer("bell", true));
+    assert!(!w.answer("cask", true), "nothing was asked");
     let statuses = w.check();
     assert_eq!(w.status_in(&statuses, "lamp").state, UpdateState::Current);
     let bell = w.status_in(&statuses, "bell");
@@ -291,7 +290,7 @@ fn a_no_is_kept() {
     w.publish(new("lamp", "1.0.0", &["lamp"]));
     w.from_file(&["lamp"], "0.9.0", "mine");
     w.check();
-    assert!(w.site().answer(ModKind::Kiln, "lamp", false).unwrap());
+    assert!(w.answer("lamp", false));
     let s = w.status("lamp");
     assert!(s.source.as_ref().is_none_or(|x| x.provider != Provider::Catalog), "{s:?}");
     assert_eq!(w.questions(), []);

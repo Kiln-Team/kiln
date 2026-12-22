@@ -18,7 +18,7 @@ mod notes;
 mod steps;
 
 pub use ledger::{How, Installed, Question};
-pub use notes::{Pulled, SiteNote};
+pub use notes::{Asked, Pulled, SiteNote, Together};
 pub use steps::record_install;
 
 use super::{Client, Failure, Feed};
