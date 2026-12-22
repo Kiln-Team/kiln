@@ -299,7 +299,7 @@ fn detect_dll_with_game(
     standalone: bool,
 ) -> Detected {
     let p = path.display().to_string();
-    let stem_id = id_from_name(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
+    let stem_id = file_id(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: e.to_string(), items: vec![], asi_omit: vec![], engine: None, inventory: None },
@@ -352,7 +352,7 @@ fn detect_dll_with_game(
     let plain = |mut x: Detected| {
         if is_xhl_core(&bytes) {
             x.id = Some(XHL_CORE_ID.into());
-        } else if crate::engines::is_proxy_name(&file_name(path)) {
+        } else if crate::engines::is_proxy_name(&file_name(path)) && given_id().is_none() {
             x.id = Some(format!("{stem_id}-{}", &crate::hash::sha256_hex(&bytes)[..6]));
         }
         x
@@ -1715,8 +1715,8 @@ fn named_after_archive(mut d: Detected, dir: &Path, depth: usize, top_name: Opti
     if name == folder || Path::new(&d.path) != dir {
         return d;
     }
-    if d.id.as_deref() == Some(id_from_name(&folder).as_str()) {
-        d.id = Some(id_from_name(&name));
+    if d.id.as_deref() == Some(file_id(&folder).as_str()) {
+        d.id = Some(file_id(&name));
     }
     if d.name.as_deref() == Some(folder.as_str()) {
         d.name = Some(name.clone());
@@ -1828,7 +1828,8 @@ fn detect_folder_at(
             .and_then(|t| crate::jsonc::parse(t.trim_start_matches('\u{feff}')).ok());
         let s = |k: &str| v.as_ref().and_then(|v| v.get(k)).and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
         let shown = s("name").unwrap_or_else(|| own_name(dir, depth, top_name));
-        let id = s("id").filter(|i| crate::manifest::is_mod_id(i)).unwrap_or_else(|| id_from_name(&s("id").unwrap_or_else(|| own_name(dir, depth, top_name))));
+        let id = s("id").filter(|i| crate::manifest::is_mod_id(i))
+            .unwrap_or_else(|| s("id").map_or_else(|| file_id(&own_name(dir, depth, top_name)), |i| id_from_name(&i)));
         let version = s("version").filter(|v| semverish(v)).unwrap_or_else(|| "0.0.0".into());
         let list = dlls.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         return mk(DetectKind::BareDll, Some(id), Some(version), Some(shown), format!("{list}: a DLL mod made for CharosDX's dinput8.dll \
@@ -1874,9 +1875,10 @@ fn detect_folder_at(
             // under a proxy name the DLL says nothing about the mod: the same identity as a bundle's proxy, so the next
             // version replaces this one (Auto Loot Plus Lite: dinput8.dll + mods/auto-loot-plus/config.txt)
             let (id, shown) = if crate::engines::is_proxy_name(&file_name(&dll)) {
-                package_dll_identity(&dll, dir, &shown)
+                let (id, shown) = package_dll_identity(&dll, dir, &shown);
+                (given_id().unwrap_or(id), shown)
             } else {
-                (id_from_name(&shown), shown)
+                (file_id(&shown), shown)
             };
             let mut d = mk(DetectKind::BareDll, Some(id), Some("0.0.0".into()), Some(shown), reason);
             if !inv.components.is_empty() || !inv.issues.is_empty() {
@@ -3715,6 +3717,9 @@ pub(crate) struct ImportHints {
     /// A pack or modpack ([`import_exact`]): the version (in the ref) and name it recorded for each entry, by kind, id
     /// and hash, so the entry is the one its profile names.
     pub entries: Vec<(LibraryRef, Option<String>)>,
+    /// The id of the one mod of a download whose files state none ([`file_id`]): without it, Kiln names such a mod
+    /// after its file or folder.
+    pub unnamed_id: Option<String>,
 }
 
 thread_local! {
@@ -3729,6 +3734,16 @@ pub(crate) fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) ->
     }
     let _reset = Reset(Some(HINTS.with(|x| std::mem::replace(&mut *x.borrow_mut(), hints))));
     f()
+}
+
+/// The id of a mod that states none, so it is named after its file or folder `name`: the caller's
+/// ([`ImportHints::unnamed_id`]) when it knows the mod's id, else [`id_from_name`].
+pub(crate) fn file_id(name: &str) -> String {
+    given_id().unwrap_or_else(|| id_from_name(name))
+}
+
+fn given_id() -> Option<String> {
+    HINTS.with(|x| x.borrow().unnamed_id.clone())
 }
 
 /// The hints of the import running on this thread ([`with_import_hints`]).

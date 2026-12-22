@@ -1426,7 +1426,7 @@ pub fn detect_asi_package(dir: &Path, depth: usize, top_name: Option<&str>) -> O
         (0, Some(n)) => crate::library::package_stem(n).to_string(),
         _ => dir.file_name()?.to_string_lossy().into_owned(),
     };
-    let id = if asi { crate::library::id_from_name(&name) } else { UAL_ID.to_string() };
+    let id = if asi { crate::library::file_id(&name) } else { UAL_ID.to_string() };
     Some(Detected { kind: DetectKind::Asi, path: dir.display().to_string(), id: Some(id), version: Some("0.0.0".into()),
         name: Some(if asi { name } else { UAL_NAME.to_string() }), reason: ASI_REASON.into(), items: vec![], asi_omit: vec![],
         engine: Some(crate::engines::Engine::UltimateAsiLoader), inventory: None })
@@ -1492,7 +1492,7 @@ pub fn import_asi(ctx: &mut crate::engines::ImportCtx) -> Result<()> {
     let stem = |n: &str| Path::new(n).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| n.to_string());
     let (id, name) = match (src.is_dir(), asi.is_empty()) {
         (_, true) => (UAL_ID.to_string(), UAL_NAME.to_string()),
-        (false, false) => (crate::library::id_from_name(&stem(&file_name)), stem(&file_name)),
+        (false, false) => (crate::library::file_id(&stem(&file_name)), stem(&file_name)),
         (true, false) => (d.id.clone().unwrap_or_else(|| crate::library::id_from_name(&file_name)), d.name.clone().unwrap_or(file_name.clone())),
     };
     let version = ual.as_ref().and_then(|u| std::fs::read(work.join(u)).ok()).filter(|_| asi.is_empty())

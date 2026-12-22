@@ -552,9 +552,10 @@ impl Site<'_> {
         let file = self.client.download_locked(record, 0, progress)?;
         progress.stage("import");
         crate::quick::validate_import_path(&file)?;
-        // a bare file says no name or version of its own; one of several mods takes none from the record
+        // a bare file says no name, version or id of its own; one of several mods takes none from the record
         let hints = if record.parts.is_none() {
-            ImportHints { title: Some(name.to_string()), version: Some(record.version.clone()), ..Default::default() }
+            let unnamed_id = Some(record.mod_id.clone()).filter(|id| crate::manifest::is_mod_id(id));
+            ImportHints { title: Some(name.to_string()), version: Some(record.version.clone()), unnamed_id, ..Default::default() }
         } else {
             ImportHints::default()
         };
