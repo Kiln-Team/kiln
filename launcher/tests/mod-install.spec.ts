@@ -454,6 +454,7 @@ test("into a server through the server's own add, naming who needs it", async ({
 test("what the server's own add asks is asked on its page, wherever the link came in", async ({ page }) => {
   // (a mod for another loader: the server has to stop for it)
   await open(page, { cases: { [A]: { mod: { kind: "shroudforge", id: "night-lamp", version: "1.0.0" } } } });
+  // (the window's view says the server is stopped: it was started since)
   await inside(page, "mi-into-server-lab").click();
   await inside(page, "mi-go").click();
   await expect(frame(page)).toHaveCount(0);
@@ -544,6 +545,21 @@ test.describe("Deck", () => {
     await tap(page, "a");
     await page.waitForTimeout(600);
     expect(await calls(page, "mod_install_start")).toEqual([]);
+    await seek(page, "[data-testid='mi-go']");
+    await pad(page, "a");
+    await expect(frame(page)).toHaveCount(0);
+    expect(await versionOf(page, "night-lamp")).toBe("1.0.0");
+  });
+
+  test("a link at the start whose window is there before the Deck's own screen", async ({ page }) => {
+    // the screen's code comes late
+    await page.route(/\/deck\/DeckApp\.tsx/, async (r) => { await new Promise((done) => setTimeout(done, 1200)); await r.continue(); });
+    await open(page, { deck: true, cases: { [A]: { lookMs: 2500 } } });
+    await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
+    await expect(page.locator(".deck-overlays").getByTestId("install-window")).toHaveCount(1);
+    // the look is done: the focus goes on, and a press for Close is none for what is there now
+    await expect(row(page)).toBeAttached({ timeout: 10_000 });
+    await expect.poll(() => at(page, "[role='radio'][aria-checked='true']")).toBe(true);
     await seek(page, "[data-testid='mi-go']");
     await pad(page, "a");
     await expect(frame(page)).toHaveCount(0);
