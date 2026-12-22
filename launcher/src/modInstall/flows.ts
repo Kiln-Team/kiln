@@ -103,12 +103,12 @@ export function needsAnswer(plan: Plan, key: string): boolean {
 
 const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
 
-/** The message after updates went in, with Undo. */
-function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false) {
+/** The message after updates went in, with Undo. `said`: its title, for what was no update. */
+export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false, said?: string) {
   const mods = done.flatMap((s) => s.mods);
   if (!mods.length) return;
-  const title = mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
-    : t("modInstall.toast.updatedMany", { count: mods.length });
+  const title = said ?? (mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
+    : t("modInstall.toast.updatedMany", { count: mods.length }));
   const last = done.filter((s) => s.history > 0);
   // one update can be taken back from here; several are listed in "What changed", each with its own Undo
   const actions = keepsNone || !last.length ? undefined
