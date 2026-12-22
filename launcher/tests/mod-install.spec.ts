@@ -566,6 +566,36 @@ const C = link("red-roofs"), D = link("old-mill");
 const SHOWN = { [A]: FULL, [B]: view({ row: "elsewhere", from: "github" }), [C]: view({ row: "needs-kiln", api: ">=1.1.0", has: "1.0.0", kiln: "game" }),
   [D]: { look: { state: "unchecked", reason: "offline", page: PAGE } } };
 
+/** What of the window sticks out sideways: of the window, or of the button it is on. */
+const sticksOut = (page: Page) => frame(page).evaluate((d) => [
+  ...[...d.querySelectorAll("*")].filter((e) => e.clientWidth > 0 && (e.getBoundingClientRect().right > d.getBoundingClientRect().right + 1 || e.getBoundingClientRect().left < d.getBoundingClientRect().left - 1)),
+  ...[...d.querySelectorAll("button")].filter((b) => !b.classList.contains("k-mi-target") && b.scrollWidth > b.clientWidth + 1),
+].map((e) => `${e.tagName}.${e.className}: ${e.textContent?.slice(0, 40)}`));
+
+for (const look of ["new", "classic"] as const) {
+  test(`every language fits the smallest window (${look} look)`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 640 }); // (tauri.conf.json minWidth, minHeight)
+    const languages = ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
+    // links of their own for each: the same one again within 5 seconds opens nothing
+    const of = (l: string, lang: string) => `${l}-${lang.toLowerCase()}`;
+    const rows: [string, string | null][] = [[A, "older"], [C, "needs-kiln"], [D, null], [B, "elsewhere"]];
+    await open(page, { look, start: [], cases: Object.fromEntries(languages.flatMap((lang) => rows.map(([l]) => [of(l, lang), (SHOWN as Record<string, Case>)[l]]))) });
+    const bad: string[] = [];
+    for (const lang of languages) {
+      await language(page, lang);
+      for (const [l, is] of rows) {
+        await arrive(page, of(l, lang));
+        if (is) await expect(row(page)).toHaveAttribute("data-row", is);
+        else await expect(inside(page, "mi-retry")).toBeVisible();
+        for (const out of await sticksOut(page)) bad.push(`${lang} ${l}: ${out}`);
+        // the buttons are in the window whatever is above them
+        await expect(inside(page, "mi-close")).toBeInViewport({ ratio: 1 });
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+}
+
 async function pictures(page: Page, name: string, lang: string) {
   await expect(row(page)).toBeAttached({ timeout: 10_000 });
   await language(page, lang);
