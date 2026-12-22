@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom";
 import * as commands from "../../api/commands";
 import { useActiveProfile, useGame, useGameStatus, useProfiles } from "../../api/hooks";
+import { useLayers } from "../../deck/layers";
 import { HoldButton } from "../../deck/ui";
 import { useT } from "../../i18n";
 import { safeExternalUrl } from "../../pages/mods/details";
@@ -72,6 +73,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const deck = useOnDeck();
+  // On the Deck a screen that comes up after this window (a link at the launcher's start) would get the controller: the
+  // window then takes its place on top again.
+  const screen = useLayers((s) => s.stack.filter((l) => !l.modal).at(-1)?.id ?? 0);
   const { game, loading } = useGame();
   const gameId = game?.id ?? null;
   const profiles = useProfiles().data;
@@ -284,7 +288,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   );
 
   return (
-    <Frame onClose={leave} title={title} width={600} footer={footer} full>
+    <Frame key={screen} onClose={leave} title={title} width={600} footer={footer} full>
       <div className="k-mi k-mi-install" data-testid="install-window">
         {!look && <p className="k-mi-wait" role="status"><Spinner /> {s("install.looking")}</p>}
         {look?.state === "notFound" && <p>{s("install.notFound")}</p>}

@@ -163,7 +163,8 @@ test("the site's text is text, however long and whichever way it reads", async (
   await expect(frame(page).locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __ran?: number }).__ran ?? null)).toBe(null);
   // nothing sticks out sideways
-  expect(await frame(page).evaluate((d) => [d, ...d.querySelectorAll(".k-mi-install")].every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(true);
+  expect(await frame(page).evaluate((d) => [d, ...d.querySelectorAll("*")]
+    .filter((e) => e.clientWidth > 0 && e.getBoundingClientRect().right > d.getBoundingClientRect().right + 1).map((e) => `${e.tagName}.${e.className}`))).toEqual([]);
 });
 
 // ---------------------------------------------------------------- links that arrive
