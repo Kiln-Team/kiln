@@ -265,6 +265,16 @@ impl Client<'_> {
         Ok(record)
     }
 
+    /// The record of a version as it is kept, checked again, without a request. It says nothing of whether the
+    /// version was taken back since.
+    pub(super) fn kept_record(&self, id: &str) -> Option<Record> {
+        if !envelope::is_version_id(id) {
+            return None;
+        }
+        let bytes = self.cache.read(&format!("records/{id}.json"), MAX_RECORD)?;
+        verify(&bytes, &self.keys, id, None).ok()
+    }
+
     /// A withdrawn version named exactly: the site still serves it, and not for longer than the grace period.
     fn still_in_grace(&self, record: &Record) -> Result<(), Failure> {
         let v = self.version(&record.id)?;

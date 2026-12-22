@@ -18,6 +18,7 @@
 //! | `feed` | the signed update feed, whole or split, with its checks |
 //! | `record` | a version's signed record, its `parts`, and the taken-back check |
 //! | `download` | a record's files, resumable and checked |
+//! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
 
@@ -31,6 +32,7 @@ pub mod keys;
 mod record;
 #[cfg(test)]
 mod tests;
+pub mod updates;
 
 pub use answers::{ModVersion, Project, ProjectRef, VersionItem};
 pub use envelope::Check;
