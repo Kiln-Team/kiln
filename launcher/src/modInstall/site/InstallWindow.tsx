@@ -1,6 +1,7 @@
 // The window of "Install with Kiln" for one mod of kiln.nexus, in the desktop looks and on the Deck. It opens at once,
 // asks what the site says of the link and what that means for where it goes, and writes only at its main button.
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import * as commands from "../../api/commands";
@@ -501,7 +502,25 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
             </div>
           </>
         )}
+        <MoreBelow />
       </div>
     </Frame>
+  );
+}
+
+/** A mod that brings much along makes the window scroll: an arrow at its lower edge says so until the end is in sight. */
+function MoreBelow() {
+  const end = useRef<HTMLSpanElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const seen = new IntersectionObserver((e) => setMore(!e[e.length - 1].isIntersecting));
+    seen.observe(end.current!);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <>
+      <span ref={end} className="k-mi-end" aria-hidden />
+      <span className={"k-mi-more" + (more ? " on" : "")} aria-hidden data-testid="mi-more"><ChevronDown /></span>
+    </>
   );
 }

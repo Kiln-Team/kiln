@@ -639,6 +639,28 @@ const sticksOut = (page: Page) => frame(page).evaluate((d) => [
   ...[...d.querySelectorAll("button")].filter((b) => !b.classList.contains("k-mi-target") && b.scrollWidth > b.clientWidth + 1),
 ].map((e) => `${e.tagName}.${e.className}: ${e.textContent?.slice(0, 40)}`));
 
+for (const deck of [false, true]) {
+  test(`what lies below the window's edge is not a surprise: an arrow until the end is seen${deck ? " (Deck)" : ""}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open(page, { deck, cases: { [A]: FULL } });
+    const more = inside(page, "mi-more"), also = inside(page, "mi-also");
+    await expect(also).toBeAttached();
+    await expect(also).not.toBeInViewport();
+    await expect(more).toHaveClass(/ on$/);
+    await expect(more.locator("svg")).toBeInViewport({ ratio: 1 });
+    await also.evaluate((e) => e.scrollIntoView({ block: "end" }));
+    await expect(also).toBeInViewport({ ratio: 1 });
+    await expect(more).not.toHaveClass(/ on$/);
+  });
+}
+
+test("a window that shows all of it has no arrow", async ({ page }) => {
+  await open(page);
+  await expect(row(page)).toBeVisible();
+  await expect(inside(page, "mi-more")).toBeAttached();
+  await expect(inside(page, "mi-more")).not.toHaveClass(/ on$/);
+});
+
 for (const look of ["new", "classic"] as const) {
   test(`every language fits the smallest window (${look} look)`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 640 }); // (tauri.conf.json minWidth, minHeight)
