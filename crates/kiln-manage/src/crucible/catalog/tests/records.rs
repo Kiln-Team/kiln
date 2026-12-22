@@ -5,7 +5,6 @@ use super::*;
 use crate::crucible::catalog::record::{plain_file_name, verify};
 use crate::crucible::catalog::{Record, Want};
 use crate::manifest::ModKind;
-use base64::Engine;
 
 /// The feed and these records.
 fn bench(name: &str, records: &[(&str, &str)]) -> Bench {
@@ -27,6 +26,7 @@ fn a_record_is_fetched_checked_against_the_feed_and_kept() {
     let record = get(&b, RECORD, Some(PROJECT), false).unwrap();
     assert_eq!((record.project.as_str(), record.version.as_str(), record.primary().size), (PROJECT, "1.4.0", 153_755));
     assert_eq!(record.mods(), [("kiln", "steady-lanterns")]);
+    assert!(!record.withdrawn);
     assert_eq!(record.deps[1].url.as_deref(), Some("https://example.org/tallow-core"));
     assert!(record.holds_exactly(&[(ModKind::Kiln, "Steady-Lanterns")]));
     assert!(!record.holds_exactly(&[(ModKind::Eml, "steady-lanterns")]));
@@ -102,7 +102,7 @@ fn a_withdrawn_version_is_had_only_by_name_and_for_30_days() {
         }
         assert_eq!(get(&b, WITHDRAWN, None, false), Err(untrusted(Check::Revoked)));
         assert_eq!(b.site.asked(&api), 0, "not asked for by name");
-        assert_eq!(get(&b, WITHDRAWN, None, true).map(drop), expected);
+        assert_eq!(get(&b, WITHDRAWN, None, true).map(|r| assert!(r.withdrawn)), expected);
     }
 }
 
@@ -139,69 +139,70 @@ fn what_the_record_address_answers() {
 
 // ------------------------------------------------------------------------------------------------ several mods
 
-const BEASTMASTER: &str = "mv_beastmasterpartsfixture234";
-
-fn parts(name: &str) -> Vec<u8> {
-    std::fs::read(fixtures_dir().join("parts").join(format!("{name}.json"))).unwrap()
+/// `record-parts.json` with its list of parts changed.
+fn with_parts(change: impl FnOnce(&mut serde_json::Value)) -> Result<Record, Check> {
+    verify(&signed("record-parts.json", |p| change(&mut p["parts"])), &test_keys(), PARTS_RECORD, None)
 }
 
 #[test]
 fn a_record_with_parts_holds_all_of_them() {
-    let four = verify(&parts("parts-four"), &test_keys(), BEASTMASTER, None).unwrap();
-    assert_eq!(
-        four.mods(),
-        [("emf", "beastmaster"), ("eml", "emf_beastmaster_bear"), ("eml", "emf_beastmaster_beasts"), ("eml", "emf_beastmaster_wilds")]
-    );
+    let four = with_parts(|_| {}).unwrap();
+    assert_eq!(four.mods(), [("emf", "wildfold"), ("eml", "wildfold_bear"), ("eml", "wildfold_herds"), ("eml", "wildfold_trails")]);
     let list = four.parts.as_ref().unwrap();
-    assert_eq!((list[0].api.as_deref(), list[2].version.as_str(), list[3].side.as_str()), (Some(">=0.2.60"), "", "server"));
+    assert_eq!((list[0].api.as_deref(), list[1].api.as_deref(), list[3].side.as_str()), (Some(">=0.2.60"), None, "client"));
     let found = [
-        (ModKind::Eml, "emf_beastmaster_wilds"),
-        (ModKind::Emf, "Beastmaster"),
-        (ModKind::Eml, "EMF_Beastmaster_Bear"),
-        (ModKind::Eml, "emf_beastmaster_beasts"),
+        (ModKind::Eml, "wildfold_trails"),
+        (ModKind::Emf, "Wildfold"),
+        (ModKind::Eml, "WILDFOLD_Bear"),
+        (ModKind::Eml, "wildfold_herds"),
     ];
     assert!(four.holds_exactly(&found));
     assert!(!four.holds_exactly(&found[..3]), "one fewer");
     assert!(!four.holds_exactly(&[found[0], found[1], found[2], (ModKind::Eml, "stranger")]), "one other");
     assert!(!four.holds_exactly(&[found[0], found[1], found[2], found[3], (ModKind::Eml, "stranger")]), "one more");
     assert!(!four.holds_exactly(&[found[0], found[1], found[2], found[2]]), "one twice");
-    assert_eq!(verify(&parts("parts-twenty"), &test_keys(), BEASTMASTER, None).unwrap().mods().len(), 20);
-    // what is kept reads back as it was
-    let again: Record = serde_json::from_slice(&serde_json::to_vec(&four).unwrap()).unwrap();
-    assert_eq!(again, four);
+    assert!(!four.holds_exactly(&[found[0], (ModKind::Eml, "wildfold"), found[2], found[3]]), "one of another kind");
+}
+
+/// Entries `n` more than the four, each with an id of its own.
+fn more(parts: &mut serde_json::Value, n: usize) {
+    let list = parts.as_array_mut().unwrap();
+    for i in 0..n {
+        let mut part = list[1].clone();
+        part["mod"] = format!("pack_{i}").into();
+        list.push(part);
+    }
 }
 
 #[test]
-fn parts_that_are_not_as_described_are_a_bad_payload() {
-    let mut seen = 0;
-    for entry in std::fs::read_dir(fixtures_dir().join("parts")).unwrap() {
-        let file = entry.unwrap().file_name().into_string().unwrap();
-        let Some(name) = file.strip_suffix(".json").filter(|n| n.starts_with("parts-fail-")) else { continue };
-        assert_eq!(verify(&parts(name), &test_keys(), BEASTMASTER, None), Err(Check::BadPayload), "{name}");
-        seen += 1;
+fn parts_have_2_to_20_entries_as_described() {
+    assert_eq!(with_parts(|p| more(p, 16)).unwrap().mods().len(), 20);
+    assert_eq!(with_parts(|p| p[2]["version"] = "".into()).unwrap().parts.unwrap()[2].version, "", "its files name none");
+    assert!(with_parts(|p| p[1] = serde_json::json!({"kind": "kiln", "mod": "wildfold_herds", "version": "1", "side": "both", "api": null})).is_ok(), "one id, two kinds");
+    type Change = fn(&mut serde_json::Value);
+    let changes: [(&str, Change); 12] = [
+        ("21 entries", |p| more(p, 17)),
+        ("an empty list", |p| *p = serde_json::json!([])),
+        ("null", |p| *p = serde_json::Value::Null),
+        ("no list", |p| *p = "wildfold".into()),
+        ("no version", |p| drop(p[1].as_object_mut().unwrap().remove("version"))),
+        ("no api", |p| drop(p[1].as_object_mut().unwrap().remove("api"))),
+        ("no side", |p| drop(p[1].as_object_mut().unwrap().remove("side"))),
+        ("api of another type", |p| p[1]["api"] = 2.into()),
+        ("a path for an id", |p| p[1]["mod"] = "../bear".into()),
+        ("two lines in a version", |p| p[1]["version"] = "1\n2".into()),
+        ("the main mod in other letter case", |p| p[0]["mod"] = "Wildfold".into()),
+        ("the main mod of another kind", |p| p[0]["kind"] = "eml".into()),
+    ];
+    for (what, change) in changes {
+        assert_eq!(with_parts(change), Err(Check::BadPayload), "{what}");
     }
-    assert_eq!(seen, 10);
 }
 
 // ------------------------------------------------------------------------------------------------ step 7's forms
 
-/// `record.json`'s payload, changed and signed again with the test key.
-pub(super) fn signed(change: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
-    let b64 = base64::engine::general_purpose::STANDARD;
-    let mut env = json("record.json");
-    let mut payload: serde_json::Value = serde_json::from_slice(&b64.decode(env["payload"].as_str().unwrap()).unwrap()).unwrap();
-    change(&mut payload);
-    // TEST-KEY.md: the seed of test key 1
-    let seed = <sha2::Sha256 as sha2::Digest>::digest(b"kiln-nexus api-v1 fixtures: test key 1. It signs test data only.");
-    let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(seed.as_slice()).unwrap();
-    let bytes = serde_json::to_vec(&payload).unwrap();
-    env["signature"] = b64.encode(key.sign(&bytes).as_ref()).into();
-    env["payload"] = b64.encode(bytes).into();
-    env.to_string().into_bytes()
-}
-
 fn checked(change: impl FnOnce(&mut serde_json::Value)) -> Result<Record, Check> {
-    verify(&signed(change), &test_keys(), RECORD, None)
+    verify(&signed("record.json", change), &test_keys(), RECORD, None)
 }
 
 #[test]
@@ -209,19 +210,24 @@ fn a_field_the_client_does_not_know_is_ignored() {
     let record = checked(|p| {
         p["somethingNew"] = serde_json::json!({"a": [1, 2]});
         p["files"][0]["also"] = true.into();
+        // Kiln's own mark is not the server's to set
+        p["withdrawn"] = true.into();
     });
-    assert_eq!(record.unwrap().id, RECORD);
+    assert_eq!(record.map(|r| (r.id, r.withdrawn)), Ok((RECORD.to_string(), false)));
 }
 
 #[test]
 fn a_signed_record_with_a_bad_value_is_a_bad_payload() {
     type Change = fn(&mut serde_json::Value);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 19] = [
         ("no api field", |p| { p.as_object_mut().unwrap().remove("api"); }),
         ("no deps", |p| { p.as_object_mut().unwrap().remove("deps"); }),
         ("a dep without project", |p| { p["deps"][0].as_object_mut().unwrap().remove("project"); }),
         ("published as text", |p| p["published"] = "2026-12-18".into()),
         ("a bad id", |p| p["project"] = "prj_short".into()),
+        ("a path for a slug", |p| p["slug"] = "../login".into()),
+        ("no version", |p| p["version"] = "".into()),
+        ("a version that turns the text around", |p| p["version"] = "1.0\u{202e}".into()),
         ("a path for a mod id", |p| p["mod"] = "../steady".into()),
         ("a path for a name", |p| p["files"][0]["name"] = "../../evil.kiln".into()),
         ("a device name", |p| p["files"][0]["name"] = "CON.zip".into()),
@@ -249,7 +255,7 @@ fn a_file_name_is_one_plain_name() {
     for good in ["a.kiln", "Mod Name (1.0).zip", "läterne.7z"] {
         assert!(plain_file_name(good), "{good}");
     }
-    for bad in ["", "a/b.zip", "a\\b.zip", "..", ".hidden.zip", "a.zip.", " a.zip", "a.zip ", "a:b.zip", "NUL", "com1.zip", "a\u{202e}piz.zip", "a\n.zip"] {
+    for bad in ["COM\u{b9}.zip", "conin$.zip", "aux .kiln", "a.zip\u{200b}", "\u{a0}a.zip", "a|b.zip", "a\u{85}.zip", "a.zip::$DATA", "", "a/b.zip", "a\\b.zip", "..", ".hidden.zip", "a.zip.", " a.zip", "a.zip ", "a:b.zip", "NUL", "com1.zip", "a\u{202e}piz.zip", "a\n.zip"] {
         assert!(!plain_file_name(bad), "{bad:?}");
     }
     assert!(!plain_file_name(&"a".repeat(300)));

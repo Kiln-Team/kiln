@@ -1,8 +1,9 @@
-//! Checking the feed over the fake site: the 10 minutes, `ETag` and `304`, age, `seq`, split feeds and the disk.
+//! Checking the feed over the fake site: the 10 minutes, `ETag` and `304`, age, `seq`, split feeds, the disk, and what a
+//! caller is told when something was not checked.
 
 use super::site::{Answer, ok, status, with_header};
 use super::*;
-use crate::crucible::catalog::{Need, RevokedWhy};
+use crate::crucible::catalog::{Feed, Need, RevokedWhy};
 
 /// Past the 10 minutes in which the site is not asked again.
 const LATER: i64 = 11 * MINUTE;
@@ -23,6 +24,26 @@ fn kept_seq(b: &Bench) -> Option<u64> {
     b.client().kept_feed().map(|f| f.seq)
 }
 
+const DAY: i64 = 24 * HOUR;
+/// "Couldn't check": nobody asked, or not for this.
+const NOT_CHECKED: Failure = Failure::Unavailable(Unavailable::NotChecked);
+
+/// `feed.json` with this `seq` and `generated`.
+fn feed_of(seq: u64, generated: i64) -> Vec<u8> {
+    signed("feed.json", |p| {
+        p["seq"] = seq.into();
+        p["generated"] = generated.into();
+    })
+}
+
+fn state(b: &Bench) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(b.cache("feed-state.json")).unwrap()).unwrap()
+}
+
+fn why(feed: &Feed, project: &str, mv: &str) -> Option<RevokedWhy> {
+    feed.revoked(project, mv).unwrap().map(|r| r.why())
+}
+
 #[test]
 fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
     let b = Bench::new("feed-kept");
@@ -30,14 +51,15 @@ fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
     assert_eq!(kept_seq(&b), None);
     let feed = b.client().check_feed(Need::All).unwrap();
     assert_eq!((feed.seq, feed.generated, feed.checked, feed.projects.len()), (4182, NOW - HOUR, NOW, 18));
-    assert!(feed.covers(PROJECT));
-    assert_eq!(feed.project(PROJECT).unwrap().release.as_ref().unwrap().mv, RECORD);
-    assert_eq!(feed.newest(PROJECT).unwrap().v, "1.4.0");
-    assert_eq!(feed.by_identity("kiln", "Steady-Lanterns").map(|p| p.p.as_str()).collect::<Vec<_>>(), [PROJECT]);
-    let sha = feed.project(PROJECT).unwrap().release.as_ref().unwrap().sha[0].clone();
-    assert_eq!(feed.by_sha(&sha).unwrap().0.p, PROJECT);
-    assert_eq!(feed.revoked(QUARANTINED).unwrap().why(), RevokedWhy::Quarantined);
-    assert_eq!(feed.revoked(WITHDRAWN).unwrap().why(), RevokedWhy::Withdrawn);
+    let release = feed.project(PROJECT).unwrap().unwrap().release.clone().unwrap();
+    assert_eq!(release.mv, RECORD);
+    assert_eq!(feed.newest(PROJECT).unwrap(), Some(&release));
+    assert_eq!(feed.by_identity("kiln", "Steady-Lanterns").unwrap().iter().map(|p| p.p.as_str()).collect::<Vec<_>>(), [PROJECT]);
+    assert_eq!(feed.by_sha(&release.sha[0]).unwrap().unwrap().0.p, PROJECT);
+    assert_eq!(feed.by_sha(&"0".repeat(64)).unwrap(), None);
+    assert_eq!(why(&feed, PROJECT, QUARANTINED), Some(RevokedWhy::Quarantined));
+    assert_eq!(why(&feed, PROJECT, WITHDRAWN), Some(RevokedWhy::Withdrawn));
+    assert_eq!(why(&feed, PROJECT, RECORD), None);
     let first = b.site.seen().into_iter().find(|s| s.url == FEED_URL).unwrap();
     assert_eq!(first.header("If-None-Match"), None);
 
@@ -140,10 +162,21 @@ fn a_wait_the_feed_asks_for_is_obeyed() {
     b.open_site_with_feed();
     b.site.first(FEED_URL, with_header(429, "Retry-After", "1200", ""));
     assert_eq!(check(&b), Err(unavailable(Unavailable::Wait(1200))));
-    b.advance(LATER);
+    b.advance(5 * MINUTE);
+    assert_eq!(check(&b), Err(unavailable(Unavailable::Wait(900))), "what is left of it");
+    b.advance(LATER - 5 * MINUTE);
     b.site.forget();
     assert_eq!(check(&b), Err(unavailable(Unavailable::Wait(540))));
     assert!(!b.site.urls().iter().any(|u| u.starts_with("https://cdn.")), "{:?}", b.site.urls());
+
+    // a shorter one does not shorten the 10 minutes
+    let b = Bench::new("feed-short-wait");
+    b.open_site_with_feed();
+    b.site.first(FEED_URL, with_header(429, "Retry-After", "5", ""));
+    assert_eq!(check(&b), Err(unavailable(Unavailable::Wait(600))));
+    b.advance(MINUTE);
+    assert_eq!(check(&b), Err(unavailable(Unavailable::Wait(540))));
+    assert_eq!(feed_requests(&b), 1);
 }
 
 #[test]
@@ -196,10 +229,16 @@ fn a_split_feed_fetches_only_the_shards_asked_for() {
     assert_eq!(feed.seq, 4190);
     assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("72")]);
     assert_eq!(feed.projects.iter().map(|p| p.p.as_str()).collect::<Vec<_>>(), [PROJECT]);
-    assert!(feed.covers(PROJECT));
-    assert!(!feed.covers(LIBRARY), "its shard is listed and was not fetched");
+    assert_eq!(feed.newest(PROJECT).unwrap().unwrap().mv, RECORD);
+    // its shard is listed and was not fetched: never "nothing new", never "nothing wrong"
+    assert_eq!(feed.project(LIBRARY), Err(NOT_CHECKED));
+    assert_eq!(feed.newest(LIBRARY), Err(NOT_CHECKED));
+    assert_eq!(feed.revoked(LIBRARY, LIBRARY_RECORD), Err(NOT_CHECKED));
+    assert_eq!(feed.by_sha(&"0".repeat(64)), Err(NOT_CHECKED));
+    assert_eq!(feed.by_identity("kiln", "cinder-library"), Err(NOT_CHECKED));
+    assert_eq!(b.client().last_check().unwrap().newest(LIBRARY), Err(NOT_CHECKED), "nor from the kept one");
     // no shard is listed for it: the feed holds nothing of it
-    assert!(feed.covers("prj_ipveuec6kkdykeljtkhqddd3ab"));
+    assert_eq!(feed.newest("prj_ipveuec6kkdykeljtkhqddd3ab"), Ok(None));
 
     // inside the 10 minutes another project's shard is fetched against the kept index
     b.site.forget();
@@ -207,12 +246,13 @@ fn a_split_feed_fetches_only_the_shards_asked_for() {
     let other = [LIBRARY.to_string()];
     let feed = b.client().check_feed(Need::Projects(&other)).unwrap();
     assert_eq!(b.site.urls(), [shard_url("a9")]);
-    assert!(feed.covers(LIBRARY) && feed.project(LIBRARY).is_some() && feed.project(PROJECT).is_some());
+    assert!(feed.project(LIBRARY).unwrap().is_some() && feed.project(PROJECT).unwrap().is_some());
 
     b.site.forget();
     let feed = b.client().check_feed(Need::All).unwrap();
     assert_eq!(b.site.urls(), [shard_url("0f"), shard_url("b5")]);
-    assert_eq!(feed.revoked(QUARANTINED).unwrap().why(), RevokedWhy::Quarantined);
+    assert!(feed.revoked.iter().any(|r| r.mv == QUARANTINED));
+    assert_eq!(feed.by_sha(&"0".repeat(64)), Ok(None), "every shard is here");
     assert_eq!(b.client().kept_feed(), Some(feed.clone()));
 
     // the index unchanged: the shards held are not fetched again
@@ -249,8 +289,9 @@ fn a_shard_that_is_missing_or_wrong_fails_the_whole_check_and_keeps_what_was_the
     }
 }
 
+/// The requests of a split feed are the shards' addresses and nothing else: no project, no list, no id.
 #[test]
-fn nothing_about_the_player_is_sent() {
+fn the_requests_say_no_more_than_which_shards() {
     let b = Bench::new("feed-privacy");
     b.serve_split();
     let ours = [PROJECT.to_string(), LIBRARY.to_string()];
@@ -264,5 +305,140 @@ fn nothing_about_the_player_is_sent() {
         for (name, value) in &s.headers {
             assert!(["accept", "user-agent", "if-none-match"].contains(&name.to_ascii_lowercase().as_str()), "{name}: {value}");
         }
+    }
+    // and a whole feed is the same request whatever is installed
+    let b = Bench::new("feed-privacy-whole");
+    b.open_site_with_feed();
+    b.client().check_feed(Need::Projects(&ours)).unwrap();
+    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string()]);
+}
+
+// ------------------------------------------------------------------------------------------------ the kept `seq`
+
+#[test]
+fn a_damaged_note_of_the_seq_does_not_keep_every_later_feed_out() {
+    let b = Bench::new("seq-damaged");
+    b.open_site_with_feed();
+    assert_eq!(check(&b), Ok(4182));
+    let mut note = state(&b);
+    note["seq"] = u64::MAX.into();
+    std::fs::write(b.cache("feed-state.json"), note.to_string()).unwrap();
+    b.advance(LATER);
+    serve(&b, "feed-fail-lower-seq.json");
+    assert_eq!(check(&b), Err(untrusted(Check::LowerSeq)), "the kept feed itself says which one is lower");
+    b.advance(LATER);
+    serve(&b, "feed.json");
+    assert_eq!(check(&b), Ok(4182));
+}
+
+#[test]
+fn without_the_note_the_kept_feed_still_keeps_an_older_one_out() {
+    for broken in ["", "\0\0\0", "[]", r#"{"seq":"4182"}"#] {
+        let b = Bench::new("seq-lost");
+        b.open_site_with_feed();
+        assert_eq!(check(&b), Ok(4182));
+        std::fs::write(b.cache("feed-state.json"), broken).unwrap();
+        serve(&b, "feed-fail-lower-seq.json");
+        assert_eq!(check(&b), Err(untrusted(Check::LowerSeq)), "{broken:?}");
+    }
+}
+
+#[test]
+fn one_feed_from_the_future_does_not_lock_the_launcher_out() {
+    // a server whose date was wrong once signs with a `seq` from its clock
+    let future = NOW + 400 * DAY;
+    let b = Bench::new("seq-future");
+    b.open_site();
+    b.site.put(FEED_URL, ok(feed_of(future as u64, future)));
+    assert_eq!(check(&b), Ok(future as u64));
+    b.advance(LATER);
+    b.site.put(FEED_URL, ok(feed_of(NOW as u64, NOW)));
+    assert_eq!(check(&b), Ok(NOW as u64));
+    // the same with only the note of it left
+    b.advance(LATER);
+    std::fs::write(b.cache("feed-state.json"), serde_json::json!({"seq": future, "generated": future, "etag": null, "checked": NOW, "asked": 0, "failed": null}).to_string()).unwrap();
+    std::fs::remove_file(b.cache("feed.json")).unwrap();
+    assert_eq!(check(&b), Ok(NOW as u64));
+    // a day ahead is a clock that is a little off, and counts
+    b.advance(LATER);
+    b.site.put(FEED_URL, ok(feed_of(NOW as u64 + 9, NOW + DAY)));
+    assert_eq!(check(&b), Ok(NOW as u64 + 9));
+    b.advance(LATER);
+    b.site.put(FEED_URL, ok(feed_of(NOW as u64 + 8, NOW + HOUR)));
+    assert_eq!(check(&b), Err(untrusted(Check::LowerSeq)));
+}
+
+#[test]
+fn a_seq_is_compared_exactly_beyond_2_to_the_53() {
+    let big = 1u64 << 53;
+    let b = Bench::new("seq-big");
+    b.open_site();
+    b.site.put(FEED_URL, ok(feed_of(big + 1, NOW)));
+    assert_eq!(check(&b), Ok(big + 1));
+    b.advance(LATER);
+    b.site.put(FEED_URL, ok(feed_of(big, NOW)));
+    assert_eq!(check(&b), Err(untrusted(Check::LowerSeq)));
+    for odd in [serde_json::json!(-1), serde_json::json!(4182.5), serde_json::json!(1e300), serde_json::json!("4182"), serde_json::Value::Null] {
+        let b = Bench::new("seq-odd");
+        b.open_site();
+        b.site.put(FEED_URL, ok(signed("feed.json", |p| p["seq"] = odd.clone())));
+        assert_eq!(check(&b), Err(untrusted(Check::BadPayload)), "{odd}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ not checked
+
+#[test]
+fn an_old_check_is_couldnt_check_and_its_warnings_stay() {
+    let b = Bench::new("last-check");
+    b.open_site_with_feed();
+    assert_eq!(b.client().last_check(), Err(NOT_CHECKED), "never checked");
+    assert_eq!(b.client().known_revoked(), []);
+    let feed = b.client().check_feed(Need::All).unwrap();
+    b.site.forget();
+    b.advance(DAY);
+    assert_eq!(b.client().last_check(), Ok(feed.clone()));
+    b.advance(1);
+    assert_eq!(b.client().last_check(), Err(NOT_CHECKED));
+    b.advance(30 * DAY);
+    assert_eq!(b.client().last_check(), Err(NOT_CHECKED));
+    assert_eq!(b.client().known_revoked(), feed.revoked);
+    // the PC's clock went back behind the check: its age is not known
+    b.clock.store(NOW - HOUR, Ordering::SeqCst);
+    assert_eq!(b.client().last_check(), Err(NOT_CHECKED));
+    assert_eq!(b.site.urls(), Vec::<String>::new());
+
+    // checked today, of a feed that is over 48 hours old by now
+    let b = Bench::new("last-check-stale");
+    b.open_site();
+    b.site.put(FEED_URL, ok(feed_of(5000, NOW - 47 * HOUR)));
+    assert_eq!(check(&b), Ok(5000));
+    b.advance(2 * HOUR);
+    assert_eq!(b.client().last_check(), Err(NOT_CHECKED));
+}
+
+#[test]
+fn a_pc_whose_clock_is_far_ahead_is_told_couldnt_check() {
+    let b = Bench::new("clock-ahead");
+    b.open_site_with_feed();
+    b.advance(3 * DAY);
+    assert_eq!(check(&b), Err(untrusted(Check::Stale)));
+    let said = crate::Error::from(untrusted(Check::Stale)).message;
+    assert!(said.starts_with("Couldn't check") && said.contains("date"), "{said}");
+    // set right again, it checks (the 10 minutes ended with the change)
+    b.clock.store(NOW, Ordering::SeqCst);
+    assert_eq!(check(&b), Ok(4182));
+}
+
+#[test]
+fn an_etag_that_is_none_is_not_sent_back() {
+    for tag in ["", "f4182", "\"", "\"\u{1}\"", &format!("\"{}\"", "x".repeat(300))] {
+        let b = Bench::new("etag");
+        b.open_site();
+        b.site.put(FEED_URL, with_header(200, "ETag", tag, fixture("feed.json")));
+        assert_eq!(check(&b), Ok(4182), "{tag:?}");
+        b.advance(LATER);
+        assert_eq!(check(&b), Ok(4182), "{tag:?}");
+        assert_eq!(b.site.seen().last().unwrap().header("If-None-Match"), None, "{tag:?}");
     }
 }

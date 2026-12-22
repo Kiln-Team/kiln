@@ -9,18 +9,18 @@ use super::keys::Trusted;
 use super::{Client, mod_kind};
 use crate::manifest::ModKind;
 use crate::net::Request;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::collections::BTreeSet;
 use unicode_normalization::UnicodeNormalization;
 
 /// The largest record taken.
-pub const MAX_RECORD: u64 = 1024 * 1024;
+const MAX_RECORD: u64 = 1024 * 1024;
 /// The largest file a record may name.
 const MAX_FILE: u64 = 8 * 1024 * 1024 * 1024;
-/// Days a withdrawn version can still be installed by someone who names it.
+/// How long (30 days) a withdrawn version can still be installed by someone who names it.
 const GRACE_SECS: i64 = 30 * 24 * 60 * 60;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RecordFile {
     pub role: String,
     /// The name to save it as: a plain file name.
@@ -31,7 +31,7 @@ pub struct RecordFile {
     pub key: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RecordDep {
     /// `required`, `optional` or `incompatible`.
     #[serde(rename = "type")]
@@ -51,7 +51,7 @@ pub struct RecordDep {
 }
 
 /// One mod in a primary file that holds several.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Part {
     pub kind: String,
     #[serde(rename = "mod")]
@@ -66,7 +66,9 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
     T::deserialize(d).map(Some)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A checked record, from [`Client::record`]. It says what was true then: code that waits (for a game to close, for the
+/// next start) keeps the version's id and asks for its record again, so a version pulled in the meantime is noticed.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Record {
     pub id: String,
     pub project: String,
@@ -85,8 +87,12 @@ pub struct Record {
     /// Publish time, milliseconds since 1970.
     pub published: i64,
     /// Present only when the file holds more than one mod: see [`Record::mods`].
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present")]
     pub parts: Option<Vec<Part>>,
+    /// Its author withdrew it, and it was had only because it was asked for by name: say so before installing it. From
+    /// the feed, not from the record.
+    #[serde(skip)]
+    pub withdrawn: bool,
 }
 
 impl Record {
@@ -114,7 +120,7 @@ impl Record {
     }
 
     /// Step 7's rules beyond the types: every value in the form the contract gives it.
-    fn well_formed(&self) -> bool {
+    pub(super) fn well_formed(&self) -> bool {
         let identity = |k: &str, m: &str| envelope::is_kind_word(k) && envelope::is_catalog_mod_id(m);
         let mut names = BTreeSet::new();
         let files = !self.files.is_empty()
@@ -140,12 +146,18 @@ impl Record {
         let parts = self.parts.as_ref().is_none_or(|parts| {
             let mut seen = BTreeSet::new();
             (2..=20).contains(&parts.len())
-                && parts.iter().all(|p| identity(&p.kind, &p.mod_id) && seen.insert((p.kind.as_str(), p.mod_id.to_ascii_lowercase())))
+                && parts.iter().all(|p| {
+                    identity(&p.kind, &p.mod_id)
+                        && (p.version.is_empty() || envelope::is_plain_text(&p.version, 64))
+                        && seen.insert((p.kind.as_str(), p.mod_id.to_ascii_lowercase()))
+                })
                 && parts.first().is_some_and(|p| p.kind == self.kind && p.mod_id == self.mod_id)
         });
         envelope::is_version_id(&self.id)
             && envelope::is_project_id(&self.project)
+            && envelope::is_slug(&self.slug)
             && identity(&self.kind, &self.mod_id)
+            && envelope::is_plain_text(&self.version, 64)
             && files
             && deps
             && parts
@@ -162,7 +174,7 @@ fn https_url(url: &str) -> bool {
 }
 
 /// The contract's form of a file name (1.10): one plain name that means the same file on every system.
-pub fn plain_file_name(name: &str) -> bool {
+pub(super) fn plain_file_name(name: &str) -> bool {
     let format_character = |c: char| {
         matches!(c, '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
@@ -179,7 +191,7 @@ pub fn plain_file_name(name: &str) -> bool {
 }
 
 /// The signed file at a record's address: steps 1 to 7, then `other-id` and `other-project`.
-pub fn verify(bytes: &[u8], keys: &[Trusted], id: &str, project: Option<&str>) -> Result<Record, Check> {
+pub(super) fn verify(bytes: &[u8], keys: &[Trusted], id: &str, project: Option<&str>) -> Result<Record, Check> {
     let opened = envelope::open(bytes, keys, Address::Record)?;
     let record: Record = envelope::shape(opened.payload)?;
     if !record.well_formed() {
@@ -195,12 +207,12 @@ pub fn verify(bytes: &[u8], keys: &[Trusted], id: &str, project: Option<&str>) -
 }
 
 /// The last part of step 8: `feed` does not list the version as taken back, unless it was withdrawn and the player
-/// asked for exactly this version (`exact`), who then may have it for 30 days.
-pub fn check_revoked(record: &Record, feed: &Feed, exact: bool) -> Result<bool, Check> {
-    match feed.revoked(&record.id) {
+/// asked for exactly this version (`exact`), who then may have it for 30 days. Whether it is such a withdrawn one.
+pub(super) fn check_revoked(record: &Record, feed: &Feed, exact: bool) -> Result<bool, Failure> {
+    match feed.revoked(&record.project, &record.id)? {
         None => Ok(false),
         Some(r) if exact && r.why() == RevokedWhy::Withdrawn => Ok(true),
-        Some(_) => Err(Check::Revoked),
+        Some(_) => Err(Failure::Untrusted(Check::Revoked)),
     }
 }
 
@@ -210,7 +222,8 @@ pub struct Want<'a> {
     pub id: &'a str,
     /// The project it is installing for, whenever it knows one (a feed entry, the Library source, a page or a link).
     pub project: Option<&'a str>,
-    /// A pack or a link names exactly this version.
+    /// The player's link or a pack names exactly this version. Never for a version Kiln offers by itself (an update, a
+    /// mod another one needs): those are not had once their author withdrew them.
     pub exact: bool,
 }
 
@@ -241,12 +254,13 @@ impl Client<'_> {
                 resp.body
             }
         };
-        let record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
+        let mut record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
         self.cache.write(&name, &bytes).map_err(Failure::disk)?;
         self.cache.trim("records", &super::cache::RECORDS);
         let feed = self.check_feed(Need::Projects(std::slice::from_ref(&record.project)))?;
-        if check_revoked(&record, &feed, want.exact).map_err(Failure::Untrusted)? {
+        if check_revoked(&record, &feed, want.exact)? {
             self.still_in_grace(&record)?;
+            record.withdrawn = true;
         }
         Ok(record)
     }

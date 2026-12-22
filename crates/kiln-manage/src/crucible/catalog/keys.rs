@@ -32,7 +32,7 @@ impl Kind {
 /// and feed is refused and the player reads "couldn't check". This is the one line to fill in.
 pub const CATALOG_KEY: &str = "";
 
-/// The kinds the catalog's key signs.
+/// The kinds the catalog's key signs, and no other key.
 pub const CATALOG_KINDS: &[Kind] = &[Kind::Record, Kind::Feed, Kind::FeedIndex];
 
 /// Each key signs only its kinds. The pack key is listed with its own, so a catalog file it signed is refused as

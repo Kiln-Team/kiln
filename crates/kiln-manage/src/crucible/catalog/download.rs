@@ -23,7 +23,8 @@ impl Client<'_> {
     /// [`Client::download`] for a caller that holds the download lock already (`updates::apply`'s fetch): taking it
     /// again from the same process would wait for itself.
     pub(crate) fn download_locked(&self, record: &Record, n: usize, progress: &mut dyn Progress) -> Result<PathBuf> {
-        let file = record.files.get(n).ok_or_else(|| Error::invalid("that version has no such file"))?;
+        // its name becomes a path and its hash an address: a record that did not come from `Client::record` stops here
+        let file = record.files.get(n).filter(|_| record.well_formed()).ok_or_else(|| Error::invalid("that version has no such file"))?;
         let (_, index) = self.index_with("mods")?;
         let url = index.file.replace("{id}", &record.id).replace("{n}", &n.to_string()).replace("{key}", &file.key);
         if policy::parse_url(&url)?.host != CDN_HOST {

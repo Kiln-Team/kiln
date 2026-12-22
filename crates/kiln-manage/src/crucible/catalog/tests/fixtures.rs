@@ -39,6 +39,10 @@ const TABLE: &[(&str, Offered, bool, &str)] = &[
     ("record-fail-no-files.json", Offered::Record(RECORD, None, false), false, "bad-payload"),
     ("record-fail-unknown-key.json", Offered::Record(RECORD, None, false), false, "unknown-key"),
     ("record-fail-alg-case.json", Offered::Record(RECORD, None, false), false, "bad-alg"),
+    ("record-parts.json", Offered::Record(PARTS_RECORD, None, false), false, "ok"),
+    ("record-fail-parts-one.json", Offered::Record(PARTS_RECORD, None, false), false, "bad-payload"),
+    ("record-fail-parts-twice.json", Offered::Record(PARTS_RECORD, None, false), false, "bad-payload"),
+    ("record-fail-parts-main.json", Offered::Record(PARTS_RECORD, None, false), false, "bad-payload"),
     ("feed-fail-bad-signature.json", Offered::Feed, false, "bad-signature"),
     ("feed-fail-wrong-kind.json", Offered::Feed, false, "wrong-kind"),
     ("feed-fail-record-relabelled.json", Offered::Feed, false, "wrong-format"),
@@ -67,7 +71,10 @@ fn offer(file: &str, offered: Offered, kept: &Feed, with_kept: bool) -> Result<(
         Offered::Record(id, project, exact) => {
             let record = verify(&bytes, &keys, id, project)?;
             if with_kept {
-                check_revoked(&record, kept, exact)?;
+                match check_revoked(&record, kept, exact) {
+                    Err(Failure::Untrusted(c)) => return Err(c),
+                    other => drop(other.unwrap()),
+                }
             }
             Ok(())
         }
@@ -99,7 +106,7 @@ fn the_table_names_every_signed_fixture() {
     let missing: Vec<String> = std::fs::read_dir(fixtures_dir().join("api-v1"))
         .unwrap()
         .filter_map(|e| e.unwrap().file_name().into_string().ok())
-        .filter(|n| (n.starts_with("record") || n.starts_with("feed")) && !n.ends_with("-payload.json"))
+        .filter(|n| n.starts_with("record") || n.starts_with("feed"))
         .filter(|n| !TABLE.iter().any(|row| row.0 == n))
         .collect();
     assert!(missing.is_empty(), "not in the table: {missing:?}");

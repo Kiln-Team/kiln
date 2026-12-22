@@ -21,6 +21,8 @@ pub enum Unavailable {
     NoCatalog,
     /// An answer Kiln cannot read: too large, wrong types, an address it does not allow, a status it does not expect.
     BadAnswer,
+    /// Not asked: no check passed in the last day, or the last one did not fetch the part of a split feed this is in.
+    NotChecked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +47,7 @@ impl Failure {
     pub(super) const OFFLINE: Failure = Failure::Unavailable(Unavailable::Offline);
     pub(super) const BAD_ANSWER: Failure = Failure::Unavailable(Unavailable::BadAnswer);
     pub(super) const NO_CATALOG: Failure = Failure::Unavailable(Unavailable::NoCatalog);
+    pub(super) const NOT_CHECKED: Failure = Failure::Unavailable(Unavailable::NotChecked);
 
     pub(super) fn disk(e: Error) -> Failure {
         if e.code == ErrorCode::Canceled { Failure::Canceled } else { Failure::Disk(e.message) }
@@ -61,6 +64,7 @@ impl Failure {
                 Unavailable::Wait(_) => "wait",
                 Unavailable::NoCatalog => "no-catalog",
                 Unavailable::BadAnswer => "bad-answer",
+                Unavailable::NotChecked => "not-checked",
             },
             Failure::NotFound => "not-found",
             Failure::Gone => "gone",
@@ -75,6 +79,8 @@ impl From<Failure> for Error {
     fn from(f: Failure) -> Error {
         let (code, message) = match &f {
             Failure::Untrusted(Check::Revoked) => (ErrorCode::Refused, "This version was taken back on kiln.nexus. Nothing was installed.".to_string()),
+            Failure::Untrusted(Check::Stale) => (ErrorCode::Network,
+                "Couldn't check kiln.nexus: its list of mods is too old, or this PC's date is wrong.".to_string()),
             Failure::Untrusted(_) => (ErrorCode::HashMismatch,
                 "Kiln couldn't check this: what kiln.nexus sent didn't pass the check. Nothing was installed.".to_string()),
             Failure::Unavailable(Unavailable::Wait(_)) => (ErrorCode::Busy, "Couldn't check kiln.nexus just now. Try again in a while.".to_string()),

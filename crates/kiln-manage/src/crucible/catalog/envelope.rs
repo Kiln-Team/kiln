@@ -1,5 +1,5 @@
 //! The signed envelope of the catalog's files and the first six checks of the contract's 5.1, in its order, under its
-//! reason names. Steps 7 and 8 belong to each kind of file ([`super::feed`], [`super::record`]).
+//! reason names. Steps 7 and 8 belong to each kind of file (`feed`, `record`).
 
 use super::keys::{Kind, Trusted};
 use base64::Engine;
@@ -160,6 +160,13 @@ pub fn is_slug(s: &str) -> bool {
 pub fn is_kind_word(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=32).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+/// Text of 1 to `max` characters on one line, as the contract gives it: no control character, line separator or
+/// direction override, no space at either end.
+pub fn is_plain_text(s: &str, max: usize) -> bool {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    !s.is_empty() && s.trim() == s && s.chars().count() <= max && !s.contains(odd)
 }
 
 /// An identity's mod id as the catalog stores it: `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`.

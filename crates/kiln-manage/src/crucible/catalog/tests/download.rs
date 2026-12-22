@@ -1,6 +1,5 @@
 //! A record's file: where it comes from, what is checked, and continuing one that broke off.
 
-use super::records::signed;
 use super::site::{Answer, ok, status, with_header};
 use super::*;
 use crate::ErrorCode;
@@ -15,7 +14,7 @@ fn content() -> Vec<u8> {
 /// `record.json` with its one file replaced by [`content`], signed again.
 fn record() -> Record {
     let sha = crate::hash::sha256_hex(&content());
-    let bytes = signed(|p| {
+    let bytes = signed("record.json", |p| {
         p["files"][0]["sha256"] = sha.clone().into();
         p["files"][0]["size"] = content().len().into();
         p["files"][0]["key"] = format!("f/{sha}.zip").into();
@@ -67,6 +66,31 @@ fn a_download_that_broke_off_is_continued() {
     assert_eq!(std::fs::read(path).unwrap(), content());
     let sent = b.site.seen().into_iter().find(|s| s.url == file_url()).unwrap();
     assert_eq!(sent.header("Range"), Some("bytes=1234-"));
+}
+
+#[test]
+fn a_first_half_of_other_bytes_is_not_put_together_with_the_rest() {
+    let b = bench("download-mixed", ok(content()));
+    std::fs::create_dir_all(part_of(&b).parent().unwrap()).unwrap();
+    std::fs::write(part_of(&b), vec![7u8; 1234]).unwrap();
+    let path = b.client().download(&record(), 0, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), content());
+    let ranges: Vec<Option<String>> = b.site.seen().iter().filter(|s| s.url == file_url()).map(|s| s.header("Range").map(str::to_string)).collect();
+    assert_eq!(ranges, [Some("bytes=1234-".to_string()), None], "the rest, then the whole file once more");
+}
+
+#[test]
+fn a_record_that_did_not_come_from_the_client_names_no_path() {
+    let b = bench("download-forged", ok(content()));
+    for name in ["../../../evil.kiln", "C:evil.kiln", "NUL.kiln", "steady-lanterns.exe"] {
+        let mut forged = record();
+        forged.files[0].name = name.into();
+        assert!(b.client().download(&forged, 0, &mut NoProgress).is_err(), "{name}");
+    }
+    let mut forged = record();
+    forged.files[0].key = "u/v1/feed.json".into();
+    assert!(b.client().download(&forged, 0, &mut NoProgress).is_err());
+    assert_eq!(b.site.urls(), Vec::<String>::new());
 }
 
 #[test]

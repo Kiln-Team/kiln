@@ -1,8 +1,9 @@
-//! The client's tests. The signed fixtures are Crucible's (`fixtures/api-v1/`, see its TEST-KEY.md): they are signed
-//! with a test key that only test code trusts. The records with `parts` are made here (`fixtures/parts/`).
+//! The client's tests. The signed fixtures are Crucible's, byte for byte (`fixtures/api-v1/`, see its TEST-KEY.md): they
+//! are signed with a test key that only test code trusts, and [`sign`] makes more with it.
 
 mod answers;
 mod download;
+mod envelope;
 mod feed;
 mod fixtures;
 mod hosts;
@@ -15,6 +16,7 @@ use super::keys::{CATALOG_KINDS, Trusted};
 use super::{Client, Failure, Unavailable};
 use crate::crucible::sign::PublicKey;
 use crate::paths::DataDirs;
+use base64::Engine;
 use site::Site;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,6 +37,7 @@ pub const RECORD: &str = "mv_7uayz3hjut7wk4ndf5cekrmt5i";
 pub const PROJECT: &str = "prj_qy2jnln2uelrgnv7l4aajb4n63";
 pub const LIBRARY_RECORD: &str = "mv_o34ccae6l6xnnnzbnzta7svoed";
 pub const LIBRARY: &str = "prj_fqac5g4kxoz3bvgz6hf636ulor";
+pub const PARTS_RECORD: &str = "mv_m4nwrnb3vub4ifpmiiar35sbdw";
 pub const WITHDRAWN: &str = "mv_r4e5xrktu3soa6vfntuwbf22jb";
 pub const QUARANTINED: &str = "mv_ejmagru5dmcejekwue5x73memw";
 
@@ -66,6 +69,29 @@ pub fn fixture(name: &str) -> Vec<u8> {
 
 pub fn json(name: &str) -> serde_json::Value {
     serde_json::from_slice(&fixture(name)).unwrap()
+}
+
+/// A signed fixture's payload.
+pub fn payload(name: &str) -> serde_json::Value {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    serde_json::from_slice(&b64.decode(json(name)["payload"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+/// These payload bytes in an envelope of this kind, signed with the test key.
+pub fn sign(kind: &str, payload: &[u8]) -> serde_json::Value {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    // TEST-KEY.md: the seed of test key 1
+    let seed = <sha2::Sha256 as sha2::Digest>::digest(b"kiln-nexus api-v1 fixtures: test key 1. It signs test data only.");
+    let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(seed.as_slice()).unwrap();
+    serde_json::json!({"format": 2, "kind": kind, "alg": "ed25519", "keyId": TEST_KEY_ID, "payload": b64.encode(payload),
+        "signature": b64.encode(key.sign(payload).as_ref())})
+}
+
+/// A signed fixture, its payload changed and signed again.
+pub fn signed(name: &str, change: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+    let mut p = payload(name);
+    change(&mut p);
+    sign(json(name)["kind"].as_str().unwrap(), p.to_string().as_bytes()).to_string().into_bytes()
 }
 
 /// A data folder of one test, the fake site, and a clock the test moves.

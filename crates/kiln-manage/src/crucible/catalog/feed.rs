@@ -1,7 +1,10 @@
 //! The update feed (the contract's 5.3 and 5.4): every project's newest version and every version taken back, signed.
 //! Whole, or split into shards under a signed index, of which only the ones asked for are fetched. The highest `seq`
-//! accepted is kept, a feed older than 48 hours is a failed check, and the site is asked at most once in 10 minutes.
-//! Nothing about the player's Library is sent: every request is a plain read of a fixed address.
+//! accepted is kept, a feed older than 48 hours is a failed check, and the feed's address is asked at most once in 10
+//! minutes.
+//!
+//! What the requests say: a whole feed is one fixed address, the same for everybody. A split one says which shards are
+//! asked for: that at least one project in each of them (one of 256 parts of the catalog) is installed or shown.
 
 use super::cache::Bound;
 use super::envelope::{self, Address, Check, required};
@@ -13,11 +16,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// At most one request for the feed in this long.
-pub const MIN_REQUEST_MS: i64 = 10 * 60 * 1000;
+const MIN_REQUEST_MS: i64 = 10 * 60 * 1000;
 /// A feed signed longer ago than this is a failed check.
-pub const STALE_MS: i64 = 48 * 60 * 60 * 1000;
+const STALE_MS: i64 = 48 * 60 * 60 * 1000;
+/// How long a check that passed counts as one ([`Client::last_check`]).
+const CHECK_GOOD_MS: i64 = 24 * 60 * 60 * 1000;
 /// The largest feed, index or shard taken. A whole feed is split once it passes 2 MB; base64 adds a third.
-pub const MAX_FEED: u64 = 4 * 1024 * 1024;
+const MAX_FEED: u64 = 4 * 1024 * 1024;
 /// The largest state file read.
 const MAX_STATE: u64 = 64 * 1024;
 
@@ -27,7 +32,7 @@ const SHARDS: &str = "shards";
 const SHARD_BOUND: Bound = Bound { files: 256, bytes: 64 * 1024 * 1024 };
 
 /// A project's current release or beta.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FeedEntry {
     /// The version's id (`mv_...`).
     pub mv: String,
@@ -43,7 +48,7 @@ pub struct FeedEntry {
     pub c: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FeedProject {
     pub p: String,
     /// The owner mark: it changes when the project changes hands.
@@ -69,7 +74,7 @@ pub enum RevokedWhy {
     Hidden,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Revoked {
     pub mv: String,
     pub p: String,
@@ -105,8 +110,8 @@ struct ShardPayload {
 }
 
 /// One shard as the index names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShardRef {
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct ShardRef {
     pub n: String,
     pub sha256: String,
     pub size: u64,
@@ -121,7 +126,7 @@ struct IndexPayload {
 
 /// What the feed's address held: the whole feed, or the index of a split one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Head {
+pub(super) enum Head {
     Whole { seq: u64, generated: i64, projects: Vec<FeedProject>, revoked: Vec<Revoked> },
     Split { seq: u64, generated: i64, shards: Vec<ShardRef> },
 }
@@ -142,18 +147,18 @@ impl Head {
 
 /// One shard's projects and revoked entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shard {
+pub(super) struct Shard {
     pub projects: Vec<FeedProject>,
     pub revoked: Vec<Revoked>,
 }
 
 /// The shard a project is in: the first two hex characters of the sha256 of its id.
-pub fn shard_of(project: &str) -> String {
+pub(super) fn shard_of(project: &str) -> String {
     crate::hash::sha256_hex(project.as_bytes())[..2].to_string()
 }
 
 /// Steps 1 to 8 for the feed's address. `kept`: the highest `seq` accepted, with its `generated`.
-pub fn verify_head(bytes: &[u8], keys: &[Trusted], kept: Option<(u64, i64)>, now: i64) -> Result<Head, Check> {
+pub(super) fn verify_head(bytes: &[u8], keys: &[Trusted], kept: Option<(u64, i64)>, now: i64) -> Result<Head, Check> {
     let head = open_head(bytes, keys)?;
     if let Some((seq, generated)) = kept
         && (head.seq() < seq || (head.seq() == seq && head.generated() != generated))
@@ -166,8 +171,16 @@ pub fn verify_head(bytes: &[u8], keys: &[Trusted], kept: Option<(u64, i64)>, now
     Ok(head)
 }
 
+/// The highest `seq` accepted, with its `generated`: what the kept feed itself says (its signature was just checked),
+/// else the note in the state. Neither counts when it lies more than 48 hours ahead of this PC's clock: a server (or a
+/// damaged note) that was wrong about the date once would keep every later feed out for good.
+fn floor(kept: Option<&Head>, noted: &State, now: i64) -> Option<(u64, i64)> {
+    let (seq, generated) = kept.map_or((noted.seq, noted.generated), |h| (h.seq(), h.generated()));
+    (seq > 0 && generated.saturating_sub(now) <= STALE_MS).then_some((seq, generated))
+}
+
 /// Whether a feed signed at `generated` is too old for a client whose clock reads `now`.
-pub fn stale(generated: i64, now: i64) -> bool {
+fn stale(generated: i64, now: i64) -> bool {
     now.saturating_sub(generated) > STALE_MS
 }
 
@@ -188,7 +201,7 @@ fn open_head(bytes: &[u8], keys: &[Trusted]) -> Result<Head, Check> {
 }
 
 /// Steps 1 to 8 for one shard of the index with this `seq` and `generated`.
-pub fn verify_shard(bytes: &[u8], keys: &[Trusted], of: &ShardRef, seq: u64, generated: i64) -> Result<Shard, Check> {
+pub(super) fn verify_shard(bytes: &[u8], keys: &[Trusted], of: &ShardRef, seq: u64, generated: i64) -> Result<Shard, Check> {
     let opened = envelope::open(bytes, keys, Address::Shard)?;
     let p: ShardPayload = envelope::shape(opened.payload)?;
     if bytes.len() as u64 != of.size || crate::hash::sha256_hex(bytes) != of.sha256 || p.shard != of.n || p.seq != seq || p.generated != generated {
@@ -225,58 +238,68 @@ struct SplitHeld {
     held: BTreeSet<String>,
 }
 
-/// A feed that passed its checks.
+/// A feed that passed its checks. Every question to it is answered with `Err` ("couldn't check") when the part of a
+/// split feed that has the answer was not fetched, so that never reads as "nothing new" or "nothing wrong".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
-    pub seq: u64,
+    pub(super) seq: u64,
     /// When the server signed it, in milliseconds since 1970.
-    pub generated: i64,
+    pub(super) generated: i64,
     /// When the last check that passed it was, by this PC's clock, in milliseconds since 1970.
     pub checked: i64,
-    pub projects: Vec<FeedProject>,
-    pub revoked: Vec<Revoked>,
+    pub(super) projects: Vec<FeedProject>,
+    pub(super) revoked: Vec<Revoked>,
     split: Option<SplitHeld>,
 }
 
 impl Feed {
-    /// Whether this feed can say anything about a project: false only for a split feed whose shard was not fetched.
-    /// Ask [`Client::check_feed`] with the project for it.
-    pub fn covers(&self, project: &str) -> bool {
+    fn has_shard_of(&self, project: &str) -> Result<(), Failure> {
+        let n = shard_of(project);
         match &self.split {
-            None => true,
-            Some(s) => {
-                let n = shard_of(project);
-                !s.listed.contains(&n) || s.held.contains(&n)
-            }
+            Some(s) if s.listed.contains(&n) && !s.held.contains(&n) => Err(Failure::NOT_CHECKED),
+            _ => Ok(()),
         }
     }
 
-    pub fn project(&self, id: &str) -> Option<&FeedProject> {
-        self.projects.iter().find(|p| p.p == id)
+    fn has_every_shard(&self) -> Result<(), Failure> {
+        match &self.split {
+            Some(s) if !s.listed.is_subset(&s.held) => Err(Failure::NOT_CHECKED),
+            _ => Ok(()),
+        }
     }
 
-    pub fn revoked(&self, mv: &str) -> Option<&Revoked> {
-        self.revoked.iter().find(|r| r.mv == mv)
+    /// A project; None when the site lists no version of it (any more).
+    pub fn project(&self, id: &str) -> Result<Option<&FeedProject>, Failure> {
+        self.has_shard_of(id)?;
+        Ok(self.projects.iter().find(|p| p.p == id))
     }
 
-    /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).
-    pub fn by_identity<'a>(&'a self, kind: &'a str, id: &'a str) -> impl Iterator<Item = &'a FeedProject> {
-        self.projects.iter().filter(move |p| p.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id)))
+    /// Whether and why a version of a project was taken back.
+    pub fn revoked(&self, project: &str, mv: &str) -> Result<Option<&Revoked>, Failure> {
+        self.has_shard_of(project)?;
+        Ok(self.revoked.iter().find(|r| r.mv == mv))
     }
 
-    /// The project and entry one of whose files has this sha256.
-    pub fn by_sha(&self, sha256: &str) -> Option<(&FeedProject, &FeedEntry)> {
-        self.projects
-            .iter()
-            .flat_map(|p| p.release.iter().chain(p.beta.iter()).map(move |e| (p, e)))
-            .find(|(_, e)| e.sha.iter().any(|s| s == sha256))
+    /// What a project offers now: its release, or its beta when it has none; never one that was taken back. None: it
+    /// offers nothing.
+    pub fn newest(&self, project: &str) -> Result<Option<&FeedEntry>, Failure> {
+        let Some(p) = self.project(project)? else { return Ok(None) };
+        let fine = |e: &&FeedEntry| !self.revoked.iter().any(|r| r.mv == e.mv);
+        Ok(p.release.as_ref().filter(fine).or_else(|| p.beta.as_ref().filter(fine)))
     }
 
-    /// What a project offers now: its release, or its beta when it has none; never one that was taken back.
-    pub fn newest(&self, project: &str) -> Option<&FeedEntry> {
-        let p = self.project(project)?;
-        let fine = |e: &&FeedEntry| self.revoked(&e.mv).is_none();
-        p.release.as_ref().filter(fine).or_else(|| p.beta.as_ref().filter(fine))
+    /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does). Needs a
+    /// check of [`Need::All`].
+    pub fn by_identity(&self, kind: &str, id: &str) -> Result<Vec<&FeedProject>, Failure> {
+        self.has_every_shard()?;
+        Ok(self.projects.iter().filter(|p| p.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))).collect())
+    }
+
+    /// The project and entry one of whose files has this sha256. Needs a check of [`Need::All`].
+    pub fn by_sha(&self, sha256: &str) -> Result<Option<(&FeedProject, &FeedEntry)>, Failure> {
+        self.has_every_shard()?;
+        let mut entries = self.projects.iter().flat_map(|p| p.release.iter().chain(p.beta.iter()).map(move |e| (p, e)));
+        Ok(entries.find(|(_, e)| e.sha.iter().any(|s| s == sha256)))
     }
 }
 
@@ -309,17 +332,21 @@ impl Client<'_> {
         self.cache.write_json(STATE, st).map_err(Failure::disk)
     }
 
-    /// The kept feed, every file of it checked again. A file that fails its own checks is thrown away; one that only
-    /// does not belong to the kept state is left, and not used.
-    fn kept_parts(&self, st: &State) -> Option<Kept> {
+    /// The file of the kept feed, its signature and shape checked again; one that does not pass is thrown away.
+    fn kept_head(&self) -> Option<Head> {
         let bytes = self.cache.read(FEED, MAX_FEED)?;
-        let head = match open_head(&bytes, &self.keys) {
-            Ok(h) => h,
+        match open_head(&bytes, &self.keys) {
+            Ok(h) => Some(h),
             Err(_) => {
                 self.cache.remove(FEED);
-                return None;
+                None
             }
-        };
+        }
+    }
+
+    /// The kept feed with its shards, each checked again. None when the state says nothing about it: then nobody knows
+    /// when it was checked.
+    fn kept_parts(&self, head: Head, st: &State) -> Option<Kept> {
         if st.checked == 0 || head.seq() != st.seq || head.generated() != st.generated {
             return None;
         }
@@ -347,24 +374,50 @@ impl Client<'_> {
         }
     }
 
-    /// The last feed that passed a check, from the disk; no request. Its age is in [`Feed::checked`] and
-    /// [`Feed::generated`]: the caller says "couldn't check" for one that is too old for what it is about to do.
-    pub fn kept_feed(&self) -> Option<Feed> {
-        let st = self.feed_state();
-        let kept = self.kept_parts(&st)?;
-        Some(assemble(kept, st.checked))
+    /// The last feed that passed a check, of any age.
+    pub(super) fn kept_feed(&self) -> Option<Feed> {
+        // read without the lock, which a check holds while it waits for the site: a check that ends between the two
+        // reads leaves files that do not belong together, so once more
+        (0..3).find_map(|_| {
+            let st = self.feed_state();
+            Some(assemble(self.kept_parts(self.kept_head()?, &st)?, st.checked))
+        })
+    }
+
+    /// What the last check found, without a request. "Couldn't check" when none passed in the last day (or the PC's
+    /// clock went back behind it), or when its feed is over 48 hours old by now.
+    pub fn last_check(&self) -> Result<Feed, Failure> {
+        let now = self.now();
+        self.kept_feed()
+            .filter(|f| (0..=CHECK_GOOD_MS).contains(&now.saturating_sub(f.checked)) && !stale(f.generated, now))
+            .ok_or(Failure::NOT_CHECKED)
+    }
+
+    /// The versions taken back by the last feed that passed, of whatever age and without a request: for the warning on
+    /// an installed mod, which has to stay when the site cannot be reached. Of a version that is not in it nothing is
+    /// known.
+    pub fn known_revoked(&self) -> Vec<Revoked> {
+        self.kept_feed().map(|f| f.revoked).unwrap_or_default()
     }
 
     /// Checks the feed: the newest one the site has, or the kept one when it was asked less than 10 minutes ago or
-    /// says it is unchanged. Every failure means "not checked": the kept feed stays as it was.
+    /// says it is unchanged. Every failure means "not checked": what was kept is not replaced.
     pub fn check_feed(&self, need: Need<'_>) -> Result<Feed, Failure> {
         let _alone = self.cache.lock("feed.lock").map_err(Failure::disk)?;
         let mut st = self.feed_state();
-        let kept = self.kept_parts(&st);
         let now = self.now();
-        if st.asked > 0 && (0..MIN_REQUEST_MS).contains(&now.saturating_sub(st.asked)) {
-            if let Some(f) = &st.failed {
-                return Err(f.clone());
+        let head = self.kept_head();
+        let floor = floor(head.as_ref(), &st, now);
+        let kept = head.and_then(|h| self.kept_parts(h, &st));
+        let since = now.saturating_sub(st.asked);
+        if st.asked > 0 && (0..MIN_REQUEST_MS).contains(&since) {
+            match &st.failed {
+                // what is left of it by now
+                Some(Failure::Unavailable(Unavailable::Wait(secs))) => {
+                    return Err(Failure::Unavailable(Unavailable::Wait(secs.saturating_sub(since as u64 / 1000).max(1))));
+                }
+                Some(f) => return Err(f.clone()),
+                None => {}
             }
             if let Some(mut kept) = kept {
                 if stale(kept.head.generated(), now) {
@@ -379,7 +432,7 @@ impl Client<'_> {
             }
         }
         let (_, index) = self.index_with("feed")?;
-        let etag = st.etag.clone().filter(|_| kept.is_some());
+        let etag = st.etag.clone().filter(|t| kept.is_some() && is_etag(t));
         let mut req = Request::get(&index.feed).header("Accept", "application/json").max_response(MAX_FEED);
         if let Some(tag) = &etag {
             req = req.header("If-None-Match", tag);
@@ -393,11 +446,10 @@ impl Client<'_> {
         st.asked = now;
         let outcome = resp.and_then(|resp| match resp.status {
             200 => {
-                let kept_seq = (st.seq > 0).then_some((st.seq, st.generated));
-                let head = verify_head(&resp.body, &self.keys, kept_seq, now).map_err(Failure::Untrusted)?;
+                let head = verify_head(&resp.body, &self.keys, floor, now).map_err(Failure::Untrusted)?;
                 let mut next = Kept { head, shards: BTreeMap::new() };
                 let fetched = self.complete(&index, &mut next, need)?;
-                let tag = resp.header("etag").filter(|t| t.len() <= 200).map(str::to_string);
+                let tag = resp.header("etag").filter(|t| is_etag(t)).map(str::to_string);
                 self.keep(&next, &resp.body, &fetched)?;
                 st.seq = next.head.seq();
                 st.generated = next.head.generated();
@@ -423,8 +475,13 @@ impl Client<'_> {
                 Ok(assemble(next, now))
             }
             Err(f) => {
+                // the 10 minutes hold for a host that asks for a shorter wait too
+                let f = match f {
+                    Failure::Unavailable(Unavailable::Wait(secs)) => Failure::Unavailable(Unavailable::Wait(secs.max(MIN_REQUEST_MS as u64 / 1000))),
+                    f => f,
+                };
                 st.failed = Some(f.clone());
-                self.keep_state(&st)?;
+                let _ = self.keep_state(&st);
                 Err(f)
             }
         }
@@ -469,9 +526,11 @@ impl Client<'_> {
         Ok(())
     }
 
-    /// Writes the feed that just passed, its shards first. The state is written after it, so a crash in between leaves
-    /// files that are not used rather than a state without them.
+    /// Writes the feed that just passed, its shards first and the shards it no longer lists removed last. The state is
+    /// written after it, so a crash in between leaves files that are not used rather than a state without them.
     fn keep(&self, next: &Kept, bytes: &[u8], fetched: &[(String, Vec<u8>)]) -> Result<(), Failure> {
+        self.keep_shards(fetched)?;
+        self.cache.write(FEED, bytes).map_err(Failure::disk)?;
         let listed: BTreeSet<String> = match &next.head {
             Head::Split { shards, .. } => shards.iter().map(|r| format!("{}.json", r.n)).collect(),
             Head::Whole { .. } => BTreeSet::new(),
@@ -481,8 +540,7 @@ impl Client<'_> {
                 self.cache.remove(&format!("{SHARDS}/{name}"));
             }
         }
-        self.keep_shards(fetched)?;
-        self.cache.write(FEED, bytes).map_err(Failure::disk)
+        Ok(())
     }
 }
 
@@ -494,6 +552,12 @@ fn not_served(f: Failure) -> Failure {
         Failure::Gone => Failure::BAD_ANSWER,
         other => other,
     }
+}
+
+/// An `ETag` as HTTP writes one: quoted, printable, short. Anything else is not sent back.
+fn is_etag(tag: &str) -> bool {
+    let quoted = tag.strip_prefix("W/").unwrap_or(tag);
+    (2..=200).contains(&quoted.len()) && quoted.starts_with('"') && quoted.ends_with('"') && tag.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }
 
 fn missing(kept: &Kept, need: Need<'_>) -> bool {
