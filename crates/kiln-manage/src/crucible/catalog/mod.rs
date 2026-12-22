@@ -18,6 +18,7 @@
 //! | `feed` | the signed update feed, whole or split, with its checks |
 //! | `record` | a version's signed record, its `parts`, and the taken-back check |
 //! | `download` | a record's files, resumable and checked |
+//! | `link` | the site's `kiln://crucible/mod/…` link |
 //! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
@@ -29,6 +30,7 @@ mod envelope;
 mod failure;
 mod feed;
 pub mod keys;
+mod link;
 mod record;
 #[cfg(test)]
 mod tests;
@@ -37,6 +39,7 @@ pub mod updates;
 pub use answers::{ModVersion, Project, ProjectRef, VersionItem};
 pub use envelope::Check;
 pub use failure::{Failure, Unavailable};
+pub use link::ModLink;
 pub use feed::{Feed, FeedEntry, FeedProject, Revoked, RevokedWhy};
 pub use record::{Part, Record, RecordDep, RecordFile, Want};
 

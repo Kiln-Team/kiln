@@ -602,6 +602,24 @@ fn the_shared_bridge_cases_hold() {
     }
 }
 
+/// The same for the site's links to one mod (`?project=…`), which only a build that reads them knows.
+#[cfg(feature = "catalog")]
+#[test]
+fn the_shared_bridge_cases_for_a_mod_hold() {
+    let table: serde_json::Value = serde_json::from_str(include_str!("bridge_cases_project.json")).unwrap();
+    let cases = table["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 37);
+    for c in cases {
+        let address = c["address"].as_str().unwrap();
+        let want = c["link"].as_str();
+        assert_eq!(from_bridge(address).as_deref(), want, "{address}");
+        if let Some(l) = want {
+            assert!(crate::crucible::links::accepted(l), "{l}");
+            assert!(matches!(crate::crucible::parse_target(l), Some(crate::crucible::Target::Mod(_))), "{l}");
+        }
+    }
+}
+
 struct Rng(u32);
 
 impl Rng {

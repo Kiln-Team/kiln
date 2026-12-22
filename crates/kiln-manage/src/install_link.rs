@@ -197,6 +197,10 @@ pub fn from_bridge(text: &str) -> Option<String> {
     if !BRIDGE_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host)) || !BRIDGE_PATHS.contains(&path) {
         return None;
     }
+    #[cfg(feature = "catalog")]
+    if let Some(link) = crate::crucible::catalog::ModLink::from_query(query) {
+        return Some(link.url());
+    }
     if let Some(pack) = query.strip_prefix("pack=") {
         if let Some(code) = link_code(pack) {
             return Some(format!("kiln://crucible/{code}"));

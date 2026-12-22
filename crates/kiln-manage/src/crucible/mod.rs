@@ -232,6 +232,9 @@ pub enum Target {
     Pack(String),
     /// A version id (pv_...).
     Version(String),
+    /// One mod of the site, not a pack.
+    #[cfg(feature = "catalog")]
+    Mod(catalog::ModLink),
 }
 
 /// The share code's alphabet: no look-alikes (0/O, 1/I/L, ...), as Crucible's ids.mjs.
@@ -265,6 +268,10 @@ pub fn parse_target(text: &str) -> Option<Target> {
     }
     if t.starts_with("pv_") && t.len() <= 40 && t[3..].bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Some(Target::Version(t.to_string()));
+    }
+    #[cfg(feature = "catalog")]
+    if let Some(link) = catalog::ModLink::parse(t) {
+        return Some(Target::Mod(link));
     }
     let rest = t
         .strip_prefix("kiln://crucible/")
@@ -420,6 +427,8 @@ impl<'a> Crucible<'a> {
                 serde_json::json!({ "pack": pack, "version": version.and_then(|x| x.get("version").cloned()) })
             }
             Target::Version(id) => self.call(Method::Get, &format!("/versions/{id}"), None, self.session.is_some())?,
+            #[cfg(feature = "catalog")]
+            Target::Mod(_) => return Err(err(ErrorCode::NotFound, "That link is to a mod, not a pack. Click it where you found it.")),
         };
         let pack: CruciblePack = serde_json::from_value(v.get("pack").cloned().unwrap_or(Value::Null)).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?;
         if pack.id.is_empty() {

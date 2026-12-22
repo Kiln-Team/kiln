@@ -1,0 +1,153 @@
+{
+ "note": "kiln.nexus's project links (?project=<slug>[&version=<mv id>]), checked by site/test/install-bridge.test.mjs against site/public/install/bridge.js. Same shape as crates/kiln-manage/src/install_link/bridge_cases.json: the launcher's from_bridge must give the same.",
+ "cases": [
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns",
+   "link": "kiln://crucible/mod/ember-lanterns"
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=mv_abcdefghijklmnopqrstuvwxyz",
+   "link": "kiln://crucible/mod/ember-lanterns/mv_abcdefghijklmnopqrstuvwxyz"
+  },
+  {
+   "address": "https://kiln.nexus/install/?version=mv_abcdefghijklmnopqrstuvwxyz&project=ember-lanterns",
+   "link": "kiln://crucible/mod/ember-lanterns/mv_abcdefghijklmnopqrstuvwxyz"
+  },
+  {
+   "address": "  HTTPS://WWW.KILN.NEXUS/install/index.html?project=ember-lanterns ",
+   "link": "kiln://crucible/mod/ember-lanterns"
+  },
+  {
+   "address": "https://kiln.nexus/install?project=abc",
+   "link": "kiln://crucible/mod/abc"
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=a----------------------------------------------b",
+   "link": "kiln://crucible/mod/a----------------------------------------------b"
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ab",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=Ember-Lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember_lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=-ember",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember%2Dlanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember/lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=1.0.0",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=mv_abc",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=MV_ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=mv_abcdefghijklmnopqrstuvwxy1",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=mv_abcdefghijklmnopqrstuvwxyza",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?version=mv_abcdefghijklmnopqrstuvwxyz",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&project=night-owl",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&version=mv_abcdefghijklmnopqrstuvwxyz&version=mv_abcdefghijklmnopqrstuvwxyz",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&utm=x",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&mod=https%3A%2F%2Fgithub.com%2Fa.kiln",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fa.kiln&project=ember-lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns&pack=ember-run",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=ember-run&project=ember-lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?Project=ember-lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?project=ember-lanterns#x",
+   "link": null
+  },
+  {
+   "address": "http://kiln.nexus/install/?project=ember-lanterns",
+   "link": null
+  },
+  {
+   "address": "https://example.com/install/?project=ember-lanterns",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/installer/?project=ember-lanterns",
+   "link": null
+  }
+ ]
+}
