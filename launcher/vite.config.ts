@@ -2,6 +2,7 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
+import { catalogOff } from "./vite.catalog";
 
 // the dev server keeps the browser mock in the page (src/api/mockLoad.dev.ts); a build loads it on first use
 const mockInPage: Plugin = {
@@ -34,7 +35,7 @@ const nexusBuild: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [react(), mockInPage, ...(process.env.KILN_NEXUS_BUILD === "1" ? [nexusBuild] : [])],
+  plugins: [react(), mockInPage, ...(process.env.KILN_NEXUS_BUILD === "1" ? [nexusBuild, catalogOff()] : [])],
   clearScreen: false,
   server: {
     port: 1420,
