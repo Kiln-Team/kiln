@@ -3,12 +3,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import * as commands from "../api/commands";
-import type { GameId, KilnError, ProfileId, TaskId } from "../api/commands";
+import type { GameId, KilnError, ModKind, ProfileId, TaskId } from "../api/commands";
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
 import { runTask, toast, undoAction } from "../ui";
 import * as api from "./api";
 import { keyOf, type Outcome, type Plan, type Ready, type Switched, type UndoPreview, type UpdateResult } from "./api";
+import { needsYes, type Question } from "./site/types";
 
 /** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile (false: that
  *  failed, and was said). */
@@ -23,7 +24,12 @@ export type Win =
   /** A mod that needs a newer Kiln. */
   | { kind: "kiln"; at: Target; blocked: api.Blocked }
   | { kind: "undo"; at: Target; history: number; preview: UndoPreview }
-  | { kind: "history"; at: Target };
+  | { kind: "history"; at: Target }
+  /** The mods that may be kiln.nexus's, asked about in one list. */
+  | { kind: "match"; at: Target; questions: Question[] };
+
+/** A button of a mod's kiln.nexus warning that the mods screen carries out. */
+export type SiteAsk = { kind: ModKind; id: string } & ({ do: "remove" } | { do: "version"; version: string; hash: string });
 
 /** An Update all that is going on: its window shows it, and may be closed meanwhile. */
 export interface Work { at: Target; plan: Plan; task: TaskId | null; canceling: boolean }
@@ -37,6 +43,7 @@ interface Store {
   work: Work | null;
   /** The mod whose page a window on the Deck asked for (DeckUpdates.tsx useAskedPage). */
   page: string | null;
+  asked: SiteAsk | null;
   show: (win: Win | null) => void;
   /** Changes the result in the open window `seq`. False: that window is closed. */
   patch: (seq: number, change: (was: Ended) => Ended) => boolean;
@@ -49,6 +56,7 @@ export const useModInstallStore = create<Store>((set, get) => ({
   busy: {},
   work: null,
   page: null,
+  asked: null,
   show: (win) => set((s) => ({ win, seq: s.seq + 1 })),
   patch: (seq, change) => {
     const { win, seq: now } = get();
@@ -67,6 +75,7 @@ export const openWindow = (win: Win) => store().show(win);
 export const closeWindow = () => store().show(null);
 /** From a window to a mod's page (the Deck). */
 export const askPage = (mod: string) => { closeWindow(); useModInstallStore.setState({ page: mod }); };
+export const askSite = (asked: SiteAsk) => useModInstallStore.setState({ asked });
 
 /** The Deck's bar shows a message's title alone, and not for long: what the player has to read opens as a dialog there
  *  (`ms: 0`), and a message with nothing more to say has no buttons to keep it up. */
@@ -88,7 +97,8 @@ export function refresh(qc: QueryClient, profile?: ProfileId) {
 export function needsAnswer(plan: Plan, key: string): boolean {
   const group = plan.groups.find((g) => g.mods.some((m) => keyOf(m) === key));
   return !group || plan.groups.length > 1 || group.mods.length > 1 || plan.serverBound || plan.keepsNone
-    || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig);
+    || !!group.brings?.length || !!group.leaves?.length
+    || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig || needsYes(m));
 }
 
 const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
@@ -242,7 +252,7 @@ export async function goBack(qc: QueryClient, at: Target, history: number, list 
   try {
     if (!(await at.flush())) return false;
     const preview = await api.undoPreview(history);
-    const others = list && preview.mods.length + preview.leaves.length > 1;
+    const others = list && preview.mods.length + preview.leaves.length + (preview.returns?.length ?? 0) > 1;
     if (!preview.possible || others || preview.mods.some((m) => m.data === "changed" || m.data === "noCopy")) {
       openWindow({ kind: "undo", at, history, preview });
       return false;

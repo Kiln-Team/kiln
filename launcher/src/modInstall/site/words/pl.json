@@ -1,0 +1,61 @@
+{
+  "from": "Z kiln.nexus",
+  "row": {
+    "pulled": "Wycofany z kiln.nexus",
+    "newOwner": "Nowy właściciel na kiln.nexus",
+    "gone": "Nie ma już na kiln.nexus",
+    "outdated": "Niesprawdzony z tym Kilnem"
+  },
+  "note": {
+    "pulled": "kiln.nexus wycofał {name} {version}. Usuń moda albo wróć do wcześniejszej wersji. Kiln sam go nie usuwa.",
+    "pulledNoBack": "kiln.nexus wycofał {name} {version}. Kiln sam go nie usuwa.",
+    "gone": "kiln.nexus nie oferuje już {name}. Twoja wersja zostaje.",
+    "outdated": "Według kiln.nexus {name} {version} nie był sprawdzany z dzisiejszym Kilnem.",
+    "newOwner": "{name} zmienił właściciela na kiln.nexus: teraz publikuje go ktoś inny. Nie zaktualizuje się sam.",
+    "with": "Przyszedł w jednym pobraniu z: {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod wygląda jak mod z kiln.nexus.",
+      "few": "{count} mody wyglądają jak mody z kiln.nexus.",
+      "many": "{count} modów wygląda jak mody z kiln.nexus.",
+      "other": "{count} modu wygląda jak mody z kiln.nexus."
+    },
+    "open": "Zobacz",
+    "title": "Mody na kiln.nexus",
+    "intro": "Włącz mody, które mają się aktualizować z kiln.nexus. Teraz nic się nie instaluje.",
+    "sameFile": "Ten sam plik jest na kiln.nexus.",
+    "sameName": "Jest tam projekt o tej samej nazwie. To nie musi być ten sam mod.",
+    "use": "Aktualizuj {name} z kiln.nexus",
+    "save": "Zapisz",
+    "later": "Nie teraz",
+    "failed": "Nie udało się zapisać odpowiedzi",
+    "deck": {
+      "one": "{count} mod z kiln.nexus?",
+      "few": "{count} mody z kiln.nexus?",
+      "many": "{count} modów z kiln.nexus?",
+      "other": "{count} modu z kiln.nexus?"
+    },
+    "privacy": "Sprawdzanie aktualizacji nigdy nie mówi nam, jakie masz mody: launcher pobiera jedną publiczną listę."
+  },
+  "owner": {
+    "title": "{name} zmienił właściciela",
+    "body": "Teraz publikuje go na kiln.nexus ktoś inny. Aktualizuj tylko, jeśli mu ufasz.",
+    "source": "Aktualizacja pochodziłaby z innego miejsca niż Twoja kopia. Aktualizuj tylko, jeśli temu ufasz.",
+    "yes": "Aktualizuj od nowego właściciela",
+    "yesSource": "Aktualizuj stamtąd",
+    "said": "Zgoda udzielona. Wejdzie po naciśnięciu Aktualizuj."
+  },
+  "plan": {
+    "beta": "To wersja beta: projekt nie ma jeszcze wydania.",
+    "brings": "Dodaje też {name} {version}.",
+    "needs": "Dodaje też {name} {version}, którego potrzebuje {by}.",
+    "leaves": "Usuwa {name}: nowa wersja już go nie ma."
+  },
+  "undo": {
+    "returns": "Wraca, bo usunęła go aktualizacja: {names}"
+  },
+  "wait": {
+    "beta": "To wersja beta."
+  }
+}

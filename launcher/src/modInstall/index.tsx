@@ -10,6 +10,7 @@ export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRo
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
+export { useAskedSite } from "./site/Notes";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
 /** The Deck's daily check: that UI had none before mods could be updated in it. */
 export { ModUpdatesWatcher as DeckUpdatesWatcher } from "../shell/modUpdates";
@@ -20,6 +21,9 @@ export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBefo
 
 /** After the daily check (shell/modUpdates.tsx). */
 export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
+
+/** The name of a mod's source when it is the site's (shell/modUpdates.tsx: the source dialog). */
+export const siteName = (source: { provider: string }) => (source.provider === "catalog" ? "kiln.nexus" : null);
 
 /** Under "3 mods have an update" after a check (shell/modUpdates.tsx). */
 export const foundDetail = () => t("modInstall.toast.found");

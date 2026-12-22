@@ -1,0 +1,57 @@
+{
+  "from": "De kiln.nexus",
+  "row": {
+    "pulled": "Retirado de kiln.nexus",
+    "newOwner": "Nuevo dueño en kiln.nexus",
+    "gone": "Ya no está en kiln.nexus",
+    "outdated": "Sin probar con este Kiln"
+  },
+  "note": {
+    "pulled": "kiln.nexus ha retirado {name} {version}. Quítalo o vuelve a una versión anterior. Kiln no lo quita por su cuenta.",
+    "pulledNoBack": "kiln.nexus ha retirado {name} {version}. Kiln no lo quita por su cuenta.",
+    "gone": "kiln.nexus ya no ofrece {name}. La versión que tienes se queda.",
+    "outdated": "Según kiln.nexus, {name} {version} no se ha probado con el Kiln de hoy.",
+    "newOwner": "{name} ha cambiado de manos en kiln.nexus: ahora lo publica otra persona. No se actualiza solo.",
+    "with": "Vino en una misma descarga con {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod parece uno de kiln.nexus.",
+      "other": "{count} mods parecen de kiln.nexus."
+    },
+    "open": "Ver",
+    "title": "Mods en kiln.nexus",
+    "intro": "Activa los mods que quieras actualizar desde kiln.nexus. Ahora no se instala nada.",
+    "sameFile": "El mismo archivo está en kiln.nexus.",
+    "sameName": "Allí hay un proyecto con el mismo nombre. Puede que no sea el mismo mod.",
+    "use": "Actualizar {name} desde kiln.nexus",
+    "save": "Guardar",
+    "later": "Ahora no",
+    "failed": "No se pudo guardar tu respuesta",
+    "deck": {
+      "one": "¿{count} mod en kiln.nexus?",
+      "other": "¿{count} mods en kiln.nexus?"
+    },
+    "privacy": "Buscar actualizaciones nunca nos dice qué mods tienes: el launcher descarga una sola lista pública."
+  },
+  "owner": {
+    "title": "{name} ha cambiado de manos",
+    "body": "Ahora lo publica otra persona en kiln.nexus. Actualízalo solo si te fías de ella.",
+    "source": "La actualización vendría de un sitio distinto al de tu copia. Actualízalo solo si te fías.",
+    "yes": "Actualizar desde el nuevo dueño",
+    "yesSource": "Actualizar desde allí",
+    "said": "Has dicho que sí. Entra con el botón Actualizar."
+  },
+  "plan": {
+    "beta": "Es una beta: el proyecto aún no tiene versión final.",
+    "brings": "También añade {name} {version}.",
+    "needs": "También añade {name} {version}, que {by} necesita.",
+    "leaves": "Quita {name}: la nueva versión ya no lo trae."
+  },
+  "undo": {
+    "returns": "Vuelve, porque la actualización lo quitó: {names}"
+  },
+  "wait": {
+    "beta": "Es una beta."
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "from": "kiln.nexus에서",
+  "row": {
+    "pulled": "kiln.nexus에서 내려감",
+    "newOwner": "kiln.nexus 새 소유자",
+    "gone": "kiln.nexus에 더는 없음",
+    "outdated": "이 Kiln에서 확인 안 됨"
+  },
+  "note": {
+    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸어요. 제거하거나 이전 버전으로 되돌리세요. Kiln이 알아서 제거하지는 않아요.",
+    "pulledNoBack": "kiln.nexus가 {name} {version}을(를) 내렸어요. Kiln이 알아서 제거하지는 않아요.",
+    "gone": "kiln.nexus에서 {name}을(를) 더는 제공하지 않아요. 지금 버전은 그대로 남아요.",
+    "outdated": "kiln.nexus에 따르면 {name} {version}은(는) 지금의 Kiln에서 확인되지 않았어요.",
+    "newOwner": "kiln.nexus에서 {name}의 주인이 바뀌어 이제 다른 사람이 올려요. 자동으로 업데이트되지 않아요.",
+    "with": "{names}와(과) 같은 다운로드에 들어 있었어요."
+  },
+  "match": {
+    "strip": {
+      "other": "모드 {count}개가 kiln.nexus의 모드와 비슷해요."
+    },
+    "open": "보기",
+    "title": "kiln.nexus의 모드",
+    "intro": "kiln.nexus에서 업데이트할 모드를 켜세요. 지금은 아무것도 설치하지 않아요.",
+    "sameFile": "같은 파일이 kiln.nexus에 있어요.",
+    "sameName": "같은 이름의 프로젝트가 있어요. 같은 모드가 아닐 수도 있어요.",
+    "use": "kiln.nexus에서 {name} 업데이트",
+    "save": "저장",
+    "later": "나중에",
+    "failed": "답을 저장하지 못했어요",
+    "deck": {
+      "other": "kiln.nexus 모드인가요? {count}개"
+    },
+    "privacy": "업데이트를 확인해도 어떤 모드가 있는지 저희는 알 수 없어요. 런처는 공개 목록 하나만 내려받아요."
+  },
+  "owner": {
+    "title": "{name}의 주인이 바뀌었어요",
+    "body": "이제 kiln.nexus에서 다른 사람이 올려요. 그 사람을 믿을 때만 업데이트하세요.",
+    "source": "지금 가진 파일과 다른 곳에서 업데이트돼요. 믿을 수 있을 때만 업데이트하세요.",
+    "yes": "새 주인의 버전으로 업데이트",
+    "yesSource": "그곳에서 업데이트",
+    "said": "동의했어요. 업데이트 버튼을 누르면 반영돼요."
+  },
+  "plan": {
+    "beta": "베타예요. 이 프로젝트에는 아직 정식 버전이 없어요.",
+    "brings": "{name} {version}도 추가해요.",
+    "needs": "{by}에 필요한 {name} {version}도 추가해요.",
+    "leaves": "{name}은(는) 빠져요. 새 버전에는 없어요."
+  },
+  "undo": {
+    "returns": "업데이트가 뺐던 것이라 다시 넣어요: {names}"
+  },
+  "wait": {
+    "beta": "베타예요."
+  }
+}

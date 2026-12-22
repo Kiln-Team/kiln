@@ -1,0 +1,57 @@
+{
+  "from": "Do kiln.nexus",
+  "row": {
+    "pulled": "Retirado do kiln.nexus",
+    "newOwner": "Novo dono no kiln.nexus",
+    "gone": "Não está mais no kiln.nexus",
+    "outdated": "Não testado com este Kiln"
+  },
+  "note": {
+    "pulled": "O kiln.nexus retirou {name} {version}. Remova o mod ou volte a uma versão anterior. O Kiln não o remove sozinho.",
+    "pulledNoBack": "O kiln.nexus retirou {name} {version}. O Kiln não o remove sozinho.",
+    "gone": "O kiln.nexus não oferece mais {name}. A versão que você tem fica.",
+    "outdated": "Segundo o kiln.nexus, {name} {version} não foi testado com o Kiln de hoje.",
+    "newOwner": "{name} mudou de dono no kiln.nexus: agora outra pessoa publica o mod. Ele não se atualiza sozinho.",
+    "with": "Veio no mesmo download que {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod parece ser do kiln.nexus.",
+      "other": "{count} mods parecem ser do kiln.nexus."
+    },
+    "open": "Ver",
+    "title": "Mods no kiln.nexus",
+    "intro": "Ligue os mods que você quer atualizar pelo kiln.nexus. Nada é instalado agora.",
+    "sameFile": "O mesmo arquivo está no kiln.nexus.",
+    "sameName": "Há um projeto lá com o mesmo nome. Pode não ser o mesmo mod.",
+    "use": "Atualizar {name} pelo kiln.nexus",
+    "save": "Salvar",
+    "later": "Agora não",
+    "failed": "Não foi possível salvar sua resposta",
+    "deck": {
+      "one": "{count} mod no kiln.nexus?",
+      "other": "{count} mods no kiln.nexus?"
+    },
+    "privacy": "Procurar atualizações nunca nos conta quais mods você tem: o launcher baixa uma única lista pública."
+  },
+  "owner": {
+    "title": "{name} mudou de dono",
+    "body": "Agora outra pessoa publica o mod no kiln.nexus. Atualize só se confiar nela.",
+    "source": "A atualização viria de um lugar diferente da sua cópia. Atualize só se confiar.",
+    "yes": "Atualizar do novo dono",
+    "yesSource": "Atualizar de lá",
+    "said": "Você disse sim. Entra com o botão Atualizar."
+  },
+  "plan": {
+    "beta": "Esta é uma versão beta: o projeto ainda não tem versão final.",
+    "brings": "Também adiciona {name} {version}.",
+    "needs": "Também adiciona {name} {version}, de que {by} precisa.",
+    "leaves": "Tira {name}: a versão nova não o tem mais."
+  },
+  "undo": {
+    "returns": "Volta, porque a atualização tinha tirado: {names}"
+  },
+  "wait": {
+    "beta": "É uma versão beta."
+  }
+}

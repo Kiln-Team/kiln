@@ -41,7 +41,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
+import { BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -714,6 +714,15 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       companion: comp && removable(comp) && !isUnusedVersionRemoval(candidate) ? comp : null,
     };
   };
+
+  // Remove and Go back of a mod's warning (../../modInstall): the list's own dialog and version switch
+  useAskedSite((asked) => {
+    const r = mods.rows.find((x) => x.kind === asked.kind && x.id === asked.id);
+    if (!r) return;
+    if (asked.do === "version") mods.setVersion(r, asked.version, asked.hash);
+    else if (running) toast.info(t("mods.list.closeGameFirst"));
+    else setRm(removeTargetFor(r, null));
+  });
 
   const menu = (r: ModRow, inInspector = false): MenuItem[] => {
     const details = inInspector ? [] : [{ label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) }];

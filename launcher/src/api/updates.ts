@@ -8,8 +8,9 @@ import { isTauri, loadMock, toKilnError, type KilnError, type LibraryRef, type M
 
 export const MOD_UPDATES_EVENT = "kiln://mod-updates";
 
-/** `crucible`: a newer version in a Crucible pack, for a mod with no source of its own (never the mod's own source). */
-export type UpdateProviderName = "github" | "nexus" | "crucible";
+/** `crucible`: a newer version in a Crucible pack, for a mod with no source of its own (never the mod's own source).
+ *  `catalog`: a project on the site that publishes mods. */
+export type UpdateProviderName = "github" | "nexus" | "crucible" | "catalog";
 export type UpdateState = "available" | "new-upload" | "current" | "unknown" | "unsupported" | "disabled";
 export type UnknownReason = "incomplete_list" | "invalid_metadata" | "missing_asset" | "ambiguous_asset" | "ambiguous_release" | "non_semver"
   | "same_version_unbound" | "network" | "source_conflict" | "rate_limited" | "not_found" | "not_checked" | "release_removed";

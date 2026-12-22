@@ -22,7 +22,7 @@ import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
 import { useEnsureProfile } from "../../shell/firstRun";
-import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
+import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, useAskedPage, useAskedSite, useModInstall, type ModInstall } from "../../modInstall";
 import { ModIcon, iconRef } from "../../shell/modIcons";
 import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
@@ -241,6 +241,15 @@ export default function Mods() {
   }, [companionMenuKey, mods.loading, companionMenuRow]);
   const detailRow = detailKey ? visibleRows.find((r) => r.key === detailKey) ?? mods.rows.find((r) => r.key === detailKey) ?? null : null;
   useAskedPage((key) => { setDetailKey(key); return true; });
+  useAskedSite((asked) => {
+    const r = mods.rows.find((x) => x.kind === asked.kind && x.id === asked.id);
+    if (!r) return;
+    if (asked.do === "version") { mods.setVersion(r, asked.version, asked.hash); return; }
+    if (running) { toast.info(t("deck.shared.closeGameFirst")); return; }
+    const comp = r.pairedCompanion;
+    setDetailKey(null);
+    setRemoving({ row: r, version: null, companion: comp && removable(comp) ? comp : null });
+  });
   useEffect(() => {
     if (detailKey && !mods.loading && !detailRow) setDetailKey(null);
   }, [detailKey, mods.loading, detailRow]);

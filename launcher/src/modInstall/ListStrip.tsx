@@ -5,6 +5,7 @@ import { ChevronsUp } from "lucide-react";
 import { useT, type TFunction } from "../i18n";
 import type { MenuItem } from "../ui";
 import { openWindow } from "./flows";
+import { SiteStrip } from "./site/Notes";
 import type { ModInstall } from "./useModInstall";
 
 /** `in`: the header's tool buttons (Hearth Dusk), or a link in Classic's side-filter row or bar. Where there is little
@@ -27,12 +28,17 @@ export function UpdateAll({ mi, in: place }: { mi: ModInstall | null; in: "heade
 export function UpdateNews({ mi }: { mi: ModInstall | null }) {
   const t = useT();
   const news = mi?.data.news.reduce((n, e) => n + e.changes.length + e.added.length, 0) ?? 0;
-  if (!mi || !news) return null;
+  if (!mi) return null;
   return (
-    <div className="k-mi-strip">
-      <span role="status" data-testid="update-news">{t("modInstall.news", { count: news })}</span>
-      <button type="button" className="k-link" data-testid="what-changed" onClick={() => openWindow({ kind: "history", at: mi.at })}>{t("modInstall.history.open")}</button>
-    </div>
+    <>
+      {news > 0 && (
+        <div className="k-mi-strip">
+          <span role="status" data-testid="update-news">{t("modInstall.news", { count: news })}</span>
+          <button type="button" className="k-link" data-testid="what-changed" onClick={() => openWindow({ kind: "history", at: mi.at })}>{t("modInstall.history.open")}</button>
+        </div>
+      )}
+      <SiteStrip mi={mi} />
+    </>
   );
 }
 

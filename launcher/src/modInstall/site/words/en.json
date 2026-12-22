@@ -1,0 +1,57 @@
+{
+  "from": "From kiln.nexus",
+  "row": {
+    "pulled": "Pulled from kiln.nexus",
+    "newOwner": "New owner on kiln.nexus",
+    "gone": "No longer on kiln.nexus",
+    "outdated": "Not checked with this Kiln"
+  },
+  "note": {
+    "pulled": "kiln.nexus took back {name} {version}. Remove it, or go back to an earlier version. Kiln doesn't remove it by itself.",
+    "pulledNoBack": "kiln.nexus took back {name} {version}. Kiln doesn't remove it by itself.",
+    "gone": "kiln.nexus no longer offers {name}. The version you have stays.",
+    "outdated": "kiln.nexus says {name} {version} has not been checked with today's Kiln.",
+    "newOwner": "{name} changed hands on kiln.nexus: someone else publishes it now. It doesn't update by itself.",
+    "with": "It came in one download with {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod looks like one on kiln.nexus.",
+      "other": "{count} mods look like ones on kiln.nexus."
+    },
+    "open": "Look",
+    "title": "Mods on kiln.nexus",
+    "intro": "Turn on the mods you want updated from kiln.nexus. Nothing is installed now.",
+    "sameFile": "The same file is on kiln.nexus.",
+    "sameName": "A project there goes by the same name. It may not be the same mod.",
+    "use": "Update {name} from kiln.nexus",
+    "save": "Save",
+    "later": "Not now",
+    "failed": "Couldn't save your answer",
+    "deck": {
+      "one": "{count} mod on kiln.nexus?",
+      "other": "{count} mods on kiln.nexus?"
+    },
+    "privacy": "Checking for updates never tells us which mods you have: the launcher downloads one public list."
+  },
+  "owner": {
+    "title": "{name} changed hands",
+    "body": "Someone else publishes it on kiln.nexus now. Update it only if you trust them.",
+    "source": "This would update from somewhere else than your copy came from. Update it only if you trust it.",
+    "yes": "Update from the new owner",
+    "yesSource": "Update from there",
+    "said": "You said yes. It goes in with the Update button."
+  },
+  "plan": {
+    "beta": "This is a beta: the project has no release yet.",
+    "brings": "Also adds {name} {version}.",
+    "needs": "Also adds {name} {version}, which {by} needs.",
+    "leaves": "Takes out {name}: the new version no longer has it."
+  },
+  "undo": {
+    "returns": "Brought back, because the update took it out: {names}"
+  },
+  "wait": {
+    "beta": "It is a beta."
+  }
+}

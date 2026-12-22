@@ -12,6 +12,7 @@ import { BlockedActions } from "./BlockedActions";
 import { closeWindow, sayNews, useModInstallStore, type Win } from "./flows";
 import { Frame } from "./Frame";
 import { HistoryWindow } from "./HistoryWindow";
+import { MatchWindow } from "./site/MatchWindow";
 import { UndoWindow } from "./UndoWindow";
 import { UpdateWindow } from "./UpdateWindow";
 import { blockedSentence } from "./words";
@@ -64,6 +65,7 @@ function Direct() {
   if (win.kind === "update") return <UpdateWindow key={seq} seq={seq} win={win} sourceMoved={sourceMoved} />;
   if (win.kind === "undo") return <UndoWindow key={seq} win={win} />;
   if (win.kind === "history") return <HistoryWindow key={seq} win={win} />;
+  if (win.kind === "match") return <MatchWindow key={seq} win={win} />;
   const b = win.blocked;
   return (
     <Frame onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>

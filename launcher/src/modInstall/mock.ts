@@ -8,6 +8,7 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import { siteMock, type SiteSeed } from "./site/mock";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Emit = (name: string, payload: unknown) => void;
@@ -54,6 +55,8 @@ export interface InstallMockSeed {
   notes?: string[];
   /** What waited and went in while no window was open yet. */
   applied?: Outcome[];
+  /** kiln.nexus (./site/mock.ts). */
+  site?: SiteSeed;
 }
 
 export interface InstallMockDeps {
@@ -73,6 +76,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
   let notes = [...(seed.notes ?? [])];
   let applied: Outcome[] = [...(seed.applied ?? [])];
   let stepMs = 120;
+  const site = siteMock(seed.site);
   const calls: { command: string; args: unknown }[] = [];
   const reject = (code: KilnError["code"], message: string): never => { throw { code, message } satisfies KilnError; };
 
@@ -128,6 +132,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     const mine = entries.filter((e) => e.profile === profile);
     out.updates = mine.length;
     out.news = clone(mine.filter((e) => e.auto && !e.told));
+    out.site = site.said(p);
     return out;
   };
 
@@ -154,7 +159,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
           source: { provider: "github" }, fit: over.fit ?? "compatible", side: "both", sharedWithServer: !!over.sharedWithServer,
           published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null }];
       });
-      out.groups.push({ id: m.key, mods: planned });
+      out.groups.push(site.planned({ id: m.key, mods: planned }));
     }
     return out;
   };
@@ -298,6 +303,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         }
       return { updated, waiting: rows(profile).waiting };
     }, 120),
+    mod_updates_match: (a) => site.match(a),
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
   };
   return Object.fromEntries(Object.entries(answers).map(([command, f]) => [command, (args: Record<string, unknown>) => {

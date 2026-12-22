@@ -1,0 +1,55 @@
+{
+  "from": "来自 kiln.nexus",
+  "row": {
+    "pulled": "kiln.nexus 已撤下",
+    "newOwner": "kiln.nexus 上换了所有者",
+    "gone": "kiln.nexus 上已不再提供",
+    "outdated": "未在此 Kiln 上验证"
+  },
+  "note": {
+    "pulled": "kiln.nexus 撤下了 {name} {version}。请移除它,或回退到早先的版本。Kiln 不会自行移除。",
+    "pulledNoBack": "kiln.nexus 撤下了 {name} {version}。Kiln 不会自行移除。",
+    "gone": "kiln.nexus 不再提供 {name}。你现有的版本会保留。",
+    "outdated": "kiln.nexus 表示 {name} {version} 尚未在当前的 Kiln 上验证。",
+    "newOwner": "{name} 在 kiln.nexus 上换了主人,现在由别人发布。它不会自动更新。",
+    "with": "它和 {names} 来自同一个下载。"
+  },
+  "match": {
+    "strip": {
+      "other": "有 {count} 个模组看起来是 kiln.nexus 上的。"
+    },
+    "open": "查看",
+    "title": "kiln.nexus 上的模组",
+    "intro": "打开你想从 kiln.nexus 更新的模组。现在不会安装任何东西。",
+    "sameFile": "kiln.nexus 上有同一个文件。",
+    "sameName": "那里有个同名项目,但未必是同一个模组。",
+    "use": "从 kiln.nexus 更新 {name}",
+    "save": "保存",
+    "later": "暂不",
+    "failed": "无法保存你的回答",
+    "deck": {
+      "other": "{count} 个模组在 kiln.nexus 上?"
+    },
+    "privacy": "检查更新绝不会告诉我们你装了哪些模组:启动器只下载一份公开列表。"
+  },
+  "owner": {
+    "title": "{name} 换了主人",
+    "body": "现在由别人在 kiln.nexus 上发布。只有信任对方时才更新。",
+    "source": "这次更新的来源和你现有的副本不同。只有信任它时才更新。",
+    "yes": "从新主人处更新",
+    "yesSource": "从那里更新",
+    "said": "你已同意。点“更新”按钮即可装上。"
+  },
+  "plan": {
+    "beta": "这是测试版:该项目还没有正式版。",
+    "brings": "同时添加 {name} {version}。",
+    "needs": "同时添加 {by} 需要的 {name} {version}。",
+    "leaves": "移除 {name}:新版本里已经没有它。"
+  },
+  "undo": {
+    "returns": "更新时移掉了它,现在放回来: {names}"
+  },
+  "wait": {
+    "beta": "这是测试版。"
+  }
+}

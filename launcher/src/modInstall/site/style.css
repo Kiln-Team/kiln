@@ -1,0 +1,9 @@
+/* kiln.nexus's pieces in the mod list and the update windows (beside ../style.css). */
+.k-site-row.warn > span { color: var(--k-warn, var(--k-gold-400)); }
+.k-site-note { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 100%; }
+.k-site-note > p { margin: 0; }
+.k-site-note.warn { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--k-warn, var(--k-gold-400)) 45%, transparent); border-radius: 8px; }
+.k-site-owner { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-block: 4px; }
+.k-site-owner > p { margin: 0; }
+/* beside the open panel a row is narrow: it keeps the words, the panel has the buttons (as ../style.css does) */
+.k-mods.has-detail .k-mod-note .k-site-row .k-link { display: none; }

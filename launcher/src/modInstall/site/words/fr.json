@@ -1,0 +1,57 @@
+{
+  "from": "De kiln.nexus",
+  "row": {
+    "pulled": "Retiré de kiln.nexus",
+    "newOwner": "Nouveau propriétaire sur kiln.nexus",
+    "gone": "Plus sur kiln.nexus",
+    "outdated": "Pas vérifié avec ce Kiln"
+  },
+  "note": {
+    "pulled": "kiln.nexus a retiré {name} {version}. Retirez-le ou revenez à une version antérieure. Kiln ne le retire pas de lui-même.",
+    "pulledNoBack": "kiln.nexus a retiré {name} {version}. Kiln ne le retire pas de lui-même.",
+    "gone": "kiln.nexus ne propose plus {name}. La version que vous avez reste.",
+    "outdated": "D'après kiln.nexus, {name} {version} n'a pas été vérifié avec le Kiln d'aujourd'hui.",
+    "newOwner": "{name} a changé de mains sur kiln.nexus : quelqu'un d'autre le publie désormais. Il ne se met pas à jour tout seul.",
+    "with": "Il est arrivé dans le même téléchargement que {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod ressemble à un mod de kiln.nexus.",
+      "other": "{count} mods ressemblent à des mods de kiln.nexus."
+    },
+    "open": "Voir",
+    "title": "Mods sur kiln.nexus",
+    "intro": "Activez les mods à mettre à jour depuis kiln.nexus. Rien n'est installé maintenant.",
+    "sameFile": "Le même fichier est sur kiln.nexus.",
+    "sameName": "Un projet y porte le même nom. Ce n'est pas forcément le même mod.",
+    "use": "Mettre à jour {name} depuis kiln.nexus",
+    "save": "Enregistrer",
+    "later": "Pas maintenant",
+    "failed": "Impossible d'enregistrer votre réponse",
+    "deck": {
+      "one": "{count} mod sur kiln.nexus ?",
+      "other": "{count} mods sur kiln.nexus ?"
+    },
+    "privacy": "La recherche de mises à jour ne nous dit jamais quels mods vous avez : le launcher télécharge une seule liste publique."
+  },
+  "owner": {
+    "title": "{name} a changé de mains",
+    "body": "Quelqu'un d'autre le publie désormais sur kiln.nexus. Ne le mettez à jour que si vous lui faites confiance.",
+    "source": "La mise à jour viendrait d'ailleurs que votre copie. Ne l'installez que si vous faites confiance à cette source.",
+    "yes": "Mettre à jour depuis le nouveau propriétaire",
+    "yesSource": "Mettre à jour depuis là-bas",
+    "said": "Vous avez dit oui. Elle s'installe avec le bouton Mettre à jour."
+  },
+  "plan": {
+    "beta": "C'est une bêta : le projet n'a pas encore de version finale.",
+    "brings": "Ajoute aussi {name} {version}.",
+    "needs": "Ajoute aussi {name} {version}, dont {by} a besoin.",
+    "leaves": "Retire {name} : la nouvelle version ne l'a plus."
+  },
+  "undo": {
+    "returns": "Remis en place, car la mise à jour l'avait retiré : {names}"
+  },
+  "wait": {
+    "beta": "C'est une bêta."
+  }
+}

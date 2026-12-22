@@ -19,6 +19,8 @@ export const UpdateNews: typeof On.UpdateNews = () => null;
 export const historyItems: typeof On.historyItems = () => [];
 export const DetailsUpdate: typeof On.DetailsUpdate = () => null;
 export const BackAfterFailure: typeof On.BackAfterFailure = () => null;
+export const useAskedSite: typeof On.useAskedSite = () => {};
+export const siteName: typeof On.siteName = () => null;
 export const RowUpdate: typeof On.RowUpdate = () => <></>;
 export const rowSays: typeof On.rowSays = () => false;
 export const rowButton: typeof On.rowButton = () => false;

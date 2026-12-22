@@ -10,6 +10,7 @@ import { Button, Segmented, Spinner, toast } from "../ui";
 import type { ChoiceName, Offer } from "./api";
 import { keyOf } from "./api";
 import { cancelWaiting, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
+import { noteOf, SiteDetails, SiteRowNote } from "./site/Notes";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
 
@@ -123,7 +124,8 @@ const isButton = (s: ReturnType<ModInstall["state"]>) => s?.is === "offer" || s?
 export function RowUpdate({ mi, mod, part }: { mi: ModInstall; mod: RowMod; part?: "note" | "side" }) {
   const button = isButton(mi.state(mod));
   if (part === "side") return button ? <UpdateLine mi={mi} mod={mod} /> : null;
-  return <><StaysPin mi={mi} mod={mod} />{part === "note" && button ? null : <UpdateLine mi={mi} mod={mod} />}</>;
+  const note = noteOf(mi, mod);
+  return <>{note && <SiteRowNote mi={mi} mod={mod} note={note} />}<StaysPin mi={mi} mod={mod} />{part === "note" && button ? null : <UpdateLine mi={mi} mod={mod} />}</>;
 }
 
 /** The mod has a button for the new look's own column. */
@@ -131,7 +133,7 @@ export const rowButton = (mi: ModInstall, mod: RowMod) => isButton(mi.state(mod)
 
 /** True when [`RowUpdate`] draws anything. */
 export function rowSays(mi: ModInstall, mod: RowMod): boolean {
-  if (mi.choice(mod) === "stay" && mod.entry) return true;
+  if ((mi.choice(mod) === "stay" && mod.entry) || noteOf(mi, mod)) return true;
   const s = mi.state(mod);
   return !!s && !(s.is === "blocked" && ["not-newer", "stays", "undone"].includes(s.blocked.why));
 }
@@ -161,13 +163,15 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const choice = mi.choice(mod);
   const source = mi.hasSource(mod);
   const says = rowSays(mi, mod);
+  const note = noteOf(mi, mod);
   if (!source && !pack && !back && !says) return null;
   // a mod no version of which ever installs itself says so as soon as Automatic is chosen, not after the first miss
   const never = mi.neverAutomatic(mod);
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   return (
     <section className="k-mi-details" data-testid="details-update">
-      {says && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>}
+      {note && <SiteDetails mi={mi} mod={mod} note={note} />}
+      {says && mi.state(mod) && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>}
       {why && <p className="k-mi-note" data-testid="details-waits">{t("modInstall.wait.prefix", { why })}</p>}
       {source && (
         <div className="k-mi-choice">

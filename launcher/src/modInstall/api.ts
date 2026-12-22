@@ -3,6 +3,7 @@
 // builds only. The browser mock answers from ./mock.ts.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri, loadMock, toKilnError, type GameId, type KilnError, type LibraryRef, type ModKind, type ProfileId, type TaskId } from "../api/commands";
+import type { SiteSaid } from "./site/types";
 
 export const NEWS_EVENT = "kiln://mod-updates-news";
 
@@ -18,13 +19,15 @@ export interface Blocked {
 }
 export interface PlanMod {
   kind: ModKind; id: string; name: string; from: LibraryRef; version: string;
-  source: { provider: "github" | "nexus" | "crucible" | "library"; packName?: string };
+  /** `catalog`: kiln.nexus, which also says whose the project is and whether the copy came from it. */
+  source: { provider: "github" | "nexus" | "crucible" | "library" | "catalog"; packName?: string; beta?: boolean; ownerChanged?: boolean | null; sameSource?: boolean | null };
   fit: Fit; side: "server" | "client" | "both" | null; sharedWithServer: boolean; published: string | null; size: number | null;
   dataTooBig: boolean; confirmed: boolean; pageUrl: string | null;
   /** What its author wrote about this version: plain text, at most 20,000 characters. */
   notes: string | null;
 }
-export interface Group { id: string; mods: PlanMod[] }
+/** `brings`: what comes along that the profile does not have. `leaves`: what goes, being no part of the new version. */
+export interface Group { id: string; mods: PlanMod[]; brings?: { kind: ModKind; id: string; name: string; version: string; neededBy: string | null }[]; leaves?: { kind: ModKind; id: string; name: string }[] }
 export interface Plan {
   profile: ProfileId; groups: Group[]; blocked: Blocked[]; running: GameId | null; serverBound: boolean; keepsNone: boolean; downloadBytes: number;
 }
@@ -56,8 +59,8 @@ export interface PreviewMod {
   /** The other profiles that share this mod's data. */
   dataAlso: string[];
 }
-/** `leaves`: the names of mods the update had added, which go again. */
-export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[] }
+/** `leaves`: the names of mods the update had added, which go again; `returns`: of mods it had taken out. */
+export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[]; returns?: string[] }
 export interface Undone {
   profile: ProfileId; history: number; mods: { kind: ModKind; id: string; name: string; version: string | null }[];
   notes: string[]; notActivated: string[];
@@ -65,7 +68,7 @@ export interface Undone {
 
 export type Rule = "switched-off" | "not-chosen" | "server-bound" | "server-elsewhere" | "pack-brings" | "pack-copy" | "from-nexus" | "game-open"
   | "busy" | "not-checked" | "same-version" | "not-compatible" | "other-source" | "other-owner" | "other-author" | "brings-another"
-  | "shared-with-server" | "data-too-big" | "no-way-back" | "no-date" | "future-date" | "wrong-clock" | "just-seen" | "too-new" | "group-waits";
+  | "shared-with-server" | "data-too-big" | "no-way-back" | "no-date" | "future-date" | "wrong-clock" | "just-seen" | "too-new" | "group-waits" | "beta";
 export interface Waiting { profile: ProfileId; kind: ModKind; id: string; name: string; version: string | null; rules: Rule[]; blocked: Why | null; with: string | null }
 
 export interface Choices { automatic: boolean; sharedToo: boolean; servers: string[]; mods: Record<string, ChoiceName> }
@@ -86,6 +89,8 @@ export interface Rows {
   updates: number;
   /** Updates that went in by themselves and were not yet said. */
   news: HistoryEntry[];
+  /** What kiln.nexus says of the profile's mods, and the mods the player is asked about. */
+  site?: SiteSaid;
 }
 
 export interface AutoReport { updated: Switched[]; waiting: Waiting[] }
@@ -118,3 +123,5 @@ export const told = (ids: number[]) => call<void>("mod_updates_told", { ids });
 export const manage = (profile: ProfileId, kind: ModKind, id: string, on: boolean) => call<void>("mod_updates_manage", { profile, kind, id, on });
 export const automatic = (gameId: GameId, profile: ProfileId) => call<TaskId>("mod_updates_auto", { gameId, profile });
 export const news = () => call<News>("mod_updates_news");
+/** The player's answer to "is this mod the one on kiln.nexus?". */
+export const match = (kind: ModKind, id: string, yes: boolean) => call<boolean>("mod_updates_match", { kind, id, yes });
