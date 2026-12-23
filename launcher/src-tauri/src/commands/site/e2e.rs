@@ -371,15 +371,18 @@ fn s02_update_keeps_settings_and_undo_is_remembered() {
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
 fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
     let h = home();
-    publish("oil-lamps", "1.0.0");
+    let newer = |version: &str, api: &str| json!({ "slug": "oil-lamps", "version": version, "api": api, "mods": [{ "id": "oil-lamps" }] });
+    // (the site's newest is the one published last, so what counts as a day old here came after a two-day-old one)
+    publish_ago(50, newer("1.0.0", "0.2"));
     publish("lantern", "1.0.0");
     h.install("oil-lamps");
     h.install("lantern");
     wait(mod_updates::mod_updates_set(json!({ "what": "automatic", "on": true }))).unwrap();
+    // these mods are for both sides: by themselves only with the switch for mods a server needs too
+    wait(mod_updates::mod_updates_set(json!({ "what": "sharedToo", "on": true }))).unwrap();
     for id in ["oil-lamps", "lantern"] {
         wait(mod_updates::mod_updates_set(json!({ "what": "mod", "kind": "kiln", "id": id, "choice": "automatic" }))).unwrap();
     }
-    let newer = |version: &str, api: &str| json!({ "slug": "oil-lamps", "version": version, "api": api, "mods": [{ "id": "oil-lamps" }] });
 
     // one has been out for a day, one came out just now
     publish_ago(25, newer("1.1.0", "0.2"));

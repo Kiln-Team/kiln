@@ -182,13 +182,18 @@ const real = Date.now.bind(Date);
 Date.now = () => (/[\\/]s3\\.mjs:/.test(new Error().stack ?? '') ? real() : real() - behind);
 `);
 
+// The stand-ins rest while the service restarts: its close waits for every connection, and theirs would never idle.
+let resting = false;
+let round = null;
 /** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed', `behind` hours. */
 async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
+  resting = true;
+  await round;
   if (service && service.exitCode === null) {
     const old = service;
     const gone = new Promise((r) => old.once('exit', r));
     old.kill('SIGTERM');
-    const stubborn = setTimeout(() => { say('the service did not stop by itself'); old.kill('SIGKILL'); }, 10_000);
+    const stubborn = setTimeout(() => { say('the service did not stop by itself'); old.kill('SIGKILL'); }, 5_000);
     await gone;
     clearTimeout(stubborn);
   }
@@ -202,7 +207,7 @@ async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
   service.stdout.on('data', keep);
   service.stderr.on('data', keep);
   for (let i = 0; i < 150; i++) {
-    try { if ((await request('GET', servicePort, '/kiln/crucible/api/v1/health', { headers: { host: hosts.packs } })).json?.ok) return; } catch { /* starting */ }
+    try { if ((await request('GET', servicePort, '/kiln/crucible/api/v1/health', { headers: { host: hosts.packs } })).json?.ok) { resting = false; return; } } catch { /* starting */ }
     if (service.exitCode !== null) break;
     await sleep(100);
   }
@@ -239,11 +244,16 @@ const trouble = (what, e) => { const line = `${what}: ${String(e?.message ?? e).
 (async () => {
   const worker = { url: `http://127.0.0.1:${servicePort}`, secret: secrets.worker, name: 'e2e' };
   const log = (what, d) => { if (/refused|failed|dropped/.test(what)) trouble(what, JSON.stringify(d)); };
-  while (!stopping) {
+  const once = async () => {
     let busy = false;
     try { busy = (await workOnce(worker, { reg: registry, log })) !== 'idle'; } catch (e) { if (service.exitCode === null) trouble('worker', e); }
     try { busy = (await reviewOnce(review, { state: reviewState, log, sleep: async () => {} })).result !== 'idle' || busy; } catch (e) { if (service.exitCode === null) trouble('reviewer', e); }
-    if (!busy) await sleep(100);
+    return busy;
+  };
+  while (!stopping) {
+    if (resting) { await sleep(50); continue; }
+    round = once();
+    if (!(await round)) await sleep(100);
   }
 })();
 
