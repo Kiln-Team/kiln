@@ -1578,5 +1578,5 @@ fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
     assert!(all > 2, "the pack carries something too");
     let repair = pack::RepairRequest { profile: done.profile.id.clone(), source: Some(from_file(&l.both)), allow_http: false };
     let r = with(&gone, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
-    assert_eq!((r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), r.imported.len(), r.downloaded), (vec!["beta"], all - 1, 200));
+    assert_eq!((r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), r.imported.len(), r.downloaded), (vec!["beta"], all - 1, 100));
 }

@@ -3938,7 +3938,6 @@ pub fn repair_linked(dirs: &DataDirs, pid: &str, progress: &mut dyn Progress) ->
     let (inst, base, parts) = lacking_parts(dirs, pid)?;
     let needs = needs_of(&base, &|m| parts.iter().any(|(id, lr, _)| id == &m.id && lr.kind == m.kind).then_some(true));
     let carried = parts.iter().any(|(id, lr, _)| !base.mods.iter().any(|m| &m.id == id && m.kind == lr.kind && m.source.is_some()));
-    let downloaded = super::linked::bytes(super::linked::lacking(dirs, &needs).iter().map(|n| n.m));
     let imported = match super::linked::bring(dirs, &base, &needs, progress) {
         // an optional one that can't be had stays missing: the others come back
         Err(e) if !super::linked::only_optional(&e).is_empty() => {
@@ -3953,6 +3952,7 @@ pub fn repair_linked(dirs: &DataDirs, pid: &str, progress: &mut dyn Progress) ->
         other => other?,
     };
     let left = lacking_of(dirs, pid)?.missing;
+    let downloaded = super::linked::bytes_of(&base, &imported);
     progress.report(Some(1.0), &format!("{} of {} back in the Library", parts.len() - left.len(), parts.len()));
     Ok(RepairResult { profile: pid.into(), version: inst.version, imported, downloaded, left })
 }
