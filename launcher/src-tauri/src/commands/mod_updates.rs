@@ -414,7 +414,7 @@ mod imp {
         blocking(move || {
             let dirs = dirs()?;
             if let Some(server) = server_of(&profile) {
-                return servers::changes(&dirs, server);
+                return with_ctx(&dirs, None, &running_or_starting, |ctx| servers::changes(ctx, server));
             }
             let p = kiln_manage::profile::get(&dirs, &profile)?;
             let entries: Vec<history::Entry> = history::list(&dirs)?.into_iter().filter(|e| e.profile == p.id && e.created == p.created)

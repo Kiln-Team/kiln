@@ -32,6 +32,11 @@ fn pending(entries: &[Entry]) -> Vec<(ModKind, String, String)> {
         .map(|m| (m.kind, m.id.clone(), m.to.version.clone())).collect()
 }
 
+/// Its site took it down before the server started with it: Kiln took it back, or the server did not answer when it was to.
+fn is_pulled(ctx: &Ctx, e: &Entry) -> bool {
+    e.pulled || (e.state == State::Waiting && e.how == Reach::Staged && server::pulled(ctx, e))
+}
+
 /// The server's mod rows: what each may do, what waits for a start, what can be taken back. Also looks at what waited,
 /// if the server has started since.
 pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpdateStatus]) -> Result<Value, Error> {
@@ -80,9 +85,7 @@ pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpda
             "problem": trouble,
             "canAuto": local,
             "auto": local && choice::load(dirs).choices.server_on(&instance.id),
-            // (`pulled`: its site took it down, and the server did not answer when it was to be taken back)
-            "pending": entries.iter().filter(|e| e.state == State::Waiting)
-                .map(|e| Entry { pulled: e.how == Reach::Staged && server::pulled(ctx, e), ..e.clone() }).collect::<Vec<_>>(),
+            "pending": entries.iter().filter(|e| e.state == State::Waiting).map(|e| Entry { pulled: is_pulled(ctx, e), ..e.clone() }).collect::<Vec<_>>(),
             "report": entries.iter().filter(|e| !e.told && (e.pulled || matches!(e.state, State::Done | State::Half))).collect::<Vec<_>>(),
         },
     }))
@@ -139,10 +142,10 @@ pub(super) fn switch(ctx: &Ctx, ready: &Ready) -> Result<Outcome, Error> {
 }
 
 /// "What changed" for a server, newest first, in the shape of a profile's list and `server` beside it.
-pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
+pub(super) fn changes(ctx: &Ctx, server: &str) -> Result<Value, Error> {
     let host = live(server)?;
     let profile = server::profile_id(server);
-    let list = server::entries(dirs, host.instance())?.into_iter().map(|e| {
+    let list = server::entries(ctx.dirs, host.instance())?.into_iter().map(|e| {
         // (`names` are the changes' own, in their order)
         let changed: Vec<_> = e.mods.iter().filter(|m| !m.removed).filter_map(|m| Some((m, m.from.clone()?))).collect();
         let entry = history::Entry {
@@ -162,7 +165,7 @@ pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
         };
         let mut entry = value(entry)?;
         entry["server"] = json!({ "state": e.state, "how": e.how, "problems": e.problems, "automatic": e.automatic, "backOf": e.back_of,
-            "backup": e.backup, "part": e.part, "quiet": e.quiet, "pulled": e.pulled,
+            "backup": e.backup, "part": e.part, "quiet": e.quiet, "pulled": is_pulled(ctx, &e),
             "removed": e.mods.iter().filter(|m| m.removed).map(|m| m.name.clone()).collect::<Vec<_>>() });
         Ok(entry)
     }).collect::<Result<Vec<_>, Error>>()?;
