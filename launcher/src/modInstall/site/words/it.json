@@ -159,5 +159,24 @@
     "working": "Installazione…",
     "done": "{name} installata",
     "failed": "Non è stato installato nulla"
+  },
+  "pack": {
+    "linked.one": "{count} mod arriva dalla sua pagina su kiln.nexus.",
+    "linked.other": "{count} mod arrivano dalle loro pagine su kiln.nexus.",
+    "why.takenDown": "rimossa dal sito",
+    "why.harmful": "potrebbe essere dannosa",
+    "why.withdrawn": "ritirata da chi l’ha fatta",
+    "why.onHold": "in sospeso",
+    "why.gone": "non c’è più",
+    "why.otherFile": "il file non è quello indicato dal pacchetto",
+    "unavailable.one": "Questo pacchetto richiede una mod che non si può avere: {list}. Non è cambiato nulla.",
+    "unavailable.other": "Questo pacchetto richiede mod che non si possono avere: {list}. Non è cambiato nulla.",
+    "offline.one": "Questo pacchetto scarica {count} mod da kiln.nexus: vai online per installarlo.",
+    "offline.other": "Questo pacchetto scarica {count} mod da kiln.nexus: vai online per installarlo.",
+    "updateKiln.one": "Questo pacchetto scarica {count} mod da kiln.nexus, che richiede un Kiln più recente: aggiorna Kiln, poi installalo.",
+    "updateKiln.other": "Questo pacchetto scarica {count} mod da kiln.nexus, che richiede un Kiln più recente: aggiorna Kiln, poi installalo.",
+    "unchecked.one": "Questo pacchetto scarica {count} mod da kiln.nexus e Kiln non è riuscito a controllarla ora. Riprova.",
+    "unchecked.other": "Questo pacchetto scarica {count} mod da kiln.nexus e Kiln non è riuscito a controllarle ora. Riprova.",
+    "wrong": "Il file di {name} {version} da kiln.nexus non contiene quello che il pacchetto indica. Non è stato installato nulla."
   }
 }

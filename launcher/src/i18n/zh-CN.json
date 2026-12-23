@@ -7520,6 +7520,30 @@
       "updated": "{name} 现在使用整合包的模组",
       "updatedDetail": "配置原样的副本位于 {path}。",
       "updateFailed": "无法更新 {name}"
+    },
+    "linked": {
+      "notCarried.one": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它添加到模组库，再重新安装。",
+      "notCarried.other": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它们添加到模组库，再重新安装。",
+      "libraryHas": "{name} {version}（模组库中是 {have}）",
+      "notInLibrary": "模组库中没有",
+      "notAvailable": "无法获取",
+      "addFirst": "请先添加缺少的模组",
+      "cantInstall": "有模组无法获取",
+      "cantUpdate": "无法更新：有模组无法获取",
+      "goOnline": "请先联网",
+      "updateKiln": "请先更新 Kiln",
+      "unchecked": "模组尚未检查",
+      "installWithout.one": "不带它安装",
+      "installWithout.other": "不带它们安装",
+      "playWithout.one": "不带它安装并开始游戏",
+      "playWithout.other": "不带它们安装并开始游戏",
+      "updateWithout.one": "不带它更新",
+      "updateWithout.other": "不带它们更新",
+      "leftOut.one": "{names} 无法获取，将不会安装。",
+      "leftOut.other": "{names} 无法获取，将不会安装。",
+      "waiting": "更新到 {version} 仍在等待。{why}",
+      "heldTitle": "整合包更新仍在等待",
+      "serverLeftOut": "无法获取，已略过：{names}"
     }
   },
   "studio": {

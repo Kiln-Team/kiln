@@ -7222,6 +7222,30 @@
       "updated": "{name} hat jetzt die Mods des Packs",
       "updatedDetail": "Eine Kopie des Profils, wie es war, liegt in {path}.",
       "updateFailed": "{name} konnte nicht aktualisiert werden"
+    },
+    "linked": {
+      "notCarried.one": "In diesem Pack fehlt {count} seiner Mods: {names}. Füge sie zu deiner Bibliothek hinzu und installiere den Pack dann noch einmal.",
+      "notCarried.other": "In diesem Pack fehlen {count} seiner Mods: {names}. Füge sie zu deiner Bibliothek hinzu und installiere den Pack dann noch einmal.",
+      "libraryHas": "{name} {version} (in deiner Bibliothek: {have})",
+      "notInLibrary": "Nicht in deiner Bibliothek",
+      "notAvailable": "Nicht verfügbar",
+      "addFirst": "Erst die fehlenden Mods hinzufügen",
+      "cantInstall": "Mods nicht verfügbar",
+      "cantUpdate": "Kein Update: Mods nicht verfügbar",
+      "goOnline": "Erst online gehen",
+      "updateKiln": "Erst Kiln aktualisieren",
+      "unchecked": "Mods nicht geprüft",
+      "installWithout.one": "Ohne sie installieren",
+      "installWithout.other": "Ohne sie installieren",
+      "playWithout.one": "Ohne sie installieren und spielen",
+      "playWithout.other": "Ohne sie installieren und spielen",
+      "updateWithout.one": "Ohne sie aktualisieren",
+      "updateWithout.other": "Ohne sie aktualisieren",
+      "leftOut.one": "{names} gibt es nicht und wird weggelassen.",
+      "leftOut.other": "{names} gibt es nicht und werden weggelassen.",
+      "waiting": "Das Update auf {version} wartet noch. {why}",
+      "heldTitle": "Das Pack-Update wartet noch",
+      "serverLeftOut": "Nicht verfügbar, deshalb weggelassen: {names}"
     }
   },
   "studio": {

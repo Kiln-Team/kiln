@@ -7222,6 +7222,30 @@
       "updated": "{name} ya tiene los mods del paquete",
       "updatedDetail": "Una copia del perfil tal como estaba está en {path}.",
       "updateFailed": "No se pudo actualizar {name}"
+    },
+    "linked": {
+      "notCarried.one": "Este pack no trae {count} de sus mods: {names}. Añádelo a tu biblioteca y vuelve a instalarlo.",
+      "notCarried.other": "Este pack no trae {count} de sus mods: {names}. Añádelos a tu biblioteca y vuelve a instalarlo.",
+      "libraryHas": "{name} {version} (tu biblioteca tiene {have})",
+      "notInLibrary": "No está en tu biblioteca",
+      "notAvailable": "No disponible",
+      "addFirst": "Añade antes los mods que faltan",
+      "cantInstall": "Mods no disponibles",
+      "cantUpdate": "No se puede actualizar: mods no disponibles",
+      "goOnline": "Conéctate primero",
+      "updateKiln": "Actualiza Kiln primero",
+      "unchecked": "Mods sin comprobar",
+      "installWithout.one": "Instalar sin él",
+      "installWithout.other": "Instalar sin ellos",
+      "playWithout.one": "Instalar y jugar sin él",
+      "playWithout.other": "Instalar y jugar sin ellos",
+      "updateWithout.one": "Actualizar sin él",
+      "updateWithout.other": "Actualizar sin ellos",
+      "leftOut.one": "{names} no se puede conseguir y se queda fuera.",
+      "leftOut.other": "{names} no se pueden conseguir y se quedan fuera.",
+      "waiting": "La actualización a {version} sigue en espera. {why}",
+      "heldTitle": "La actualización del pack sigue en espera",
+      "serverLeftOut": "No disponibles, así que se quedan fuera: {names}"
     }
   },
   "studio": {

@@ -155,5 +155,24 @@
     "working": "설치 중…",
     "done": "{name} 설치됨",
     "failed": "아무것도 설치되지 않았습니다"
+  },
+  "pack": {
+    "linked.one": "모드 {count}개는 kiln.nexus의 해당 페이지에서 가져와요.",
+    "linked.other": "모드 {count}개는 kiln.nexus의 각 페이지에서 가져와요.",
+    "why.takenDown": "내려짐",
+    "why.harmful": "해로울 수 있음",
+    "why.withdrawn": "제작자가 철회함",
+    "why.onHold": "보류 중",
+    "why.gone": "더 이상 없음",
+    "why.otherFile": "파일이 팩에 적힌 것과 달라요",
+    "unavailable.one": "이 팩에 필요한 모드를 구할 수 없어요: {list}. 아무것도 바뀌지 않았어요.",
+    "unavailable.other": "이 팩에 필요한 모드를 구할 수 없어요: {list}. 아무것도 바뀌지 않았어요.",
+    "offline.one": "이 팩은 모드 {count}개를 kiln.nexus에서 가져와요. 설치하려면 온라인에 연결하세요.",
+    "offline.other": "이 팩은 모드 {count}개를 kiln.nexus에서 가져와요. 설치하려면 온라인에 연결하세요.",
+    "updateKiln.one": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 더 새로운 Kiln이 필요해요. Kiln을 업데이트한 다음 설치하세요.",
+    "updateKiln.other": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 더 새로운 Kiln이 필요해요. Kiln을 업데이트한 다음 설치하세요.",
+    "unchecked.one": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
+    "unchecked.other": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
+    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없어요. 아무것도 설치하지 않았어요."
   }
 }

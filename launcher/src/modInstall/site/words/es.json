@@ -159,5 +159,24 @@
     "working": "Instalando…",
     "done": "{name} instalado",
     "failed": "No se instaló nada"
+  },
+  "pack": {
+    "linked.one": "{count} mod viene de su propia página en kiln.nexus.",
+    "linked.other": "{count} mods vienen de sus propias páginas en kiln.nexus.",
+    "why.takenDown": "retirado",
+    "why.harmful": "puede ser dañino",
+    "why.withdrawn": "su autor lo retiró",
+    "why.onHold": "en pausa",
+    "why.gone": "ya no está",
+    "why.otherFile": "su archivo no es el que indica el pack",
+    "unavailable.one": "Este pack necesita un mod que no se puede conseguir: {list}. No se cambió nada.",
+    "unavailable.other": "Este pack necesita mods que no se pueden conseguir: {list}. No se cambió nada.",
+    "offline.one": "Este pack obtiene {count} mod de kiln.nexus: conéctate para instalarlo.",
+    "offline.other": "Este pack obtiene {count} mods de kiln.nexus: conéctate para instalarlo.",
+    "updateKiln.one": "Este pack obtiene {count} mod de kiln.nexus, que necesita un Kiln más nuevo: actualiza Kiln e instálalo.",
+    "updateKiln.other": "Este pack obtiene {count} mods de kiln.nexus, que necesita un Kiln más nuevo: actualiza Kiln e instálalo.",
+    "unchecked.one": "Este pack obtiene {count} mod de kiln.nexus y Kiln no pudo comprobarlo allí ahora. Inténtalo de nuevo.",
+    "unchecked.other": "Este pack obtiene {count} mods de kiln.nexus y Kiln no pudo comprobarlos allí ahora. Inténtalo de nuevo.",
+    "wrong": "El archivo de {name} {version} de kiln.nexus no contiene lo que indica el pack. No se instaló nada."
   }
 }

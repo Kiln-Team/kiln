@@ -7237,6 +7237,30 @@
       "updated": "{name}에 이제 팩의 모드가 있습니다",
       "updatedDetail": "업데이트 전 프로필의 사본은 {path}에 있습니다.",
       "updateFailed": "{name}을(를) 업데이트하지 못했습니다"
+    },
+    "linked": {
+      "notCarried.one": "이 팩에는 모드 {count}개가 들어 있지 않아요: {names}. 라이브러리에 추가한 다음 다시 설치하세요.",
+      "notCarried.other": "이 팩에는 모드 {count}개가 들어 있지 않아요: {names}. 라이브러리에 추가한 다음 다시 설치하세요.",
+      "libraryHas": "{name} {version} (라이브러리에는 {have}이(가) 있음)",
+      "notInLibrary": "라이브러리에 없음",
+      "notAvailable": "구할 수 없음",
+      "addFirst": "빠진 모드를 먼저 추가하세요",
+      "cantInstall": "구할 수 없는 모드",
+      "cantUpdate": "업데이트 불가: 구할 수 없는 모드",
+      "goOnline": "먼저 온라인에 연결하세요",
+      "updateKiln": "먼저 Kiln을 업데이트하세요",
+      "unchecked": "모드를 확인하지 못함",
+      "installWithout.one": "빼고 설치",
+      "installWithout.other": "빼고 설치",
+      "playWithout.one": "빼고 설치하고 플레이",
+      "playWithout.other": "빼고 설치하고 플레이",
+      "updateWithout.one": "빼고 업데이트",
+      "updateWithout.other": "빼고 업데이트",
+      "leftOut.one": "{names}은(는) 구할 수 없어 제외돼요.",
+      "leftOut.other": "{names}은(는) 구할 수 없어 제외돼요.",
+      "waiting": "{version} 업데이트가 아직 대기 중이에요. {why}",
+      "heldTitle": "팩 업데이트가 아직 대기 중이에요",
+      "serverLeftOut": "구할 수 없어 제외: {names}"
     }
   },
   "studio": {

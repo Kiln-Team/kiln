@@ -159,5 +159,24 @@
     "working": "Installing…",
     "done": "{name} installed",
     "failed": "Nothing was installed"
+  },
+  "pack": {
+    "linked.one": "{count} mod comes from its own page on kiln.nexus.",
+    "linked.other": "{count} mods come from their own pages on kiln.nexus.",
+    "why.takenDown": "taken down",
+    "why.harmful": "it may be harmful",
+    "why.withdrawn": "its author withdrew it",
+    "why.onHold": "on hold",
+    "why.gone": "it isn't there any more",
+    "why.otherFile": "its file isn't the one the pack names",
+    "unavailable.one": "This pack needs a mod that can't be had: {list}. Nothing was changed.",
+    "unavailable.other": "This pack needs mods that can't be had: {list}. Nothing was changed.",
+    "offline.one": "This pack gets {count} mod from kiln.nexus: go online to install it.",
+    "offline.other": "This pack gets {count} mods from kiln.nexus: go online to install it.",
+    "updateKiln.one": "This pack gets {count} mod from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.",
+    "updateKiln.other": "This pack gets {count} mods from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.",
+    "unchecked.one": "This pack gets {count} mod from kiln.nexus, and Kiln couldn't check it there just now. Try again.",
+    "unchecked.other": "This pack gets {count} mods from kiln.nexus, and Kiln couldn't check them there just now. Try again.",
+    "wrong": "The file of {name} {version} from kiln.nexus doesn't hold what the pack names. Nothing was installed."
   }
 }

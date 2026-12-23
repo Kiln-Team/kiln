@@ -159,5 +159,24 @@
     "working": "Wird installiert …",
     "done": "{name} installiert",
     "failed": "Es wurde nichts installiert"
+  },
+  "pack": {
+    "linked.one": "{count} Mod kommt von ihrer eigenen Seite auf kiln.nexus.",
+    "linked.other": "{count} Mods kommen von ihren eigenen Seiten auf kiln.nexus.",
+    "why.takenDown": "zurückgezogen",
+    "why.harmful": "möglicherweise schädlich",
+    "why.withdrawn": "von der Autorin oder dem Autor zurückgezogen",
+    "why.onHold": "vorübergehend gesperrt",
+    "why.gone": "nicht mehr vorhanden",
+    "why.otherFile": "die Datei ist nicht die, die der Pack nennt",
+    "unavailable.one": "Dieser Pack braucht eine Mod, die es nicht gibt: {list}. Nichts wurde geändert.",
+    "unavailable.other": "Dieser Pack braucht Mods, die es nicht gibt: {list}. Nichts wurde geändert.",
+    "offline.one": "Dieser Pack holt {count} Mod von kiln.nexus: Geh online, um ihn zu installieren.",
+    "offline.other": "Dieser Pack holt {count} Mods von kiln.nexus: Geh online, um ihn zu installieren.",
+    "updateKiln.one": "Dieser Pack holt {count} Mod von kiln.nexus, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere ihn dann.",
+    "updateKiln.other": "Dieser Pack holt {count} Mods von kiln.nexus, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere ihn dann.",
+    "unchecked.one": "Dieser Pack holt {count} Mod von kiln.nexus, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
+    "unchecked.other": "Dieser Pack holt {count} Mods von kiln.nexus, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
+    "wrong": "Die Datei von {name} {version} von kiln.nexus enthält nicht, was der Pack nennt. Nichts wurde installiert."
   }
 }

@@ -155,5 +155,24 @@
     "working": "インストール中…",
     "done": "{name} をインストールしました",
     "failed": "何もインストールされませんでした"
+  },
+  "pack": {
+    "linked.one": "{count} 個のモッドは kiln.nexus のそのモッドのページから入手します。",
+    "linked.other": "{count} 個のモッドは kiln.nexus のそれぞれのページから入手します。",
+    "why.takenDown": "取り下げられました",
+    "why.harmful": "有害な可能性があります",
+    "why.withdrawn": "作者が取り下げました",
+    "why.onHold": "保留中です",
+    "why.gone": "もう存在しません",
+    "why.otherFile": "ファイルがパックの指定と違います",
+    "unavailable.one": "このパックに必要なモッドが入手できません: {list}。何も変更していません。",
+    "unavailable.other": "このパックに必要なモッドが入手できません: {list}。何も変更していません。",
+    "offline.one": "このパックは {count} 個のモッドを kiln.nexus から入手します。インストールするにはオンラインにしてください。",
+    "offline.other": "このパックは {count} 個のモッドを kiln.nexus から入手します。インストールするにはオンラインにしてください。",
+    "updateKiln.one": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからインストールしてください。",
+    "updateKiln.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからインストールしてください。",
+    "unchecked.one": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
+    "unchecked.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
+    "wrong": "kiln.nexus の {name} {version} のファイルは、パックの指定と中身が違います。何もインストールしていません。"
   }
 }

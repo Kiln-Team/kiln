@@ -7255,6 +7255,30 @@
       "updated": "{name} a maintenant les mods du pack",
       "updatedDetail": "Une copie du profil tel qu'il était se trouve dans {path}.",
       "updateFailed": "Impossible de mettre à jour {name}"
+    },
+    "linked": {
+      "notCarried.one": "Ce pack ne contient pas {count} de ses mods : {names}. Ajoutez-le à votre bibliothèque, puis réinstallez le pack.",
+      "notCarried.other": "Ce pack ne contient pas {count} de ses mods : {names}. Ajoutez-les à votre bibliothèque, puis réinstallez le pack.",
+      "libraryHas": "{name} {version} (votre bibliothèque a {have})",
+      "notInLibrary": "Pas dans votre bibliothèque",
+      "notAvailable": "Indisponible",
+      "addFirst": "Ajoutez d’abord les mods manquants",
+      "cantInstall": "Mods indisponibles",
+      "cantUpdate": "Mise à jour impossible : mods indisponibles",
+      "goOnline": "Connectez-vous d’abord",
+      "updateKiln": "Mettez d’abord Kiln à jour",
+      "unchecked": "Mods non vérifiés",
+      "installWithout.one": "Installer sans lui",
+      "installWithout.other": "Installer sans eux",
+      "playWithout.one": "Installer et jouer sans lui",
+      "playWithout.other": "Installer et jouer sans eux",
+      "updateWithout.one": "Mettre à jour sans lui",
+      "updateWithout.other": "Mettre à jour sans eux",
+      "leftOut.one": "{names} est introuvable et sera laissé de côté.",
+      "leftOut.other": "{names} sont introuvables et seront laissés de côté.",
+      "waiting": "La mise à jour vers {version} est toujours en attente. {why}",
+      "heldTitle": "La mise à jour du pack est toujours en attente",
+      "serverLeftOut": "Indisponibles, donc laissés de côté : {names}"
     }
   },
   "studio": {

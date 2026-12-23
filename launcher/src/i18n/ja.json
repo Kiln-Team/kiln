@@ -7057,6 +7057,30 @@
       "updated": "{name} にパックのモッドが入りました",
       "updatedDetail": "更新前のプロファイルのコピーは {path} にあります。",
       "updateFailed": "{name} を更新できませんでした"
+    },
+    "linked": {
+      "notCarried.one": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
+      "notCarried.other": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
+      "libraryHas": "{name} {version}（ライブラリにあるのは {have}）",
+      "notInLibrary": "ライブラリにありません",
+      "notAvailable": "入手できません",
+      "addFirst": "先に足りないモッドを追加",
+      "cantInstall": "入手できないモッドがあります",
+      "cantUpdate": "更新できません: 入手できないモッドがあります",
+      "goOnline": "先にオンラインにしてください",
+      "updateKiln": "先に Kiln を更新してください",
+      "unchecked": "モッドを確認できません",
+      "installWithout.one": "なしでインストール",
+      "installWithout.other": "なしでインストール",
+      "playWithout.one": "なしでインストールしてプレイ",
+      "playWithout.other": "なしでインストールしてプレイ",
+      "updateWithout.one": "なしで更新",
+      "updateWithout.other": "なしで更新",
+      "leftOut.one": "{names} は入手できないため、除外されます。",
+      "leftOut.other": "{names} は入手できないため、除外されます。",
+      "waiting": "{version} への更新はまだ待機中です。{why}",
+      "heldTitle": "パックの更新はまだ待機中です",
+      "serverLeftOut": "入手できないため除外: {names}"
     }
   },
   "studio": {

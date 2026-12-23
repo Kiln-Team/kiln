@@ -155,5 +155,24 @@
     "working": "正在安装…",
     "done": "已安装 {name}",
     "failed": "没有安装任何内容"
+  },
+  "pack": {
+    "linked.one": "{count} 个模组来自它在 kiln.nexus 上的页面。",
+    "linked.other": "{count} 个模组来自它们在 kiln.nexus 上的页面。",
+    "why.takenDown": "已被下架",
+    "why.harmful": "可能有害",
+    "why.withdrawn": "作者已撤回",
+    "why.onHold": "已暂停",
+    "why.gone": "已不存在",
+    "why.otherFile": "文件与整合包指定的不一致",
+    "unavailable.one": "这个整合包需要一个无法获取的模组：{list}。没有做任何更改。",
+    "unavailable.other": "这个整合包需要无法获取的模组：{list}。没有做任何更改。",
+    "offline.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组：请联网后安装。",
+    "offline.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组：请联网后安装。",
+    "updateKiln.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组，需要更新版本的 Kiln：请先更新 Kiln，再安装。",
+    "updateKiln.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，需要更新版本的 Kiln：请先更新 Kiln，再安装。",
+    "unchecked.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
+    "unchecked.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
+    "wrong": "kiln.nexus 上 {name} {version} 的文件与整合包指定的内容不符。没有安装任何东西。"
   }
 }
