@@ -218,6 +218,9 @@ pub struct Studio {
     pub profile_name: Option<String>,
     /// Files in layer/content.
     pub layer_files: usize,
+    /// With a linked mod: the Kiln version players need at least.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_kiln: Option<String>,
     /// Changes with anything a build reads (the source, the credits, the layer files, the profile): the UI's analysis
     /// is made again when it differs.
     pub revision: String,
@@ -440,7 +443,8 @@ pub fn open(dirs: &DataDirs, dir: &Path) -> Result<Studio> {
         rev.push_str(&format!("|{}:{}:{t}", f.path, f.size));
     }
     let revision = crate::hash::sha256_hex(rev.as_bytes())[..16].to_string();
-    Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), revision })
+    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(pack::links_floor);
+    Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), needs_kiln, revision })
 }
 
 fn mods_of(dirs: &DataDirs, p: &crate::profile::Profile, s: &PackSource, credits: &BTreeMap<String, Credit>) -> Result<Vec<StudioMod>> {
@@ -815,6 +819,12 @@ pub fn build(dirs: &DataDirs, dir: &Path, out_dir: Option<&Path>, progress: &mut
 /// [build] with another version than the source's (kilnctl pack build DIR --version: the source keeps its own).
 #[cfg(feature = "zip")]
 pub fn build_as(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Option<&Path>, progress: &mut dyn Progress) -> Result<BuiltPack> {
+    build_from_source(dirs, dir, version, out_dir, true, progress)
+}
+
+/// `links`: false puts every mod's files in, as if none were linked (for the analysis: it checks what players get).
+#[cfg(feature = "zip")]
+fn build_from_source(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Option<&Path>, links: bool, progress: &mut dyn Progress) -> Result<BuiltPack> {
     let st = open(dirs, dir)?;
     if st.profile_name.is_none() {
         return Err(Error::not_found(format!("the profile this pack is made from ({}) is gone", st.source.profile)));
@@ -825,8 +835,11 @@ pub fn build_as(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Opt
         crate::semver::SemVersion::parse(v).map_err(|_| Error::invalid(format!("{v} is not a version like 1.2.0")))?;
         req.version = v.to_string();
     }
+    if !links {
+        req.links.clear();
+    }
     let mut built = pack::build(dirs, &req, &out, progress)?;
-    let carried = st.mods.iter().filter(|m| m.link && m.linked.is_none());
+    let carried = st.mods.iter().filter(|m| links && m.link && m.linked.is_none());
     built.notes.extend(carried.map(|m| format!("{} goes into the pack: this copy has no page to link to", m.name)));
     Ok(built)
 }
@@ -889,7 +902,7 @@ pub fn record_published(dir: &Path, published: Published) -> Result<PackSource> 
 #[cfg(feature = "zip")]
 pub fn analyze(dirs: &DataDirs, dir: &Path, progress: &mut dyn Progress) -> Result<super::check::CheckReport> {
     let out = dir.join("out").join("analyze");
-    let built = build(dirs, dir, Some(&out), &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
+    let built = build_from_source(dirs, dir, None, Some(&out), false, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
     progress.report(Some(0.65), "checking the pack");
     let opts = super::check::CheckOptions {
         work: Some(dir.join("out")),

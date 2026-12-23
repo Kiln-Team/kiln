@@ -360,6 +360,16 @@ pub fn link_key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
+/// The Kiln version a pack with a linked mod asks for, as a player reads it: [`LINKS_KILN`], or this Kiln's own when that
+/// is newer.
+pub fn links_floor() -> String {
+    let own = env!("CARGO_PKG_VERSION");
+    match (crate::semver::SemVersion::try_parse(own), crate::semver::SemVersion::try_parse(&format!("{LINKS_KILN}-beta"))) {
+        (Some(own_is), Some(first)) if own_is.compare(&first) != std::cmp::Ordering::Less => own.to_string(),
+        _ => LINKS_KILN.to_string(),
+    }
+}
+
 /// The Kiln range a build writes. The tree's version (0.2.0-dev), not this build's: a pack made here keeps loading on an
 /// earlier patch of the same release line (its `api` floor is the real requirement). With a linked mod, at least the
 /// first Kiln that installs one.
