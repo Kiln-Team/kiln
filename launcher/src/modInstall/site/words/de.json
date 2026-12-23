@@ -111,6 +111,7 @@
     "servers": "Server",
     "otherServers": "Diese Server bekommen ihre Mods auf ihrer eigenen Seite: {names}",
     "farServer": "Kiln kann {name} von hier aus nicht auf einen Server auf einem anderen Computer legen. Wie es geht, steht auf der Mods-Seite des Servers.",
+    "unread": "Kiln hat diesen Server noch nicht gelesen. Öffne einmal seine Seite und versuch es dann noch einmal.",
     "row": {
       "same": "Du hast diese Version schon.",
       "inLibrary": "Du hast sie schon.",

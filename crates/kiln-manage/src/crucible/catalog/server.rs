@@ -138,7 +138,7 @@ fn said_of(e: &Error) -> Value {
     serde_json::json!({ "kind": of("server"), "message": e.message, "said": of("said") })
 }
 
-/// A server that doesn't answer is shown as that; nothing goes anywhere.
+/// A server that doesn't answer, or that Kiln has not read, is shown as that; nothing goes anywhere.
 fn silent(found: &Found, instance: &ServerInstance, why: Error) -> (ServerView, ServerPlan) {
     let view = ServerView {
         row: Row::New,
@@ -195,6 +195,11 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     let project = found.project.id.as_str();
     // only a server on this PC has an add flow of its own
     let on_this_pc = instance.local_dir().is_ok() && !matches!(instance.runner, ServerRunner::Rented | ServerRunner::Control);
+    // (a rented server is seen through the copy its page made of it: without one, nothing is known of it)
+    if instance.runner == ServerRunner::Rented && instance.local_dir().is_ok_and(|copy| !copy.is_dir()) {
+        let why = Error::not_found("Kiln has not read this server yet. Open its page once, then try again.");
+        return Ok(silent(found, instance, why.with_detail(serde_json::json!({ "server": "unread" }))));
+    }
     let have = match mods_on(ctx, host) {
         Ok(have) => have,
         Err(e) if !on_this_pc => return Ok(silent(found, instance, updates::reach(host).err().unwrap_or(e))),
@@ -378,7 +383,7 @@ fn cannot_now(host: &dyn Host, by_hand: &[(ModKind, String)], group: &crate::upd
             let other = kinds.into_iter().any(|k| k != ModKind::Kiln);
             // (a server on another computer is never known to be stopped, so nothing to say "stop it" about)
             if other && host.instance().local_dir().is_err() {
-                let message = format!("A server on another computer gets {name} on its own page.");
+                let message = format!("Kiln can't add {name} to a server on another computer from here. That server's Mods page says how.");
                 let said = serde_json::json!({ "kind": "ownPage", "name": name });
                 return Ok(Some((Stopped { message, page_url: None, again: false }, Some(said))));
             }

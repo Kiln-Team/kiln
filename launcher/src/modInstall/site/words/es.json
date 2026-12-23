@@ -111,6 +111,7 @@
     "servers": "Servidores",
     "otherServers": "Estos servidores reciben sus mods en su propia página: {names}",
     "farServer": "Kiln no puede añadir {name} desde aquí a un servidor en otro ordenador. La página de mods de ese servidor explica cómo.",
+    "unread": "Kiln aún no ha leído este servidor. Abre su página una vez y vuelve a intentarlo.",
     "row": {
       "same": "Ya tienes esta versión.",
       "inLibrary": "Ya lo tienes.",

@@ -7,7 +7,7 @@ use crate::crucible::catalog::install::{Found, Row};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::crucible::catalog::server::{self, ServerPlan, ServerView};
 use crate::server::add::AddOptions;
-use crate::server::instance::ServerInstance;
+use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::NoProgress;
 use crate::updates::apply::server::{self as updates, Admin, Host, Live};
 use crate::updates::apply::Outcome;
@@ -351,6 +351,19 @@ fn a_server_on_another_computer_gets_a_new_mod_the_updates_way_and_a_silent_one_
     w.publish(New { api: ">=0.3.0", ..new("lamps", "2.0.0", &["lamp"]) });
     let (_, view, plan) = w.said(&host, "lamps");
     assert!(matches!(view.row, Row::NeedsKiln { .. }) && plan.is_empty(), "{view:?}");
+}
+
+#[test]
+fn a_rented_server_that_kiln_never_read_is_not_said_to_have_no_kiln() {
+    let mut w = world("server-unread");
+    let mut to = w.server();
+    w.publish(new("lamps", "1.0.0", &["lamp"]));
+    to.runner = ServerRunner::Rented;
+    to.dir = to.dir.map(|d| d.join("never-read"));
+    let host = Staging::here(&w, &to);
+    let (_, view, plan) = w.said(&host, "lamps");
+    assert_eq!(view.trouble.as_ref().unwrap()["kind"], "unread", "{view:?}");
+    assert!(view.row == Row::New && view.stopped.as_ref().unwrap().again && plan.is_empty(), "{view:?}");
 }
 
 /// One pass over the server, after a check.

@@ -338,6 +338,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const stopped = !view?.stopped ? null
     : trouble?.kind === "byHand" ? { text: t("modInstall.server.why.byHand", { name: trouble.name ?? "" }), detail: null }
       : trouble?.kind === "ownPage" ? { text: s("install.farServer", { name: trouble.name ?? "" }), detail: null }
+        : trouble?.kind === "unread" ? { text: s("install.unread"), detail: null }
         : (trouble && serverSays(t, trouble)) || { text: view.stopped.message, detail: null };
   // while it installs they stay where they are, off: a second click there must not land on another button
   const button = (id: string, label: string, run: () => void, opts: { primary?: boolean; held?: boolean } = {}) =>

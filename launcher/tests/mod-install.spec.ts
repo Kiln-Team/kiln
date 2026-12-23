@@ -533,17 +533,18 @@ test("a server on another computer is a place too, and a new mod goes there the 
 
 for (const [what, trouble, says] of [
   ["that does not answer", { kind: "silent", message: "no answer" }, "The server doesn't answer. Check that it runs and that you can reach it, then try again."],
+  ["that Kiln has not read yet", { kind: "unread", message: "not read" }, "Kiln hasn't read this server yet. Open its page once, then try again."],
   ["that takes this kind of mod only on its own page", { kind: "ownPage", message: "own page", name: "Night Lamp" },
     "Kiln can't add Night Lamp to a server on another computer from here. That server's Mods page says how."],
   ["with a copy put there by hand", { kind: "byHand", message: "by hand", name: "Night Lamp" },
     "Night Lamp was put on this server by hand. Update it from the server's mod list, which asks first."],
 ] as const) {
   test(`a server ${what} is said to be that, and the window goes on`, async ({ page }) => {
-    const stopped = { message: trouble.message, pageUrl: null, again: trouble.kind === "silent" };
+    const stopped = { message: trouble.message, pageUrl: null, again: ["silent", "unread"].includes(trouble.kind) };
     await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true, stopped, trouble } } } } });
     await inside(page, "mi-into-server-frostwood").click();
     await expect(row(page)).toContainText(says);
-    await expect.poll(() => buttons(page)).toEqual(trouble.kind === "silent" ? ["close", "retry"] : ["close"]);
+    await expect.poll(() => buttons(page)).toEqual(stopped.again ? ["close", "retry"] : ["close"]);
     // the other places are still there
     await inside(page, "mi-into-profile-ember-run").click();
     await expect(inside(page, "mi-go")).toHaveText("Install");
