@@ -58,7 +58,7 @@ impl Connections {
             Some(at) => client.elsewhere(at),
             None => client,
         };
-        // the end-to-end tests' "ten minutes later": the list is read at most that often
+        // the end-to-end test of a list that is too old
         #[cfg(test)]
         let client = match LATER_MS.load(std::sync::atomic::Ordering::SeqCst) {
             0 => client,

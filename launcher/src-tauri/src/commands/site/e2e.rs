@@ -84,8 +84,32 @@ fn wait_counted(since: u64, n: usize) -> Vec<String> {
     counted(since)
 }
 
-/// The launcher's clock moves on: the list is read at most every ten minutes.
+/// Time passes for what the launcher remembers of its requests to the site, which is all dated anew: the list is read
+/// at most every ten minutes, and a wait the site asked for runs out. (Moving the site client's clock instead would put
+/// its checks in the future of the rest of the launcher, which then says "couldn't check".)
 fn later(ms: i64) {
+    let kept = kiln_manage::updates::root_of(&crate::state::dirs().expect("data folder")).join("crucible");
+    age(&kept.join("feed-state.json"), ms, &["checked", "asked"]);
+    age(&kept.join("state.json"), ms, &["until", "fetched"]);
+}
+fn age(file: &Path, ms: i64, fields: &[&str]) {
+    let Ok(bytes) = std::fs::read(file) else { return };
+    let mut kept: Value = serde_json::from_slice(&bytes).unwrap();
+    older(&mut kept, ms, fields);
+    std::fs::write(file, serde_json::to_vec(&kept).unwrap()).unwrap();
+}
+fn older(v: &mut Value, ms: i64, fields: &[&str]) {
+    match v {
+        Value::Object(o) => o.iter_mut().for_each(|(name, v)| match v.as_i64() {
+            Some(at) if at > 0 && fields.contains(&name.as_str()) => *v = (at - ms).max(1).into(),
+            _ => older(v, ms, fields),
+        }),
+        Value::Array(a) => a.iter_mut().for_each(|v| older(v, ms, fields)),
+        _ => {}
+    }
+}
+/// The site client's clock ahead of the PC's: the only way to a list that is too old, as its own date is signed.
+fn clock_ahead(ms: i64) {
     LATER_MS.fetch_add(ms, Ordering::SeqCst);
 }
 fn now() -> i64 {
@@ -871,9 +895,11 @@ fn s11_slow_down_a_broken_download_an_old_list_a_wrong_key_and_a_split_list() {
 
     // a list older than 48 hours
     later(49 * HOUR);
+    clock_ahead(49 * HOUR);
     let rows = h.rows();
     let checked = last_check(&h);
     note(format!("a list 49 hours old: offered {:?}; last check {checked}", offered(&rows)));
+    assert_eq!(checked, "not passed", "a list that old is no check");
     let report = mod_updates::by_itself(&h.d, h.gid().as_deref(), &h.pid, now() + 49 * 3600, &mut NoProgress).unwrap();
     assert!(!h.mods().contains(&"oil-lamps 1.3.0".to_string()), "nothing goes in by itself on an old list: {report}");
 }

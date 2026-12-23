@@ -77,6 +77,11 @@ function request(method, port, urlPath, { headers = {}, body = null } = {}) {
 
 // ---- the proxy: what was asked, and one answer refused or cut -------------------------------------------------------
 const asked = [];
+// The site limits requests per client address, which the web server in front of it names in x-real-ip. Here each
+// scenario's launcher is one player with an address of its own, and every request of this script comes from a new one.
+let player = '198.51.100.1';
+let hops = 0;
+const elsewhere = () => { hops += 1; return `10.${(hops >> 16) & 255}.${(hops >> 8) & 255}.${hops & 255}`; };
 let faults = []; // { side, match, kind: 'cut' or a status ('429', '401', '302', ...), times, retryAfter, after }
 function proxy(side, targetPort) {
   const server = http.createServer((req, res) => {
@@ -94,7 +99,8 @@ function proxy(side, targetPort) {
     }
     // as the web server in front of the site does: kiln.nexus/api/... is the service's one API path
     const to = side === 'api' && req.url.startsWith('/api/') ? `/kiln/crucible${req.url}` : req.url;
-    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: to, headers: req.headers }, (answer) => {
+    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: to,
+      headers: side === 'api' ? { 'x-real-ip': player, ...req.headers } : req.headers }, (answer) => {
       entry.status = answer.statusCode;
       res.writeHead(answer.statusCode, answer.headers);
       if (fault?.kind !== 'cut') { answer.pipe(res); return; }
@@ -232,7 +238,7 @@ const ok = (r, what) => {
 };
 /** The mod site's API (kiln.nexus). */
 const api = async (method, p, { token, cookie, body } = {}) => request(method, servicePort, `/kiln/crucible/api/v1${p}`, {
-  headers: { host: hosts.mods, ...(token && { authorization: `Bearer ${token}` }), ...(cookie && { cookie: `__Host-kiln=${cookie}`, origin: modOrigin }), ...(body && { 'content-type': 'application/json' }) },
+  headers: { host: hosts.mods, 'x-real-ip': elsewhere(), ...(token && { authorization: `Bearer ${token}` }), ...(cookie && { cookie: `__Host-kiln=${cookie}`, origin: modOrigin }), ...(body && { 'content-type': 'application/json' }) },
   body: body ? JSON.stringify(body) : null,
 });
 /** HQ's own door (local, the admin secret). */
@@ -258,7 +264,7 @@ async function list() {
   const index = ok(await api('GET', '/'), 'index');
   const read = async (u) => {
     const at = new URL(u);
-    const r = await request('GET', Number(at.port), `${at.pathname.replace(/^\/api\//, '/kiln/crucible/api/')}${at.search}`, { headers: { host: at.host } });
+    const r = await request('GET', Number(at.port), `${at.pathname.replace(/^\/api\//, '/kiln/crucible/api/')}${at.search}`, { headers: { host: at.host, 'x-real-ip': elsewhere() } });
     if (r.status !== 200 || !r.json?.payload) return null;
     return Buffer.from(r.json.payload, 'base64').toString('utf8');
   };
@@ -333,7 +339,10 @@ async function publish(spec) {
   const file = build(spec);
   const sha = sha256(file.bytes);
   specs.set(sha, file.check);
+  // a file with several mods needs its author to name the main one
+  const main = spec.mods?.length > 1 ? { main: { kind: 'kiln', mod: spec.mods[0].id } } : {};
   const made = ok(await api('POST', `/projects/${project.id}/versions`, { token: project.token, body: {
+    ...main,
     files: [{ name: file.name, size: file.bytes.length, role: 'primary', sha256: sha }], version: spec.version, channel: spec.channel ?? 'release',
     changelog: spec.changelog ?? `Version ${spec.version}.`, publish: 'auto', side: 'both',
   } }), `version ${spec.slug} ${spec.version}`);
@@ -371,9 +380,11 @@ const actions = {
   publish,
   withdraw: async ({ slug, version }) => {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
-    let listed = '';
-    await until('the list without it', async () => !(listed = await list()).includes(version))
-      .catch((e) => { throw new Error(`${e.message}\nthe list: ${listed.slice(0, 1500)}`); });
+    // a withdrawn version moves to the list's `revoked`
+    let text = '';
+    await until('the list naming it as withdrawn', async () => (text = await list()).split('\n').filter(Boolean)
+      .some((part) => (JSON.parse(part).revoked ?? []).some((r) => r.mv === version && r.why === 'withdrawn')))
+      .catch((e) => { throw new Error(`${e.message}\nthe list: ${text.slice(0, 1500)}`); });
     return {};
   },
   quarantine: async ({ version, sha256: file }) => {
@@ -460,6 +471,7 @@ for (const test of tests) {
   mkdirSync(data, { recursive: true });
   mkdirSync(home, { recursive: true });
   faults = [];
+  player = `198.51.100.${results.length + 1}`;
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'),
     KILN_DATA_DIR: data, KILN_CRUCIBLE_DEV: spec, KILN_E2E_CONTROL: `127.0.0.1:${control.address().port}`, KILN_NO_KEYRING: '1',
     HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };
