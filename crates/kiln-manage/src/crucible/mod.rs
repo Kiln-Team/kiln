@@ -632,6 +632,10 @@ pub struct SharedPack {
     /// Some files were still to upload when the share stopped: the next share sends them.
     #[serde(default)]
     pub pending: bool,
+    /// The mods the player chose to link to instead of putting their files in ([`pack::link_key`]): the next share links
+    /// to them again. One stays here while its copy has no page (then it goes in). An older Kiln leaves this out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -693,6 +697,9 @@ pub struct SharedState {
     pub pending: bool,
     /// Existing account-owned shares still need their Discord sign-in to update.
     pub requires_sign_in: bool,
+    /// The mods the next share links to ([`SharedPack::link`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link: Vec<String>,
 }
 
 fn changes_since(profile: &crate::profile::Profile, ix: &PackIndex) -> ShareChanges {
@@ -722,7 +729,8 @@ pub fn shared(dirs: &DataDirs, pid: &str) -> Result<Option<SharedState>> {
     let Some(rec) = all.profiles.get(pid) else { return Ok(None) };
     let profile = crate::profile::get(dirs, pid)?;
     let c = changes_since(&profile, &rec.index);
-    Ok(Some(SharedState { profile: pid.into(), pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending, requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()) }))
+    Ok(Some(SharedState { profile: pid.into(), pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
 }
 
 /// A creator the player always trusts.
@@ -1549,8 +1557,9 @@ pub struct ShareRequest {
     #[serde(default)]
     pub overrides: Vec<pack::OverrideSpec>,
     /// Mods to link to instead of putting their files in, by [`pack::link_key`]. One with no page to link to goes in.
+    /// None: the ones of the last share.
     #[serde(default)]
-    pub link: Vec<String>,
+    pub link: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1600,9 +1609,8 @@ impl ShareSource {
     fn of_profile(dirs: &DataDirs, req: &ShareRequest) -> Result<ShareSource> {
         let profile = crate::profile::get(dirs, &req.profile)?;
         let config_dir = dirs.profile(&profile.id).join("config");
-        let links = links_for(&profile, &req.link)?;
         Ok(ShareSource { key: req.profile.clone(), profile, config_dir,
-            request: pack::BuildRequest { overrides: req.overrides.clone(), links, ..Default::default() }, settings: None })
+            request: pack::BuildRequest { overrides: req.overrides.clone(), ..Default::default() }, settings: None })
     }
 
     /// What changed since `ix` was shared: the mods, and (a server's pack) the settings files.
@@ -1619,12 +1627,13 @@ impl ShareSource {
     }
 }
 
-/// The versions these mods of a profile are, for a pack that links to them.
+/// The versions these mods of a profile are, for a pack that links to them. Without anywhere to ask (a build without the
+/// site) none are: their files go in.
 fn links_for(profile: &crate::profile::Profile, keys: &[String]) -> Result<BTreeMap<String, pack::ModSource>> {
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let Some(site) = linked::current() else { return Err(err(ErrorCode::Unsupported, "This Kiln can't link to mods.")) };
+    let Some(site) = linked::current() else { return Ok(BTreeMap::new()) };
     let refs: Vec<(String, LibraryRef)> = ModKind::ALL.iter()
         .flat_map(|kind| profile.mods.list(*kind).iter().map(move |m| (pack::link_key(*kind, &m.id), LibraryRef { kind: *kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })))
         .filter(|(key, _)| keys.contains(key))
@@ -1743,24 +1752,22 @@ fn file_list(ix: &PackIndex) -> Vec<Value> {
 /// their authenticated route. Neither creating an anonymous share nor receiving it needs a Discord session.
 pub fn share(dirs: &DataDirs, c: &Crucible, req: &ShareRequest, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     let src = ShareSource::of_profile(dirs, req)?;
-    share_source(dirs, c, &src, req.title.as_deref(), game, progress)
+    share_source(dirs, c, src, req.link.as_deref(), req.title.as_deref(), game, progress)
 }
 
 /// (0.2.0-dev.32.37, Pawz) Share a server's pack for its players (crate::server::players_pack): its mods, the client-only
 /// mods picked for players, every setting of those mods and its game settings, as a link-only pack whose code players
 /// install before they join. The same flow as a profile's share (the next share is the pack's next version), kept in
 /// shared.json under `server:<id>`.
-pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, link: &[String], game: Option<&GameInstall>,
+pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, link: Option<&[String]>, game: Option<&GameInstall>,
                     progress: &mut dyn Progress) -> Result<ShareResult> {
     let p = crate::server::players_pack::source(dirs, server)?;
     if p.plan.mods.is_empty() && p.plan.layer.is_none() {
         return Err(err(ErrorCode::Refused, "This server has no mods from the Library to share yet."));
     }
-    let mut request = p.request.clone();
-    request.links = links_for(&p.profile, link)?;
-    let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request,
+    let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(),
         settings: Some(p.captured.clone()) };
-    share_source(dirs, c, &src, title, game, progress)
+    share_source(dirs, c, src, link, title, game, progress)
 }
 
 /// The shared.json key of a server's pack.
@@ -1777,15 +1784,25 @@ pub fn shared_server(dirs: &DataDirs, server: &crate::server::instance::ServerIn
     let src = ShareSource { key: key.clone(), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(), settings: Some(p.captured.clone()) };
     let c = src.changes(&rec.index);
     Ok(Some(SharedState { profile: key, pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
-        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()) }))
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
 }
 
-fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<&str>, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
+/// `link`: the mods to link to, by [`pack::link_key`]; None: the ones of the last share.
+fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Option<&[String]>, title: Option<&str>, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     static SHARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = SHARING.lock().map_err(|_| err(ErrorCode::Busy, "Another share stopped unexpectedly. Restart Kiln and try again."))?;
     let mut all = shared_all(dirs);
-    let key = &src.key;
+    let key = &src.key.clone();
     let rec = all.profiles.get(key).cloned();
+    let mut link: Vec<String> = link.map(<[String]>::to_vec).or_else(|| rec.as_ref().map(|r| r.link.clone())).unwrap_or_default();
+    link.retain(|k| ModKind::ALL.iter().any(|kind| src.profile.mods.list(*kind).iter().any(|m| pack::link_key(*kind, &m.id) == *k)));
+    // the same profile, unchanged, with files still to send: finish that share, with the links it was taken with
+    let resume = rec.as_ref().filter(|r| r.pending && r.link == link && src.changes(&r.index).is_empty());
+    src.request.links = match resume {
+        Some(r) => r.index.mods.iter().filter_map(|m| Some((pack::link_key(m.kind, &m.id), m.source.clone()?))).collect(),
+        None => links_for(&src.profile, &link)?,
+    };
+    let src = &src;
     let anonymous = rec.as_ref().map(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty())).unwrap_or(!c.signed_in());
     let mut owner = if anonymous {
         let kept = ownership::load(dirs, &c.ep.api, key)?;
@@ -1809,8 +1826,6 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
     let c = &scoped;
     let prefix = if anonymous { "/anonymous" } else { "" };
     let mut expired_fallback = None;
-    // the same profile, unchanged, with files still to send: finish that share
-    let resume = rec.as_ref().filter(|r| r.pending && src.changes(&r.index).is_empty());
     let (files, answer) = if let Some(r) = resume {
         // the same profile, unchanged, zips to the same archives (they are deterministic): only their paths are needed
         let files = prepare(dirs, src, title, None, game, progress)?;
@@ -1869,7 +1884,7 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
         ownership::save(dirs, &c.ep.api, key, o)?;
     }
     // remember it at once: the link works when the upload finishes, and a stopped upload resumes from here
-    all.profiles.insert(key.clone(), SharedPack { pack: pack_view.clone(), version: answer.version.clone(), index: files.index.clone(), shared: crate::util::now_rfc3339(), pending: !answer.uploads.is_empty() });
+    all.profiles.insert(key.clone(), SharedPack { pack: pack_view.clone(), version: answer.version.clone(), index: files.index.clone(), shared: crate::util::now_rfc3339(), pending: !answer.uploads.is_empty(), link });
     shared_save(dirs, &all)?;
     let to_send = send(c, &answer.uploads, &files, "canceled: the share continues the next time you press Share", progress)?;
     let version = c.call(Method::Get, &format!("/versions/{}", answer.version.id), None, false)

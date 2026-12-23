@@ -1847,9 +1847,7 @@ fn a_share_that_links_a_mod_sends_none_of_its_files() {
     let ep = endpoints(&fake.signer.key);
     let (a, pid) = creator(&t);
     let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
-    let req = ShareRequest { profile: pid.clone(), link: vec!["kiln/alpha".into(), "kiln/beta".into()], ..Default::default() };
-    // without anywhere to ask, nothing can be linked
-    assert_eq!(share(&a, &ca, &req, None, &mut NoProgress).unwrap_err().code, ErrorCode::Unsupported);
+    let req = ShareRequest { profile: pid.clone(), link: Some(vec!["kiln/alpha".into(), "kiln/beta".into()]), ..Default::default() };
     let r = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &req, None, &mut NoProgress)).unwrap();
     // alpha is linked; beta has no page and goes in
     assert_eq!(r.files, 1);
@@ -1859,4 +1857,26 @@ fn a_share_that_links_a_mod_sends_none_of_its_files() {
     let alpha = sent.mods.iter().find(|m| m.id == "alpha").unwrap();
     assert!(alpha.file.is_none() && alpha.source.as_ref().is_some_and(|s| s.project == "alpha"), "{alpha:?}");
     assert!(sent.mods.iter().find(|m| m.id == "beta").unwrap().file.is_some());
+
+    // both stay chosen: the next share says nothing about links (a restart) and links to alpha again
+    let chosen = vec!["kiln/alpha".to_string(), "kiln/beta".to_string()];
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().link, chosen);
+    let again = ShareRequest { profile: pid.clone(), ..Default::default() };
+    let format = |a: &DataDirs| shared_all(a).profiles[&pid].index.format;
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!(format(&a), 3);
+    // a build with nowhere to ask puts the files in, and forgets nothing
+    share(&a, &ca, &again, None, &mut NoProgress).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (2, chosen.clone()));
+    // a mod that left the profile is not chosen any more; "put the files in" (none) is a choice too
+    let mut p = crate::profile::get(&a, &pid).unwrap();
+    p.mods.kiln.retain(|m| m.id != "beta");
+    crate::profile::save(&a, &p).unwrap();
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (3, chosen[..1].to_vec()));
+    let none = ShareRequest { link: Some(Vec::new()), ..again.clone() };
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &none, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link.len()), (2, 0));
+    let file = std::fs::read_to_string(root(&a).join("shared.json")).unwrap();
+    assert!(!file.contains("\"link\""), "the file is as an older Kiln wrote it: {file}");
 }

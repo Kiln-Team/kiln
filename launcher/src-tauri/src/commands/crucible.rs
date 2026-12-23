@@ -327,8 +327,7 @@ pub async fn crucible_share_server(app: AppHandle, server_id: String, title: Opt
             // the settings as the server has them now (read only), then the pack
             super::rented::read_players_settings(&inst.id, &mut kiln_manage::server::instance::Scaled { inner: p, from: 0.0, to: 0.1 })?;
         }
-        let link = link.unwrap_or_default();
-        let r = super::pack::with_sources(&d, false, || crucible::share_server(&d, &c, &inst, title.as_deref(), &link, None, p))?;
+        let r = super::pack::with_sources(&d, false, || crucible::share_server(&d, &c, &inst, title.as_deref(), link.as_deref(), None, p))?;
         launcher_log("crucible", &format!("shared server {} as {} version {}", inst.id, r.pack.id, r.version.number));
         to_value(r)
     }))
