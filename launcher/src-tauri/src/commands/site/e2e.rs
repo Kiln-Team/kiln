@@ -520,12 +520,16 @@ fn s06_several_mods_in_one_file_and_a_bare_dll() {
     let all = h.all_mods().to_string();
     note(format!("the bare DLL in the profile: {all}"));
     assert!(all.to_lowercase().contains("brightnights"), "{all}");
+    let natives = || h.profile().mods.native.iter().map(|m| format!("{} {}", m.id, m.version)).collect::<Vec<_>>();
+    assert_eq!(natives(), ["brightnights 1.0.0"], "the site's version, the file states none");
     put(dll.parent().unwrap(), "BrightNights.dll", &kiln_manage::pe::build_test_dll(&[], b"1.1.0"));
     publish_spec(json!({ "slug": "bright-nights", "version": "1.1.0", "raw": { "name": "BrightNights.dll", "path": dll } }));
     later(11 * MINUTE);
     let rows = h.rows();
     note(format!("the bare DLL's update row: {:?}", offered(&rows)));
     assert!(offered(&rows).iter().any(|o| o.to_lowercase().contains("brightnights")), "{rows}");
+    assert_updated(&h.update(&["native/brightnights"]), &rows);
+    assert_eq!(natives(), ["brightnights 1.1.0"]);
 }
 
 // ---- 7 ------------------------------------------------------------------------------------------------------------------
