@@ -17,7 +17,10 @@ use kiln_manage::crucible::links;
 use kiln_manage::crucible::site::install::{self, Found, Looked, Pulled};
 use kiln_manage::crucible::site::updates::Site;
 use kiln_manage::crucible::site::{ModLink, server};
+use kiln_manage::paths::DataDirs;
 use kiln_manage::server::instance;
+use kiln_manage::task::Progress;
+use kiln_manage::updates::apply::{Ctx, Plan};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -202,11 +205,7 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
     let name = found.about().title;
     match target {
         Target::Profile { id } => {
-            let said = of(token, |o| o.profiles.get(&id).cloned())?;
-            install_linked(app, game_id, format!("Installing {name}"), move |ctx| {
-                let connections = Connections::new(false);
-                install::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &id, &said, confirmed)
-            }).await
+            install_linked(app, game_id, format!("Installing {name}"), profile_plan(token, id, confirmed)?).await
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
@@ -221,21 +220,40 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
             }
             let dirs = blocking(dirs).await?;
             Ok(spawn_task(&app, "mod_install_fetch", format!("Downloading {name}"), move |p| {
-                let connections = Connections::new(false);
-                let site = site_of(&connections, &dirs)?;
-                let (plan, refs) = with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                    let plan = server::as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
-                    let refs = server::fetch(ctx, &site, &plan, p)?;
-                    Ok((plan, refs))
-                })?;
-                launcher_log("links", &format!("{}: downloaded {} mod(s) for the server", plan.server, refs.len()));
-                if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
-                    open.given.insert(id, plan.versions());
-                }
-                Ok(serde_json::json!({ "refs": refs }))
+                server_download(&dirs, game_id.as_deref(), token, id, confirmed, p)
             }))
         }
     }
+}
+
+/// What the button installs into a profile: planned inside the task, as the window said it.
+pub(in crate::commands) fn profile_plan(token: u64, id: String, confirmed: bool)
+    -> Result<impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static, Error> {
+    let found = found_of(token)?;
+    let said = of(token, |o| o.profiles.get(&id).cloned())?;
+    Ok(move |ctx: &Ctx| {
+        let connections = Connections::new(false);
+        install::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &id, &said, confirmed)
+    })
+}
+
+/// The task's work for a server with nothing older of the mod on it: the download, `{refs}` for its add flow.
+pub(in crate::commands) fn server_download(dirs: &DataDirs, game_id: Option<&str>, token: u64, id: String, confirmed: bool,
+                                           p: &mut dyn Progress) -> Result<Value, Error> {
+    let found = found_of(token)?;
+    let said = of(token, |o| o.servers.get(&id).cloned())?;
+    let connections = Connections::new(false);
+    let site = site_of(&connections, dirs)?;
+    let (plan, refs) = with_ctx(dirs, game_id, &running_or_starting, |ctx| {
+        let plan = server::as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
+        let refs = server::fetch(ctx, &site, &plan, p)?;
+        Ok((plan, refs))
+    })?;
+    launcher_log("links", &format!("{}: downloaded {} mod(s) for the server", plan.server, refs.len()));
+    if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
+        open.given.insert(id, plan.versions());
+    }
+    Ok(serde_json::json!({ "refs": refs }))
 }
 
 /// The server's add flow put them on: they count as installed (unless the player turned counting off).

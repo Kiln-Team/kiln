@@ -15,6 +15,9 @@ use kiln_manage::crucible::site::packs::{Connect, PackSource};
 use kiln_manage::modpack::linked;
 use serde::Serialize;
 
+#[cfg(test)]
+pub(crate) static LATER_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 /// The connections one piece of work uses.
 pub(crate) struct Connections {
     api: Box<dyn Transport>,
@@ -51,10 +54,17 @@ impl Connections {
     /// The client of one piece of work.
     pub(crate) fn client<'a>(&'a self, dirs: &'a DataDirs) -> Client<'a> {
         let client = Client::new(dirs, &*self.api, &*self.feed, &*self.files);
-        match &self.elsewhere {
+        let client = match &self.elsewhere {
             Some(at) => client.elsewhere(at),
             None => client,
-        }
+        };
+        // the end-to-end tests' "ten minutes later": the list is read at most that often
+        #[cfg(test)]
+        let client = match LATER_MS.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => client,
+            later => client.with_clock_for_tests(move || kiln_manage::util::now_unix() * 1000 + later),
+        };
+        client
     }
 
     pub(crate) fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
@@ -151,3 +161,6 @@ pub(crate) fn chosen_with(dirs: &DataDirs, kind: ModKind, id: &str) -> Vec<(ModK
 pub(super) async fn answer(kind: ModKind, id: String, yes: bool) -> Result<bool, Error> {
     blocking(move || Ledger::change(&dirs()?, |ledger| ledger.answer(kind, &id, yes))).await
 }
+
+#[cfg(test)]
+mod e2e;

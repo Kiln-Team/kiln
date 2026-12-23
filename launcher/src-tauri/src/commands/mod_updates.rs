@@ -19,6 +19,8 @@ use tauri::AppHandle;
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
 pub(super) use imp::{install_linked, kiln_from, running_or_starting, with_ctx};
+#[cfg(test)]
+pub(super) use imp::{bring, by_itself};
 
 mod servers;
 
@@ -309,22 +311,24 @@ mod imp {
     fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>,
              plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> TaskId {
         spawn_task(app, task, title, move |p| {
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let plan = plan(ctx)?;
-                // (a server's answer carries `asks` and what else its page needs)
-                let (outcomes, mut answer) = match server_of(&plan.profile) {
-                    Some(_) => servers::run(ctx, &plan, groups.as_deref(), |ready| brought(&plan, groups.as_deref(), ready), p)?,
-                    None => {
-                        let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
-                        (outcomes, serde_json::json!({ "asks": asks }))
-                    }
-                };
-                log_outcomes(&outcomes);
-                answer["outcomes"] = to_value(outcomes)?;
-                say_kiln(&mut answer["outcomes"]);
-                Ok(answer)
-            })
+            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), p))
         })
+    }
+
+    /// The task's work: the plan's downloads go in; `{outcomes, asks}`.
+    pub(in crate::commands) fn bring(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, p: &mut dyn Progress) -> Result<Value, Error> {
+        // (a server's answer carries `asks` and what else its page needs)
+        let (outcomes, mut answer) = match server_of(&plan.profile) {
+            Some(_) => servers::run(ctx, plan, groups, |ready| brought(plan, groups, ready), p)?,
+            None => {
+                let (outcomes, asks) = run(ctx, plan, groups, p)?;
+                (outcomes, serde_json::json!({ "asks": asks }))
+            }
+        };
+        log_outcomes(&outcomes);
+        answer["outcomes"] = to_value(outcomes)?;
+        say_kiln(&mut answer["outcomes"]);
+        Ok(answer)
     }
 
     /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs), planned in the task.
@@ -491,28 +495,33 @@ mod imp {
     pub(super) async fn automatic(app: AppHandle, game_id: Option<String>, profile: String) -> Result<TaskId, Error> {
         let dirs = blocking(dirs).await?;
         Ok(spawn_task(&app, AUTO_TASK, "Updating mods by themselves".into(), move |p| {
-            let statuses = statuses()?;
-            let game = game_id.as_deref().and_then(|id| crate::state::game(id).ok());
-            let busy = || {
-                crate::commands::app::busy_besides(AUTO_TASK)
-                    || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
-            };
-            with_ctx_at(Pace::Unattended, &dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                // (no profile is on screen: only the servers)
-                let report = match profile.is_empty() {
-                    false => auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p),
-                    true => auto::Report::default(),
-                };
-                for s in &report.updated {
-                    let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
-                    launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
-                }
-                let mut report = to_value(report)?;
-                report["recalled"] = servers::recalled(ctx, p).into();
-                report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
-                Ok(report)
-            })
+            by_itself(&dirs, game_id.as_deref(), &profile, kiln_manage::util::now_unix(), p)
         }))
+    }
+
+    /// The task's work: what goes in by itself at `now`, for the profile on screen and the servers that asked for it.
+    pub(in crate::commands) fn by_itself(dirs: &DataDirs, game_id: Option<&str>, profile: &str, now: i64, p: &mut dyn Progress) -> Result<Value, Error> {
+        let statuses = statuses()?;
+        let game = game_id.and_then(|id| crate::state::game(id).ok());
+        let busy = || {
+            crate::commands::app::busy_besides(AUTO_TASK)
+                || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
+        };
+        with_ctx_at(Pace::Unattended, dirs, game_id, &running_or_starting, |ctx| {
+            // (no profile is on screen: only the servers)
+            let report = match profile.is_empty() {
+                false => auto::run(ctx, &statuses, &auto::Pass { profile, busy: &busy, now }, p),
+                true => auto::Report::default(),
+            };
+            for s in &report.updated {
+                let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
+                launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
+            }
+            let mut report = to_value(report)?;
+            report["recalled"] = servers::recalled(ctx, p).into();
+            report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
+            Ok(report)
+        })
     }
 
     pub(super) async fn server_told(server: String, ids: Vec<u64>) -> Result<(), Error> {
