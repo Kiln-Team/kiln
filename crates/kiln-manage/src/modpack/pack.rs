@@ -352,7 +352,7 @@ impl PackIndex {
 }
 
 /// The first Kiln that installs a pack with a linked mod: what such a pack asks for at least, its betas too.
-/// Set for good before that release.
+/// The site's own "pack-links" switch goes on with it: the platform session sets both for good before that release.
 pub const LINKS_KILN: &str = "1.0.0";
 
 /// How a build names one mod of a profile in [`BuildRequest::links`] (two kinds may hold one id).

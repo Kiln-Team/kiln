@@ -152,7 +152,7 @@ fn a_linked_pack_installs_from_the_site_one_download_for_each_version() {
     let seen = linked::with_linked(Some(s), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
     assert_eq!((seen.problem.as_deref(), seen.cant.len(), seen.pages.len()), (Some("offline"), 0, 0), "{seen:?}");
     let e = install(&source(&w, &fresh), &fresh, &file).unwrap_err();
-    assert_eq!(e.message, "This pack gets 3 mods from kiln.nexus: go online to install it.");
+    assert_eq!(e.message, "3 mods still have to come from kiln.nexus: go online to install this pack.");
     assert!(linked::is_about(&e) && empty(&fresh), "{e:?}");
 }
 
@@ -237,6 +237,8 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     assert!(e.message.contains("AXE") && e.message.contains("it was taken down"), "{}", e.message);
     let e = linked::LinkedSource::check_entries(&*s, &kit.mods).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
+    let detail = e.detail.unwrap();
+    assert_eq!((detail["reason"].as_str(), detail["id"].as_str(), detail["version"].as_str()), (Some("linked-down"), Some("axe"), Some("2.0.0")));
     let fresh = player(&w, "removed");
     let e = install(&source(&w, &fresh), &fresh, &file).unwrap_err();
     assert!(e.message.contains("AXE 2.0.0: it was taken down") && e.message.contains("LAMPS 1.9.0: its author withdrew it"), "all at once: {}", e.message);
@@ -259,6 +261,14 @@ fn a_pack_never_decides_where_a_copy_the_player_had_comes_from() {
         (true, ())
     }).unwrap();
     let lamps = downloaded(&w, &dirs, &old, true);
+    // a pack whose file turns out wrong changes nothing of it either
+    let mut wrong = entry(&kit, &kit.mods[1]);
+    wrong["hash"] = format!("kdh1:{}", "c".repeat(64)).into();
+    let e = install(&source(&w, &dirs), &dirs, &pack_of(&w, "wrong", vec![wrong])).unwrap_err();
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "linked-wrong", "{e:?}");
+    let has = |id: &str| library::list(&dirs, None).unwrap().iter().any(|e| e.id == id);
+    assert!(has("axe") && !has("saw"));
+    assert_eq!(crate::updates::receipt::load(&dirs).unwrap().receipt(&axe).and_then(|r| r.artifact_sha256.clone()), Some(theirs.clone()));
     let file = pack_of(&w, "p", vec![entry(&kit, &kit.mods[0]), entry(&kit, &kit.mods[1]), entry(&old, &old.mods[0])]);
     let done = install(&source(&w, &dirs), &dirs, &file).unwrap();
     assert_eq!(done.profile.mods.kiln.len(), 3);
@@ -298,23 +308,41 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
     let file = pack_of(&w, "p", vec![entry(&lamps, &lamps.mods[0]), entry(&kit, &kit.mods[0])]);
     let ix = pack::read(&file, None, None).unwrap().index;
     let needs: Vec<linked::Need> = ix.mods.iter().map(|m| linked::Need { m, had: false }).collect();
-    // cancelled when the first of the file's two mods is in
-    struct Stops(std::cell::Cell<bool>);
+    // cancelled at each step there is, until one run gets through: nothing stays, whichever it was, also not when one
+    // of the file's two mods was in already
+    struct Stops {
+        after: u32,
+        asked: std::cell::Cell<u32>,
+        half: std::rc::Rc<std::cell::Cell<bool>>,
+        dirs: DataDirs,
+    }
     impl Progress for Stops {
-        fn report(&mut self, _: Option<f32>, message: &str) {
-            if message.contains("saw") {
-                self.0.set(true);
-            }
-        }
+        fn report(&mut self, _: Option<f32>, _: &str) {}
         fn canceled(&self) -> bool {
-            self.0.get()
+            self.asked.set(self.asked.get() + 1);
+            let stop = self.asked.get() > self.after;
+            if stop && library::list(&self.dirs, None).unwrap().len() == 1 {
+                self.half.set(true);
+            }
+            stop
         }
     }
-    let dirs = player(&w, "a");
-    let s = source(&w, &dirs);
-    linked::LinkedSource::look(&*s, "Evening", &needs[1..]).unwrap();
-    let e = linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs[1..], u64::MAX, &mut Stops(false.into()));
-    assert!(e.is_err() == empty(&dirs), "{e:?}: {:?}", library::list(&dirs, None).unwrap());
+    let half = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mut stopped = 0;
+    loop {
+        let dirs = player(&w, &format!("stop-{stopped}"));
+        let s = source(&w, &dirs);
+        linked::LinkedSource::look(&*s, "Evening", &needs[1..]).unwrap();
+        let mut stops = Stops { after: stopped, asked: 0.into(), half: half.clone(), dirs: dirs.clone() };
+        match linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs[1..], u64::MAX, &mut stops) {
+            Ok(()) => break,
+            Err(e) => assert!(e.code == ErrorCode::Canceled && empty(&dirs) && Ledger::read(&dirs).entries.is_empty(), "{stopped}: {e:?}"),
+        }
+        stopped += 1;
+        assert!(stopped < 200, "it never gets through");
+    }
+    assert!(stopped > 0, "nothing asks whether to stop");
+    eprintln!("stopped at {stopped} steps, with one mod in: {}", half.get());
 
     // the limit counts every mod of a file, also the one the pack doesn't name, and stops the second try as the first
     let dirs = player(&w, "b");
@@ -333,6 +361,44 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
             assert_eq!(Ledger::read(&dirs).entries.is_empty(), !fits);
         }
     }
+}
+
+#[test]
+fn a_pack_dropped_on_a_server_goes_on_without_an_optional_mod_that_is_gone() {
+    let mut w = world("packs-dropped");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe"]);
+    let optional = |on: bool| {
+        let mut e = entry(&kit, &kit.mods[0]);
+        if on {
+            e["dep"] = "optional".into();
+            e["default"] = true.into();
+        }
+        pack_of(&w, if on { "optional" } else { "needed" }, vec![entry(&lamps, &lamps.mods[0]), e])
+    };
+    let (file, needed) = (optional(true), optional(false));
+    let server = w.b.dirs.root.parent().unwrap().join("server");
+    std::fs::create_dir_all(&server).unwrap();
+    let onto = |w: &World, dirs: &DataDirs, file: &PathBuf| linked::with_linked(Some(source(w, dirs)), ||
+        crate::server::add::plan_paths_with(dirs, &server, std::slice::from_ref(file), false, &mut NoProgress)).unwrap();
+    let goes = |p: &crate::server::add::ServerAddPlan| p.items.iter().map(|i| i.entry.id.clone()).collect::<Vec<_>>();
+
+    let dirs = player(&w, "well");
+    let plan = onto(&w, &dirs, &file);
+    assert_eq!((goes(&plan), plan.pack_skipped.len(), plan.skipped.len()), (vec!["lamps".into(), "axe".into()], 0, 0), "{plan:?}");
+
+    w.version_page("kit", &kit.mv, "withdrawn", w.secs() * 1000, &["axe"]);
+    w.take_back("kit", &kit.mv, "withdrawn");
+    let dirs = player(&w, "gone");
+    let plan = onto(&w, &dirs, &file);
+    assert_eq!((goes(&plan), plan.skipped.len()), (vec!["lamps".to_string()], 0), "{plan:?}");
+    let off: Vec<_> = plan.pack_skipped.iter().map(|s| (s.entry.id.as_str(), s.name.as_str(), s.why, s.reason.is_some())).collect();
+    assert_eq!(off, [("axe", "AXE", crate::server::add::PackSkip::Refused, true)]);
+
+    // one the pack needs stops the pack, and nothing of it comes into the Library
+    let dirs = player(&w, "needed");
+    let plan = onto(&w, &dirs, &needed);
+    assert!(goes(&plan).is_empty() && plan.skipped.len() == 1 && empty(&dirs), "{plan:?}");
 }
 
 // ------------------------------------------------------------------------------------------- Pack Studio's side

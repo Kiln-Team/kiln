@@ -23,7 +23,9 @@ fn local(source: &ModpackSource) -> Result<(PathBuf, Option<String>), Error> {
     }
 }
 
-/// Runs one piece of work on packs with where their linked mods can be had from. `quick`: at Play.
+/// Runs one piece of work on packs with where their linked mods can be had from, on this very thread. `quick`: at Play.
+/// Whatever reads, installs, updates, repairs or puts a pack or its mods somewhere runs in it; Pack Studio's test and its
+/// saved file don't: both are made from the maker's own Library, and nothing may be fetched for them.
 pub(crate) fn with_sources<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
     #[cfg(feature = "self-update")]
     return crate::commands::site::with_packs(dirs, quick, f);

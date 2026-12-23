@@ -358,25 +358,28 @@ fn take_in(dirs: &DataDirs, pack_name: &str, record: &Record, owner: Option<&str
             return Err(Stop::TooMuch);
         }
         note(dirs, &new, &had, record, owner)?;
-        // the import binds what it finds to this file; a copy the player has from elsewhere stays bound to its own
-        crate::updates::receipt::update(dirs, |f| {
-            let mut changed = false;
-            for r in &had {
-                let was = receipts.receipt(r).cloned();
-                if f.receipt(r).cloned() != was {
-                    f.receipts.retain(|x| x.library_ref != *r);
-                    f.receipts.extend(was);
-                    changed = true;
-                }
-            }
-            (changed, ())
-        })?;
+        keep_receipts(dirs, &receipts, record, &new)?;
         Ok((new, unpacked))
     });
     if taken.is_err() {
         drop_all(dirs, &out_of(dirs, file).into_iter().filter(|r| !before.contains(r)).collect::<Vec<_>>());
+        let _ = keep_receipts(dirs, &receipts, record, &[]);
     }
     taken
+}
+
+/// The import binds what it finds to its file; a copy the player has from elsewhere (not one of `new`) stays bound to
+/// its own, as `was` says.
+fn keep_receipts(dirs: &DataDirs, was: &crate::updates::receipt::ReceiptFile, record: &Record, new: &[LibraryRef]) -> Result<()> {
+    let sha256 = Some(record.primary().sha256.as_str());
+    crate::updates::receipt::update(dirs, |f| {
+        let bound: Vec<LibraryRef> = f.receipts.iter()
+            .filter(|x| x.artifact_sha256.as_deref() == sha256 && !new.contains(&x.library_ref) && was.receipt(&x.library_ref) != Some(x))
+            .map(|x| x.library_ref.clone()).collect();
+        f.receipts.retain(|x| !bound.contains(&x.library_ref));
+        f.receipts.extend(bound.iter().filter_map(|r| was.receipt(r).cloned()));
+        (!bound.is_empty(), ())
+    })
 }
 
 /// Imports the file. -> its mods: the new ones, and the ones the Library had.
