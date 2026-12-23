@@ -253,21 +253,19 @@ async function projectOf(slug, title) {
   return project;
 }
 
-/** The signed list as the CDN serves it, decoded (with its shards when it is split). */
+/** The signed list as the launcher gets it (the API's index, then the list, then its shards when it is split), decoded. */
 async function list() {
-  const index = ok(await api('GET', '/index'), 'index');
-  const urls = JSON.stringify(index).match(/https?:\/\/[^"]+/g) ?? [];
-  const url = index.feed ?? urls.find((u) => /feed/.test(u));
+  const index = ok(await api('GET', '/'), 'index');
   const read = async (u) => {
     const at = new URL(u);
-    const r = await request('GET', Number(at.port), `${at.pathname}${at.search}`, { headers: { host: at.host } });
+    const r = await request('GET', Number(at.port), `${at.pathname.replace(/^\/api\//, '/kiln/crucible/api/')}${at.search}`, { headers: { host: at.host } });
     if (r.status !== 200 || !r.json?.payload) return null;
     return Buffer.from(r.json.payload, 'base64').toString('utf8');
   };
-  const head = await read(url);
+  const head = await read(index.feed);
   if (head == null) return '';
-  const shards = head.match(/https?:\/\/[^"]+/g) ?? [];
-  return [head, ...(await Promise.all(shards.map(read)))].join('\n');
+  const shards = JSON.parse(head).shards ?? [];
+  return [head, ...(await Promise.all(shards.map((shard) => read(index.shard.replace('{shard}', shard.n)))))].join('\n');
 }
 async function until(what, check, ms = 20000) {
   const end = Date.now() + ms;
