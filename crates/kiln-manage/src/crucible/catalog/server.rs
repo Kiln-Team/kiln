@@ -5,16 +5,15 @@
 //! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
 //! here writes into a server's folder.
 
-use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, too_new};
 use super::updates::{Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
-use crate::manifest::{ModKind, Side};
+use crate::manifest::{ModKind, RunSide, Side};
 use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::Progress;
 use crate::updates::apply::server::{self as updates, Host, Live, Reach};
-use crate::updates::apply::{Ctx, Plan, Runtime, SiteSteps, Source, installed_kiln, newer, shown};
-use crate::updates::github_select::{self, Declared};
+use crate::updates::apply::{Ctx, Plan, Runtime, SiteSteps, Source, installed_kiln, name_of, needs_kiln, newer, newer_kiln, shown};
 use crate::updates::status::Compatibility;
 use crate::{Error, ErrorCode, Result};
 use serde::Serialize;
@@ -60,6 +59,8 @@ pub struct ServerPlan {
     site: Vec<(String, Source)>,
     /// Needed mods the Library has.
     library: Vec<LibraryRef>,
+    /// The server with its Kiln, for what only a downloaded file says: the Kiln it asks for.
+    kiln: Option<Runtime>,
 }
 
 impl ServerPlan {
@@ -119,19 +120,6 @@ fn mods_on(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Has>> {
     })).collect())
 }
 
-/// Whether the Kiln `has` takes every one of `mods`; the first that it does not.
-fn too_new(found: &Found, mods: &[(ModKind, String)], version: &str, has: &str) -> Option<Row> {
-    for (kind, id) in mods {
-        let Some(of) = of_record(&found.record, *kind, id) else { continue };
-        let Some(api) = of.api.clone().or_else(|| found.record.api.clone()) else { continue };
-        let declared = Declared { side: of.side, api_version: api.clone() };
-        if github_select::compatibility_for_kind(Some(&declared), has, None, *kind) == Compatibility::Incompatible {
-            return Some(Row::NeedsKiln { api, has: version.to_string() });
-        }
-    }
-    None
-}
-
 /// Why the server cannot take updates as it is, as its mod page is told.
 fn said_of(e: &Error) -> Value {
     let of = |key: &str| e.detail.as_ref().map(|d| d[key].clone()).unwrap_or(Value::Null);
@@ -156,31 +144,29 @@ fn silent(found: &Found, instance: &ServerInstance, why: Error) -> (ServerView, 
         running: false,
         update: true,
     };
-    (view, ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new() })
+    (view, ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new(), kiln: None })
 }
 
-/// Why the Kiln on the server rules the version out. A server with a Kiln Kiln cannot name is not ruled out.
-fn kiln_stops(ctx: &Ctx, host: &dyn Host, found: &Found, mods: &[(ModKind, String)]) -> Result<Option<Row>> {
+/// The server with the Kiln on it. None: it has no Kiln. A Kiln that cannot be named (`Runtime::kiln`) rules nothing out.
+fn kiln_on(ctx: &Ctx, host: &dyn Host) -> Result<Option<Vec<Runtime>>> {
     let instance = host.instance();
     if instance.runner != ServerRunner::Rented && instance.local_dir().is_ok() {
         let dir = instance.local_dir()?;
         if !has_core(dir) {
-            return Ok(Some(Row::NoKiln));
+            return Ok(None);
         }
         let game = GameInstall {
             id: instance.id.clone(), kind: GameKind::Server, path: dir.to_path_buf(), exe: crate::game::SERVER_EXE.into(),
             app_id: crate::SERVER_APP_ID, library: None, platform: if cfg!(windows) { Platform::Windows } else { Platform::Wine },
             prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Native, source: "manual".into(),
         };
-        return Ok(installed_kiln(ctx.dirs, &game).and_then(|(version, has)| too_new(found, mods, &version, &has)));
+        let kiln = installed_kiln(ctx.dirs, &game);
+        return Ok(Some(vec![Runtime { game, side: RunSide::Server, kiln }]));
     }
     let games: Vec<Runtime> = updates::there(ctx.dirs, host)?.games;
-    let kiln = games.iter().find_map(|g| g.kiln.as_ref());
     // (a rented server's copy here says its version; a server over SSH answered, so it has Kiln)
-    if kiln.is_none() && instance.runner == ServerRunner::Rented {
-        return Ok(Some(Row::NoKiln));
-    }
-    Ok(kiln.and_then(|(version, has)| too_new(found, mods, version, has)))
+    let has_none = instance.runner == ServerRunner::Rented && games.iter().all(|g| g.kiln.is_none());
+    Ok((!has_none).then_some(games))
 }
 
 /// What the window says about `instance`, and what its button does. Reads only.
@@ -223,7 +209,8 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         .collect();
     let is_this = |m: &Has| m.source.as_ref().is_some_and(|r| copies.is_this(r));
     let version = |m: &Has| m.source.as_ref().map_or_else(|| shown(&m.version), |r| copies.version(r));
-    let held = site.held(record).is_some();
+    let copies_here = site.held(record);
+    let held = copies_here.is_some();
 
     let changing: Vec<&Has> = present.iter().copied().filter(|m| !is_this(m)).chain(dropped.iter().copied()).collect();
     // (by hand: nothing says it is this project's)
@@ -243,11 +230,17 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     } else {
         Row::New
     };
-    if !game_only
-        && !matches!(row, Row::Same { .. })
-        && let Some(no) = kiln_stops(ctx, host, found, &mods)?
-    {
-        row = no;
+    let mut kiln = None;
+    if !game_only && !matches!(row, Row::Same { .. }) {
+        match kiln_on(ctx, host)? {
+            None => row = Row::NoKiln,
+            Some(games) => {
+                if let Some(no) = too_new(ctx.dirs, &games, found, &mods, copies_here.as_deref()) {
+                    row = no;
+                }
+                kiln = games.into_iter().next();
+            }
+        }
     }
     let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::NoKiln);
     // the update's way: an older version there (never over a copy put there by hand), and everything on a server that
@@ -255,7 +248,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     let update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
         && !changing.iter().any(|m| m.by_hand)));
 
-    let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new() };
+    let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new(), kiln };
     let mut also = Vec::new();
     let mut leaves = Vec::new();
     let mut stopped = None;
@@ -431,7 +424,8 @@ pub fn as_shown_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host, said:
 }
 
 /// Brings what [`view`] planned for the add flow into the Library (the engine's own download, checks and records). -> the
-/// entries to give the server's add flow.
+/// entries to give the server's add flow. Err for a mod that asks for a newer Kiln than the server has: the flow does not
+/// look at that, and the server would not load it.
 pub fn fetch(ctx: &Ctx, site: &Site, plan: &ServerPlan, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let mut entries = plan.library.clone();
     let mut had: Vec<&str> = Vec::new();
@@ -442,8 +436,16 @@ pub fn fetch(ctx: &Ctx, site: &Site, plan: &ServerPlan, progress: &mut dyn Progr
             entries.extend(site.fetch(ctx, name, source, progress)?);
         }
     }
-    plan.mods.iter().map(|(kind, id)| {
+    let refs = plan.mods.iter().map(|(kind, id)| {
         entries.iter().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id)).cloned()
             .ok_or_else(|| Error::new(ErrorCode::Refused, "The file doesn't hold what kiln.nexus says. Nothing was installed."))
-    }).collect()
+    }).collect::<Result<Vec<_>>>()?;
+    if let Some(on) = &plan.kiln {
+        for r in &refs {
+            if let Some(range) = needs_kiln(ctx.dirs, r, std::slice::from_ref(on)) {
+                return Err(newer_kiln(&name_of(ctx.dirs, r), &r.version, None, Some(&range), true));
+            }
+        }
+    }
+    Ok(refs)
 }

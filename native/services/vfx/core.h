@@ -5,7 +5,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
+#include "data_store.h"
 #include "kiln_api.h"
 #include "services/kiln_vfx.h"
 
@@ -105,7 +107,7 @@ struct VfxParamLayout {
 void read_params(const uint8_t* resource, const ResLayout& l, VfxParamLayout* out);
 // Writes one value into a start block that already holds the defaults, when the layout has a slot of that name, type and size.
 bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, FxParams* block);
-// The same rule on any 16-word block (Kiln's copy of a live effect's block, since 1.0), and its read: the value of the slot of that
+// The same rule on any 16-word block (Kiln's copy of a live effect's block), and its read: the value of the slot of that
 // name, type and size. The game's VfxSetParameter takes the last description of a name and then checks the type; the two agree
 // because no VFX names a parameter twice (the shipped catalog has none). The game does not check the size: it copies the caller's
 // bytes as given, so a value of another size than the parameter's (only the C ABI can send one; the managed setters send each
@@ -129,9 +131,10 @@ void guard_refused(const uint8_t guid[16], const char* where);
 // played at that `speed` (Kiln's parameter at the start, 1 without it), which the builder knows exactly; 0 for anything else, which keeps
 // one_shot_ns(VfxLengths)'s rule. `has_decals` says a built VFX draws ground decals
 // (since 1.0): the game is given no end time for it, because past the cull distance it destroys an instance that has one and only parks one
-// that has none, so the queue ends the effect itself. Any of them may be null.
+// that has none, so the queue ends the effect itself. `name` is what a built VFX is called
+// (<mod>:<block>), empty for any other. Any of them may be null.
 void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16], float speed),
-                          bool (*has_decals)(const uint8_t guid[16]) = nullptr);
+                          bool (*has_decals)(const uint8_t guid[16]) = nullptr, std::string (*name)(const uint8_t guid[16]) = nullptr);
 bool core_build_refuses(const uint8_t guid[16]);
 
 // ---- what the resource budget reads of the VFX system (package 17a S2; ledger.h, docs/re/vfx.md 4.3) ----
@@ -139,6 +142,11 @@ struct Registry {
     uint64_t count = 0, slots = 0;  // the GUID map's entries and slots
     uint32_t limit = 0;             // the count limit it enforces: registering one more is fatal in the game
     uint32_t init_state = 0;        // VfxInitResources' state byte: 0 enlist, 1 waiting for mesh and curve data, 2 ready
+};
+
+// What the game's three effect pools hold now (KilnVfxUsage without the peaks Kiln keeps itself).
+struct PoolUse {
+    uint32_t effects = 0, effects_max = 0, effects_peak = 0, instances = 0, instances_max = 0, simulating = 0, simulating_max = 0;
 };
 
 // ---- what the queue needs from the game; all called inside an FxController update, with Kiln's lock held ----
@@ -169,6 +177,20 @@ public:
     virtual bool entity_position(const Frame& f, uint32_t entity, KilnVec3* out) = 0;
     virtual uint32_t create_direct(const Frame& f, const uint8_t guid[16]) = 0;  // the game's RenderCreateVfx, returns the instance
     virtual void preload(const Frame& f, const uint8_t guid[16]) = 0;
+    // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
+    // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
+    virtual bool may_hold() const { return true; }
+    // The effects' data store, one buffer every loaded VFX takes a block of (data_store.h): what a VFX takes in it (fxc may be null:
+    // the last system seen; -1: not known), and the bytes preloads may hold.
+    virtual int64_t data_bytes(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }
+    virtual uint32_t hold_limit() const { return UINT32_MAX; }
+    // For the watch: the store's numbers (false: not known on this build, or no mod brings effects), and a VFX's index in the
+    // system's table (-1: not known) and back. data_missing: what the VFX at an index still needs in the store, 0 when it has its
+    // block, takes none or does not read.
+    virtual bool data_use(void* /*fxc*/, datastore::Use* /*out*/) { return false; }
+    virtual uint32_t data_missing(void* /*fxc*/, uint32_t /*index*/) { return 0; }
+    virtual int64_t data_index(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }
+    virtual bool data_guid(void* /*fxc*/, uint32_t /*index*/, uint8_t /*out*/[16]) { return false; }
     // The registry's numbers (fxc may be null: the last system seen), read without a game call. false: not known (no system yet,
     // its layout constants did not resolve, a read faulted). Game memory: on the FxController update thread only (boot.cpp's
     // build_on_update). Not inside the queue's lock.
@@ -178,6 +200,9 @@ public:
     virtual const char* registry_missing() const = 0;
     // nullptr when read_resource can compare a resource's bytes on this build (blocks.vfx_registration needs it); else why not.
     virtual const char* bytes_missing() const = 0;
+    // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
+    // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
+    virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
     // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
     // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
     virtual bool can_move() const { return false; }
@@ -198,8 +223,8 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* play);
 KilnResult core_stop(KilnVfx vfx, int immediate);
 KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void* data, size_t size);
 KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotation);
-KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, size_t size);  // since 1.0
-KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]);                                       // since 1.0
+KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, size_t size);  // since 0.2.0-dev.33.28
+KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]);                                       // since 0.2.0-dev.33.28
 uint32_t core_state(KilnVfx vfx);
 KilnResult core_info(KilnVfx vfx, KilnVfxInfo* out);
 uint32_t core_stop_owner(KilnOwner owner, int immediate);
@@ -207,6 +232,7 @@ int32_t core_is_registered(const uint8_t guid[16]);
 KilnResult core_preload(const uint8_t guid[16]);
 KilnResult core_bind_guid(KilnVfx vfx, const uint8_t guid[16]);
 KilnResult core_status_json(char* buf, size_t cap, size_t* out_len);
+KilnResult core_usage(KilnVfxUsage* out);
 
 // Supplied by the embedder (vfx.cpp, tests).
 void vlog(int level, const char* fmt, ...);

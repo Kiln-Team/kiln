@@ -643,12 +643,12 @@ public static unsafe partial class Vfx
     /// <inheritdoc cref="Set(VfxHandle,string,float)"/>
     public static void Set(VfxHandle h, string parameter, int value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
 
-    // ---- reading a parameter back (since 1.0) ----
+    // ---- reading a parameter back (since 0.2.0-dev.33.28) ----
 
     /// <summary>The value a parameter of a VFX has now, in the terms <see cref="Set(VfxHandle,string,float)"/> and a play's
     /// <see cref="VfxParams"/> take: what the play's parameters or <see cref="Set(VfxHandle,string,float)"/> gave it, else the VFX's
     /// default. <paramref name="parameter"/> is the name or its <c>"#1a2b3c4d"</c> hash, as for <see cref="VfxParams"/>. A
-    /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 1.0.
+    /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 0.2.0-dev.33.28.
     /// <para><b>Client.</b> kiln.vfx keeps its own copy of the 64-byte block each effect it played plays with, and only Kiln
     /// writes that block after the start, so the value is exact: the block the effect started with (the play's values over the
     /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect after an
@@ -702,7 +702,7 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>The whole-number value of a parameter now: the VFX's unsigned one (what <see cref="Set(VfxHandle,string,int)"/>
-    /// writes), else a signed one of that name. Otherwise as <see cref="TryGet(VfxHandle,string,out float)"/>. Since 1.0.</summary>
+    /// writes), else a signed one of that name. Otherwise as <see cref="TryGet(VfxHandle,string,out float)"/>. Since 0.2.0-dev.33.28.</summary>
     /// <seealso cref="Set(VfxHandle,string,int)"/>
     [AnyThread]
     public static bool TryGet(VfxHandle h, string parameter, out int value)
@@ -755,7 +755,7 @@ public static unsafe partial class Vfx
 
     /// <summary>The whole 16-word parameter block a VFX plays with now, as <see cref="VfxCarried.ParametersOf"/> gives an
     /// entity's: the copy <see cref="TryGet(VfxHandle,string,out float)"/> reads. Find a parameter in it with
-    /// <see cref="Layout"/> (<see cref="VfxLayout.Find"/>, then <see cref="VfxParameterInfo.Offset"/>). Since 1.0.
+    /// <see cref="Layout"/> (<see cref="VfxLayout.Find"/>, then <see cref="VfxParameterInfo.Offset"/>). Since 0.2.0-dev.33.28.
     /// <para>Null until the effect has started (<see cref="VfxState.Pending"/>), after it ended or was stopped, for
     /// <see cref="VfxHandle.None"/>, an unknown or expired handle and a server's (relayed) handle (the server has no
     /// instance), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build, and for a late
@@ -797,9 +797,10 @@ public static unsafe partial class Vfx
         return h.IsRemote ? VfxRelay.Move(h, to, rotation) : VfxCore.MoveLocal(h, to, rotation);
     }
 
-    /// <summary>Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in the
-    /// background on first use). No effect on a server. A request kiln.vfx doesn't take (it can't reach the game, or 256 other VFX
-    /// already wait for the game's VFX system) is dropped: <see cref="IsPreloaded"/> reads false for it.</summary>
+    /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
+    /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server. A request kiln.vfx
+    /// doesn't take (it can't reach the game, or 2,048 other VFX already wait for the game's VFX system) is dropped:
+    /// <see cref="IsPreloaded"/> reads false for it.</summary>
     /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
     {
@@ -823,11 +824,12 @@ public static unsafe partial class Vfx
         }
     }
 
-    /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to hold <paramref name="vfx"/> in this session, and it took the request.
+    /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to keep <paramref name="vfx"/> loaded in this session, and it took the request.
     /// Process-wide: kiln.vfx takes each VFX's preload once and never releases it (it has no owner), so this stays true after the
-    /// mod that asked unloads, and answers for every mod. It says the request was taken: a VFX the game doesn't have is ignored at
-    /// the game's next update of its effects, as a play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
-    /// take (it could not reach the game, or 256 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// mod that asked unloads, and answers for every mod. It says the request was taken, not that the VFX is loaded: one there is no
+    /// room for loads when it first plays, and one the game doesn't have is ignored at the game's next update of its effects, as a
+    /// play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
+    /// take (it could not reach the game, or 2,048 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
     /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
     /// unloaded. Any thread. Since 1.0.</summary>
     /// <seealso cref="Preload"/>
@@ -1078,7 +1080,7 @@ internal static unsafe class VfxCore
     }
 
     /// <summary>The calling mod (null outside one), watched so that its effects stop when it unloads: kiln.vfx's, and the ones
-    /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 1.0, as a dedicated
+    /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 0.2.0-dev.33.28, as a dedicated
     /// server never plays one itself). The watch subscribes with <c>ModContext.TryOnRetiring</c>: a mod that is already
     /// gone (a late call) is not watched, so no cleanup is left stored on it and the static set never holds it (since 1.0).</summary>
     public static ModContext? Caller()
@@ -1211,7 +1213,7 @@ internal static unsafe class VfxCore
     public static bool ReadsFor(string api) => ModContext.TryCaller(api, out _);
 
     /// <summary>The VFX kiln.vfx took a <see cref="Vfx.Preload"/> of in this process (<see cref="Vfx.IsPreloaded"/>, since 1.0): a
-    /// preload holds the VFX for the session, whoever asked.</summary>
+    /// preload is for the session, whoever asked.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> Preloaded = new();
 
     /// <summary>kiln.vfx's info tail (since 1.0): the play's own values as given, a move's rotation over its own. A play at a position
@@ -1234,7 +1236,7 @@ internal static unsafe class VfxCore
 
     /// <summary><see cref="Vfx.TryGet(VfxHandle,string,out float)"/>: the bytes of a parameter of that type now, as many as
     /// <paramref name="into"/> holds (the type's size): kiln.vfx's copy of a client effect's block, or the relay's last value
-    /// sent for a server handle (since 1.0).</summary>
+    /// sent for a server handle (since 0.2.0-dev.33.28).</summary>
     public static bool TryRead(VfxHandle h, string parameter, uint type, Span<byte> into)
     {
         ArgumentNullException.ThrowIfNull(parameter);

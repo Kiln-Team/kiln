@@ -2,6 +2,7 @@
 // gate: binder frame (server-world attachment component writes via the world program and command buffer)
 #include <algorithm>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -13,6 +14,10 @@
 #include "game_functions/world.g.h"
 #include "attachment_rider.h"
 #include "lifetime_ledger.h"
+#include "rider_departures.h"
+#include "rider_mount_contact.h"
+#include "rider_pairs.h"
+#include "rider_rock_check.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
 #include "world_internal.h"
@@ -32,6 +37,8 @@ constexpr std::string_view kMovingPlatform = "MovingPlatform";
 constexpr std::string_view kPlayer = "PlayerInput";
 constexpr std::string_view kActor = "Actor";
 constexpr std::string_view kTransform = "CurrentTransform";
+constexpr std::string_view kTeleport = "Teleport";
+constexpr std::string_view kPlayerState = "PlayerState";
 
 KilnStr ks(std::string_view name) { return {name.data(), name.size()}; }
 
@@ -48,6 +55,13 @@ uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slo
 uint32_t actor_size = 0, actor_state = 0;
 uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
+// For a rider who is teleported away (call). Sizes of 0: not verified on this build.
+uint32_t teleport_hash = 0, teleport_size = 0, player_state_hash = 0, player_state_size = 0, countdown_at = 0;
+int64_t rider_hits = -1, hit_entity = -1, hit_stride = -1;  // the movement sweep's hit list (rider_mount_contact.h)
+int64_t push_found = -1;                                    // the push rule's list of finds (the same header)
+// For the low seats (rider_pairs.h): where a body's upward scale lies in CurrentTransform, and in the
+// MovementColliderConfig of its movement step the two numbers that make the height of its collision shape.
+int64_t body_scale_at = -1, shape_height = -1, shape_step = -1;
 KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
@@ -140,6 +154,36 @@ public:
         } __except (1) {
             return false;
         }
+    }
+
+    bool body_scale(Key key, float* scale) override {
+        uint32_t size = 0;
+        if (body_scale_at < 0 || key.world != world()) return false;
+        const auto* transform = static_cast<const uint8_t*>(component(key.entity, transform_hash, &size));
+        return transform && static_cast<uint64_t>(body_scale_at) + sizeof *scale <= size &&
+               seh_copy(scale, transform + body_scale_at, sizeof *scale);
+    }
+
+    // The game returns a rider home when its countdown outside the playable area is over, and, where Kiln can't keep it
+    // from that (rider_rock_check.h), when their head is in rock. Neither ends a ride. Without the countdown only a
+    // teleport asked for through kiln.world can be told from these.
+    Call call(Key key) override {
+        Call out;
+        KilnObjectRef ref{};
+        if (!teleport_size || key.world != world() || open_entity(key.entity, key.world, &ref) != KILN_OK ||
+            ref.generation != key.generation) return out;
+        std::array<uint8_t, 4096> bytes;
+        uint32_t size = 0;
+        int64_t countdown = 0;  // ns left; the game sets it back to its full time inside the playable area
+        if (player_state_size &&
+            read(ref, player_state_hash, bytes.data(), player_state_size, &size) == Component::Present &&
+            size == player_state_size)
+            std::memcpy(&countdown, bytes.data() + countdown_at, sizeof countdown);
+        out.returning = countdown <= 0 || !rock_check::holds();
+        out.teleport = read(ref, teleport_hash, bytes.data(), teleport_size, &size) == Component::Present &&
+                       size == teleport_size && !bytes[L.tp_applied];
+        out.kiln = out.teleport && teleport_pushed(key.entity);
+        return out;
     }
 
     Body inspect(Key key) override {
@@ -358,6 +402,15 @@ void report(std::string_view row, uint32_t state, uint32_t reason, std::string_v
     if (caps) caps->report(g_owner, ks(row), state, reason, ks(explanation));
 }
 
+// A place of rider_mount_contact.h that stays unhooked. Its rows say whether the signatures were found: a row that says
+// so and doesn't hold all the same is lowered.
+void contact_missing(std::span<const char* const> rows, const char* text) {
+    KW_W("%s", text);
+    for (const char* row : rows)
+        if (g_api->feature(ks(row)))
+            report(row, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "its place in the game could not be hooked");
+}
+
 bool has_program_access(int32_t index, int32_t list, std::string_view component) {
     std::array<KilnStr, 16> names{};
     const int32_t count = game_program_list(kServer, index, list, names.data(), static_cast<uint32_t>(names.size()));
@@ -414,7 +467,26 @@ bool refresh_lifetime() {
     return false;
 }
 
-void KILN_CALL pre(const KilnTickInfo*, void*) {
+// The teleport and the seat of a listed rider, inside the game's teleport program.
+departures::Seat departing_seat(const departures::Rider& it) {
+    uint32_t n = 0, m = 0;
+    const uint32_t kind = it.point ? server_slot_hash : root_hash;
+    auto* teleport = static_cast<uint8_t*>(const_cast<void*>(component_in_step(it.rider, teleport_hash, &n)));
+    auto* seat = static_cast<uint8_t*>(const_cast<void*>(component_in_step(it.rider, kind, &m)));
+    if (!teleport || n != teleport_size || !seat || m != (it.point ? sizeof(SlotComponent) : sizeof(Root))) return {};
+    seat += it.point ? offsetof(SlotRecipe, parent) : offsetof(Root, parent);
+    return {teleport + L.tp_applied, reinterpret_cast<KilnEntity*>(seat)};
+}
+
+// The riders a teleport may take off their seats in the step about to run. Without the places in the engine a rider is
+// back on the seat after a teleport, as in 33.27.
+void publish_departures(uint32_t clock) {
+    std::vector<departures::Rider> riders;
+    for (const Leaving& it : lifecycle.leaving(clock)) riders.push_back({it.child.entity, it.parent, it.point});
+    departures::publish(riders, &departing_seat);
+}
+
+void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     const uint64_t world = game.world();
     if (refresh_lifetime() && world != checked_world) {
         checked_world = world;
@@ -449,13 +521,28 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     }
     visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
         cap_ready("attachments.visuals");
-    if (lifecycle.idle()) return;
+    if (lifecycle.idle()) {
+        pairs::publish({});
+        departures::publish({}, nullptr);
+        return;
+    }
+    for (const KilnEntity rider : departures::gone()) {
+        KW_I("attachments: rider %u was teleported away and left the seat", rider);
+        lifecycle.left(rider);
+    }
     std::vector<Result> results;
     {
         std::lock_guard lock(work_mutex);
         results.swap(completed_work);
     }
     auto work = lifecycle.advance(results);
+    // Who sits on whom in the step about to run: read by the jobs of the movement step (rider_mount_contact.cpp).
+    pairs::publish(lifecycle.seated());
+    if (pairs::any())
+        mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
+                                     hit_entity, hit_stride, push_found, shape_height, shape_step},
+                           &contact_missing);
+    publish_departures(tick->clock);
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
 }
@@ -474,6 +561,8 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     visual_ready = false;
     visuals.world_stopping();
     lifecycle.world_stopping();
+    pairs::publish({});
+    departures::publish({}, nullptr);
     if (!refresh_lifetime()) return;
     report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
@@ -535,6 +624,34 @@ bool actor_layout(const KilnTypesApi& types) {
         }
     }
     return false;
+}
+
+// Without it no seat counts as low: on the ground the mount then collides with its riders as in 33.x.
+void shape_layout(const KilnTypesApi& types) {
+    constexpr std::string_view config = "keen::ecs::MovementColliderConfig";
+    uint32_t height = 0, step = 0, transform = 0, scale = 0;
+    if (find_field(types, config, "height", sizeof(float), &height) &&
+        find_field(types, config, "maxStepHeightVoxels", sizeof(float), &step) &&
+        find_field(types, "keen::ecs::CurrentTransform", "transform", 56, &transform) &&
+        find_field(types, "keen::WorldTransform", "scale", 3 * sizeof(float), &scale)) {
+        shape_height = height;
+        shape_step = step;
+        body_scale_at = int64_t{transform} + scale + sizeof(float);  // the scale's y
+    }
+}
+
+// Without it a rider who is teleported is put back on the seat, as in 33.27.
+void call_layout(const KilnTypesApi& types) {
+    constexpr std::string_view teleport = "keen::ecs::Teleport", state = "keen::ecs::PlayerState";
+    KilnTypeInfo info{};
+    if (L.tp_applied < 0 || !type_info(types, types.type_by_name(ks(teleport)), &info) || info.type_size > 4096 ||
+        !check_field(types, teleport, "applied", 1, static_cast<uint32_t>(L.tp_applied))) return;
+    teleport_hash = component_hash(kTeleport);
+    teleport_size = info.type_size;
+    if (!type_info(types, types.type_by_name(ks(state)), &info) || info.type_size > 4096 ||
+        !find_field(types, state, "outsideSafeZoneCountdown", sizeof(int64_t), &countdown_at)) return;
+    player_state_hash = component_hash(kPlayerState);
+    player_state_size = info.type_size;
 }
 
 bool root_layout(const KilnTypesApi& types) {
@@ -663,6 +780,13 @@ KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL end_as(KilnOwner owner, KilnHandle handle, uint32_t exit, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out) || exit > KILN_ATTACH_EXIT_LET_GO) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.end_as(owner, handle, exit);
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservation* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
     if (!child || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
@@ -716,6 +840,7 @@ bool visual_layout(const KilnTypesApi& types) {
 
 const KilnAttachmentsApi api = {
     {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch, &force_end,
+    &end_as,
 };
 const KilnAttachmentPointsApi point_api = {
     {sizeof(KilnAttachmentPointsApi), KILN_ATTACHMENT_POINTS_VERSION}, &observe_point,
@@ -740,6 +865,14 @@ void attachments_ready() {
         return;
     }
     lifetime_qualified = true;
+    const auto constant = [](std::string_view name) {
+        int64_t value = -1;
+        return g_api->constant(ks(name), &value) == KILN_OK ? value : int64_t{-1};
+    };
+    rider_hits = constant("world/riderContact.hits");
+    hit_entity = constant("queries/hit.entity");
+    hit_stride = constant("queries/hit.stride");
+    push_found = constant("world/riderContact.found");
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
@@ -757,6 +890,8 @@ void attachments_ready() {
     server_slot_hash = component_hash(kServerSlot);
     graph_slots_hash = component_hash(kGraphSlots);
     moving_platform_hash = component_hash(kMovingPlatform);
+    shape_layout(*types);
+    call_layout(*types);
 
     const bool can_point = point_layout(*types);
     static const std::array write_names{ks(kRoot), ks(kServerSlot)};

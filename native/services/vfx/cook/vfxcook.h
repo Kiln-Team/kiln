@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "../data_store.h"
+#include "../texture_pool.h"
 #include "contenthash.h"
 #include "nlohmann/json.hpp"
 
@@ -179,8 +181,9 @@ bool read_mod_module(const std::string& path, Bytes* out, std::string* why);
 std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, HookLinkInfo* info);
 // The same, for the cook and kiln-vfxcook shader check.
 std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* info, Bytes* linked = nullptr);
-// Writes this hook ABI's stamp into a hook module (replacing an older one).
-bool stamp_module(Bytes* spv, std::string* why);
+// Writes this hook ABI's stamp into a hook module (replacing an older one). abi1: the stamp of hook ABI 1, for a module compiled
+// against the KilnContext of 33.27 (KILN_CONTEXT_ABI1).
+bool stamp_module(Bytes* spv, std::string* why, bool abi1 = false);
 
 // ---- the modules' descriptor bindings per game build (cook/bindings.cpp, cook/bindings.json; vfx-cook.md "Binding layouts") ------------
 // The particle modules bind descriptor sets of VfxUpdatePipelineLayout, whose lists vfx/vfx.gpc holds. bindings.json records every used
@@ -296,6 +299,7 @@ struct ParticleDef {
     uint32_t shape = 0;                 // KS_SHAPE_*; "spawnRadius" is a sphere
     float shape_size[3] = {0, 0, 0};    // KS_SHAPE_A, B, C
     bool align_velocity = false;        // "align": "velocity"
+    bool align_ground = false, align_across = false;   // "align": "ground", "across" (its "alignAxis" goes into spin_axis)
     float stretch = 0;                  // metres per m/s
     float user[8] = {};                 // KS_USER: "shader".constants
     std::string shader;                 // a mod's own sprite module: a .spv in the mod folder (docs/kiln/modding/shaders.md); empty: Kiln's
@@ -319,7 +323,8 @@ struct ParticleDef {
     Guid model_guid;
     std::string fallback_texture;       // "fallbackTexture", or the normal soft glow when omitted
     bool fallback_linear = false, draw_fallback = false;
-    float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about
+    float spin_axis[3] = {0, 1, 0};     // "spinAxis": unit, instance space; what spin and roll turn a model about, or a quad that
+    bool has_spin_axis = false;         // doesn't face the camera (33.28: only a quad that says it gets KS_FLAG_SPIN_AXIS)
     bool orbit = false;                 // "orbit": circle the simulated position
     float orbit_axis[3] = {0, 1, 0};    // unit, instance space
     float orbit_radius = 0;             // metres
@@ -658,7 +663,7 @@ struct BuiltTexture {
     Guid guid;
     Bytes resource, blob;
     ContentHash hash;
-    uint32_t width = 0, height = 0, levels = 0;
+    uint32_t width = 0, height = 0, levels = 0, ranges = 0;  // ranges: mipChainContentRanges
 };
 
 // PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureSide, or it says why not.
@@ -717,6 +722,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
 // ---- a whole set of mods ---------------------------------------------------------------------------------------------------------
 struct ModInput {
     std::string id;   // the manifest's id
+    std::string name = {};  // the manifest's name, for lines a player reads; empty: the id
     std::string dir;  // UTF-8, the mod's folder: textures are relative to it
     std::string side = "both", clients = "mod";
     // (file name for messages, text of a blocks/*.json or a pending definition)
@@ -856,6 +862,10 @@ struct CookResult {
     // game's Grid shader is to take its dispatch.
     Bytes surface_module;
     SurfaceLinkInfo surface;
+    // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
+    std::vector<kvx::texpool::Texture> effect_textures;
+    // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).
+    std::vector<kvx::datastore::Effect> effect_data;
     GameCounts game;
     Capacity capacity;
 };

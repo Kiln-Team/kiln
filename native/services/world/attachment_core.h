@@ -10,6 +10,7 @@
 
 #include "attachment_safety.h"
 #include "attachment_lab_rider.h"
+#include "rider_pairs.h"
 
 namespace kw::attachments {
 
@@ -82,11 +83,31 @@ struct Body {
     Component component(bool animated) const { return animated ? point : root; }
 };
 
+// What Kiln knows of a teleport for a rider.
+struct Call {
+    bool teleport = false;   // one waits for the step about to run
+    bool kiln = false;       // and it was asked for through kiln.world: a mod or a command
+    bool returning = false;  // the game sends this player home now, and the rider is to stay in the seat all the same
+};
+// A seated rider whom the step about to run may teleport away.
+struct Leaving {
+    Key child;
+    KilnEntity parent = 0;
+    bool point = false;
+};
+// The parent of a seat whose rider was teleported away. The game's seat programs leave a child whose parent they don't find
+// where it is, and no entity can have this id: a player's is at most 64, the game counts the others up from 1024, and those
+// of the world's own objects have the top bit. 0 won't do: a slot seat takes the child's own parent for it.
+inline constexpr KilnEntity kNobody = 1023;
+
 struct Game {
     virtual ~Game() = default;
+    virtual Call call(Key) { return {}; }
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
+    // The body's own scale, upwards: a root seat on it inherits it. False when it cannot be read.
+    virtual bool body_scale(Key, float*) { return false; }
     virtual bool rider_ready(Key, AdmittedRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
@@ -121,15 +142,26 @@ public:
     State update(KilnOwner owner, KilnHandle handle, const Offset& offset);
     State query(KilnOwner owner, KilnHandle handle);
     State end(KilnOwner owner, KilnHandle handle);
+    // end, with the exit a mod chose (KILN_ATTACH_EXIT_*): watches can veto it as they veto end.
+    State end_as(KilnOwner owner, KilnHandle handle, uint32_t exit);
     State force_end(KilnOwner owner, KilnHandle handle);
     bool observed_point(KilnEntity child, KilnAttachmentPointObservation& out);
 
     KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
     bool unwatch(KilnOwner owner, KilnHandle handle);
     std::vector<Work> advance(const std::vector<Result>& results);
+    // After advance: the seated riders whose teleport is to take them away, if the step applies it. In a step the game
+    // puts the riders on their seats after it has teleported, so their seats have to let go in between
+    // (rider_departures.h). `clock` is the game's 60 Hz clock.
+    std::vector<Leaving> leaving(uint32_t clock);
+    // Before advance: the last step teleported this rider, and the seat's component has kNobody as its parent since. The
+    // relation ends like one the rider got off of: protected until they stand, and never moved by the recovery.
+    void left(KilnEntity child);
     void world_stopping();
     bool can_execute(const Work& work);
     bool idle() const { return rows_.empty(); }
+    // The players whose seat was in the engine when advance() last looked: who sits on whom in this step.
+    const std::vector<kw::pairs::Pair>& seated() const { return seated_; }
 
 private:
     struct Link {
@@ -148,6 +180,9 @@ private:
         bool deferred_prepare = false;
         unsigned tries = 0;
         uint64_t revision = 0;
+        bool left = false;       // a teleport took the rider off this seat
+        bool returning = false;  // the game's return home was under way at `returned_at`
+        uint32_t returned_at = 0;
     };
     struct Watch {
         KilnOwner owner;
@@ -157,8 +192,10 @@ private:
 
     uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker = false);
     uint32_t check_parent(const Request& request);
+    float seat_height(const Request& seat);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);
+    static bool ours(const Row& row, const Body& child);
     void terminal(Link& link, uint32_t reason, std::vector<State>& events);
     Row* row_for(KilnHandle handle);
     Row* child_row(KilnEntity child);
@@ -170,6 +207,7 @@ private:
     std::mutex graph_mutex_;
     Game& game_;
     std::map<KilnEntity, Row> rows_;
+    std::vector<kw::pairs::Pair> seated_;
     std::map<KilnHandle, State> terminal_;
     std::deque<KilnHandle> terminal_order_;
     std::map<KilnHandle, Watch> watches_;

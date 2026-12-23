@@ -2,6 +2,8 @@
 #include "attachment_core.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <set>
 
 namespace kw::attachments {
@@ -10,6 +12,13 @@ namespace {
 constexpr size_t kMaxLinks = 1024;
 constexpr size_t kMaxWatches = 256;
 constexpr unsigned kAttempts = 8;
+// The game's return home teleports about a second after it began.
+constexpr uint32_t kReturnClocks = 120;
+
+// Whether the rider's safety provider has prepare_exit.
+bool takes_exit(const KilnAttachmentSafetyApi& safety) {
+    return safety.header.size >= offsetof(KilnAttachmentSafetyApi, prepare_exit) + sizeof(void*) && safety.prepare_exit;
+}
 
 State answer(uint32_t reason) {
     State state{};
@@ -149,6 +158,15 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
     return check_parent(request);
 }
 
+// How high a seat lies above the mount's origin (rider_pairs.h), infinite when that is not known. Only a root seat's
+// height is in its offset; the seat inherits the mount's scale.
+float Lifecycle::seat_height(const Request& seat) {
+    constexpr float unknown = std::numeric_limits<float>::infinity();
+    float scale = 0;
+    if (animated(seat) || !game_.body_scale(seat.parent, &scale) || !std::isfinite(scale) || scale <= 0) return unknown;
+    return scale * seat.offset.position[1];
+}
+
 State Lifecycle::attach(KilnOwner owner, Request request) {
     if (!game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
     const Row* old = child_row(request.child.entity);
@@ -250,7 +268,10 @@ State Lifecycle::query(KilnOwner owner, KilnHandle handle) {
     return it->second.owner == owner ? it->second : answer(KILN_ATTACH_NOT_OWNER);
 }
 
-State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
+State Lifecycle::end(KilnOwner owner, KilnHandle handle) { return end_as(owner, handle, KILN_ATTACH_EXIT_NORMAL); }
+
+State Lifecycle::end_as(KilnOwner owner, KilnHandle handle, uint32_t exit) {
+    if (exit > KILN_ATTACH_EXIT_LET_GO) return answer(KILN_ATTACH_INVALID);
     Row* row = row_for(handle);
     if (!row) return answer(KILN_ATTACH_STALE);
     const Link link = row->current;
@@ -265,6 +286,10 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
     }
     if (link.state.state == KILN_ATTACH_ENDING) return link.state;
     if (row->pending.state.handle) return answer(KILN_ATTACH_BUSY);
+    // A rider's chosen exit goes to its safety provider as chosen; a provider that cannot take it ends nothing.
+    const bool chosen = link.guard && exit != KILN_ATTACH_EXIT_NORMAL;
+    if (chosen && !takes_exit(*link.safety))
+        return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     const uint64_t revision = row->revision;
     State proposal = link.state;
     proposal.reason = KILN_ATTACH_VOLUNTARY;
@@ -291,7 +316,8 @@ State Lifecycle::end(KilnOwner owner, KilnHandle handle) {
         return row->current.state;
     }
     if (!allowed) return answer(KILN_ATTACH_VETOED);
-    if (link.guard && link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY) != KILN_OK)
+    if (link.guard && (chosen ? link.safety->prepare_exit(link.guard, exit)
+                              : link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY)) != KILN_OK)
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     retire(*row, KILN_ATTACH_VOLUNTARY);
     return row->current.state;
@@ -347,7 +373,48 @@ void Lifecycle::terminal(Link& link, uint32_t reason, std::vector<State>& events
     events.push_back(state);
 }
 
+// Whether the component on the child is the one this row wrote.
+bool Lifecycle::ours(const Row& row, const Body& child) {
+    const Link& current = row.current;
+    const Link& pending = row.pending;
+    return ((row.installed || row.submitted) && matches(child, current.bytes, current.state.relation)) ||
+           (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation));
+}
+
+std::vector<Leaving> Lifecycle::leaving(uint32_t clock) {
+    std::vector<Leaving> out;
+    for (auto& [_, row] : rows_) {
+        const Request& seat = row.current.state.relation;
+        // Also a relation that is ending: its component is still there in this step.
+        if (!row.current.guard || row.left || seat.child.world != game_.world()) continue;
+        const auto call = game_.call(seat.child);
+        // The return home teleports some steps after it began, and its teleport can wait for some more.
+        row.returning = call.returning || (row.returning && clock - row.returned_at <= kReturnClocks);
+        if (call.returning || (row.returning && call.teleport)) row.returned_at = clock;
+        if (call.teleport && (call.kiln || !row.returning) && ours(row, game_.inspect(seat.child)))
+            out.push_back({seat.child, seat.parent.entity, animated(seat)});
+    }
+    return out;
+}
+
+void Lifecycle::left(KilnEntity child) {
+    Row* row = child_row(child);
+    if (!row || !row->current.guard) return;
+    {
+        std::lock_guard lock(graph_mutex_);
+        row->left = true;
+        row->current.bytes.parent = row->pending.bytes.parent = kNobody;
+    }
+    const Link& link = row->current;
+    if (link.state.state == KILN_ATTACH_ENDING) return;
+    const bool off = (takes_exit(*link.safety)
+                          ? link.safety->prepare_exit(link.guard, KILN_ATTACH_EXIT_TELEPORTED)
+                          : link.safety->prepare_end(link.guard, KILN_ATTACH_VOLUNTARY)) == KILN_OK;
+    retire(*row, off ? KILN_ATTACH_VOLUNTARY : KILN_ATTACH_CAPABILITY_LOST);
+}
+
 std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
+    seated_.clear();
     if (idle()) return {};
     std::map<KilnHandle, Result> applied;
     for (const Result& result : results) applied.emplace(result.handle, result);
@@ -462,8 +529,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 row.deferred_prepare = false;
             }
             const bool same_world = child_key.world == world;
-            const bool own = ((row.installed || row.submitted) && matches(child, current.bytes, current.state.relation)) ||
-                             (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation));
+            const bool own = ours(row, child);
             if (!same_world || gone(child) || (child.identity == Identity::Alive &&
                 child.component(point) != Component::Unknown && !own) ||
                 (!row.submitted && !row.installed)) {
@@ -481,7 +547,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             const auto refused = validate(current.state.relation, nullptr, &player, current.rider);
             if (refused || (player && !current.guard)) {
                 retire(row, refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
-            } else {
+            } else if (!player || !game_.call(child_key).teleport) {  // a seat put on in the step of a teleport would undo it
                 work.push_back({Operation::Add, current.state.handle, child_key, current.state.relation.parent, {}, current.bytes,
                                 current.guard != 0, row.revision, point, 0, static_cast<uint8_t>(current.state.relation.point)});
                 ++row.tries;
@@ -500,6 +566,14 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 ++row.tries;
             }
         }
+        // A player sits where their seat is in the engine as this step starts, however the relation is about to end.
+        if (current.guard && !row.left && child.identity == Identity::Alive) {
+            const Request* seat = nullptr;
+            if (matches(child, current.bytes, current.state.relation)) seat = &current.state.relation;
+            else if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation))
+                seat = &pending.state.relation;
+            if (seat) seated_.push_back({child_key.entity, seat->parent.entity, seat_height(*seat)});
+        }
         emit_ended();
         ++it;
     }
@@ -508,6 +582,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 }
 
 void Lifecycle::world_stopping() {
+    seated_.clear();
     if (idle()) return;
     std::vector<State> ended;
     for (auto& [_, row] : rows_) {

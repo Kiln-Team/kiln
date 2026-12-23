@@ -328,6 +328,10 @@
           "members": 3
         },
         {
+          "name": "npcai.sight",
+          "members": 1
+        },
+        {
           "name": "routines.anchors",
           "members": 3
         },
@@ -501,7 +505,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.water",
@@ -513,7 +517,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 49
+          "members": 53
         },
         {
           "name": "queries.water_lakes",
@@ -553,7 +557,7 @@
         },
         {
           "name": "camera.service",
-          "members": 3
+          "members": 4
         }
       ],
       "samples": [
@@ -681,7 +685,7 @@
         },
         {
           "name": "combat.max_health",
-          "members": 3
+          "members": 4
         },
         {
           "name": "combat.pvp",
@@ -753,6 +757,10 @@
           "members": 3
         },
         {
+          "name": "gamedata.creature_budget",
+          "members": 1
+        },
+        {
           "name": "gamedata.template_clones",
           "members": 2
         },
@@ -796,15 +804,15 @@
         },
         {
           "name": "creature_control.flight",
-          "members": 4
+          "members": 7
         },
         {
           "name": "creature_control.flight.landing",
-          "members": 1
+          "members": 6
         },
         {
           "name": "creature_control.flight.profiles",
-          "members": 2
+          "members": 3
         },
         {
           "name": "creature_control.ground",
@@ -842,7 +850,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 75
+          "members": 73
         },
         {
           "name": "kiln.gamedata",
@@ -862,6 +870,10 @@
         },
         {
           "name": "villagers.walk",
+          "members": 1
+        },
+        {
+          "name": "visuals.creature_model",
           "members": 1
         }
       ],
@@ -924,6 +936,14 @@
       ],
       "capabilities": [
         {
+          "name": "creature_control.flight.landing",
+          "members": 2
+        },
+        {
+          "name": "creature_control.flight.ridden",
+          "members": 2
+        },
+        {
           "name": "gameplay.emit",
           "members": 1
         },
@@ -959,7 +979,8 @@
       "samples": [
         "CalmBell",
         "Claims",
-        "Decisions"
+        "Decisions",
+        "Paperwing"
       ]
     },
     {
@@ -1029,7 +1050,7 @@
         },
         {
           "name": "items.costs.exact",
-          "members": 3
+          "members": 4
         },
         {
           "name": "items.costs.wear",
@@ -1323,11 +1344,11 @@
         },
         {
           "name": "pets.records",
-          "members": 9
+          "members": 10
         },
         {
           "name": "pets.summon",
-          "members": 2
+          "members": 4
         }
       ],
       "samples": [
@@ -1350,6 +1371,7 @@
         }
       ],
       "samples": [
+        "Paperwing",
         "PlayerStates"
       ]
     },
@@ -1443,6 +1465,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "Paperwing",
         "PetsSample",
         "QuietServer",
         "ReplWatch",
@@ -1463,6 +1486,10 @@
         "docs/kiln/services/queries.md"
       ],
       "capabilities": [
+        {
+          "name": "queries.cells",
+          "members": 2
+        },
         {
           "name": "queries.crops",
           "members": 3
@@ -1488,7 +1515,15 @@
           "members": 3
         },
         {
+          "name": "queries.playable_bounds",
+          "members": 1
+        },
+        {
           "name": "queries.reachability",
+          "members": 1
+        },
+        {
+          "name": "queries.shroud",
           "members": 1
         },
         {
@@ -1769,6 +1804,7 @@
         "ItemData",
         "Loadouts",
         "ModValues",
+        "Paperwing",
         "PetsSample",
         "SavedData",
         "Schematics",
@@ -2262,12 +2298,20 @@
           "members": 2
         },
         {
+          "name": "visuals.creature_model",
+          "members": 1
+        },
+        {
           "name": "visuals.equipment",
           "members": 4
         },
         {
           "name": "visuals.held_glow",
           "members": 2
+        },
+        {
+          "name": "visuals.model_colors",
+          "members": 1
         },
         {
           "name": "visuals.model_ref",

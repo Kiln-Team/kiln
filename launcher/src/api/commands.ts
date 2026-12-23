@@ -565,7 +565,8 @@ export interface BundlePart {
 export type ProxyKind = "none" | "kiln" | "shroudforge" | "emf" | "unknown" | "notdll"
   // other engines' loaders and tools under a proxy name (kiln_manage::engines)
   | "eml" | "eml-r" | "set" | "enshwick" | "greeneye" | "shroudtopia" | "flame" | "shroudlink" | "ember" | "dllmod" | "modloaderproxy"
-  | "ultimateasiloader" | "aldrich" | "livemap" | "sharedxp" | "reshade" | "chainloader" | "nativefolders" | "optiscaler";
+  | "ultimateasiloader" | "aldrich" | "livemap" | "sharedxp" | "reshade" | "chainloader" | "nativefolders" | "optiscaler"
+  | "embervaletoolkit";
 export interface ProxyClass {
   kind: ProxyKind;
   version: string | null;
@@ -963,7 +964,7 @@ export type DetectKind = "kiln" | "native" | "plugin" | "emf" | "modpack" | "run
 /** kiln_manage::engines::Engine */
 export type EngineId = "kiln" | "emf" | "shroudforge" | "eml" | "eml-r" | "set" | "enshwick" | "greeneye" | "shroudtopia" | "flame"
   | "shroudlink" | "ember" | "dllmod" | "mod-loader-proxy" | "ultimate-asi-loader" | "aldrich" | "live-map" | "shared-xp" | "reshade"
-  | "chain-loader" | "native-folders" | "optiscaler";
+  | "chain-loader" | "native-folders" | "optiscaler" | "embervale-toolkit";
 export type ComponentRole =
   | "kiln-loader" | "stock-loader" | "modified-loader" | "game-runtime"
   | "native-proxy" | "native-companion" | "mod-package" | "user-data" | "unresolved-binary";
@@ -3061,7 +3062,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "compat-layers";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3097,7 +3098,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, embervale-toolkit. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3278,8 +3279,9 @@ export const foundAdd = (gameId: GameId, profileId: ProfileId, path: string) => 
 
 // ---- cooking mods (kiln_manage::cook) ----
 /** Why a mod is cooked before the game starts (cook::needs_cook; "filesGone": a file its last cook made is gone or was
- *  changed, by the cook's receipt in the game). */
-export type CookReason = "notCooked" | "modChanged" | "gameChanged" | "lastFailed" | "filesGone" | "asked";
+ *  changed, by the cook's receipt in the game; "newerKiln": the mod's manifest asks for a Kiln newer than the one that
+ *  cooked it). */
+export type CookReason = "notCooked" | "modChanged" | "gameChanged" | "lastFailed" | "newerKiln" | "filesGone" | "asked";
 /** The last cook of a mod for a game (`<game>/kiln/state/cooked.json`). */
 export interface CookedMod {
   identity: string;
@@ -3289,6 +3291,8 @@ export interface CookedMod {
   files?: boolean;
   /** A failed cook: the last lines the tools said. */
   error?: string | null;
+  /** The Kiln version whose cook tools made it. Absent: cooked before 0.2.0-dev.33.28. */
+  kiln?: string | null;
 }
 /** A mod of the game's profile that has something to cook. */
 export interface CookJob {
@@ -3297,6 +3301,8 @@ export interface CookJob {
   /** The folder the game loads the mod from: where its `assets/cooked` is made. */
   folder: string;
   identity: string;
+  /** The Kiln its manifest asks for (`dependencies.kiln`), absent: none. */
+  kiln?: string | null;
   /** Absent: cooked for this game build, nothing to do. */
   reason?: CookReason | null;
   last?: CookedMod | null;
@@ -4422,6 +4428,8 @@ export interface PackUpdatePlan {
   layer: { from?: string; to?: string; changed: boolean }; files: PackFileMerge[]; conflicts: number;
   local?: PackLocalPlan | null;
   linked?: PackLinked | null;
+  /** Not ok: the version needs a newer Kiln, and Update is refused. */
+  kiln: PackKilnFit;
 }
 /** One finding of the pack analysis (kilnctl pack check). */
 export interface PackCheckFinding { level: "error" | "warning" | "note"; code: string; message: string; mod?: string; file?: string }
@@ -4444,6 +4452,8 @@ export interface PackPreview {
   own?: OwnPack | null;
   /** The pack links to mods (absent: it carries them all). */
   linked?: PackLinked | null;
+  /** Red, blocks the install and the update, when !ok. */
+  kiln: PackKilnFit;
 }
 /** A pack the player made in Pack Studio on this PC (kiln_manage::modpack::studio::OwnPack): the install and join
  *  dialogs lead with playing its own profile instead of installing another copy (whose settings would be its own). */
@@ -4556,7 +4566,7 @@ export interface CruciblePreview {
   /** A yellow note when !fits. */
   game: { builds: number[]; current: number | null; fits: boolean };
   /** Red, blocks the install, when !ok. */
-  kiln: { needs: string | null; ok: boolean };
+  kiln: PackKilnFit;
   /** The player ticked "Always trust packs from <owner>" before. */
   trusted: boolean;
   /** The player made this pack here (absent otherwise). */
@@ -4578,6 +4588,8 @@ export interface CrucibleInstallResult {
   /** Bytes downloaded. */
   downloaded: number;
 }
+/** kiln_manage::modpack::pack::KilnFit: the Kiln versions a pack asks for, and whether this launcher's is one of them. */
+export interface PackKilnFit { needs: string | null; ok: boolean }
 export interface CrucibleUpdate {
   profile: string; pack: string; name: string; from: { version: string; number: number | null };
   to: { versionId: string; version: string; number: number };
@@ -4585,6 +4597,8 @@ export interface CrucibleUpdate {
    *  "3 -> 4 by Emberfox: 1 added, 2 updated, 1 removed" without a download. Absent: the banner says less. */
   by?: string | null;
   counts?: { added: number; updated: number; removed: number };
+  /** Whether the new version runs on this launcher's Kiln; absent: it could not be read. */
+  kiln?: PackKilnFit;
 }
 export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan }
 export type PackChoice = "pack" | "mine";
@@ -4921,6 +4935,9 @@ export interface PackServerInstallPlan {
   notNeeded: ServerAddItem[]; refused: ServerAddItem[]; running: boolean; leftOut: string[];
   /** Optional mods the pack links to that can't be had: the server gets the pack without them. */
   gone?: PackCantHave[];
+  /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
+   *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
+  kiln: { needs: string | null; has: string | null; ok: boolean | null };
 }
 
 export const studioList = () => call<StudioSummary[]>("studio_list");

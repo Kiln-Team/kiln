@@ -162,6 +162,7 @@ namespace {
 using kq::world_ready;
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (e && e->event == KILN_WORLD_STOPPING) kq::cells_world_closed(e->kind);
     if (!e || e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
         g_stopped_session.store(e->session, std::memory_order_release);
@@ -523,7 +524,10 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!exclusions_enrolled(excluded, count)) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     const auto clock = now();
     if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
-    static Clock last{};
+    // One volume a step, with a slot of its own for Kiln's rider recovery (owner 0): a rescue never waits behind a
+    // flight's, a pet's or a mod's check, and none of them waits behind it.
+    static Clock taken[2]{};
+    Clock& last = taken[owner == 0];
     if (last.session == clock.session && last.step == clock.step) return KQ_REFUSE(out, "BudgetExceeded");
     if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
     last = clock;
@@ -687,6 +691,7 @@ void KILN_CALL on_ready(void*) {
     kq::water_ready();
     kq::ground_ready();
     kq::doors_ready();
+    kq::cells_ready();
 }
 
 }  // namespace
@@ -728,5 +733,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kq::path_resolve();
     kq::water_resolve();
     kq::ground_resolve();
-    return api->register_service(owner, KQ_STR(KILN_QUERIES_SERVICE), &kTable);
+    const KilnResult registered = api->register_service(owner, KQ_STR(KILN_QUERIES_SERVICE), &kTable);
+    if (registered == KILN_OK) kq::cells_start();
+    return registered;
 }

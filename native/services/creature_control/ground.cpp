@@ -2,6 +2,7 @@
 #include <utility>
 
 #include "ground.h"
+#include "ground_pivot.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 
@@ -78,6 +79,7 @@ bool drive(KilnProgramCtx* ctx, uint64_t* iter, const GroundFeed& f) {
     GroundWrite write{data, size, f};
     const bool written = g_broker->with_ground_authority(f.owner, f.lease, f.body, f.sequence, &apply, &write);
     if (written && f.jump) ground_jump_queue(f.owner, f.body, f.lease, f.sequence);
+    if (written) ground_pivot_order(f.body.entity, f.command.pivot);
     return written;
 }
 
@@ -92,6 +94,16 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         has_work.store(false, std::memory_order_release);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
+    // A take-off at a run: until the engine flies, the newest order goes on, so no step is without a driver. An order to
+    // stand is none: a ride seat gives one in every step in which the mod steers, and the run would brake.
+    for (const auto& [entity, prev] : applied) {
+        const auto it = next.find(entity);
+        if (it != next.end() && (it->second.command.speed || it->second.sequence != prev.sequence)) continue;
+        if (!flight_entering(entity)) continue;
+        auto held = prev;
+        held.jump = false;
+        next.insert_or_assign(entity, held);
+    }
     settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
     if (!applied.empty()) has_work.store(true, std::memory_order_release);
@@ -193,11 +205,15 @@ bool ground_ready(uint64_t epoch) {
 }
 
 KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint32_t* result) {
-    if (!result || !q || q->size < sizeof *q || q->reserved || q->body.reserved || q->jump > 1 || !owner)
+    constexpr uint32_t kFirstSize = offsetof(KilnGroundDriveCommand, pivot);  // before 0.2.0-dev.33.28
+    if (!result || !q || q->size < kFirstSize || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
+    const bool can_pivot = q->size >= sizeof *q;
+    if (can_pivot && (!(std::abs(q->pivot) <= kMaxPivot) || q->reserved2)) return KILN_ERR_INVALID_ARGUMENT;
     GroundFeed f{owner, q->body, q->lease, q->transition_sequence, current_step, {}, q->jump != 0};
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
+    if (can_pivot) f.command.pivot = q->pivot;
     *result = KILN_GROUND_UNAVAILABLE;
     if (!ground_ready(active_epoch)) return KILN_OK;
     *result = KILN_GROUND_NO_AUTHORITY;
@@ -211,6 +227,10 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
         if (!world->component(q->body.entity, required_hashes[i], nullptr)) return KILN_OK;
     if (f.jump && !ground_jump_supported(f.body.entity)) {
         *result = KILN_GROUND_JUMP_UNAVAILABLE;
+        return KILN_OK;
+    }
+    if (f.command.pivot && !ground_pivot_ready()) {
+        *result = KILN_GROUND_PIVOT_UNAVAILABLE;
         return KILN_OK;
     }
     std::lock_guard lock(feed_mu);

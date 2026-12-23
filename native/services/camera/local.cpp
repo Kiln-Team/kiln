@@ -30,6 +30,8 @@
 #include "services/kiln_types.h"
 #include "snapshot.h"
 #include "state.h"
+#include "voxel_source.h"
+#include "../world/flight_lead_view.h"
 
 namespace kcam {
 namespace gf = kiln::gate::functions;
@@ -118,6 +120,10 @@ int guarded_component(uintptr_t world, uint32_t entity, void* out, uint32_t want
 #endif
 }
 
+// kiln-world leans the mount a player rides ahead of the server (services/world/flight_lead.cpp). The camera follows the
+// server's flight: its horizon, its lag and what it reads from a turn know nothing of that lean.
+const kw::flight_lead::Table* g_lead = nullptr;
+
 struct GameSource : SampleSource {
     bool enabled = false;
     // Main thread, either in client Pre or synchronously in on_fov_selected after ClientWorld::Update / SimStep finishes all
@@ -130,6 +136,11 @@ struct GameSource : SampleSource {
         const int rc = guarded_component(world, entity, raw, kPoseValueBytes);  // the current WorldTransform at +0
         if (rc < 0) return Read::Fault;
         if (rc == 0) return Read::Absent;
+        if (g_lead) {
+            kw::flight_lead::Pose drawn;  // the WorldTransform's first 40 bytes: position and orientation
+            std::memcpy(&drawn, raw, sizeof drawn);
+            if (g_lead->without(entity, &drawn)) std::memcpy(raw, &drawn, sizeof drawn);
+        }
         std::memcpy(out, raw, sizeof *out);
         return Read::Ok;
     }
@@ -155,30 +166,31 @@ std::atomic<uint64_t> g_last_step{0};
 bool g_sampling = false;    // GetComponent, kiln.client and RenderTransform's layout are there (a follow profile's target)
 uint64_t g_serving = 0;     // the local bits the hooks and the sampler allow in a healthy world
 
-// Why each client bit is off from the start (index: the bit's position, 1..5 and 8), for its row.
+// Why each client bit is off from the start (index: the bit's position, 1..5 and 8..12), for its row.
 struct Why {
     uint32_t reason = 0;
     std::string text;
 };
-constexpr int kWhyBits = 9;
-Why g_why[kWhyBits];
+constexpr int kWhys = 13;
+Why g_why[kWhys];
 int bit_index(uint64_t bit) {
-    for (int i = 1; i < kWhyBits; ++i)
+    for (int i = 1; i < kWhys; ++i)
         if (bit == (uint64_t(1) << i)) return i;
     return 0;
 }
 // The first reason a bit gets is the one its row shows.
 void why_off(uint64_t bits, uint32_t reason, const std::string& text) {
-    for (int i = 1; i < kWhyBits; ++i)
+    for (int i = 1; i < kWhys; ++i)
         if ((bits >> i & 1) && !g_why[i].reason) g_why[i] = Why{reason, text};
 }
 // LOCAL_AIM writes through the same selection and capture (a pose is carried only once a frame confirmed it) and then
 // kiln.client's input observation (kiln.internal.client.aim).
 constexpr uint64_t kWriteBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_AIM;
-// The rows that read a sampled position: only the follow profile (its target). A path and a shake read none since the
+                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
+                                KILN_CAMERA_CAP_LOCAL_TILT;
+// The rows that read a sampled position: only the follow profile (its target), and staying clear of rock with it. A path and a shake read none since the
 // distance bound from the player went (0.2.0-dev.31.25).
-constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE;
+constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
 constexpr uint64_t kClientBits = kWriteBits | KILN_CAMERA_CAP_RENDERED_SNAPSHOT;
 
 // keen::ecs::RenderTransform as kiln.types reflects it: 176 bytes, a 56-byte WorldTransform `transform` at +0 with the
@@ -273,6 +285,10 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     if (e->event == KILN_WORLD_STARTED) {
         g_last_step.store(0, std::memory_order_release);
+        if (!g_lead) {  // kiln-world publishes it in its on_ready, before any world
+            const auto* lead = static_cast<const kw::flight_lead::Table*>(g_api->service(str(kw::flight_lead::kService), 1));
+            if (lead && lead->header.size >= sizeof *lead && lead->without) g_lead = lead;
+        }
         g_sampler.world_started(e->session);
         if (g_backend) g_backend->set_serving(g_serving);  // a new world starts healthy
         g_frames.world_started(e->session, static_cast<uint64_t>(e->world));  // the event's own world, as a number
@@ -445,13 +461,20 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     }
     if (!g_client) why_off(kWriteBits, client ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SERVICE_MISSING, layout_why);
     else if (!g_sampling) why_off(kSampledBits, KILN_CAP_REASON_SYMBOL_MISSING, layout_why);
+    // terrain and buildings round a follow camera (COLLISION_CLOSER)
+    std::string voxels_why;
+    VoxelSource* voxels = have_gf ? game_voxels(api, [](uint32_t epoch) { if (g_backend) g_backend->note_closer_fault(epoch); }, &voxels_why) : nullptr;
+    g_backend->set_voxels(voxels);
+    if (!profile_row) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_profile is off on this game build");
+    if (!pose_row) why_off(KILN_CAMERA_CAP_LOCAL_KICK, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_pose is off on this game build");
+    if (!voxels) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER, KILN_CAP_REASON_SYMBOL_MISSING, "terrain cannot be read: " + voxels_why);
     g_snapshot = captured && snapshot_row;
     if (g_snapshot) core->set_local_read_caps(KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
     // a write needs both hooks (Applied only after the capture saw it); a follow profile also the sampler (its target)
     if (selection && captured && g_client) {
         if (fov_row) g_serving |= KILN_CAMERA_CAP_LOCAL_FOV;
-        if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE;
-        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE;
+        if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK;
+        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
         if (shake_row) g_serving |= KILN_CAMERA_CAP_LOCAL_SHAKE;
         if (pose_row && aim_ready) g_serving |= KILN_CAMERA_CAP_LOCAL_AIM;  // the input path itself goes in at the first AimToo
     }
@@ -494,13 +517,17 @@ const char* local_why(uint64_t bit, uint32_t* reason) {
         *reason = KILN_CAP_REASON_FAULTED;
         return "reading the followed target's position faulted in this client world: off until the next world";
     }
+    if (bit == KILN_CAMERA_CAP_LOCAL_CLOSER && (g_serving & bit) && g_backend->closer_faulted()) {
+        *reason = KILN_CAP_REASON_FAULTED;
+        return "reading the terrain round the camera faulted in this client world: off until the next world";
+    }
     if (!g_why[i].reason) return nullptr;
     *reason = g_why[i].reason;
     return g_why[i].text.c_str();
 }
 
 KilnResult local_get_visual(KilnCameraVisual* out, uint32_t* out_reason) {
-    if (!out || !out_reason || out->size < sizeof(KilnCameraVisual)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || !out_reason || out->size < KILN_CAMERA_VISUAL_V1_BYTES) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_snapshot) return KILN_ERR_UNAVAILABLE;
     *out_reason = g_frames.get_visual(out);
     return KILN_OK;

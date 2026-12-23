@@ -3,8 +3,13 @@
 // Client-side AnimationGraphSlotComponent retargeting around client_entity_attachment (KILN_WORLD_CLIENT only).
 #include "client_attachment_slots.h"
 #include "client_attachment_slots_math.h"
+#include "drawn_slots.h"
+#include "rider_seat.h"
+#include "rider_view.h"
 
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +37,7 @@ constexpr std::string_view kRenderTransformQualified = "keen::ecs::RenderTransfo
 SlotComponentLayout g_layout{};
 bool g_enabled = false;
 bool g_failed = false;
+uint32_t g_render_tf_hash = 0;
 uint32_t g_anim_slot_hash = 0;
 uint32_t g_anim_graph_hash = 0;
 uint32_t g_client_entity_anim_hash = 0;
@@ -41,6 +47,22 @@ KilnHandle g_wrap = 0;
 uint64_t g_checked_session = 0;
 std::atomic<int32_t> g_render_tf_write_slot{-1};
 std::atomic<bool> g_faulted{false};
+
+// Where a mod reads a body's slots on its own screen (drawn_slots.h): a copy of its own, which goes on when the wrap is off.
+constexpr char kDrawnService[] = "kiln.internal.drawn_slots";
+drawn_slots::Book g_drawn;
+std::atomic<bool> g_drawn_on{false};
+bool g_drawn_published = false;
+
+KilnResult KILN_CALL read_drawn(uint32_t body, uint32_t slot, const float* offset, drawn_slots::Answer* out) {
+    if (!body || !offset || !out || out->size < sizeof(drawn_slots::Answer)) return KILN_ERR_INVALID_ARGUMENT;
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(offset[i])) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_drawn_on.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    *out = g_drawn.read(body, slot, offset, rider_view::clock());
+    return KILN_OK;
+}
+constexpr drawn_slots::Table kDrawnTable{{sizeof(drawn_slots::Table), 1}, &read_drawn};
 
 struct StashedEntity {
     KilnEntity entity = 0;
@@ -78,6 +100,7 @@ struct CollectCtx {
     uintptr_t client_world = 0;
     int32_t rt_write_slot = -1;
     StashBuffer* stash = nullptr;
+    rider_view::Swaps* riders = nullptr;  // somebody is on their way, or goes with a slot
 };
 
 // POD-only SEH helpers (no objects with destructors in __try frames).
@@ -175,9 +198,57 @@ bool check_reflected_component(const KilnTypesApi* types, std::string_view quali
     return true;
 }
 
+// rider_view::SlotReader: the slots #605 wrote in this frame, from the transform the program is about to copy. #607 writes those
+// of a body with ClientEntityAnimation at any time, so these are left alone, as below.
+bool place_of_slot(uintptr_t world, KilnEntity body, uint32_t slot, rider_view::Pose* out) {
+    Slice slots{}, transform{};
+    WorldTransformData at{};
+    std::array<uint8_t, 4096> copy;
+    if (g_layout.anim_slot_size > copy.size()) return false;
+    const ComponentProbe entity_anim = probe_component(world, g_client_entity_anim_hash, body);
+    if (entity_anim == ComponentProbe::Present) return false;
+    if (entity_anim == ComponentProbe::Faulted || !call_get_component(world, g_anim_slot_hash, body, &slots) ||
+        !call_get_component(world, g_render_tf_hash, body, &transform)) {
+        g_faulted.store(true, std::memory_order_release);
+        return false;
+    }
+    if (!slots.ptr || slots.size != g_layout.anim_slot_size || !transform.ptr || transform.size != g_layout.render_transform_size)
+        return false;
+    if (!seh_copy(copy.data(), slots.ptr, g_layout.anim_slot_size) ||
+        !seh_read_render_transform(static_cast<const uint8_t*>(transform.ptr), g_layout, &at)) {
+        g_faulted.store(true, std::memory_order_release);
+        return false;
+    }
+    return rider_view::slot_place(copy.data(), g_layout.anim_slot_size, g_layout, at, slot, out);
+}
+
+// The bodies a mod asks about, copied at the start of a client step: what the game wrote for the last picture. Costs nothing
+// while nobody asks.
+void copy_drawn() {
+    if (!g_drawn_on.load(std::memory_order_relaxed) || !g_drawn.count()) return;
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    if (!world) return;
+    const double now = rider_view::clock();
+    static std::vector<uint32_t> bodies;  // only the client world's thread runs this
+    static std::vector<uint8_t> copy;
+    g_drawn.wanted(now, &bodies);
+    copy.resize(g_layout.anim_slot_size);
+    for (const uint32_t body : bodies) {
+        Slice slots{};
+        if (!call_get_component(world, g_anim_slot_hash, body, &slots)) {
+            g_drawn_on.store(false, std::memory_order_release);
+            KW_W("drawn slots: off (world.getComponent faulted)");
+            return;
+        }
+        const bool here = slots.ptr && slots.size == g_layout.anim_slot_size && seh_copy(copy.data(), slots.ptr, copy.size());
+        g_drawn.copied(body, here ? copy.data() : nullptr, g_layout, now);
+    }
+}
+
 uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     auto& c = *static_cast<CollectCtx*>(user);
     if (!entity) return 0;
+    if (c.riders) c.riders->before(c.slice, iter, entity, c.client_world, &place_of_slot);
 
     uint32_t rt_size = 0;
     uint8_t writable = 0;
@@ -263,10 +334,12 @@ void KILN_CALL wrap_client_entity_attachment(KilnGameSlice* slice, void*) {
     }
 
     StashBuffer stash;
-    CollectCtx collect{slice, client_world, rt_slot, &stash};
+    rider_view::Swaps riders;
+    CollectCtx collect{slice, client_world, rt_slot, &stash, rider_view::drawing() ? &riders : nullptr};
     const KilnResult iter_rc = game_slice_iterate(slice, &collect_before, &collect);
 
     const KilnResult orig_rc = game_slice_run_original(slice);
+    riders.put_back();
     if (iter_rc != KILN_OK || orig_rc != KILN_OK || stash.size() == 0 ||
         g_faulted.load(std::memory_order_acquire))
         return;
@@ -294,6 +367,7 @@ void KILN_CALL wrap_client_entity_attachment(KilnGameSlice* slice, void*) {
 void disable_wrap(const char* why) {
     g_failed = true;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
     if (g_wrap) {
         game_program_unwrap(g_wrap);
         g_wrap = 0;
@@ -328,6 +402,7 @@ void ready() {
              g_layout.anim_slot_hash, g_anim_slot_hash);
         return;
     }
+    g_render_tf_hash = component_hash("RenderTransform");
     g_anim_graph_hash = component_hash("AnimationGraphComponent2");
     g_client_entity_anim_hash = component_hash("ClientEntityAnimation");
     g_despawn_link_hash = component_hash("DespawnLink");
@@ -338,12 +413,18 @@ void ready() {
         return;
     }
     g_enabled = true;
+    rider_view::ready();
+    if (!g_drawn_published && g_api->register_service)
+        g_drawn_published = g_api->register_service(g_owner, kstr(kDrawnService), &kDrawnTable) == KILN_OK;
+    g_drawn_on.store(g_drawn_published, std::memory_order_release);
     KW_I("client_attachment_slots: ready (RenderTransform %u B, AnimationGraphSlotComponent %u B, %u slots x %u B)",
          g_layout.render_transform_size, g_layout.anim_slot_size, g_layout.slot_count, g_layout.slot_stride);
 }
 
 bool pre(const KilnTickInfo*) {
+    copy_drawn();
     if (!g_enabled || g_failed) return false;
+    rider_view::tick();
     if (g_faulted.load(std::memory_order_acquire)) {
         disable_wrap("SEH fault while reading or updating AnimationGraphSlotComponent");
         return false;
@@ -395,6 +476,7 @@ bool pre(const KilnTickInfo*) {
         return false;
     }
     g_render_tf_write_slot.store(rt_slot, std::memory_order_release);
+    rider_view::session(idx);
     g_checked_session = session;
     if (!g_wrap) {
         KilnHandle h = 0;
@@ -427,12 +509,17 @@ void world_event(const KilnWorldEvent* event) {
     if (event->event != KILN_WORLD_STOPPING && event->event != KILN_WORLD_STARTED) return;
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
+    g_drawn.clear();
 }
 
 void shutdown() {
     g_enabled = false;
+    g_drawn_on.store(false, std::memory_order_release);
+    g_drawn.clear();
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
     if (g_wrap) {
         game_program_unwrap(g_wrap);
         g_wrap = 0;

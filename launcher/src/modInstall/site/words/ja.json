@@ -121,6 +121,8 @@
       "pack": "この MOD は {pack} に含まれ、そこから更新されます。",
       "kiln": "Kiln {need} が必要です。このゲームは {has} です。",
       "kilnServer": "Kiln {need} が必要です。このサーバーは {has} です。",
+      "newerKiln": "新しい Kiln が必要です。このゲームは {has} です。",
+      "newerKilnServer": "新しい Kiln が必要です。このサーバーは {has} です。",
       "noKiln": "先に Kiln をインストールしてください。",
       "noKilnServer": "このサーバーには Kiln がありません。"
     },

@@ -13,11 +13,13 @@
 #include <string_view>
 
 #include "boot.h"
+#include "data_store_hook.h"
 #include "game.h"
 #include "kiln_boot_collector.hpp"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
 #include "surface.h"
+#include "texture_pool_hook.h"
 
 namespace kvx {
 
@@ -170,11 +172,12 @@ static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offs
                   offsetof(KilnVfxInfo, pad) == 156,
               "KilnVfxInfo grows at its end only");
 // v1's 13 members (112 bytes), then the resource budget's three, appended in 0.2.0-dev.29: the table grows at its end only
-// and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 1.0
+// and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 0.2.0-dev.33.28
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
-                  offsetof(KilnVfxApi, get_block) == 152 && sizeof(KilnVfxApi) == 160,
+                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && sizeof(KilnVfxApi) == 168 &&
+                  sizeof(KilnVfxUsage) == 40,
               "kiln.vfx's table grows at its end only");
 
 const KilnVfxApi kTable = {
@@ -198,6 +201,7 @@ const KilnVfxApi kTable = {
     &core_move,
     &core_get_param,
     &core_get_block,
+    &core_usage,
 };
 
 }  // namespace
@@ -258,11 +262,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         Game* game = real_game(api, owner);
         if (!game) return KILN_ERR_UNAVAILABLE;
         core_set_game(game);
+        texpool::start(api, owner);  // the effects' texture pool: changed only when mods bring textures (boot.cpp's set_mods)
+        datastore::start(api, owner);  // the effects' data store: the same, when mods bring effects
         api->subscribe_world(owner, &on_world, nullptr, &h);
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) {
-        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_has_decals);
+        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_has_decals, &build_name);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
         // kiln.internal.vfx.surface (kiln_vfx_surface_internal.h): this start's transparent materials' hooks for kiln.ui, and the row
         // vfx.surface_transparent. The name is spelled out for the manifest check (native/core/tests/service_manifests_test.py reads only

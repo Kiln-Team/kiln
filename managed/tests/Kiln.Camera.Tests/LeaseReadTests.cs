@@ -4,6 +4,7 @@
 // lease that is gone (ended, its mod unloaded) reads null at once, also for the unloaded mod's own late code. A late call
 // (ModContext.TryReader's rule, batch 6b) reads nothing, also of another mod's live lease.
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.CameraTransport;
 using Kiln.TestKit;
@@ -126,6 +127,59 @@ public sealed unsafe class LeaseReadTests
         Assert.Equal("Photo Mode: camera path, lens", mine.DisplayName);
         Assert.Equal(mine.Lease, Assert.Single(Camera.LeasesOf(CameraEndpoint.Local, new EntityId(99))).Lease);   // the player is ignored there
         Assert.Empty(Camera.LeasesOf(CameraEndpoint.ServerMode, Player));
+    }
+
+    // The parts of 33.28 read back too: a camera that stays out of rock with its numbers, null for the default ones.
+    [Fact]
+    public void A_camera_that_stays_out_of_rock_reads_back_with_its_numbers()
+    {
+        using var kiln = Started(out var mod, out _);
+        var profile = new CameraProfile(Player, 8, new Vector3(0, 1.8f, 0), 0.2f, Collision: CameraCollisionPolicy.Closer)
+        {
+            Closer = new CameraCloser { BallMetres = 0.5f, LeastMetres = 2, In = TimeSpan.FromMilliseconds(80), Out = TimeSpan.FromMilliseconds(900) },
+        };
+        var asked = new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(4));
+        var set = kiln.As(mod, () => Camera.SetLocal(asked));
+        kiln.Step();
+        Assert.True(set.Result.Ok);
+        Assert.Equal(asked, Camera.InfoOf(set.Result.Lease)!.Request);
+        var plain = asked with { Profile = profile with { Closer = new CameraCloser() } };
+        var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, plain));
+        kiln.Step();
+        Assert.True(held.Result.Ok);
+        Assert.Equal(plain with { Profile = profile with { Closer = null } }, Camera.InfoOf(set.Result.Lease)!.Request);
+    }
+
+    [Fact]
+    public void A_camera_that_goes_by_its_targets_movement_reads_back_with_its_numbers()
+    {
+        using var kiln = Started(out var mod, out _);
+        CameraSpeedRow[] rows = [new(4), new(18, 3, 8) { TrembleMetres = 0.02f }];
+        var profile = new CameraProfile(Player, 8, new Vector3(0, 1.8f, 0))
+        {
+            BySpeed = rows, SpeedEase = TimeSpan.FromMilliseconds(450), TrembleHz = 7,
+            Lead = new CameraLead { Seconds = 0.2f, MostMetres = 3, Ease = TimeSpan.FromMilliseconds(500) },
+            Tilt = new CameraTilt { DegreesPerTurnRate = 0.05f, MostDegrees = 6, Ease = TimeSpan.FromMilliseconds(300) },
+        };
+        var asked = new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(4));
+        var set = kiln.As(mod, () => Camera.SetLocal(asked));
+        kiln.Step();
+        Assert.True(set.Result.Ok);
+        var read = Camera.InfoOf(set.Result.Lease)!.Request;
+        Assert.Equal(rows, read.Profile!.BySpeed);
+        Assert.Equal(asked, read with { Profile = read.Profile with { BySpeed = rows } });
+
+        // what does nothing reads as the record's own defaults
+        var still = asked with
+        {
+            Profile = profile with { BySpeed = [new(4), new(18, 3)], TrembleHz = 7, Lead = new CameraLead { MostMetres = 0 }, Tilt = new CameraTilt { MostDegrees = 0 } },
+        };
+        var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, still));
+        kiln.Step();
+        Assert.True(held.Result.Ok);
+        var after = Camera.InfoOf(set.Result.Lease)!.Request.Profile!;
+        Assert.Equal((null, null, 9f), (after.Lead, after.Tilt, after.TrembleHz));
+        Assert.Equal([new(4), new(18, 3)], after.BySpeed!);
     }
 
     [Fact]
@@ -277,7 +331,8 @@ public sealed unsafe class LeaseReadTests
         // a kiln.camera older than 1.0 (an 88-byte table) has no read: null and empty, never a throw
         var header = (uint*)CameraNative.T;
         var size = header[0];
-        header[0] = (uint)sizeof(CameraNative.Table);
+        header[0] = (uint)Marshal.OffsetOf<CameraNative.Table>(nameof(CameraNative.Table.LeaseInfo));
+        Assert.Equal(88u, header[0]);
         try
         {
             Assert.Null(Camera.InfoOf(held.Result.Lease));

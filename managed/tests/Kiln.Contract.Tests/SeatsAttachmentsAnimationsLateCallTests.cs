@@ -200,12 +200,32 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
             Assert.Equal(["release False", tick, "release False", "release False"], Shapes(old, () => $"release {ActorAnimations.Release(lease)}"));
             // PlayerAnimStates.RequestPose shares the caller check (33.23: Caller(), as the requests above)
             Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(PlayerAnimStates.RequestPose(new EntityId(16), "sit"))));
+            // the graph's numbers and Restart share it too
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.HoldGraphInput(actor, 7, 1f))));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {ActorAnimations.SetGraphInput(lease, 1f)}"));
+            Assert.Equal([server, tick, "restart False", "restart False"], Shapes(old, () => $"restart {ActorAnimations.Restart(actor)}"));
+            // a pose's inputs and the starts on the server's clock share it as well
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(PlayerAnimStates.RequestPoseFrom(new EntityId(16), "sit", default))));
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.PlayFrom(actor, "wave", default))));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {PlayerAnimStates.SetPoseInput(lease, "lean", 1f)}"));
+            Assert.Equal([server, tick, "input ", "input "], Shapes(old, () => $"input {PlayerAnimStates.PoseInputOf(lease, "lean")}"));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {ActorAnimations.SetStart(lease, default)}"));
+            Assert.Equal([server, tick, "start ", "start "], Shapes(old, () => $"start {ActorAnimations.StartOf(lease)}"));
+            Assert.Equal([server, tick, "at ", "at "], Shapes(old, () => $"at {AnimationStart.Now.At}"));
+            Assert.Equal([server, tick, "at ", "at "], Shapes(old, () => $"at {AnimationStart.In(TimeSpan.FromSeconds(1)).At}"));
+            Assert.Equal([server, tick, "at ", "at "], Shapes(old, () => $"at {AnimationStart.Ago(TimeSpan.FromSeconds(1)).At}"));
+            // a client's calls on its own screen have no tick to check: false, and nothing read or watched
+            Assert.Equal(["show False", "show False", "show False", "show False"], Shapes(old, () => $"show {ActorAnimations.ShowGraphInput(actor, 7, 1f)}"));
+            Assert.Equal(["hide False", "hide False", "hide False", "hide False"], Shapes(old, () => $"hide {ActorAnimations.HideGraphInput(actor)}"));
+            Assert.Equal(["screen ", "screen ", "screen ", "screen "], Shapes(old, () => $"screen {ActorAnimations.ScreenGraphOf(actor)}"));
             var boot = Old("boot-animator", 86);
             boot.EndBoot();
             Assert.Equal(refused, Under(boot, boot, () => Request(ActorAnimations.Play(actor, "wave"))));
             Assert.Equal("release False", OnWorker(boot, () => $"release {ActorAnimations.Release(lease)}"));
         }
         finally { Kiln.Backend.Current = Backend; }
+        Assert.Contains(Backend.Lines, l => l.Contains("late-animator: ActorAnimations.ShowGraphInput was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
+        Assert.Contains(Backend.Lines, l => l.Contains("late-animator: PlayerAnimStates.RequestPoseFrom was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
         Assert.Contains(Backend.Lines, l => l.Contains("late-animator: ActorAnimations.Release was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
 }

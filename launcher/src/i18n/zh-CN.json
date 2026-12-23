@@ -5798,6 +5798,7 @@
       "reasonModChanged": "自上次构建资源后，模组已更改",
       "reasonGameChanged": "自上次构建资源后，游戏已更新",
       "reasonLastFailed": "上次资源构建失败",
+      "reasonNewerKiln": "它需要的 Kiln 版本比构建其资源时使用的更新",
       "reasonFilesGone": "已构建的资源缺失或已更改",
       "reasonAsked": "你要求重新构建",
       "notCookedText": "{name}：\n{error}",
@@ -8088,7 +8089,10 @@
       "flowTitle": "正在把整合包装到 {server}",
       "stepPack": "把整合包装到服务器",
       "runningTitle": "服务器正在运行",
-      "running": "安装时会先停止,之后重新启动(会先询问你)。"
+      "running": "安装时会先停止,之后重新启动(会先询问你)。",
+      "kilnHas": "此服务器的 Kiln 版本是 {version}。",
+      "kilnNone": "此服务器还没有 Kiln。",
+      "kilnUnknown": "无法得知此服务器的 Kiln 版本。"
     }
   },
   "editor": {
@@ -9348,6 +9352,26 @@
           "other": "你的模组库中有 {count} 个被当作模组导入的 Kiln 或 .NET 运行时文件（{files}）。它们不是模组，会使模组列表杂乱。请关闭游戏，先从配置方案中移除已添加的条目，然后打开 设置 > 模组与配置方案 > 模组库 > 清理。"
         }
       },
+      "creature-room": {
+        "title": "几乎没有空间容纳更多模组生物了",
+        "text": "游戏为生物模板和动作序列（生物受伤、眩晕或死亡时的动作）提供的数量是固定的，而模组几乎已经用完。放不下的模组生物或动画会被拒绝。",
+        "template": "生物模板：共 {templateOf}，剩余 {templateLeft}。",
+        "templateUsers": "使用模板最多的模组：{templateUsers}。",
+        "sequence": "动作序列：共 {sequenceOf}，剩余 {sequenceLeft}。",
+        "sequenceUsers": "使用动作序列最多的模组：{sequenceUsers}。"
+      },
+      "effect-textures": {
+        "title": "特效看不见了：贴图放不下",
+        "text": "游戏把所有特效的贴图放在同一块显存里，这次没有全部放下。游戏本身或模组的部分特效会看不见。",
+        "texture": "第一个放不下的贴图：{texture}。",
+        "mods": "特效贴图最多的模组：{mods}。"
+      },
+      "effect-data": {
+        "title": "特效看不见了：特效数据放不下",
+        "text": "游戏把所有已加载特效的数据放在同一块显存里，这次没有全部放下。游戏本身或模组的部分特效会看不见。",
+        "effect": "第一个放不下的特效：{effect}。",
+        "mods": "特效数据最多的模组：{mods}。"
+      },
       "missing-content": {
         "title": "加载的世界缺少保存时所用模组的内容",
         "text": "该世界保存时带有这些模组中的东西，而本次启动没有它们。其中凡是在世界中的，游戏都会连同其中的所有物品一起略过，世界下一次保存后就无法恢复。如果你是有意移除该模组，则无需任何操作。",
@@ -9365,6 +9389,17 @@
         "worldsNote": "受影响的本地存档：{worlds}。",
         "cappedTitle": "建筑内存扩展已达上限",
         "capped": "上次游戏时，Kiln 未能为建筑分配更多内存。请检查可用内存和 {config} 中的 {setting} 上限。如果手动设置了 {setting}，请确认其值是否过低。"
+      },
+      "embervale-toolkit": {
+        "title": "已安装 Embervale Toolkit",
+        "text": "游戏文件夹中的 {file} 属于 Embervale Toolkit。还没有人测试过它与 Kiln 一起使用。",
+        "probablyTitle": "可能安装了 Embervale Toolkit",
+        "probably": "Kiln 不认识 {file}，但它旁边有 {sign}，所以可能安装了 Embervale Toolkit。如果你已经移除了 Toolkit，{file} 就来自其他模组。还没有人测试过 Toolkit 与 Kiln 一起使用。",
+        "here": "游戏文件夹中有 Embervale Toolkit（{toolkitFile}）。",
+        "hereProbably": "游戏文件夹中可能有 Embervale Toolkit：Kiln 不认识 {toolkitFile}，而且它旁边有 {toolkitSign}。",
+        "writerLikely": "如果你在用它的 Tweaks 或 Creations，它们很可能就是原因，因为它们会修改这些文件。Kiln 无法判断是谁写入的。解决办法：在 Toolkit 中关闭它们，或者让 Steam 验证文件。",
+        "writerAlso": "它的 Tweaks 和 Creations 也可能修改这些文件。",
+        "again": "Steam 验证会把 Tweaks 和 Creations 从这些文件中移除。如果在 Toolkit 中重新安装它们，此消息可能会再次出现。"
       },
       "compat-layers": {
         "title": "{programs} 启用了 Windows 兼容性设置",
@@ -9401,6 +9436,9 @@
         "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
       },
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
+      "creature-room": "要查看每个模组的用量，管理员在聊天中输入 /kiln.templates。\n如果某个模组的生物缺失或没有反应，请关闭或移除一个用量最多的模组，然后重新启动。",
+      "effect-textures": "关闭游戏后重新启动。没放下的内容会重新加载。\n更新你的模组：新版本可能使用更小的贴图。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
+      "effect-data": "关闭游戏后重新启动。\n更新 Kiln 和你的模组。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "missing-content": {
         "copied": "关闭游戏，或停止服务器。在此之前不要继续在这个世界中游玩：副本不包含之后发生的任何内容。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n在存档页面（服务器则在其备份页面）恢复标有“模组内容保护副本”的副本。它只还原这个世界。\n再次通过 Kiln 启动。",
         "notCopied": "继续游玩之前，请把存档文件夹复制到安全的地方：其中的“backup”文件夹有游戏自己的旧存档。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n如果东西已经消失，请放回此前的存档，然后再次通过 Kiln 启动。",

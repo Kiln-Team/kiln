@@ -278,6 +278,180 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "animationFeet": {
+      "type": "object",
+      "required": [
+        "legs"
+      ],
+      "additionalProperties": false,
+      "description": "The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See \"Foot solvers\" in the animation docs. Since 0.2.0-dev.33.28.",
+      "properties": {
+        "legs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 255,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together."
+        },
+        "along": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on."
+        },
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "States in which the solver rests: your states' names, or the engine's fields (\"fall\")."
+        },
+        "strength": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0."
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod. \"No effect measured\": it changed nothing in the game's solver run outside the game.",
+          "properties": {
+            "computeSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How the solver moves the legs.",
+              "properties": {
+                "blendInTime": {
+                  "type": "number",
+                  "description": "Seconds the solver comes in over. No effect measured. Default 0.3."
+                },
+                "blendOutTime": {
+                  "type": "number",
+                  "description": "Seconds it goes out over when a state of \"off\" begins. Default 0."
+                },
+                "blendPlaneVelocity": {
+                  "type": "number",
+                  "description": "The share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, from 2 on the legs fly apart. Default 0.4."
+                },
+                "pelvisVerticalVelocity": {
+                  "type": "number",
+                  "description": "By its name how fast the body goes up and down. No effect measured: the body stays at its height. Default 10."
+                },
+                "floatGroundBlendingVelocity": {
+                  "type": "number",
+                  "description": "By its name how fast a foot goes between in the air and on the ground. No effect measured. Default 5."
+                },
+                "reachTolerance": {
+                  "type": "number",
+                  "description": "Metres a foot may end from its place: a larger value leaves it that much off. Default 0.01."
+                },
+                "poleDistance": {
+                  "type": "number",
+                  "description": "By its name the metres to the point a knee bends towards. No effect measured. Default 0.4."
+                },
+                "angleValidityThreshold": {
+                  "type": "number",
+                  "description": "Degrees: steeper ground is not followed. Default 45."
+                },
+                "flatGroundMaxAngle": {
+                  "type": "number",
+                  "description": "By its name the degrees of slope up to which ground counts as flat. No effect measured. Default 10."
+                },
+                "heightDifferenceSettings": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "How far the ground may lie below the feet.",
+                  "properties": {
+                    "maxFootHeightDifferenceAllowedStand": {
+                      "type": "number",
+                      "description": "Metres the ground may lie below the feet and still be followed, counted from the foot's joint. Higher ground is always followed. Default 1."
+                    },
+                    "maxFootHeightDifferenceAllowedCrouch": {
+                      "type": "number",
+                      "description": "The same, crouched. No effect measured. Default 1."
+                    }
+                  }
+                },
+                "disableIKFootMinDistance": {
+                  "type": "number",
+                  "description": "By its name the metres over the ground at which a foot begins to be let go. No effect measured. Default 0.15."
+                },
+                "disableIKFootMaxDistance": {
+                  "type": "number",
+                  "description": "By its name the metres at which it is let go. No effect measured. Default 0.35."
+                },
+                "maxSpeedForPelvisMotionBlending": {
+                  "type": "number",
+                  "description": "By its name the metres a second up to which the body's up and down is blended. No effect measured. Default 5."
+                }
+              }
+            },
+            "raycastSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How it looks for the ground.",
+              "properties": {
+                "updateRate": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255,
+                  "description": "A count: 1 looks for the ground in each frame, 5 in about every fifth. Default 1."
+                },
+                "startOffset": {
+                  "type": "number",
+                  "description": "Metres above a foot it looks down from: ground higher than that is not found. Default 0.7."
+                },
+                "distanceThreshold": {
+                  "type": "number",
+                  "description": "Metres a foot has to move before it looks again. Default 0.01."
+                }
+              }
+            },
+            "advancedFootPositionSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The ankle and heel. The game's solver for any number of feet has no chain of its own for them. No effect measured.",
+              "properties": {
+                "minFootAnkleAngle": {
+                  "type": "number",
+                  "description": "Degrees: the least the ankle is bent to. Default 115."
+                },
+                "maxFootAnkleAngle": {
+                  "type": "number",
+                  "description": "Degrees: the most. Default 125."
+                },
+                "horizontalHeelMaxOffset": {
+                  "type": "number",
+                  "description": "How far the heel may be moved level; unit not known. Default 11."
+                },
+                "verticalHeelMaxOffset": {
+                  "type": "number",
+                  "description": "How far the heel may be moved up; unit not known. Default 10."
+                },
+                "blendInVelocity": {
+                  "type": "number",
+                  "description": "How fast that comes in; unit not known. Default 10."
+                },
+                "blendOutVelocity": {
+                  "type": "number",
+                  "description": "How fast it goes; unit not known. Default 25."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "terrainBrush": {"type": "object", "required": ["name", "radius"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 1024}, "description": {"type": "string", "maxLength": 16384}, "identity": {"$ref": "#/$defs/identity"}, "was": {"$ref": "#/$defs/name"}, "shape": {"const": "sphere"}, "radius": {"type": "number", "minimum": 0.25, "maximum": 8}}},
     "toolMaterialPool": {"type": "object", "required": ["name", "entries"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 1024}, "was": {"$ref": "#/$defs/name"}, "entries": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "object", "required": ["item", "terrainMaterial", "voxelsPerItem"], "additionalProperties": false, "properties": {"item": {"$ref": "#/$defs/ref"}, "terrainMaterial": {"type": "integer", "minimum": 1, "maximum": 127}, "voxelsPerItem": {"type": "integer", "minimum": 1, "maximum": 1000000}}}}}},
     "terrainToolAction": {"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {"mode": {"enum": ["remove", "add"]}, "removeMaterials": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 127}}, "terrainOnly": {"const": true}}},
@@ -1066,7 +1240,8 @@
         "needsProps": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1 }, "description": "Props that have to stand near a manual station: blocks with provides, by name (\"other-mod:name\" for another mod's). The game's automated factory path has no nearby-prop context, so factory block recipes refuse this field." },
         "identity": { "$ref": "#/$defs/identity" },
         "menuGroup": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$", "description": "The tab of the game's crafting menu that lists it, one the game has (CraftingGroups in C#): \"0x<workshop>/<tab GUID>\", or with \"/<subcategory GUID>\". Its workshop is the station's (\"hand\": 0x00000000). Default: Kiln picks the place (since 0.2.0-dev.30.5)." },
-        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." }
+        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." },
+        "unlock": { "type": "string", "pattern": "^(always|knowledge:\\S.*)$", "x-kiln-message": "\"always\" or \"knowledge:<name>\"", "description": "Who has it in the crafting menu: \"always\" (the default), or \"knowledge:<name>\", a player with that knowledge: a bool or a counter your quests/*.json declares under \"knowledge\" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28)." }
       },
       "additionalProperties": false
     },
@@ -1151,7 +1326,8 @@
       "description": "What an item looks like. Empty: its starter's look.",
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon." },
-        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\")." },
+        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model." },
+        "carry": { "enum": ["None", "SingleAndShield", "SingleNoShield", "DualWield", "TwoHanded", "Bow", "Staff", "Wand", "GreatSword"], "description": "How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand." },
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
@@ -1832,7 +2008,7 @@
     },
     "animClip": {
       "description": "What a state plays: a glTF animation's name, or { \"clip\": name, ... }, or { \"blend\": ... }.",
-      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}}}]
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight of the fade into this state goes over blendIn. Default Linear."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the state before it was. Default false."}, "timed": {"type": "boolean", "description": "On a state of \"states\": the server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or rootMotion."}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}, "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."}}}]
     },
     "animBlend": {
       "type": "object",
@@ -1840,7 +2016,7 @@
       "required": ["clips"],
       "description": "Animations mixed by an input.",
       "properties": {
-        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, ..., or a name of your own (<mod>:<name> for another mod's)." },
+        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's)." },
         "clips": { "type": "object", "propertyNames": { "pattern": "^[ \\t\\r\\n]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\r\\n]*$" }, "additionalProperties": { "oneOf": [ { "type": "string" }, { "$ref": "#/$defs/animBlendItem" } ] }, "minProperties": 2, "description": "Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { \"blend\": ... } with an input of its own. kiln lint checks finite values." },
         "circular": { "type": "boolean" },
         "smoothing": { "type": "number", "minimum": -1, "description": "The engine's smoothing of the input, 0.2 without it; -1: none." }
@@ -1856,19 +2032,30 @@
     "animLayer": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Played over the states: always, or on an overlay.",
+      "description": "Played over the states: always, on an overlay, or one animation of its own per state (states).",
       "properties": {
         "name": { "type": "string" },
-        "overlay": { "type": "string" },
+        "mode": { "enum": ["override", "additive"], "description": "override replaces what plays, additive adds to it and needs reference. Default: additive with a reference, else override. Since 0.2.0-dev.33.28." },
         "clip": { "type": "string" },
         "blend": { "$ref": "#/$defs/animBlend" },
+        "states": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/animLayerState" }, "description": "A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28." },
+        "overlay": { "type": "string" },
+        "loop": { "type": "boolean", "description": "Plays again when its animation ends. Default false: it plays once, so a layer that always plays wants true. Since 0.2.0-dev.33.28." },
         "speed": { "type": "number" },
+        "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."},
         "reference": { "type": "string" },
         "bones": { "type": "array", "items": { "type": "string" } },
         "weight": { "type": "number" },
         "fadeIn": { "type": "number" },
         "fadeOut": { "type": "number" }
-      }
+      },
+      "allOf": [
+        { "if": { "required": ["states"] }, "then": { "not": { "anyOf": [ { "required": ["clip"] }, { "required": ["blend"] }, { "required": ["overlay"] }, { "required": ["loop"] }, { "required": ["speed"] }, { "required": ["events"] }, { "required": ["fadeIn"] }, { "required": ["fadeOut"] } ] }, "x-kiln-message": "a layer has states, or a clip or blend (with or without an overlay); beside states no clip, blend, overlay, loop, speed, events, fadeIn or fadeOut (loop, speed and events go in a state's entry)" } }
+      ]
+    },
+    "animLayerState": {
+      "description": "What a layer plays in one state: a glTF animation's name, or { \"clip\": name, ... }, or { \"blend\": ... }.",
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean", "description": "Default: as the state of that name."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the layer's clip before it was. Default false."}, "blendIn": {"type": "number", "minimum": 0, "description": "Seconds the layer takes into this state. Default: the state's blendIn."}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight goes over that time. Default: the state's blendCurve."}, "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."}}}]
     },
     "animation": {
       "type": "object",
@@ -1895,13 +2082,17 @@
           }
         },
         "template": { "type": "string", "description": "A game creature whose graph this is." },
+        "feet": { "$ref": "#/$defs/animationFeet" },
         "states": { "type": "object", "description": "States of your own, by name.", "additionalProperties": { "$ref": "#/$defs/animClip" }, "propertyNames": {"not": {"anyOf": [{"pattern": "^(?:[iI][dD][lL][eE]|[wW][aA][lL][kK]|[rR][uU][nN]|[sS][pP][rR][iI][nN][tT]|[iI][dD][lL][eE][cC][oO][mM][bB][aA][tT]|[fF][aA][lL][lL]|[iI][dD][lL][eE][sS][nN][eE][aA][kK]|[sS][nN][eE][aA][kK]|[dD][eE][aA][dD]|[sS][tT][uU][nN])$"}, {"pattern": "^(?:0[xX]|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$)"}, {"const": "Stagger"}]}} },
         "flightRoles": {
           "type": "object",
           "description": "Exact cooked state names for native flight animation roles.",
-          "required": ["grounded", "takeoff", "hover", "forward", "touchdown"],
+          "required": ["grounded"],
           "additionalProperties": false,
+          "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
+          "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
           "properties": {
+            "looks": { "enum": ["game", "mod"], "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
             "grounded": { "const": "Idle" },
             "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
             "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
@@ -1923,7 +2114,7 @@
         "stun": { "$ref": "#/$defs/animClip" },
         "hit": { "$ref": "#/$defs/animClip" },
         "stagger": { "$ref": "#/$defs/animClip", "description": "What a hit reaction, a stun or a parry plays over the whole body. Default: the hit clip once, else Idle." }
-      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}, {"required": ["flightRoles"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}, "gaits": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["clips"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"required": ["clips"]}, "then": {"required": ["idle"], "not": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}}}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["idle"]}, {"required": ["walk"]}, {"required": ["run"]}, {"required": ["sprint"]}, {"required": ["idleCombat"]}, {"required": ["fall"]}, {"required": ["idleSneak"]}, {"required": ["sneak"]}, {"required": ["dead"]}, {"required": ["stun"]}, {"required": ["hit"]}, {"required": ["stagger"]}, {"required": ["flightRoles"]}, {"required": ["feet"]}]}, "properties": {"states": {"maxProperties": 0}, "layers": {"maxItems": 0}, "gaits": {"maxItems": 0}}}}, {"properties": {"hit": {"not": {"required": ["blend"], "type": "object"}}}}] },
     "animationGait": {
       "type": "object", "required": ["state", "enterAt", "leaveBelow"], "additionalProperties": false,
       "properties": {
@@ -2043,7 +2234,19 @@
         "damping": { "type": "number", "minimum": 0, "maximum": 0.99, "default": 0.01 },
         "stiffness": { "type": "number", "minimum": 1, "maximum": 1000000, "default": 10000 },
         "bendStiffness": { "type": "number", "minimum": 0, "maximum": 1000000, "default": 5 },
-        "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres." }
+        "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres." },
+        "colliders": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28." }
+      }
+    },
+    "chainSphere": {
+      "type": "object",
+      "required": ["type", "x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "sphere" },
+        "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 8, "description": "Metres." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows (name or j<index>)." }
       }
     },
     "ai": {
@@ -2063,6 +2266,15 @@
         "pickTarget": { "type": "string", "description": "A picker registered with Blocks.Target." },
         "pickEvery": { "type": "number", "description": "Seconds.", "maximum": 60, "exclusiveMinimum": 0 },
         "tune": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Any field of the game's AI by path." },
+        "flight": {
+          "type": "object", "additionalProperties": false,
+          "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
+          "properties": {
+            "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
+            "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Not set: false on a ground creature, which starts on the ground however high it appears, else the base's own." },
+            "fallsWhenHit": { "type": "boolean", "description": "False: no hit or parry stun takes it out of the air. Not set: the base's own, and false for a base that didn't fly." }
+          }
+        },
         "nightSight": { "type": "number", "description": "Share of its sight at night.", "minimum": 0, "maximum": 4 },
         "hears": { "type": "boolean", "description": "False: it does not react to noise." },
         "hearing": { "type": "number", "description": "Share of the game's noise ranges.", "minimum": 0, "maximum": 10 },
@@ -2239,7 +2451,9 @@
         "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ] },
         "stats": { "$ref": "#/$defs/creatureStats" },
         "spawns": { "type": "array", "items": { "$ref": "#/$defs/creatureSpawn" } },
-        "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." }
+        "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." },
+        "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own." },
+        "tweak": { "$ref": "#/$defs/tweak" }
       }
     },
     "npcMotions": {
@@ -2361,6 +2575,7 @@
       "required": ["name", "body"],
       "allOf": [
         {"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}},
+        {"properties": {"ai": {"properties": {"flight": {"not": {}, "x-kiln-message": "a villager doesn't fly: leave flight out"}}}}},
         {"if": {"not": {"required": ["combat"]}}, "then": {"properties": {
           "ai": {"properties": {
             "like": { "const": "still", "x-kiln-message": "the villagers' own brain is not a creature's: add \"combat\" for an enemy brain, or leave this out (only \"still\" works without)" },
@@ -5832,7 +6047,7 @@
       },
       "additionalProperties": false
     },
-    "pet": {"type": "object", "required": ["creature"], "description": "A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its limits and its HUD. Its id is <mod id>:<name>.", "properties": {"creature": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id (game:enemy_wildbeast_wolf_earlygame)."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}], "description": "The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or \"other-mod:name\"), or one written here."}, "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The name owners read; default: the creature's own."}, "was": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The name before a rename: the pet id comes from the oldest name, so records keep their pets."}, "level": {"$ref": "#/$defs/petLevel"}, "movement": {"$ref": "#/$defs/petMovement"}, "revive": {"$ref": "#/$defs/petRevive"}, "targets": {"$ref": "#/$defs/petTargets"}, "downed": {"$ref": "#/$defs/petDowned"}, "limits": {"$ref": "#/$defs/petLimits"}, "hud": {"$ref": "#/$defs/petHud"}, "comment": {"type": "string"}}, "additionalProperties": false},
+    "pet": {"type": "object", "required": ["creature"], "description": "A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its limits and its HUD. Its id is <mod id>:<name>.", "properties": {"creature": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id (game:enemy_wildbeast_wolf_earlygame)."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}], "description": "The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or \"other-mod:name\"), or one written here."}, "alsoTakes": {"type": "array", "items": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}]}, "description": "Further creatures whose living body this pet also takes (Pets.SummonInto, Pets.Adopt), each named as creature is. A taken body stays what it is; the next one is made of creature. Default none."}, "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The name owners read; default: the creature's own."}, "was": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The name before a rename: the pet id comes from the oldest name, so records keep their pets."}, "level": {"$ref": "#/$defs/petLevel"}, "movement": {"$ref": "#/$defs/petMovement"}, "revive": {"$ref": "#/$defs/petRevive"}, "targets": {"$ref": "#/$defs/petTargets"}, "downed": {"$ref": "#/$defs/petDowned"}, "limits": {"$ref": "#/$defs/petLimits"}, "hud": {"$ref": "#/$defs/petHud"}, "comment": {"type": "string"}}, "additionalProperties": false},
     "petLevel": {"type": "object", "description": "Its level and size.", "properties": {"mode": {"enum": ["fixed", "ownerAtTame", "ownerAtSummon"], "description": "Where the level comes from (default fixed)."}, "level": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The level for fixed: 1 up to the creature's highest level (default 1)."}, "scale": {"type": "number", "minimum": 0.25, "maximum": 4, "description": "The body's uniform scale (default 1)."}}, "additionalProperties": false},
     "petMovement": {"type": "object", "description": "How it follows: the mod's distances and catch-up.", "properties": {"mode": {"enum": ["queryInput", "engineGuard", "brain"], "description": "queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near; brain: its creature block's own brain moves it (a creature block with a brain)."}, "followDistance": {"type": "number", "minimum": 1, "maximum": 10, "description": "Metres from the owner where it stops (default 3)."}, "repathSeconds": {"type": "number", "minimum": 0.1, "maximum": 5, "description": "Seconds between new routes (default 0.5)."}, "runDistance": {"type": "number", "minimum": 1, "maximum": 30, "description": "Farther than this it runs, at least followDistance (default 10)."}, "catchUpDistance": {"type": "number", "minimum": 10, "maximum": 160, "description": "Farther than this it is put next to its owner on safe ground, with allowCatchUp (default 60)."}, "stuckSeconds": {"type": "number", "minimum": 1, "maximum": 30, "description": "Seconds without progress before a stuck pet catches up (default 5)."}, "groundSearchMeters": {"type": "number", "minimum": 0.5, "maximum": 8, "description": "How far up and down Kiln looks for ground at a catch-up spot (default 4)."}, "allowCatchUp": {"type": "boolean", "description": "Whether a far or stuck pet is put next to its owner (default true)."}}, "additionalProperties": false},
     "petRevive": {"type": "object", "description": "How a downed pet is revived: the owner channels next to its recovery anchor.", "properties": {"allowed": {"type": "boolean", "description": "False: Kiln's revive is off for this pet (default true)."}, "channelSeconds": {"type": "number", "minimum": 0.1, "maximum": 60, "description": "Seconds the owner channels (default 3)."}, "rangeMeters": {"type": "number", "minimum": 1, "maximum": 8, "description": "Metres between owner and anchor while channelling (default 3)."}, "healthFraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The share of its maximum health it comes back with (default 0.5)."}, "cost": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["item"], "properties": {"item": {"$ref": "#/$defs/itemRef"}, "count": {"type": "integer", "minimum": 1, "maximum": 999, "description": "How many (default 1)."}}, "additionalProperties": false}], "description": "What it costs (a plain stack item), taken when the channel completes; null: free."}, "cancelOnObservedOwnerDamage": {"type": "boolean", "description": "The owner being hurt cancels the channel (default true)."}, "cancelOnMovement": {"type": "boolean", "description": "The owner moving more than maxOwnerDisplacement cancels it (default true)."}, "maxOwnerDisplacement": {"type": "number", "minimum": 0.1, "maximum": 2, "description": "Metres (default 0.75)."}}, "additionalProperties": false},

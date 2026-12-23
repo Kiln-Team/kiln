@@ -157,6 +157,18 @@ typedef struct KilnVfxStatus {
     uint64_t controller;    /* the FxController's address, 0 = none */
 } KilnVfxStatus;
 
+/* Since 0.2.0-dev.33.28: how full three of the game's effect pools are, as the last FxController update read them. None of the
+ * three ends the game when full: the first two start nothing more, the third keeps what matters most to the camera. */
+typedef struct KilnVfxUsage {
+    uint32_t size;          /* set by the caller: sizeof(KilnVfxUsage) */
+    /* effects and sounds game objects and mods play, in the FxController's pool; peak: the game's own, since the world loaded */
+    uint32_t effects, effects_max, effects_peak;
+    /* VFX in the world's scene; peak: the most Kiln has read at an update of this world */
+    uint32_t instances, instances_max, instances_peak;
+    /* ... of those, the ones the graphics card simulates this update; peak as instances_peak */
+    uint32_t simulating, simulating_max, simulating_peak;
+} KilnVfxUsage;
+
 typedef struct KilnVfxApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnVfxStatus* out);
@@ -184,9 +196,10 @@ typedef struct KilnVfxApi {
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int immediate);
     /* 1 registered, 0 not, -1 the VFX system is not known or not ready yet */
     int32_t(KILN_CALL* is_registered)(const uint8_t guid[16]);
-    /* Holds a reference on the VFX, for the session, so its first real play does not start late. Queued like play, until the VFX
+    /* Holds a reference on the VFX, for the session, so its first real play does not start late; where the game's effect textures or
+       effect data have no room for it, it is not held and loads when it first plays. Queued like play, until the VFX
        system is ready. Taken once per VFX for the process and never released (it has no owner: a mod's unload keeps it); a request
-       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 256 VFX
+       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 2,048 VFX
        already wait, and this one is not taken. KILN_ERR_UNAVAILABLE: kiln.vfx cannot reach the game. */
     KilnResult(KILN_CALL* preload)(const uint8_t guid[16]);
     KilnResult(KILN_CALL* status_json)(char* buf, size_t cap, size_t* out_len); /* status + recent handles */
@@ -254,14 +267,15 @@ typedef struct KilnVfxApi {
      * cannot move effects (feature vfx.move off; KILN_VFX_HAS_MOVE clear). */
     KilnResult(KILN_CALL* move)(KilnVfx vfx, const KilnVec3* position, const float rotation[4]);
 
-    /* ---- reading an effect's parameters back: appended since 1.0 (version stays 1). Check header.size covers a member ---- */
+    /* ---- reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size covers a member ---- */
     /* The value the parameter name_hash (FNV-1a of the name) of type type_id (keen::DsTypeId) has now in the effect: what the play's
      * parameters or set_param gave it, else the VFX's default. kiln.vfx keeps its own copy of the 64-byte block each effect it played
      * plays with: the block it starts with (the play's values over the VFX's defaults), then each set_param value the VFX takes. Only
      * Kiln writes that block after the start (docs/re/vfx.md 2.6), and a new instance the game makes of the effect gets the later
      * values again. A set_param whose size is not the parameter's is refused once the parameters are known, and dropped at the start
-     * before that, so it is never in the copy nor in the game. size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
-     * yet): the last value set_param gave under that name, type and size, as its block is not known before the start.
+     * before that, so it is never in the copy nor in the game (since 1.0). size is the parameter's size in the VFX (4 for a float, 12 for
+     * three). While the effect is pending (not started yet): the last value set_param gave under that name, type and size, as its block is
+     * not known before the start.
      * KILN_OK: out holds size bytes. KILN_ERR_NOT_FOUND: no such handle, it has ended or a stop was asked for, the VFX has no
      * parameter of that name, type and size, nothing set under it yet while pending, or kiln.vfx could not read the VFX's
      * parameters on this build. KILN_ERR_INVALID_ARGUMENT: out NULL, size 0 or above 16. Any thread, as set_param. */
@@ -270,6 +284,12 @@ typedef struct KilnVfxApi {
      * KILN_ERR_NOT_FOUND: no such handle, pending, ended or a stop was asked for, or the VFX's parameters are not readable on this
      * build. KILN_ERR_INVALID_ARGUMENT: out NULL. Any thread. */
     KilnResult(KILN_CALL* get_block)(KilnVfx vfx, uint32_t out[16]);
+
+    /* ---- how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size covers it ---- */
+    /* Fills all of out but size. KILN_ERR_INVALID_ARGUMENT: out NULL or out->size too small. KILN_ERR_UNAVAILABLE: this build's
+     * pools are not found, no client world, or none has updated for two seconds (a server, the main menu); out is untouched.
+     * A snapshot the update thread keeps: never a read of game memory. Any thread. */
+    KilnResult(KILN_CALL* usage)(KilnVfxUsage* out);
 } KilnVfxApi;
 
 #ifdef __cplusplus

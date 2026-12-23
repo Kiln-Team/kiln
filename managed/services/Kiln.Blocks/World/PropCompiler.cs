@@ -134,6 +134,7 @@ internal static partial class Compiler
         p.Item.Refs["equipment.placedEntity"] = p.Guid.ToString();
         p.Item.Commit(b.Name, b.Description);
         if (b.TweakPlaced.Count > 0) low.Tweak(ctx.Block, "templates", p.Template, b.TweakPlaced);
+        OfferDistance(ctx, low, p, b);
         if (b.Recipe != null) DefineRecipe(ctx, low, key, p.Item.Game, b.Recipe);
     }
 
@@ -674,6 +675,7 @@ internal static partial class Compiler
         var fields = new Dictionary<string, object>();
         if (sheltered is { } roof) fields["requiresSheltered"] = roof;
         if (r.Comfort is { } comfort) fields["comfortLevel"] = comfort;
+        RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
         var props = NeededProps(ctx, r.NeedsProps, $"{path}.needsProps", out var waiting);
         if (props == null)
         {

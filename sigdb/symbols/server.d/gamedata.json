@@ -21,6 +21,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.entry": {
+      "comment": "The new entry's address: data + count * tinfo.size (imul rcx, [rbx+tarr.count], size; mov rax, [rbx]; add rax, rcx). The same on all 13 supported builds. The savegame's number-to-GUID reader multiplies by the same size and reads the GUID at the entry's start.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 512
+          },
+          "pattern": "48 69 4B {gamedata/tarr.count:d8} {gamedata/tinfo.size:d32} 0F 57 C9 0F 57 C0 48 8B 03 48 03 C1"
+        }
+      ]
+    },
     "gamedata/LoadBalancingTable": {
       "comment": "Resident BalancingTable loader, server RVA 0x966da0 / client RVA 0xebef00 (builds 26430253 / 26430625). +0x06 tests the pointer and skips resolving an already-loaded table; +0x7d stores the resolved pair, +0x81 reads its pointer. All three field captures must agree at +0x20. Evidence: dev32 rbal research, Q1 Resident object.",
       "find": [
@@ -68,6 +80,30 @@
             "size": 3072
           },
           "pattern": "44 8B 85 30 04 00 00 48 8D 55 E0 48 8D 8F {gamedata/span.arena:d32} E8 {gamedata/SpanArenaAlloc:rel32}"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.dynamic_spans": {
+      "comment": "Stores the dynamic-component span {data, count} into TemplateInfo + tmplinfo.dyn_spans and copies count << dyn_span_shift bytes into it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "4C 8B 45 08 48 8B 55 00 49 C1 E0 {gamedata/tmplinfo.dyn_span_shift:d8} 0F 10 00 41 0F 11 44 24 {gamedata/tmplinfo.dyn_spans:d8} 49 8B 4C 24 {gamedata/tmplinfo.dyn_spans:d8} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.dynamic_default": {
+      "comment": "Pushes a template component's default dynamic entry {u16 typeIndex +0, data pointer +8} into the dynamic-component span list before copying into TemplateInfo.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "48 8B 4E 48 48 85 C9 74 ?? 0F B7 03 48 89 4D E8 48 8B 4D 08 66 89 45 E0"
         }
       ]
     },
@@ -209,6 +245,9 @@
     "gamedata/tarr.count": {
       "min_votes": 1
     },
+    "gamedata/tinfo.size": {
+      "min_votes": 1
+    },
     "gamedata/buffreg.collection": {
       "min_votes": 1
     },
@@ -262,6 +301,12 @@
     },
     "gamedata/perkmap.limit": {
       "min_votes": 1
+    },
+    "gamedata/tmplinfo.dyn_spans": {
+      "min_votes": 2
+    },
+    "gamedata/tmplinfo.dyn_span_shift": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -282,6 +327,19 @@
         "gamedata/tmpl.array",
         "gamedata/tarr.cap",
         "gamedata/tarr.count"
+      ]
+    },
+    "gamedata.template_records": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.entry"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmpl.array",
+        "gamedata/tarr.cap",
+        "gamedata/tarr.count",
+        "gamedata/tinfo.size"
       ]
     },
     "gamedata.template_span_layout": {
@@ -351,6 +409,17 @@
         "gamedata/perkmap.keys",
         "gamedata/perkmap.values",
         "gamedata/perkmap.limit"
+      ]
+    },
+    "gamedata.template_dynamic_spans": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.dynamic_spans",
+        "@gamedata/RegisterTemplateInfo.dynamic_default"
+      ],
+      "constants": [
+        "gamedata/tmplinfo.dyn_spans",
+        "gamedata/tmplinfo.dyn_span_shift"
       ]
     }
   }

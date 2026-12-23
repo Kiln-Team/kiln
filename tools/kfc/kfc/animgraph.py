@@ -132,6 +132,11 @@ def _speed(multiplier=1.0, input_guid=None, a=(0.0, 1.0), b=(1.0, 2.0)):
                                    "inputValueB": float(b[0]), "speedFactorA": float(a[1]), "speedFactorB": float(b[1])})
 
 
+# keen::anim_graph::AnimationBlendCurve: how the weight of a fade goes over its time.
+CURVES = ("Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut",
+          "ExponentialIn", "ExponentialOut")
+
+
 class Nodes:
     """Writes runtime graph nodes, all fields as the game's converter does (checked against the game's data in
     tools/kfc/tests/test_anim.py). Ids are FNV-1a of the node's name in this graph, so a node can be named before it is
@@ -146,8 +151,9 @@ class Nodes:
     def nid(self, name):
         return fnv1a32((self.prefix + "." + name).encode())
 
-    def _add(self, kind, name, **fields):
-        i = self.nid(name)
+    def _add(self, kind, name, at=None, **fields):
+        """`at`: an id of the caller's own (a foot solver's, which its creature's component names too); else the name's."""
+        i = self.nid(name) if at is None else at
         if i in self.used:
             raise ValueError(f"node id collision: {name} and {self.used[i]}")
         self.used[i] = name
@@ -155,8 +161,9 @@ class Nodes:
         return i
 
     def clip(self, name, clip_guid, duration, loop=True, root_motion=False, has_sequences=False, speed=None, additive=None,
-             additive_frame=0, root_rotation=False, localize_root=False):
-        """`additive`: the reference clip's GUID for a clip played as an additive delta (AdditiveType local space)."""
+             additive_frame=0, root_rotation=False, localize_root=False, progression=0):
+        """`additive`: the reference clip's GUID for a clip played as an additive delta (AdditiveType local space).
+        `progression`: the id of a node that gives its place in seconds (float_input), instead of its own time."""
         ch = fnv_guid(clip_guid)
         ref = additive or clip_guid
         return self._add("SampleAnimationClip", name, loop=loop, animationDuration=float(duration), animation=clip_guid,
@@ -166,10 +173,14 @@ class Nodes:
                          additiveType="Additive_LocalSpace" if additive else "None", additiveReferenceAnimation=ref,
                          additiveReferenceAnimationGenderAlternative=ZERO, additiveReferenceAnimationHash={"value": fnv_guid(ref)},
                          additiveReferenceAnimationGenderAlternativeHash={"value": 0}, additiveReferenceFrame=additive_frame,
-                         loopMode="Auto", footstepSyncRole="None", footstepSyncPolicy="ExceptPeers", progressionPin={"value": 0},
+                         loopMode="Auto", footstepSyncRole="None", footstepSyncPolicy="ExceptPeers", progressionPin={"value": progression},
                          animationContentAdditive=False, useRootMotionRotation=root_rotation, localizeRootMotionTranslation=localize_root,
                          hasSequences=has_sequences, sendEvents=True, preventRootMotion=False, debugPushDefaultPose=False,
                          preventFromRest=False, speedController=speed or _SPEED)
+
+    def float_input(self, name, input_hash):
+        """A float input as it is; 0 when the entity has none under the id."""
+        return self._add("FloatParameter", name, parameterHash={"value": input_hash})
 
     def blend(self, name, input_hash, items, loop=True, circular=True, smoothing=0.2, additive=None, speed=None, fixed=False):
         """A 1D blend space. `items`, by rising value: (value, clip GUID, duration, has_sequences), or (value, node id) for another node's pose."""
@@ -192,16 +203,29 @@ class Nodes:
                          allowDirectBlending=False, directBlendingThreshold=90.0, directBlendingDuration=0.3, loop=loop,
                          animationContentAdditive=False, preventFromRest=False)
 
+    def character_to_local(self, name, input_id):
+        """A pose that says where each joint stands in the body, as joints that hang on each other."""
+        return self._add("CharacterToLocalPose", name, inputPoseCS={"value": input_id})
+
+    def post_input(self, name):
+        """In the tree of postProcessRootNode: the pose the main tree finished."""
+        return self._add("PostProcessInput", name)
+
+    def foot_solver(self, node_id, name, chains, input_id, disable=0):
+        """GenericFeetIKSolver: `chains` are the ids of the graph's ikChains, `disable` a node that says when it rests."""
+        return self._add("GenericFeetIKSolver", name, at=node_id, footIKEntries=[{"footIKChainHash": {"value": c}} for c in chains],
+                         inputPose={"value": input_id}, disableIK={"value": disable})
+
     def empty_additive(self, name):
         return self._add("EmptyAdditivePose", name)
 
     def pose(self, name, input_id):
         return self._add("PoseResult", name, input={"value": input_id})
 
-    def state(self, name, debug_name, pose_id, machine_name, retrigger=0.2, restart=True, random_start=False):
+    def state(self, name, debug_name, pose_id, machine_name, retrigger=0.2, restart=True, random_start=False, sync=False):
         return self._add("StateMachineState", name, debugName=debug_name, poseResult={"value": pose_id}, idReference={"value": 0},
                          parentStateMachineId={"value": self.nid(machine_name)}, retriggerBlendDuration=float(retrigger),
-                         restartOnRetrigger=restart, syncStartTime=False, startAtRandomTime=random_start, restState=False,
+                         restartOnRetrigger=restart, syncStartTime=sync, startAtRandomTime=random_start, restState=False,
                          preventFromRest=False, alwaysSendEvents=False)
 
     def id_equals(self, name, input_hash, value):
@@ -215,19 +239,19 @@ class Nodes:
     def overlay_active(self, name, overlay_hash):
         return self._add("IsOverlayActive", name, overlay={"value": overlay_hash})
 
-    def transition(self, name, from_state, to_state, duration, condition=0, auto=False):
+    def transition(self, name, from_state, to_state, duration, condition=0, auto=False, curve="Linear"):
         return self._add("StateMachineTransition", name, fromState={"value": from_state}, toState={"value": to_state},
                          duration=float(duration), priority=127, conditionNode={"value": condition},
                          rootMotionMode="BlendRootMotions", eventMode="SendEventFromHighestWeightState", autoTransition=auto,
-                         blendCurve="Linear", blendProfile=ZERO)
+                         blendCurve=curve, blendProfile=ZERO)
 
     def machine(self, name, debug_name, states, entry, parent_state=0, global_transitions=(), transitions=()):
-        """`global_transitions`: [(to state id, duration, condition id)], at most MAX_GLOBAL."""
+        """`global_transitions`: [(to state id, duration, condition id[, curve])], at most MAX_GLOBAL."""
         if len(global_transitions) > MAX_GLOBAL:
             raise ValueError(f"state machine {debug_name}: {len(global_transitions)} global transitions, the game holds {MAX_GLOBAL}")
         gt = [{"toState": {"value": t}, "duration": float(d), "rootMotionMode": "BlendRootMotions",
-               "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": c}, "blendCurve": "Linear",
-               "blendProfile": ZERO} for t, d, c in global_transitions]
+               "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": c}, "blendCurve": curve[0] if curve else "Linear",
+               "blendProfile": ZERO} for t, d, c, *curve in global_transitions]
         blank = {"toState": {"value": 0}, "duration": 0.0, "rootMotionMode": "BlendRootMotions",
                  "eventMode": "SendEventFromHighestWeightState", "conditionNode": {"value": 0}, "blendCurve": "Linear",
                  "blendProfile": ZERO}

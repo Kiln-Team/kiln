@@ -5498,6 +5498,7 @@
       "reasonModChanged": "마지막 쿡 이후 모드가 바뀌었습니다",
       "reasonGameChanged": "마지막 쿡 이후 게임이 업데이트되었습니다",
       "reasonLastFailed": "마지막 쿡이 실패했습니다",
+      "reasonNewerKiln": "쿡할 때 쓴 Kiln보다 더 새로운 Kiln이 필요합니다",
       "reasonFilesGone": "쿡된 파일이 없거나 바뀌었습니다",
       "reasonAsked": "직접 요청했습니다",
       "notCookedText": "{name}:\n{error}",
@@ -7790,7 +7791,10 @@
       "flowTitle": "{server}에 팩 설치 중",
       "stepPack": "서버에 팩 설치",
       "runningTitle": "서버가 실행 중입니다",
-      "running": "설치를 위해 중지했다가 이후 다시 시작합니다(먼저 묻습니다)."
+      "running": "설치를 위해 중지했다가 이후 다시 시작합니다(먼저 묻습니다).",
+      "kilnHas": "이 서버의 Kiln은 {version}입니다.",
+      "kilnNone": "이 서버에는 아직 Kiln이 없습니다.",
+      "kilnUnknown": "이 서버의 Kiln 버전을 알 수 없습니다."
     }
   },
   "editor": {
@@ -9005,6 +9009,26 @@
           "other": "라이브러리에 모드로 가져온 Kiln 또는 .NET 런타임 파일 {count}개가 있습니다({files}). 이는 모드가 아니며 목록을 어지럽힙니다. 게임을 닫고 프로필에 추가된 항목을 먼저 제거한 뒤 설정 > 모드와 프로필 > 라이브러리 > 정리를 실행하세요."
         }
       },
+      "creature-room": {
+        "title": "모드 생물을 더 넣을 자리가 거의 없습니다",
+        "text": "게임에는 생물 템플릿과 액션 시퀀스(생물이 다치거나 기절하거나 죽을 때의 동작)를 넣을 자리가 정해져 있으며, 모드가 거의 전부를 쓰고 있습니다. 자리에 들어가지 않는 모드의 생물이나 애니메이션은 거부됩니다.",
+        "template": "생물 템플릿: {templateOf}개 중 {templateLeft}개 남음.",
+        "templateUsers": "템플릿을 가장 많이 쓰는 모드: {templateUsers}.",
+        "sequence": "액션 시퀀스: {sequenceOf}개 중 {sequenceLeft}개 남음.",
+        "sequenceUsers": "액션 시퀀스를 가장 많이 쓰는 모드: {sequenceUsers}."
+      },
+      "effect-textures": {
+        "title": "효과가 보이지 않음: 텍스처를 넣을 공간이 없음",
+        "text": "게임은 모든 효과의 텍스처를 하나의 그래픽 메모리 영역에 보관하는데, 전부 들어가지 않았습니다. 게임이나 모드의 일부 효과가 보이지 않습니다.",
+        "texture": "처음으로 빠진 텍스처: {texture}.",
+        "mods": "효과 텍스처가 가장 많은 모드: {mods}."
+      },
+      "effect-data": {
+        "title": "효과가 보이지 않음: 데이터를 넣을 공간이 없음",
+        "text": "게임은 불러온 모든 효과의 데이터를 하나의 그래픽 메모리 영역에 보관하는데, 전부 들어가지 않았습니다. 게임이나 모드의 일부 효과가 보이지 않습니다.",
+        "effect": "처음으로 빠진 효과: {effect}.",
+        "mods": "효과 데이터가 가장 많은 모드: {mods}."
+      },
       "missing-content": {
         "title": "저장할 때 있던 모드 콘텐츠 없이 월드를 불러왔습니다",
         "text": "이 월드는 이 모드의 물건들과 함께 저장되었지만 이번 시작에는 그것들이 없습니다. 그중 월드에 있던 것은 게임이 안에 든 것과 함께 빼고 불러왔으며, 월드가 다음에 저장되면 되돌릴 수 없습니다. 모드를 일부러 제거했다면 할 일이 없습니다.",
@@ -9022,6 +9046,17 @@
         "worldsNote": "영향받는 로컬 세이브: {worlds}.",
         "cappedTitle": "건축 메모리 확장이 한도에 도달했습니다",
         "capped": "지난 세션에서 건축용 메모리를 늘리지 못했습니다. 사용 가능한 RAM과 {config}의 {setting} 한도를 확인하세요. {setting} 값을 직접 설정했다면 너무 낮을 수 있습니다."
+      },
+      "embervale-toolkit": {
+        "title": "Embervale Toolkit이 설치되어 있습니다",
+        "text": "게임 폴더의 {file}은(는) Embervale Toolkit의 파일입니다. Kiln과 함께 테스트한 사람은 없습니다.",
+        "probablyTitle": "Embervale Toolkit이 설치되어 있는 것 같습니다",
+        "probably": "Kiln은 {file}을(를) 알지 못하지만 옆에 {sign}이(가) 있으므로 Embervale Toolkit이 설치되어 있는 것 같습니다. Toolkit을 이미 제거했다면 {file}은(는) 다른 모드의 파일입니다. Toolkit을 Kiln과 함께 테스트한 사람은 없습니다.",
+        "here": "Embervale Toolkit이 게임 폴더에 있습니다({toolkitFile}).",
+        "hereProbably": "Embervale Toolkit이 게임 폴더에 있는 것 같습니다. Kiln은 {toolkitFile}을(를) 알지 못하며 옆에 {toolkitSign}이(가) 있습니다.",
+        "writerLikely": "Toolkit의 Tweaks나 Creations를 사용 중이라면 이 파일들을 바꾸므로 원인일 가능성이 높습니다. 누가 바꿨는지는 Kiln이 알 수 없습니다. 해결 방법: Toolkit에서 끄거나 Steam으로 파일을 검사하세요.",
+        "writerAlso": "Toolkit의 Tweaks와 Creations도 이 파일들을 바꿀 수 있습니다.",
+        "again": "Steam 검사를 하면 이 파일들에서 Tweaks와 Creations가 제거됩니다. Toolkit에서 다시 설치하면 이 메시지가 다시 나타날 수 있습니다."
       },
       "compat-layers": {
         "title": "{programs}에 Windows 호환성 설정이 켜져 있습니다",
@@ -9058,6 +9093,9 @@
         "shroudforgeOffServer": "서버의 mods/에서 {mods}의 수동 폴더를 제거하세요.\n모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 한 뒤 서버를 재시작하세요."
       },
       "runtime-in-library": "해당 런타임 DLL 중 프로필에 추가된 항목이 있다면 먼저 프로필에서 제거하세요.\nEnshrouded를 닫은 뒤 설정 > 모드와 프로필 > 라이브러리에서 정리를 눌러 사용하지 않는 복사본을 제거하세요.",
+      "creature-room": "모드별 사용량을 보려면 관리자가 채팅에 /kiln.templates 를 입력하세요.\n어떤 모드의 생물이 보이지 않거나 반응하지 않으면, 가장 많이 쓰는 모드 중 하나를 끄거나 제거한 다음 다시 시작하세요.",
+      "effect-textures": "게임을 종료하고 다시 시작하세요. 들어가지 못한 것은 새로 불러옵니다.\n모드를 업데이트하세요. 새 버전은 더 작은 텍스처를 쓸 수 있습니다.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
+      "effect-data": "게임을 종료하고 다시 시작하세요.\nKiln과 모드를 업데이트하세요.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "missing-content": {
         "copied": "게임을 닫거나 서버를 중지하세요. 그 전에 이 월드에서 계속 플레이하지 마세요. 사본에는 그 뒤에 일어난 일이 들어 있지 않습니다.\n빠진 모드를 다시 설치하세요. 설치되어 있지만 오류가 있었다면 업데이트하거나 복구하세요.\n세이브 페이지(서버라면 그 서버의 백업 페이지)에서 '모드 콘텐츠 보호용 사본'이라고 표시된 사본을 복원하세요. 이 월드만 되돌립니다.\nKiln으로 다시 시작하세요.",
         "notCopied": "계속 플레이하기 전에 세이브 폴더를 안전한 곳에 복사하세요. 그 안의 'backup' 폴더에는 게임이 직접 만든 이전 세이브가 있습니다.\n빠진 모드를 다시 설치하세요. 설치되어 있지만 오류가 있었다면 업데이트하거나 복구하세요.\n물건이 사라졌다면 그 전의 세이브로 되돌린 다음 Kiln으로 다시 시작하세요.",

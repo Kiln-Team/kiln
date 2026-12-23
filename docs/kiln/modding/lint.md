@@ -616,6 +616,8 @@ quests/tobin.json:21:9: warning KL313: npc tobin: the Survivors list shows this 
 Warning. A field of a `blocks/*.json` file names a block that no `blocks/*.json` file of the mod defines and the mod's code does not mention, or one of the wrong kind
 (a status where an effect goes, stats where a look goes, an effect where a VFX goes, an effect where a button's `openWindow` goes). Kiln.Blocks refuses that block at load. A premade's key is fine (`"class": "sword"`), and `other-mod:name` is not checked. Enum-valued fields are no block names, whatever their key: a dig's `"strength": "soft"` is a `DigStrength`, not a strength block, and an affix roll's `"onFail": "downgrade"` is its cost rule (an effect's `onFail` list names effects, and is checked).
 A `vfx` field's `"game:<name>"` and GUIDs are [KL323](#kl323-vfx-reference)'s.
+An animation's `"then"` names a state of the same graph, not a block: one the graph lacks is said as a missing state (a graph from a premade or the game's has states the file doesn't show, so none is
+judged there). The `slot` of a body's `attachmentPoints` is one of the engine's (`Generic00`), no armor slot.
 With the catalog, the same goes for an item a block names (`recipe.needs`, an eternal twin's `recipe.extra`, `like`, `dropsLike`, `dropped`) that is neither a block of the mod nor an item of the game.
 An item block's game name, `"<mod>.<block>"` (the form Kiln.Blocks names it by, and an eternal spell's default recipe uses), and the
 twin of a spell with an `eternal`, `"<mod>.<spell>-eternal"`, are the mod's own items.
@@ -634,6 +636,19 @@ item ([spells.md](spells.md#eternal-spells)), and with no recipe of its own the 
 
 ```
 blocks/spells.json:7:36: error KL315: block "ember": its recipe.needs names the block itself, which is what the recipe makes: Kiln.Blocks refuses the block ("refers back to itself"); for the eternal twin's recipe, put it under "eternal": ...
+```
+
+### KL316 look-ground-only
+
+Warning. A block's look gives a model of the mod's own (the GUID of one your `assets/assets.json` serves) to an item whose hand shows
+something else: a weapon, a wand, a tool, an arrow, a watering can, a water pouch, a potion or food (an ability's `item` is one). The model shows when the item lies on
+the ground. In the hand a player sees the held model of the game item the block starts from, and nothing for a potion or food. Kiln makes a
+held template with your model when the look has a `vfx` (or `animated`), and for a potion or food also when the look has a `carry`
+(`"None"` holds it plainly). Your own template goes in with `"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held,
+and gets no warning.
+
+```
+blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
 ```
 
 ### KL320 vfx-budget
@@ -658,7 +673,7 @@ Error. `"parameters"` on a `vfx` field that Kiln.Blocks refuses when the block l
 
 Since 0.2.0-dev.32.37 every route takes parameters (a cast, a status, an effect, an area, a delivery, a projectile, a prop): Kiln ships the layouts of
 the game's VFX and writes the block into the game's own data. Refused: an item's look (its template takes no parameter component); on a VFX block of
-the mod, a name that isn't one of its six (`color`, `size`, `speed`, `brightness`, `count`, `age`); and, with the catalog, a name or a type the game VFX
+the mod, a name it doesn't have (it has `color`, `size`, `speed`, `brightness`, `count`, since 1.0 `age` and, since 0.2.0-dev.33.28, `number0` to `number7`); and, with the catalog, a name or a type the game VFX
 doesn't have. The value's form decides the type: a number is a float (`3` too), `{"int": 7}` an int, `[x, y, z]` a float3, `"#rrggbb"` or
 `"#rrggbbaa"` a colour (a whole number also fits an unsigned or float parameter, and a true-or-false one as 0 or 1). Also refused: a `tint` on a game VFX
 with no colour, a `size` on one with no `scaleMultiplier`, `scale` or `size`, and any of the three on a VFX that takes a model, a mesh or a joint
@@ -701,6 +716,15 @@ builder draws it with the game's soft round glow, white fading out at its edge; 
 blocks/fx.json:11:30: warning KL325: an additive particle with no texture draws the game's soft round glow (white, fading out at its edge): give it a texture for a shape of its own
 ```
 Fix: nothing, when a soft glow is what you want; else give it a `texture`.
+
+### KL326 vfx-hook-kiln
+Warning. A compiled hook module under `shaders/` is of hook ABI 2 (its hook reads the particle's index, the camera or the effect's numbers,
+[new in 0.2.0-dev.33.28](shaders.md#hook-abi)) and the manifest still lets an older Kiln load the mod. There the module does not link, and
+those particles draw as Kiln's own sprite, without the hook.
+```text
+kiln.mod.json:6:29: warning KL326: shaders/build/swirl.spv has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: ...
+```
+Fix: `"dependencies": { "kiln": ">=0.2.0-dev.33.28" }`, or take the new values out of the hook and build the module again.
 
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their

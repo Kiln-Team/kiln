@@ -113,6 +113,54 @@
     },
     "caps/vfx.init_state": {
       "min_votes": 1
+    },
+    "vfx/pool.live": {
+      "min_votes": 1
+    },
+    "vfx/pool.peak": {
+      "min_votes": 1
+    },
+    "vfx/pool.chunks": {
+      "min_votes": 1
+    },
+    "vfx/pool.chunk_capacity": {
+      "min_votes": 1
+    },
+    "vfx/scene.instance_capacity": {
+      "min_votes": 1
+    },
+    "vfx/scene.instance_live": {
+      "min_votes": 1
+    },
+    "vfx/scene.sim": {
+      "min_votes": 1
+    },
+    "vfx/sim.capacity": {
+      "min_votes": 1
+    },
+    "vfx/sim.live": {
+      "min_votes": 1
+    },
+    "vfx/texture_config.pool": {
+      "min_votes": 1
+    },
+    "vfx/texture_config.skip": {
+      "min_votes": 1
+    },
+    "vfx/texture_config.slots": {
+      "min_votes": 1
+    },
+    "vfx/device.properties": {
+      "min_votes": 1
+    },
+    "vfx/device_properties.memory": {
+      "min_votes": 1
+    },
+    "vfx/sys.data_store": {
+      "min_votes": 2
+    },
+    "vfx/sys.idle_count": {
+      "min_votes": 1
     }
   },
   "symbols": {
@@ -374,6 +422,200 @@
           "pattern": "0F B6 8E {caps/vfx.init_state:d32} 85 C9 74"
         }
       ]
+    },
+    "@vfx/FxPlayAt.insert": {
+      "find": [
+        {
+          "scope": {"symbol": "vfx/FxPlayAt", "size": 128},
+          "pattern": "48 8D 54 24 20 E8 {vfx/FxPool.insert:rel32} 48 8B 54 24 28 48 85 D2"
+        }
+      ]
+    },
+    "@vfx/FxPoolInsert.counts": {
+      "find": [
+        {
+          "scope": {"symbol": "vfx/FxPool.insert", "size": 256},
+          "pattern": "48 FF 43 {vfx/pool.live:d8} 48 8B 4B ?? 48 39 4B {vfx/pool.peak:d8} 48 0F 47 4B"
+        }
+      ]
+    },
+    "@vfx/FxPoolInit.capacity": {
+      "find": [
+        {
+          "pattern": "48 C7 46 {vfx/pool.chunks:d8} 01 00 00 00 48 8B CE 48 89 28 48 89 68 08 48 89 68 10 8B C7 48 89 46 ?? 4C 89 3E 4C 89 6E {vfx/pool.chunk_capacity:d8} 48 C7 46"
+        }
+      ]
+    },
+    "vfx/SceneDestroy": {
+      "find": [
+        {
+          "pattern": "48 8B C4 56 57 48 81 EC E8 00 00 00 48 8B 71 08 48 8B F9 0F B7 CA 48 3B 4F {vfx/scene.instance_capacity:d8} 0F 83"
+        }
+      ]
+    },
+    "@vfx/SceneDestroy.count": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/SceneDestroy",
+            "size": 512
+          },
+          "pattern": "48 89 2B B8 FF FF 00 00 FF 4F {vfx/scene.instance_live:d8}"
+        }
+      ]
+    },
+    "@vfx/SceneSimPool.place": {
+      "find": [
+        {
+          "pattern": "41 80 BD ?? ?? 00 00 00 49 8D BD {vfx/scene.sim:d32} 48 89 45 ?? 75"
+        }
+      ]
+    },
+    "@vfx/SceneSimPool.capacity": {
+      "find": [
+        {
+          "pattern": "48 89 47 ?? 4C 89 77 {vfx/sim.capacity:d8} 4D 85 F6"
+        }
+      ]
+    },
+    "@vfx/SimAlloc.count": {
+      "find": [
+        {
+          "pattern": "89 56 ?? EB ?? 8D 48 FF 48 6B C1 58 42 89 54 00 04 8B 46 ?? 41 89 06 89 56 ?? FF 46 {vfx/sim.live:d8} 0F B6 87"
+        }
+      ]
+    },
+    "vfx/TextureLoaderCreate": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 48 8B 01 4C 8B EA 41 B1 08 C6 44 24 20 00 BA ?? ?? 00 00 41 B8 08 00 00 00 4C 8B E1 FF 50 08"
+        }
+      ]
+    },
+    "@vfx/TextureLoaderCreate.config": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "45 8B 45 {vfx/texture_config.slots:d8} 41 0F B6 55 ?? 48 8B 4E ?? E8 ?? ?? ?? ?? 48 89 86 ?? ?? 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "4D 8B 45 {vfx/texture_config.pool:d8} 33 D2 88 45 ?? 49 8B C0 48 F7 76 ??"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "41 8B 4D {vfx/texture_config.skip:d8} 48 8B C6 89 8E ?? ?? 00 00"
+        }
+      ]
+    },
+    "@vfx/TextureLoaderCreate.refused": {
+      "comment": "What a second call after a refused pool rests on (texture_pool_hook.cpp): without its device memory the constructor logs, destroys the half-made loader and returns null.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "48 89 46 28 48 85 C0 75 ?? 0F 10 05 ?? ?? ?? ?? 45 33 C9 4C 8D 45 ?? 48 8D 15 ?? ?? ?? ?? B1 01 0F 11 45 ?? F2 0F 10 05 ?? ?? ?? ?? F2 0F 11 45 ?? E8 ?? ?? ?? ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 33 C0 EB"
+        }
+      ]
+    },
+    "vfx/TextureLoaderEffectsReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "49 8B 84 24 ?? ?? 00 00 48 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 44 88 ?? ?? E8 {vfx/TextureLoaderCreate:rel32} 48 89 83 ?? ?? 00 00",
+          "offset": 43
+        }
+      ]
+    },
+    "vfx/GraphicsTextureSettings": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 70 48 8B D9 49 8B F9 48 8B 09 E8 {vfx/GraphicsDeviceProperties:rel32} F2 0F 10 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 0F 10 15 ?? ?? ?? ?? 4C 8B D0 BA 02 00 00 00 F2 0F 11 44 24 30 4C 8B 80 {vfx/device_properties.memory:d32} 4C 3B 01"
+        }
+      ]
+    },
+    "@vfx/GraphicsDeviceProperties.offset": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/GraphicsDeviceProperties",
+            "size": 8
+          },
+          "pattern": "48 8D 81 {vfx/device.properties:d32} C3"
+        }
+      ]
+    },
+    "vfx/GpuBufferCreate": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 81 EC 88 00 00 00 4C 8B CA 66 C7 40 18 00 00 48 8B D1 4C 8D 40 18 48 8D 48 C8 E8 ?? ?? ?? ?? 48 8B 00 48 81 C4 88 00 00 00 C3"
+        }
+      ]
+    },
+    "vfx/OffsetAllocatorInit": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 48 83 EC 30 41 8B F9 41 8B D8 48 8B EA 48 8B F1 E8 ?? ?? ?? ?? 8D 47 02 89 5E 08 89 46 0C 48 89 2E"
+        }
+      ]
+    },
+    "@vfx/CreateSystem.data_store": {
+      "comment": "The effects' data store: a buffer of 0x80000 bytes, a view of all of it, and an allocator of 0x80000 bytes in 0x800 blocks (data_store_hook.cpp, docs/re/vfx.md 11).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 ?? 00 00 08 00 89 4D ?? 48 8D 54 24 ?? 66 C7 44 24 ?? 03 01 0F 1F 44 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 ?? 89 4D ?? 48 3B D0 75 EA 48 8B 8B ?? ?? ?? ?? 48 8D 54 24 ?? 44 88 6D ?? E8 {vfx/GpuBufferCreate:rel32} 48 8B 93 ?? ?? ?? ?? 48 8D 4C 24 ?? 48 89 83 ?? ?? ?? ?? 4C 8B C0 4C 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8B {vfx/sys.data_store:d32} 41 B9 00 08 00 00 41 B8 00 00 08 00 48 8B D6 0F 10 00 0F 11 83 ?? ?? ?? ?? E8 {vfx/OffsetAllocatorInit:rel32}"
+        }
+      ]
+    },
+    "vfx/DataStoreBufferReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 ?? 00 00 08 00 89 4D ?? 48 8D 54 24 ?? 66 C7 44 24 ?? 03 01 0F 1F 44 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 ?? 89 4D ?? 48 3B D0 75 EA 48 8B 8B ?? ?? ?? ?? 48 8D 54 24 ?? 44 88 6D ?? E8 {vfx/GpuBufferCreate:rel32} 48 8B 93 ?? ?? ?? ?? 48 8D 4C 24 ?? 48 89 83 ?? ?? ?? ?? 4C 8B C0 4C 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8B {vfx/sys.data_store:d32} 41 B9 00 08 00 00 41 B8 00 00 08 00 48 8B D6 0F 10 00 0F 11 83 ?? ?? ?? ?? E8 {vfx/OffsetAllocatorInit:rel32}",
+          "offset": 72
+        }
+      ]
+    },
+    "vfx/DataStoreAllocatorReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 ?? 00 00 08 00 89 4D ?? 48 8D 54 24 ?? 66 C7 44 24 ?? 03 01 0F 1F 44 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 ?? 89 4D ?? 48 3B D0 75 EA 48 8B 8B ?? ?? ?? ?? 48 8D 54 24 ?? 44 88 6D ?? E8 {vfx/GpuBufferCreate:rel32} 48 8B 93 ?? ?? ?? ?? 48 8D 4C 24 ?? 48 89 83 ?? ?? ?? ?? 4C 8B C0 4C 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8B {vfx/sys.data_store:d32} 41 B9 00 08 00 00 41 B8 00 00 08 00 48 8B D6 0F 10 00 0F 11 83 ?? ?? ?? ?? E8 {vfx/OffsetAllocatorInit:rel32}",
+          "offset": 143
+        }
+      ]
+    },
+    "@vfx/Activate.data_block": {
+      "comment": "Loading an effect: a block of VfxResource+0x30 bytes; without room the oldest effect nobody uses goes, until none is left.",
+      "find": [
+        {
+          "pattern": "41 83 7E 30 00 0F 84 ?? ?? ?? ?? 83 7E 58 00 0F 85 ?? ?? ?? ?? 45 8B 46 30 48 8D 85 ?? ?? ?? ?? 41 B9 01 00 00 00 48 89 44 24 20 48 8D 54 24 30 C6 85 ?? ?? ?? ?? 00 48 8D 8F {vfx/sys.data_store:d32} E8 ?? ?? ?? ?? 80 7C 24 30 00 74 ?? 83 BF {vfx/sys.idle_count:d32} 00 74 ?? 8B 87 ?? ?? ?? ??"
+        }
+      ]
     }
   },
   "features": {
@@ -447,6 +689,33 @@
         "vfx/fxc.render"
       ]
     },
+    "vfx.usage": {
+      "symbols": [
+        "@vfx/FxPlayAt.insert",
+        "@vfx/FxPoolInsert.counts",
+        "@vfx/FxPoolInit.capacity",
+        "vfx/SceneDestroy",
+        "@vfx/SceneDestroy.count",
+        "@vfx/SceneSimPool.place",
+        "@vfx/SceneSimPool.capacity",
+        "@vfx/SimAlloc.count"
+      ],
+      "constants": [
+        "vfx/render.holder",
+        "vfx/holder.scene",
+        "vfx/fxc.render",
+        "vfx/fxc.pool",
+        "vfx/pool.live",
+        "vfx/pool.peak",
+        "vfx/pool.chunks",
+        "vfx/pool.chunk_capacity",
+        "vfx/scene.instance_capacity",
+        "vfx/scene.instance_live",
+        "vfx/scene.sim",
+        "vfx/sim.capacity",
+        "vfx/sim.live"
+      ]
+    },
     "caps.vfx.expansion_sites": {
       "symbols": [
         "caps/VfxCreateSystem",
@@ -479,6 +748,58 @@
         "caps/vfx.pending_bits",
         "caps/vfx.pending_count",
         "caps/vfx.init_state"
+      ]
+    },
+    "vfx.texture_pool": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "vfx/TextureLoaderCreate",
+        "@vfx/TextureLoaderCreate.config",
+        "@vfx/TextureLoaderCreate.refused",
+        "vfx/TextureLoaderEffectsReturn"
+      ],
+      "constants": [
+        "vfx/texture_config.pool",
+        "vfx/texture_config.skip",
+        "vfx/texture_config.slots"
+      ]
+    },
+    "vfx.texture_memory": {
+      "symbols": [
+        "vfx/GraphicsTextureSettings",
+        "vfx/GraphicsDeviceProperties",
+        "@vfx/GraphicsDeviceProperties.offset"
+      ],
+      "constants": [
+        "vfx/device.properties",
+        "vfx/device_properties.memory"
+      ]
+    },
+    "vfx.data_store": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "@vfx/CreateSystem.data_store",
+        "vfx/GpuBufferCreate",
+        "vfx/OffsetAllocatorInit",
+        "vfx/DataStoreBufferReturn",
+        "vfx/DataStoreAllocatorReturn"
+      ],
+      "constants": [
+        "vfx/sys.data_store"
+      ]
+    },
+    "vfx.data_use": {
+      "symbols": [
+        "@vfx/Activate.data_block"
+      ],
+      "constants": [
+        "vfx/sys.data_store",
+        "vfx/sys.idle_count",
+        "caps/vfx.pending",
+        "caps/vfx.pending_bits",
+        "vfx/sys.vfx_table",
+        "vfx/vfx_slot.resource",
+        "vfx/map.vals"
       ]
     }
   }

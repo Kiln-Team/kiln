@@ -6607,6 +6607,7 @@
       "reasonModChanged": "la mod è cambiata dall'ultima compilazione",
       "reasonGameChanged": "il gioco è stato aggiornato dall'ultima compilazione",
       "reasonLastFailed": "la sua ultima compilazione è fallita",
+      "reasonNewerKiln": "richiede un Kiln più recente di quello con cui è stata compilata",
       "reasonFilesGone": "i suoi file compilati non ci sono più o sono stati modificati",
       "reasonAsked": "l'hai chiesto tu",
       "notCookedText": "{name}:\n{error}",
@@ -8166,7 +8167,7 @@
     },
     "settings": {
       "show": "Mostra la pagina Community",
-      "showHint": "Il Discord di Kiln nel launcher. Spento nasconde la pagina, la sua scheda Deck e ogni Invia al supporto Kiln, e il launcher smette di fare qualsiasi cosa con Discord."
+      "showHint": "Il Discord di Kiln nel launcher. Spento nasconde la pagina, la sua scheda Deck e ogni «Invia al supporto Kiln», e il launcher smette di fare qualsiasi cosa con Discord."
     },
     "reports": {
       "title": "I tuoi report",
@@ -9057,7 +9058,10 @@
       "flowTitle": "Installazione del pacchetto su {server}",
       "stepPack": "Installazione del pacchetto sul server",
       "runningTitle": "Il server è in esecuzione",
-      "running": "Si ferma per l'installazione e riparte dopo (ti viene chiesto prima)."
+      "running": "Si ferma per l'installazione e riparte dopo (ti viene chiesto prima).",
+      "kilnHas": "Questo server ha Kiln {version}.",
+      "kilnNone": "Questo server non ha ancora Kiln.",
+      "kilnUnknown": "Non si sa quale versione di Kiln abbia questo server."
     }
   },
   "editor": {
@@ -10299,6 +10303,26 @@
           "other": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
         }
       },
+      "creature-room": {
+        "title": "Quasi non c’è più spazio per altre creature delle mod",
+        "text": "Il gioco ha un numero fisso di posti per i modelli di creatura e per le sequenze di azioni (ciò che fa una creatura quando è ferita, stordita o muore), e le mod li occupano quasi tutti. Una creatura o un’animazione di una mod che non ci sta più viene rifiutata.",
+        "template": "Modelli di creatura: {templateLeft} liberi su {templateOf}.",
+        "templateUsers": "Usano più modelli: {templateUsers}.",
+        "sequence": "Sequenze di azioni: {sequenceLeft} libere su {sequenceOf}.",
+        "sequenceUsers": "Usano più sequenze di azioni: {sequenceUsers}."
+      },
+      "effect-textures": {
+        "title": "Effetti invisibili: non c’è spazio per le loro texture",
+        "text": "Il gioco tiene le texture di tutti gli effetti in un unico blocco di memoria grafica, e non ci sono state tutte. Alcuni effetti, del gioco o di una mod, restano invisibili.",
+        "texture": "La prima rimasta fuori: {texture}.",
+        "mods": "Mod con più texture per effetti: {mods}."
+      },
+      "effect-data": {
+        "title": "Effetti invisibili: non c’è spazio per i loro dati",
+        "text": "Il gioco tiene i dati di tutti gli effetti caricati in un unico blocco di memoria grafica, e non ci sono stati tutti. Alcuni effetti, del gioco o di una mod, restano invisibili.",
+        "effect": "Il primo rimasto fuori: {effect}.",
+        "mods": "Mod con più dati di effetti: {mods}."
+      },
       "missing-content": {
         "title": "Un mondo è stato caricato senza contenuti delle mod con cui era stato salvato",
         "text": "Il mondo è stato salvato con queste cose delle mod, e questo avvio non le ha. Ciò che di esse era nel mondo, il gioco l'ha tralasciato, con tutto il suo contenuto, e il prossimo salvataggio del mondo lo rende definitivo. Se hai rimosso la mod di proposito, non devi fare nulla.",
@@ -10316,6 +10340,17 @@
         "worldsNote": "Salvataggi locali interessati: {worlds}.",
         "cappedTitle": "L'espansione della memoria di costruzione ha raggiunto il limite",
         "capped": "Nell’ultima sessione Kiln non ha potuto aumentare la memoria per le costruzioni. Controlla la RAM disponibile e il limite {setting} in {config}. Se hai impostato {setting} manualmente, il valore potrebbe essere troppo basso."
+      },
+      "embervale-toolkit": {
+        "title": "L'Embervale Toolkit è installato",
+        "text": "{file} nella cartella del gioco appartiene all'Embervale Toolkit. Nessuno l'ha provato insieme a Kiln.",
+        "probablyTitle": "L'Embervale Toolkit è probabilmente installato",
+        "probably": "Kiln non conosce {file}, ma accanto c'è {sign}, quindi l'Embervale Toolkit è probabilmente installato. Se hai rimosso il toolkit, {file} è di un'altra mod. Nessuno ha provato il toolkit insieme a Kiln.",
+        "here": "L'Embervale Toolkit è nella cartella del gioco ({toolkitFile}).",
+        "hereProbably": "L'Embervale Toolkit è probabilmente nella cartella del gioco: Kiln non conosce {toolkitFile}, e accanto c'è {toolkitSign}.",
+        "writerLikely": "Se usi i suoi Tweaks o Creations, sono la causa probabile, perché modificano questi file. Kiln non può sapere chi li ha scritti. Cosa aiuta: disattivali nel toolkit, oppure fai verificare i file a Steam.",
+        "writerAlso": "Anche i suoi Tweaks e Creations possono modificare questi file.",
+        "again": "La verifica di Steam toglie Tweaks e Creations da questi file. Se li reinstalli nel toolkit, questo messaggio può ricomparire."
       },
       "compat-layers": {
         "title": "Le impostazioni di compatibilità di Windows sono attive per {programs}",
@@ -10352,6 +10387,9 @@
         "shroudforgeOffServer": "Rimuovi la cartella manuale di {mods} da mods/ sul server.\nAggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva, quindi riavvia il server."
       },
       "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate.",
+      "creature-room": "Per vedere quanto usa ogni mod, un amministratore scrive /kiln.templates nella chat.\nSe delle creature di una mod mancano o non reagiscono, disattiva o rimuovi una delle mod che ne usano di più, poi riavvia.",
+      "effect-textures": "Chiudi il gioco e riavvialo. Ciò che non ci stava viene caricato di nuovo.\nAggiorna le tue mod: una versione più recente può usare texture più piccole.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
+      "effect-data": "Chiudi il gioco e riavvialo.\nAggiorna Kiln e le tue mod.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "missing-content": {
         "copied": "Chiudi il gioco o ferma il server. Non continuare prima a giocare in questo mondo: la copia non contiene nulla di ciò che succede dopo.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nNella pagina dei salvataggi (per un server: nella sua pagina Backup) ripristina la copia indicata come \"copia di sicurezza per i contenuti delle mod\". Rimette solo questo mondo.\nAvvia di nuovo con Kiln.",
         "notCopied": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",

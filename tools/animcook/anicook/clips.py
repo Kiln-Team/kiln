@@ -3,10 +3,11 @@
 (root motion) and AnimationSequenceContainer with a SequenceResource (events). Formats: docs/re/npc-internals.md 2.1-2.3."""
 import math
 import struct
+import uuid
 
 from kfc import anim
 
-from .gltfdoc import compose, qinv, qmul, qnorm, qrot, to_game
+from .gltfdoc import Doc, compose, qinv, qmul, qnorm, qrot, to_game
 from .skeleton import SYNTHETIC_ROOT
 
 FPS = 60
@@ -147,7 +148,6 @@ def animated_joints(path, animations=None, retarget_map=None):
     """The joints a glTF file's animations move, by node name ({name: [animation, ...]}): every animation, or the named ones. With a retarget's
     "map" (its source joint -> target joint; equal names pair by themselves) the names are the target skeleton's. tools/modelcook refuses a model
     whose bone chain swings a joint that a clip of its skeleton animates (cook/chains.py: a swinging joint carries no animation)."""
-    from .gltfdoc import Doc
     doc = Doc(path)
     out = {}
     for name, chans in doc.animations().items():
@@ -165,7 +165,7 @@ def sample_animation(doc, anim_name, skel):
     anims = doc.animations()
     if anim_name not in anims:
         raise ClipError(f"{doc.path.name}: no animation {anim_name!r} (has {', '.join(anims) or 'none'})")
-    chans = anims[anim_name]
+    chans = dict(anims[anim_name])  # decodes this animation, no other
     node_of_joint = []
     for j, name in enumerate(skel.names):
         node = doc.by_name.get(name)
@@ -194,6 +194,32 @@ def sample_animation(doc, anim_name, skel):
     n = max(1, round((t1 - t0) * FPS))
     frames = [sample_track(doc, chans, skel, node_of_joint, f, n, t0, t1) for f in range(n + 1)]
     return frames, n
+
+
+def make_clip(doc, anim_name, skel, retarget=None, loop=None, tolerance=None, root_motion=None):
+    """One clip of a glTF animation: cook_clip, or with a retarget's plan the animation sampled on its own rig and moved onto `skel`."""
+    if retarget is None:
+        return cook_clip(doc, anim_name, skel, loop=loop, tolerance=tolerance, root_motion=root_motion)
+    frames, n = sample_animation(doc, anim_name, retarget.src)
+    return finish_clip([retarget.frame(f) for f in frames], n, skel, anim_name, loop=loop, tolerance=tolerance, root_motion=root_motion)
+
+
+def helper_clips(step):
+    """The work of a helper process on the clips of a step (modelcook's cook/pool.py). step: its glTF file, skeleton and retarget plan; the file is
+    read once. A job: (animation, loop, tolerance, root motion)."""
+    path, skel, retarget = step
+    doc = None
+
+    def piece(jobs):
+        nonlocal doc
+        for anim_name, loop, tolerance, root_motion in jobs:
+            try:
+                doc = doc or Doc(path)
+                yield make_clip(doc, anim_name, skel, retarget, loop, tolerance, root_motion)
+            except Exception:  # the cook makes this clip itself, and says what is wrong as it always does
+                yield None
+
+    return piece
 
 
 def finish_clip(frames, n, skel, anim_name, loop=None, tolerance=None, root_motion=None):
@@ -227,8 +253,9 @@ def finish_clip(frames, n, skel, anim_name, loop=None, tolerance=None, root_moti
     return raw, info, rm, lv
 
 
-def event_sequence_value(types, dec, name, events, length_s):
-    """A SequenceResource from an event list: {at, sound | vfx | foot | noise, slot, ...}. Times in seconds."""
+def event_sequence_value(types, dec, name, events, length_s, id_of=None):
+    """A SequenceResource from an event list: {at, sound | vfx | foot | noise | ground, slot, ...}. Times in seconds.
+    `id_of(i)` gives event i its own id where the game's event type has one (ground)."""
     def zero(tn):
         t = types.get(tn)
         return dec.decode(t, b"\0" * t["size"])
@@ -256,8 +283,20 @@ def event_sequence_value(types, dec, name, events, length_s):
             t = "keen::actor::TriggerNoiseEvent"
             v = zero(t)
             v["range"] = float(e["noise"])
+        elif "ground" in e:
+            # the game casts a ray down from the slot and plays its own sound and effect for what it hits
+            t = "keen::EnvironmentEffectNotifierEvent"
+            v = zero(t)
+            kinds = [x["name"] for x in types.get("keen::EnvironmentEffectType")["values"] if x["name"] != "Count"]
+            if e["ground"] not in kinds:
+                raise ClipError(f"event {i}: ground is one of {', '.join(kinds)}")
+            v.update(environmentEffectType=e["ground"], rayOffsetY=float(e.get("rayOffsetY", 0.5)), rayLength=float(e.get("rayLength", 1.5)),
+                     eventGuid=id_of(i) if id_of else str(uuid.uuid5(uuid.NAMESPACE_URL, f"kiln:{name}:event:{i}")))
+            v["slot"] = e.get("slot", "Root")
+            if "attach" in v:
+                v["attach"] = bool(e.get("attach", True))
         else:
-            raise ClipError(f"event {i}: needs sound, vfx, foot or noise")
+            raise ClipError(f"event {i}: needs sound, vfx, foot, noise or ground")
         v["time"] = ns
         if "notifierOffset" in v:
             v["notifierOffset"]["orientationOffset"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}

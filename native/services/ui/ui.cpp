@@ -38,6 +38,7 @@
 #include "scene_surface.h"
 #include "surface_shader.h"
 #include "mesh_glow.h"
+#include "model_colors.h"
 #include "overlay.h"
 #include "gpu_frames.h"
 #include "native_images.h"
@@ -1091,6 +1092,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
     overlay::init();        // whole-character overlays: lazy hooks on the first layers
+    mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
         game_ready();
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
@@ -1134,7 +1136,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             game_unload();
             return KILN_ERR_UNAVAILABLE;
         }
-        logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked)");
+        using load_hook::Seen;
+        if (load_hook::g_seen_w == Seen::through_ex_w && load_hook::g_seen_a == Seen::through_ex_w) {
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked)");
+        } else {  // CrossOver (load_hook.h)
+            const auto how = [](Seen s) {
+                return s == Seen::through_ex_w ? "goes through it" : s == Seen::own_hook ? "hooked too" : "NOT hooked: its loads are not seen";
+            };
+            logf(KILN_LOG_INFO, "ui: waiting for the game to load vulkan-1.dll (LoadLibraryExW hooked; not every load of this Wine goes "
+                 "through it: LoadLibraryW %s, LoadLibraryA %s)", how(load_hook::g_seen_w), how(load_hook::g_seen_a));
+        }
     }
     if (game) api->register_service(owner, KilnStr{KILN_UI_TICK_SERVICE, sizeof(KILN_UI_TICK_SERVICE) - 1}, &kTickTable);
     api->register_service(owner, KilnStr{KILN_RENDER_SERVICE, sizeof(KILN_RENDER_SERVICE) - 1}, render_table());

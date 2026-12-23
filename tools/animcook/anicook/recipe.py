@@ -18,16 +18,18 @@ The cook needs no installed game unless a step names an input: new resources are
 assets/cooked folder or a folder in it; another place is refused: out_dir); next to each resource a JSON sidecar says what it holds
 (`<name>.skeleton.json`, `<name>.graph.json`, `clips.json`). The report is written there too.
 """
+import functools
 import hashlib
 import json
 from pathlib import Path
 
+from cook import pool  # tools/modelcook
 from kfc import anim
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
-from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, furniture as F, graphgen as G, retarget as RT, skeleton as K
+from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, feet as FT, furniture as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -36,7 +38,7 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 STEP_KEYS = {
     "skeleton": {"tool", "op", "comment", "name", "gltf", "skin", "root", "guid", "mode"},
     "clips": {"tool", "op", "comment", "skeleton", "gltf", "clips", "tolerance", "retarget"},  # gltf: needed by clips without "from"
-    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture"},
+    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture", "feet"},
 }
 CLIP_KEYS = {"animation", "loop", "rootMotion", "events", "guid", "mode", "tolerance", "comment"} | CO.KEYS
 HIER = "keen::ModelHierarchyResource"
@@ -44,7 +46,7 @@ JOINT_ANIM = "keen::JointAnimation"
 GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
 ACTOR_SEQUENCE = "keen::actor::ActorSequenceResource"
 USED_TYPES = (HIER, JOINT_ANIM, GRAPH, "keen::RootMotionAnimation", "keen::LveAnimation", "keen::AnimationSequenceContainer", "keen::SequenceResource",
-              "keen::anim_graph::BoneMaskResource")
+              "keen::anim_graph::BoneMaskResource", FT.SETTINGS_TYPE)
 
 
 class RecipeError(Exception):
@@ -57,6 +59,25 @@ def sha256(b):
 
 def tool_of(doc, st):
     return st.get("tool", doc.get("tool", "modelcook"))
+
+
+def made_source(name, raw, sk, rm, sequences):
+    """A clip this recipe made, as the source of a later "from" and for the poses of a lid or a door (furniture.py). Its bytes are all that is kept until
+    then: hundreds of decoded clips take a gigabyte."""
+    return CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=sequences)
+
+
+def helpers_end(step):
+    """For the clips step: whatever ends it, an error or Ctrl+C too, also ends the helper processes it started (self.farm)."""
+    def run(self, st):
+        self.farm = None
+        try:
+            return step(self, st)
+        finally:
+            if self.farm:
+                self.farm.close()
+
+    return run
 
 
 def own_steps(doc):
@@ -183,6 +204,7 @@ class Run:
         self.mod = mod_id(self.doc, self.p)
         self.files, self.entries, self.reports = {}, [], []
         self.skeletons, self.clips, self.inputs = {}, {}, {}
+        self.legs_made, self.feet_settings = set(), {}  # skeletons the cook gave legs; solver name -> its settings
         self.side = {"format": 1, "tool": TOOL, "mod": self.mod, "clips": {}}
         for iid, spec in self.doc.get("inputs", {}).items():
             self.inputs[iid] = spec
@@ -220,11 +242,39 @@ class Run:
         sk = K.from_gltf(doc, skin=st.get("skin"), root=st.get("root"))
         guid = st.get("guid") or G.derive(self.mod, "skeleton", name)
         sk.guid = guid
-        raw = self.encode(HIER, sk.value(guid))
+        hung = self.legs_for(name, sk)
+        raw = self.encode(HIER, sk.value(guid) if hung is None else FT.skeleton_value(sk, hung, guid))
         self.emit(f"{name}.skeleton", HIER, guid, raw, st.get("mode", "new"))
-        self.files[f"{self.out}/{name}.skeleton.json"] = json.dumps(sk.to_json(guid), indent=1).encode() + b"\n"
-        self.skeletons[name] = sk
+        self.files[f"{self.out}/{name}.skeleton.json"] = json.dumps((hung or sk).to_json(guid), indent=1).encode() + b"\n"
+        self.skeletons[name] = sk  # as the model has it: clips, layers and slots say where joints stand in the body
         return {"op": "skeleton", "name": name, "guid": guid, "joints": len(sk), "hierarchyHash": f"0x{sk.hierarchy_hash:016x}", "bytes": len(raw), "ok": True}
+
+    def legs_for(self, name, sk):
+        """The skeleton with legs, when a graph of it has "feet" and its joints don't hang that way yet (feet.py); else None. The skeleton is one
+        for all its graphs, so then every one of them makes the same legs."""
+        graphs = [st for _, st in own_steps(self.doc) if st["op"] == "graph" and st.get("skeleton") == name]
+        hung = first = None
+        for st in graphs:
+            if st.get("feet") is None:
+                continue
+            try:
+                made = FT.legs_of(FT.read(st["feet"]), sk)
+            except FT.FeetError as e:
+                raise RecipeError(f"graph {st['name']}: {e}") from e
+            if made is not None:
+                if hung is not None and (made.parents, made.rest) != (hung.parents, hung.rest):
+                    raise RecipeError(f"graph {st['name']}: its \"feet\" hang skeleton {name!r} otherwise than graph {first}'s: one skeleton has one set of legs")
+                hung, first = made, st["name"]
+        if hung is None:
+            return None
+        for st in graphs:
+            if "raw" in st or st.get("feet") is None or FT.legs_of(FT.read(st["feet"]), sk) is None:
+                raise RecipeError(f"graph {st['name']}: graph {first}'s \"feet\" hang the joints of skeleton {name!r} on each other, so every graph of it "
+                                  "needs the same \"feet\" (\"legs\" and \"along\"; \"off\" may differ)" +
+                                  (": a raw graph has none" if "raw" in st else
+                                   ": a lid or a door takes none, give it a skeleton of its own" if "furniture" in st else ""))
+        self.legs_made.add(name)
+        return hung
 
     def skeleton_ref(self, ref):
         if isinstance(ref, str) and ref.startswith("@"):
@@ -237,6 +287,7 @@ class Run:
             raise RecipeError(f"skeleton {ref!r} is not made by an earlier step (has {', '.join(self.skeletons) or 'none'})")
         return self.skeletons[ref]
 
+    @helpers_end
     def clips_step(self, st):
         sk = self.skeleton_ref(st["skeleton"])
         authored = any("from" not in c for c in st["clips"].values())
@@ -253,7 +304,12 @@ class Run:
         sources = self.__dict__.setdefault("clip_sources", {})  # clips this recipe made, as sources of a later "from"
         results = []
         ok = True
+        farm, at = self.side_by_side(st, doc, sk, rt)
+        total = sum(len(s["clips"]) for _, s in own_steps(self.doc) if s["op"] == "clips")
         for name, c in st["clips"].items():
+            if total > 1:
+                self.said = getattr(self, "said", 0) + 1
+                print(f"animcook: clip {self.said} of {total}", flush=True)
             rm_cfg = c.get("rootMotion")
             if rm_cfg is True:
                 rm_cfg = {}
@@ -262,12 +318,9 @@ class Run:
             try:
                 if "from" in c:
                     raw, info, rm, lv, seqs = self.reworked_clip(name, c, sk, tol, rm_cfg)
-                elif rt is None:
-                    raw, info, rm, lv = C.cook_clip(doc, c.get("animation", name), sk, loop=c.get("loop"), tolerance=tol, root_motion=rm_cfg)
                 else:
-                    src_frames, n = C.sample_animation(doc, c.get("animation", name), rt.src)
-                    raw, info, rm, lv = C.finish_clip([rt.frame(f) for f in src_frames], n, sk, c.get("animation", name), loop=c.get("loop"),
-                                                      tolerance=tol, root_motion=rm_cfg)
+                    made = farm.result(at[name]) if farm else None
+                    raw, info, rm, lv = made or C.make_clip(doc, c.get("animation", name), sk, rt, c.get("loop"), tol, rm_cfg)
             except (C.ClipError, RT.RetargetError, CO.OpError) as e:
                 raise RecipeError(f"clip {name}: {e}") from e
             ref = c.get("guid")
@@ -286,7 +339,8 @@ class Run:
             events = c.get("events") or []
             seq_values = []
             if events:
-                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"])]
+                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"],
+                                                     id_of=lambda i: G.derive(self.mod, "clip-event", f"{name}.{i}"))]
             elif seqs:
                 seq_values = [dict(s, name=f"anim_{name}") for s in seqs]
             if seq_values:
@@ -308,12 +362,46 @@ class Run:
             self.clips[name] = {"guid": guid, "duration": info["duration"], "loop": info["loop"], "rootMotion": rm is not None,
                                 "rootRotation": rot, "events": bool(seq_values), "skeleton": sk.guid}
             self.side["clips"][name] = dict(self.clips[name], frames=info["frames"], bytes=info["bytes"])
-            sources[name] = CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=seq_values)
+            if any("ground" in e for e in events):
+                self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
+            sources[name] = functools.partial(made_source, name, raw, sk, rm, seq_values)  # decoded if something reads it (made_clip)
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
         if rt is not None:
             out["retarget"] = rt.report()
         return out
+
+    def side_by_side(self, st, doc, sk, rt):
+        """The step's clips that come from its glTF don't know of each other: helpers may make them (modelcook's cook/pool.py; KILN_COOK_JOBS). A clip
+        "from" another is made here, in its turn, when that one is there. -> (the pool.Farm or None, {clip name: its job})."""
+        try:
+            wanted = pool.setting()
+        except ValueError as e:
+            raise RecipeError(str(e)) from e
+        jobs, at = [], {}
+        if doc is None or wanted == 1:
+            return None, at
+        try:
+            for name, c in st["clips"].items():
+                if "from" not in c:
+                    rm_cfg = c.get("rootMotion")
+                    jobs.append((c.get("animation", name), c.get("loop"), dict(st.get("tolerance") or {}, **(c.get("tolerance") or {})),
+                                 {} if rm_cfg is True else rm_cfg))
+                    at[name] = len(jobs) - 1
+        except (TypeError, ValueError, AttributeError):
+            return None, {}  # a clip that is not written as one: said in its turn
+        if not wanted and len(jobs) < 8:  # a few clips are made sooner than helpers start
+            return None, {}
+        size = sum(map(len, doc.buffers))
+        self.farm = pool.start(C.helper_clips, (str(self.dir / st["gltf"]), sk, rt), jobs, wanted, size, tool=TOOL, each=pool.PER_HELPER + size)
+        return self.farm, at
+
+    def made_clip(self, name):
+        """A clip this recipe made, decoded: once, when the first "from" or lid or door asks for it."""
+        src = self.clip_sources[name]
+        if callable(src):
+            src = self.clip_sources[name] = src()
+        return src
 
     def clip_source(self, ref, sk):
         """A clip a "from" or a blend's "with" names: "@input" (one of the game's clips, with its root motion and events) or a clip this
@@ -325,7 +413,7 @@ class Run:
             if ref not in sources:
                 raise RecipeError(f"no clip {ref!r}: name an input \"@...\" of type {JOINT_ANIM} or a clip an earlier entry or step made "
                                   f"(made so far: {', '.join(sources) or 'none'})")
-            return sources[ref]
+            return self.made_clip(ref)
         if ref in sources:
             return sources[ref]
         guid = self.input_guid(ref, JOINT_ANIM)
@@ -413,6 +501,13 @@ class Run:
         guid = st.get("guid") or G.derive(self.mod, "graph", name)
         if isinstance(guid, str) and guid.startswith("@"):
             guid = self.input_guid(guid, GRAPH)
+        feet = None
+        if st.get("feet") is not None:
+            if "raw" in st:
+                raise RecipeError(f"graph {name}: feet: a raw graph is written node by node, the solver with it")
+            feet = FT.read(st["feet"])
+            if FT.legs_of(feet, sk) is not None and st["skeleton"] not in self.legs_made:
+                raise RecipeError(f"graph {name}: feet: the joints don't hang on each other, and {st['skeleton']!r} is not a skeleton this recipe makes")
         if "raw" in st:
             if st.get("flightRoles") is not None:
                 raise RecipeError(f"graph {name}: flightRoles require declared, cooked states")
@@ -421,8 +516,8 @@ class Run:
             masks = []
         else:
             clips = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
-            comp = (F.Compiler(self.mod, name, st, sk, clips, self.__dict__.get("clip_sources", {})) if "furniture" in st
-                    else G.Compiler(self.mod, name, st, sk, clips))
+            comp = (F.Compiler(self.mod, name, st, sk, clips, self.made_clip) if "furniture" in st
+                    else G.Compiler(self.mod, name, st, sk, clips, feet=feet, make_legs=st["skeleton"] in self.legs_made))
             if st.get("flightRoles") is not None:
                 try:
                     B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")
@@ -433,15 +528,22 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
+        if refused:
+            raise RecipeError(f"graph {name}: {said}")
+        if said:
+            info["warnings"].append(f"graph {name}: {said}")
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
             self.emit(f"mask_{mname}", "keen::anim_graph::BoneMaskResource", mg, self.encode("keen::anim_graph::BoneMaskResource", mv))
         if "furniture" in st:
             info["furniture"] = self.furniture(comp, st, sk, guid, raw)
+        if feet:
+            self.emit_feet_settings(name, feet, value["feetIKSettingsReference"])
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
-        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
+        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings", "poses") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
 
     def furniture(self, comp, st, sk, guid, raw):
         """What Kiln.Blocks checks of a lid's or a door's graph (furniture.metadata): the bytes this cook made for it, and from what."""
@@ -452,13 +554,24 @@ class Run:
                 parts.append((role, kind, g, made[kind, g]))
         return F.metadata(comp, sk, parts, F.source_hash(self.mod, st, [s for _, s in own_steps(self.doc)], self.inputs, self.dir))
 
+    def emit_feet_settings(self, graph, feet, guid):
+        """The solver's numbers, once for each solver: graphs of one creature share it."""
+        solver = feet["solver"] or graph
+        if solver not in self.feet_settings:
+            self.feet_settings[solver] = feet["settings"]
+            self.emit(f"feet_{solver}", FT.SETTINGS_TYPE, guid, self.encode(FT.SETTINGS_TYPE, feet["settings"]))
+        elif self.feet_settings[solver] != feet["settings"]:
+            raise RecipeError(f"graph {graph}: feet.settings differ from another graph's of the solver {solver!r}: one solver has one set")
+
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]
         where = f"graph {name}"
         roles, pending = {}, []
         event_type = "keen::actor::SetAnimationEvent"
         for role, loop in B.FLIGHT_ROLES.items():
-            state = mapping[role]
+            state = mapping.get(role)
+            if state is None:
+                continue  # left out, which check_flight_roles allows where the mod picks the looks
             identity = states[state]
             if not identity["guid"] or identity["guid"] == "00000000-0000-0000-0000-000000000000":
                 raise RecipeError(f"{where}, flightRoles.{role}: state {state!r} has no GUID for the native sequence")
@@ -532,17 +645,17 @@ class Run:
         missing = [e for e in normal if (e["kind"], e["file"]) not in have]
         mismatched = [e for e in normal if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
         if update_manifest and (missing or mismatched or eager or deferred_files and not mp.exists()):
-            keys = {(e["kind"], e["file"]) for e in normal}
-            man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in keys] + normal
+            man["entries"] = CP.placed(man.get("entries", []), normal)
             CP.write(mp, (json.dumps(man, indent=2) + "\n").encode())
             missing, mismatched = [], []
         missing += body_missing
         mismatched += body_mismatched + ([] if update_manifest else eager)
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
-        rep = {"recipe": str(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
+        rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
                "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:
             CP.write(report_file, report_bytes)

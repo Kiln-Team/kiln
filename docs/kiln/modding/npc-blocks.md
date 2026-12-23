@@ -70,28 +70,15 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Hit` | Plays over everything when it is hit (the engine's hit overlay). With `Reference` it adds to what plays |
 | `Stagger` | What a hit reaction, a stun or a parry plays over the whole body. Default: `Hit`'s clip once, else Idle. `Stun` defaults to it, `Dead` to Idle, held |
 | `States` | Your own: `[new AnimState("slam")] = new Clip("Attack") { Speed = 1.2 }`, in JSON `"slam": { "clip": "Attack", "speed": 1.2 }`. `Then` moves on to another state when the clip ends |
-| `FlightRoles` | The five authored animation roles of a creature cloned from a native flying template |
-| `Layers` | More clips over the states, always or on an overlay |
+| `FlightRoles` | Names the states of a creature that flies, and who picks its looks ([Flying creatures](#flying-creatures)) |
+| `Layers` | More clips over the states: always, on an overlay, or [one per state](animations.md#a-layer-with-states-of-its-own) |
+| `Feet` | The game's foot solver under the creature, so that its feet stand on the ground ([Foot solvers](animations.md#foot-solvers)); for a graph the cook makes from your clips |
 | `Skeleton` | The skeleton's name, the file's name by default: a body and an animation share a skeleton when they name the same one |
 | `Retarget` | The clips are authored on a rig of their own (an animation pack, another tool's skeleton): they play on `Skeleton`, a body's, by pairing joints. See below |
 
 A clip is a glTF animation's name. A state machine takes at most 34 transitions: the cook nests machines past that, and you list states.
-
-For a creature that uses a native flying template, put `flightRoles` beside the animation's `states` in `blocks/*.json`.
-Use the exact state names for that graph. Set `grounded` to `Idle`, `takeoff` and `touchdown` to one-shot states,
-and `hover` and `forward` to looping states. Each role uses a single clip. Looping flight roles move through native
-flight control, so author them without root motion. The cook names a missing or invalid role and uses the current
-game's reflection to cook native sequence bindings. `CreatureHandle.FlightStates` provides the resolved state IDs.
-
-```json
-"flightRoles": {
-  "grounded": "Idle",
-  "takeoff": "TakeOff",
-  "hover": "Hover",
-  "forward": "Forward",
-  "touchdown": "TouchDown"
-}
-```
+A state with `Timed = true` (`"timed": true`) can begin at the same moment as a player's pose, on every screen
+([playeranim.md](../services/playeranim.md#two-bodies-from-one-moment)).
 
 **Clips from another rig.** An animation pack rarely uses your body's joint names or proportions. Point `Clips` at the pack, `Skeleton` at the body's
 skeleton, and pair the joints:
@@ -105,6 +92,81 @@ skeleton, and pair the joints:
 Joints of the same name pair by themselves. The rigs may differ in bone lengths and rest orientations, as long as both rest poses show the same posture
 (a T-pose for a T-pose); when the pack's rest pose doesn't, `reference` names a frame of it that does. Body joints with no pair keep their rest pose. The hips'
 travel is scaled by the rigs' hip heights (`scale` sets it). What each field does: [animations.md](animations.md#retargeting).
+
+### Flying creatures
+
+`looks`, `ai.flight` and flying on a ground base are new in 0.2.0-dev.33.28 and experimental: they can still change.
+
+Put `flightRoles` beside the animation's `states` in `blocks/*.json`, with the exact state names of that graph. A creature
+with them can fly. A game creature that already flies keeps its own flight data; since **0.2.0-dev.33.28** a ground creature gets the
+engine's flight component from the cook, and keeps the rest of its tuning. So `"ai": { "like": "vukah" }` with
+`"flightRoles": { "grounded": "Idle", "looks": "mod" }` is a horse-sized creature that walks and flies. Clients don't need
+that data, and `CreatureHandle.FlightStates` gives the resolved state IDs (a role left out reads 0).
+
+`looks` says who picks what the creature looks like in flight:
+
+| `looks` | What happens | Roles needed |
+|---|---|---|
+| `"game"` (default) | the game plays the `hover` or the `forward` state by itself, and sets no walking states, on the ground either | all five |
+| `"mod"` (since 0.2.0-dev.33.28) | the graph's idle and moving states play on the ground and in the air, and the mod swaps them | `grounded` |
+
+The five roles are `grounded` (the engine's `Idle`), `takeoff` and `touchdown` (one-shot states), and `hover` and
+`forward` (looping states without root motion). Each role uses a single clip. The cook names a missing or invalid role.
+
+```json
+"flightRoles": {
+  "grounded": "Idle",
+  "takeoff": "TakeOff",
+  "hover": "Hover",
+  "forward": "Forward",
+  "touchdown": "TouchDown"
+}
+```
+
+With `"looks": "mod"`, pick a look with `ActorAnimations.OverrideLocomotionStates(actor, state, state, priority)` and
+change it with `SetLocomotionStates(lease, state, state)`. Give idle and moving the same state: the engine counts anything
+below 0.01 m/s across the ground as idle, so a straight climb would otherwise show the idle one. The graph's `blendIn` does
+the transition and the velocity isn't touched, so a mod can have as many looks as it likes. Build the graph so:
+
+- one looping state per look, each with its own `blendIn` and **without root motion**: flap, hard flap, glide, bank left and
+  right, climb, dive, brake, hover, turn left and right. **Keep the joint `root` still in every flight clip:** a clip that
+  moves the body by its root can take over while it moves it, and Kiln's velocity orders don't count then;
+- or a few states that are blends over numbers of your mod, such as a turn and a climb, with
+  [blends inside blends](animations.md): bank, climb and dive then flow into each other. The mod holds the numbers with
+  [`ActorAnimations.HoldGraphInput`](animations.md#a-creatures-numbers-from-c);
+- no big lean in the clips of a creature that carries a rider: the rider's place is fixed to the body and doesn't follow the
+  clip. Tilt the body instead, with [`FlightVelocity.Attitude`](../services/creature-control.md#tilting-the-body);
+- the ground states as for a ground creature;
+- a take-off at a gallop and a touchdown at a run as looping states too; a take-off or landing from a stand may be a
+  one-shot;
+- **leave the roles `takeoff` and `touchdown` empty for a creature that lands at a run**: a clip in `touchdown` belongs to
+  the engine's landing and holds the body while it plays. Show a landing on the spot with `ActorAnimations.Play` once the
+  phase is `Grounded`.
+
+`ActorAnimations.Play` holds a body on the ground for the whole clip, at a gallop too (in testing, a 0.67 s clip at 12 m/s
+stood the creature still for 0.66 s, while the same clip as a locomotion state kept running). Use an override for anything
+that should keep moving. A flight Kiln drives goes on during a one-shot, but the engine waits with the touchdown until it
+is over, so stop it before you land.
+
+While a mod flies a creature its AI is off, so a hit shows no `Stagger` and no stun. For a look when it is hit, listen to
+`EntityHurtEvent` and swap the states for a moment with `SetLocomotionStates`.
+
+A creature on a ground base starts on the ground, however high it appears: one placed in the air drops like the same
+creature without flight, and takes ground orders. It can take off from its first steps on, at a run also while it is still
+falling. Set `startsFlying` for one that appears in the air; a change of it while the server runs counts from the next start
+of the world. A creature on a flying base starts as the game has it: in the air unless the ground is just below. On a game
+version where Kiln can't set the starting state, kiln.log says so once, and a creature that can fly may start in the air.
+
+`ai.flight` tunes the flight of a body of your own (since 0.2.0-dev.33.28; in C# `AIBlock.Flight`, a `FlightBlock`):
+
+| Field | Default | What |
+|---|---|---|
+| `acceleration` | the base's own, else 40 m/s² | how fast Kiln's hover and momentum flight change speed. Velocity orders don't use it. More than 0 |
+| `startsFlying` | false on a ground base, else the base's own | `true`: in the air from its spawn |
+| `fallsWhenHit` | the base's own; false for a base that didn't fly | whether a hit or a stun can take it out of the air. `false` turns a flying base's ways of falling off |
+
+A field of `ai.tune` wins over the same field here. A game creature used as it is takes no flight tuning, a villager
+doesn't fly, and a creature that can't fly refuses `ai.flight`.
 
 ### Measured creature gaits
 
@@ -177,10 +239,31 @@ other visual parts you want the view to frame.
 `visualBounds` leaves the model's culling bounds, navigation `size` and collision geometry independent. `CreatureHandle.VisualBounds`
 and `NpcHandle.VisualBounds` give the declared box to [`BodyFraming.Orbit`](../services/camera.md#body-orbit).
 
+### Components the model's creature lacks
+Since 0.2.0-dev.33.28. A creature of a body of your own gets a template of its own, made from the creature its AI names (`ai.template`, the Vukah by default). `addComponents` gives **that
+template** components of the game's types which the base has none of, zeroed. Their fields are filled by `ai.tune` (strings) or by the creature's `tweak` (any JSON value; it is written when
+content is ready and wins). The game's creature stays as it is, so no resource patch on it is needed:
+
+```json
+"creatures": {
+  "war-horse": {
+    "body": "horse-body",
+    "animation": "horse-moves",
+    "addComponents": ["SlopeAlignment"],
+    "ai": { "like": "vukah" }
+  }
+}
+```
+
+In C#: `AddComponents = ["SlopeAlignment"]`, `Tweak = { ... }`. A graph with [`feet`](animations.md#foot-solvers) brings `GenericFeetIKComponent` by itself.
+A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
+Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them
-on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)). Like every body with files,
+on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)); since
+0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, at most 4). Like every body with files,
 it is written in blocks/*.json:
 ```json
 "bodies": { "caped": { "model": "models/caped.glb",
@@ -322,7 +405,7 @@ error (`behaviour.perception`) on a behaviour without a brain: the game's own AI
 
 ## AI
 `Sight`, `SightAngle`, `Aggro`, `Leash` (how far from its home it chases a target: [The leash](npc-ai.md#the-leash)), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
-by path (`["combatSetup.preferedDistance"] = "3"`). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
+by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his
 [combat body](#a-combat-body-for-one-villager) and need one: [AI and behaviour for a villager](#ai-and-behaviour-for-a-villager).
@@ -331,6 +414,29 @@ On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his
 the distance within which a target it sees is engaged at once (`combatCommitmentSetup.gain.inRange.range`). `aggroSetup` is not its sight on this game
 build: `viewRange` only sizes the search for candidates (never below 64 m, so `Sight` sets it too beyond that), and `aggroRange` and
 `viewConeHalfAngle` are not read. Details: [creatures.md](../services/creatures.md).
+
+### Where it begins to swim
+A creature without a rider swims from a certain depth of water on. The game has one number for it, `Locomotion.waterConfig.minSwimWaterDepth`, in metres.
+It begins to swim where the water at its feet is at least that deep, and walks again where the water is no deeper than that down to
+the ground. There is no second number, so a gap between the two can't be set. Whether it goes into water at all is another matter: most enemies walk around it.
+
+```csharp
+public override void OnLoad()
+{
+    // every creature of a block of your own
+    Blocks.Define("wader", new CreatureBlock
+    {
+        Body = Bodies.Vukah,
+        AI = AIs.Vukah with { Tune = new Dictionary<string, string> { ["Locomotion.waterConfig.minSwimWaterDepth"] = "1.6" } },
+    });
+}
+
+// one creature that is there already; .Reset(path) in place of .Set(path, value) gives it its template's number back
+void WadesDeeper(EntityId creature) => Creatures.Of(creature).Ai.Set("Locomotion.waterConfig.minSwimWaterDepth", 1.6);
+```
+
+In a data pack, for a template of your own ([gamedata.md](../services/gamedata.md)): `"fields": { "Locomotion.waterConfig.minSwimWaterDepth": 1.6 }`.
+`minDiveWaterDepth` beside it is the depth for diving. Read from the game's code, not tried in a running game yet.
 
 ## Server and client
 A creature's arsenal, variant and spawn rules belong to the server world. A server writes them as the mod loads. A game client loads mods off the tick

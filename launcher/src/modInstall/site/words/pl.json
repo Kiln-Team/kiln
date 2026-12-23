@@ -130,6 +130,8 @@
       "pack": "{pack} zawiera tego moda i go aktualizuje.",
       "kiln": "Wymaga Kiln {need}, ta gra ma {has}.",
       "kilnServer": "Wymaga Kiln {need}, ten serwer ma {has}.",
+      "newerKiln": "Wymaga nowszego Kiln, ta gra ma {has}.",
+      "newerKilnServer": "Wymaga nowszego Kiln, ten serwer ma {has}.",
       "noKiln": "Najpierw zainstaluj Kiln.",
       "noKilnServer": "Na tym serwerze nie ma Kiln."
     },

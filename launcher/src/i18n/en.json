@@ -6843,6 +6843,7 @@
       "reasonModChanged": "the mod changed since its last cook",
       "reasonGameChanged": "the game was updated since its last cook",
       "reasonLastFailed": "its last cook failed",
+      "reasonNewerKiln": "it needs a newer Kiln than the one it was cooked with",
       "reasonFilesGone": "its cooked files are gone or were changed",
       "reasonAsked": "you asked",
       "notCookedText": "{name}:\n{error}",
@@ -9307,7 +9308,10 @@
       "flowTitle": "Putting the pack on {server}",
       "stepPack": "Putting the pack on the server",
       "runningTitle": "The server is running",
-      "running": "It stops for the install and starts again afterwards (you are asked first)."
+      "running": "It stops for the install and starts again afterwards (you are asked first).",
+      "kilnHas": "This server has Kiln {version}.",
+      "kilnNone": "This server has no Kiln yet.",
+      "kilnUnknown": "Which Kiln this server has is not known."
     }
   },
   "editor": {
@@ -10585,6 +10589,26 @@
           "other": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
         }
       },
+      "creature-room": {
+        "title": "Almost no room left for more mod creatures",
+        "text": "The game has a fixed number of places for creature templates and for action sequences (what a creature does when it is hurt, stunned or dies), and mods use nearly all of them. A mod's creature or animation that does not fit is refused.",
+        "template": "Creature templates: {templateLeft} left of {templateOf}.",
+        "templateUsers": "Most templates used by {templateUsers}.",
+        "sequence": "Action sequences: {sequenceLeft} left of {sequenceOf}.",
+        "sequenceUsers": "Most action sequences used by {sequenceUsers}."
+      },
+      "effect-textures": {
+        "title": "Effects turned invisible: no room for their textures",
+        "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
+        "texture": "The first one left out: {texture}.",
+        "mods": "Mods with the most effect textures: {mods}."
+      },
+      "effect-data": {
+        "title": "Effects turned invisible: no room for their data",
+        "text": "The game keeps the data of all loaded effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
+        "effect": "The first one left out: {effect}.",
+        "mods": "Mods with the most effect data: {mods}."
+      },
       "missing-content": {
         "title": "A world was loaded without mod content it was saved with",
         "text": "The world was saved with these things from mods, and this start does not have them. Whatever of them was in the world, the game left out, with everything inside it, and the world's next save makes that final. If you removed the mod on purpose, there is nothing to do.",
@@ -10602,6 +10626,17 @@
         "worldsNote": "Affected local saves: {worlds}.",
         "cappedTitle": "Building memory expansion hit its limit",
         "capped": "Kiln could not expand building memory in the last session. Check available RAM and the {setting} limit in {config}. If you set {setting} manually, the limit may be too low."
+      },
+      "embervale-toolkit": {
+        "title": "The Embervale Toolkit is installed",
+        "text": "{file} in the game folder belongs to the Embervale Toolkit. Nobody has tested it together with Kiln.",
+        "probablyTitle": "The Embervale Toolkit is probably installed",
+        "probably": "Kiln doesn't know {file}, but {sign} is next to it, so the Embervale Toolkit is probably installed. If you have removed the toolkit, {file} is from another mod. Nobody has tested the toolkit together with Kiln.",
+        "here": "The Embervale Toolkit is in the game folder ({toolkitFile}).",
+        "hereProbably": "The Embervale Toolkit is probably in the game folder: Kiln doesn't know {toolkitFile}, and {toolkitSign} is next to it.",
+        "writerLikely": "If you use its Tweaks or Creations, they're the likely cause, because they change these files. Kiln can't tell who wrote them. What helps: switch them off in the toolkit, or let Steam check the files.",
+        "writerAlso": "Its Tweaks and Creations can change these files too.",
+        "again": "Steam's check takes Tweaks and Creations out of these files. If you install them again in the toolkit, this message can come back."
       },
       "compat-layers": {
         "title": "Windows compatibility settings are on for {programs}",
@@ -10638,6 +10673,9 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
+      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
+      "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
+      "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
         "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",

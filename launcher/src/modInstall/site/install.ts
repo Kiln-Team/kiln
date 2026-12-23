@@ -24,8 +24,9 @@ export type RowName = "new" | "in-library" | "same" | "older" | "newer" | "elsew
 export interface View {
   row: RowName;
   key?: string; have?: string; from?: "github" | "nexus" | "file"; pack?: string; keys?: string[];
-  /** `needs-kiln`: the mod API the version needs, the Kiln in the game, and where a newer one can be had. */
-  api?: string; has?: string; kiln?: "game" | "launcher" | null;
+  /** `needs-kiln`: the mod API the version needs, or the versions of Kiln it asks for; the Kiln in the game, and where a
+   *  newer one can be had. */
+  api?: string; needsKiln?: string; has?: string; kiln?: "game" | "launcher" | null;
   /** `elsewhere`: the player's copy has the higher version. */
   newer?: boolean;
   also: { name: string; version: string; neededBy: string }[];

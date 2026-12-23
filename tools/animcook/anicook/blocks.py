@@ -33,7 +33,7 @@ from pathlib import Path
 
 from kfc import modjson as J
 
-from . import bodyrig
+from . import bodyrig, feet as F
 from .graphgen import game_float
 from .playerstates import f32
 
@@ -47,8 +47,76 @@ BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)
 INLINE = ("creatures", "npcs")
 
 
+# What an animation block may say: the properties of schema/kiln-blocks.schema.json, which are those of Kiln.Blocks' records (test_blocks.py
+# compares the schema with this). The game's reader refuses any other word and the mod does not load, so the cook says it first.
+WORDS = {
+    "animation": ("like", "clips", "skeleton", "retarget", "template", *ENGINE_FIELDS, "hit", "stagger", "states", "gaits", "flightRoles", "layers",
+                  "feet"),
+    "clip": ("clip", "blend", "speed", "loop", "then", "rootMotion", "blendIn", "blendCurve", "sync", "timed", "reference", "bones", "events"),
+    "blend": ("input", "clips", "circular", "smoothing"),
+    "blendItem": ("blend",),
+    "layer": ("name", "mode", "clip", "blend", "states", "overlay", "loop", "speed", "events", "reference", "bones", "weight", "fadeIn", "fadeOut"),
+    "layerState": ("clip", "blend", "speed", "loop", "sync", "blendIn", "blendCurve", "events"),
+    "retarget": ("map", "byName", "translate", "scale", "reference"),
+    "retargetPose": ("animation", "at"),
+    "gait": ("state", "enterAt", "leaveBelow"),
+    "flightRoles": ("looks", "grounded", "takeoff", "hover", "forward", "touchdown"),
+}
+# What the game's reader takes beside them, for the premades (AnimationBlock.Key): no error, and not among the words a message lists.
+ALSO_READ = {"animation": ("key",)}
+
+
 class BlocksError(Exception):
     pass
+
+
+def unknown_words(block):
+    """(place inside an animation block, word, kind of the object it stands in) for every word the game's reader does not know."""
+    out = []
+
+    def of(v, kind, at):
+        if not isinstance(v, dict):
+            return {}
+        out.extend((at, k, kind) for k in v if k not in WORDS[kind] and k not in ALSO_READ.get(kind, ()))
+        return v
+
+    def entries(v):
+        return v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()
+
+    def blend(v, at):
+        for value, item in entries(of(v, "blend", at).get("clips")):
+            if isinstance(item, dict) and "blend" in item:  # anything else there, blend_of refuses in its own words
+                blend(of(item, "blendItem", f"{at}.clips.{value}").get("blend"), f"{at}.clips.{value}.blend")
+
+    def clip(v, kind, at):
+        blend(of(v, kind, at).get("blend"), f"{at}.blend")
+
+    b = of(block, "animation", "")
+    for field in (*ENGINE_FIELDS, "hit", "stagger"):
+        clip(b.get(field), "clip", field)
+    for name, v in entries(b.get("states")):
+        clip(v, "clip", f"states.{name}")
+    for i, ly in entries(b.get("layers")):
+        clip(ly, "layer", f"layers[{i}]")
+        for name, v in entries(ly.get("states") if isinstance(ly, dict) else None):
+            clip(v, "layerState", f"layers[{i}].states.{name}")
+    of(of(b.get("retarget"), "retarget", "retarget").get("reference"), "retargetPose", "retarget.reference")
+    for i, gait in entries(b.get("gaits")):
+        of(gait, "gait", f"gaits[{i}]")
+    of(b.get("flightRoles"), "flightRoles", "flightRoles")
+    return out
+
+
+def _check_words(blocks, installed):
+    """An unknown word in an animation: an error in the author's project; in an installed copy (cookpaths.installed) a warning, and the cook goes on."""
+    said = [f"blocks/{fname}: animation {name}{', ' + at if at else ''}: \"{word}\" is not a word here (the words here: {', '.join(sorted(WORDS[kind]))})"
+            for fname, name, what, b in blocks if what == "animation" for at, word, kind in unknown_words(b)]
+    if not said:
+        return
+    text = "; ".join(said) + ". The game refuses a block with a word it does not know, and the mod does not load"
+    if not installed:
+        raise BlocksError(text)
+    warnings.warn(text, stacklevel=3)
 
 
 def stem(path):
@@ -79,7 +147,7 @@ def clip_spec(v, role=None):
 
 def clip_key(skeleton, animation, loop_default, c):
     """The clip's name in the cook, and its clips-step entry."""
-    loop = c.get("loop", loop_default)
+    loop = loop_default if c.get("loop") is None else c["loop"]
     key = f"{skeleton}.{animation}" + ("" if loop else ".once")
     entry = {"animation": animation, "loop": bool(loop)}
     if c.get("rootMotion"):
@@ -120,6 +188,11 @@ def _in_mod(mod_dir, f):
     return p.is_relative_to(root) and p.is_file()
 
 
+def _missing(where, file):
+    """A file a block names is not in the mod: said by the cook, which otherwise would only cook less."""
+    warnings.warn(f"{where}: {file} is not a file of the mod: nothing of it is cooked", stacklevel=2)
+
+
 def _speed_gaits(bands, states, where):
     def threshold(value):
         # Kiln.Blocks reads both thresholds as doubles, including JSON integers.
@@ -156,12 +229,17 @@ def check_flight_roles(roles, states, clips, where):
         raise BlocksError(f"{at}: expected an object of state names")
     if not isinstance(states, dict):
         raise BlocksError(f"{at}: expected a states object")
-    for extra in sorted(roles.keys() - FLIGHT_ROLES.keys()):
+    looks = roles.get("looks", "game")  # who picks what the creature looks like in flight
+    if looks not in ("game", "mod"):
+        raise BlocksError(f'{at}.looks: "game" or "mod"')
+    for extra in sorted(roles.keys() - FLIGHT_ROLES.keys() - {"looks"}):
         raise BlocksError(f"{at}.{extra}: unknown flight role")
     used = set()
     for role, loop in FLIGHT_ROLES.items():
         name = roles.get(role)
         path = f"{at}.{role}"
+        if name is None and looks == "mod" and role != "grounded":
+            continue  # the mod picks the looks: only the state it stands in on the ground is needed
         if not isinstance(name, str) or not name.strip():
             raise BlocksError(f"{path}: required state name")
         if name not in states:
@@ -169,6 +247,8 @@ def check_flight_roles(roles, states, clips, where):
         state = states[name]
         if not isinstance(state, dict) or not isinstance(state.get("clip"), str):
             raise BlocksError(f"{path}: needs a single cooked clip")
+        if state.get("timed"):
+            raise BlocksError(f"{path}: a timed state is played by a sequence of the mod's, not by the game")
         if role == "grounded" and state.get("engine") != "Idle":
             raise BlocksError(f"{path}: the engine's grounded Idle state is required")
         if name in used:
@@ -190,13 +270,31 @@ def check_flight_roles(roles, states, clips, where):
             raise BlocksError(f"{path}: a looping flight role cannot use root motion")
 
 
-def plan(mod_dir):
+def _feet(feet, name, states, where):
+    """An animation's "feet" as its graphs' steps have it: `off` with the graph's state names (the block's "fall" is the state Fall), and one solver
+    name for the block's graph and its bodies'. The words and numbers are checked here; the joints are checked against the skeleton by the cook."""
+    if not isinstance(feet, dict) or "solver" in feet:
+        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" if wanted")
+    try:
+        F.read(feet)
+    except F.FeetError as e:
+        raise BlocksError(f"{where}, {e}") from e
+    fields = dict(ENGINE_FIELDS, stagger="Stagger")
+    out = dict(feet, solver=name)
+    if "off" in feet:
+        out["off"] = [x if x in states else fields.get(x, x) for x in feet["off"]]
+    return out
+
+
+def plan(mod_dir, installed=False):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
     Paths are the mod's. Raises BlocksError for what can't be cooked as written."""
     npc_bodies(mod_dir)  # refuse malformed authored motion specs before either cook writes outputs
     blocks = read(mod_dir)
+    _check_words(blocks, installed)
     skeletons, clips, graphs, models = {}, {}, [], []
+    events_of = {}  # (skeleton, file, clip) -> the block and place that said its events
     physics, physics_of = [], {}
     retargets, wanted = {}, []
 
@@ -218,7 +316,9 @@ def plan(mod_dir):
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
         wanted_slots = bodyrig.check_points(b, source, where, BlocksError)
         if source is None:
-            continue  # Kiln.Blocks names the missing file
+            if isinstance(model, str):
+                _missing(where, model)
+            continue  # Kiln.Blocks names it at start too
         sk = skeleton_of(where, b["model"], b)
         models.append({"tool": "modelcook", "op": "model", "gltf": b["model"], "skeleton": sk, "name": model_name(b["model"]),
                        "stem": model_name(b["model"]).replace("/", "_"), "materials": "gltf", "mode": "new", "comment": f"{where}"})
@@ -235,13 +335,17 @@ def plan(mod_dir):
             continue
         where = f"blocks/{fname}: animation {name}"
         roles = b.get("flightRoles")
+        feet = b.get("feet")
         if not isinstance(b.get("clips"), str):
             if roles is not None:
                 raise BlocksError(f"{where}, flightRoles: requires authored clips")
+            if feet is not None:
+                raise BlocksError(f"{where}, feet: requires authored clips (a game graph has its own solver, or none)")
             if b.get("gaits") not in (None, []):
                 raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
             continue
         if not _in_mod(mod_dir, b["clips"]):
+            _missing(where, b["clips"])
             continue
         file = b["clips"]
         if b.get("retarget") is not None and b.get("retarget") is not False:
@@ -257,6 +361,18 @@ def plan(mod_dir):
         else:
             sk = skeleton_of(where, file, b)
         own = clips.setdefault((sk, file), {})
+
+        def cook(k, e, at):
+            """A clip the graph plays, on the list of what is cooked. Its events are the clip's: said at one place, they go for each that plays it."""
+            if e.get("events"):
+                had = own.get(k, {}).get("events")
+                if had and had != e["events"]:
+                    raise BlocksError(f"{at}: clip {e['animation']} is cooked twice with different events: {events_of[(sk, file, k)]} has others. "
+                                      "Events belong to the clip: say them at one place")
+                events_of.setdefault((sk, file, k), at)
+            elif k in own:
+                return
+            own[k] = e
 
         def blend_of(bl, c, loop_default, at):
             """A blend with its animations as the cook's clip names; an item may be a blend again ({"blend": ...}), with its own input.
@@ -275,7 +391,7 @@ def plan(mod_dir):
                     raise BlocksError(f"{at}: {value!r} must be a finite blend position")
                 if isinstance(anim, str):
                     k, e = clip_key(sk, anim, loop_default, c)
-                    own[k] = e
+                    cook(k, e, here)
                     keys[str(value)] = k
                 elif isinstance(anim, dict) and set(anim) == {"blend"}:
                     inner = anim["blend"]
@@ -295,14 +411,14 @@ def plan(mod_dir):
                 st["blend"] = blend_of(c["blend"], c, loop_default, f"{where}, {role}")
             else:
                 k, e = clip_key(sk, c["clip"], loop_default, c)
-                if own.get(k, e) != e:
-                    raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
-                own[k] = e
+                cook(k, e, f"{where}, {role}")
                 st["clip"] = k
-            for k2 in ("speed", "blendIn"):
-                if k2 in c:
+            if c.get("timed") and not role.startswith("states."):
+                raise BlocksError(f"{where}, {role}: timed is for a state of \"states\", which a sequence of the mod's plays")
+            for k2 in ("speed", "blendIn", "blendCurve", "sync", "timed"):
+                if c.get(k2) is not None:  # null: not said, as Kiln.Blocks reads it
                     st[k2] = c[k2]
-            if "loop" in c:
+            if c.get("loop") is not None:
                 st["loop"] = bool(c["loop"])
             return st, c
 
@@ -350,20 +466,55 @@ def plan(mod_dir):
             st, c = source("hit", b["hit"], False)
             lay = dict({"name": "hit", "overlay": "hit", "mode": "override" if not c.get("reference") else "additive"}, **st)
             if c.get("reference"):
-                lay["reference"], _ = clip_key(sk, c["reference"], False, {})
-                own[lay["reference"]] = {"animation": c["reference"], "loop": False}
+                lay["reference"], e = clip_key(sk, c["reference"], False, {})
+                cook(lay["reference"], e, f"{where}, hit.reference")
             if c.get("bones"):
                 lay["bones"] = c["bones"]
             layers.append(lay)
+        def loops(st):
+            """Whether a state of the graph loops: as it says, else as its clip does, a blend as its first item does (graphgen)."""
+            while "loop" not in st and "blend" in st:
+                first = next(iter(st["blend"]["clips"].values()))
+                st = first if isinstance(first, dict) else {"clip": first}
+            return st["loop"] if "loop" in st else own[st["clip"]]["loop"]
+
+        def layer_states(i, said):
+            """A layer's "states" by the graph's names of them; each entry loops as its state does unless it says."""
+            at = f"{where}, layers[{i}].states"
+            if not isinstance(said, dict) or not said:
+                raise BlocksError(f"{at}: a map of this animation's states to what the layer plays in them")
+            engine_names = {e.lower(): e for e in ENGINE_FIELDS.values()}
+            entries = {}
+            for key, v in said.items():
+                state = key if key in states else engine_names.get(key.lower(), key)
+                if state not in states:
+                    raise BlocksError(f"{at}: no state {key!r}; this animation has {', '.join(states)}")
+                if state in entries:
+                    raise BlocksError(f"{at}: two entries name the same state, {state}")
+                entries[state], _ = source(f"layers[{i}].states.{key}", v, loops(states[state]))
+            return entries
+
+        if not isinstance(b.get("layers") or [], list):
+            raise BlocksError(f"{where}, layers: a list of layers")
         for i, ly in enumerate(b.get("layers") or []):
-            st, c = source(f"layers[{i}]", ly, False)
-            lay = dict({"name": ly.get("name") or f"layer{i}", "mode": ly.get("mode") or ("additive" if ly.get("reference") else "override")}, **st)
+            if not isinstance(ly, dict):
+                raise BlocksError(f"{where}, layers[{i}]: a layer is {{\"name\": ..., \"clip\": ...}}, or with \"blend\" or \"states\", not {json.dumps(ly)}")
+            mode = ly.get("mode") or ("additive" if ly.get("reference") else "override")
+            lay = {"name": ly.get("name") or f"layer{i}", "mode": mode}
+            if ly.get("states") is not None:
+                lay["states"] = layer_states(i, ly["states"])
+                # what the graph refuses beside "states" goes along, so it says so
+                lay.update({k2: ly[k2] for k2 in ("clip", "blend", "speed", "loop") if ly.get(k2) is not None})
+                if ly.get("events"):
+                    raise BlocksError(f"{where}, layers[{i}].events: with states, events go in a state's entry")
+            else:
+                lay.update(source(f"layers[{i}]", ly, False)[0])
             for k2 in ("overlay", "bones", "weight", "fadeIn", "fadeOut"):
                 if ly.get(k2) is not None:
                     lay[k2] = ly[k2]
             if ly.get("reference"):
-                lay["reference"], _ = clip_key(sk, ly["reference"], False, {})
-                own[lay["reference"]] = {"animation": ly["reference"], "loop": False}
+                lay["reference"], e = clip_key(sk, ly["reference"], False, {})
+                cook(lay["reference"], e, f"{where}, layers[{i}].reference")
             layers.append(lay)
         base = {"tool": "animcook", "op": "graph", "name": name, "skeleton": sk, "states": states, "comment": where}
         if roles is not None:
@@ -371,6 +522,8 @@ def plan(mod_dir):
             base["flightRoles"] = roles
         if layers:
             base["layers"] = layers
+        if feet is not None:
+            base["feet"] = _feet(feet, name, states, where)
         graphs.append(base)
         if wanted_gaits:
             gait_states[name] = (sk, wanted_gaits)
@@ -405,9 +558,9 @@ def plan(mod_dir):
             "physics": physics, "pointSlots": point_slots, "gaitStates": gait_states}
 
 
-def _plan(mod_dir):
+def _plan(mod_dir, installed=False):
     try:
-        return plan(mod_dir)
+        return plan(mod_dir, installed)
     except BlocksError as e:
         raise BlocksError(f"blocks: {e}") from e
 
@@ -450,8 +603,10 @@ def add_to(doc, recipe_path):
     have = {(st.get("op"), st.get("name")) for st in doc.get("steps", [])}
     have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
-    p = _plan(mod)
+    from . import cookpaths as CP
+    p = _plan(mod, CP.installed(recipe_path))
     flight_graphs = {g["name"]: g for g in p["graphs"] if "flightRoles" in g}
+    feet_graphs = {g["name"]: g for g in p["graphs"] if "feet" in g}
     overrides = set()
     for st in doc.get("steps", []):
         if st.get("op") != "graph":
@@ -460,13 +615,14 @@ def add_to(doc, recipe_path):
         points = p["pointSlots"].get(name)
         gaits = p["gaitStates"].get(name)
         flight = flight_graphs.get(name)
-        if not (points or gaits or flight):
+        feet = feet_graphs.get(name)
+        if not (points or gaits or flight or feet):
             continue
-        field = "attachmentPoints" if points else "gaits" if gaits else "flightRoles"
+        field = "attachmentPoints" if points else "gaits" if gaits else "flightRoles" if flight else "feet"
         if name in overrides:
             raise BlocksError(f"graph {name}: multiple recipe steps share this name; {field} require a unique graph")
         overrides.add(name)
-        skeleton = (points or gaits)[0] if points or gaits else flight["skeleton"]
+        skeleton = (points or gaits)[0] if points or gaits else (flight or feet)["skeleton"]
         if st.get("skeleton") != skeleton:
             raise BlocksError(f"graph {name}: {field} require skeleton {skeleton!r}")
         # A raw step skips graph compilation and emits no state or joint metadata.
@@ -479,6 +635,8 @@ def add_to(doc, recipe_path):
                 raise BlocksError(f"graph {name}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
         if flight and st.get("flightRoles") != flight["flightRoles"]:
             raise BlocksError(f"graph {name}: an override must retain the authored flightRoles and declared states")
+        if feet and st.get("feet") != feet["feet"]:
+            raise BlocksError(f"graph {name}: an override must retain the authored feet")
         if (gaits or flight) and not isinstance(st.get("states"), dict):
             raise BlocksError(f"graph {name}: {'gaits' if gaits else 'flightRoles'} require a states object")
         if gaits and (missing := gaits[1] - st["states"].keys()):

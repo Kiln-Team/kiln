@@ -133,6 +133,16 @@ public:
             if (kv.second.instance == instance && !kv.second.dead) set_parameter(kv.second, hash, type, data, size);
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
     }
+    // the fake's pools: every live entry is one effect, those with an instance are in the scene and simulate
+    bool usage(void*, PoolUse* out) override {
+        uint32_t live = 0, instances = 0;
+        for (const auto& kv : fx_)
+            if (!kv.second.dead) ++live, instances += kv.second.instance ? 1 : 0;
+        peak_ = std::max(peak_, live);
+        *out = PoolUse{live, 8192, peak_, instances, 8192, instances, 1024};
+        return true;
+    }
+    uint32_t peak_ = 0;
     bool can_move() const override { return can_move_; }
     void set_transform(const Frame&, uint32_t instance, const WorldTransform& t) override {
         last_move_instance = instance;
@@ -160,6 +170,28 @@ public:
         return ++next_instance_;
     }
     void preload(const Frame&, const uint8_t*) override { ++preloads; }
+    int64_t data_bytes(void*, const uint8_t guid[16]) override { return map_find(map(nullptr), guid) == 1 ? data_bytes_ : -1; }
+    uint32_t hold_limit() const override { return hold_limit_; }
+    bool data_use(void*, datastore::Use* out) override {
+        if (!data_use_set_) return false;
+        *out = data_use_;
+        return true;
+    }
+    uint32_t data_missing(void*, uint32_t) override { return data_missing_; }
+    int64_t data_index(void*, const uint8_t guid[16]) override {
+        const int64_t slot = map_slot(map(nullptr), guid);
+        return slot < 0 ? -1 : int64_t{values_[slot]};
+    }
+    bool data_guid(void*, uint32_t index, uint8_t out[16]) override {
+        for (uint64_t i = 0; i < kCapacity; ++i)
+            if (((bits_[i >> 6] >> (i & 63)) & 1) && values_[i] == index) return std::memcpy(out, &keys_[i * 2], 16), true;
+        return false;
+    }
+    void add_known(const uint8_t guid[16]) { insert(guid, next_known_++); }
+    int64_t data_bytes_ = -1;
+    uint32_t data_missing_ = 0, hold_limit_ = UINT32_MAX, next_known_ = kSimKnown;
+    datastore::Use data_use_;
+    bool data_use_set_ = false;
     // The game's registry: the count limit is what its map was reserved for, half the slots (the game's reserve makes 2 x the
     // request), and its resources are listed (state 2) from the start.
     bool registry(void*, Registry* out) override {
@@ -359,6 +391,14 @@ void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float) {
     std::memcpy(first_float, sim()->last_param, sizeof(float));
 }
 uint64_t sim_preloads() { return sim()->preloads; }
+void sim_add_known(const uint8_t guid[16]) { sim()->add_known(guid); }
+void sim_set_data_bytes(int64_t bytes) { sim()->data_bytes_ = bytes; }
+void sim_set_data_missing(uint32_t bytes) { sim()->data_missing_ = bytes; }
+void sim_set_hold_limit(uint32_t bytes) { sim()->hold_limit_ = bytes; }
+void sim_set_data_use(const datastore::Use* use) {
+    sim()->data_use_set_ = use != nullptr;
+    if (use) sim()->data_use_ = *use;
+}
 uint64_t sim_moves() { return sim()->moves; }
 void sim_last_move(uint32_t* instance, WorldTransform* t) {
     *instance = sim()->last_move_instance;

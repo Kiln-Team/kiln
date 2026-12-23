@@ -17,6 +17,7 @@ import { anyChange, countsOf, coverFor } from "./code";
 import { LinkRows, changeWords, startShare } from "./Share";
 import { refreshCrucible, useCrucibleUi, useInstances, useShareRun, useShared, useUpdates } from "./state";
 import { repairLabel, repairPack } from "./Preview";
+import { kilnOld } from "./KilnOld";
 import { heldWhy } from "./linked";
 import { useQueued } from "./Update";
 export { usePackLacking } from "./state";
@@ -31,7 +32,7 @@ export function PackLine({ instance, update, profileId }: { instance: PackInstan
   return (
     <span className="k-item-sub" data-testid="crucible-pack-line">
       {t("crucible.profiles.line", { name: instance.name, version: instance.version, ago: fmtAgo(instance.updated ?? instance.installed) })}
-      {update && <> · <button type="button" className="k-link" onClick={() => open(profileId)} data-testid="crucible-profile-update">{t("crucible.profiles.updateReady", { version: update.to.version })}</button></>}
+      {update && <> · <button type="button" className="k-link" onClick={() => open(profileId)} data-testid="crucible-profile-update">{t("crucible.profiles.updateReady", { version: update.to.version })}</button>{kilnOld(update.kiln) && <> · {kilnOld(update.kiln)}</>}</>}
       {held && <span className="k-tone-warn" data-testid="crucible-profile-held"> · {t("crucible.linked.waiting", { version: queued.data!.version, why: heldWhy(held) })}</span>}
     </span>
   );
@@ -103,7 +104,7 @@ export function CruciblePacksCard() {
                 <span className="kcr-thumb" style={{ backgroundImage: "url(" + coverFor(i.crucible?.pack ?? i.pack) + ")" }} aria-hidden />
                 <span className="k-stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
                   <span className="k-item-title k-ellipsis">{i.name} <span className="k-muted" data-menu-copy={i.version}>{i.version}</span></span>
-                  <span className="k-item-sub">{t("crucible.profiles.asProfile", { name: name(pid) })}</span>
+                  <span className="k-item-sub">{t("crucible.profiles.asProfile", { name: name(pid) })}{u && kilnOld(u.kiln) && <> · {kilnOld(u.kiln)}</>}</span>
                 </span>
                 {u && <Button size="s" data-menu-action="" onClick={() => open(pid)}>{t("crucible.profiles.updateTo", { version: u.to.version })}</Button>}
               </li>

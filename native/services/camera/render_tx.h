@@ -29,7 +29,8 @@
 // Timeline (4.3): T0 is the first committed frame (a Preserve update keeps it, a Restart restarts it), the clock is
 // QueryPerformanceCounter (integer nanoseconds subtracted first), the lease expires at T0 + duration and then nothing
 // is written. Blend in from the view shown before (the natural one on a fresh apply), blend out over the duration's
-// last part toward the fresh natural view, End blends the last shown view out to the natural one.
+// last part toward the fresh natural view, End blends the last shown view out to the natural one. With a follow profile
+// the view a blend starts from moves along with the target (follow_hold.h); it stays where it is once End's target is gone.
 //
 // Threads. Backend methods run under the core lock on the client world thread except owner_gone and world_stopped.
 // step() runs at client Pre, outside the core's lock, and reports to the core after letting its own lock go.
@@ -45,6 +46,10 @@
 #include <string>
 #include <vector>
 
+#include "closer.h"
+#include "follow_hold.h"
+#include "kick.h"
+#include "motion.h"
 #include "profile.h"
 #include "sampler.h"
 #include "shake.h"
@@ -101,6 +106,13 @@ struct Plan {
     // AimToo with a pose to carry (a lens alone moves no aim: the game's own pose is what is shown)
     bool aims() const { return request.req.input_policy == KILN_CAMERA_AIM_TOO && pose(); }
     bool lens() const { return (request.req.parts & KILN_CAMERA_LENS) != 0; }
+    // Its view opens or narrows with the target's speed (over the lens, or over the game's own field of view).
+    bool opens() const {
+        const KilnCameraMotion& m = request.req.motion;
+        for (uint32_t i = 0; i < m.speed_row_count; ++i)
+            if (m.speed_rows[i].degrees != 0) return true;
+        return false;
+    }
     // A profile's target: its follow entity, or the local player for 0. 0 when the plan has no profile.
     uint32_t follow() const {
         if (!(request.req.parts & KILN_CAMERA_PROFILE)) return 0;
@@ -114,6 +126,7 @@ struct Plan {
     std::atomic<uint32_t> end_reason{0};       // after it was shown: why it ended (KILN_CAMERA_END_*)
     std::atomic<uint32_t> end_code{0};         //   and the reason code with it
     std::atomic<bool> released{false};         // End's blend out has reached the natural view
+    std::atomic<bool> adrift{false};           // End: the target is gone, the view it leaves stays put (nothing reads it again)
     // ---- set by the client Pre, read by the render path ----
     std::atomic<bool> stop{false};             // write nothing for it from now on (bypasses the mailbox)
     std::atomic<int64_t> release_ns{0};        // End: blend out from this time
@@ -135,8 +148,9 @@ struct Plan {
         const int64_t end = expires_at();
         return end && now >= end;
     }
+    // The target to copy now. End's blend out reads it too (the view it leaves moves along), until the target is gone.
     uint32_t sample_target(uint32_t live_epoch, int64_t now) const {
-        return usable(live_epoch) && !release_ns.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
+        return usable(live_epoch) && !adrift.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
     }
 };
 
@@ -159,6 +173,9 @@ public:
             if (sample_fault_epoch_.compare_exchange_strong(seen, epoch, std::memory_order_acq_rel)) return;
         }
     }
+    // Reading the client world's cells faulted in `epoch`: KILN_CAMERA_CAP_LOCAL_CLOSER is off for that world. Any thread.
+    void note_closer_fault(uint32_t epoch) { closer_fault_epoch_.store(epoch, std::memory_order_release); }
+    bool closer_faulted() const { return epoch_is(closer_fault_epoch_); }
     // A write or the capture faulted in this client world: no visual write until the next one. Any thread.
     bool faulted() const { return write_fault_.load(std::memory_order_acquire) || frames_->faulted(); }
 
@@ -169,6 +186,7 @@ public:
     void cancel_update(KilnCameraLease lease, uint64_t revision) override;
     bool release(KilnCameraLease lease, uint64_t revision) override;
     void drop(KilnCameraLease lease) override;
+    uint32_t kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& kick) override;
     void world_stopped(uint32_t epoch) override;
     void owner_gone(KilnOwner owner) override;
 
@@ -194,7 +212,11 @@ public:
     // AimToo's input path (nullptr: none; then KILN_CAMERA_CAP_LOCAL_AIM is never served). Setup only.
     void set_aim(AimSink* sink) { aim_ = sink; }
 
+    // Where the terrain and the buildings round the camera are read (COLLISION_CLOSER). Setup only (before hooks run).
+    void set_voxels(VoxelSource* source) { closer_.set_source(source); }
+
     // ---- tests and the log ----
+    const VoxelField* voxels() const { return closer_.field(); }  // render path only
     struct Counters {
         uint64_t frames = 0, wrote_pose = 0, wrote_fov = 0, faults = 0;
         uint64_t aim_published = 0, aim_cleared = 0;  // AimToo poses handed to the input path, and their ends
@@ -216,14 +238,31 @@ private:
         uint32_t follow = 0, mode = 0;  // the profile's target and rotation mode (the heading's memory goes with them)
         HeadingMemory heading;
         int64_t commit_ns = 0;  // its first frame
-        View from;              // blend-in origin
+        View from, from_aim;    // blend-in origin, and what of it the player aims by (Output)
+        Hold from_hold;         //   and the target it moves along with
+        double from_held = 0;   //   and how much nearer than asked rock held it (metres)
+        bool opens = false;     //   nothing had kept it clear of rock for this target (COLLISION_CLOSER)
+        bool from_opened = false;  //   and it was opened by the speed
         bool releasing = false;
         int64_t release_start_ns = 0;
-        View release_from;
+        View release_from, release_from_aim;
+        Hold release_hold;
+        double release_held = 0;
+        bool release_opened = false;   //   its lens was opened by the target's speed, or on the way back from that
+        Vec3 release_left, release_left_aim;  // where the last frame stood on that side of the blend
+        double release_left_held = 0;  //   and how much nearer rock held it there
+        Vec3 release_shift, release_moved;  // COLLISION_CLOSER: its turning point's shift then, and how far that has gone since
     };
     struct Output {
         View view;
+        View aim;                        // the same without the lean, the tremble and what kicks add: AimToo's input goes by it
         bool pose = false, fov = false;  // which channels are written
+        bool opened = false;             //   the lens for the target's speed (or on the way back from it)
+        Hold hold;                       // the target of this frame's view
+        CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
+        double held = 0;                 //   and how much nearer than asked it is drawn (metres)
+        MotionState motion;              // what the target's own movement did with it
+        Vec3 kick;                       // what kicks add to it (the camera's axes)
     };
     struct Report {
         enum Kind { Committed, Rejected, Ended, Released } kind = Committed;
@@ -239,6 +278,10 @@ private:
     Eval evaluate(Plan& p, Run& run, const View& natural, bool natural_had_override, const SampleSet& samples, int64_t now, Output* out,
                   uint32_t* code, uint32_t* end_reason);
     static bool safe(const Output& o);
+    bool epoch_is(const std::atomic<uint32_t>& fault) const {
+        const uint32_t e = fault.load(std::memory_order_acquire);
+        return e && e == frames_->epoch();
+    }
 
     // client side (lock held)
     void publish_mail();
@@ -257,6 +300,7 @@ private:
     LocalWorld* world_;
     std::atomic<uint64_t> serving_{0};
     std::atomic<uint32_t> sample_fault_epoch_{0};  // world epoch where sampling faulted (LOCAL_PROFILE off for it)
+    std::atomic<uint32_t> closer_fault_epoch_{0};  // the same for the world's cells (LOCAL_CLOSER off for it)
     std::atomic<bool> write_fault_{false};  // a guarded write faulted: no visual write for the rest of this world
 
     // client side
@@ -275,20 +319,29 @@ private:
     int64_t aim_sent_until_ = 0;  // the same frame can gain time once its update commits
     uint64_t aim_gen_ = 0;
     uint64_t c_aim_published_ = 0, c_aim_cleared_ = 0;
+    Kicks kicks_;
 
     // the mailbox
     std::mutex mail_m_;
     uint64_t mail_gen_ = 0;
     std::shared_ptr<Plan> mail_active_, mail_staged_;
+    Kicks mail_kicks_;
     std::atomic<uint64_t> adopted_gen_{0};
 
     // the render path
     std::shared_ptr<Plan> r_active_, r_staged_;
+    Kicks r_kicks_;
     uint64_t r_gen_ = 0;
     Run run_active_, run_staged_;
     uint32_t last_epoch_ = 0;
-    View last_out_;
+    View last_out_, last_aim_;      // the last frame's Output.view and .aim
+    Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
+    double last_held_ = 0;          // how much nearer than asked rock held it
+    bool last_opened_ = false;      // its lens was opened by the target's speed
     bool last_overridden_ = false;  // last frame's view was ours
+    CloserCamera closer_;
+    MotionCamera motion_;
+    uint64_t r_caps_ = 0;  // this frame's capability bits
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};
     RefreshFn refresh_ = nullptr;

@@ -182,22 +182,22 @@ def run(path, g, update_manifest=False):
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]
     mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
     if update_manifest and (missing or mismatched):
-        names = {(e["kind"], e["file"]) for e in entries}
-        m["entries"] = [x for x in m.get("entries", []) if (x.get("kind"), x.get("file")) not in names] + entries
+        m["entries"] = CP.placed(m.get("entries", []), entries)
         CP.write(man, (json.dumps(m, indent=2) + "\n").encode())
         missing, mismatched = [], []
     ok = all(s["ok"] for s in steps) and not missing and not mismatched
     report = {
-        "recipe": str(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
-        "tool": "tools/impact", "game": {"kfc": str(g.kfc.path), "version": g.version,
+        "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
+        "tool": "tools/impact", "game": {"kfc": Path(g.kfc.path).name, "version": g.version,
                                          "exe_sha256": g.types.dump.get("exe_sha256")},
         "sources": {str(f.relative_to(base)): (sha256(f.read_bytes()) if f.exists() else None) for f in _sources(base, doc)},
         "inputs": in_rep,
         "outputs": [{"file": s["file"], "guid": s["guid"], "size": s["size"], "sha256": s["sha256"],
                      "natives": s["lint"]["natives"]} for s in steps if s["ok"]],
-        "manifest": {"file": str(man), "missing": missing, "mismatched": mismatched},
+        "manifest": {"file": CP.named(man), "missing": missing, "mismatched": mismatched},
         "steps": steps,
     }
+    report = CP.private(report, p, CP.game_dir_of(g.kfc.path))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:
         CP.write(report_file, report_bytes)

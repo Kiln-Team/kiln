@@ -406,7 +406,7 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // The managed host's KilnApi gets the core's private host tables below, plus these published tables of this build.
 // Only Kiln services can publish them. The host has no internal publication rights.
 // kiln-content accepts the registry stage's load order (native/services/content/include/kiln_registry_host.h).
-// kiln-ui shares its HUD panel registry with Kiln.Ui.
+// kiln-ui shares its HUD panel registry with Kiln.Ui, and hears from Kiln.Host that a mod uses character overlays.
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
 // kiln-creature-control hands Kiln.Taming the held refunds the world's load brought (kiln.internal.pets.state, 1.0).
@@ -438,6 +438,9 @@ const void* number_reader(KilnStr name, uint32_t min_version) {
 
 constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature_visuals";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
+// kiln-ui takes Kiln.Host's word that an installed mod uses character overlays (GameplayBuildDemand.DemandOverlays), before
+// the game makes its shaders (since 1.0). Without it here the host gets null and no overlay is ever drawn.
+constexpr std::string_view kOverlayHostService = "kiln.internal.ui.overlay";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 // kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
@@ -455,6 +458,15 @@ constexpr std::string_view kZoneBoxService = "kiln.internal.zone_box";
 // kiln-assets tells Kiln.Audio which streamed takes the game has read (services/assets/kiln_assets_internal.h sound_take,
 // since 0.2.0-dev.33.27).
 constexpr std::string_view kAssetsInternalService = "kiln.internal.assets";
+// kiln-world draws a rider's way on a player's own game for Kiln.Gameplay's ride seats (services/world/rider_view.h, since
+// 0.2.0-dev.33.28).
+constexpr std::string_view kRiderViewService = "kiln.internal.rider_view";
+// kiln-world leans a flying mount ahead of the server on its rider's own screen, for the same ride seats
+// (services/world/flight_lead_view.h, since 0.2.0-dev.33.28).
+constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
+// kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
+// (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
+constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -466,9 +478,10 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == KILN_UI_VALUES_HOST_SERVICE)
         return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
-        sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
+        sv(name) == kHudPanelsHostService || sv(name) == kOverlayHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
-        sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService)
+        sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
+        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

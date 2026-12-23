@@ -5597,6 +5597,7 @@
       "reasonModChanged": "die Mod hat sich seit der letzten Aufbereitung geändert",
       "reasonGameChanged": "das Spiel wurde seit der letzten Aufbereitung aktualisiert",
       "reasonLastFailed": "ihre letzte Aufbereitung ist fehlgeschlagen",
+      "reasonNewerKiln": "sie braucht ein neueres Kiln als das, mit dem sie aufbereitet wurde",
       "reasonFilesGone": "ihre aufbereiteten Dateien fehlen oder wurden geändert",
       "reasonAsked": "du hast es angefordert",
       "notCookedText": "{name}:\n{error}",
@@ -7064,7 +7065,7 @@
     },
     "settings": {
       "show": "Community-Seite zeigen",
-      "showHint": "Kilns Discord im Launcher. Aus blendet die Seite, ihren Deck-Tab und jedes An den Kiln-Support senden aus, und der Launcher beendet alles, was er mit Discord macht."
+      "showHint": "Kilns Discord im Launcher. Aus blendet die Seite, ihren Deck-Tab und jedes „An den Kiln-Support senden“ aus, und der Launcher beendet alles, was er mit Discord macht."
     },
     "reports": {
       "title": "Deine Berichte",
@@ -7897,7 +7898,10 @@
       "flowTitle": "Paket kommt auf {server}",
       "stepPack": "Paket auf den Server spielen",
       "runningTitle": "Der Server läuft",
-      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt)."
+      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt).",
+      "kilnHas": "Dieser Server hat Kiln {version}.",
+      "kilnNone": "Dieser Server hat noch kein Kiln.",
+      "kilnUnknown": "Welches Kiln dieser Server hat, ist nicht bekannt."
     }
   },
   "editor": {
@@ -9139,6 +9143,26 @@
           "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
         }
       },
+      "creature-room": {
+        "title": "Kaum noch Platz für weitere Mod-Kreaturen",
+        "text": "Das Spiel hat eine feste Zahl von Plätzen für Kreaturenvorlagen und für Aktionssequenzen (was eine Kreatur tut, wenn sie verletzt wird, betäubt ist oder stirbt), und Mods belegen fast alle. Eine Kreatur oder Animation eines Mods, die nicht mehr passt, wird abgelehnt.",
+        "template": "Kreaturenvorlagen: {templateLeft} von {templateOf} frei.",
+        "templateUsers": "Die meisten Vorlagen belegen: {templateUsers}.",
+        "sequence": "Aktionssequenzen: {sequenceLeft} von {sequenceOf} frei.",
+        "sequenceUsers": "Die meisten Aktionssequenzen belegen: {sequenceUsers}."
+      },
+      "effect-textures": {
+        "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
+        "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
+        "texture": "Als erste fehlte: {texture}.",
+        "mods": "Mods mit den meisten Effekttexturen: {mods}."
+      },
+      "effect-data": {
+        "title": "Effekte unsichtbar: kein Platz für ihre Daten",
+        "text": "Das Spiel hält die Daten aller geladenen Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
+        "effect": "Als erster fehlte: {effect}.",
+        "mods": "Mods mit den meisten Effektdaten: {mods}."
+      },
       "missing-content": {
         "title": "Eine Welt wurde ohne Mod-Inhalte geladen, mit denen sie gespeichert wurde",
         "text": "Die Welt wurde mit diesen Dingen aus Mods gespeichert, und dieser Start hat sie nicht. Was davon in der Welt war, hat das Spiel weggelassen, samt allem, was darin war. Mit dem nächsten Speichern der Welt ist das endgültig. Wenn du den Mod absichtlich entfernt hast, ist nichts zu tun.",
@@ -9156,6 +9180,17 @@
         "worldsNote": "Betroffene lokale Spielstände: {worlds}.",
         "cappedTitle": "Bauspeicher-Erweiterung hat ihr Limit erreicht",
         "capped": "Kiln konnte den Speicher für Bauten in der letzten Sitzung nicht erweitern. Prüfe den freien Arbeitsspeicher und das Limit {setting} in {config}. Falls du {setting} selbst festgelegt hast, ist der Wert möglicherweise zu niedrig."
+      },
+      "embervale-toolkit": {
+        "title": "Das Embervale Toolkit ist installiert",
+        "text": "{file} im Spielordner gehört zum Embervale Toolkit. Niemand hat es zusammen mit Kiln getestet.",
+        "probablyTitle": "Das Embervale Toolkit ist wahrscheinlich installiert",
+        "probably": "Kiln kennt {file} nicht, aber daneben liegt {sign}, daher ist wahrscheinlich das Embervale Toolkit installiert. Falls du das Toolkit entfernt hast, gehört {file} zu einer anderen Mod. Niemand hat das Toolkit zusammen mit Kiln getestet.",
+        "here": "Das Embervale Toolkit liegt im Spielordner ({toolkitFile}).",
+        "hereProbably": "Das Embervale Toolkit liegt wahrscheinlich im Spielordner: Kiln kennt {toolkitFile} nicht, und daneben liegt {toolkitSign}.",
+        "writerLikely": "Wenn du seine Tweaks oder Creations nutzt, sind sie die wahrscheinliche Ursache, denn sie ändern diese Dateien. Kiln kann nicht erkennen, wer sie geschrieben hat. Das hilft: Schalte sie im Toolkit aus, oder lass Steam die Dateien prüfen.",
+        "writerAlso": "Auch seine Tweaks und Creations können diese Dateien ändern.",
+        "again": "Die Prüfung in Steam entfernt Tweaks und Creations aus diesen Dateien. Wenn du sie im Toolkit neu installierst, kann diese Meldung wiederkommen."
       },
       "compat-layers": {
         "title": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv",
@@ -9192,6 +9227,9 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
+      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, deaktiviere oder entferne einen der Mods, die am meisten belegen, und starte neu.",
+      "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
         "notCopied": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln.",

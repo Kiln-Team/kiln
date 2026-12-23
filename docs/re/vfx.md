@@ -238,15 +238,15 @@ default `#ff00ffff`) is one burst emitter whose particles keep their own `color`
 start, its burst showed the default magenta in a client **[rt]**. So kiln.vfx writes the values a VFX describes into `FxParams` (the
 block, then `has` = 1) and keeps `VfxSetParameter` for later changes.
 
-**Reading it back (Kiln 1.0)** **[static]**. Only Kiln's own `VfxSetParameter` calls write the block of an instance Kiln played (call graph on
+**Reading it back (0.2.0-dev.33.28)** **[static]**. Only Kiln's own `VfxSetParameter` calls write the block of an instance Kiln played (call graph on
 27410447: the setter's callers are the render layer's wrappers, reached from the FxController's parameter wrappers on handles the
 game made, from `FxStart`/`FxUpdate` for targeted entries only, which Kiln never makes, and from one system with an instance of its
 own). An instance's block is the 64 bytes at its slot+0x74; `VfxCreateInstance` fills them from the start block when `has` is set, else
 from the resource's defaults (res+0x74). So kiln.vfx keeps its own copy (the start block, then each later value the layout accepts)
 and `Vfx.TryGet`/`Vfx.ParametersOf` read that copy, with no signature. A new instance the FxController makes for an entry starts
-from the entry's start block again; kiln.vfx sends its later values to it (`fresh` in `update()`, since 1.0). A read of the game's own
+from the entry's start block again; kiln.vfx sends its later values to it (`fresh` in `update()`, since 0.2.0-dev.33.24). A read of the game's own
 block (`[scene+0x50] + (instance & 0xffff) * 0xc0 + 0x74`, the generation at +0x8 checked first; the same offsets on the seven client
-builds 26404966 to 27410447) is the cross-check, not shipped. [kiln.vfx](../kiln/services/vfx.md#reading-a-parameter-back-since-10)
+builds 26404966 to 27410447) is the cross-check, not shipped. [kiln.vfx](../kiln/services/vfx.md#reading-a-parameter-back)
 has the API.
 
 ### 2.7 Textures a VFX names **[data]**
@@ -1017,3 +1017,97 @@ RE, offline:
 In the running game:
 - A kiln.assets blob under a Keen hash; `bundleId` on mod blobs; first-play latency; whether re-running the enumeration is safe.
 - What the value behind `0x1ad320`'s per-chunk pointer is, which decides when an instance goes.
+
+## 10. The effects' texture pool **[dis] [logs]**
+Addresses are RVAs of client 27410447 (exe `189a2b13…`); the six builds from 26430625 on have the same shape
+(`native/services/vfx/tests/texture_pool_sigdb_test.py`). 26404966 was not checked: no copy of its executable.
+
+- The textures of every effect live in **one device memory allocation**, made with the effects' texture loader
+  (constructor `0x18a0a0`, called from `VfxCreateSystem` at `0x19ab85`). Its settings: config `+0x20` pool bytes (u64),
+  `+0x28` mip levels to leave out, `+0x2c` texture slots; `+0x00` is the device.
+- The values come from the renderer's settings (`+0x58` pool, `+0x60` levels, `+0x50` slots), filled by a table picked by the
+  card's graphics memory (`0xfb740`; table at `0x14057e0`): below 4,596 MiB **80 MiB with one level left out**, else
+  **256 MiB** at full size. **512 slots** (written at `0x859b2a`). A larger card does not get a larger pool.
+- The game's 1,611 effects name 147 textures: 256.4 MiB at full size, 64.1 at half. The pool is made for the game alone.
+- No room: the loader logs `[graphics] Could not create texture '<name>'` (`0x18ca6d`; the offset allocator of the pool,
+  loader `+0x30`, said no) and the record keeps its error (`+0x38` = 14) **as long as anyone holds it** (references `+0x34`;
+  freed at `0x189c30`). A texture is only made when its record is new (acquire `0x18b020` -> create `0x18c6d0`), so room that
+  appears later does not heal a record that is still held. Effects that are not playing keep their textures until the game
+  evicts them.
+- The pool charges a texture what the driver asks for its image (size and alignment), in pages of what it asks for a 128x128
+  image, and reserves up to one alignment step more (`0x18c6d0`, `0x8c3560`). So a texture can take more than its levels.
+- **The allocation itself (`0x18a535`) can fail**, and a second call is then safe:
+  - `0xfff160` logs `[graphics] vkAllocateMemory of ... failed`, gives its record back and returns null. No device-lost state,
+    no abort.
+  - The constructor logs `failed to allocate texture loader device memory`, destroys the half-made loader (`0x18a7b0`) and
+    returns null. Its loader is its own allocation, zero-filled (allocator flag 8), so the destructor meets only zeros and what
+    was made: it frees the bindless range (deferred, by the game's own ring), the tables and the loader.
+  - Its first argument is the allocator, not an object: every call builds a loader from nothing. The config is a local of the
+    caller, written right before the call and not read after it; the constructor keeps no pointer to it.
+  - `VfxInitResources` stores the null without a look, so a game without this loader has no effects or stops soon after.
+  - The constructor and the destructor are instruction for instruction the same on the six builds (the test pins them).
+- It is called once a start: `VfxInitResources` (`0x19a8a0`) from the renderer's init (`0x103600`).
+- A second loader of the same kind exists (`0x104b8b`, fixed 128 MiB and 512 slots, not the effects'; whose it is was not
+  traced). Its call and the effects' are the constructor's only two.
+- The slots are a range of bindless descriptors (device `+0x8d0`, `+0x8c8` on 26430625; a free list of `{u32 offset, u32 count}`
+  nodes, head `+0x50`, next `+0x8`, range `+0x10`). The loader's tables are all sized from the config's slot count. When no range
+  is free the allocator (`0xfea160`) answers `{0, 0}` and the loader does not look: it would write over other textures'
+  descriptors. Kiln leaves the slots alone.
+- Graphics memory: `*(u64*)(device + 0x280 + 0x188)`, **the sizes of all device-local heaps added up** (`0xffe458`; `+0x180`: of
+  all heaps). The whole card, not what is free; with integrated graphics it is main memory the card may use. The game does not
+  start below 3,968 MiB of it.
+
+kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor once mods bring effect textures, and only for the
+effects' call puts a pool size into the config that holds the mods' textures too; the game's own value is back in it right after
+the call. When the game cannot allocate that pool, the call is made once more with the game's own. Nothing of this was seen in a
+running game yet.
+
+## 11. The effects' data store **[dis]**
+Every loaded effect's `gpuResourceData` (§2.3; the bytes are at VfxResource `+0x30`) takes one block of **one buffer of 0x80000
+bytes (512 KiB)**, handed out by an offset allocator of 0x800 blocks. `VfxCreateSystem` makes both once a process, after the
+texture loader (§10):
+
+```
+desc.size = 0x80000                                   ; a local {u64 size; u32 usage; u8 ...}
+buffer    = GpuBufferCreate(device, &desc)            ; null when the device refuses
+view      = the whole buffer
+OffsetAllocatorInit(sys+0x1c60, host, 0x80000, 0x800) ; size, blocks
+```
+
+`GpuBufferCreate` has 7 callers and `OffsetAllocatorInit` 26, so a hook answers only for this function's two return addresses.
+
+| Build | GpuBufferCreate | its return | OffsetAllocatorInit | its return | Activate's block code |
+|---|---|---|---|---|---|
+| 26430625 | `0xfd34c0` | `0x19969b` | `0x8be1d0` | `0x1996e2` | `0x1b0010` |
+| 27054636 | `0xff6000` | `0x19ba4b` | `0x8c45d0` | `0x19ba92` | `0x1b22f0` |
+| 27063612 | `0xff6ae0` | `0x19ba4b` | `0x8c4540` | `0x19ba92` | `0x1b22f0` |
+| 27093864 | `0xff7370` | `0x19b95b` | `0x8c4640` | `0x19b9a2` | `0x1b2200` |
+| 27234833 | `0xff76a0` | `0x19b9ab` | `0x8c4a30` | `0x19b9f2` | `0x1b2250` |
+| 27410447 | `0xff7770` | `0x19b9ab` | `0x8c4ac0` | `0x19b9f2` | `0x1b2250` |
+
+Fields, the same on the six builds:
+
+| Where | What |
+|---|---|
+| sys `+0x1c60` (`vfx/sys.data_store`) | the allocator: `+0x08` u32 size, `+0x10` u32 free bytes, `+0x14` u32 used bytes, `+0x18` u32 effects in it, `+0x1c` u32 most effects so far |
+| sys `+0x2130` (`vfx/sys.idle_count`) | u32: loaded effects nobody uses, which the game throws out when it needs room |
+| sys `+0x20f8` (`caps/vfx.pending`) | pointer to 2,048 bits, one per index of the VFX table: wanted, not loaded yet |
+| VfxResource `+0x30` | u32: the bytes this effect takes in the store |
+| VFX table record `+0x58` | u32: the block the effect has in the store, 0: none yet (Activate tries for it every frame while the effect is pending) |
+
+- **Full store.** Activate (`0x1b1d90` on 27410447) throws out the effect unused longest, one after another, until the new one
+  fits. An effect in use, and one somebody holds a reference on, is never thrown out. When nothing is left to throw out, the
+  effect stays not ready: it is tried again every frame, **without any log line**, and a play that ends before there is room
+  never shows. A reference taken with Resolve and never given back (Kiln's preload) keeps its block for the session.
+- **A bigger store is safe by reading.** 0x80000 stands in the effect code at the two places above only. The buffer's view takes
+  the whole buffer, the draw binding takes its size from the view, the destructor (`0x19f130`) uses no size, offsets per layer
+  are full u32 byte offsets, and the shader reads `g_resourceDataBuffer.Load(offset)`.
+- The game's 1,611 effects have 5,743,972 bytes of data together (median 3,060, largest 24,324), so the store holds about 147 of
+  them at a time.
+
+kiln.vfx (`data_store.h`, `data_store_hook.cpp`) hooks both functions once mods bring effects, the allocator's first, and only
+for these two calls: the buffer and then the allocator get 512 KiB + the mods' bytes + 64 KiB (steps of 64 KiB, at most 4 MiB).
+The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. When the device refuses, the
+buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
+grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
+this was seen in a running game yet.

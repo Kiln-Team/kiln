@@ -209,7 +209,7 @@ class Game:
         return self.kfc.read(self.key(t, guid, tname))
 
     def summary(self):
-        return {"kfc": str(self.kfc.path), "version": self.version, "exe_sha256": self.exe_sha256, "side": self.side}
+        return {"kfc": Path(self.kfc.path).name, "version": self.version, "exe_sha256": self.exe_sha256, "side": self.side}
 
     def close(self):
         self.kfc.close()
@@ -811,8 +811,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]
     mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
     if update_manifest and (missing or mismatched or stale):
-        drop = mine | {(e.get("kind"), e.get("file")) for e in stale}
-        man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop] + entries
+        drop = {(e.get("kind"), e.get("file")) for e in stale}
+        man["entries"] = CP.placed([x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop], entries)
         man.setdefault("format", 1)
         CP.write(manifest_file, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched, stale = [], [], []
@@ -830,15 +830,16 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         if rel not in {s["file"] for s in srcs}:
             srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
     report = {
-        "tool": TOOL, "recipe": str(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
+        "tool": TOOL, "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
         "game": game.summary() if game else None, "types": tinfo,
-        "native": {"path": str(native.path), "version": native.version} if native else None,
+        "native": {"path": Path(native.path).name, "version": native.version} if native else None,
         "inputs": in_report, "sources": srcs,
         "outputs": [{"file": c.rel_recipe(f), "size": len(d), "sha256": sha256(d)} for f, d in files.items()],
         "index": c.rel_recipe(c.out / "audio.json"),
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
     }
+    report = CP.private(report, p, game.dir if game else None)  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:
         CP.write(report_file, report_bytes)

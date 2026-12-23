@@ -445,6 +445,14 @@ impl SiteSteps for Site<'_> {
         })
     }
 
+    fn copy_here(&self, s: &ModUpdateStatus) -> Option<LibraryRef> {
+        let (project, mv) = offered(s)?;
+        let own = |r: &LibraryRef| r.kind == s.library_ref.kind && r.id.eq_ignore_ascii_case(&s.library_ref.id);
+        self.ledger().entries.iter()
+            .find(|c| c.how != How::Pack && c.project == project && c.is(mv) && own(&c.library_ref) && in_library(self.client.dirs, &c.library_ref))
+            .map(|c| c.library_ref.clone())
+    }
+
     fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool {
         // (the list, not the record: an author marks a version for a new build without publishing it again)
         let (Some((project, mv)), Some(feed)) = (offered(s), self.kept()) else { return false };
@@ -498,7 +506,7 @@ impl SiteSteps for Site<'_> {
             match arranged {
                 Ok(()) => plan.groups.push(group),
                 Err((why, message, page_url)) => plan.blocked.extend(asked.into_iter().map(|m| Blocked {
-                    kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message: message.clone(), api: None,
+                    kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message: message.clone(), api: None, needs_kiln: None,
                     page_url: page_url.clone().or(m.page_url),
                 })),
             }

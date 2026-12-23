@@ -6,13 +6,14 @@
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX038</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Pets" />
     <!-- the item remap reads the declared look-alikes (NewContent.VanillaLooks) -->
     <InternalsVisibleTo Include="Kiln.Replication" />
+    <InternalsVisibleTo Include="Kiln.Replication.Tests" />
     <!-- null-item: the server gate and the gem handler ask MissingItems which items a client lacks -->
     <InternalsVisibleTo Include="Kiln.Gameplay" />
     <InternalsVisibleTo Include="Kiln.Abilities" />

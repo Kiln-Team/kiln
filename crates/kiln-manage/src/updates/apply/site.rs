@@ -39,6 +39,9 @@ pub trait SiteSteps {
     fn gone(&self, v: &SiteVersion) -> bool;
     /// What the version `s` offers declares it needs, as far as known. No request.
     fn local(&self, s: &ModUpdateStatus) -> std::result::Result<Option<Declared>, Refused>;
+    /// The Library's copy of the version `s` offers, when it has one: its own file says what the site does not (the
+    /// `kiln` range). No request.
+    fn copy_here(&self, s: &ModUpdateStatus) -> Option<LibraryRef>;
     /// The version `s` offers is marked as working with these builds of the game, or with any. No request.
     fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool;
     /// `from`: the copy the profile has.

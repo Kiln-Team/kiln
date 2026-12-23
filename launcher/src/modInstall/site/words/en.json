@@ -124,6 +124,8 @@
       "pack": "{pack} brings this mod and updates it.",
       "kiln": "Needs Kiln {need}, this game has {has}.",
       "kilnServer": "Needs Kiln {need}, this server has {has}.",
+      "newerKiln": "Needs a newer Kiln, this game has {has}.",
+      "newerKilnServer": "Needs a newer Kiln, this server has {has}.",
       "noKiln": "Install Kiln first.",
       "noKilnServer": "This server has no Kiln."
     },

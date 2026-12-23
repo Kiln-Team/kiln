@@ -49,6 +49,49 @@ Sessions 3/4 actually observed EntityAttachment on client-world rider, and sessi
 was not explained by the bit census; do not conclude all carry components always arrive or never arrive.
 Real-player character save/restore of carries remains untested; synthetic player bodies do not prove it.
 
+### What a player's game draws of it (0.2.0-dev.33.28) [static]
+
+- `client_entity_attachment` (flags 0x201; read `EntityAttachment`, write and other-read `RenderTransform`; the same contract
+  on all six stored client builds) puts the child at the target's `RenderTransform` with the newest `Offset` applied, in every
+  client step. Nothing eases between two offsets. The server sends at most one change through every two of its steps, so a
+  rider who is moved at 4 m/s is drawn in jumps of about 13 cm. War Horse saw this in game as jitter while getting on.
+- It is the only program of the client world that reads `EntityAttachment` (`sigdb/programs/client`; the other reader,
+  `server_entity_attachment`, has flags 0x200 and doesn't run there). So a wrap can swap `Offset` for the place of this
+  frame right before the program and put the server's back right after it, and nothing else sees it. The drawn models, held
+  items and what `slot_attachment` places follow from `RenderTransform` and Kiln's slot retarget.
+- Kiln does that for riders on a move with a duration (`native/services/world/rider_view.h`) and for riders whose seat names a
+  slot (`rider_seat.h`). The server tells the clients near where the rider goes and how long it takes, or which slot they go with
+  (channel `kiln:riders`).
+- A slot can be read there: `update_animation_graph_slots_2` runs before `client_entity_attachment` and writes the
+  `AnimationGraphSlotComponent` from the mount's `RenderTransform` of the same frame (each column is
+  `R(body) * diag(scale) * joint`, the origin is the body's position). Bodies with `ClientEntityAnimation` are left out:
+  `client_entity_animation` writes theirs at any time. On the server the slots fit the body's transform at the end of
+  each step ([lab] above: 0.0000 m), so a read in the next step's start is consistent.
+- Why such a rider stays on the root relation: `ServerSlotAttachment` doesn't arrive at the clients, so a rider on one is
+  drawn at the replicated transform: they trail the mount and jump (session 5 below: up to 0.96 m in one frame).
+  `EntityAttachment` arrives, and Kiln's protection, recovery and flight know it.
+- `player_camera_control` and `player_camera_transform` read `RenderTransform` too, so the player's own camera should go with the
+  drawn place. Nobody has looked at that in the game.
+- **The mount's own row**, client 27410447: `render_transform` (551; with a teleport count `render_transform_with_teleport`, 554)
+  reckons `RenderTransform` anew in every client step, also in frames without a tick, from its own keyframes and never from the row it
+  wrote before. So what a wrap adds right after it is gone in the next frame and can't build up. A mount with Hermite
+  keyframes is drawn 2/30 s behind the server, any other 1/30 s. The two programs never share an entity: 551 leaves out what has a
+  `RenderTeleportCount`, 554 asks for one. Each writes position, orientation and scale of every entity it visits, on every branch
+  (`0x2f8df0`, `0x2ffff0` with its fallback at `0x30097e`, and the copy at `0x318edc` after a teleport), whether it moved or not.
+- **Who reads that row afterwards in the same frame**: effects (556 to 567), `client_update_animation_graph_2` (600),
+  `update_animation_graph_slots_2` (605), `client_entity_attachment` (608), `slot_attachment` (609) and the player's camera
+  (618, 619). `collider_client` (482) runs before it and reads the row of the frame before.
+- **Two readers write the player's input**: `client_cursor` and `client_player_trigger_parry` read the player's own `RenderTransform`,
+  so a rider's drawn place. The cursor's ray starts at the camera ([client.md](client.md)); from the row it takes where the player
+  stands, as the middle of a search. A mount that is only drawn banked moves that by the rider's distance from the pivot times the
+  lean (0.6 m and 15 degrees: 16 cm), never the direction.
+- **The rider's input** is in `ClientPlayerInput` before the client world's first program: written on the main thread, in ticked
+  frames only (the view's quaternion and the move stick; Kiln takes the offsets from the game's reflection).
+- In some states `player_camera_control` takes the *yaw* of the rider's drawn orientation, never its roll or pitch. The camera
+  is what the rider's view input comes from, so a mount drawn turned to the side can steer itself; one drawn banked can't, as long as
+  its rider faces ahead or back. The yaw of a rider who sits sideways changes with the bank once the nose is up or down.
+- Kiln leans the rider's own mount there (`native/services/world/flight_lead.h`, `RideSeats.SetFlightLead`). Not seen in the game.
+
 ## Input, animation and possession [static] [refl] [lab]
 
 Steering overwrite/removal contracts are in creatures §15. Engine order: steering_locomotion → locomotion_state →
@@ -126,6 +169,54 @@ only covers combat modes 5/6/14 (client-render note), not size-aware mount follo
 - Stock camera repeatedly sat inside/under body. **Cause not isolated**: mount collision versus too-short boom/pivot
   remains inferred (camera chapter corrects riding's stronger wording). Render pin did not steady it; size-aware
   renderer-only camera/profile was still untested. No claim of an arbitrary vanilla profile transport follows.
+
+## Flying with a rider, measured for 0.2.0-dev.33.28 [lab]
+
+Dedicated server 27410843, a creature on the vukah's base with `Flying` added, a bot in the saddle.
+
+| What | Measured |
+|---|---|
+| Speed | the test gave its orders through `ActorInput`, the engine's own flight, which approaches them with `maxAcceleration`: at 40 m/s² it took 0.75 s to 30 m/s, 1.6 s to 60 and 2.6 s to 90. Kiln's velocity orders replace the result at both stores, so they skip that. 30, 60 and 90 m/s are flown exactly. An order of zero stops the body in one step. A step moves a body by at most 0.05 s, so below 20 steps per second everything covers less ground |
+| Take-off at a gallop (`EnterFlyingStateEvent`) | flying after one step; from 12.0 m/s evenly to the ordered 9.6 in 11 steps, no dip. One dip in a run was an obstacle on the ground: on a flat deck there was none |
+| Touchdown at 12 m/s, stop event at ground contact | never below 11.7 m/s on flat ground, ground orders count after 3 steps |
+| Natural slopes of 5, 15 and 30 degrees | from a hover the body stands 5 to 6 steps after the stop event and doesn't creep in the next second. At a run it touches down uphill, downhill and across. The feet end up to 0.19 m above the ground under the middle, where a bump carries the edge of the body |
+| Hits [static] | the AI (program `enemy01`) alone plays hit, stun and parry reactions, and it is off while a mod flies the body. An action zeroes the engine's own order, not Kiln's velocity. Only root motion in "pure" mode leaves the step before both stores |
+| Tilt | written right after `actor_rotation`, nose down 45 and 80 degrees and roll 45 come out exactly and the rider sits within 0.001 m of the turned seat. Written before the step a nose loses 6 degrees per 1/60 s; a roll stays until the body really turns |
+| Walls, hillsides | a wall 1 m thick stops the body at 90 m/s; a hillside at 90 m/s too, the body slides along it and can stay in a notch |
+| Ceilings | only the creature's collider is checked. Straight up at 30 m/s under a deck, a rider on a 1.0 m collider ended with their feet 0.46 m above its underside. With a collider of 3.4 m, up to the rider's head, they stayed 1.83 m below it, at the same speeds |
+| A fall | 25 m/s², at most 20 m/s. From 20 m it kills. Letting go gives no false `Grounded` or contact before the real ground |
+| The sides of the world | the game deletes a creature a few metres outside (last seen at 2.2 and 3.8 m; one side was flown). The player's count of 2.5 s starts at the edge itself, not at a margin before it |
+| The top (2,560 m) | nothing is deleted 240 m above it. The count runs out and a seated rider stays seated, unhurt. After letting go up there the player is at their respawn point within 2 s, unhurt |
+| Leaving in the saddle, 60 m up | back at the start place, unhurt, as when leaving on the ground |
+
+Not measured: a real client, hosted worlds, more than one rider, and slopes between 30 and 45 degrees.
+
+## Turning on the ground about a point of the body (0.2.0-dev.33.28) [static]
+
+The game has no pivot: `actor_rotation` writes `CurrentTransform.orientation` and never the place. The place can be moved in
+the same step, because the collider runs later. Programs that conflict run in the order they are registered; on server
+`41bef056` that is, by registration number:
+
+| # | Program | What it does with the body's place |
+|---|---|---|
+| 108 | `last_transform` | `LastTransform` = `CurrentTransform`, and its velocity from the difference to the step before |
+| 353 | `locomotion_animation` | reads `MovementVector` of the step before |
+| 384 | `velocity` | `CurrentTransform` += `Velocity` over the step |
+| 394 | `actor_rotation` | turns the body |
+| 485 | `resolve_actor_collider` | sweeps from `LastTransform` to `CurrentTransform` and corrects the place |
+| 487 | `movement_collider_velocity_actor` | turns `Velocity` along what the collider hit; no use of either transform found |
+| 488 | `movement_vector` | writes what the body moved, see below |
+| 490 | `server_entity_attachment` | places the riders |
+
+`movement_vector` (descriptor `0x135da40`, update `0x8c810`) works out `CurrentTransform` - `LastTransform` -
+`InertialFrame.lastDeltaPosition`. It writes that to `MovementVector.movement` (+0xc), the same over the step's time to
+`MovementVector.velocity` (+0), and its length and direction to `NetworkMovementVelocity` (`speed` +0, `direction` +4; a
+squared length up to 1e-20 has direction 0). The animations, the path walker and stamina read the first, the clients' footsteps, water and
+slide effects the second. It has flags 0, so it runs in the server world and in a client's prediction, never for the other bodies a client shows.
+
+So Kiln (`ground_pivot.cpp`) moves the body right after `actor_rotation` and takes that move out of both components right
+after `movement_vector`. `movement_vector` declares the same on all five stored server builds (contract `0x11e4d5ea`), and
+`actor_rotation` writes `CurrentTransform` on all of them. Nobody has seen it in the game yet.
 
 ## Moving decks [static] [lab]
 

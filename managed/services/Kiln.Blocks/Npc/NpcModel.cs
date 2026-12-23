@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Creatures and NPCs as blocks: a body, how it moves, how it sees, what it does. Each part is a block of its own, inline or defined once and named, and
 // the premades (Bodies.Vukah, Animations.Vukah, AIs.Vukah, Behaviours.VukahMelee) are plain instances of them. docs/kiln/modding/npc-blocks.md.
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -126,6 +127,19 @@ public sealed record Clip
     public bool? RootMotion { get; init; }
     /// <summary>Seconds it blends in over.</summary>
     public double? BlendIn { get; init; }
+    /// <summary>How the weight of the fade into this state goes over <see cref="BlendIn"/>, one of the engine's curves by its name: <c>Linear</c>
+    /// (also without one), <c>SmoothStep</c>, <c>SmootherStep</c>, <c>CubicInOut</c>, <c>QuinticInOut</c>, <c>SineIn</c>, <c>SineOut</c>,
+    /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
+    /// Since 0.2.0-dev.33.28.</summary>
+    public string? BlendCurve { get; init; }
+    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
+    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    public bool? Sync { get; init; }
+    /// <summary>On a state of <see cref="AnimationBlock.States"/>: the server's clock says where in its clip it is, so every screen shows the
+    /// same place, and it can begin at the same moment as a player's pose. Only for a state that a sequence declared with
+    /// <c>ActorAnimations.DefineTimedSequence</c> plays; played in another way it stands at the first picture of its clip. One clip, without
+    /// <see cref="Speed"/>, <see cref="Then"/> or root motion. Since 0.2.0-dev.33.28.</summary>
+    public bool? Timed { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: the animation whose pose it is relative to, so it adds to whatever plays. Without one it replaces it.</summary>
     public string? Reference { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: only these joints.</summary>
@@ -148,11 +162,11 @@ public sealed record BlendSpace
     /// <summary>Value of the input -> the glTF animation that plays there.</summary>
     public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
     /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. In JSON it stands among <c>clips</c>:
-    /// <c>"-1": { "blend": { ... } }</c>. Since 1.0.</summary>
+    /// <c>"-1": { "blend": { ... } }</c>. Since 0.2.0-dev.33.28.</summary>
     public IDictionary<string, BlendSpace> Nested { get; init; } = new Dictionary<string, BlendSpace>();
     /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
     public bool? Circular { get; init; }
-    /// <summary>The engine's smoothing of the input, 0.2 without it; −1: none, for a number that already changes smoothly. Since 1.0.</summary>
+    /// <summary>The engine's smoothing of the input, 0.2 without it; −1: none, for a number that already changes smoothly. Since 0.2.0-dev.33.28.</summary>
     public double? Smoothing { get; init; }
 }
 
@@ -175,7 +189,8 @@ public static class Blends
     internal static string Number(double d) => d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(System.Globalization.CultureInfo.InvariantCulture) : d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>An animation played over the states: always, or each time an overlay fires (the engine fires <c>hit</c> on a hit reaction).</summary>
+/// <summary>An animation played over the states: always, each time an overlay fires (the engine fires <c>hit</c> on a hit reaction), or one of its own
+/// per state (<see cref="States"/>).</summary>
 public sealed record LayerBlock
 {
     /// <summary>A name for the layer.</summary>
@@ -199,6 +214,28 @@ public sealed record LayerBlock
     public double? FadeIn { get; init; }
     /// <summary>Seconds it fades out over.</summary>
     public double? FadeOut { get; init; }
+    /// <summary><c>override</c>: it replaces what plays; <c>additive</c>: it adds to it, and needs <see cref="Reference"/>. Without one: additive
+    /// with a reference, else override. Since 0.2.0-dev.33.28.</summary>
+    public string? Mode { get; init; }
+    /// <summary>Plays again from the start when its animation ends. Without one it plays once. With <see cref="States"/> each entry says it
+    /// itself. Since 0.2.0-dev.33.28.</summary>
+    public bool? Loop { get; init; }
+    /// <summary>An animation or blend of its own for states of this animation, in place of <see cref="Clip"/>, <see cref="Blend"/> and
+    /// <see cref="Overlay"/>. A state that is not named shows what plays below the layer. The layer changes over when the body does, over that
+    /// state's <see cref="Kiln.Clip.BlendIn"/> and <see cref="Kiln.Clip.BlendCurve"/>, or the entry's own where it says one. Since 0.2.0-dev.33.28.
+    /// <code>new LayerBlock
+    /// {
+    ///     Name = "tail", Bones = ["tail_1", "tail_2"],
+    ///     States = new Dictionary&lt;AnimState, Clip&gt;
+    ///     {
+    ///         [AnimState.Idle] = new Clip("tail_flick") { Loop = true },
+    ///         ["slam"] = "tail_up",
+    ///     },
+    /// }</code></summary>
+    public IDictionary<AnimState, Clip>? States { get; init; }
+    // "events" of the layer's clip: the cook writes them into the clip, the game has no use for them here (as on a state's clip)
+    [JsonInclude, JsonPropertyName("events")]
+    internal System.Text.Json.JsonElement? Events { get; init; }
 }
 
 // -------------------------------------------------------------------------------------------------- animation -----
@@ -227,6 +264,9 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public RetargetBlock? Retarget { get; init; }
     /// <summary>A game creature whose graph this is (the premades).</summary>
     public string? Template { get; init; }
+    /// <summary>The game's own foot solver under the creature: its feet stand on the ground that is there (since 0.2.0-dev.33.28). The cook reads
+    /// it into the graph, and the creature's template gets the solver's component by itself. Needs clips of your own.</summary>
+    public FeetBlock? Feet { get; init; }
 
     /// <summary>The clip the engine's Idle state plays. Needed on an animation of your own.</summary>
     public Clip? Idle { get; init; }
@@ -258,7 +298,8 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public IDictionary<AnimState, Clip> States { get; init; } = new Dictionary<AnimState, Clip>();
     /// <summary>Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.</summary>
     public IReadOnlyList<AnimationGaitBlock>? Gaits { get; init; }
-    /// <summary>Optional authored flight animation roles for a creature cloned from a native flying template.</summary>
+    /// <summary>Optional authored flight animation roles. A creature with them can fly: where its base didn't, the engine's flight
+    /// component is added to it.</summary>
     public FlightRolesBlock? FlightRoles { get; init; }
     /// <summary>More animations over the states.</summary>
     public IReadOnlyList<LayerBlock>? Layers { get; init; }
@@ -279,6 +320,23 @@ public static class Animations
     /// <summary>A villager's graph: the fisher trader's.</summary>
     public static readonly AnimationBlock Villager = Fisher with { Key = "villager" };
     internal static readonly AnimationBlock[] All = [Vukah, Scavenger, Fisher, Villager];
+}
+
+/// <summary>A creature's feet for the game's foot solver (<see cref="AnimationBlock.Feet"/>, since 0.2.0-dev.33.28). Kiln's cook reads it from
+/// <c>blocks/*.json</c>; "Foot solvers" in the animation docs says what each word means and what a rig needs.</summary>
+public sealed record FeetBlock
+{
+    /// <summary>Each leg: its joints from the one the solver starts with down to the foot, <c>["thigh_L", "shin_L", "toe_L"]</c>.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Legs { get; init; } = [];
+    /// <summary>Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: <c>{ "hoof_L": "toe_L" }</c>.</summary>
+    public IReadOnlyDictionary<string, string>? Along { get; init; }
+    /// <summary>States in which the solver rests, such as a jump.</summary>
+    public IReadOnlyList<string>? Off { get; init; }
+    /// <summary>A number of your own that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0, so set it when the
+    /// creature appears. Left out: all of it, always.</summary>
+    public string? Strength { get; init; }
+    /// <summary>The game's <c>FeetIKSettings</c>, field by field; what you leave out is Kiln's for a four-legged creature.</summary>
+    public JsonObject? Settings { get; init; }
 }
 
 // ------------------------------------------------------------------------------------------------------- bodies -----
@@ -421,9 +479,28 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     public double? PickEvery { get; init; }
     /// <summary>Any other AI field, by its path in the game's AI (<c>Enemy01BehaviorState</c> unless it names another component): <c>["combatSetup.circlingSetup.minRadius"] = "4"</c>.</summary>
     public IDictionary<string, string>? Tune { get; init; }
+    /// <summary>How it flies: for a creature of yours that can fly, with <c>flightRoles</c> in its animation or a flying creature as its
+    /// <see cref="Template"/>. A value of <see cref="Tune"/> for the same field wins.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public FlightBlock? Flight { get; init; }
 
     // the premades JSON names by key (ItemParts.Part reads this field)
     internal static readonly AIBlock[] All = AIs.All;
+}
+
+/// <summary>How a creature of yours flies (<see cref="AIBlock.Flight"/>). A field left out keeps what the body has.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record FlightBlock
+{
+    /// <summary>How fast Kiln's hover and momentum flight change speed, in m/s². 40 for a body that gets its flight data from Kiln, else the
+    /// flying creature's own. More than 0: with 0 the game's own flight could never change speed. A velocity order doesn't use it.</summary>
+    public double? Acceleration { get; init; }
+    /// <summary>True: it is in the air from its spawn. False or left out on a ground creature: it starts on the ground, however high it
+    /// appears. Left out on a flying creature: its own.</summary>
+    public bool? StartsFlying { get; init; }
+    /// <summary>True: hits and stuns can take it out of the air. False: they never do. Left out: the flying creature's own, or never for a
+    /// ground creature.</summary>
+    public bool? FallsWhenHit { get; init; }
 }
 
 /// <summary>The game's AI tunings.</summary>
@@ -648,6 +725,14 @@ public sealed record CreatureBlock : INpcBlock
     /// Kiln rolls it on the server where the creature dies, and drops the stacks as loose pickups. The game's own drops come from its death sequence, which runs only near a player;
     /// this runs wherever the death is reported.</summary>
     public PartRef<LootTableBlock>? Drops { get; init; }
+    /// <summary>Components of the game's types (<c>"GenericFeetIKComponent"</c>) that the creature's own template gets, zeroed, when the creature it is
+    /// made from has none of them; one it has already stays as it is. <see cref="Tweak"/> gives their fields values. Only for a body of your own: a
+    /// game body's template is the game's. Since 0.2.0-dev.33.28.</summary>
+    public IReadOnlyList<string>? AddComponents { get; init; }
+    /// <summary>Game fields set on the creature's own template, by their <c>Component.field</c> path (<c>"ScaleComponent.uniformScale"</c>), written when
+    /// content is ready, so it wins over what the blocks set. Only for a body of your own. Since 0.2.0-dev.33.28.</summary>
+    [JsonConverter(typeof(TemplateTweakConverter))]
+    public FieldValues Tweak { get; init; } = new();
 }
 
 // --------------------------------------------------------------------------------------------------------- NPCs -----

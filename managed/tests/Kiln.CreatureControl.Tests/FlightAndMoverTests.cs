@@ -235,12 +235,13 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.LandFlight(null!, new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveGround(null!, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, GroundGait.Run)));
 
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(0.4f, 4, 20, 14)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(61f, 4, 20, 14)));
+                // Kiln sets no range of its own (0.2.0-dev.33.28): only a value above zero is one, and the ceiling may be infinite.
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(0, 4, 20, 14)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(float.PositiveInfinity, 4, 20, 14)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, float.NaN, 20, 14)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, 4, 20, 1.5f)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(0.05f, 90)));
-                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(2, 721)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, 4, 20, -1.5f)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(0, 90)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(2, float.NaN)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartMomentumFlight(SampleAuthority, ValidProfile, new FlightMomentum(float.PositiveInfinity, 90)));
 
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlight(SampleAuthority, new Vector3(float.NaN, 0, 0), Vector3.Zero));
@@ -248,6 +249,8 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Throws<ArgumentException>(() => CreatureControl.LandFlight(SampleAuthority, new WorldPosition(double.NaN, 0, 0)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(new Vector2(float.NaN, 0), Vector2.Zero, GroundGait.Run)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, (GroundGait)99)));
+                foreach (var pivot in new[] { float.NaN, float.NegativeInfinity, 16.5f, -16.5f })
+                    Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(Vector2.Zero, Vector2.UnitX, GroundGait.Walk) { Pivot = pivot }));
                 Assert.Throws<ArgumentException>(() => CreatureControl.SpawnGroundMover(Guid.Empty, "Cart", new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.SpawnGroundMover(Guid.NewGuid(), "  ", new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.SpawnGroundMover(Guid.NewGuid(), "Cart", new WorldPosition(double.PositiveInfinity, 0, 0)));
@@ -527,6 +530,13 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Equal(0.75f, _stub.LastGroundCommand.MoveX);
                 Assert.Equal(-0.25f, _stub.LastGroundCommand.MoveZ);
                 Assert.Equal(1u, _stub.LastGroundCommand.Jump);
+                Assert.Equal(0f, _stub.LastGroundCommand.Pivot);  // nobody asked: the body turns about its middle
+
+                _stub.NextGroundResult = (uint)GroundDriveResult.PivotUnavailable;
+                var turn = new GroundDriveCommand(Vector2.Zero, Vector2.UnitX, GroundGait.Walk) { Pivot = -0.8f };
+                Assert.Equal(GroundDriveResult.PivotUnavailable, CreatureControl.DriveGround(SampleAuthority, turn));
+                Assert.Equal(-0.8f, _stub.LastGroundCommand.Pivot);
+                Assert.Equal((uint)sizeof(CreatureControlNative.GroundCommand), _stub.LastGroundCommand.Size);
 
                 // 6. SpawnGroundMover & GroundMover.Retire round-trip and refusal mapping
                 var tpl = Guid.NewGuid();

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "attachment_safety.h"
 #include "attachment_rider.h"
+#include "rider_airborne.h"
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_drill.h"
+#include "rider_rock_check.h"
 #include "../../core/src/entity_stamp.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_labbot.h"
@@ -11,6 +13,7 @@
 #include "world_internal.h"
 #include "wraps.h"
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -27,6 +30,7 @@ attachments::RiderAdmission rider_recovery_admission();
 
 namespace {
 
+using recover::Body;
 using recover::Destination;
 using recover::Key;
 using recover::Live;
@@ -63,10 +67,10 @@ struct Frame {
     attachments::RiderAdmission open{};
 
     bool present() const {
-        return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
-            destinations->live && destinations->qualified && destinations->place &&
+        return fall && fall->begin && fall->valid && fall->release && fall->set_falling && destinations &&
+            destinations->seat && destinations->live && destinations->qualified && destinations->place &&
             destinations->settled && destinations->placement_refused && destinations->standing_here &&
-            destinations->forget && destinations->on_ground;
+            destinations->forget && destinations->on_ground && destinations->look;
     }
     bool qualified(const Key& key) const {
         const auto rider = of(key);
@@ -98,6 +102,9 @@ struct Frame {
     }
     bool protected_now(KilnHandle protection) const { return fall->valid(protection); }
     void release(KilnHandle protection) const { fall->release(protection); }
+    void set_falling(KilnHandle protection, bool falling) const { fall->set_falling(protection, falling); }
+    // What the flight controller last told kiln.world about the creature.
+    bool in_air(const Key& creature) const { return airborne::in_air(creature.child, creature.generation); }
     Place place(const Key& key, Destination route, uint32_t exit_clock, KilnHandle protection) const {
         const auto rider = of(key);
         return destinations->place(&rider, route, exit_clock, protection);
@@ -110,13 +117,19 @@ struct Frame {
         const auto rider = of(key);
         return destinations->placement_refused(&rider);
     }
-    bool standing_here(const Key& key) const {
-        const auto rider = of(key);
-        return destinations->standing_here(&rider);
+    bool standing_here(const Key& key, const Key& left, bool left_in_air) const {
+        const auto rider = of(key), creature = of(left);
+        return destinations->standing_here(&rider, &creature, left_in_air);
     }
-    bool on_ground(const Key& key) const {
-        const auto rider = of(key);
-        return destinations->on_ground(&rider);
+    bool on_ground(const Key& key, const Key& left, bool left_in_air) const {
+        const auto rider = of(key), creature = of(left);
+        return destinations->on_ground(&rider, &creature, left_in_air);
+    }
+    Body look(const Key& key, const Key& left, const Key* others, uint32_t count) const {
+        const auto rider = of(key), creature = of(left);
+        std::array<KilnAttachmentKey, recover::MaxRiders> with{};
+        for (uint32_t i = 0; i < count; ++i) with[i] = of(others[i]);
+        return destinations->look(&rider, &creature, with.data(), count);
     }
     void forget(const Key& key) const {
         const auto rider = of(key);
@@ -127,8 +140,7 @@ struct Frame {
     void abandon(const Key& key) const {
         const auto rider = of(key);
         destinations->forget(&rider);
-        KW_I("rider recovery: rider %u placement stopped; released where it is, with fall protection for the drop",
-             key.child);
+        KW_I("rider recovery: rider %u released where it is, with fall protection for the drop", key.child);
     }
 };
 
@@ -166,6 +178,18 @@ bool now(KilnTickInfo& tick) {
 
 bool edge() { return g_api->on_tick_thread() && !in_program(); }
 
+bool in_care(KilnEntity rider) { return recovery.in_care(rider); }
+
+// The game's check that starts its emergency teleport stays unhooked. Its row says whether the signature was found: if it
+// says so and the hook doesn't hold all the same, it is lowered.
+void rock_check_missing(const char* text) {
+    KW_W("%s", text);
+    const auto* caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
+    if (caps && caps->report && g_api->feature(ks(rock_check::kRow)))
+        caps->report(g_owner, ks(rock_check::kRow), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                     ks("the check could not be hooked"));
+}
+
 KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentRequest* req, KilnHandle* result) {
     if (!req || !result || req->size < sizeof *req) return KILN_ERR_INVALID_ARGUMENT;
     *result = 0;
@@ -175,7 +199,9 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     auto game = frame(rider_recovery_admission());
     if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
     *result = recovery.begin(of(req->child), relation, game, seat_of(*req));
-    return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!*result) return KILN_ERR_UNAVAILABLE;
+    rock_check::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, &in_care}, &rock_check_missing);
+    return KILN_OK;
 }
 
 bool KILN_CALL valid(KilnHandle token) { return recovery.worker_valid(token); }
@@ -202,6 +228,21 @@ void voluntary_refused(uint32_t rider, const char* why) {
     KW_I("rider recovery: rider %u voluntary exit refused: %s", rider, why);
 }
 
+// The exit a mod chose through kiln.attachments end_as, or a teleport: the player gets off, as with VOLUNTARY, and LetGo
+// keeps no hold.
+KilnResult KILN_CALL prepare_exit(KilnHandle token, uint32_t exit) {
+    if (!edge()) return KILN_ERR_WRONG_THREAD;
+    if (exit > KILN_ATTACH_EXIT_LET_GO && exit != KILN_ATTACH_EXIT_TELEPORTED) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t rider = recovery.rider_of(token);
+    KilnTickInfo tick{};
+    auto game = frame();
+    const auto clock = now(tick) ? tick.clock : last_clock;
+    const bool present = providers_present(game, clock);
+    if (recovery.prepare_exit(token, exit, clock, present ? game : cleanup)) return KILN_OK;
+    voluntary_refused(rider, "the rider is no longer the exact admitted rider");
+    return KILN_ERR_UNAVAILABLE;
+}
+
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     const uint32_t rider = recovery.rider_of(token);
@@ -219,8 +260,14 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     return KILN_ERR_UNAVAILABLE;
 }
 
-void KILN_CALL complete_end(KilnHandle token, uint32_t) {
-    if (edge()) recovery.detached(token);
+void KILN_CALL complete_end(KilnHandle token, uint32_t reason) {
+    if (!edge()) return;
+    // A stopping world's rider gets nothing back: no game memory is touched.
+    if (reason == KILN_ATTACH_WORLD_ENDED) return recovery.detached(token);
+    KilnTickInfo tick{};
+    auto game = frame();
+    const bool present = providers_present(game, now(tick) ? tick.clock : last_clock);
+    recovery.detached(token, present ? game : cleanup);
 }
 
 bool drill_registered = false, drill_primed = false;
@@ -302,6 +349,7 @@ void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
 
 constexpr KilnAttachmentSafetyApi safety{
     {sizeof(KilnAttachmentSafetyApi), KILN_ATTACHMENT_SAFETY_VERSION}, &begin, &valid, &update, &prepare_end, &complete_end,
+    &prepare_exit,
 };
 
 // ---- the lab-only drill ---------------------------------------------------------------------------------------------

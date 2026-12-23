@@ -6,6 +6,7 @@ slots 0. `skinningMap` holds a u16 skeleton joint per model joint, in ascending 
 the client multiplies each by the joint's chained pose and the skeleton's `skinToJointMatrices` entry, so a joint's bind matrix is the inverse of that entry.
 """
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -22,10 +23,19 @@ WEIGHT_SUM = 255
 MAX_MODEL_JOINTS = 256  # the stream's indices are u8
 MAX_LODS = 8  # the most any of the game's 10,470 models has; nothing in the loader limits it
 MAX_MATERIALS = 12  # the same; the loader keeps a growing array
+# Since 0.2.0-dev.33.28 a skinned model takes more: the number was this cook's own. The next walls are far off (4,096 materials
+# in the whole game); no game model has more than 12 and nobody has seen more drawn.
+MAX_SKINNED_MATERIALS = 32
+# All the meshes of all LODs of a model without a skin. The game's path for things that don't move keeps them in a list of 64
+# and ends the game on the 65th (client 27410447, 0xe0460); skinned models do not go that way (nine of the game's have more).
+MAX_STATIC_MESHES = 64
 BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that many radians for a rotation
 DROPPED_WEIGHT_ERROR = 0.10  # a vertex that loses more than this to the 4-influence limit would visibly change shape
 DROPPED_WEIGHT_WARN = 0.01
 ACTIVE_BLEND_SHAPES = 4  # the client applies at most this many at once to an instance, and none with more raised (client 0xf6de0)
+
+
+_STREAM = struct.Struct("<8B")
 
 
 class SkinError(Exception):
@@ -137,7 +147,21 @@ def encode_stream(influences, model_index):
 
 def decode_stream(data):
     """The stream back to [[(model joint, u8 weight)], ...], weights above 0 only."""
-    return [[(data[v + s], data[v + 4 + s]) for s in range(MAX_INFLUENCES) if data[v + 4 + s]] for v in range(0, len(data), 8)]
+    if len(data) % 8:  # cut short: fails on the last vertex, as ever
+        return [[(data[v + s], data[v + 4 + s]) for s in range(MAX_INFLUENCES) if data[v + 4 + s]] for v in range(0, len(data), 8)]
+    out = []
+    for a, b, c, d, e, f, g, h in _STREAM.iter_unpack(data):
+        v = []
+        if e:
+            v.append((a, e))
+        if f:
+            v.append((b, f))
+        if g:
+            v.append((c, g))
+        if h:
+            v.append((d, h))
+        out.append(v)
+    return out
 
 
 def _used_slots(prim):
@@ -214,15 +238,21 @@ def bind(doc, target):
         bad = None
         over, worst = 0, 0.0
         out = []
+        seen = {}  # many vertices weigh alike (every one of a rigid part does): worked out once, the lists are read only
         for v, pairs in enumerate(weights):
-            reduced, lost = reduce_influences(pairs)
+            key = tuple(pairs)
+            got = seen.get(key)
+            if got is None:
+                reduced, lost = reduce_influences(pairs)
+                got = seen[key] = (None if reduced is None else quantize(reduced), lost)
+            reduced, lost = got
             if reduced is None:
                 bad = v
                 break
             if lost > 0:
                 over += 1
                 worst = max(worst, lost)
-            out.append(quantize(reduced))
+            out.append(reduced)
         if bad is not None:
             raise SkinError(f"{where}: vertex {bad} has no weight, so it would collapse to the origin. Weight every vertex")
         if worst > DROPPED_WEIGHT_ERROR:
@@ -291,7 +321,7 @@ def _check_rest(doc, target, rest):
                         "The mesh has to be bound to that skeleton's pose. On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)")
 
 
-def check_limits(lods, pixel_sizes, materials):
+def check_limits(lods, pixel_sizes, materials, skinned=False):
     """Model-level limits, for a clear error here instead of a model that fails to load or draws wrong."""
     if len(lods) > MAX_LODS:
         raise SkinError(f"{len(lods)} LODs: no game model has more than {MAX_LODS}")
@@ -304,5 +334,11 @@ def check_limits(lods, pixel_sizes, materials):
             raise SkinError(f"pixel sizes {pixel_sizes}: each LOD's has to be larger than the one before")
     if not materials:
         raise SkinError("the model has no material: give \"material\" or \"materialMap\"")
-    if len(materials) > MAX_MATERIALS:
-        raise SkinError(f"{len(materials)} materials: no game model has more than {MAX_MATERIALS}. Merge them, or split the model")
+    most = MAX_SKINNED_MATERIALS if skinned else MAX_MATERIALS
+    if len(materials) > most:
+        kind = "with" if skinned else "without"
+        raise SkinError(f"{len(materials)} materials: a model {kind} a skin takes {most}. Merge them, or split the model")
+    meshes = sum(len(lod) for lod in lods)
+    if not skinned and meshes > MAX_STATIC_MESHES:
+        raise SkinError(f"{meshes} meshes in {len(lods)} LODs: a model without a skin takes {MAX_STATIC_MESHES} in all its LODs "
+                        "together, the game ends on more. Merge primitives that share a material, use fewer LODs, or split the model")

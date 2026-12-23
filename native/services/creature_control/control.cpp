@@ -16,6 +16,7 @@
 #include "services/kiln_labbot.h"
 #include "../combat/gate_note.h"
 #include "flight_gate.h"
+#include "ground_pivot.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -183,6 +184,7 @@ void go_off(uint32_t reason, const std::string& why) {
     flight_report(reason, "creature control broker unavailable: " + why);
     landing_report(reason, "creature control broker unavailable: " + why);
     flight_profiles_report(reason, "creature control broker unavailable: " + why);
+    ridden_report(reason, "creature control broker unavailable: " + why);
     logf(KILN_LOG_WARN, "creature_control is off: %s", why.c_str());
 }
 
@@ -222,6 +224,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
     ground_program_update(epoch, broker_id, tick ? tick->step : 0);
     ground_jump_pre(ground_ready(epoch) ? epoch : 0, tick);
+    ground_pivot_pre(ground_ready(epoch) ? epoch : 0, tick);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;
     std::vector<Op> ops;
@@ -362,11 +365,49 @@ KilnResult KILN_CALL t_land_flight(KilnOwner owner, const KilnFlightAuthority* a
     return flight_land(owner, a, site, s);
 }
 
+// The calls of 0.2.0-dev.33.28 say no first: a refusal for the thread leaves no yes behind either.
+KilnResult KILN_CALL t_take_off(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t, KilnFlightState* s) {
+    no_answer(s);
+    TICK_ONLY();
+    return flight_take_off(owner, a, t, s);
+}
+
+KilnResult KILN_CALL t_drive_flight_velocity(KilnOwner owner, const KilnFlightVelocity* v, uint32_t* result) {
+    no_answer(result);
+    TICK_ONLY();
+    return flight_submit_velocity(owner, v, result);
+}
+
+KilnResult KILN_CALL t_read_flight(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* r) {
+    no_answer(r);
+    TICK_ONLY();
+    return flight_read(owner, a, r);
+}
+
+KilnResult KILN_CALL t_check_landing(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    no_answer(c);
+    TICK_ONLY();
+    return flight_check_landing(owner, a, l, c);
+}
+
+KilnResult KILN_CALL t_land(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    no_answer(c);
+    TICK_ONLY();
+    return flight_land_checked(owner, a, l, c);
+}
+
+KilnResult KILN_CALL t_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightState* s) {
+    no_answer(s);
+    TICK_ONLY();
+    return flight_cancel_landing(owner, a, s);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
     &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground, &t_spawn_mover, &t_retire_mover,
     &t_start_flight, &t_drive_flight, &t_inspect_flight, &t_land_flight,
+    &t_take_off, &t_drive_flight_velocity, &t_read_flight, &t_check_landing, &t_land, &t_cancel_landing,
 };
 
 void KILN_CALL on_ready(void*) {
@@ -482,6 +523,7 @@ void KILN_CALL on_ready(void*) {
         jump_report(KILN_CAP_REASON_FAULTED, why);
     } else {
         ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
+        ground_pivot_init(W, guard.pivot_ok);
         constexpr char jump_row[] = "creature_control.ground.jump";
         if (kiln_caps_held(g_caps, KilnStr{jump_row, sizeof jump_row - 1})) {
             jump_report(KILN_CAP_REASON_POLICY, "ground jump is held by capability policy");
@@ -497,6 +539,8 @@ void KILN_CALL on_ready(void*) {
         flight_report(reason, text);
         landing_report(reason, text);
         flight_profiles_report(reason, text);
+        ridden_report(reason, text);
+        flight_body_report(reason, text);
     };
     const bool flight_allowed = kFlightUnderLedger || flight_lab_present();
     if (!g_lifetime || !flight_allowed) {
@@ -514,7 +558,8 @@ void KILN_CALL on_ready(void*) {
     } else if (!guard.ground_ok || !guard.flight_ok) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING,
                        "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
-    } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, &why)) {
+    } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, guard.flight_entry_ok, guard.flight_run_ok, guard.attitude_ok,
+                                guard.flight_body_ok, guard.contact_ok, guard.water_ok, &why)) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING, why);
     } else {
         flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");
@@ -528,7 +573,6 @@ void KILN_CALL on_ready(void*) {
 }
 
 bool g_flight_lab_marker = false;
-bool g_ridden_flight_lab_marker = false;
 FlightGate g_flight_gate;
 
 bool lab_marker_present(const wchar_t* name) {
@@ -562,21 +606,18 @@ bool lab_available() {
 }
 
 void refresh_lab_gates() {
-    g_flight_gate.refresh(g_lifetime, g_flight_lab_marker, g_ridden_flight_lab_marker, &lab_available);
+    g_flight_gate.refresh(g_lifetime, g_flight_lab_marker, &lab_available);
 }
 
 void init_lab_gates() {
     g_flight_lab_marker = lab_marker_present(L"flight-lab");
-    g_ridden_flight_lab_marker = lab_marker_present(L"ridden-flight-lab");
     refresh_lab_gates();
     if (!kFlightUnderLedger && g_lifetime && flight_lab_present())
         logf(KILN_LOG_WARN, "flight under lifetime ledger is armed via disposable lab switch (requires kiln.labbot)");
-    if (g_lifetime && g_ridden_flight_lab_marker && labbot_service() != nullptr)
-        logf(KILN_LOG_WARN, "ridden flight S4 lab switch is armed (disposable lab server only; requires kiln.labbot)");
 }
 
 bool flight_lab_present() {
-    return (g_flight_lab_marker || g_ridden_flight_lab_marker) && labbot_service() != nullptr;
+    return g_flight_lab_marker && labbot_service() != nullptr;
 }
 
 }  // namespace
@@ -616,6 +657,22 @@ void landing_report(uint32_t reason, const std::string& why) {
     }
 }
 
+void ridden_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.flight.ridden";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+void flight_body_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.flight.body";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
 void flight_report(uint32_t reason, const std::string& why) {
     constexpr char row[] = "creature_control.flight";
     if (g_caps && g_caps->report)
@@ -626,7 +683,6 @@ void flight_report(uint32_t reason, const std::string& why) {
 
 bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
 bool flight_runtime_allowed() { return g_flight_gate.scripted(); }
-bool ridden_flight_allowed() { return g_flight_gate.ridden(); }
 
 uint64_t server_epoch() { return current_epoch(); }
 bool body_exists(KilnEntity e) { return W && W->exists(e); }

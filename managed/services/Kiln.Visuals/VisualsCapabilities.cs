@@ -14,6 +14,7 @@ internal static unsafe class VisualsCaps
     public const string Colors = Visuals.ColorsCapability;
     public const string HeldGlow = Visuals.HeldGlowCapability;
     public const string Overlay = Visuals.OverlayCapability;
+    public const string ModelColors = Visuals.ModelColorsCapability;
     public const string Body = Visuals.BodyCapability;
     public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
@@ -34,6 +35,7 @@ internal static unsafe class VisualsCaps
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
         if (capability == HeldGlow && HeldGlowOn) return;
         if (capability == Overlay && VisualsOverlayRuntime.IsAvailable()) return;
+        if (capability == ModelColors && VisualsRuntime.IsModelColorsAvailable()) return;
         if (capability == Body && VisualsRuntime.IsBodyAvailable()) return;
         if (capability == BodyParts && VisualsRuntime.IsBodyPartsAvailable()) return;
         throw ServiceCaps.Unavailable(capability);
@@ -53,7 +55,8 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
                 CreatureAttachments.ListCapability,
-                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref");
+                CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
+                CreatureModels.Capability);
         }
         else if (VisualsNative.T2 == null)
         {
@@ -92,6 +95,10 @@ internal static unsafe class VisualsCaps
             ServiceCaps.TakeBackOff(CreatureAttachments.VisibilityCapability);
             ServiceCaps.TakeBackOff("visuals.attachment_draw");
         }
+        if (here && VisualsNative.TCreatures == null)
+            ServiceCaps.LowerOff(CreatureModels.Capability, CapabilityReason.ServiceOlder,
+                "kiln.visuals is older than creature models (0.2.0-dev.33.28)");
+        else if (here) ServiceCaps.TakeBackOff(CreatureModels.Capability);
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);
@@ -144,6 +151,19 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.Static(HeldGlow, false, CapabilityReason.Faulted,
                 "kiln.render glow status could not be queried", VisualsGlowNative.RenderService);
+        }
+
+        if (!isClient)
+        {
+            ServiceCaps.Static(ModelColors, here || Network.Available, CapabilityReason.ServiceMissing,
+                "neither kiln.visuals nor kiln.net is loaded", Service, "kiln.net");
+        }
+        else
+        {
+            var why = ModelColorsNative.WhyOff();
+            ServiceCaps.Static(ModelColors, why is null,
+                ModelColorsNative.Table == null ? CapabilityReason.ServiceOlder : CapabilityReason.Faulted,
+                why ?? "", VisualsGlowNative.RenderService);
         }
     }
 }

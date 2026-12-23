@@ -46,6 +46,8 @@ void table() {
     CHECK(!ref_of("item:0xABCD0000", &r));  // canonical keys are lower case (define.cpp writes them)
     CHECK(!ref_of("item:abcd", &r));
     CHECK(ref_of("prop:Prop_Lantern_01", &r) && r.kind == KILN_MODEL_REF_PROP && std::string(r.key) == "Prop_Lantern_01");
+    // a mod's own prop: its template is "<mod>.<name>.prop", the name the lookup finds it by (33.28: documented)
+    CHECK(ref_of("prop:my-mod.shard.prop", &r) && r.kind == KILN_MODEL_REF_PROP && std::string(r.key) == "my-mod.shard.prop");
     CHECK(!ref_of("prop:", &r));
     CHECK(!ref_of("prop:" + std::string(128, 'a'), &r));
     CHECK(ref_of("prop:" + std::string(127, 'a'), &r));
@@ -455,6 +457,30 @@ void cook_tests() {
         CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
         CHECK(e.meshes.second == 0 && array(e.vfx, 0x4c).second == 0 && u32(e.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
     }
+    // "spinAxis" on a quad that doesn't face the camera (33.28): the flag and the axis behind the sprite's block. A particle
+    // that doesn't say it gets the block it always got.
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spin":90,"spinAxis":[0,2,0]}]})", kvb::CookOptions{});
+        CHECK(c.r.errors.empty() && c.data.size() == KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE);
+        CHECK(u32(c.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_SPIN_AXIS);
+        CHECK(near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS), 0) && near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS + 4), 1) &&
+              near(f32(c.data, KE_BLOCK_SIZE + KS_SPIN_AXIS + 8), 0));
+        const Cooked plain = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spin":90}]})", kvb::CookOptions{});
+        CHECK(plain.r.errors.empty() && plain.data.size() == KE_BLOCK_SIZE + KS_BLOCK_SIZE && u32(plain.data, KE_BLOCK_SIZE + KS_FLAGS) == 0);
+        const Cooked still = cook(R"({"particles":[{"burst":1,"faceCamera":false,"spinAxis":[1,0,0]}]})", kvb::CookOptions{});
+        CHECK(still.r.errors.empty() && u32(still.data, KE_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_SPIN_AXIS);
+        // two quads in one effect: the longer block moves what follows it, patch points included
+        const Cooked two = cook(R"({"particles":[{"burst":1,"mesh":"quad-xz","spinAxis":[0,1,0]},{"burst":1}]})", kvb::CookOptions{});
+        CHECK(two.r.errors.empty() && two.meshes.second == 2);
+        CHECK(u32(two.data, KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE + KE_CHILD_STATE) == KS_STATE_SIZE);
+        CHECK(u32(two.data, 2 * KE_BLOCK_SIZE + KS_SPIN_BLOCK_SIZE + KS_FLAGS) == KS_FLAG_FACE_CAMERA);
+    }
+    // a camera-facing quad rolls around the view axis, so an axis there says nothing
+    for (const char* bad : {R"({"burst":1,"spinAxis":[0,1,0]})", R"({"burst":1,"mesh":"quad-xz","faceCamera":true,"spinAxis":[0,1,0]})",
+                            R"({"burst":1,"mesh":"quad-xz","spinAxis":[0,0,0]})"}) {
+        const Cooked c = cook(std::string(R"({"particles":[)") + bad + "]}", kvb::CookOptions{});
+        CHECK(has(c.r.errors, "particles[0].spinAxis"));
+    }
     // One effect, two missing particles with different fallback choices and a known sibling. On the next start the
     // same definition uses the carried model without needing the fallback files or another registration.
     {
@@ -475,6 +501,23 @@ void cook_tests() {
                 CHECK(!std::memcmp(&first.vfx[at + 4], s.guid.b, 16) && s.what.find("spark.png#linear") != std::string::npos);
             }
         CHECK(textures == 1);
+        // what the effects' texture pool has to hold (texture_pool.h): each served texture once, with its size, and in the report
+        CHECK(first.r.effect_textures.size() == 1);
+        if (first.r.effect_textures.size() == 1) {
+            const auto& t = first.r.effect_textures[0];
+            CHECK(t.mod == "m" && t.block_bytes == 16 && t.width && t.height && t.levels && !t.id.empty());
+            const auto report = kvb::report_json(first.r);
+            CHECK(report["budget"]["effectTextures"]["textures"] == 1 &&
+                  report["budget"]["effectTextures"]["mods"] == kvx::texpool::texture_bytes(t, 0));
+        }
+        // what the game's effect data store has to hold (data_store.h): each served VFX with the count its resource names
+        CHECK(first.r.effect_data.size() == 1);
+        if (first.r.effect_data.size() == 1) {
+            const auto& e = first.r.effect_data[0];
+            CHECK(e.mod == "m" && e.bytes && e.bytes == u32(first.vfx, 0x30) && !e.id.empty());
+            const auto report = kvb::report_json(first.r);
+            CHECK(report["budget"]["effectData"]["effects"] == 1 && report["budget"]["effectData"]["mods"] == e.bytes);
+        }
         auto next = known;
         next.model_of = [](const std::string&, kvb::Guid* g, std::string*) { return *g = guid(7), kvb::CookOptions::ModelAnswer::Known; };
         next.read_file = [](const std::string&, kvb::Bytes*, std::string*) { CHECK(false); return false; };
@@ -542,6 +585,7 @@ void cook_tests() {
         for (const auto& s : shared.r.resources)
             if (s.type == kvb::kTypeTexture) ++shared_tex;
         CHECK(shared_tex == 1);
+        CHECK(shared.r.effect_textures.size() == 1);
 
         // Unseen model particle with spinAxis, orbit, spin, roll and omitted size draws as a 1 m camera-facing sprite keeping spin/roll.
         const Cooked motion_fb = cook(R"({"particles":[{"burst":2,"lifetime":3,"model":"prop:Unseen","spinAxis":[0,0,1],"spin":90,"roll":45,

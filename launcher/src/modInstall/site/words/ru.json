@@ -130,6 +130,8 @@
       "pack": "Этот мод входит в {pack} и обновляется вместе с ним.",
       "kiln": "Нужен Kiln {need}, в этой игре {has}.",
       "kilnServer": "Нужен Kiln {need}, на этом сервере {has}.",
+      "newerKiln": "Нужен более новый Kiln, в этой игре {has}.",
+      "newerKilnServer": "Нужен более новый Kiln, на этом сервере {has}.",
       "noKiln": "Сначала установите Kiln.",
       "noKilnServer": "На этом сервере нет Kiln."
     },

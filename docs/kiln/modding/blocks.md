@@ -286,8 +286,9 @@ largest. A mod with shield logic of its own shows its value with `Ui.ShieldBars.
 `move-speed: -1` (leave `move-speed` out of `Modifies`), and it can still turn, attack and cast. `StatusControl.Stun` stops a
 creature: the game's long stun as it starts, then Kiln.CreatureControl holds it still (AI off) from when its current action
 ends until the status does (several stuns share one hold, let go when the last ends; death, unloading and the mod's unload let go too). The hold
-is the base role `PetStay`, one per body: a creature someone else already holds (a pet, a mount, another mod's lease) gets the long stun and
-the root but no hold, and is never taken from them. A player is rooted, since the game has no hold for a player's input yet. Several roots or a
+is the base role `PetStay`, one per body: a creature someone else already holds (a pet, a mount, another mod's lease) gets the root but no
+hold, and is never taken from them. The game's long stun shows only while the creature's AI runs, so a stun status doesn't stop a creature
+a mod is flying. A player is rooted, since the game has no hold for a player's input yet. Several roots or a
 root with a haste add up: `move-speed` -1 plus +0.5 is still no moving, plus +2 is not. An effect stuns too:
 `Flinch = Flinch.LongStun` (`"flinch": "longStun"`; also `boss`, `trapStun`, `throwIntoAir`) is the game's own hit reaction, with
 no damage a stun that hurts nothing.
@@ -889,7 +890,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
 | `Attach` | Follow the slot while it plays, the default. What an effect spawns stays where the effect happened |
 | `Seconds` | On an effect, how long it plays. A VFX that runs until stopped needs this on an effect, or it is refused. A game VFX defaults to its template's life, else 5 s. Since 0.2.0-dev.32.37 a game VFX with a number parameter `duration` (a cast's ring, a status's glow) also runs that long, on every route, where its block is written: by GUID, by name when `Tint`, `Size` or `Parameters` are set too (or set `Parameters = { ["duration"] = ... }` yourself) |
 | `Loop` | On a zone: play it again each time it ends, until the zone does ([Zones](#zones)). Elsewhere an error: the game plays a VFX once there. Since 0.2.0-dev.32.37 |
-| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count`, `age` |
+| `Parameters` | Named parameters: a game VFX's own (`["radius"] = 3f`, `{ "radius": 3 }`), or a `VfxBlock`'s `color`, `size`, `speed`, `brightness`, `count`, `age`, `number0` to `number7` |
 | `Tint` | A colour, `"#rrggbb"` or `"#rrggbbaa"`: a `VfxBlock`'s `color`, a game VFX's colour parameter (the one named `color`, else its first). Since 0.2.0-dev.32.37 |
 | `Size` | How big it draws: a `VfxBlock`'s `size` factor, a game VFX's `scaleMultiplier`, `scale` or `size` (the first it has). Since 0.2.0-dev.32.37 |
 

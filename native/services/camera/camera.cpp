@@ -7,8 +7,11 @@
 // a backend answers "unavailable" and its rows say why.
 //
 // Rows (docs/kiln/services/caps.md): camera.service (this table), and one per capability bit: camera.server_mode,
-// camera.local_pose, camera.local_fov, camera.local_profile, camera.local_shake, camera.rendered_snapshot,
-// camera.remote, camera.resource_profile (reserved), camera.local_aim (AimToo: the shown pose to the input camera). Every write row needs kiln.hooks' owner-retiring observer
+// camera.local_pose, camera.local_fov, camera.local_profile, camera.local_shake, camera.local_closer (a follow profile that
+// stays clear of rock; without it the profile works as before), camera.local_motion (one that goes by its target's
+// movement; the same), camera.local_tilt (one that leans into its turns and trembles; the same), camera.local_kick,
+// camera.rendered_snapshot, camera.remote, camera.resource_profile (reserved), camera.local_aim (AimToo: the shown pose to the
+// input camera). Every write row needs kiln.hooks' owner-retiring observer
 // (hooks.owner_cleanup): without it a lease could call into a mod that is gone, so nothing is admitted. camera.remote
 // is on while Kiln.Camera's transport bridge is bound (bridge.h): it binds once it owns the channel kiln.camera.
 //
@@ -221,14 +224,14 @@ void attach_gate() {
 
 KilnResult KILN_CALL t_apply(KilnOwner owner, const KilnCameraRequest* request, KilnCameraLease* out_lease, KilnCameraDone done, void* user) {
     const KilnResult rc = g_core.apply(owner, request, out_lease, done, user, threads());
-    if (request && request->size >= sizeof(KilnCameraRequest) && owner)
+    if (request && request->size >= KILN_CAMERA_REQUEST_V1_BYTES && owner)
         record_call(owner, request->endpoint, request->player_entity, false, rc, rc == KILN_OK && out_lease ? *out_lease : 0, "kiln.camera apply");
     return rc;
 }
 
 KilnResult KILN_CALL t_update(KilnOwner owner, KilnCameraLease lease, uint32_t timing, const KilnCameraRequest* request, KilnCameraDone done, void* user) {
     const KilnResult rc = g_core.update(owner, lease, timing, request, done, user, threads());
-    if (request && request->size >= sizeof(KilnCameraRequest) && owner)
+    if (request && request->size >= KILN_CAMERA_REQUEST_V1_BYTES && owner)
         record_call(owner, request->endpoint, request->player_entity, false, rc, lease, "kiln.camera update");
     return rc;
 }
@@ -239,6 +242,11 @@ KilnResult KILN_CALL t_end(KilnOwner owner, KilnCameraLease lease, KilnCameraDon
     const KilnResult rc = g_core.end(owner, lease, done, user, threads());
     if (known) record_call(owner, endpoint, player, true, rc, lease, "kiln.camera end");
     return rc;
+}
+
+// Not one of the Gate's changes: nothing of the world, the lease or its request changes.
+KilnResult KILN_CALL t_kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason) {
+    return g_core.kick(owner, lease, kick, out_reason, threads());
 }
 
 KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnCameraChanged fn, void* user, KilnHandle* out) { return g_core.subscribe(owner, fn, user, out); }
@@ -285,7 +293,8 @@ const KilnCameraApi kTable = {{sizeof(KilnCameraApi), KILN_CAMERA_VERSION},
                               &t_unbind_transport,
                               &t_transport_ended,
                               &t_lease_info,
-                              &t_leases_of};
+                              &t_leases_of,
+                              &t_kick};
 
 // ---- what drives the model ---------------------------------------------------------------------------------------------
 
@@ -368,6 +377,10 @@ void report_rows() {
     write_row("camera.local_profile", local, KILN_CAMERA_CAP_LOCAL_PROFILE, true);
     write_row("camera.local_shake", local, KILN_CAMERA_CAP_LOCAL_SHAKE, true);
     write_row("camera.local_aim", local, KILN_CAMERA_CAP_LOCAL_AIM, true);
+    write_row("camera.local_closer", local, KILN_CAMERA_CAP_LOCAL_CLOSER, true);
+    write_row("camera.local_motion", local, KILN_CAMERA_CAP_LOCAL_MOTION, true);
+    write_row("camera.local_tilt", local, KILN_CAMERA_CAP_LOCAL_TILT, true);
+    write_row("camera.local_kick", local, KILN_CAMERA_CAP_LOCAL_KICK, true);
     if (!(remote & KILN_CAMERA_CAP_REMOTE) && writes) row("camera.remote", false, KILN_CAP_REASON_SERVICE_MISSING, kNoBridge);
     else write_row("camera.remote", remote, KILN_CAMERA_CAP_REMOTE, false);
     if (local & KILN_CAMERA_CAP_RENDERED_SNAPSHOT) row("camera.rendered_snapshot", true, 0, "");

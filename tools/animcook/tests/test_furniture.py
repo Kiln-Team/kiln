@@ -1,19 +1,23 @@
 # SPDX-License-Identifier: MIT
 """The "furniture" form of a graph step: the states, edges, slots and sidecar of a lid and of a door, played by a small evaluator of the
 game's rules, and every refusal. No game files. `python3 -m unittest discover -s tools/animcook/tests -v`."""
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_animcook import GRAPH, ROOT, TYPES
-from anicook import furniture as F, graphgen as G, recipe as R
+from anicook import clips as C, furniture as F, graphgen as G, recipe as R
 from kfc.animgraph import STATE_INPUT, fnv_guid
 from kfc.blob import Decoder
 
@@ -242,6 +246,22 @@ class Fixture(Base):
             self.assertEqual(mine, theirs, name)
 
 
+class Helpers(Base):
+    def test_clips_made_by_helpers_give_the_same_lids_and_doors(self):
+        """The clips come from helper processes or one after the other (test_clip_jobs.py); the graph and what it says of the poses are made of either."""
+        got = []
+        for jobs in ("1", "3"):
+            shutil.rmtree(self.root / "assets", ignore_errors=True)
+            make_furniture.write_mod(self.root)
+            by_the_cook = mock.patch.object(C, "make_clip", **({"wraps": C.make_clip} if jobs == "1" else {"side_effect": AssertionError("made by the cook, not by a helper")}))
+            with mock.patch.dict(os.environ, KILN_COOK_JOBS=jobs), by_the_cook, contextlib.redirect_stdout(io.StringIO()) as said:
+                rep = R.Run(self.root / "assets/cook.json", TYPES).run(update_manifest=True)
+            self.assertTrue(rep["ok"], rep)
+            got.append((rep, said.getvalue(), {f.relative_to(self.root).as_posix(): f.read_bytes() for f in sorted(self.root.rglob("*")) if f.is_file()}))
+        self.assertEqual(got[0], got[1])
+        self.assertIn("assets/cooked/doorSwing.graph.json", got[0][2])
+
+
 class Docs(Base):
     def test_the_recipe_of_the_guide_cooks_as_written(self):
         text = (ROOT.parents[1] / "docs/kiln/modding/world-blocks.md").read_text(encoding="utf-8").partition("### A lid and a door of your own")[2]
@@ -297,9 +317,17 @@ class Refused(Base):
         self.refused("door", DOOR, r"back\.close: clip 'pushBack' has root motion", clips=dict(clips, pushBack={"animation": "PushBack", "rootMotion": True}))
 
     def test_one_way_to_say_the_states(self):
-        for key, value in (("states", {"a": {"clip": "shut"}}), ("raw", "graph.json"), ("entry", "shut"), ("flightRoles", {})):
+        for key, value in (("states", {"a": {"clip": "shut"}}), ("raw", "graph.json"), ("entry", "shut"), ("flightRoles", {}),
+                           ("feet", {"legs": [["Root", "Lid"]]})):
             with self.subTest(key):
                 self.refused("chest", LID, f"makes the states itself: leave out {key}", **{key: value})
+
+    def test_a_layer_plays_always_or_with_an_overlay(self):
+        self.refused("chest", LID, "layer 'drop' has \"states\", and a lid or a door has no states of your own",
+                     layers=[{"name": "drop", "states": {"shut": {"clip": "lower"}}}])
+        same = {"name": "drop", "mode": "additive", "reference": "shut", "clip": "lower", "overlay": "0x33b60461"}
+        self.refused("chest", LID, "two layers are named 'drop'", layers=[same, same])
+        self.refused("chest", LID, "a layer is an object with a \"name\", not 'drop'", layers=["drop"])
 
 
 class Schema(Base):

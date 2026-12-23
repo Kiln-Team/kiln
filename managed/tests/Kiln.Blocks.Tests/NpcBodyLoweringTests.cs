@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Numerics;
 using Xunit;
@@ -468,6 +469,447 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.Equal("animation.flightRoles.forward", error.Field);
     }
 
+    private const string StockFlyer = "Enemy_Vulture_Hover_Roaming_Coldheights";
+
+    // 0.2.0-dev.33.28: the creature's own template gets components the model it is made from has none of, empty or with values
+    [Fact]
+    public void A_creature_gives_its_own_template_components_and_values()
+    {
+        using var fixture = new CookedBody();
+        var low = fixture.LowerCreatureJson("""{"addComponents":["GenericFeetIKComponent","ScaleComponent"],"tweak":{"ScaleComponent.uniformScale":1.5}}""");
+        var added = Added(low);
+        Assert.Contains("GenericFeetIKComponent", added);
+        Assert.Single(added, "ScaleComponent");
+        Assert.Equal(1.5, (double)low.Json["templateTweak"]!["ScaleComponent.uniformScale"]!);
+    }
+
+    [Theory]
+    [InlineData("""{"addComponents":["GenericFeetIKComponent"]}""", "addComponents")]
+    [InlineData("""{"tweak":{"ScaleComponent.uniformScale":2}}""", "tweak")]
+    public void A_game_body_has_no_template_of_its_own_to_give_anything(string extra, string field)
+    {
+        using var fixture = new CookedBody();
+        var block = JsonNode.Parse(extra)!.AsObject();
+        block["body"] = "vukah";
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("my-mod", 1), "plain", BlockJson.Parse<CreatureBlock>(block.ToJsonString())));
+        Assert.Equal(field, error.Field);
+    }
+
+    // 0.2.0-dev.33.28: "feet" in an animation. The cook puts the game's foot solver into the graph; the block is read as a mod's OnLoad reads it
+    [Fact]
+    public void An_animation_with_feet_reads_from_blocks_json()
+    {
+        var block = BlockJson.Parse<AnimationBlock>("""
+            {"clips":"models/horse.glb","idle":"Idle",
+             "feet":{"legs":[["thigh_L","lower_leg_L","hind_foot_L","r_toe_L"]],"along":{"r_hoof_L":"r_toe_L"},"off":["jump","fall"],
+                     "strength":"hooves","settings":{"raycastSettings":{"startOffset":0.5}}}}
+            """);
+        var feet = block.Feet!;
+        Assert.Equal(["thigh_L", "lower_leg_L", "hind_foot_L", "r_toe_L"], feet.Legs.Single());
+        Assert.Equal("r_toe_L", feet.Along!["r_hoof_L"]);
+        Assert.Equal(["jump", "fall"], feet.Off!);
+        Assert.Equal("hooves", feet.Strength);
+        Assert.Equal(0.5, (double)feet.Settings!["raycastSettings"]!["startOffset"]!);
+        Assert.Throws<JsonException>(() => BlockJson.Parse<AnimationBlock>("""{"clips":"a.glb","feet":{"legs":[],"toes":4}}"""));
+    }
+
+    private const string CookedFeet = """{"solver":"0x38728c71","count":4}""";
+
+    [Fact]
+    public void A_creature_whose_graph_has_feet_gets_the_solvers_component_and_its_name()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("""{"addComponents":["ScaleComponent"]}""");
+        var added = Added(low);
+        Assert.Single(added, "GenericFeetIKComponent");
+        Assert.Single(added, "ScaleComponent");
+        var fields = Fields(low);
+        Assert.Equal(0x38728c71u, (uint)fields["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+        Assert.Equal(4, (int)fields["GenericFeetIKComponent.numGenericFeetIKCount"]!);
+        Assert.True((bool)fields["AnimationGraphComponent2.hasPostProcessGraph"]!);
+        Assert.True((bool)fields["ServerAnimationGraphComponent2.hasPostProcessGraph"]!);
+    }
+
+    [Fact]
+    public void What_the_author_says_of_the_feet_component_stands()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var ai = AIs.Vukah with
+        {
+            Moves = false,
+            Tune = new Dictionary<string, string>
+            {
+                ["GenericFeetIKComponent.genericAnimationNodeId.value"] = "5", ["AnimationGraphComponent2.hasPostProcessGraph"] = "false",
+            },
+        };
+        var fields = Fields(fixture.LowerCreature(BodyOf(fixture), ai));
+        Assert.Equal(5L, (long)fields["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+        Assert.False((bool)fields["AnimationGraphComponent2.hasPostProcessGraph"]!);
+        Assert.Equal(4, (int)fields["GenericFeetIKComponent.numGenericFeetIKCount"]!);
+    }
+
+    // a mod that wrote the lines itself before the word came, and now has both
+    [Fact]
+    public void Old_lines_and_the_word_together_give_the_component_once_with_the_authors_values()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("""
+            {"addComponents":["GenericFeetIKComponent"],
+             "tweak":{"GenericFeetIKComponent.genericAnimationNodeId.value":947019889,"GenericFeetIKComponent.numGenericFeetIKCount":4}}
+            """);
+        Assert.Single(Added(low), "GenericFeetIKComponent");
+        Assert.Equal(947019889L, (long)low.Json["templateTweak"]!["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+    }
+
+    // cooked by a Kiln that did not know the word yet: the graph has no solver, and nothing else would say why the feet float
+    [Fact]
+    public void An_animation_with_feet_whose_cooked_graph_has_none_says_to_cook_again()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["animation"]!["feet"] = JsonNode.Parse("""{"legs":[["a","b"]]}""");
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("{}");
+        var (field, problem) = Assert.Single(low.Tolerated);
+        Assert.Equal("animation.feet", field);
+        Assert.Contains("cook", problem);
+        Assert.DoesNotContain("GenericFeetIKComponent", Added(low));
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        Assert.Empty(fixture.LowerCreatureJson("{}").Tolerated);
+    }
+
+    [Fact]
+    public void A_graph_without_feet_gives_the_creature_nothing_new()
+    {
+        using var fixture = new CookedBody();
+        var low = fixture.LowerCreatureJson("{}");
+        Assert.DoesNotContain("GenericFeetIKComponent", Added(low));
+        Assert.DoesNotContain(Fields(low), f => f.Key.Contains("FeetIK") || f.Key.Contains("PostProcessGraph"));
+    }
+
+    [Theory]
+    [InlineData("""{"solver":"feet","count":4}""")]
+    [InlineData("""{"solver":"0x38728c71","count":0}""")]
+    [InlineData("""{"count":4}""")]
+    [InlineData("""true""")]
+    public void A_cooked_graph_with_unreadable_feet_says_to_cook_again(string feet)
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(feet);
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreatureJson("{}"));
+        Assert.Contains("feet", error.Message);
+    }
+
+    [Fact]
+    public void A_game_graph_has_no_feet_to_give()
+    {
+        using var fixture = new CookedBody();
+        var block = BlockJson.Parse<CreatureBlock>("""{"body":"vukah","animation":{"like":"vukah","feet":{"legs":[["a","b"]]}}}""");
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("my-mod", 1), "plain", block));
+        Assert.Equal("animation.feet", error.Field);
+    }
+
+    private static JsonObject Template(Lowered low) => low.Json["templates"]![0]!.AsObject();
+
+    private static JsonObject Fields(Lowered low) => low.Json["templates"]![0]!["fields"]!.AsObject();
+
+    private static string[] Added(Lowered low) =>
+        low.Json["templates"]![0]!["addComponents"] is JsonArray added ? added.Select(x => (string)x!).ToArray() : [];
+
+    private static BodyBlock BodyOf(CookedBody fixture) => BlockJson.Parse<BodyBlock>(fixture.Vector["body"]!.ToJsonString());
+
+    private static void Roles(CookedBody fixture, string json) => fixture.Vector["animation"]!["flightRoles"] = JsonNode.Parse(json);
+
+    private static Lowered LowerWithRoles(CookedBody fixture, AIBlock ai, string? roles = null) => LowerWithRoles(fixture, ai, out _, roles);
+
+    private static Lowered LowerWithRoles(CookedBody fixture, AIBlock ai, out CreatureHandle handle, string? roles = null)
+    {
+        fixture.AddFlightRoles();
+        if (roles != null) Roles(fixture, roles);
+        fixture.Write();
+        return fixture.LowerCreature(BodyOf(fixture), ai, out handle);
+    }
+
+    [Fact]
+    public void A_ground_base_with_flight_roles_gets_the_flight_component_and_a_usable_acceleration()
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false });
+        Assert.Equal(["Flying"], Added(low));
+        var fields = Fields(low);
+        Assert.Equal(40d, (double)fields["Flying.maxAcceleration"]!);
+        Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.NotNull(fields["Flying.startFlyingSequence"]);
+        Assert.True((bool?)Template(low)["startsOnGround"]);
+        // left as the added component has them, at zero: no spawn in the air, and no hit takes it out of the air
+        foreach (var field in new[] { "flyAfterSpawn", "fallOnHit", "fallOnParryStun", "hitInAirSequence" })
+            Assert.False(fields.ContainsKey($"Flying.{field}"), field);
+    }
+
+    [Fact]
+    public void A_flying_base_is_cooked_as_before()
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, new AIBlock { Template = StockFlyer, Moves = false });
+        Assert.Empty(Added(low));
+        var fields = Fields(low);
+        Assert.False(fields.ContainsKey("Flying.maxAcceleration"));
+        Assert.False(fields.ContainsKey("Flying.flyAfterSpawn"));
+        Assert.True((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.False(Template(low).ContainsKey("startsOnGround"));
+    }
+
+    // A new body with Flying chooses once, from the ground under it, whether it is a flyer, and stays one. The template says
+    // that a new body starts on the ground; the running game's part makes that so.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void A_ground_base_that_does_not_start_flying_says_it_starts_on_the_ground(bool? startsFlying)
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false, Flight = new FlightBlock { StartsFlying = startsFlying } });
+        Assert.Equal(["Flying"], Added(low));
+        Assert.True((bool?)Template(low)["startsOnGround"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_ground_base_that_starts_flying_does_not_say_so(bool tuned)
+    {
+        using var fixture = new CookedBody();
+        var ai = AIs.Vukah with { Moves = false };
+        ai = tuned ? ai with { Tune = new Dictionary<string, string> { ["Flying.flyAfterSpawn"] = "true" } } : ai with { Flight = new FlightBlock { StartsFlying = true } };
+        var low = LowerWithRoles(fixture, ai);
+        Assert.True((bool)Fields(low)["Flying.flyAfterSpawn"]!);
+        Assert.False(Template(low).ContainsKey("startsOnGround"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_flying_base_never_says_where_a_new_body_starts(bool? startsFlying)
+    {
+        using var fixture = new CookedBody();
+        var ai = new AIBlock { Template = StockFlyer, Moves = false, Flight = new FlightBlock { StartsFlying = startsFlying } };
+        Assert.False(Template(LowerWithRoles(fixture, ai)).ContainsKey("startsOnGround"));
+    }
+
+    [Theory]
+    [InlineData(true, "Enemy_Vukah_Melee", false)]
+    [InlineData(false, StockFlyer, true)]
+    [InlineData(null, "Enemy_Vukah_Melee", true)]
+    [InlineData(null, StockFlyer, false)]
+    public void The_game_is_asked_whether_a_base_flies_and_the_known_list_answers_where_it_cannot(bool? game, string template, bool added)
+    {
+        using var fixture = new CookedBody();
+        var previous = NpcFlightBody.GameHasFlightData;
+        NpcFlightBody.GameHasFlightData = _ => game;
+        try
+        {
+            var low = LowerWithRoles(fixture, new AIBlock { Template = template, Moves = false });
+            Assert.Equal(added ? ["Flying"] : Array.Empty<string>(), Added(low));
+        }
+        finally { NpcFlightBody.GameHasFlightData = previous; }
+    }
+
+    // A base that another mod made from a flying creature keeps that creature's own flight, as before 0.2.0-dev.33.28, also where
+    // the game can't be read yet; one that got the component from Kiln counts as flying too.
+    [Theory]
+    [InlineData(StockFlyer, "{}", false)]
+    [InlineData("Enemy_Vukah_Melee", """{"addComponents":["Flying"]}""", false)]
+    [InlineData("Enemy_Vukah_Melee", """{"addComponents":["Hearing"]}""", true)]
+    [InlineData(StockFlyer, """{"removeComponents":["Flying"]}""", true)]
+    [InlineData("other.nowhere", "{}", true)]
+    public void A_base_made_by_a_mod_flies_when_what_it_was_made_from_does(string madeFrom, string definition, bool added)
+    {
+        using var fixture = new CookedBody();
+        var previous = (NpcFlightBody.GameHasFlightData, NpcFlightBody.Definitions);
+        NpcFlightBody.GameHasFlightData = _ => null;
+        NpcFlightBody.Definitions = () => [Made("other.bird", "other.parent", "{}"), Made("other.parent", madeFrom, definition)];
+        try
+        {
+            var low = LowerWithRoles(fixture, new AIBlock { Template = "other.bird", Moves = false });
+            Assert.Equal(added ? ["Flying"] : Array.Empty<string>(), Added(low));
+            Assert.Equal(added, Fields(low).ContainsKey("Flying.maxAcceleration"));
+            Assert.Equal(added, Template(low).ContainsKey("startsOnGround"));
+        }
+        finally { (NpcFlightBody.GameHasFlightData, NpcFlightBody.Definitions) = previous; }
+
+        static GameDataDefinition Made(string name, string from, string json) =>
+            new(GameDataSection.Templates, Guid.NewGuid(), 1, name, from, "registered", "other", "other", false, null, [], json);
+    }
+
+    [Fact]
+    public void Looks_of_the_mod_need_only_grounded_and_leave_the_engine_flag_off()
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, AIs.Vukah with { Moves = false }, out var handle, """{"grounded":"Idle","looks":"mod"}""");
+        Assert.Equal(["Flying"], Added(low));
+        var fields = Fields(low);
+        Assert.False((bool)fields["Flying.useFlyAnimationHandling"]!);
+        foreach (var field in new[] { "startFlyingSequence", "hoverSequence", "flyingSequence", "stopFlyingSequence" })
+            Assert.False(fields.ContainsKey($"Flying.{field}"), field);
+        Assert.Equal(new CreatureFlightStates(0x1490bed7, 0, 0, 0, 0), handle.FlightStates);
+    }
+
+    [Fact]
+    public void Looks_of_the_mod_take_the_flying_bases_own_sequences_off_for_the_roles_left_out()
+    {
+        using var fixture = new CookedBody();
+        var low = LowerWithRoles(fixture, new AIBlock { Template = StockFlyer, Moves = false }, out var handle,
+            """{"grounded":"Idle","takeoff":"motion-jump-0","looks":"mod"}""");
+        var fields = Fields(low);
+        Assert.False((bool)fields["Flying.useFlyAnimationHandling"]!);
+        Assert.NotEqual(Guid.Empty.ToString(), (string?)fields["Flying.startFlyingSequence"]);
+        // a one-shot of the base's own would hold the body while it plays
+        foreach (var field in new[] { "hoverSequence", "flyingSequence", "stopFlyingSequence" })
+            Assert.Equal(Guid.Empty.ToString(), (string?)fields[$"Flying.{field}"]);
+        Assert.Equal(new CreatureFlightStates(0x1490bed7, 0x9e3b2ab9, 0, 0, 0), handle.FlightStates);
+    }
+
+    [Theory]
+    [InlineData("takeoff")]
+    [InlineData("hover")]
+    [InlineData("forward")]
+    [InlineData("touchdown")]
+    public void Looks_of_the_game_need_every_role(string role)
+    {
+        using var fixture = new CookedBody();
+        fixture.AddFlightRoles();
+        fixture.Vector["animation"]!["flightRoles"]!.AsObject().Remove(role);
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(BodyOf(fixture), AIs.Vukah with { Moves = false }));
+        Assert.Equal($"animation.flightRoles.{role}", error.Field);
+    }
+
+    [Fact]
+    public void An_unknown_choice_of_looks_is_refused_with_its_path()
+    {
+        using var fixture = new CookedBody();
+        fixture.AddFlightRoles();
+        fixture.Vector["animation"]!["flightRoles"]!["looks"] = 7;
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreature(BodyOf(fixture), AIs.Vukah with { Moves = false }));
+        Assert.Equal("animation.flightRoles.looks", error.Field);
+    }
+
+    [Fact]
+    public void The_flight_tuning_of_an_ai_block_reaches_the_body()
+    {
+        using var fixture = new CookedBody();
+        var ai = BlockJson.Parse<AIBlock>("""{"like":"vukah","moves":false,"flight":{"acceleration":12.5,"startsFlying":true,"fallsWhenHit":true}}""");
+        var fields = Fields(LowerWithRoles(fixture, ai));
+        Assert.Equal(12.5, (double)fields["Flying.maxAcceleration"]!);
+        Assert.True((bool)fields["Flying.flyAfterSpawn"]!);
+        Assert.True((bool)fields["Flying.fallOnHit"]!);
+        Assert.True((bool)fields["Flying.fallOnParryStun"]!);
+    }
+
+    [Fact]
+    public void A_flying_base_takes_the_tuning_that_is_given_with_or_without_roles()
+    {
+        using var fixture = new CookedBody();
+        var ai = new AIBlock { Template = StockFlyer, Moves = false, Flight = new FlightBlock { StartsFlying = false, FallsWhenHit = false } };
+        var low = fixture.LowerCreature(BodyOf(fixture), ai);
+        Assert.Empty(Added(low));
+        var fields = Fields(low);
+        Assert.False((bool)fields["Flying.flyAfterSpawn"]!);
+        // the hover vulture falls on a parry stun of its own; false turns both ways off
+        Assert.False((bool)fields["Flying.fallOnHit"]!);
+        Assert.False((bool)fields["Flying.fallOnParryStun"]!);
+        Assert.False(fields.ContainsKey("Flying.maxAcceleration"));
+    }
+
+    [Fact]
+    public void A_tune_of_the_same_field_wins_over_the_flight_tuning()
+    {
+        using var fixture = new CookedBody();
+        var ai = AIs.Vukah with
+        {
+            Moves = false, Flight = new FlightBlock { Acceleration = 12, StartsFlying = true },
+            Tune = new Dictionary<string, string> { ["Flying.maxAcceleration"] = "7", ["Flying.flyAfterSpawn"] = "false" },
+        };
+        var fields = Fields(LowerWithRoles(fixture, ai));
+        Assert.Equal("7", fields["Flying.maxAcceleration"]!.ToJsonString());  // a whole number of a tune is written as one
+        Assert.False((bool)fields["Flying.flyAfterSpawn"]!);
+    }
+
+    // What a creature collides with, on foot and in the air, unless a flight brings a body of its own (docs/re/flight-body.md).
+    [Fact]
+    public void A_tune_sets_the_collider_a_creature_has_on_foot()
+    {
+        using var fixture = new CookedBody();
+        var size = Fields(LowerWithRoles(fixture, AIs.Vukah with { Moves = false }));
+        var ai = AIs.Vukah with
+        {
+            Moves = false,
+            Tune = new Dictionary<string, string>
+            {
+                ["MovementColliderConfig.width"] = "0.5", ["MovementColliderConfig.height"] = "3.25",
+                ["MovementColliderConfig.maxStepHeightVoxels"] = "1.25", ["MovementColliderConfig.maxStepHeightProps"] = "0.75",
+            },
+        };
+        var fields = Fields(LowerWithRoles(fixture, ai));
+        Assert.Equal(["0.5", "3.25", "1.25", "0.75"], new[] { "width", "height", "maxStepHeightVoxels", "maxStepHeightProps" }
+            .Select(field => fields[$"MovementColliderConfig.{field}"]!.ToJsonString()));
+        // the size of the body still says how it finds its way
+        Assert.Equal(size["PathWalker.height"]!.ToJsonString(), fields["PathWalker.height"]!.ToJsonString());
+        Assert.NotEqual("3.25", size["MovementColliderConfig.height"]!.ToJsonString());
+        Assert.False(size.ContainsKey("MovementColliderConfig.maxStepHeightVoxels"));
+    }
+
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(-1d)]
+    [InlineData(1e-46)]
+    [InlineData(1e39)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void The_acceleration_must_be_more_than_zero_at_game_precision(double acceleration)
+    {
+        using var fixture = new CookedBody();
+        var ai = AIs.Vukah with { Moves = false, Flight = new FlightBlock { Acceleration = acceleration } };
+        var error = Assert.Throws<BlockError>(() => LowerWithRoles(fixture, ai));
+        Assert.Equal("ai.flight.acceleration", error.Field);
+    }
+
+    [Fact]
+    public void Flight_tuning_needs_a_body_that_can_fly_and_is_the_mods_own()
+    {
+        using var fixture = new CookedBody();
+        var ai = AIs.Vukah with { Moves = false, Flight = new FlightBlock { StartsFlying = true } };
+        Assert.Equal("ai.flight", Assert.Throws<BlockError>(() => fixture.LowerCreature(BodyOf(fixture), ai)).Field);
+
+        var mod = new ModBlocks("flight-game-body", 1) { ManifestClients = "mod" };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "tobin",
+            new CreatureBlock { Name = "Game body", Body = Bodies.Vukah, AI = ai }));
+        Assert.Equal("ai.flight", error.Field);
+    }
+
+    [Fact]
+    public void A_villager_has_no_flight_tuning()
+    {
+        using var fixture = new CookedBody();
+        var mod = new ModBlocks(fixture.Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = fixture.Root };
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "tobin", new NpcBlock
+        {
+            Name = "Tobin", Body = BodyOf(fixture),
+            Animation = BlockJson.Parse<AnimationBlock>(fixture.Vector["animation"]!.ToJsonString()),
+            Motions = BlockJson.Parse<NpcMotionsBlock>(fixture.Vector["motions"]!.ToJsonString()), Roster = new RosterBlock(),
+            AI = new AIBlock { Flight = new FlightBlock() },
+        }));
+        Assert.Equal("ai.flight", error.Field);
+    }
+
     [Fact]
     public void Authored_creature_template_lowers_capsule_bottom_offset_and_exact_integer_ai_values()
     {
@@ -562,6 +1004,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
             foreach (var kind in new[] { "graph", "model", "clips" }) File.WriteAllText(PathOf(kind), Vector[kind]!.ToJsonString());
         }
         internal BlockHandle Define() => Compile().Handle;
+        internal string Root => root;
 
         internal JsonNode Lower() => Compile().Low.Json["npc"]!;
 
@@ -585,6 +1028,18 @@ public sealed class NpcBodyLoweringTests : IDisposable
             graph["flightRoles"] = rows;
             Vector["animation"]!["flightRoles"] = mapping;
             return rows;
+        }
+
+        /// <summary>This fixture's creature of its own body, as blocks/*.json writes it, with <paramref name="extra"/>'s keys.</summary>
+        internal Lowered LowerCreatureJson(string extra)
+        {
+            var block = JsonNode.Parse(extra)!.AsObject();
+            block["name"] = "Tobin Steed";
+            block["body"] = Vector["body"]!.DeepClone();
+            block["animation"] = Vector["animation"]!.DeepClone();
+            block["ai"] = new JsonObject { ["like"] = "vukah", ["moves"] = false };
+            var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            return Compiler.Lower(mod, "tobin", BlockJson.Parse<CreatureBlock>(block.ToJsonString())).Low;
         }
 
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);

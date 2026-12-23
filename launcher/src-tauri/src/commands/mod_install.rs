@@ -9,7 +9,7 @@
 
 use super::TaskId;
 use super::app::{launcher_log, spawn_task, to_value};
-use super::mod_updates::{install_linked, kiln_from, running_or_starting, with_ctx};
+use super::mod_updates::{install_linked, running_or_starting, say_kiln, with_ctx};
 use super::site::Connections;
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
@@ -186,10 +186,7 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
                 }
             };
             // where the Kiln it needs can be had: "game", "launcher", or nowhere yet
-            if let Some(api) = view.get("api").and_then(Value::as_str) {
-                let newer = crate::selfupdate::status().available.and_then(|a| a.api);
-                view["kiln"] = kiln_from(api, newer.as_deref()).map_or(Value::Null, Value::from);
-            }
+            say_kiln(&mut view);
             Ok(view)
         })
     })

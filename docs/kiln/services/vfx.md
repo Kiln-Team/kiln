@@ -32,6 +32,11 @@ Vfx.PlayAt(Boom, position, parameters: new VfxParams().Set("color", new Color(40
 Vfx.PlayAt(Boom, position, lifetime: Vfx.UntilStopped);                         // a loop: runs until Stop
 Vfx.Preload(Boom);                                                              // its first real play won't start late
 ```
+- **Preload** keeps the VFX loaded for the session while there is room for it; else it loads when it first plays. The effect blocks Kiln preloads itself
+  follow the same rule. Room is two things the game limits, both counted since 0.2.0-dev.33.28: its effect texture pool (while the mods' effect textures
+  do not all fit it, Kiln holds no reference, so that textures can take turns; [effect textures](../modding/vfx.md#effect-textures)), and its store for
+  effect data, which Kiln makes bigger by what the mods' effects bring ([effect data](../modding/vfx.md#effect-data)). Preloads of the game's own
+  effects count the same. Without mod effects the store stays as the game made it, and Kiln holds at most 128 KiB of it.
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
@@ -40,11 +45,11 @@ Vfx.Preload(Boom);                                                              
   play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
-  handle is remote: it can be stopped, set and moved, and since 1.0 read back as the server sent it: `Vfx.TryGet` its parameters,
-  `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
+  handle is remote: it can be stopped, set and moved, and read back as the server sent it: `Vfx.TryGet` its parameters (since 0.2.0-dev.33.28),
+  since 1.0 `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
   No game instance of it exists on the server.
   When the mod unloads, the server tells the clients to stop its effects that run until stopped, and those with
-  [ground decals](#how-long-an-effect-runs) that still run. Before 1.0 a dedicated server missed
+  [ground decals](#how-long-an-effect-runs) that still run. Before 0.2.0-dev.33.28 a dedicated server missed
   this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
   holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
   once, with any an earlier unload left waiting. A host's own copies
@@ -79,12 +84,12 @@ count and speed apply to what spawns afterwards.
 
 When the FxController makes a new instance of an effect that already had one, the new instance starts from the play's block. In the
 code this follows a start the FxController retries ([docs/re/vfx.md](../../re/vfx.md) 4.1: an instance with an end time is destroyed
-past its culling distance, one without is only parked there); no client has shown it yet. Since 1.0 kiln.vfx sends the values `Vfx.Set`
-gave after the start to the new instance again, as the old one had them. Before 1.0 they were lost. The status line counts these
+past its culling distance, one without is only parked there); no client has shown it yet. Since 0.2.0-dev.33.24 kiln.vfx sends the values
+`Vfx.Set` gave after the start to the new instance again, as the old one had them. Before that they were lost. The status line counts these
 re-sends (`resent`); an effect's first instance, even one that comes late (an attachment resolved later), is not one.
 
-### Reading a parameter back (since 1.0)
-`Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
+### Reading a parameter back
+Since 0.2.0-dev.33.28. `Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
 number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.ParametersOf(h)` gives the whole 16-word block;
 `Vfx.Layout(vfx)` says where each parameter lies in it. Both work on any thread.
 - **Client.** kiln.vfx keeps a copy of the block each effect it played starts with: the play's values over the VFX's defaults, which
@@ -102,7 +107,7 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
   and for 60 s otherwise.
   The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 16,384 newest effects it relayed
   (32,768 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
-- Without kiln.vfx, with one older than 1.0, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
+- Without kiln.vfx, with one older than 0.2.0-dev.33.28, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
   false and `ParametersOf` null. A late call from a mod that has unloaded reads false too.
 
 ### Reading a play back (since 1.0)
@@ -122,8 +127,9 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
   unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.
 
 `Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
-releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. A request kiln.vfx
-didn't take reads false: it couldn't reach the game, or 256 VFX already waited for the game's VFX system to be ready (since 1.0
+releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. It doesn't say that
+the VFX is loaded: one there is no room for (above) loads when it first plays, and reads true too. A request kiln.vfx
+didn't take reads false: it couldn't reach the game, or 2,048 VFX already waited for the game's VFX system to be ready (since 1.0
 kiln.vfx says so with `KILN_ERR_BUFFER_TOO_SMALL`; before, it answered `KILN_OK` and dropped the request). A VFX the game doesn't
 have is ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a
 game name not resolved yet (the preload waits for it), and for a late call from a mod that has unloaded. Any thread.
@@ -350,6 +356,31 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   other than exactly three more Kiln slots fails it. Each exact definition must now be Registered with one slot, the player
   must judge all three coloured bursts, and the budget must stay unchanged after playing. Both parts have separate catalogue
   entries, so an earlier single-part Pass cannot complete this proof.
+
+## How many effects run (since 0.2.0-dev.33.28)
+
+The resource budget above is about the effects that *exist*. This is about the ones that *run*: three pools on each game
+client, which `Vfx.Usage` reads.
+
+| Pool | What is in it | How many | When it is full |
+|---|---|---|---|
+| `Effects` | effects and sounds that game objects and mods play | 8,192 | nothing more starts |
+| `Instances` | visual effects in the world | 8,192 | nothing more starts |
+| `Simulating` | the visual effects the graphics card simulates | 1,024 | what matters least to the camera is dropped first |
+
+Each has `Running`, `Max` and `Peak` (the most since this world loaded; for `Instances` and `Simulating` the most Kiln read
+at a frame). The numbers in the table are read from the game, not written into Kiln. None of the three ends the game when
+full. `Usage` is null on a dedicated server, at the main menu and on a game build where Kiln does not find the pools.
+
+```csharp
+if (Vfx.Usage is { } use && use.Simulating.Running < use.Simulating.Max * 3 / 4)
+    Vfx.PlayOn(dust, horse, Slot.FootL);                            // the extra dust only while there is room
+if (Vfx.Usage is { } now)
+    Log.Info($"effects {now.Effects.Running}/{now.Effects.Max}, at most {now.Effects.Peak}; simulating {now.Simulating.Running}/{now.Simulating.Max}");
+```
+
+Nobody has read these numbers in a running game yet: where they are was read from the game's code, on every client build
+Kiln knows.
 
 ## In the asset registry (0.2.0-dev.32 round 3)
 

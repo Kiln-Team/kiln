@@ -6857,6 +6857,7 @@
       "reasonModChanged": "mod zmienił się od ostatniego przygotowania",
       "reasonGameChanged": "gra została zaktualizowana od ostatniego przygotowania",
       "reasonLastFailed": "ostatnie przygotowanie nie powiodło się",
+      "reasonNewerKiln": "wymaga nowszego Kiln niż ten, którym został przygotowany",
       "reasonFilesGone": "jego przygotowane pliki zniknęły lub zostały zmienione",
       "reasonAsked": "na twoją prośbę",
       "notCookedText": "{name}:\n{error}",
@@ -8496,7 +8497,7 @@
     },
     "settings": {
       "show": "Pokazuj stronę Społeczność",
-      "showHint": "Discord Kiln w launcherze. Wyłączenie ukrywa stronę, jej kartę na Decku i każde Wyślij do wsparcia Kiln, a launcher przestaje robić cokolwiek z Discordem."
+      "showHint": "Discord Kiln w launcherze. Wyłączenie ukrywa stronę, jej kartę na Decku i każde „Wyślij do wsparcia Kiln”, a launcher przestaje robić cokolwiek z Discordem."
     },
     "reports": {
       "title": "Twoje raporty",
@@ -9511,7 +9512,10 @@
       "flowTitle": "Instalowanie paczki na {server}",
       "stepPack": "Instalowanie paczki na serwerze",
       "runningTitle": "Serwer działa",
-      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy)."
+      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy).",
+      "kilnHas": "Ten serwer ma Kiln {version}.",
+      "kilnNone": "Ten serwer nie ma jeszcze Kiln.",
+      "kilnUnknown": "Nie wiadomo, jaką wersję Kiln ma ten serwer."
     }
   },
   "editor": {
@@ -10807,6 +10811,26 @@
           "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
         }
       },
+      "creature-room": {
+        "title": "Prawie nie ma już miejsca na kolejne stworzenia z modów",
+        "text": "Gra ma stałą liczbę miejsc na szablony stworzeń i na sekwencje akcji (to, co stworzenie robi, gdy zostaje zranione, ogłuszone lub ginie), a mody zajmują prawie wszystkie. Stworzenie lub animacja z moda, które się nie mieszczą, są odrzucane.",
+        "template": "Szablony stworzeń: wolne {templateLeft} z {templateOf}.",
+        "templateUsers": "Najwięcej szablonów używają: {templateUsers}.",
+        "sequence": "Sekwencje akcji: wolne {sequenceLeft} z {sequenceOf}.",
+        "sequenceUsers": "Najwięcej sekwencji akcji używają: {sequenceUsers}."
+      },
+      "effect-textures": {
+        "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
+        "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
+        "texture": "Pierwsza, która się nie zmieściła: {texture}.",
+        "mods": "Mody z największą liczbą tekstur efektów: {mods}."
+      },
+      "effect-data": {
+        "title": "Niewidzialne efekty: brak miejsca na ich dane",
+        "text": "Gra trzyma dane wszystkich wczytanych efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
+        "effect": "Pierwszy, który się nie zmieścił: {effect}.",
+        "mods": "Mody z największą ilością danych efektów: {mods}."
+      },
       "missing-content": {
         "title": "Świat został wczytany bez treści z modów, z którymi go zapisano",
         "text": "Świat zapisano z tymi rzeczami z modów, a ten start ich nie ma. To, co z nich było w świecie, gra pominęła razem z całą zawartością, a następny zapis świata czyni to ostatecznym. Jeśli mod został usunięty celowo, nie trzeba nic robić.",
@@ -10824,6 +10848,17 @@
         "worldsNote": "Dotyczy lokalnych zapisów: {worlds}.",
         "cappedTitle": "Rozszerzenie pamięci budowania osiągnęło limit",
         "capped": "W ostatniej sesji Kiln nie mógł zwiększyć pamięci na budowle. Sprawdź ilość wolnej pamięci RAM i limit {setting} w pliku {config}. Ręcznie ustawiona wartość {setting} może być zbyt niska."
+      },
+      "embervale-toolkit": {
+        "title": "Embervale Toolkit jest zainstalowany",
+        "text": "{file} w folderze gry należy do Embervale Toolkit. Nikt nie testował go razem z Kiln.",
+        "probablyTitle": "Embervale Toolkit jest prawdopodobnie zainstalowany",
+        "probably": "Kiln nie zna pliku {file}, ale obok jest {sign}, więc Embervale Toolkit jest prawdopodobnie zainstalowany. Jeśli toolkit został usunięty, {file} pochodzi z innego moda. Nikt nie testował toolkitu razem z Kiln.",
+        "here": "Embervale Toolkit jest w folderze gry ({toolkitFile}).",
+        "hereProbably": "Embervale Toolkit prawdopodobnie jest w folderze gry: Kiln nie zna pliku {toolkitFile}, a obok jest {toolkitSign}.",
+        "writerLikely": "Jeśli używasz jego Tweaks lub Creations, to one są prawdopodobną przyczyną, bo zmieniają te pliki. Kiln nie potrafi stwierdzić, kto je zapisał. Co pomaga: wyłącz je w toolkicie albo pozwól Steamowi sprawdzić pliki.",
+        "writerAlso": "Jego Tweaks i Creations też mogą zmieniać te pliki.",
+        "again": "Sprawdzenie w Steamie usuwa Tweaks i Creations z tych plików. Jeśli zainstalujesz je ponownie w toolkicie, ten komunikat może wrócić."
       },
       "compat-layers": {
         "title": "Dla {programs} włączone są ustawienia zgodności Windows",
@@ -10860,6 +10895,9 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
+      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, wyłącz albo usuń jeden z modów, które używają najwięcej, i uruchom ponownie.",
+      "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
         "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",

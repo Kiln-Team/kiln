@@ -32,17 +32,39 @@ same player, session and body can take over the already armed fall hold. A faile
 
 ## Fall protection after release
 
-While protected, Kiln resets fall state and velocity before each simulation step. This slows descent.
-Ordinary damage still applies. After voluntary dismount or release in place, the first of these
-conditions ends protection.
+The hold has two modes. While the rider is carried, Kiln resets their fall record and sets their velocity to zero before
+each simulation step; without the second they are flung off. Once they are off with no move coming (they got off, they
+were forced off in the air, or a forced exit found no spot in time), only the fall record is reset (since 1.0). The
+velocity belongs to the game, zeroed once as they get off, so they can walk in the next step and fall at the game's speed
+without fall damage. Ordinary damage still applies. The first of these ends protection:
 
-- Kiln confirms the rider is standing.
-- The game reports `Grounded` for 15 consecutive clocks (a quarter second).
-- The drop has lasted 300 clocks (five seconds), even without a removal confirmation.
+- Kiln confirms the rider is standing. The creature just left doesn't count against that, by its generation, so another
+  creature that reuses its ID still does.
+- For 15 consecutive clocks (a quarter second) the game has them on the ground, in water, climbing or on a hook. Where
+  the game's movement results can be read, `Grounded` counts only with ground contact, and contact with any creature that is
+  itself in the air doesn't count, the one just left or another, nor with something that hangs on it. Once that creature
+  has landed, it counts again.
+- 9000 clocks (150 seconds) have passed, even without a removal confirmation. This frees the slot; there are 16. The world
+  is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
 
-The forced search and the drop have separate time limits. The drop timer starts on release in place,
-or on the first voluntary request. It cannot cover a longer fall from a cliff. Death, replacement,
-disconnect or world stop ends protection immediately.
+The forced search and the hold have separate time limits. The hold's timer starts on release in place, or on the first
+voluntary request. Death, replacement, disconnect or world stop ends protection immediately. A step in which the hold
+can't protect, because the roster or the fall record can't be read, doesn't end it: the next good step protects the fall
+again, and new rides wait until every rider is off.
+
+A forced exit while the creature is in the air is not placed: the rider falls at once, at any height, with the hold above.
+A protected fall is harmless, while a placement would hold them still and finds nothing on a steep slope. One look at the
+rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. The rider, the
+creature just left and its other riders don't count as something inside. A rider who is inside something below the feet of
+that creature, because it was upside down just above the ground, is searched a place from the creature's feet: its collider
+kept those free, while a search from the rider's own feet would start in the ground. Without an answer within 5 steps the
+rider falls.
+A step in which no query was free doesn't count towards those 5, for up to 15 more steps. A forced exit on the ground is
+placed as described above, with the falling hold as its last resort.
+
+`kiln.attachments` `end_as` chooses the exit. An ordinary end and a safe fall keep the falling hold until the rider stands.
+A safe fall in the air takes the same look first: a rider who is stuck in something is placed. Letting go never looks and
+drops the hold with the detach, so the fall can kill.
 
 ## How Kiln checks a destination
 
@@ -159,8 +181,10 @@ only as that exact bot; a complete bot roster without a live bot in the slot mov
 roster or input outage refuses (never falls through). The lab drill opens only the lab source.
 
 Kiln reads `kiln/kiln.json` once when `kiln.world` starts. Set `"riding": {"playerCarry": false}`
-to turn off player carry. A boolean in the `server` section overrides that value for a dedicated
-server. The `client` section applies to hosted or solo worlds. Missing settings keep the default.
+to turn off player carry, or since 0.2.0-dev.33.28 `"riding": {"playerFlight": false}` to turn off only flying
+seats and take-offs (`creature_control.flight.ridden`); riding on the ground goes on then. Both follow
+the same rules: a boolean in the `server` section overrides the one above it for a dedicated server,
+the `client` section applies to hosted or solo worlds, and missing settings keep the default.
 Invalid JSON or an invalid value produces a warning. A marked lab can still admit its own bots.
 An unmarked lab exercises the normal player path.
 
@@ -202,6 +226,44 @@ The same private service resolves the engine-supported alternate's exact spawn p
 `PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
 still require a separate realm, grounding and whole-volume check.
 
+## A teleport of a seated rider
+
+In a step of the server the game runs `teleport` first and the seat programs (`server_entity_attachment`,
+`server_slot_attachment`, `server_slot_attachment_write`) long after it. A seated rider was teleported and put back on the
+creature in the same step, with the teleport used up. Removing the seat's component afterwards comes a step too late.
+
+Kiln lists in Pre the seated riders with a `Teleport` that isn't applied yet (`Lifecycle::leaving`). Its wrap of the
+`teleport` program compares `applied` before and after the game's own update. For a rider the game has just moved it
+writes a parent that no entity has into the seat's component (`rider_departures.h`). Both seat programs look the parent up
+and leave the child where it is if there is none. The next Pre ends the relation as a voluntary exit in the air, whose
+recovery never places anybody, and removes the component. A mod that cancels the teleport sets `applied` before the update,
+in whatever order the mods' Pre run, so the rider keeps the seat. The game's search for ground at the target also takes
+some steps before it applies the teleport.
+
+That parent is id 1023 (`kNobody`). Read on server 27410843 (S) and client 27410447 (C):
+
+- **The lookup** (S `0x6549c0`, C `0x9bbbc0`, one and the same code) hashes the id, tests the slot's bit in a separate bitset
+  and compares the id only where that bit is set. No value of an id marks an empty slot, and none is used as an index.
+  Behind it are the component lookup (S `0x652750`/`0x6527f0`, C `0x9b9950`/`0x9b99f0`), the record lookup (S `0x6521f0`) and "is
+  it there" (S `0x649020`, C `0x9b0220`), which also takes 0 for nobody.
+- **Who looks the parent up:** `server_entity_attachment` (S `0x10a950`, C `0x34d360` for the prediction), the compute of all
+  `server_slot_attachment` programs (S `0xe5020`, C `0x328440`), `client_entity_attachment` (C `0x309200`) and the compute of all
+  `slot_attachment` programs (C `0x3254f0`). Without a parent each goes on to the next child and writes nothing. In the program
+  catalog only `player_cooking` lists a seat's component besides these (`ServerSlotAttachment` of another entity), and no code
+  of it names that component; its lookups are the ones above. The camera has no program of its own that lists one.
+- **0 is no choice for a slot seat:** the slot compute, and `slot_attachment` (C `0x3254f0`), put the child's own record parent in
+  its place.
+- **Ids that exist:** a player's is `(handle & 0x3f) + 1` (S `0x163f8d`, C `0x3bb43d`). The counter of each storage starts at
+  `0x3ff` and is raised first (S `0x5fa839`, `0x628403`; C `0x961d79`, `0x98f603`). An object of a scene cell has the top bit
+  ([entity-lifetime.md](entity-lifetime.md)), so `0xffffffff` would be one of cell 2047. Nothing makes 65 to 1023. A client
+  keeps the server's ids ([network.md](network.md)).
+
+The game's return home is a teleport too, and must leave a rider on the seat above the top of the world. It is known by
+`PlayerState.outsideSafeZoneCountdown`, which has run out when the game starts it, and for 2 seconds after that, because
+its action sequence teleports about a second later. A teleport asked for through `kiln.world` counts at any time. Without
+the hook on the game's rock check the emergency return below can't be told from fast travel either; then only a teleport
+through `kiln.world` takes a rider off the seat.
+
 ## Stock emergency return
 
 On verified dedicated server build 27054986, `player_control_not_predicted` at RVA `0xd1730` calls the stock
@@ -215,3 +277,27 @@ intersecting the spawn body volume, the same native routine moved its feet to th
 ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
 application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
 available for an independently qualified destination.
+
+What starts it, read in the code of server 27410843 and client 27410447 (the same code), not measured:
+`player_control_not_predicted` (server `0xd1770`, client `0x2e6dd0`) tests every player in every step, without a timer or a
+counter. The routine runs in the first step in which the player is ready for gameplay (actor state flag 50), their
+`DynamicLocomotion.state` (`+0x59`) is 2, Falling, they have no `Teleport` component, and `world/InsideVoxelCollision` says
+yes: one point 1.5 m above the player's `CurrentTransform` (0.9 m when sneaking, sitting, dodging, gliding or under water)
+lies in a completely filled voxel cell. About a second later the action sequence adds the `Teleport` component.
+
+A seated rider is neither grounded nor flying, gliding, climbing, on a hook or in water, so they count as falling for the
+whole ride. One step with the head in a cliff or under a low ceiling was enough to be taken away. The game's log of the
+first real flight shows it twice, right after the creature flew into a cliff.
+
+Since 0.2.0-dev.33.28 `rider_rock_check.cpp` answers no for a player in Kiln's care, and the game's function does not run
+(feature `world.rider_rock_check`, function `world.insideVoxelCollision`, hooked when somebody first boards). In care
+(`Recovery::in_care`) is everybody with a recovery slot: from boarding, for the whole ride, and once they are off
+
+- until they stand, or for 300 clocks from the request, when Kiln moves nobody (a voluntary exit);
+- until they stand on the spot Kiln found, or Kiln stops looking for one, when it does (a forced exit, a safe fall in the
+  air). A rider released in the rock then gets the game's rescue, though the fall protection goes on;
+- not at all after letting go.
+
+Death, replacement, disconnect and world stop end it at once. The function has one direct caller in each of the eleven
+builds checked by `tests/rider_rock_check_sigdb_test.py`. The outside-zone countdown (2.5 seconds) calls the routine from
+another place and does not ask it, so it is unchanged for riders.

@@ -1,5 +1,5 @@
 {
-  "description": "The furniture form of a graph step: a lid and a door pass; a door without its leaf, a lid with a door's fields, a way without its close and furniture beside states are told.",
+  "description": "The furniture form of a graph step: a lid and a door pass; a door without its leaf, a lid with a door's fields, a way without its close, furniture beside states or feet and a layer with states are told.",
   "diagnostics": [
     {
       "code": "KL104",
@@ -30,7 +30,23 @@
       "col": 5,
       "file": "assets/cook.json",
       "line": 12,
-      "message": "furniture makes the states itself: leave out states, entry, raw and flightRoles",
+      "message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "assets/cook.json",
+      "line": 14,
+      "message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "assets/cook.json",
+      "line": 18,
+      "message": "a layer of furniture has no states: give it a clip or a blend",
       "severity": "error"
     }
   ]

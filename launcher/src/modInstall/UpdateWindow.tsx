@@ -387,7 +387,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                       {asks && (forSite(f)
                         ? <Button size="s" data-testid="result-look" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{site("owner.look")}</Button>
                         : <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>)}
-                      {f.api && f.kiln && (
+                      {f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />
                       )}
                       {f.error.code === "hash_mismatch" && <PageLink url={pageOf(f)}>{t("modInstall.openPage")}</PageLink>}

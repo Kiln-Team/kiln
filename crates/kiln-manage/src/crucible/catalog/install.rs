@@ -9,11 +9,12 @@ use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Wa
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
 use crate::modpack::pack::Pins;
+use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::apply::{
-    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, change_notes, games, name_of, newer,
-    shared_with_server, shown,
+    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, change_notes, games, name_of, needs_kiln,
+    newer, shared_with_server, shown,
 };
 use crate::updates::github_select::{self, Declared};
 use crate::updates::receipt::{ReceiptFile, ReceiptProvider};
@@ -282,8 +283,15 @@ pub enum Row {
     Elsewhere { have: String, from: From, newer: bool },
     /// `keys`: the mods of the download that `pack` brings.
     Pack { pack: String, keys: Vec<String> },
-    /// `api`: the mod API the version needs; `has`: the Kiln in a game of the profile.
-    NeedsKiln { api: String, has: String },
+    /// `api`: the mod API the version needs; `needs_kiln`: the versions of Kiln the mod itself asks for (one of them, or
+    /// both); `has`: the Kiln in a game of the profile.
+    NeedsKiln {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        api: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        needs_kiln: Option<String>,
+        has: String,
+    },
     NoKiln,
 }
 
@@ -543,7 +551,8 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
             .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project)));
     }
     let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
-    let held = site.held(record).is_some();
+    let here = site.held(record);
+    let held = here.is_some();
 
     // the main mod first
     let is_main = |h: &&Have| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id);
@@ -569,7 +578,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
     };
 
     if !matches!(row, Row::Same { .. } | Row::Pack { .. })
-        && let Some(no) = kiln_stops(&games, found, &mods)
+        && let Some(no) = kiln_stops(dirs, &games, found, &mods, here.as_deref())
     {
         row = no;
     }
@@ -646,17 +655,29 @@ pub(super) fn fit(games: &[Runtime], found: &Found, kind: ModKind, api: &Option<
 
 /// Without Kiln in any game of the profile nothing goes in; a version that needs a newer mod API than one of them has
 /// waits for a Kiln update. A Kiln that cannot be named (one of another build) rules nothing out.
-fn kiln_stops(games: &[Runtime], found: &Found, mods: &[(ModKind, String)]) -> Option<Row> {
+fn kiln_stops(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
     if !games.iter().any(|g| g.kiln.is_some() || has_core(&g.game.path)) {
         return Some(Row::NoKiln);
     }
+    too_new(dirs, games, found, mods, here)
+}
+
+/// The first of `mods` that a Kiln in `games` is too old for: by the mod API the site's record names, or by the `kiln`
+/// range the mod itself names. The record has no such range, so it is known here of the copies the Library holds (`here`),
+/// and of any other version once that is downloaded.
+pub(super) fn too_new(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
     for (kind, id) in mods {
-        let Some(of) = of_record(&found.record, *kind, id) else { continue };
-        let Some(api) = of.api.clone().or_else(|| found.record.api.clone()) else { continue };
-        let declared = Declared { side: of.side, api_version: api.clone() };
-        for (version, has) in games.iter().filter_map(|g| g.kiln.as_ref()) {
-            if github_select::compatibility_for_kind(Some(&declared), has, None, *kind) == Compatibility::Incompatible {
-                return Some(Row::NeedsKiln { api, has: version.clone() });
+        let copy = here.into_iter().flatten().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id));
+        let declared = of_record(&found.record, *kind, id)
+            .and_then(|of| Some(Declared { side: of.side, api_version: of.api.or_else(|| found.record.api.clone())? }));
+        for g in games {
+            let Some((version, has)) = &g.kiln else { continue };
+            let api = declared.as_ref()
+                .filter(|d| github_select::compatibility_for_kind(Some(d), has, None, *kind) == Compatibility::Incompatible)
+                .map(|d| d.api_version.clone());
+            let range = copy.and_then(|r| needs_kiln(dirs, r, std::slice::from_ref(g)));
+            if api.is_some() || range.is_some() {
+                return Some(Row::NeedsKiln { api, needs_kiln: range, has: version.clone() });
             }
         }
     }

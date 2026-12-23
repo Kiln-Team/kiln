@@ -9,7 +9,7 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new();
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell);
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -27,6 +27,10 @@ public static class RideSeats
     /// guard are up, and a rider source is open: player carry, on by default, or a marked lab).</summary>
     internal const string PlayerCarryCapability = "attachments.player";
 
+    /// <summary>kiln.creature_control's rows: players can fly on a creature, and a controlled landing.</summary>
+    internal const string FlightRiddenCapability = "creature_control.flight.ridden";
+    internal const string LandingCapability = "creature_control.flight.landing";
+
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
     /// Use from an offer's callback with the player it identifies. A late call (code of a mod that already unloaded: its own
     /// thread, a timer or an await that resumed after it) boards nothing and answers Refused with
@@ -35,7 +39,8 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset))
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset) ||
+            seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         var frame = ValidateFrame(seat);
         var flight = ValidateFlight(seat.Flight);
@@ -43,7 +48,8 @@ public static class RideSeats
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         // No rider can be admitted now (player carry off on this server, fall protection or recovery missing, the
         // teleport guard still installing, or a held fault): refuse before any capture, lease or seat work.
-        if (!Capabilities.Is(PlayerCarryCapability))
+        if (!Capabilities.Is(PlayerCarryCapability) ||
+            (seat.Flight is not null && !Capabilities.Is(FlightRiddenCapability)))  // player flight off
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.ProtectionUnavailable);
         var session = PlayerStates.InputSessionOf(player);
         AdmittedRiderIdentity? admitted = session is { } candidate && TryResolveAdmittedRider(candidate, out var resolved)
@@ -87,7 +93,7 @@ public static class RideSeats
     {
         if (seat.Target.Kind == AttachmentTarget.Root.Kind)
             return seat.InheritScale ? RideReason.None : RideReason.InvalidSeat;
-        if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale)
+        if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale || seat.Slot is not null)
             return RideReason.InvalidSeat;
 
         // An animated seat needs an admitted rider (a real player or a lab bot). The native provider separately admits
@@ -113,20 +119,19 @@ public static class RideSeats
                 return RideReason.InvalidSeat;
         }
 
-        // Ridden flight carries lab bots only until S4 (real-character restart recovery) is verified; a real player's
-        // flying seat is refused. Native flight separately requires its disposable ridden-flight lab switch.
-        return rider == RiderSource.Lab ? RideReason.None : RideReason.ProtectionUnavailable;
+        // A flying seat carries an admitted rider: a real player, or a lab bot.
+        return rider != RiderSource.None ? RideReason.None : RideReason.ProtectionUnavailable;
     }
 
+    // No limit of Kiln's: finite and above zero (the ceiling may be positive infinity, for none).
     private static bool ValidFlightProfile(FlightProfile profile) =>
-        profile.HorizontalMetresPerSecond is >= 0.5f and <= 60f &&
-        profile.ClimbMetresPerSecond is >= 0.5f and <= 20f &&
-        profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60f &&
-        profile.CeilingMetres is >= 2f and <= 200f;
+        Positive(profile.HorizontalMetresPerSecond) && Positive(profile.ClimbMetresPerSecond) &&
+        Positive(profile.AccelerationMetresPerSecondSquared) && profile.CeilingMetres > 0;
 
     private static bool ValidFlightMomentum(FlightMomentum momentum) =>
-        momentum.DecelerationMetresPerSecondSquared is >= 0.1f and <= 60f &&
-        momentum.TurnDegreesPerSecond is >= 5f and <= 720f;
+        Positive(momentum.DecelerationMetresPerSecondSquared) && Positive(momentum.TurnDegreesPerSecond);
+
+    private static bool Positive(float value) => value > 0 && float.IsFinite(value);
 
     internal static ulong ExpectedPlayerStamp(PlayerInputSession session)
     {
@@ -216,12 +221,174 @@ public static class RideSeats
         LiveCaller("RideSeats.Inspect", out var gone, cleanup: true) is { } owner ? Seats.Inspect(id, owner.Owner) : Late(gone, default);
 
     /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
-    /// the drop (up to five seconds). No landing site is required. An attachment watch can veto the request.
+    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 0.2.0-dev.33.28)
+    /// the creature lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
     /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
     /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
     public static RideSnapshot End(RideSessionId id) =>
         LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
+
+    // ---- players fly on a creature (0.2.0-dev.33.28, experimental): the ride of the calling mod, on the server tick. A late call does
+    // nothing and answers a refusal. ----
+
+    /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
+    /// runs, breaks it off and flies on; <see cref="FlightResult.NotReady"/> once the engine sets the creature down. In the
+    /// air it changes nothing. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    [RequiresCapability(FlightRiddenCapability)]
+    public static FlightState TakeOff(RideSessionId ride) => TakeOffRide(ride, default);
+
+    /// <summary>Takes off in a chosen way: from a stand or at a run, with a flight mode and limits. They hold until the
+    /// creature is on the ground again; the next take-off may choose others. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    [RequiresCapability(FlightRiddenCapability)]
+    public static FlightState TakeOff(RideSessionId ride, FlightTakeOff takeOff) => TakeOffRide(ride, takeOff);
+
+    /// <summary>Lands right below and rides on. The rider stays seated. The answer says why not; then the creature flies on
+    /// under control. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks>A landing that has begun can still be broken off, by a player who walks onto the place for example:
+    /// <see cref="FlightPhaseChangedEvent"/> says so, with the reason.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    [RequiresCapability(LandingCapability)]
+    public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
+
+    /// <summary>Lands at a chosen place, at a run, or right where the creature is (<see cref="LandingStyle.Drop"/>, without any
+    /// check). The rider stays seated. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    [RequiresCapability(LandingCapability)]
+    public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
+
+    /// <summary>Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here. Also valid on
+    /// the ground. While the ride is still boarding nothing was read yet: <see cref="FlightReading.Result"/> is
+    /// <see cref="FlightResult.NotReady"/>, as for a take-off then. Where players can't fly it is
+    /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static FlightReading ReadFlight(RideSessionId ride) =>
+        LiveCaller("RideSeats.ReadFlight", out _, cleanup: true) is { } owner
+            ? Seats.ReadFlight(ride, owner.Owner) : CreatureControl.NoAuthorityReading();
+
+    /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
+        LiveCaller("RideSeats.Move", out _) is { } owner
+            ? Seats.Move(ride, owner.Owner, to) : new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+
+    /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
+    /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks>
+    /// <para>The newest call wins and goes on from where the rider is now. For a curve, call again before the last piece is
+    /// over and aim that far ahead: every 0.1 seconds to the place 0.15 seconds from now. Waiting for
+    /// <see cref="RideMoveStatus.There"/> between two pieces makes the rider stand still each time.</para>
+    /// <para>On the server the rider follows the same line in steps, so range, hits and a fall go by the way too.
+    /// <see cref="RideSnapshot.MovingTo"/> and <see cref="RideSnapshot.MoveLeft"/> tell what is left of it.
+    /// <see cref="End"/> waits for the end of the way; <see cref="RideExit.SafeFall"/> and <see cref="RideExit.LetGo"/> don't.
+    /// <see cref="Move(RideSessionId, AttachmentOffset)"/> breaks it off and puts the rider there at once, and so does a
+    /// duration of zero.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to, TimeSpan over)
+    {
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+        ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
+    }
+
+    /// <summary>Lets the rider go with a slot of the creature's body, or with its root again (null). Players with this Kiln see
+    /// the rider where the slot is in every frame: in a lean, a bow, a beat of the wings, on the ground and in the air. Since
+    /// 0.2.0-dev.33.28.</summary>
+    /// <remarks>
+    /// <para>The rider's own place stays what it is: <see cref="RideSnapshot.Offset"/> and <c>RideSeats.Move</c> mean the
+    /// creature at rest, and the slot's movement comes on top. On the server the rider follows the slot in steps, so range, hits
+    /// and a fall go by it too; <see cref="RideSnapshot.Placed"/> says where they are.</para>
+    /// <para>Without <see cref="RideSlot.Rest"/> the offset is one in the slot's own frame. Move the rider there in the same
+    /// step, or use it from the start in <see cref="RideSeat.Slot"/>.</para>
+    /// <para>The answer keeps the old slot and has a reason when the new one can't be used:
+    /// <see cref="RideReason.InvalidSeat"/> for a name the game doesn't know, an unsound place or a seat on a point,
+    /// <see cref="RideReason.Unavailable"/> for a slot this body hasn't.</para>
+    /// </remarks>
+    /// <param name="ride">The ride.</param>
+    /// <param name="slot">The slot, or null.</param>
+    /// <param name="over">How long the change takes. Zero: at once.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
+    public static RideSnapshot SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default)
+    {
+        if (LiveCaller("RideSeats.SetSlot", out var gone) is not { } owner) return Late(gone, default);
+        ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        return Seats.SetSlot(ride, owner.Owner, slot, over.TotalSeconds);
+    }
+
+    /// <summary>Where a slot of a creature's body is on its root now: metres, with the body's scale in them, and the joint's
+    /// turn. Read it while the creature stands at rest for <see cref="RideSlot.Rest"/>. Null: the body has no such slot, its
+    /// animation hasn't placed it yet, or the creature is gone. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="body">The creature.</param>
+    /// <param name="slot">The game's name of the slot, as in <see cref="RideSlot.Name"/>.</param>
+    public static AttachmentOffset? SlotPlace(AttachmentEntity body, string slot)
+    {
+        if (LiveCaller("RideSeats.SlotPlace", out _, cleanup: true) is null) return null;
+        return BodySlots.Number(slot) is { } number && Attachments.Capture(EntityRef.Of(body.Id)) is { } live && live.Equals(body)
+            ? BodySlots.Place(body.Id, number) : null;
+    }
+
+    /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 0.2.0-dev.33.28.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideDrive"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive)
+    {
+        if (LiveCaller("RideSeats.SetDrive", out var gone) is not { } owner) return Late(gone, default);
+        if (drive is not (RideDrive.Seat or RideDrive.Mod)) throw new ArgumentOutOfRangeException(nameof(drive), drive, null);
+        return Seats.SetDrive(ride, owner.Owner, drive);
+    }
+
+    /// <summary>How far the flying creature leans ahead of the server on its rider's own screen: they see their steering at once
+    /// instead of a ping later. Nobody else sees it, and the flight stays as it is. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks><para>Call it once when the ride begins, and again whenever something changes: at any moment, in the air too, and as often as you
+    /// like. A change is always eased. <see cref="FlightLead.Off"/> switches it off, which is also how to compare the two in one
+    /// flight. It stays set for the whole ride and counts only in the air: see <see cref="FlightLead"/>.</para>
+    /// <para>A rider without this Kiln sees the creature as the server sends it. In the rider's own game
+    /// <see cref="FlightLead.Drawn"/> says what it adds.</para></remarks>
+    /// <param name="ride">The ride.</param>
+    /// <param name="lead">How far, and how this flight leans.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A number is outside of what its property names.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
+    {
+        if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
+        if (!lead.IsOff && !lead.Sound) throw new ArgumentOutOfRangeException(nameof(lead), lead, null);
+        return Seats.SetFlightLead(ride, owner.Owner, lead);
+    }
+
+    /// <summary>The lead of a ride as it was set last, <see cref="FlightLead.Off"/> when none was, or null: no such ride of the calling
+    /// mod's. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="ride">The ride.</param>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static FlightLead? FlightLeadOf(RideSessionId ride) =>
+        LiveCaller("RideSeats.FlightLeadOf", out _, cleanup: true) is { } owner ? Seats.FlightLeadOf(ride, owner.Owner) : null;
+
+    /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks><see cref="RideExit.Normal"/> in the air lands first. Over water, a forest or a slope the creature can't: the
+    /// answer is then Active with a reason, the ride goes on, and <c>ReadFlight(ride).Landing.Refusal</c> says what is in the
+    /// way. Offer the player <see cref="RideExit.SafeFall"/> at that moment, or they are stuck in the saddle.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideExit"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideSnapshot EndAs(RideSessionId ride, RideExit how)
+    {
+        if (LiveCaller("RideSeats.EndAs", out var gone, cleanup: true) is not { } owner) return Late(gone, default);
+        if (how is not (RideExit.Normal or RideExit.SafeFall or RideExit.LetGo))
+            throw new ArgumentOutOfRangeException(nameof(how), how, null);
+        return Seats.End(ride, owner.Owner, how: how);
+    }
+
+    private static FlightState TakeOffRide(RideSessionId ride, FlightTakeOff takeOff) =>
+        LiveCaller("RideSeats.TakeOff", out _) is { } owner
+            ? Seats.TakeOff(ride, owner.Owner, takeOff) : RideSeatCoordinator.NoFlight;
+
+    private static LandingCheck LandRide(RideSessionId ride, FlightLanding landing) =>
+        LiveCaller("RideSeats.Land", out _) is { } owner
+            ? Seats.Land(ride, owner.Owner, landing) : RideSeatCoordinator.NoLanding;
 
     /// <summary>The body a player sits on in an active ride seat, or null (tick thread).</summary>
     internal static EntityId? BodyOf(EntityId rider) => Seats.BodyOf(rider);
@@ -552,6 +719,7 @@ public static class RideSeats
     private sealed class LiveRide : IRideBinding
     {
         private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
+        private const string FlightLost = "the flight lost the creature";  // kiln.log has the flight's own line before this one
         private const PlayerInputFields RequiredFlightInputs = PlayerInputFields.Move | PlayerInputFields.Jump | PlayerInputFields.Sneak;
         private readonly ModContext _owner;
         private readonly RideSeat _seat;
@@ -559,7 +727,10 @@ public static class RideSeats
         private readonly PlayerInputSession _input;
         private readonly AdmittedRiderIdentity? _admitted;
         private readonly RideSteering _steering = new();
-        private readonly RideSeatFlightController? _flight;
+        private readonly LiveRideFlightApi _api;
+        private RideSeatFlightController? _flight;  // a flying seat's own, or a ground seat's while its creature is off the ground
+        private RideDrive _drive;
+        private FlightPhase _phase;
         private ControlLeaseId _lease;
         private ulong _groundTransitionSequence;
         private bool _hasCapturedHeading;
@@ -575,18 +746,32 @@ public static class RideSeats
             _input = input;
             _admitted = admitted;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
+            _drive = seat.Drive;
+            _api = new LiveRideFlightApi(owner.Owner, AsOwner, AsOwner);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
-                _flight = new RideSeatFlightController(seat.Body.Id, flight,
-                    new LiveRideFlightApi(AsOwner, AsOwner),
-                    _hasCapturedHeading ? _steering.Heading : null);
+                _flight = new RideSeatFlightController(seat.Body.Id, flight, _api, _hasCapturedHeading ? _steering.Heading : null);
             var initialSample = PlayerStates.InputOf(_input);
             if (initialSample.Status == PlayerInputStatus.Fresh)
                 _steering.SyncSampleStep(initialSample.SampleStep);
         }
 
         public RideCandidate Candidate { get; }
-        public bool IsFlight => _flight is not null;
+        public bool IsFlight => _seat.Flight is not null;
+        public AttachmentOffset Offset => _seat.Offset;
+        public RideSlot? Slot => _seat.Slot;
+        public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;
+        public FlightPhase Phase => _phase;
+        public RideDrive DriveMode
+        {
+            get => _drive;
+            set
+            {
+                if (_drive == value) return;
+                _drive = value;
+                if (value == RideDrive.Seat && _flight is null) ResumeGround(null);
+            }
+        }
         public bool OwnerAlive => _owner.Alive;
         public ControlLeaseId ControlLease => _lease;
         public bool SameRider(IRideBinding other) =>
@@ -622,9 +807,10 @@ public static class RideSeats
             if (!ExactRider()) return RideReason.ProtectionUnavailable;
             if (_seat.Target.Kind != AttachmentTarget.Root.Kind && !Capabilities.Is("attachments.slot"))
                 return RideReason.ProtectionUnavailable;
+            if (!Eligible()) return RideReason.Ineligible;
             if (_seat.Flight is { } flight)
             {
-                if (!ExactLabRider()) return RideReason.ProtectionUnavailable;
+                if (!Capabilities.Is(FlightRiddenCapability)) return RideReason.ProtectionUnavailable;
                 if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
                     !CreatureControl.Available || !Capabilities.Is("creature_control") ||
                     !Capabilities.Is("creature_control.flight") ||
@@ -635,7 +821,6 @@ public static class RideSeats
             }
             else
             {
-                if (!Eligible()) return RideReason.Ineligible;
                 if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
                     !CreatureControl.Available || !Capabilities.Is("creature_control") ||
                     !Capabilities.Is("creature_control.ground") ||
@@ -682,28 +867,45 @@ public static class RideSeats
             catch (KilnUnavailableException) { return null; }
         }
 
-        public IRideAttachment? Attach(out RideReason reason)
+        public IRideAttachment? Attach(out RideReason reason) => Attach(_seat.Offset, out reason);
+
+        public IRideAttachment? Attach(AttachmentOffset at, out RideReason reason)
         {
-            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, _seat.Offset, _seat.InheritScale)));
+            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, at, _seat.InheritScale)));
             reason = RideSeatCoordinator.ReasonFromAttachment(start.Snapshot.Reason);
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
+        }
+
+        public string? Cause { get; private set; }
+
+        private RideReason Because(RideReason reason, string cause)
+        {
+            Cause = cause;
+            return reason;
         }
 
         public RideReason Drive(double seconds)
         {
             if (CurrentAuthority() is not { CanDrive: true } authority || authority.TransitionSequence == 0)
-                return RideReason.AuthorityLost;
-            if (_flight is not null)
+                return Because(RideReason.AuthorityLost, "its control lease no longer drives");
+            if (_seat.Flight is null)
             {
-                if (!_hasCapturedHeading && CaptureBodyHeading())
-                {
-                    _hasCapturedHeading = true;
-                    _flight.SeedHeading(_steering.Heading);
-                }
-                return _flight.Drive(authority, PlayerStates.InputOf(_input), seconds);
+                if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
+                else if (authority.TransitionSequence != _groundTransitionSequence)
+                    return Because(RideReason.AuthorityLost, "its control lease changed hands");
             }
-            if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
-            else if (authority.TransitionSequence != _groundTransitionSequence) return RideReason.AuthorityLost;
+            // The seat follows the flight of its own lease, whoever started it. A ride that never flew needs no reading.
+            var reading = _api.ReadFlight(authority);
+            var lost = RideReason.None;
+            if (_seat.Flight is not null || InTheAir(authority, reading, out lost)) return Fly(authority, reading, seconds);
+            if (lost != RideReason.None)
+                return Because(lost, lost == RideReason.AuthorityLost ? FlightLost : "the flight can't be asked any more");
+            _phase = reading.Step != 0 ? reading.Phase : FlightPhase.Grounded;
+            if (_flight is { } landed)
+            {
+                _flight = null;
+                ResumeGround(landed.Heading);
+            }
             if (!_headingInitialized && CaptureBodyHeading())
             {
                 _hasCapturedHeading = true;
@@ -722,6 +924,9 @@ public static class RideSeats
                 _lastPosition = pos;
             }
 
+            if (_drive == RideDrive.Mod)
+                return Ground(authority, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, GroundGait.Walk, false));
+
             var sample = PlayerStates.InputOf(_input);
             var riderState = PlayerStates.Read(_rider.Id);
             var rangedAim = riderState is not null &&
@@ -737,30 +942,100 @@ public static class RideSeats
             if (!_headingInitialized && (_steering.AngularVelocityDegreesPerSecond != 0f || command.Move != Vector2.Zero))
                 _headingInitialized = true;
             command = RideSteering.SuppressUninitializedIdleLook(command, headingKnown, _steering.AngularVelocityDegreesPerSecond);
+            return Ground(authority, command);
+        }
+
+        private RideReason Ground(ControlLeaseSnapshot authority, GroundDriveCommand command)
+        {
             var result = AsOwner(() => CreatureControl.DriveGround(authority, command));
             if (result == GroundDriveResult.JumpUnavailable && command.Jump)
                 result = AsOwner(() => CreatureControl.DriveGround(authority, command with { Jump = false }));
             return result switch
             {
                 GroundDriveResult.Queued => RideReason.None,
-                GroundDriveResult.NoAuthority => RideReason.AuthorityLost,
-                _ => RideReason.Unavailable,
+                GroundDriveResult.NoAuthority => Because(RideReason.AuthorityLost, "the ground steering said NoAuthority"),
+                _ => Because(RideReason.Unavailable, $"the ground steering said {result}"),
             };
+        }
+
+        // A ground seat's creature is on a flight of Kiln's. `lost`: it was on one and nobody can steer it any more. Ending the
+        // ride then lets the rider down safely; the ground steering would leave them up there on a creature that doesn't move.
+        private bool InTheAir(ControlLeaseSnapshot authority, in FlightReading reading, out RideReason lost)
+        {
+            lost = RideReason.None;
+            if (CreatureControl.InFlight(reading)) return true;
+            if (reading.Step != 0)
+            {
+                if (reading.Phase == FlightPhase.LostAuthority) lost = RideReason.AuthorityLost;
+                return false;
+            }
+            if (_flight is null) return false;
+            // Nothing read in this step: the flight followed so far is asked itself.
+            var state = _api.InspectFlight(authority);
+            if (state.Result == FlightResult.NoAuthority) lost = RideReason.AuthorityLost;
+            else if (state.Result == FlightResult.Unavailable) lost = RideReason.Unavailable;
+            return lost == RideReason.None && Flying(state);
+        }
+
+        private static bool Flying(FlightState state) =>
+            state.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing;
+
+        private RideSeatFlightController Follow(ControlLeaseSnapshot authority)
+        {
+            if (_flight is not null) return _flight;
+            _flight = new RideSeatFlightController(_seat.Body.Id, null, _api, _hasCapturedHeading ? _steering.Heading : null);
+            _flight.Adopt(authority.TransitionSequence);
+            return _flight;
+        }
+
+        private RideReason Fly(ControlLeaseSnapshot authority, in FlightReading reading, double seconds)
+        {
+            var flight = Follow(authority);
+            if (!_hasCapturedHeading && CaptureBodyHeading())
+            {
+                _hasCapturedHeading = true;
+                flight.SeedHeading(_steering.Heading);
+            }
+            var reason = flight.Drive(authority, PlayerStates.InputOf(_input), seconds, reading, _drive);
+            _phase = reading.Step != 0 ? reading.Phase : flight.Phase;
+            if (reason == RideReason.None) return reason;
+            return Because(reason, _phase == FlightPhase.LostAuthority ? FlightLost
+                : $"the flight is {_phase} and took no order (reading: {reading.Result})");
+        }
+
+        // The ground steering takes the creature as it stands: its facing, its place, and only new presses.
+        private void ResumeGround(Vector2? flown)
+        {
+            if (CaptureBodyHeading()) _hasCapturedHeading = _headingInitialized = true;
+            else if (flown is { } heading) _steering.ResetHeading(heading);
+            _lastPosition = null;
+            var sample = PlayerStates.InputOf(_input);
+            if (sample.Status == PlayerInputStatus.Fresh) _steering.SyncSampleStep(sample.SampleStep);
         }
 
         public VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason)
         {
+            var authority = CurrentAuthority();
+            var reading = authority is { CanDrive: true } ? _api.ReadFlight(authority) : default;
             if (_flight is null)
             {
-                reason = RideReason.None;
-                return VoluntaryLandingStart.ReadyToDetach;
+                // A flight that started in this very step is not in the reading yet: ask the flight itself too.
+                if (authority is not { CanDrive: true } flying ||
+                    !(CreatureControl.InFlight(reading) || Flying(_api.InspectFlight(flying))))
+                {
+                    reason = RideReason.None;
+                    return VoluntaryLandingStart.ReadyToDetach;
+                }
+                _ = Follow(flying);
             }
             if (!_owner.Alive || _owner.Unloading)
             {
                 reason = RideReason.OwnerUnloaded;
                 return VoluntaryLandingStart.Fatal;
             }
-            return _flight.BeginVoluntaryLanding(CurrentAuthority(), out reason);
+            var start = _flight!.BeginVoluntaryLanding(authority, out reason, reading);
+            if (start == VoluntaryLandingStart.InProgress) _phase = FlightPhase.Landing;
+            return start;
         }
 
         public VoluntaryLandingStep StepLanding(double seconds, out RideReason reason)
@@ -775,7 +1050,43 @@ public static class RideSeats
                 reason = RideReason.OwnerUnloaded;
                 return VoluntaryLandingStep.Fatal;
             }
-            return _flight.StepLanding(CurrentAuthority(), seconds, out reason);
+            var authority = CurrentAuthority();
+            var reading = authority is { CanDrive: true } ? _api.ReadFlight(authority) : default;
+            var step = _flight.StepLanding(authority, seconds, out reason, reading);
+            _phase = reading.Step != 0 ? reading.Phase : _flight.Phase;
+            return step;
+        }
+
+        public FlightState TakeOff(FlightTakeOff takeOff)
+        {
+            if (!Capabilities.Is(FlightRiddenCapability))
+                return new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
+            if (CurrentAuthority() is not { CanDrive: true } authority) return RideSeatCoordinator.NoFlight;
+            // While a landing runs, a take-off breaks it off and the creature flies on. NotReady once the engine sets it down.
+            var landing = _api.ReadFlight(authority) is { Step: not 0, Phase: FlightPhase.Landing };
+            var state = AsOwner(() => landing ? CreatureControl.CancelLanding(authority) : CreatureControl.TakeOff(authority, takeOff));
+            if (state.Result == FlightResult.Accepted) _phase = state.Phase;  // the snapshot says it in this very step
+            return state;
+        }
+
+        public LandingCheck Land(FlightLanding landing)
+        {
+            if (!Capabilities.Is(LandingCapability)) return new() { Refusal = LandingRefusal.Unavailable };
+            if (CurrentAuthority() is not { CanDrive: true } authority) return RideSeatCoordinator.NoLanding;
+            var check = AsOwner(() => CreatureControl.Land(authority, landing));
+            if (check.Ok) _phase = FlightPhase.Landing;
+            return check;
+        }
+
+        public FlightReading ReadFlight()
+        {
+            if (CurrentAuthority() is not { CanDrive: true } authority)
+                return Authority == RideAuthority.Waiting ? CreatureControl.WaitingReading() : CreatureControl.NoAuthorityReading();
+            var reading = _api.ReadFlight(authority);
+            if (Capabilities.Is(FlightRiddenCapability)) return reading;
+            // No rider flies here. The service refuses a rider's lease then, but the ride is the mod's own: say why, not "not yours".
+            if (reading is { Step: 0, Result: FlightResult.NoAuthority }) return CreatureControl.UnavailableReading();
+            return reading.TakeOff == FlightResult.Accepted ? reading with { TakeOff = FlightResult.Unavailable } : reading;
         }
 
         private ControlLeaseSnapshot? CurrentAuthority()
@@ -806,6 +1117,16 @@ public static class RideSeats
             public AttachmentSnapshot Current => Attachments.ExactReceipt(handle);
 
             public AttachmentReason End(bool forced) => ride.AsOwner(() => forced ? handle.ForceEnd() : handle.End()).Reason;
+
+            public AttachmentSnapshot Update(AttachmentOffset offset) => ride.AsOwner(() => handle.Update(offset));
+
+            // by name: the C values of KILN_ATTACH_EXIT_*
+            public AttachmentReason EndAs(RideExit how) => ride.AsOwner(() => handle.EndAs(how switch
+            {
+                RideExit.SafeFall => 1u,
+                RideExit.LetGo => 2u,
+                _ => 0u,
+            })).Reason;
         }
 
         private sealed class ActionBinding(PlayerActionHold hold) : IRideActionHold

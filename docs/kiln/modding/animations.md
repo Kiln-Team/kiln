@@ -85,12 +85,31 @@ get a synthetic root. Space is converted from glTF to the game's left-handed one
 | `animation` | the glTF animation's name; defaults to the clip's key. Not with `from` |
 | `loop` | plays as a loop; a warning when its last frame differs from its first by more than 2 degrees or 2 cm |
 | `rootMotion` | `true`, or `{ "joint", "axes", "rotation" }`: the motion is taken out of the joint and written as the clip's root motion |
-| `events` | `{ "at": seconds, ... }` with `sound`, `vfx`, `foot` or `noise` |
+| `events` | `{ "at": seconds, ... }` with `sound`, `vfx`, `foot`, `noise` or `ground` |
 | `tolerance` | `{ "rotation", "position", "scale" }`: how far the keys may stray |
 | `guid`, `mode` | `"guid": "@input"` replaces one of the game's clips |
 
 All of glTF's interpolations are read (LINEAR, STEP, CUBICSPLINE) and sampled at 60 frames a second. An animation that moves a
 node outside the skeleton is an error; a joint the animation doesn't touch holds its rest pose.
+
+#### Events by the ground
+
+`{ "at": 0.2, "ground": "FlyTouchDown", "slot": "Pelvis" }` writes the game's own notify for a sound and an effect chosen
+by the ground (since 0.2.0-dev.33.28): the game looks down from the slot, along the body's own down (on a body that is
+tilted, its belly's side), and plays its own sound and effect of that kind for what it finds there, water included. Each
+player's own game does it, for any creature, a mod's own skeleton as well. The kinds are the game's: `NPCWalk`, `FlyLiftOff`, `FlyTouchDown`, `FlyHoverFlap`,
+`FlyCrashDown` and the player's `PlayerWalk`, `PlayerRun`, `PlayerSprint`, `PlayerJump`, `PlayerJumpLandSoft`,
+`PlayerJumpLandHard`, `PlayerFallDamage`, `PlayerSlide`, `PlayerLadder`, `PlayerDodgerollStart`, `PlayerDodgerollEnd`.
+`rayOffsetY` (default 0.5) is how far above the slot it starts to look and `rayLength` (default 1.5) how far down.
+
+**Name a slot that the creature's `slots` set** ([`graph`](#graph), or the body in a block), to a joint below the root,
+such as the foot that lands: `"FootL"`. From a slot that is not set the game plays nothing and says nothing. That is also
+the default, `Root`, on most rigs. The cook warns about it when the graph has `slots`. Nothing is played either when the
+game has no sound or effect of that kind for the ground it finds. Read in the game's code, not yet tried in the game.
+
+You choose the kind, the game chooses what it sounds and looks like on each ground. For a sound or an effect of your own
+by the ground, ask [`Queries.GroundHeight`](../services/queries.md#ground-height-and-shape-casts-since-020-dev3328) in
+your code.
 
 #### Clips reworked from other clips: `from`
 
@@ -271,6 +290,8 @@ its name.
 | `blend` | `{ "input", "clips": { "value": clip }, "circular", "smoothing" }`: a blend space on a float input. A value may be [a blend again](#a-blend-inside-a-blend) |
 | `then` | moves on to that state when its clip ends |
 | `loop`, `speed`, `blendIn`, `restart` | playback and how it is entered |
+| `blendCurve` | how the fade into this state goes over `blendIn`: [a curve of the engine](#the-curve-of-a-fade), `Linear` without it |
+| `timed` | `true`: the server's clock says where in its clip it is, so it can begin [at the same moment as a player's pose](../services/playeranim.md#two-bodies-from-one-moment). For a state that a sequence declared with `ActorAnimations.DefineTimedSequence` plays. Since 0.2.0-dev.33.28 |
 
 A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, `groundSpeed`, ...), a name of your own, another mod's
 (`other-mod:turn`) or a literal `0x...` id. Your own numbers are set [from C#](#a-creatures-numbers-from-c), or by a
@@ -280,10 +301,40 @@ sequence's `SetAnimationFloatInputEvent` (with a `duration`, on a body with Loco
 `smoothing` is the engine's smoothing of the input (default 0.2). `-1`, as the game's own graphs have it, stands for none:
 use it for a number that already changes smoothly. How long another value takes to follow the input is not measured.
 
+#### The curve of a fade
+
+Since 0.2.0-dev.33.28. `blendIn` says how long the fade into a state takes, `blendCurve` how its weight goes over that
+time, in a recipe and in [`blocks/animations.json`](npc-blocks.md) alike:
+
+```json
+"crash": { "clip": "crash", "blendIn": 0.1, "blendCurve": "SmoothStep" }
+```
+
+The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep`, `CubicInOut`, `QuinticInOut`,
+`SineIn`, `SineOut`, `CubicIn`, `CubicOut`, `QuinticIn`, `QuinticOut`, `ExponentialIn`, `ExponentialOut`. The fade of a
+`then` into a state goes by that state's curve too. What each looks like in the game has not been compared yet.
+
+#### A state that begins in the stride
+
+Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it begins as far through its
+clip as the state before it was: a walk that changes into a trot four tenths of the way through keeps the legs going.
+
+```json
+"trot": { "clip": "trot", "loop": true, "sync": true }
+```
+
+Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
+same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
+state at its first picture.
+A state that a `then` leads into begins when the clip before it is at its end, so with `sync` it would begin near its own
+end: leave the key out there (by the rule above, not measured).
+
 #### A blend inside a blend
 
 A value of `clips` may be `{ "blend": { ... } }` with an input of its own, so one picture follows two numbers: how sharp
-a creature turns and how fast it goes. In a recipe and in [`blocks/animations.json`](npc-blocks.md) alike:
+a creature turns and how fast it goes. In a recipe, and in [`blocks/animations.json`](npc-blocks.md) without `"engine"`
+(there the key `run` says it):
 
 ```json
 "run": { "engine": "Run", "blend": { "input": "turn", "circular": false, "clips": {
@@ -293,7 +344,7 @@ a creature turns and how fast it goes. In a recipe and in [`blocks/animations.js
 ```
 
 `groundSpeed` is the game's smoothed ground speed in metres per second, which it fills on every creature that moves (id
-`0x251ea4f4`; the name is known since 1.0). In blocks, `AnimationBlock` in C# writes the inner blends as
+`0x251ea4f4`; the name is known since 0.2.0-dev.33.28). In blocks, `AnimationBlock` in C# writes the inner blends as
 `BlendSpace.Nested`.
 
 - A blend inside has its own `input` (required), `circular` and `smoothing`. A value without a blend beside it stays a
@@ -304,22 +355,207 @@ a creature turns and how fast it goes. In a recipe and in [`blocks/animations.js
 
 The cook writes what the engine's own nested blends hold, an item that points at another blend node.
 
-Layers play over the states: always on, or through an `overlay` such as `hit`, the one the engine fires on a hit reaction.
+Layers play over the states: always on, through an `overlay` such as `hit`, the one the engine fires on a hit reaction, or
+with [an animation of its own per state](#a-layer-with-states-of-its-own).
 Additive layers need a `reference` clip. `bones` limits a layer to exactly those joints, not their children: a list, or
-`{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it.
+`{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it. In `blocks/*.json` a
+layer's clip plays once and holds its last picture unless it says `"loop": true`, so a layer that always plays wants it (a
+recipe's layer loops as its clip was cooked). Since 0.2.0-dev.33.28 a mod with `mode` or `loop` in a layer of its blocks
+loads; before, the cook took both and the game refused the block. Keep the `fadeIn` of a replacing layer with an `overlay`
+short (0.05 seconds without the key): when the overlay fires again while the layer fades out, the game skips that time and
+shows the layer in full at once.
 
-**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip, an opening or closing clip that loops or moves the whole thing, and a door whose `leaf` joint stands still, and it warns when two clips that follow each other do not meet.
+A movement of your own on top of the gait, such as a tail swish or heavy breathing, with a strength of your own, is such
+a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
+[from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
+
+```json
+"layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"], "loop": true,
+  "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
+```
+
+**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip, an opening or closing clip that loops or moves the whole thing, and a door whose `leaf` joint stands still, and it warns when two clips that follow each other do not meet. Such a graph takes no `feet`, and its layers no `states`.
+
+#### A layer with states of its own
+
+Since 0.2.0-dev.33.28. `states` gives a layer a clip or blend for some states of the same animation: legs that trail while
+a creature glides and tuck while it dives, and in every other state the legs that state's own clip has. In
+`blocks/*.json` (the clips' names are yours):
+
+```json
+{ "format": 1, "animations": { "drake-moves": {
+  "clips": "models/drake.glb", "idle": "idle", "walk": "walk",
+  "states": { "glide": { "clip": "glide", "loop": true, "blendIn": 0.4 }, "dive": { "clip": "dive", "blendIn": 0.2 }, "land": "land" },
+  "layers": [
+    { "name": "legs", "mode": "override", "bones": ["leg_r"], "states": {
+        "glide": { "blend": { "input": "bank", "circular": false,
+                              "clips": { "-1": "legs_left", "0": "legs_still", "1": "legs_right" } }, "loop": true },
+        "dive": "legs_tucked" } },
+    { "name": "breath", "clip": "breathe", "reference": "idle", "bones": ["spine"], "loop": true } ] } } }
+```
+
+- **The keys are state names** of this animation, the engine's too (`idle`, `walk`, ...; in a recipe, the names its
+  `states` have). An unknown name stops the cook and lists the names there are. A state that is not named shows what plays
+  below the layer. The states every graph gets by itself (`idleCombat`, `fall`, `Stagger`, `stun`, `dead`) are states too:
+  name them where the layer should play in them.
+- **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
+  (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
+  it was. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
+  its clip as the body is through its own; an adding layer stands at its first picture until it is in, then plays.
+- **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
+  `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
+  A state of a `then` chain is entered
+  from outside over the chain's first state's time, the layer as the body. The layer goes by the name that was set: while a
+  chain moves on by itself, the layer keeps what it has for the first. The cook says so when the entries differ.
+- **Beside `states`** a layer has no `clip`, `blend`, `overlay`, `loop`, `speed`, `events`, `fadeIn` or `fadeOut`.
+  `bones`, `weight` and `mode` work as on other layers, `reference` as well for an adding one.
+- A replacing layer rests on a saved copy of what plays below, not on an empty pose: when a fade with an empty pose is broken
+  off by the next change, the game shows the layer at full strength for the rest of it.
+- A machine holds 34 changes from anywhere. A layer with more writes the rest from each of its states: no time is moved.
+  A layer counts in [the poses the cook adds up](#a-blend-inside-a-blend).
+
+`LayerBlock` in C# says the same with `States`, `Mode` and `Loop`:
+
+```csharp
+public static LayerBlock Legs { get; } = new()
+{
+    Name = "legs", Mode = "override", Bones = ["leg_r"],
+    States = new Dictionary<AnimState, Clip>
+    {
+        ["glide"] = new Clip("legs_still") { Loop = true },
+        ["dive"] = "legs_tucked",
+    },
+};
+```
 
 **What the compiler does for you:**
 - **More than 34 states.** A machine holds at most 34 global transitions. Past that, states go into nested machines, each
-  entered on a list of ids. You name states; the graph's shape is not your concern.
+  entered on a list of ids. You name states; the graph's shape is not your concern. A change keeps its state's `blendIn`
+  also when it leads from one of these groups into another (since 0.2.0-dev.33.28; before, it took the longest of the whole
+  group): cook again to get that. A group holds one way in for each different `blendIn` among its states, 34 ways for all
+  groups together; with more, the two closest times share the longer one and the cook says which states.
 - **Chains.** A `then` sequence becomes its own machine, entered from outside. Inside one machine a global transition on the
   first state would pull it back as long as the input holds that id.
-- **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs.
+- **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs; `states` becomes a machine
+  of its own over the same state number.
 
 **Limits it reports:** an entity holds 16 float inputs and the engine fills 12 on a creature that moves, so a graph gets 4 of
 its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the
 hierarchy hash); a blend or layer's unknown clip or bone (with its place: `state run: blend -1: blend 9`).
+
+**Words.** A word an animation block does not know (`weigth`) stops the cook, which says the place and the words there are: the
+game would refuse the whole block and the mod would not load. In an installed copy it is a warning and the cook goes on. Since
+0.2.0-dev.33.28.
+
+**Poses while it blends** (since 0.2.0-dev.33.28). The game gives each animated creature 131,072 bytes to stack poses
+in, whatever its skeleton, and does not check the end: with 92 joints 29 poses fit, with 164 joints 16, with 255 joints 10.
+A clip costs one pose (two if it is additive). A blend by a number works out its two neighbouring items one after the
+other and holds the first meanwhile, so a blend of two clips costs two. A state machine costs one more than its deepest
+state, however many of its changes run at once (the game works them off one after the other), and one more again if a
+change has `"blendIn": 0`. A layer and a leg solver cost one more too. The cook counts the most a graph can need and puts
+it in its report (`poses`: `most`, `room`). It warns when fewer than three poses are left to spare. It refuses a graph
+that needs more than fit only when the graph has a blend inside a blend or a foot solver; every graph that cooked before
+still cooks. A `raw` graph is never refused for it, and one with a node the count does not know is not counted: the warning names it.
+
+### Foot solvers
+
+Since 0.2.0-dev.33.28. `"feet"` on a graph puts the game's own foot solver behind it, so that a creature's feet stand on
+the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#animation) beside `states`, or on a recipe's
+`graph` step, with the same keys. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
+[`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release).
+
+```json
+"feet": {
+  "legs": [ ["arm_L", "forearm_L", "frontshank_L", "fronthoof_L"], ["arm_R", "forearm_R", "frontshank_R", "fronthoof_R"],
+            ["thigh_L", "shin_L", "hindshank_L", "hindhoof_L"], ["thigh_R", "shin_R", "hindshank_R", "hindhoof_R"] ],
+  "off": ["jump"]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs, and 256 joints in all of them together (a top joint that legs share counts for each) |
+| `along` | joints that hang on a leg's joint and go where it goes, such as a sole: `{ "joint": "the one it hangs on" }`. For a rig whose legs the cook makes |
+| `off` | states in which the solver rests, by your names or the engine's |
+| `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
+| `settings` | the game's `FeetIKSettings`, field by field, each optional |
+
+**What it does.** Each leg bends until its foot is as high over the ground there as the clip has it over level ground, and
+the foot tilts with the ground. The body stays at its height. So a foot goes down only as far as its leg still
+stretches: let the creature stand and walk with its knees a little bent.
+
+**The legs.** The solver wants joints that hang on each other. A skeleton whose legs hang like that stays as it is. In a
+skeleton whose **joints all hang on the root** (each clip says where each joint stands in the body, and so they mix, which
+keeps a foot on its spot in a blend), the cook makes the legs after all mixing: the cooked skeleton says what hangs on
+what, and the graph works out each joint from the one it hangs on. Your model and clips stay as they are. For that the
+root is neither moved nor turned, and a joint comes after the one it hangs on among the root's children. A skeleton with
+some joints hung and others not is refused. Name every joint that belongs to a leg: a twist joint or a sole that is in
+neither `legs` nor `along` stays where the clip has it while the leg moves, and the mesh between stretches. The cook
+warns of one that stands on a leg. It says nothing of a second joint in the very place of the foot: such a mark keeps
+the place the clip gives the foot, so code can read how far the ground moved it.
+
+Legs the cook makes have one limit. A fade or a blend between two poses mixes the joints' places in a straight line, which
+makes a bent leg's bones shorter for that moment, and the solver then moves the foot a little even on level ground. Measured
+on a leg of 1.2 m: under 1 cm when the feet of the two poses are up to 10 cm apart in height, 2 cm at 20 cm, up to 11 cm at
+40 cm. Name states that pull the legs up high in `off`, or hang the legs on each other in the model: there it does not
+happen.
+
+**No scale.** No joint of a leg, and none above it, has a scale of its own: the solver does not know of it and puts the
+foot where no ground is. Apply the armature's scale in the model.
+
+**The axis.** The solver builds a leg's joints anew along their x axis, so each joint's x axis has to run down its bone.
+As the glTF file has it, that is the joint's **-x** (the game mirrors x): the next joint of the leg lies on the -x axis of
+the one above it. The cook names the joint that does not fit; it turns none for you. Blender's bones lie along their own y
+and the export keeps that, so a leg bone that ends at the next joint does not fit. It has to stand across the leg, not
+connected, with its -x aimed at the next joint's head (Armature > Viewport Display > Axes shows them).
+
+**`off`** goes by the state the game or your mod asked for. A state reached by `then` counts as the one its chain began
+with, so name that one; the cook warns when you name only a later one. The solver goes out over `blendOutTime`, at once
+by default, and is back at once.
+
+**`strength`.** Without it the solver shows all of itself. With it, 0 leaves the clips as they are, 1 is the solver's work,
+and between them is a blend of the two. **A number nobody set reads 0**, so the solver does nothing until your mod holds
+it on each creature: `ActorAnimations.HoldGraphInput(creature, ActorAnimations.GraphInputId("hooves"), 1)`
+([A creature's numbers from C#](#a-creatures-numbers-from-c)). It is one of the graph's 4 numbers of its own. The game's
+code does this outside the game; in the game it has not been tried.
+
+**The creature.** A creature with a body of your own and such a graph gets the game's `GenericFeetIKComponent`, with the
+solver's name and the number of legs, and `hasPostProcessGraph`, by itself. What you set yourself in `ai.tune`,
+`addComponents` or `tweak` stays. An NPC has the game's template, which lacks the component: its feet stay as the clips
+have them, and the log says so. A creature with a game body plays the game's graph, and a graph from a `template` or a
+`raw` step takes no `feet`.
+
+The solver comes last, after all layers, also those over leg joints, and stands the feet the layers leave. It works on the
+finished pose: three poses in all, four with `strength`, so it adds to [the most a graph needs](#a-blend-inside-a-blend) only
+where that is less.
+
+**`settings`.** What you leave out is Kiln's for a four-legged creature, the values the War Horse mod is played with. The
+names are the game's. What each does was measured with the game's own solver outside the game, on a four-legged rig that
+stood, walked and fell on level ground, slopes and steps.
+
+| `computeSettings` | Default | What it does |
+|---|---|---|
+| `blendPlaneVelocity` | 0.4 | the share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, and **from 2 on the legs fly apart** |
+| `blendOutTime` | 0 s | the time the solver goes out over when a state of `off` begins |
+| `reachTolerance` | 0.01 m | how far from its place a foot may end: a larger value leaves it that much off |
+| `angleValidityThreshold` | 45 degrees | steeper ground is not followed |
+| `heightDifferenceSettings`: `maxFootHeightDifferenceAllowedStand` | 1 m | how far the ground may lie below the feet and still be followed, counted from the foot's joint. Higher ground is always followed |
+
+| `raycastSettings` | Default | What it does |
+|---|---|---|
+| `updateRate` | 1 | a count, 0 to 255: 1 looks for the ground in each frame, 5 in about every fifth |
+| `startOffset` | 0.7 m | how far above a foot it looks down from: ground higher than that is not found |
+| `distanceThreshold` | 0.01 m | how far a foot has to move before it looks again |
+
+The others changed nothing there, which does not say that they never do: `blendInTime` 0.3, `pelvisVerticalVelocity` 10,
+`floatGroundBlendingVelocity` 5, `poleDistance` 0.4, `flatGroundMaxAngle` 10,
+`heightDifferenceSettings.maxFootHeightDifferenceAllowedCrouch` 1, `disableIKFootMinDistance` 0.15,
+`disableIKFootMaxDistance` 0.35 and `maxSpeedForPelvisMotionBlending` 5, and all of `advancedFootPositionSettings`:
+`minFootAnkleAngle` 115, `maxFootAnkleAngle` 125, `horizontalHeelMaxOffset` 11, `verticalHeelMaxOffset` 10,
+`blendInVelocity` 10, `blendOutVelocity` 25.
+
+A field the game does not have is an error. Only four legs with these values have been seen in the game (War Horse);
+outside the game, 1 to 60 legs of 3 to 12 joints work.
 
 ### What it writes
 
@@ -412,6 +648,175 @@ Which of `-1` and `1` is left is what your clips make it: if it leans outward, s
 - The number goes to other players as it is, not smoothed in between: give the blend a `smoothing`, or change the value in
   small steps.
 
+## A head that watches somebody
+
+Since 0.2.0-dev.33.28. No call turns a joint: a creature turns its head with a layer of your own clips over whatever it
+is playing, and your mod moves the layer's numbers. Make short clips of one standing pose: head and neck as usual
+(`LookAhead`), turned all the way to one side and to the other, bent all the way down and up. In `blocks/*.json`, beside
+`states`:
+
+```json
+"layers": [
+  { "name": "look", "reference": "LookAhead", "bones": ["neck", "head", "jaw"],
+    "blend": { "input": "watchYaw", "circular": false, "clips": { "-1": "LookLeft", "0": "LookAhead", "1": "LookRight" } } },
+  { "name": "nod", "reference": "LookAhead", "bones": ["neck", "head", "jaw"],
+    "blend": { "input": "watchPitch", "circular": false, "clips": { "-1": "LookDown", "0": "LookAhead", "1": "LookUp" } } } ]
+```
+
+The layer adds the difference between its clip and the reference to whatever the states play, on the joints in `bones`
+only (not their children: name everything that sits on the head). How far the head turns is what the outer clips hold,
+how fast is how fast your mod moves the number.
+
+```csharp
+public sealed class Watching : Mod
+{
+    // What the outer clips hold, and how fast the head moves.
+    private const double MostAside = 70, MostUp = 30, DegreesASecond = 120;
+
+    private sealed class Head { public required AnimationLease Aside; public required AnimationLease Up; public double NowAside, NowUp; }
+
+    private readonly Dictionary<EntityId, Head> _heads = new();
+    private uint _aside, _up;
+
+    public override void OnLoad()
+    {
+        _aside = ActorAnimations.GraphInputId("watchYaw");
+        _up = ActorAnimations.GraphInputId("watchPitch");
+        Context.Tick.Pre += (in TickInfo tick) => Step(tick.ClockDeltaTime.TotalSeconds);
+    }
+
+    // On the server tick, once for each creature that should watch people.
+    private void Start(EntityId creature)
+    {
+        if (ActorAnimations.HoldGraphInput(creature, _aside, 0).Lease is not { } aside) return;
+        if (ActorAnimations.HoldGraphInput(creature, _up, 0).Lease is { } up) _heads[creature] = new() { Aside = aside, Up = up };
+        else ActorAnimations.Release(aside);
+    }
+
+    private void Step(double seconds)
+    {
+        foreach (var (creature, head) in _heads)
+        {
+            if (head.Aside.Status == AnimationPlaybackStatus.Unavailable || World.Transform(creature) is not { } at)
+            {
+                ActorAnimations.Release(head.Aside);
+                ActorAnimations.Release(head.Up);
+                _heads.Remove(creature);
+                continue;
+            }
+            var (aside, up) = Toward(at, Nearest(at.Position));
+            head.NowAside = Closer(head.NowAside, aside, DegreesASecond * seconds);
+            head.NowUp = Closer(head.NowUp, up, DegreesASecond * seconds);
+            ActorAnimations.SetGraphInput(head.Aside, (float)(head.NowAside / MostAside));
+            ActorAnimations.SetGraphInput(head.Up, (float)(head.NowUp / MostUp));
+        }
+    }
+
+    // The nearest player within 12 metres.
+    private static WorldPosition? Nearest(WorldPosition from)
+    {
+        if (!Capabilities.Is("kiln.players")) return null;
+        WorldPosition? best = null;
+        var bestSquared = 12.0 * 12.0;
+        foreach (var player in Players.All)
+        {
+            if (player.Position is not { } at) continue;
+            double x = at.X - from.X, z = at.Z - from.Z;
+            if (x * x + z * z < bestSquared) (best, bestSquared) = (at, x * x + z * z);
+        }
+        return best;
+    }
+
+    // Degrees aside and up from where the body faces. Straight ahead with nobody there, or with somebody far behind.
+    private static (double Aside, double Up) Toward(EntityTransform body, WorldPosition? target)
+    {
+        if (target is not { } to) return (0, 0);
+        double x = to.X - body.Position.X, z = to.Z - body.Position.Z;
+        var aside = Math.IEEERemainder(Math.Atan2(x, z) * 180 / Math.PI - body.YawDegrees, 360);
+        if (Math.Abs(aside) > 120) return (0, 0);
+        // positions are at the feet: the player's eyes against the creature's head
+        var up = Math.Atan2(to.Y + 1.7 - (body.Position.Y + 1.8), Math.Sqrt(x * x + z * z)) * 180 / Math.PI;
+        return (Math.Clamp(aside, -MostAside, MostAside), Math.Clamp(up, -MostUp, MostUp));
+    }
+
+    private static double Closer(double now, double to, double most) => now + Math.Clamp(to - now, -most, most);
+}
+```
+
+Which of `-1` and `1` is which side is what your clips make it: if the head turns away, swap them.
+
+- The layer lies over every state, a death clip too: put the numbers back to 0 when the creature dies.
+- The two numbers are two of the four a graph has of its own.
+- A skeleton whose head and jaw hang under the neck turns cleanly. Where every joint hangs on the root, each clip has to
+  place every joint itself, and a turn made for a standing pose is only roughly right with the head down at the grass.
+
+## The same look again
+
+Since 0.2.0-dev.33.28. A graph changes its look when the state it is asked for changes, so asking for the same state
+twice does nothing. `ActorAnimations.Restart(creature)` (server, tick thread) begins the state the graph is in once more
+from its first picture, on every screen, over that state's `blendIn`: two strong wing beats or two blows one after the
+other without a second state of the same clips. It works whoever chose the state: the game, `OverrideLocomotion`, or a
+clip from `Play`. A state cooked with `"restart": false` stays as it is.
+
+```csharp
+public static class Beats
+{
+    // On the server tick, when the second beat of two begins.
+    public static bool Again(EntityId flyer) => ActorAnimations.Restart(flyer);
+}
+```
+
+## A clip that ends, and one that is let go
+
+`ActorAnimations.Play` gives a lease on the creature. To let a clip finish, do not release it: the clip ends by itself
+after the duration its sequence was declared with. `Release` cuts it off where it is, and the creature fades to the state
+it goes back to over that state's `blendIn`. There is no separate fade for the way out.
+
+## What this screen shows
+
+Since 0.2.0-dev.33.28. A game client plays every creature's graph itself, from what the server sends it. Three calls of
+`ActorAnimations` (`Kiln.PlayerAnim`, client, any thread) work on that copy:
+
+- `ScreenGraphOf(creature, id)`: the state the graph is asked for here, for how many seconds, and the number it is given,
+  with `ShownByMod` saying whose it is, all as of the last frame. Null: this screen has no such creature. The first call
+  for a creature starts watching it and answers with `Waiting`: the next frame's has the rest. So call it once when you
+  first know of the creature. Only creatures a mod asks about or shows a number on cost anything; one nobody asked about
+  for 256 frames is no longer watched.
+- `ShowGraphInput(creature, id, value)`: gives the graph a number on this screen only, for what no other player needs.
+  It stays until you hide it, your mod unloads, or the creature or its world is gone. False when this screen has no such
+  creature (yet).
+- `HideGraphInput(creature, id)`: the server's or the game's number is back. Without an id: every number you show on it.
+
+```csharp
+public static class Shivers
+{
+    // From client code: this player sees their mount shiver, and nobody is sent anything.
+    public static void Cold(EntityId mount, bool cold)
+    {
+        var shiver = ActorAnimations.GraphInputId("shiver");
+        if (cold) ActorAnimations.ShowGraphInput(mount, shiver, 1);
+        else ActorAnimations.HideGraphInput(mount, shiver);
+    }
+
+    // When the player gets on: Kiln watches a creature from the first call on, and that call only answers Waiting.
+    public static void Mounted(EntityId mount) => _ = ActorAnimations.ScreenGraphOf(mount);
+
+    // Later, how far into its state's clip the mount is on this screen, in seconds. Null: not known.
+    public static double? Into(EntityId mount) =>
+        ActorAnimations.ScreenGraphOf(mount) is { Waiting: false } graph ? graph.Seconds : null;
+}
+```
+
+- A number the server holds (`HoldGraphInput`) too: this screen shows yours, everybody else the server's, and hiding
+  yours brings the server's back here. It also wins over a `Systems.Wrap` of a mod on `client_update_animation_graph_2`
+  that writes the same number. Of two mods, the one that began showing last wins.
+- A creature's graph holds 16 numbers at once, the game's included. With none free the number is not shown:
+  `ScreenGraphOf` then answers with no value, and `ShownByMod` is false.
+- `Seconds` counts from the last time the state was asked for or began again (`Restart`). For a clip that plays once that
+  is how far in it is; a repeating clip is at that modulo its length, and clips blended by a number share a pace of their
+  own. Null: the state began before a mod first asked about the creature. The next change of state is timed, and so is
+  the first state of a creature that was asked about before it came into view.
+
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:
@@ -446,9 +851,11 @@ and guard are states of its own, with their clips written by a script):
 | the state's name (the key) | 1 to 64 characters, no `/`, upper and lower case differ, unique in the mod |
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
+| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Since 0.2.0-dev.33.28 |
 | `blendIn` | seconds to blend into your state, 0 to 5. Default: the neighbour's |
-| `kind` | Set to `"pose"` for a looping whole-body pose. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
-| `loop` | A pose defaults to `true` and refuses `false`. Other states default to the clip's own loop flag. |
+| `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
+| `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |
+| `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its

@@ -13,7 +13,7 @@ import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
 import { Badge, Button, Spinner, errorText, fmtBytes, runTask, toast } from "../../ui";
-import { serverProfile, type UpdateResult } from "../api";
+import { serverProfile, type Failed, type UpdateResult } from "../api";
 import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../flows";
 import { Frame, useOnDeck } from "../Frame";
 import { sayStaged } from "../onServer";
@@ -62,6 +62,13 @@ function useKilnWait() {
 const FACTS = ["network", "process", "registry", "native-code", "scripts", "files-outside", "programs"];
 /** `>=0.9.0` -> `0.9.0`, and a build's `+...` is nothing to read. */
 const plainVersion = (v: string) => v.replace(/^[<>=^~\s]+/, "").split("+")[0];
+/** The Kiln a range asks for at least: `>=1.0.0-beta.1 <2` -> `1.0.0-beta.1`. */
+const least = (range: string) => plainVersion(range.match(/(?:>=?|[=^~]|^)\s*v?\d[^\s,|]*/)?.[0] ?? range).replace(/^v/, "");
+/** The mod asks for a newer Kiln by its own range, which only the downloaded file says. */
+const needsKiln = (e: unknown) => typeof (commands.toKilnError(e).detail as { needsKiln?: unknown } | null | undefined)?.needsKiln === "string";
+/** A new version that only a newer Kiln runs, and where that Kiln can be had. */
+const kilnOf = (o: Failed): NeededKiln | undefined => (o.api || needsKiln(o.error) ? { from: o.kiln ?? null } : undefined);
+type NeededKiln = { from: "game" | "launcher" | null };
 interface Server { name: string; kind: string; runner?: string; dir: string | null }
 /** A server only its own panel changes. */
 const panel = (s: Server) => s.runner === "control";
@@ -142,8 +149,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const [picture, setPicture] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [viewed, setViewed] = useState<{ token: number; target: Target; view: View } | null>(null);
-  /** `yes`: the player may say yes to it all the same (who made the mod is in question). */
-  const [failure, setFailure] = useState<{ text: string; yes?: boolean } | null>(null);
+  /** `yes`: the player may say yes to it all the same (who made the mod is in question). `kiln`: a newer Kiln comes
+   *  first, which only the downloaded mod said. */
+  const [failure, setFailure] = useState<{ text: string; yes?: boolean; kiln?: NeededKiln } | null>(null);
   /** Said above a window that shows everything anew. */
   const [changed, setChanged] = useState(false);
   const [working, setWorking] = useState<false | "install" | "kiln" | "saving">(false);
@@ -234,7 +242,10 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           const text = failed.map((o) => { const said = failedSentence(t, o); return [said.text, said.detail].filter(Boolean).join(" "); }).join(" ");
           if (!here()) toast.info(text, undefined, { ms: 0 });
           else if (failed.some((o) => STALE.includes(reasonOf(o.error) as string))) await anew();
-          else setFailure({ text, yes: failed.every(isQuestion) });
+          else {
+            const kiln = failed.map(kilnOf).find((k) => k);
+            setFailure({ text: kiln && !kiln.from && !server ? `${text} ${t("modInstall.noKilnYet")}` : text, yes: failed.every(isQuestion), kiln });
+          }
           return;
         }
         // (a rented server: what was downloaded is written by its own page, which plans it first)
@@ -275,7 +286,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       const said = serverError(t, e);
       if (!here()) toast.error(said, s("install.failed"));
       else if (STALE.includes(reasonOf(e) as string)) await anew();
-      else setFailure({ text: errorText(said) });
+      else setFailure({ text: needsKiln(e) ? t("modInstall.fail.needsKiln") : errorText(said) });
     } finally {
       rest();
     }
@@ -310,7 +321,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** Kiln in the game first: the link waits, and the window comes back once the game's Kiln changed. */
   const getKiln = () => {
     const had = qc.getQueryData<commands.GameStatus>(qk.gameStatus(gameId ?? ""))?.runtime.receipt?.runtime.version ?? "";
-    useInstallStore.getState().waitForKiln(link, view?.row === "needs-kiln" ? had : null);
+    useInstallStore.getState().waitForKiln(link, view?.row === "needs-kiln" || failure?.kiln ? had : null);
     navigate(deck ? "/deck/kiln" : "/runtime");
     toast.info(s("install.comesBack"));
   };
@@ -346,6 +357,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       ? <HoldButton key={id} id={`mi-${id}`} disabled={!!working} onConfirm={run}>{label}</HoldButton>
       : <Button key={id} variant={opts.primary ? "primary" : undefined} data-testid={`mi-${id}`} disabled={!!working || (!deck && !ready)}
           onClick={() => { if (deck || meant()) run(); }}>{label}</Button>;
+  const kilnFirst = (from: "game" | "launcher") =>
+    button("kiln", s("install.updateKiln"), from === "game" ? getKiln : () => void updateLauncher(), { primary: true });
   const retry = () => button("retry", t("modInstall.tryAgain"), () => { setChanged(false); void load(); }, { primary: true });
   const newest = () => button("newest", s("install.newest"), () => useInstallStore.getState().open(newestOf(link)));
 
@@ -360,6 +373,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       return [...page, button("launcher", t("modInstall.updateKiln"), () => { leave(); navigate(deck ? "/deck/settings" : "/settings#updates"); }, { primary: true })];
     }
     if (failure?.yes) return [button("anyway", s("install.anyway"), () => void install(true), { held: true }), retry()];
+    if (failure?.kiln?.from && !onServer) return [kilnFirst(failure.kiln.from)];
     if (failure || view?.stopped?.again) return [retry()];
     if (!view || view.stopped || view.gameOnly) return [];
     const asks = view.newOwner;
@@ -371,7 +385,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       case "no-kiln": return onServer ? [] : [button("kiln", s("install.installKiln"), getKiln, { primary: true })];
       case "needs-kiln":
         if (onServer || !view.kiln) return [];
-        return [button("kiln", s("install.updateKiln"), view.kiln === "game" ? getKiln : () => void updateLauncher(), { primary: true })];
+        return [kilnFirst(view.kiln)];
       case "newer": return [button("use", s("install.use", { version: about!.version }), () => void install(true), { held: true }),
         button("keep", s("install.keep", { version: view.have ?? "" }), leave, { primary: true })];
       default: break;
@@ -393,8 +407,13 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       case "newer": return s("install.row.newer", { have: v.have ?? "" });
       case "elsewhere": return s(v.from === "github" ? "install.row.github" : v.from === "nexus" ? "install.row.nexus" : "install.row.file");
       case "pack": return s("install.row.pack", { pack: v.pack ?? "" });
-      case "needs-kiln": return s(onServer ? "install.row.kilnServer" : "install.row.kiln", { need: plainVersion(v.api ?? ""), has: plainVersion(v.has ?? "") })
-        + (!v.kiln && !onServer ? ` ${t("modInstall.noKilnYet")}` : "");
+      case "needs-kiln": {
+        // (the mod API has numbers of its own: they are no version of Kiln)
+        const has = plainVersion(v.has ?? "");
+        const words = v.needsKiln ? s(onServer ? "install.row.kilnServer" : "install.row.kiln", { need: least(v.needsKiln), has })
+          : s(onServer ? "install.row.newerKilnServer" : "install.row.newerKiln", { has });
+        return words + (!v.kiln && !onServer ? ` ${t("modInstall.noKilnYet")}` : "");
+      }
       case "no-kiln": return s(onServer ? "install.row.noKilnServer" : "install.row.noKiln");
       default: return null;
     }

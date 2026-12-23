@@ -16,10 +16,11 @@ import { QrCode } from "../community/parts";
 import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { anyChange, checksLine, codeInput, countsOf, crucibleTarget } from "./code";
-import { installBlock, neededKiln, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
+import { installBlock, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
 import { ShareConfirm, changeWords, deckShare, fixShare, startShare, useProfileShare, useShareRefusal } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
+import { kilnOld } from "./KilnOld";
 import { crk, crucibleError, refreshCrucible, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
 import { leadsWithOwn, ownDiffLines, ownSummary } from "./own";
 import { cantWord, downloadFor, linkedBlock, linkedNames, switches, type LinkedBlock } from "./linked";
@@ -253,7 +254,7 @@ function DeckPreviewBody({ m, chosen, stop, gone }: { m: PreviewModel; chosen: R
     <>
       <p className="deck-line">{m.creator ? t("crucible.preview.by", { name: m.creator.name }) : t("crucible.preview.fromFile")}{m.version && " · v" + m.version}{m.upvotes != null && " · ▲ " + m.upvotes}</p>
       <p className="deck-line"><Word tone={m.fits ? "ok" : "warn"}>{m.fits ? (m.current ? t("crucible.preview.fits", { build: m.current }) : t("crucible.preview.fitsAny")) : t("crucible.preview.otherBuild", { build: m.builds[0] ?? "", current: m.current ?? "" })}</Word></p>
-      {!m.kiln.ok && <p className="deck-line"><Word tone="err">{t("crucible.preview.kilnOld", { version: neededKiln(m) })}</Word></p>}
+      {!m.kiln.ok && <p className="deck-line"><Word tone="err">{kilnOld(m.kiln)}</Word></p>}
       {m.uploading == null && stop?.kind !== "cant" && stop?.kind !== "missing" && <p className="deck-line">{sizeLine({ ...m, download: downloadFor(m.download, m.mods, m.linked, chosen) })}</p>}
       {m.linked?.fetches && m.linked.count > 0 && <p className="deck-line" data-testid="deck-crucible-linked">{packLinkedLine(m.linked.count)}</p>}
       {stop && <p className="deck-line" role="alert" data-testid="deck-crucible-linked-stop"><Word tone={stop.kind === "problem" ? "warn" : "err"}>{stop.text}</Word></p>}

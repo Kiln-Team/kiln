@@ -187,6 +187,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `faction` | string |  |  |
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
+| `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
 | `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres. min 0 max 200 |
@@ -224,8 +225,17 @@ Animations mixed by an input.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `circular` | boolean |  |  |
-| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names. kiln lint checks finite values. |
-| `input` | string |  | moveDirection, hitDirection, lookYaw, ..., or a name of your own. |
+| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { "blend": ... } with an input of its own. kiln lint checks finite values. |
+| `input` | string |  | moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's). |
+| `smoothing` | number |  | The engine's smoothing of the input, 0.2 without it; -1: none. min -1 |
+
+## animBlendItem
+
+A blend as an item of a blend.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `blend` |  | yes |  |
 
 ## animClip
 
@@ -235,20 +245,30 @@ Type: string or object
 
 ## animLayer
 
-Played over the states: always, or on an overlay.
+Played over the states: always, on an overlay, or one animation of its own per state (states).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blend` | [animBlend](#animblend) |  |  |
 | `bones` | array of string |  |  |
 | `clip` | string |  |  |
+| `events` | array of object |  | Events on the clip's timeline, written into the clip: {"at": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28. |
 | `fadeIn` | number |  |  |
 | `fadeOut` | number |  |  |
+| `loop` | boolean |  | Plays again when its animation ends. Default false: it plays once, so a layer that always plays wants true. Since 0.2.0-dev.33.28. |
+| `mode` | `"override"` \| `"additive"` |  | override replaces what plays, additive adds to it and needs reference. Default: additive with a reference, else override. Since 0.2.0-dev.33.28. |
 | `name` | string |  |  |
 | `overlay` | string |  |  |
 | `reference` | string |  |  |
 | `speed` | number |  |  |
+| `states` | object |  | A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28. |
 | `weight` | number |  |  |
+
+## animLayerState
+
+What a layer plays in one state: a glTF animation's name, or { "clip": name, ... }, or { "blend": ... }.
+
+Type: string or object
 
 ## animatedModel
 
@@ -270,6 +290,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `feet` | [animationFeet](#animationfeet) |  |  |
 | `flightRoles` | object |  | Exact cooked state names for native flight animation roles. |
 | `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
@@ -288,6 +309,18 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
+
+## animationFeet
+
+The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See "Foot solvers" in the animation docs. Since 0.2.0-dev.33.28.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together. min items 1 max items 255 |
+| `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
+| `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
 ## animationGait
 
@@ -611,6 +644,17 @@ How a spell or an ability is cast: animation, timing, costs.
 | `staminaCost` | integer |  | min 0 |
 | `vfx` | [vfx](#vfx) |  |  |
 
+## chainSphere
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows (name or j<index>). min length 1 |
+| `radius` | number | yes | Metres. max 8 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `z` | number | yes |  |
+
 ## characterColor
 
 A named character colour (CharacterColorBlock, experimental KILNX037).
@@ -738,6 +782,7 @@ A creature: its body, animation, AI and behaviour.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `addComponents` | array of string |  | Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own. |
 | `ai` | [ref](#ref) or [ai](#ai) |  |  |
 | `animation` | [ref](#ref) or [animation](#animation) |  |  |
 | `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
@@ -746,6 +791,7 @@ A creature: its body, animation, AI and behaviour.
 | `name` | string |  |  |
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
+| `tweak` | [tweak](#tweak) |  |  |
 | `was` | string |  |  |
 
 ## creatureAttack
@@ -1261,6 +1307,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28. max items 4 |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
@@ -1407,6 +1454,7 @@ A pet: its creature, name, level, movement, revive, targets, what it becomes whe
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `alsoTakes` | array of string or [ref](#ref) or [creature](#creature) |  | Further creatures whose living body this pet also takes (Pets.SummonInto, Pets.Adopt), each named as creature is. A taken body stays what it is; the next one is made of creature. Default none. |
 | `comment` | string |  |  |
 | `creature` | string or [ref](#ref) or [creature](#creature) | yes | The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or "other-mod:name"), or one written here. |
 | `downed` | [petDowned](#petdowned) |  |  |
@@ -1806,6 +1854,7 @@ How something is crafted.
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
 | `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
+| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), or "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28). |
 
 ## ref
 
@@ -2681,10 +2730,11 @@ What an item looks like. Empty: its starter's look.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `animated` | [animatedModel](#animatedmodel) |  |  |
+| `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
 | `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
-| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). |
+| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
 | `vfx` | [vfx](#vfx) |  | A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing. |
 

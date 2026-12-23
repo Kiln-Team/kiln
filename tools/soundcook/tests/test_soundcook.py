@@ -389,6 +389,16 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
         files = {e["file"] for e in json.loads((self.root / "assets" / "assets.json").read_text())["entries"]}
         self.assertNotIn("cooked/sound/music.cue.bin", files)
+        # a finished file of the author's for a cooked sound stays after the cook's entry: the later one wins
+        path = self.root / "assets" / "assets.json"
+        want = json.loads(path.read_text())["entries"]
+        at = next(i for i, e in enumerate(want) if e["file"] == "cooked/sound/chime.sound.bin")
+        want.insert(at + 1, dict(want[at], file="own/chime.bin"))
+        for given in ([dict(e, mode="override") if e["file"] == "cooked/sound/chime.sound.bin" else e for e in want],
+                      [e for e in want if e["file"] != "cooked/sound/chime.sound.bin"]):
+            path.write_text(json.dumps({"format": 1, "entries": given}))
+            self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+            self.assertEqual(json.loads(path.read_text())["entries"], want)
 
     @unittest.skipUnless(NATIVE, "kiln-soundcook not built")
     def test_python_path_gives_the_same_files(self):
@@ -470,6 +480,13 @@ def _synthetic_game(d, server=False):
     return snd_guid, cue_guid, vo_guid
 
 
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
+
+
 class OverrideTests(unittest.TestCase):
     """Overrides against a synthetic game (nothing from the real one)."""
 
@@ -521,6 +538,17 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual(v["languages"], [self.cue, str(uuid.uuid5(uuid.UUID(NS), "cue:line.de")), R.NULL_GUID,
                                           R.NULL_GUID, self.cue])
         self.assertEqual(modes["line"][0], "override")
+
+    def test_nothing_it_writes_names_a_folder_of_this_computer(self):
+        g = recipe.Game(self.game_dir)
+        self.addCleanup(g.close)
+        r = recipe.run(self.path, g, NATIVE, update_manifest=True, log=lambda m: None)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:3000])
+        for folder in (self.tmp.name, REPO):
+            self.assertEqual(naming(self.root, folder), [], folder)
+        rep = json.loads((self.root / "assets" / "cooked" / "cook-report.json").read_text())
+        self.assertEqual((rep["recipe"], rep["game"]["kfc"]), ("assets/cook.json", g.kfc.path.name))
+        self.assertEqual(rep["native"] and rep["native"]["path"], NATIVE and Path(NATIVE.path).name)
 
     def test_dedicated_server_skips_client_only_bases(self):
         sdir = Path(self.tmp.name) / "server"

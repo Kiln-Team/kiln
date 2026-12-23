@@ -121,6 +121,8 @@
       "pack": "{pack} 包含并负责更新这个模组。",
       "kiln": "需要 Kiln {need}，此游戏是 {has}。",
       "kilnServer": "需要 Kiln {need}，此服务端是 {has}。",
+      "newerKiln": "需要更高版本的 Kiln，此游戏是 {has}。",
+      "newerKilnServer": "需要更高版本的 Kiln，此服务端是 {has}。",
       "noKiln": "请先安装 Kiln。",
       "noKilnServer": "此服务端没有 Kiln。"
     },
