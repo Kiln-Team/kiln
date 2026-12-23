@@ -515,9 +515,18 @@ mod imp {
         blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| servers::back(ctx, &server, history, settings))).await
     }
 
+    fn downloaded(ready: Value) -> Result<Vec<Ready>, Error> {
+        serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a downloaded update: {e}")))
+    }
+
+    pub(super) async fn server_check(ready: Value) -> Result<(), Error> {
+        let ready = downloaded(ready)?;
+        blocking(move || with_ctx(&dirs()?, None, &running_or_starting, |ctx| servers::still_offered(ctx, &ready))).await
+    }
+
     pub(super) async fn server_written(server: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
-        let ready: Vec<Ready> = serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a downloaded update: {e}")))?;
-        blocking(move || servers::written(&dirs()?, &server, &ready, backup)).await
+        let ready = downloaded(ready)?;
+        blocking(move || with_ctx(&dirs()?, None, &running_or_starting, |ctx| servers::written(ctx, &server, &ready, backup))).await
     }
 
     pub(super) async fn server_went_back(server: String, history: u64) -> Result<(), Error> {
@@ -722,6 +731,11 @@ pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String,
 }
 
 /// A rented server's own plan wrote what `mod_updates_update` handed over (`apply::Ready[]`), with its backup.
+#[tauri::command]
+pub async fn mod_updates_server_check(ready: Value) -> Result<(), Error> {
+    imp::server_check(ready).await
+}
+
 #[tauri::command]
 pub async fn mod_updates_server_written(server_id: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
     imp::server_written(server_id, ready, backup).await

@@ -71,6 +71,13 @@ pub(crate) fn said(dirs: &DataDirs, profile: &str) -> Said {
     }
 }
 
+/// The same for a server's mods, read as a profile: what the site says of them. (Nothing is asked about them.)
+pub(crate) fn said_of(dirs: &DataDirs, mods: &kiln_manage::profile::Profile) -> Said {
+    let Some(connections) = Connections::new(true) else { return Said::default() };
+    let site = connections.site(dirs);
+    Said { notes: site.notes_of(mods).unwrap_or_default(), questions: Vec::new(), downloads: site.downloads_of(mods).unwrap_or_default() }
+}
+
 /// The mods a choice about `kind`/`id` counts for: all of its download.
 pub(crate) fn chosen_with(dirs: &DataDirs, kind: ModKind, id: &str) -> Vec<(ModKind, String)> {
     let mut mods = Ledger::read(dirs).download_of(kind, id);

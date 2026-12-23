@@ -380,7 +380,7 @@ pub const NAMES: &[&str] = &[
     "mod_install_added",
     "mod_install_close",
     "mod_install_restart",
-    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
+    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_check", "mod_updates_server_written", "mod_updates_server_went_back",
     "app_desktop_set",
     "app_locales",
     "app_sandbox_set",

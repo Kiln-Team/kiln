@@ -462,6 +462,7 @@ pub fn run() {
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_told,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_preview,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_back,
+            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_check,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_written,
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_went_back,
             commands::app::app_desktop_set,

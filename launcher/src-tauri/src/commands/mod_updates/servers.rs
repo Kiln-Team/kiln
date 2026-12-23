@@ -72,6 +72,8 @@ pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpda
         "trouble": loaded.trouble,
         "updates": entries.len(),
         "news": [],
+        // what kiln.nexus says of its mods: one it pulled is marked as in a profile. (A server that doesn't answer: nothing.)
+        "site": server::listed(ctx.dirs, &host).ok().map(|mods| crate::commands::site::said_of(dirs, &mods)),
         "server": {
             "id": instance.id,
             "reach": reach.ok(),
@@ -210,10 +212,14 @@ pub(super) fn back(ctx: &Ctx, server: &str, history: u64, settings: Option<Setti
     value(entry)
 }
 
+/// Right before a rented server's page writes: a version its site pulled since the download does not go in.
+pub(super) fn still_offered(ctx: &Ctx, ready: &[Ready]) -> Result<(), Error> {
+    server::still_offered(ctx, ready)
+}
+
 /// A rented server got these through its own page's plan.
-pub(super) fn written(dirs: &DataDirs, server: &str, ready: &[Ready], backup: Option<String>) -> Result<(), Error> {
-    let mods: Vec<apply::ReadyMod> = ready.iter().flat_map(|r| r.mods.clone()).collect();
-    server::record_written(dirs, &live(server)?, &mods, backup).map(|_| ())
+pub(super) fn written(ctx: &Ctx, server: &str, ready: &[Ready], backup: Option<String>) -> Result<(), Error> {
+    server::record_written(ctx, &live(server)?, ready, backup).map(|_| ())
 }
 
 pub(super) fn went_back(dirs: &DataDirs, server: &str, history: u64) -> Result<(), Error> {

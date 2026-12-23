@@ -210,6 +210,15 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
+            // (an older copy there, or a server on another computer: the update's own way, its task and its questions)
+            if said.update {
+                return install_linked(app, game_id, format!("Installing {name}"), move |ctx| {
+                    let connections = Connections::new(false);
+                    let plan = server::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &instance::get(&id)?, &said, confirmed)?;
+                    plan.update.ok_or_else(|| Error::new(kiln_manage::ErrorCode::Conflict, "Something changed meanwhile. Nothing was installed.")
+                        .with_detail(serde_json::json!({ "reason": "changed" })))
+                }).await;
+            }
             let dirs = blocking(dirs).await?;
             Ok(spawn_task(&app, "mod_install_fetch", format!("Downloading {name}"), move |p| {
                 let connections = Connections::new(false);
