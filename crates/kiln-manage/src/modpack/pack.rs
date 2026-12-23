@@ -4191,7 +4191,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }
-    let ServerPart { r, imported, refs, mut left_out, gone, choices } = server_part(dirs, &dir, req, true, progress)?;
+    let ServerPart { r, imported, refs, mut left_out, gone, choices, .. } = server_part(dirs, &dir, req, true, progress)?;
     // (0.2.0-dev.32.25 review) what can fail on the pack's content (an override that does not merge into the server's
     // config file, game settings its settings file does not take) fails here, before a mod comes off
     let overrides = merged_overrides(&dir.join("kiln/config"), &r, &|s| s.for_server())?;

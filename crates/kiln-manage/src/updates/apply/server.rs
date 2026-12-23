@@ -248,7 +248,7 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
             } else {
                 (Why::Unavailable, format!("It goes together with {kept}, which was put on this server by hand. Update both from the list below, which asks first."))
             };
-            Blocked { kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message, api: None, page_url: m.page_url }
+            Blocked { kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message, api: None, needs_kiln: None, page_url: m.page_url }
         }));
     }
     blocked.append(&mut plan.blocked);
