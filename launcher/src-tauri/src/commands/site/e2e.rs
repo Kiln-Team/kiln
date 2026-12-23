@@ -136,6 +136,9 @@ fn runtime(root: &Path) -> PathBuf {
 /// A game folder with Kiln in it and one profile, active.
 fn home() -> Home {
     let at = std::env::var("KILN_DATA_DIR").expect("run by launcher/scripts/site-e2e.mjs: never the player's data");
+    // a test run keeps to a scratch folder of its own (folder.rs); this one takes the script's, and only the script's
+    assert!(PathBuf::from(&at).starts_with(std::env::temp_dir()) && at.contains("kiln-site-e2e-"), "not the script's folder: {at}");
+    crate::folder::replace(std::sync::Arc::new(crate::folder::Folder::open(kiln_manage::paths::DataEnv::from_process())));
     let d = crate::state::dirs().expect("data folder");
     assert_eq!(d.root, PathBuf::from(&at));
     if let Some(game) = game::known(&d).unwrap().into_iter().next() {
