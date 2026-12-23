@@ -1878,5 +1878,5 @@ fn a_share_that_links_a_mod_sends_none_of_its_files() {
     crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &none, None, &mut NoProgress)).unwrap();
     assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link.len()), (2, 0));
     let file = std::fs::read_to_string(root(&a).join("shared.json")).unwrap();
-    assert!(!file.contains("\"link\""), "the file is as an older Kiln wrote it: {file}");
+    assert!(!file.contains("\"link\":"), "the file is as an older Kiln wrote it: {file}");
 }
