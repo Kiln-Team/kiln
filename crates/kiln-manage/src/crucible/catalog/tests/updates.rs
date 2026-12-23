@@ -11,6 +11,7 @@ use crate::updates::apply::{self, Outcome, Step, Why};
 use crate::updates::auto::{self, Pass, Rule};
 use crate::updates::before;
 use crate::updates::{Provider, UnknownReason, UpdateState};
+use serde_json::json;
 
 /// "lamp" 1.0.0 installed from the site.
 pub fn lamp(tag: &str) -> (World, String) {

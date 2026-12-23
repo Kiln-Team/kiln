@@ -117,6 +117,7 @@ pub struct Listed {
     pub kinds: BTreeMap<String, String>,
     pub release: Option<Value>,
     pub beta: Option<Value>,
+    pub versions: Vec<String>,
 }
 
 fn put(root: &Path, rel: &str, data: &[u8]) {
@@ -192,7 +193,10 @@ impl World {
         self.b.advance(11 * MINUTE);
         self.seq += 1;
         let generated = self.b.clock.load(Ordering::SeqCst);
-        let entries: Vec<(String, Value)> = self.projects.iter().map(|(name, l)| {
+        // as the site does: a project whose every version was taken back is not in the list
+        let gone = |mv: &String| self.revoked.iter().any(|r| r["mv"] == mv.as_str());
+        let there = self.projects.iter().filter(|(_, l)| l.versions.is_empty() || !l.versions.iter().all(gone));
+        let entries: Vec<(String, Value)> = there.map(|(name, l)| {
             let p = id_of("prj_", name);
             let ids: Vec<Value> = l.ids.iter().map(|m| json!([l.kinds.get(m).map_or("kiln", String::as_str), m])).collect();
             let mut listed = json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta});
@@ -266,6 +270,7 @@ impl World {
                 listed.kinds.insert(named(m), kind(i).to_string());
             }
         }
+        listed.versions.push(mv.clone());
         if v.beta {
             listed.beta = Some(entry);
         } else {

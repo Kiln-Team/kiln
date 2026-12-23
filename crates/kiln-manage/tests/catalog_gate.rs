@@ -27,6 +27,16 @@ const ITS_OWN: [&str; 13] = [
 /// Where the programs that use this crate have their sources.
 const SOURCES: [&str; 4] = ["crates", "launcher", "runner", "tools"];
 
+/// Files that say its words and are in no program: the release's checks, and the tests against a local site.
+const IN_NO_PROGRAM: [&str; 6] = [
+    "launcher/scripts/catalog-off-programs.ts",
+    "launcher/scripts/site-e2e.mjs",
+    "launcher/src-tauri/src/commands/site/e2e.rs",
+    "tools/release/lib/sitekey.py",
+    "tools/release/release.sh",
+    "tools/release/test_sitekey.py",
+];
+
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -87,17 +97,29 @@ fn nothing_of_it_is_outside_its_folder() {
     }
     let this = repo().join("crates/kiln-manage/tests/catalog_gate.rs");
     let mut found = Vec::new();
+    let mut said = Vec::new();
     for file in sources.iter().filter(|f| !f.starts_with(module()) && **f != this) {
+        let name = file.strip_prefix(repo()).unwrap().to_string_lossy().replace('\\', "/");
         let mut text = read(file);
         if *file == repo().join("crates/kiln-manage/Cargo.toml") {
             // a comment is in no build
             text = manifest(&text).join("\n");
         }
+        if IN_NO_PROGRAM.contains(&&*name) {
+            said.extend(words.iter().any(|w| text.contains(w.as_str())).then_some(name));
+            continue;
+        }
         for word in words.iter().filter(|w| text.contains(w.as_str())) {
-            found.push(format!("{}: {word}", file.display()));
+            found.push(format!("{name}: {word}"));
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+    // a name that says none of the words, or is gone, has no place in that list
+    said.sort();
+    assert_eq!(said, IN_NO_PROGRAM);
+    // the tests' module is compiled into tests only
+    let site = read(&repo().join("launcher/src-tauri/src/commands/site.rs"));
+    assert!(site.contains("#[cfg(test)]\nmod e2e;"), "commands/site.rs: e2e is for tests only");
 }
 
 /// The words are the client's: one that was renamed there would be looked for in vain.

@@ -220,15 +220,22 @@ fn what_was_taken_back_or_put_on_hold_says_so() {
 fn a_withdrawn_version_is_had_for_thirty_days_by_its_name_only() {
     let mut w = world("withdrawn");
     let first = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    let second = w.publish(new("lamps", "1.1.0", &["lamp"]));
     w.withdrawn("lamps", &first, 1);
-    assert!(matches!(w.look("lamps", None), Looked::Pulled { why: Pulled::Withdrawn, other: false, .. }), "{:?}", w.look("lamps", None));
     let (view, _) = w.view("lamps", Some(&first));
     assert!(view.withdrawn && view.row == Row::New, "{view:?}");
     updated(&w.press("lamps", Some(&first), true));
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
+    // the last one too: the list has the mod no more, so nothing says whose it is now
+    w.withdrawn("lamps", &second, 1);
+    for version in [None, Some(&*first), Some(&*second)] {
+        let look = w.look("lamps", version);
+        assert!(matches!(look, Looked::Pulled { why: Pulled::Withdrawn, other: false, .. }), "{version:?}: {look:?}");
+    }
 
     let mut w = world("withdrawn-long");
     let first = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
     w.withdrawn("lamps", &first, 31);
     assert!(matches!(w.look("lamps", Some(&first)), Looked::Pulled { why: Pulled::Withdrawn, .. }), "{:?}", w.look("lamps", Some(&first)));
 }

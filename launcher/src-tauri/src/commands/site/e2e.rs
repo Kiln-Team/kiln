@@ -497,14 +497,20 @@ fn s05_withdrawn_is_not_offered_and_keeps_working() {
     later(11 * MINUTE);
     let rows = h.rows();
     assert!(!offers(&rows, "oil-lamps", "1.1.0"), "a withdrawn version is not offered: {rows}");
+    let link = |mv: &str| format!("kiln://crucible/mod/oil-lamps/{mv}");
+    let look = h.look(&link(&second.mv));
+    assert_eq!((&look["state"], &look["withdrawn"]), (&json!("found"), &json!(true)), "its own link says so: {look}");
     ctl("withdraw", json!({ "slug": "oil-lamps", "version": first.mv }));
     later(11 * MINUTE);
     let rows = h.rows();
     let said = note_of(&rows, "oil-lamps").cloned().unwrap_or_default();
     note(format!("the installed one withdrawn: {said}"));
     assert!(said["pulled"].is_null(), "withdrawn is not harmful: {said}");
-    let look = h.look(&format!("kiln://crucible/mod/oil-lamps/{}", first.mv));
-    assert_eq!((&look["state"], &look["withdrawn"]), (&json!("found"), &json!(true)), "the site has it withdrawn: {look}");
+    // nothing of the mod is out any more: every link to it says why, none that it couldn't be checked
+    for link in ["kiln://crucible/mod/oil-lamps".to_string(), link(&first.mv), link(&second.mv)] {
+        let look = h.look(&link);
+        assert_eq!((&look["state"], &look["why"]), (&json!("pulled"), &json!("withdrawn")), "{link}: {look}");
+    }
     assert_eq!(h.mods(), ["oil-lamps 1.0.0"], "what is installed stays, switched on");
     let state = profile::activate(&h.d, &h.pid, &h.game);
     assert!(state.is_ok(), "and still goes into the game: {:?}", state.err());
@@ -1011,7 +1017,8 @@ fn s13_a_file_that_asks_for_a_newer_kiln_than_the_site_says_stays_out() {
     assert_eq!(done["outcomes"][0]["error"]["detail"]["needsKiln"], ">=2.0.0-beta.1", "{done}");
     assert!(h.mods().is_empty());
     let (_, view) = h.window(link);
-    assert_eq!((&view["row"], &view["needsKiln"], &view["has"]), (&json!("needs-kiln"), &json!(">=2.0.0-beta.1"), &json!("1.0.0")), "from then on the window says it: {view}");
+    assert_eq!((&view["row"], &view["needsKiln"]), (&json!("needs-kiln"), &json!(">=2.0.0-beta.1")), "from then on the window says it: {view}");
+    assert!(view["has"].as_str().is_some_and(|v| v.starts_with("1.0.0")), "with the Kiln that is there: {view}");
 
     // an update the same way: failed once, then the row says it
     publish("oil-lamps", "1.0.0");

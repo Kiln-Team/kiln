@@ -104,8 +104,14 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
             };
         }
     };
-    // (a project the list does not have yet: nothing says whose it is, so nothing is installed)
-    let Some(listed) = listed else { return unchecked(Failure::NOT_CHECKED, page) };
+    // the list leaves out a project with nothing public left, but says why each of its versions went. One it does not
+    // have yet: nothing says whose it is, so nothing is installed
+    let Some(listed) = listed else {
+        return match feed.revoked(&project.id, &mv) {
+            Ok(Some(r)) => Looked::Pulled { why: why_of(r.why()), title, page, other: false },
+            _ => unchecked(Failure::NOT_CHECKED, page),
+        };
+    };
     let other = newest.is_some_and(|e| e.mv != mv);
     let want = Want { id: &mv, project: Some(&project.id), exact: link.version.is_some() };
     let record = match client.record_by(&want, &feed) {
