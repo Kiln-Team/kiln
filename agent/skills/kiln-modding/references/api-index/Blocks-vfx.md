@@ -9,7 +9,7 @@ enum: Alpha, Additive
 - `static Linear(float start, float end) -> Curve` — From `start` at the particle's birth to `end` at the end of its life.
 - `static Of(params float[] values) -> Curve` — The values evenly spaced over the particle's life.
 
-## DecalBlock `upcoming` — One flat image laid on what is under the effect: the ground, a floor, a wall.
+## DecalBlock `1.0.0` — One flat image laid on what is under the effect: the ground, a floor, a wall.
 - `Alpha { get; init; } -> float?` — 0 to 1, multiplied with the image's alpha.
 - `Color { get; init; } -> string?` — `#rrggbb`, sRGB, multiplied with the image.
 - `Comment { init; }` — Data files may say it.
@@ -28,7 +28,7 @@ enum: Alpha, Additive
 - `Surfaces { get; init; } -> DecalSurfaces?` — What it may paint.
 - `Texture { get; init; } -> VfxTexture?` — The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096.
 
-## DecalSurfaces `upcoming` — What a decal may paint, by the game's own kinds of surface.
+## DecalSurfaces `1.0.0` — What a decal may paint, by the game's own kinds of surface.
 enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, ScatterDecorations, All
 
 ## DissolveBlock — How a material dissolves.
@@ -93,7 +93,7 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `Replaces { get; init; } -> string?` — The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and...
 - `Roughness { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
 - `Shader { get; init; } -> string?` — For `MaterialKind.Transparent`, and required there: its compiled surface hook, a `.spv` in your mod's folder by a...
-- `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `upcoming` — For `MaterialKind.Transparent`: up to 16 finite numbers its `MaterialBlock.Shader` reads, in order.
+- `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `1.0.0` — For `MaterialKind.Transparent`: up to 16 finite numbers its `MaterialBlock.Shader` reads, in order.
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the albedo.
@@ -107,7 +107,7 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `Status { get; } -> VfxBlockStatus` — Whether this game has it now.
 
 ## MaterialKind — What a material is.
-enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `upcoming`
+enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `1.0.0`
 
 ## MaterialRef — A material of this mod: its name, or the handle from `Blocks.Define`.
 - `MaterialRef()`
@@ -139,12 +139,12 @@ enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `up
 - `YDown { get; init; } -> bool?` — True for a map whose green points down (a DirectX map).
 
 ## ParticleAlign — Which way a quad turns.
-enum: Camera, Velocity, Ground `upcoming`, Across `upcoming`
+enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 
 ## ParticleBlock — What spawns and how it looks.
 - `Acceleration { get; init; } -> Vector3?` — Metres per second squared in world space, added to `ParticleBlock.Gravity`.
 - `Align { get; init; } -> ParticleAlign?` — `ParticleAlign.Velocity`: a camera-facing quad turns to point the way it moves (sparks, rain, streaks).
-- `AlignAxis { get; init; } -> Vector3?` `upcoming` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
+- `AlignAxis { get; init; } -> Vector3?` `0.2.74` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
 - `Blend { get; init; } -> Blend?` — Default `Blend.Alpha`.
 - `Burst { get; init; } -> int?` — Particles at the start, and at each loop.
@@ -181,7 +181,7 @@ enum: Camera, Velocity, Ground `upcoming`, Across `upcoming`
 - `Spread { get; init; } -> Shape?` — Direction at spawn, around the effect's up.
 - `Stretch { get; init; } -> float?` — With `ParticleAlign.Velocity`: extra length in metres per metre per second of speed, 0 to 100.
 - `Texture { get; init; } -> VfxTexture?` — A PNG in your mod's folder, power of two on both sides, 4 to 2048.
-- `Time { get; init; } -> ParticleTime?` `upcoming` — What the emitter's clock follows.
+- `Time { get; init; } -> ParticleTime?` `1.0.0` — What the emitter's clock follows.
 
 ## ParticleMesh — What a particle is drawn as.
 enum: Quad, QuadXz
@@ -201,7 +201,7 @@ enum: Quad, QuadXz
 - `File { get; init; } -> string` — The hook module in the mod's folder, built with `kiln-vfxcook shader build` (`"shaders/build/swirl.spv"`).
 - `static implicit operator ParticleShader(string file) -> ParticleShader` — A hook module by its file.
 
-## ParticleTime `upcoming` — What the clock of a particle's emitter follows (`ParticleBlock.Time`).
+## ParticleTime `1.0.0` — What the clock of a particle's emitter follows (`ParticleBlock.Time`).
 enum: Real, Speed
 
 ## Sampler — How a particle's texture repeats beyond its edges.
@@ -233,7 +233,7 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 ## VfxBlock — One effect: particles, a light, decals on the ground.
 - `Comment { init; }` — Data files may say it.
 - `CullDistance { get; init; } -> VfxRange?` — Metres beyond which nothing is simulated or drawn: far, or `(near, far)`.
-- `Decals { get; init; } -> IReadOnlyList<DecalBlock>?` `upcoming` — Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring.
+- `Decals { get; init; } -> IReadOnlyList<DecalBlock>?` `1.0.0` — Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring.
 - `GameSpriteModule { init; }` — Data files may say it.
 - `Light { get; init; } -> LightBlock?` — A point light for the life of the effect.
 - `Particles { get; init; } -> IReadOnlyList<ParticleBlock>?` — What spawns and how it looks.

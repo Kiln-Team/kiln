@@ -1,5 +1,19 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearResult `0.2.12` — The result of a gear write.
+- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
+- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
+- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
+- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
+- `Item { get; init; } -> ItemInstanceRef` — The item.
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
+- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
+- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
+- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
+- `Status { get; init; } -> GearStatus` — The outcome.
+- `Steps { get; init; } -> int` — Sim steps between the call and the write.
+
 ## GearState `0.2.12` — One item's rarity, enhancements, level and durability as the server's world has them now (`Items.GearOf`).
 - `GearState(ItemInstanceRef Item, ItemId Type, ItemRarity Rarity, ItemRarity TypeRarity, ItemRarity MaxRarity, int Level, int BaseLevel, int Enhancements, int Unlocked, int MaxLevel, bool HasSocket, int? Durability, int? DurabilityMax, IReadOnlyList<PerkSlot> Perks)`
 - `BaseLevel { get; init; } -> int` — `GearState.Level` without the unlocked enhancements: the level it was made at, inside the type's level range.
@@ -67,7 +81,7 @@ enum: Done, Stale, NotGear, NoSlot, OutOfRange, Equipped, Unavailable, Dropped, 
 - `Status { get; init; } -> GearValuesStatus` — The outcome.
 
 ## GearValuesStatus `0.2.12` — What `Items.SetPower` and `Items.SetArmor` did.
-enum: Done, Stale, Full, ModUnloaded `upcoming`
+enum: Done, Stale, Full, ModUnloaded `1.0.0`
 
 ## GearWriteOptions `0.2.12` — Options of `Items.SetRarity`, `Items.SetEnhancements` and `Items.SetLevel`.
 - `AllowEmptySlot { get; init; } -> bool` — Give a rarity whose enhancement slot the item's type has no perk for: the slot exists and can be unlocked (a level)...
@@ -166,7 +180,7 @@ enum: Unknown, Player, Npc, PlayerStorage, ProductionStation, BaseStorage
 - `Step { get; } -> ulong` — The sim step it ran in.
 - `To { get; } -> EntityId` — The inventory owner they entered.
 
-## ItemArrival `upcoming` — Whether what `ItemCosts.Give` gave under a request id is in the player's bag (`ItemCosts.Arrival`).
+## ItemArrival `0.2.74` — Whether what `ItemCosts.Give` gave under a request id is in the player's bag (`ItemCosts.Arrival`).
 enum: NotArrived, Arrived, CannotTell
 
 ## ItemCategory — The game's ItemCategory (ItemInfo +0xCC).
@@ -182,10 +196,10 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Slot { get; init; } -> SlotId` — The slot that changed.
 
 ## ItemCosts `0.2.33` — Exact costs from a selected slot, with receipts (kiln.item_costs).
-- `static Arrival(EntityRef player, Guid requestId) -> ItemArrival` `upcoming` — Whether what `ItemCosts.Give` gave `player` under `requestId` is in their bag: ask after a crash or a restart, once...
+- `static Arrival(EntityRef player, Guid requestId) -> ItemArrival` `0.2.74` — Whether what `ItemCosts.Give` gave `player` under `requestId` is in their bag: ask after a crash or a restart, once...
 - `static Check(ItemSelection selection, int amount, bool allowBreak = false) -> string?` — Whether `selection` could pay `amount` now (items for a stack, durability units for gear): null when it could; else...
 - `static Choose(EntityRef owner, ItemId item, int count = 1) -> ItemSelection?` — The first slot of `owner`'s inventories (in their link order) holding a plain stack of at least `count` of `item`...
-- `static Give(EntityRef player, ItemId item, int count, Guid requestId) -> Task<CostReceipt>` `upcoming` — Gives `count` of a plain stack item to `player` under a request id, and keeps the id with the world's save and with...
+- `static Give(EntityRef player, ItemId item, int count, Guid requestId) -> Task<CostReceipt>` `0.2.74` — Gives `count` of a plain stack item to `player` under a request id, and keeps the id with the world's save and with...
 - `const MaxCount = 100000 -> int` — The most items one stack cost moves.
 - `const MaxWear = 32767 -> int` — The most durability units one gear cost moves.
 - `static Refund(CostReceipt receipt, Guid requestId) -> Task<CostReceipt>` — Gives back what a committed receipt took: its items to the same owner (its slot preferred; stacks are fungible, so...
