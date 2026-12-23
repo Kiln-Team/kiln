@@ -45,7 +45,7 @@ pub enum Level {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub level: Level,
-    /// zip | index | hash | size | missing-file | blocked | secret | resolve | server-install | code | capability |
+    /// zip | index | hash | size | missing-file | source | blocked | secret | resolve | server-install | code | capability |
     /// KLxxx (lint) | ...
     pub code: String,
     pub message: String,
@@ -164,6 +164,9 @@ pub struct ModReport {
     pub capabilities: Capabilities,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blocked: bool,
+    /// The version on kiln.nexus the mod comes from: the pack points to it and does not carry it (format 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<pack::ModSource>,
 }
 
 /// A prefilled credit row (identification, DESIGN.md 6.2; first match wins).
@@ -359,7 +362,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
     }
     let unpacked = work.path().join("x");
     let server_read = zip_path.as_ref().filter(|_| !out.findings.iter().any(|f| f.level == Level::Error))
-        .and_then(|z| read_for_check(z, &unpacked, &mut out));
+        .and_then(|z| read_for_check(z, &unpacked, matches!(input, Input::Stored { .. }), &mut out));
     let read = server_read.as_ref().filter(|r| r.absent.is_empty());
     let index = server_read.as_ref().map(|r| r.index.clone()).or(stored_index).or_else(|| match input {
         Input::Pack(p) => peek_index(p),
@@ -380,7 +383,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         let mut blocked_ids = BTreeSet::new();
         let is_blocked = |s: &str| opts.blocked.contains(&s.trim().to_ascii_lowercase());
         for m in &ix.mods {
-            let stored = m.file.as_ref().map(|f| f.sha256.as_str());
+            let stored = m.file.as_ref().map(|f| f.sha256.as_str()).or(m.source.as_ref().map(|s| s.sha256.as_str()));
             if is_blocked(&m.hash) || stored.is_some_and(is_blocked) {
                 blocked_ids.insert(m.id.clone());
                 out.add(Level::Error, "blocked", format!("{} {} was taken down (a file Crucible blocked)", m.id, m.version), Some(&m.id), None);
@@ -454,12 +457,19 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
 
 /// Keep the first missing-file error of a whole-pack read. When the server accepts the omissions,
 /// the verified server part can still reach placement. No other check sees an incomplete pack.
-fn read_for_check(zip: &Path, root: &Path, out: &mut Out) -> Option<ReadPack> {
+///
+/// `filled`: the zip was put together here, with the pointed-to mods' files in it. A .kilnpack as it is holds none of
+/// them: each is an error, and the check is not complete.
+fn read_for_check(zip: &Path, root: &Path, filled: bool, out: &mut Out) -> Option<ReadPack> {
     let first_missing = std::cell::OnceCell::new();
-    let result = pack::read_partial(zip, None, Some(root), &|m| {
+    let may_lack = |m: &PackMod| {
         first_missing.get_or_init(|| pack::missing_mod(&m.id));
         !pack::placed_on_server(m, &BTreeMap::new())
-    });
+    };
+    let result = if filled { pack::read_filled(zip, Some(root), &may_lack) } else { pack::read_partial(zip, None, Some(root), &may_lack) };
+    for m in result.iter().filter(|_| !filled).flat_map(|r| &r.index.mods).filter(|m| m.source.is_some()) {
+        out.add(Level::Error, "missing-file", format!("mod {}: it comes from kiln.nexus, so its files are not in this pack and were not checked", m.id), Some(&m.id), None);
+    }
     if let Some(e) = first_missing.into_inner() {
         out.error(code_of(&e), e.message);
         return result.ok();
@@ -510,8 +520,8 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         }
     };
     let ix: PackIndex = match serde_json::from_slice::<Value>(&bytes) {
-        Ok(v) if v.get("format").and_then(Value::as_u64) != Some(2) => {
-            out.error("format", "not a Crucible pack index (format 2)");
+        Ok(v) if !matches!(v.get("format").and_then(Value::as_u64), Some(2 | 3)) => {
+            out.error("format", "not a Crucible pack index (format 2 or 3)");
             return None;
         }
         Ok(v) => match serde_json::from_value(v) {
@@ -534,7 +544,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     // every file first: present, the size and sha256 the index gives, the limits
     let mut total = 0u64;
     let mut ok = true;
-    let mut check_file = |what: &str, sha: &str, size: Option<u64>, max: u64, out: &mut Out| -> Option<PathBuf> {
+    let check_file = |what: &str, sha: &str, size: Option<u64>, max: u64, total: &mut u64, out: &mut Out| -> Option<PathBuf> {
         let sha = sha.to_ascii_lowercase();
         if !is_sha256(&sha) {
             out.error("index", format!("{what}: no sha256 of its file"));
@@ -556,7 +566,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             out.error("size", format!("{what}: {} bytes, the index says {s}", meta.len()));
             return None;
         }
-        total += meta.len();
+        *total += meta.len();
         match crate::hash::sha256_file(&p) {
             Ok((have, _)) if have == sha => Some(p),
             Ok((have, _)) => {
@@ -570,15 +580,22 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         }
     };
     let mut parts: Vec<(String, PathBuf, bool)> = Vec::new(); // (zip path or prefix, file, plugin)
+    // the mods on kiln.nexus, by the version file that holds them: not part of the pack's size
+    let mut pointed: BTreeMap<(&str, u64), Vec<&PackMod>> = BTreeMap::new();
     for m in &ix.mods {
         let what = format!("mod {}", m.id);
+        if let Some(s) = &m.source {
+            shas.push((m.id.clone(), s.sha256.clone()));
+            pointed.entry((s.sha256.as_str(), s.size)).or_default().push(m);
+            continue;
+        }
         let Some(f) = &m.file else {
             out.error("index", format!("{what}: mods[].file (the archive Crucible stores) is missing"));
             ok = false;
             continue;
         };
         shas.push((m.id.clone(), f.sha256.to_ascii_lowercase()));
-        match check_file(&what, &f.sha256, Some(f.size), MAX_FILE, out) {
+        match check_file(&what, &f.sha256, Some(f.size), MAX_FILE, &mut total, out) {
             Some(p) => parts.push((m.path.clone(), p, m.kind == ModKind::Plugin)),
             None => ok = false,
         }
@@ -587,7 +604,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         match &l.file {
             Some(f) => {
                 shas.push((l.id.clone(), f.sha256.to_ascii_lowercase()));
-                match check_file("the pack layer", &f.sha256, Some(f.size), MAX_FILE, out) {
+                match check_file("the pack layer", &f.sha256, Some(f.size), MAX_FILE, &mut total, out) {
                     Some(p) => parts.push((l.path.clone(), p, false)),
                     None => ok = false,
                 }
@@ -600,13 +617,31 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     }
     let mut blobs = Vec::new();
     for o in &ix.overrides {
-        match check_file(&format!("override {}", o.path), &o.sha256, o.size, MAX_OVERRIDE, out) {
+        match check_file(&format!("override {}", o.path), &o.sha256, o.size, MAX_OVERRIDE, &mut total, out) {
             Some(p) => blobs.push((o.zip_path(), p)),
             None => ok = false,
         }
     }
     if total > MAX_PACK {
         out.error("size", format!("the pack's files are {total} bytes: at most 2 GiB"));
+        ok = false;
+    }
+    // the parts of each kiln.nexus file, for the zip: (path in it, file)
+    let mut loose: Vec<(String, PathBuf)> = Vec::new();
+    let mut from_site = 0u64;
+    for (n, ((sha, size), mods)) in pointed.iter().enumerate() {
+        let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
+        let what = format!("{} {} (from kiln.nexus)", if ids.len() == 1 { "mod" } else { "mods" }, ids.join(", "));
+        let taken = check_file(&what, sha, Some(*size), MAX_FILE, &mut from_site, out)
+            .filter(|_| from_site <= MAX_EXPANDED)
+            .and_then(|p| site_parts(&p, mods, &out_zip.with_file_name(format!("site-{n}")), shas, out));
+        match taken {
+            Some(files) => loose.extend(files),
+            None => ok = false,
+        }
+    }
+    if from_site > MAX_EXPANDED {
+        out.error("size", format!("the files from kiln.nexus are {from_site} bytes: at most 4 GiB"));
         ok = false;
     }
     if !ok {
@@ -647,6 +682,14 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
                 w.raw_copy_file_rename(e, to).map_err(|e| format!("{prefix}: {e}"))?;
             }
         }
+        for (to, p) in &loose {
+            entries += 1;
+            if entries > MAX_ENTRIES {
+                return Err(format!("the pack's mods hold more than {MAX_ENTRIES} files"));
+            }
+            w.start_file(to.as_str(), opts).map_err(|e| e.to_string())?;
+            std::io::copy(&mut std::fs::File::open(p).map_err(|e| e.to_string())?, &mut w).map_err(|e| e.to_string())?;
+        }
         for (to, p) in &blobs {
             w.start_file(to.as_str(), opts).map_err(|e| e.to_string())?;
             w.write_all(&std::fs::read(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -658,6 +701,89 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         out.error("zip", e);
     }
     Some(ix)
+}
+
+/// The parts `mods` name of one version's file from kiln.nexus, taken the way the launcher takes a mod from there: its
+/// Library imports the whole file (here a new one below `work`), so the hash compared is the one an install would have.
+/// -> every file of those parts by its path in the pack's zip. `shas` gets the hashes of every mod the file holds, named
+/// or not (they all come with it): the blocklist is asked about each. None: the findings say why.
+fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(String, String)>, out: &mut Out) -> Option<Vec<(String, PathBuf)>> {
+    use std::io::Read;
+    let first = mods.first()?;
+    let cannot = |out: &mut Out, why: String| {
+        for m in mods {
+            out.add(Level::Error, "source", format!("mod {}: {why}", m.id), Some(&m.id), None);
+        }
+    };
+    if claimed_entries(file).is_some_and(|n| n > MAX_ENTRIES as u64) {
+        cannot(out, format!("its file from kiln.nexus claims more than {MAX_ENTRIES} entries"));
+        return None;
+    }
+    let mut head = [0u8; 4];
+    let got = std::fs::File::open(file).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    // the file is called by its sha256 here: the Library goes by the name's ending, and names a mod that states no id
+    // after the file
+    let id = &first.id;
+    let names: Vec<String> = match &head[..got.min(2)] {
+        b"MZ" => vec![first.path.rsplit('/').next().filter(|_| first.kind == ModKind::Plugin).map_or_else(|| format!("{id}.dll"), str::to_string)],
+        b"7z" => vec![format!("{id}.7z")],
+        b"Ra" => vec![format!("{id}.rar")],
+        // a package and a plain archive are both zips
+        _ if mods.iter().any(|m| m.content_hash.is_some()) => vec![crate::mod_package::filename(id), format!("{id}.zip")],
+        _ => vec![format!("{id}.zip"), crate::mod_package::filename(id)],
+    };
+    // why the last name's import did not give every entry
+    let mut problems: Vec<(&'static str, &str, String)> = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let dir = work.join(i.to_string());
+        let dirs = crate::paths::DataDirs::at(dir.join("data"));
+        let copy = dir.join("in").join(name);
+        let report = std::fs::create_dir_all(dir.join("in")).and_then(|()| std::fs::copy(file, &copy)).map_err(Error::from)
+            .and_then(|_| crate::quick::validate_import_path(&copy))
+            .and_then(|()| crate::library::with_import_hints(pack::entry_hints(mods.iter().copied()),
+                || crate::library::import(&dirs, std::slice::from_ref(&copy), &mut crate::task::NoProgress)))
+            .and_then(|report| Ok((report, crate::library::list(&dirs, None)?)));
+        let (report, listed) = match report {
+            Ok(r) => r,
+            Err(e) => {
+                problems = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file from kiln.nexus cannot be read: {}", e.message))).collect();
+                continue;
+            }
+        };
+        let held: Vec<&crate::library::LibraryRef> = report.imported.iter().chain(&report.existing).collect();
+        // a package's own identity, which its Library entry's hash is not
+        let content = |r: &crate::library::LibraryRef| listed.iter().filter(|e| e.kind == r.kind && e.id == r.id).flat_map(|e| &e.versions)
+            .find(|v| v.version == r.version && v.hash == r.hash).and_then(|v| v.content_hash.clone());
+        let mut files = Vec::new();
+        problems.clear();
+        for m in mods {
+            let found = held.iter().find(|r| r.kind == m.kind && r.id == m.id && r.hash == m.hash)
+                .and_then(|r| Some((content(r), pack::library_part(&dirs, r)?)));
+            match found {
+                Some((c, _)) if c != m.content_hash && (c.is_some() || m.content_hash.is_some()) => problems.push(("hash", &m.id,
+                    format!("in its file from kiln.nexus its contentHash is {}, the index says {}", c.as_deref().unwrap_or("none"), m.content_hash.as_deref().unwrap_or("none")))),
+                Some((_, part)) => files.extend(part.into_iter().map(|(rel, p)| {
+                    (if m.kind == ModKind::Plugin { m.path.clone() } else { format!("{}/{rel}", m.path) }, p)
+                })),
+                None => problems.push(match held.iter().find(|r| r.kind == m.kind && r.id == m.id) {
+                    Some(r) => ("hash", &m.id, format!("in its file from kiln.nexus it hashes to {}, the index says {}", r.hash, m.hash)),
+                    None => ("source", &m.id, format!("its file from kiln.nexus holds no {} mod {}{}", m.kind.as_str(), m.id,
+                        report.skipped.first().map(|s| format!(" ({})", s.reason)).unwrap_or_default())),
+                }),
+            }
+        }
+        if problems.is_empty() {
+            for r in &held {
+                shas.push((first.id.clone(), r.hash.clone()));
+                shas.extend(content(r).map(|c| (first.id.clone(), c)));
+            }
+            return Some(files);
+        }
+    }
+    for (code, id, why) in problems {
+        out.add(Level::Error, code, format!("mod {id}: {why}"), Some(id), None);
+    }
+    None
 }
 
 /// The `.kiln` packages of a pack's mods, each unpacked once into the check's work folder by the launcher's own reader
@@ -828,7 +954,7 @@ fn unpack_packaged(m: &PackMod, dir: &Path, nested: &mut Nested, out: &mut Out) 
 fn mod_report(m: &PackMod, dir: Option<&Path>, packaged: Option<&str>, nested: &mut Nested, out: &mut Out) -> ModReport {
     let mut r = ModReport {
         kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), name: m.name.clone(), authors: vec![], url: None,
-        license: None, updates: None, code: CodeScan::default(), capabilities: Capabilities::default(), blocked: false,
+        license: None, updates: None, code: CodeScan::default(), capabilities: Capabilities::default(), blocked: false, source: m.source.clone(),
     };
     let Some(dir) = dir else { return r };
     match m.kind {

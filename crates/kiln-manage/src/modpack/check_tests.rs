@@ -356,7 +356,7 @@ fn identification_order_and_flags() {
         mk("nothing", "kdh1:ee", None),
     ], ..ix };
     let mut reports: Vec<ModReport> = ix.mods.iter().map(|m| ModReport { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), name: None,
-        authors: vec![], url: None, license: None, updates: None, code: CodeScan::default(), capabilities: Capabilities::default(), blocked: false }).collect();
+        authors: vec![], url: None, license: None, updates: None, code: CodeScan::default(), capabilities: Capabilities::default(), blocked: false, source: None }).collect();
     reports[2].updates = Some(UpdatesSpec::Nexus { game_id: 5811, mod_id: 310, file_chain_id: "x".into() });
     reports[2].authors = vec!["NexusAuthor".into()];
     let o = CheckOptions { known: vec![
@@ -1496,4 +1496,156 @@ fn unrelated_settings_do_not_change_the_server_dependency_candidate() {
     });
     assert_eq!(c.not_needed, ["kiln-admin"]);
     assert!(c.report.ok && c.report.findings.is_empty(), "{:#?}", c.report.findings);
+}
+
+// ------------------------------------------------------------------------- mods on kiln.nexus (format 3, `source`)
+
+/// The file at `tmp` put into `files` under its sha256, as the check finds it: (sha256, size).
+fn by_sha(files: &Path, tmp: &Path) -> (String, u64) {
+    let (sha, size) = crate::hash::sha256_file(tmp).unwrap();
+    std::fs::rename(tmp, files.join(&sha)).unwrap();
+    (sha, size)
+}
+
+/// A version's file as the site gives it out: a zip of `entries`, or the bytes as they are (a package, a DLL).
+fn site_zip(files: &Path, entries: &[(String, Vec<u8>)]) -> (String, u64) {
+    std::fs::create_dir_all(files).unwrap();
+    let tmp = files.join("tmp.zip");
+    zip_of(&tmp, entries);
+    by_sha(files, &tmp)
+}
+
+fn site_bytes(files: &Path, bytes: &[u8]) -> (String, u64) {
+    std::fs::create_dir_all(files).unwrap();
+    let tmp = files.join("tmp.bin");
+    std::fs::write(&tmp, bytes).unwrap();
+    by_sha(files, &tmp)
+}
+
+/// Several mods in one file, each in a folder of its own.
+fn folders(mods: &[&Mod]) -> Vec<(String, Vec<u8>)> {
+    mods.iter().flat_map(|m| m.files.iter().map(move |(n, b)| (format!("{}/{n}", m.id), b.clone()))).collect()
+}
+
+/// `ix.mods[i]` names a version on kiln.nexus (`n`: which) whose file is `file`, and carries nothing.
+fn point(ix: &mut Value, i: usize, n: char, file: &(String, u64)) {
+    ix["format"] = json!(3);
+    let m = ix["mods"][i].as_object_mut().unwrap();
+    m.remove("file");
+    let id = m["id"].as_str().unwrap().to_string();
+    let version = format!("mv_{}", n.to_string().repeat(26));
+    m.insert("source".into(), json!({"type": "kiln.nexus", "project": id, "version": version, "sha256": file.0, "size": file.1}));
+}
+
+fn check_stored(d: &Path, ix: &Value, blocked: &[String]) -> CheckReport {
+    let ixp = d.join("index.json");
+    std::fs::write(&ixp, serde_json::to_vec(ix).unwrap()).unwrap();
+    let mut o = opts(d);
+    o.blocked = blocked.iter().cloned().collect();
+    check(Input::Stored { index: &ixp, files: &d.join("files") }, &o).unwrap()
+}
+
+#[test]
+fn a_mod_on_kiln_nexus_is_taken_from_its_file_and_checked_like_a_carried_one() {
+    let d = tmp("pointed");
+    let files = d.join("files");
+    let items = |n: u32| content(json!({"format": 1, "items": {"Material_T1_Twigs": {"maxStackSize": n}}}));
+    // carried as ever
+    let a = kiln("big-stacks", &[("content/items.json", &items(1000))], json!({}));
+    // alone in its file, with code, and it sets the value the carried mod sets
+    let b = kiln("kiln-auto-loot", &[("KilnAutoLoot.dll", &managed_dll()), ("content/items.json", &items(600))], json!({"entryAssembly": "KilnAutoLoot.dll"}));
+    // two mods in one file; the pack names one
+    let c = kiln("torches", &[], json!({}));
+    let beside = kiln("torches-extra", &[], json!({}));
+    // a packaged mod: the version's file is the .kiln itself
+    let pkg = kiln("altars", &[("Altars.dll", &managed_dll())], json!({"entryAssembly": "Altars.dll"}));
+    let pkg_bytes = package(&pkg, &d);
+    let (wrapper, content_hash) = wrapped(&pkg, pkg_bytes.clone());
+    // a plugin: the file is its DLL
+    let dll = crate::pe::build_test_dll(&["kiln_plugin_main"], b"plugin");
+    let plugin = Mod { kind: "plugin", id: "hello".into(), files: vec![("hello.dll".into(), dll.clone())] };
+
+    let mut ix = index(&[&a, &b, &c, &wrapper, &plugin], None, json!({}));
+    ix["mods"][3]["contentHash"] = json!(content_hash);
+    std::fs::create_dir_all(&files).unwrap();
+    let (sha, size) = site_zip(&files, &a.files);
+    ix["mods"][0]["file"] = json!({"sha256": sha, "size": size});
+    point(&mut ix, 1, 'b', &site_zip(&files, &b.files));
+    point(&mut ix, 2, 'c', &site_zip(&files, &folders(&[&c, &beside])));
+    point(&mut ix, 3, 'd', &site_bytes(&files, &pkg_bytes));
+    point(&mut ix, 4, 'e', &site_bytes(&files, &dll));
+
+    let r = check_stored(&d, &ix, &[]);
+    assert!(r.ok && r.complete, "{:#?}", r.findings);
+    assert_eq!(r.mods.len(), 5);
+    assert_eq!(r.conflicts.len(), 1, "{:?}", r.conflicts);
+    assert_eq!(mod_of(&r, "kiln-auto-loot").code.managed, ["KilnAutoLoot.dll"]);
+    assert_eq!(mod_of(&r, "altars").code.managed, ["altars.kiln/Altars.dll"]);
+    // the report says which come from the site
+    assert!(mod_of(&r, "big-stacks").source.is_none());
+    let from_site: Vec<&str> = r.mods.iter().filter_map(|m| m.source.as_ref().map(|s| s.project.as_str())).collect();
+    assert_eq!(from_site, ["kiln-auto-loot", "torches", "altars", "hello"]);
+    assert_eq!(serde_json::to_value(&r).unwrap()["mods"][1]["source"]["type"], "kiln.nexus");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error() {
+    let d = tmp("pointed-bad");
+    let files = d.join("files");
+    let a = kiln("a", &[], json!({}));
+    let beside = kiln("b", &[("Other.dll", &managed_dll())], json!({}));
+    let good = site_zip(&files, &folders(&[&a, &beside]));
+    let mut ix = index(&[&a], None, json!({}));
+    point(&mut ix, 0, 'a', &good);
+    let r = check_stored(&d, &ix, &[]);
+    assert!(r.ok && r.complete, "{:#?}", r.findings);
+
+    let says = |r: &CheckReport, code: &str, words: &str| {
+        assert!(!r.ok, "{code}: {:?}", r.findings);
+        assert!(r.findings.iter().any(|f| f.code == code && f.message.contains(words)), "{code} {words:?}: {:#?}", r.findings);
+    };
+    // the blocklist: the version's file, the mod the pack names, and the other mod that comes in the same file
+    for blocked in [good.0.clone(), hash_of(&a), hash_of(&beside)] {
+        says(&check_stored(&d, &ix, std::slice::from_ref(&blocked)), "blocked", "");
+    }
+    let changed = |key: &str, v: Value| {
+        let mut bad = ix.clone();
+        bad["mods"][0]["source"][key] = v;
+        check_stored(&d, &bad, &[])
+    };
+    says(&changed("sha256", json!("0".repeat(64))), "missing-file", "mod a");
+    says(&changed("size", json!(good.1 + 1)), "size", "mod a");
+    // the index names another build of the mod than the file holds
+    let mut bad = ix.clone();
+    bad["mods"][0]["hash"] = json!(hash_of(&kiln("a", &[("x.txt", b"y")], json!({}))));
+    says(&check_stored(&d, &bad, &[]), "hash", "it hashes to");
+    // and a mod the file does not hold
+    let mut bad = ix.clone();
+    bad["mods"][0]["id"] = json!("zed");
+    bad["mods"][0]["path"] = json!("mods/kiln/zed");
+    bad["order"]["kiln"] = json!(["zed"]);
+    says(&check_stored(&d, &bad, &[]), "source", "holds no kiln mod zed");
+    // other bytes under the file's name
+    let mut bytes = std::fs::read(files.join(&good.0)).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(files.join(&good.0), &bytes).unwrap();
+    says(&check_stored(&d, &ix, &[]), "hash", "mod a");
+
+    // a .kilnpack of format 3 has no file of the mod: the check is not complete and names it
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, &[], None, &[]);
+    let r = check(Input::Pack(&p), &opts(&d)).unwrap();
+    assert!(!r.complete);
+    says(&r, "missing-file", "mod a");
+    // one that carries files for it all the same is refused
+    whole(&p, &ix, &[&a], None, &[]);
+    let r = check(Input::Pack(&p), &opts(&d)).unwrap();
+    says(&r, "refused", "carries files for it");
+    // a server drop plans with the index alone: refused there too
+    whole(&p, &ix, &[], None, &[]);
+    let e = pack::peek_parts(&p).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(e.message.contains("kiln.nexus"), "{}", e.message);
+    std::fs::remove_dir_all(&d).ok();
 }
