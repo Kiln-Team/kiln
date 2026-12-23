@@ -173,6 +173,43 @@
     "updateKiln.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，需要更新版本的 Kiln：请先更新 Kiln，再安装。",
     "unchecked.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
     "unchecked.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
-    "wrong": "kiln.nexus 上 {name} {version} 的文件与整合包指定的内容不符。没有安装任何东西。"
+    "wrong": "kiln.nexus 上 {name} {version} 的文件与整合包指定的内容不符。没有安装任何东西。",
+    "studio": {
+      "column": "文件",
+      "inPack": "放进整合包",
+      "link": "链接到它的页面",
+      "linkAll": "链接所有有页面的模组",
+      "choiceAria": "玩家从哪里获取 {name}",
+      "goesIn": "这份文件没有对应页面，所以会放进整合包。",
+      "lookFailed": "无法向 kiln.nexus 查询哪些模组有页面。{error}",
+      "changeFailed": "无法更改。",
+      "byPage": "来自其页面",
+      "needsKiln.one": "玩家需要 Kiln {version} 或更新版本：此整合包链接了 {count} 个模组。",
+      "needsKiln.other": "玩家需要 Kiln {version} 或更新版本：此整合包链接了 {count} 个模组。",
+      "carried.one": "{list} 现在会放进整合包：这份文件没有可链接的页面。",
+      "carried.other": "以下模组没有可链接的页面，现在会放进整合包：{list}。"
+    },
+    "refused": {
+      "title": "kiln.nexus 没有接受该整合包",
+      "cant": "以下模组无法链接：",
+      "choice": "整合包不能包含以下模组：",
+      "off": "kiln.nexus 目前不接受整合包中的链接。",
+      "putIn": "把它们的文件放进整合包",
+      "linkInstead.one": "改为链接",
+      "linkInstead.other": "改为链接",
+      "takeOut.one": "请把它从整合包中移除后重试。",
+      "takeOut.other": "请把它们从整合包中移除后重试。"
+    },
+    "reason": {
+      "missing": "那里无法获取",
+      "unpublished": "尚未发布",
+      "withdrawn": "作者已撤回",
+      "pulled": "已被下架",
+      "none": "作者不希望它出现在整合包中",
+      "mismatch": "那里的文件与此不同",
+      "carry": "请改为链接其页面",
+      "linkOnly": "只有仅限链接分享的整合包可以包含它",
+      "closed": "整合包不能包含它，也没有可链接的页面"
+    }
   }
 }

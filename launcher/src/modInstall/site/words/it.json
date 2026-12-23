@@ -177,6 +177,43 @@
     "updateKiln.other": "Questo pacchetto scarica {count} mod da kiln.nexus, che richiede un Kiln più recente: aggiorna Kiln, poi installalo.",
     "unchecked.one": "Questo pacchetto scarica {count} mod da kiln.nexus e Kiln non è riuscito a controllarla ora. Riprova.",
     "unchecked.other": "Questo pacchetto scarica {count} mod da kiln.nexus e Kiln non è riuscito a controllarle ora. Riprova.",
-    "wrong": "Il file di {name} {version} da kiln.nexus non contiene quello che il pacchetto indica. Non è stato installato nulla."
+    "wrong": "Il file di {name} {version} da kiln.nexus non contiene quello che il pacchetto indica. Non è stato installato nulla.",
+    "studio": {
+      "column": "File",
+      "inPack": "Nel pacchetto",
+      "link": "Link alla sua pagina",
+      "linkAll": "Collega tutte quelle con una pagina",
+      "choiceAria": "Da dove i giocatori prendono {name}",
+      "goesIn": "Questa copia non ha una pagina, quindi va nel pacchetto.",
+      "lookFailed": "Non è stato possibile chiedere a kiln.nexus quali mod hanno una pagina. {error}",
+      "changeFailed": "Non è stato possibile cambiarlo.",
+      "byPage": "Dalla sua pagina",
+      "needsKiln.one": "Ai giocatori serve Kiln {version} o più recente: questo pacchetto collega {count} mod.",
+      "needsKiln.other": "Ai giocatori serve Kiln {version} o più recente: questo pacchetto collega {count} mod.",
+      "carried.one": "{list} ora va nel pacchetto: questa copia non ha una pagina da collegare.",
+      "carried.other": "Queste ora vanno nel pacchetto, non hanno una pagina da collegare: {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus non ha accettato il pacchetto",
+      "cant": "Queste non si possono collegare:",
+      "choice": "Un pacchetto non può contenere queste:",
+      "off": "Al momento kiln.nexus non accetta link nei pacchetti.",
+      "putIn": "Metti i loro file nel pacchetto",
+      "linkInstead.one": "Collegala invece",
+      "linkInstead.other": "Collegale invece",
+      "takeOut.one": "Toglila dal pacchetto e riprova.",
+      "takeOut.other": "Toglile dal pacchetto e riprova."
+    },
+    "reason": {
+      "missing": "lì non è disponibile",
+      "unpublished": "non è ancora pubblicata",
+      "withdrawn": "l’autore l’ha ritirata",
+      "pulled": "è stata rimossa",
+      "none": "l’autore non la vuole nei pacchetti",
+      "mismatch": "il file lì non è questo",
+      "carry": "collega invece la sua pagina",
+      "linkOnly": "solo i pacchetti condivisi via link possono contenerla",
+      "closed": "i pacchetti non possono contenerla e non ha una pagina da collegare"
+    }
   }
 }

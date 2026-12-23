@@ -342,6 +342,9 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       return view(id);
     },
     studio_get: (a) => view(of(a).source.id),
+    // (no mod can be linked here; ../modInstall/mock.ts lays that over it)
+    studio_links: (a) => ({ studio: view(of(a).source.id), offered: false, can: [] }),
+    studio_link_set: (a) => view(of(a).source.id),
     studio_save: (a) => {
       const s = of(a);
       const next = clone(a.source as PackSourceDoc);

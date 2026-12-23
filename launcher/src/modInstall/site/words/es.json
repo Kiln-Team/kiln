@@ -177,6 +177,43 @@
     "updateKiln.other": "Este pack obtiene {count} mods de kiln.nexus, que necesita un Kiln más nuevo: actualiza Kiln e instálalo.",
     "unchecked.one": "Este pack obtiene {count} mod de kiln.nexus y Kiln no pudo comprobarlo allí ahora. Inténtalo de nuevo.",
     "unchecked.other": "Este pack obtiene {count} mods de kiln.nexus y Kiln no pudo comprobarlos allí ahora. Inténtalo de nuevo.",
-    "wrong": "El archivo de {name} {version} de kiln.nexus no contiene lo que indica el pack. No se instaló nada."
+    "wrong": "El archivo de {name} {version} de kiln.nexus no contiene lo que indica el pack. No se instaló nada.",
+    "studio": {
+      "column": "Archivos",
+      "inPack": "En el pack",
+      "link": "Enlazar su página",
+      "linkAll": "Enlazar todos los que tengan página",
+      "choiceAria": "De dónde obtienen los jugadores {name}",
+      "goesIn": "Esta copia no tiene página, así que va dentro del pack.",
+      "lookFailed": "No se pudo preguntar a kiln.nexus qué mods tienen página. {error}",
+      "changeFailed": "No se pudo cambiar.",
+      "byPage": "De su página",
+      "needsKiln.one": "Los jugadores necesitan Kiln {version} o posterior: este pack enlaza {count} mod.",
+      "needsKiln.other": "Los jugadores necesitan Kiln {version} o posterior: este pack enlaza {count} mods.",
+      "carried.one": "{list} ahora va dentro del pack: esta copia no tiene página que enlazar.",
+      "carried.other": "Estos ahora van dentro del pack, no tienen página que enlazar: {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus no aceptó el pack",
+      "cant": "Estos no se pueden enlazar:",
+      "choice": "Un pack no puede incluir estos:",
+      "off": "kiln.nexus no acepta enlaces en packs ahora mismo.",
+      "putIn": "Meter sus archivos en el pack",
+      "linkInstead.one": "Enlazarlo en su lugar",
+      "linkInstead.other": "Enlazarlos en su lugar",
+      "takeOut.one": "Sácalo del pack y vuelve a intentarlo.",
+      "takeOut.other": "Sácalos del pack y vuelve a intentarlo."
+    },
+    "reason": {
+      "missing": "no se puede obtener allí",
+      "unpublished": "aún no está publicado",
+      "withdrawn": "su autor lo retiró",
+      "pulled": "se retiró",
+      "none": "su autor no quiere que esté en packs",
+      "mismatch": "el archivo de allí no es este",
+      "carry": "enlaza su página en su lugar",
+      "linkOnly": "solo los packs por enlace pueden incluirlo",
+      "closed": "los packs no pueden incluirlo y no tiene página que enlazar"
+    }
   }
 }

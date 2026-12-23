@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameId, ImportReport, LibraryRef, PackEnv, Studio, StudioMod } from "../api/commands";
 import { useT } from "../i18n";
+import { PackLinkAll, PackLinkCell, PackLinkColumn, usePackLinks } from "../modInstall";
 import { Badge, Button, Modal, Select, WellInput, pickPaths, runTask, toast } from "../ui";
 import { latestSource, matchWord, refreshStudio, useAnalysisOf, useSaveSource } from "./state";
 
@@ -21,6 +22,7 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
   const save = useSaveSource(st.source.id);
   const an = useAnalysisOf(st);
   const [adding, setAdding] = useState(false);
+  const links = usePackLinks(st);
   const credit = (m: StudioMod) => an.report?.credits.find((c) => c.kind === m.kind && c.id === m.id);
   /** One change (the need or the sides) on top of the latest source: two quick changes keep each other. */
   const setChoice = (m: StudioMod, change: { dep?: Dep; sides?: Sides }) => {
@@ -61,9 +63,10 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
           <Button onClick={() => void addFile()} disabled={!gameId} data-testid="studio-add-file">{t("studio.mods.addFile")}</Button>
         </div>
       </div>
+      <PackLinkAll studio={st} links={links} />
       {st.mods.length === 0 ? <p className="kst-p kst-dim" data-testid="studio-mods-empty">{t("studio.mods.empty")}</p> : (
         <table className="kst-table">
-          <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.mods.version")}</th><th>{t("studio.mods.need")}</th><th>{t("studio.mods.sides")}</th><th>{t("studio.mods.source")}</th><th /></tr></thead>
+          <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.mods.version")}</th><th>{t("studio.mods.need")}</th><th>{t("studio.mods.sides")}</th><th>{t("studio.mods.source")}</th>{links.show && <th><PackLinkColumn /></th>}<th /></tr></thead>
           <tbody>
             {st.mods.map((m) => {
               const c = credit(m);
@@ -84,6 +87,7 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
                   </td>
                   <td className="kst-source">{own ? <span title={own.source}>{own.author}{c ? <span className="kst-dim"> · {t(matchWord(c.match))}</span> : null}</span>
                     : an.running ? <span className="kst-dim">{t("studio.mods.checking")}</span> : <span className="kst-warn-text">{t("studio.mods.unknown")}</span>}</td>
+                  {links.show && <td data-testid={"studio-travel-" + m.id}><PackLinkCell studio={st} mod={m} links={links} /></td>}
                   <td><Button size="s" variant="ghost" onClick={() => void remove(m)} data-testid={"studio-remove-" + m.id}>{t("common.remove")}</Button></td>
                 </tr>
               );

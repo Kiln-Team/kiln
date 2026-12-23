@@ -11,6 +11,7 @@ import { AskHost } from "../pages/servers/ServerModsPanes";
 import { PackPlanPreview, putPack } from "../pages/servers/serverPackPut";
 import { useGame } from "../api/hooks";
 import { useT } from "../i18n";
+import { PackLinkPublish, packRefusal, PackRefusalBanner, type PackRefusal } from "../modInstall";
 import { useCommunityUi } from "../community/state";
 import { copyText, crucibleError, shortLink, useCrucibleStatus } from "../crucible/state";
 import { Banner, Button, Field, Modal, Select, TextArea, TextInput, fmtAgo, pickPaths, runTask, toast } from "../ui";
@@ -30,6 +31,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
   // what the creator asked for last (a public pack Crucible did not take yet stays asked for: Make public)
   const [vis, setVis] = useState<StudioVisibility>(s.visibility ?? s.published?.visibility ?? "link");
   const [gone, setGone] = useState(false);
+  const [refused, setRefused] = useState<PackRefusal | null>(null);
   const [visBusy, setVisBusy] = useState(false);
   const [visNeeds, setVisNeeds] = useState<string[]>([]);
   // a pack published public before was attested then: unchanged credits need no new tick (two clicks to update)
@@ -48,6 +50,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
   const publish = async () => {
     setBusy(true);
     setDone(null);
+    setRefused(null);
     try {
       if (summaryDirty) qc.setQueryData(sk.get(s.id), await api.studioSave(s.id, { ...s, summary: summary.trim() || null }));
       const r = await runTask<StudioPublishResult>(() => api.studioPublish(s.id, request, gameId), { quiet: true });
@@ -65,8 +68,24 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
       if (k.code === "auth_failed") useCommunityUi.getState().openSignIn(false);
       // deleted or taken down on Crucible: never quietly a new pack; the creator chooses it
       if ((k.detail as { gone?: boolean } | undefined)?.gone) setGone(true);
-      toast.error(crucibleError(k), t("studio.publish.failed"));
+      const said = packRefusal(k, Object.fromEntries(st.mods.map((m) => [m.kind + "/" + m.id, m.name])), st.mods.some((m) => m.linked));
+      // (with mods named, the banner says it; else the toast does)
+      if (said) setRefused(said);
+      else toast.error(crucibleError(k), t("studio.publish.failed"));
+      // what was looked up again during the publish shows in the tabs
+      refreshStudio(qc, s.id);
     } finally { setBusy(false); }
+  };
+  /** The one thing that puts a refusal right, then the publish again. */
+  const putRight = async (mods: string[], link: boolean) => {
+    setBusy(true);
+    try {
+      const next = await api.studioLinkSet(s.id, mods, link);
+      qc.setQueryData(sk.get(s.id), next);
+      // a copy with no page stays in the pack: the tab says so, and the maker decides
+      if (link && next.mods.some((m) => mods.includes(m.kind + "/" + m.id) && !m.linked)) { setRefused(null); return; }
+    } catch (e) { toast.error(e, t("studio.publish.failed")); return; } finally { setBusy(false); }
+    await publish();
   };
   const saveFile = async () => {
     const dir = api.isTauri() ? (await pickPaths({ directory: true, title: t("crucible.save.pick"), kind: "studioPackSave" }))?.[0] : (await api.loadMock()).mockPickFolder();
@@ -128,6 +147,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
           </>
         )}
       </div>
+      <PackLinkPublish studio={st} />
       <div className="kst-checks" data-testid="studio-checks">
         <span className="kst-label">{t("studio.publish.checks")}</span>
         {an.running && !report ? <span className="kst-dim">{t("studio.mods.checking")}</span> : an.error ? <span className="kst-warn-text">{an.error}</span>
@@ -146,6 +166,8 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
         )}
         <Button variant="ghost" onClick={() => void saveFile()} data-testid="studio-save-file">{t("studio.publish.saveFile")}</Button>
       </div>
+      {refused && <PackRefusalBanner refusal={refused} busy={busy} onLink={(mods) => void putRight(mods, true)}
+        onPutIn={() => void putRight(st.mods.map((m) => m.kind + "/" + m.id), false)} />}
       {gone && <Banner tone="warn" title={t("studio.publish.goneTitle")}>{t("studio.publish.gone")}</Banner>}
       {visNeeds.length > 0 && !done?.public && (
         <Banner tone="warn" title={t("studio.publish.notYetPublic")}><ul className="kst-needs" data-testid="studio-vis-needs">{visNeeds.map((n) => <li key={n}>{n}</li>)}</ul></Banner>

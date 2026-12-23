@@ -177,6 +177,43 @@
     "updateKiln.other": "Ce pack récupère {count} mods sur kiln.nexus, qui exige un Kiln plus récent : mettez Kiln à jour, puis installez-le.",
     "unchecked.one": "Ce pack récupère {count} mod sur kiln.nexus et Kiln n’a pas pu le vérifier à l’instant. Réessayez.",
     "unchecked.other": "Ce pack récupère {count} mods sur kiln.nexus et Kiln n’a pas pu les vérifier à l’instant. Réessayez.",
-    "wrong": "Le fichier de {name} {version} de kiln.nexus ne contient pas ce que le pack indique. Rien n’a été installé."
+    "wrong": "Le fichier de {name} {version} de kiln.nexus ne contient pas ce que le pack indique. Rien n’a été installé.",
+    "studio": {
+      "column": "Fichiers",
+      "inPack": "Dans le pack",
+      "link": "Lien vers sa page",
+      "linkAll": "Lier tout ce qui a une page",
+      "choiceAria": "D’où les joueurs obtiennent {name}",
+      "goesIn": "Cette copie n’a pas de page : elle va dans le pack.",
+      "lookFailed": "Impossible de demander à kiln.nexus quels mods ont une page. {error}",
+      "changeFailed": "Impossible de changer cela.",
+      "byPage": "D’après sa page",
+      "needsKiln.one": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mod.",
+      "needsKiln.other": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mods.",
+      "carried.one": "{list} va maintenant dans le pack : cette copie n’a pas de page.",
+      "carried.other": "Ceux-ci vont maintenant dans le pack, ils n’ont pas de page : {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus n’a pas accepté le pack",
+      "cant": "Impossible de lier ceux-ci :",
+      "choice": "Un pack ne peut pas contenir ceux-ci :",
+      "off": "kiln.nexus n’accepte pas les liens dans les packs pour le moment.",
+      "putIn": "Mettre leurs fichiers dans le pack",
+      "linkInstead.one": "Mettre un lien à la place",
+      "linkInstead.other": "Mettre des liens à la place",
+      "takeOut.one": "Retirez-le du pack, puis réessayez.",
+      "takeOut.other": "Retirez-les du pack, puis réessayez."
+    },
+    "reason": {
+      "missing": "il n’est pas disponible là-bas",
+      "unpublished": "il n’est pas encore publié",
+      "withdrawn": "son auteur l’a retiré",
+      "pulled": "il a été retiré",
+      "none": "son auteur ne veut pas qu’il figure dans des packs",
+      "mismatch": "le fichier là-bas n’est pas celui-ci",
+      "carry": "mettez plutôt un lien vers sa page",
+      "linkOnly": "seuls les packs partagés par lien peuvent le contenir",
+      "closed": "les packs ne peuvent pas le contenir et il n’a pas de page à lier"
+    }
   }
 }

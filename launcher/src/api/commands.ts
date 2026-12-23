@@ -4020,7 +4020,7 @@ export const COMMANDS = [
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
-  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack", "studio_server_pack_plan",
+  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_links", "studio_link_set", "studio_server_pack", "studio_server_pack_plan",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
   // the tray icon and desktop notifications
@@ -4621,7 +4621,7 @@ export interface PackUpdateRequest {
  *  packWaiting (a Get Kiln download whose name lost its code, at the first start) lets the start read the clipboard. */
 export interface CrucibleResume { firstStart: boolean; code: string | null; packWaiting: boolean }
 /** Same profile again = a new version of its pack. */
-export interface CrucibleShareRequest { profile: string; title?: string }
+export interface CrucibleShareRequest { profile: string; title?: string; /** Mods (kind/id) to link to instead of carrying. */ link?: string[] }
 export interface CrucibleShareResult {
   pack: CruciblePack; version: CrucibleVersion; files: number;
   /** Bytes sent. */
@@ -4697,7 +4697,7 @@ export interface RentedSettingsRead { dir: string; files: number; gameSettings: 
 export const rentedPlayersSettings = (serverId: ServerId) => call<TaskId>("rented_players_settings", { serverId });
 export const rentedPlayersSettingsLast = (serverId: ServerId) => call<RentedSettingsRead | null>("rented_players_settings_last", { serverId });
 /** A task; result CrucibleShareResult. The next share of the same server is the next version under the same code. */
-export const crucibleShareServer = (serverId: ServerId, title?: string | null) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null });
+export const crucibleShareServer = (serverId: ServerId, title?: string | null, link?: string[]) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null, link: link ?? null });
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
@@ -4809,14 +4809,22 @@ export interface PackSourceDoc {
   summary?: string | null; description?: string | null; authors?: string[]; tags?: string[]; changes?: string | null;
   mods: Record<string, StudioModChoice>; overrides: StudioOverrideSpec[]; serverSettings?: { gameSettings?: Record<string, Json> } | null;
   visibility: StudioVisibility; gameBuilds?: number[]; published?: StudioPublished | null; testProfile?: ProfileId | null; testStarted?: string | null;
+  /** "Link to its page" by kind/id (only studio_link_set changes it). */
+  links?: Record<string, { hash: string; source?: PackModSource }>;
   created: string; updated: string;
 }
 export interface StudioMod {
   kind: ModKind; id: string; name: string; version: string; hash: string; enabled: boolean; side?: "client" | "server" | "both";
   dep: "required" | "optional"; default?: boolean; env: PackEnv; credit?: PackCredit;
+  /** "Link to its page" is chosen; `linked`: what the pack points to. Chosen without it, the mod goes into the pack. */
+  link?: boolean; linked?: PackModSource;
 }
+/** What the Mods tab offers (studio::StudioLinks). `can`: the mods that could be linked, by kind/id. */
+export interface StudioLinks { studio: Studio; offered: boolean; can: string[] }
 export interface Studio {
   dir: string; source: PackSourceDoc; mods: StudioMod[]; credits: Record<string, PackCredit>; profileName?: string; layerFiles: number;
+  /** With a linked mod: the Kiln version players need at least. */
+  needsKiln?: string;
   /** Changes with anything a build reads (source, credits, layer files, profile): the analysis is made again. */
   revision: string;
 }
@@ -4956,6 +4964,8 @@ export const studioPublish = (packId: string, request: StudioPublishRequest, gam
 /** "Make public" / "Link only" for a published pack (no new version); Crucible's refusal comes back as needs. */
 export const studioSetVisibility = (packId: string, visibility: StudioVisibility, attest: boolean) =>
   call<StudioVisibilityResult>("studio_set_visibility", { packId, visibility, attest });
+export const studioLinks = (packId: string) => call<StudioLinks>("studio_links", { packId });
+export const studioLinkSet = (packId: string, mods: string[], on: boolean) => call<Studio>("studio_link_set", { packId, mods, on });
 /** A server pack from a published version, on one of the launcher's servers (a task; result PackServerInstallResult). */
 export const studioServerPack = (packId: string, version: string, serverId: ServerId, answers?: ServerExactOptions) =>
   call<TaskId>("studio_server_pack", { packId, version, serverId, answers: answers ?? null });

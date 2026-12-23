@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { PackCredit, PackCreditRow, Studio } from "../api/commands";
 import { useT } from "../i18n";
+import { PackCreditByPage } from "../modInstall";
 import { Badge, Button, Spinner, TextInput, toast } from "../ui";
 import { analyze, confidenceWord, matchWord, sk, useAnalysisOf } from "./state";
 
@@ -34,7 +35,7 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
       return next;
     });
   }, [st.mods, st.credits, found, touched]);
-  const missing = st.mods.filter((m) => !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? "")));
+  const missing = st.mods.filter((m) => !m.linked && !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? "")));
   const changed = st.mods.some((m) => JSON.stringify(rows[m.id] ?? null) !== JSON.stringify(st.credits[m.id] ?? null) && (rows[m.id]?.author || rows[m.id]?.source));
   const save = async () => {
     setBusy(true);
@@ -75,6 +76,7 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
                 <td>{ok && f && r.author === (f.author ?? "") && r.source === (f.source ?? "")
                   ? <span>{t(matchWord(f.match))} {f.confidence !== "certain" && <Badge tone={f.confidence === "conflict" ? "err" : "warn"}>{t(confidenceWord(f.confidence))}</Badge>}</span>
                   : ok ? <span>{t("studio.match.manual")}</span>
+                  : m.linked ? <PackCreditByPage />
                   : <span className="kst-warn-text">{t("studio.credits.notIdentified")}</span>}
                   {f?.flag && <div className="kst-dim">{f.flag}</div>}</td>
               </tr>

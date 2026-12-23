@@ -177,6 +177,43 @@
     "updateKiln.other": "Este pacote baixa {count} mods do kiln.nexus, que exige um Kiln mais novo: atualize o Kiln e instale.",
     "unchecked.one": "Este pacote baixa {count} mod do kiln.nexus, e o Kiln não conseguiu verificá-lo agora. Tente de novo.",
     "unchecked.other": "Este pacote baixa {count} mods do kiln.nexus, e o Kiln não conseguiu verificá-los agora. Tente de novo.",
-    "wrong": "O arquivo de {name} {version} do kiln.nexus não contém o que o pacote indica. Nada foi instalado."
+    "wrong": "O arquivo de {name} {version} do kiln.nexus não contém o que o pacote indica. Nada foi instalado.",
+    "studio": {
+      "column": "Arquivos",
+      "inPack": "No pacote",
+      "link": "Link para a página",
+      "linkAll": "Linkar todos que têm página",
+      "choiceAria": "De onde os jogadores pegam {name}",
+      "goesIn": "Esta cópia não tem página, então vai dentro do pacote.",
+      "lookFailed": "Não foi possível perguntar ao kiln.nexus quais mods têm página. {error}",
+      "changeFailed": "Não foi possível mudar isso.",
+      "byPage": "Da página",
+      "needsKiln.one": "Os jogadores precisam do Kiln {version} ou mais novo: este pacote linka {count} mod.",
+      "needsKiln.other": "Os jogadores precisam do Kiln {version} ou mais novo: este pacote linka {count} mods.",
+      "carried.one": "{list} agora vai dentro do pacote: esta cópia não tem página.",
+      "carried.other": "Estes agora vão dentro do pacote, não têm página: {list}."
+    },
+    "refused": {
+      "title": "O kiln.nexus não aceitou o pacote",
+      "cant": "Estes não podem ser linkados:",
+      "choice": "Um pacote não pode conter estes:",
+      "off": "No momento o kiln.nexus não aceita links em pacotes.",
+      "putIn": "Colocar os arquivos no pacote",
+      "linkInstead.one": "Usar link no lugar",
+      "linkInstead.other": "Usar links no lugar",
+      "takeOut.one": "Tire-o do pacote e tente de novo.",
+      "takeOut.other": "Tire-os do pacote e tente de novo."
+    },
+    "reason": {
+      "missing": "não está disponível lá",
+      "unpublished": "ainda não foi publicado",
+      "withdrawn": "o autor o retirou",
+      "pulled": "foi removido",
+      "none": "o autor não quer que entre em pacotes",
+      "mismatch": "o arquivo de lá não é este",
+      "carry": "use o link da página no lugar",
+      "linkOnly": "só pacotes por link podem contê-lo",
+      "closed": "pacotes não podem contê-lo, e não há página para linkar"
+    }
   }
 }

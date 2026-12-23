@@ -177,6 +177,43 @@
     "updateKiln.other": "This pack gets {count} mods from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.",
     "unchecked.one": "This pack gets {count} mod from kiln.nexus, and Kiln couldn't check it there just now. Try again.",
     "unchecked.other": "This pack gets {count} mods from kiln.nexus, and Kiln couldn't check them there just now. Try again.",
-    "wrong": "The file of {name} {version} from kiln.nexus doesn't hold what the pack names. Nothing was installed."
+    "wrong": "The file of {name} {version} from kiln.nexus doesn't hold what the pack names. Nothing was installed.",
+    "studio": {
+      "column": "Files",
+      "inPack": "In the pack",
+      "link": "Link to its page",
+      "linkAll": "Link to all that have a page",
+      "choiceAria": "Where players get {name} from",
+      "goesIn": "This copy has no page, so it goes into the pack.",
+      "lookFailed": "Couldn't ask kiln.nexus which mods have a page. {error}",
+      "changeFailed": "Couldn't change that.",
+      "byPage": "From its page",
+      "needsKiln.one": "Players need Kiln {version} or newer: this pack links to {count} mod.",
+      "needsKiln.other": "Players need Kiln {version} or newer: this pack links to {count} mods.",
+      "carried.one": "{list} goes into the pack now: this copy has no page to link to.",
+      "carried.other": "These go into the pack now, they have no page to link to: {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus didn't take the pack",
+      "cant": "These can't be linked:",
+      "choice": "A pack may not carry these:",
+      "off": "kiln.nexus doesn't take links in packs right now.",
+      "putIn": "Put their files in the pack",
+      "linkInstead.one": "Link to it instead",
+      "linkInstead.other": "Link to them instead",
+      "takeOut.one": "Take it out of the pack, then try again.",
+      "takeOut.other": "Take them out of the pack, then try again."
+    },
+    "reason": {
+      "missing": "it can't be had there",
+      "unpublished": "it isn't published yet",
+      "withdrawn": "its author withdrew it",
+      "pulled": "it was taken down",
+      "none": "its author doesn't want it in packs",
+      "mismatch": "the file there isn't this one",
+      "carry": "link to its page instead",
+      "linkOnly": "only link-only packs may carry it",
+      "closed": "packs may not carry it, and it has no page to link to"
+    }
   }
 }

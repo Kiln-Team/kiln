@@ -173,6 +173,43 @@
     "updateKiln.other": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 더 새로운 Kiln이 필요해요. Kiln을 업데이트한 다음 설치하세요.",
     "unchecked.one": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
     "unchecked.other": "이 팩은 모드 {count}개를 kiln.nexus에서 가져오는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
-    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없어요. 아무것도 설치하지 않았어요."
+    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없어요. 아무것도 설치하지 않았어요.",
+    "studio": {
+      "column": "파일",
+      "inPack": "팩에 넣기",
+      "link": "페이지 링크",
+      "linkAll": "페이지가 있는 모드 모두 링크",
+      "choiceAria": "플레이어가 {name}을(를) 받는 곳",
+      "goesIn": "이 사본은 페이지가 없어서 팩에 들어가요.",
+      "lookFailed": "어떤 모드에 페이지가 있는지 kiln.nexus에 확인하지 못했어요. {error}",
+      "changeFailed": "변경하지 못했어요.",
+      "byPage": "페이지 정보",
+      "needsKiln.one": "플레이어는 Kiln {version} 이상이 필요해요. 이 팩은 모드 {count}개를 링크해요.",
+      "needsKiln.other": "플레이어는 Kiln {version} 이상이 필요해요. 이 팩은 모드 {count}개를 링크해요.",
+      "carried.one": "{list}은(는) 이제 팩에 들어가요. 이 사본에는 링크할 페이지가 없어요.",
+      "carried.other": "다음은 링크할 페이지가 없어 이제 팩에 들어가요: {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus가 팩을 받지 않았어요",
+      "cant": "다음은 링크할 수 없어요:",
+      "choice": "팩에 넣을 수 없는 모드예요:",
+      "off": "지금은 kiln.nexus가 팩 안의 링크를 받지 않아요.",
+      "putIn": "파일을 팩에 넣기",
+      "linkInstead.one": "대신 링크하기",
+      "linkInstead.other": "대신 링크하기",
+      "takeOut.one": "팩에서 뺀 뒤 다시 시도하세요.",
+      "takeOut.other": "팩에서 뺀 뒤 다시 시도하세요."
+    },
+    "reason": {
+      "missing": "거기에서 받을 수 없어요",
+      "unpublished": "아직 게시되지 않았어요",
+      "withdrawn": "작성자가 철회했어요",
+      "pulled": "내려졌어요",
+      "none": "작성자가 팩에 넣는 것을 원하지 않아요",
+      "mismatch": "거기 파일은 이것과 달라요",
+      "carry": "대신 페이지를 링크하세요",
+      "linkOnly": "링크 전용 팩만 넣을 수 있어요",
+      "closed": "팩에 넣을 수 없고 링크할 페이지도 없어요"
+    }
   }
 }

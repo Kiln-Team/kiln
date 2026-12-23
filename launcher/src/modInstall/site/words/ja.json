@@ -173,6 +173,43 @@
     "updateKiln.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからインストールしてください。",
     "unchecked.one": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
     "unchecked.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
-    "wrong": "kiln.nexus の {name} {version} のファイルは、パックの指定と中身が違います。何もインストールしていません。"
+    "wrong": "kiln.nexus の {name} {version} のファイルは、パックの指定と中身が違います。何もインストールしていません。",
+    "studio": {
+      "column": "ファイル",
+      "inPack": "パックに入れる",
+      "link": "ページへのリンク",
+      "linkAll": "ページがあるものをすべてリンク",
+      "choiceAria": "プレイヤーが {name} を入手する場所",
+      "goesIn": "このコピーにはページがないので、パックに入ります。",
+      "lookFailed": "どのモッドにページがあるか kiln.nexus に確認できませんでした。{error}",
+      "changeFailed": "変更できませんでした。",
+      "byPage": "ページの情報",
+      "needsKiln.one": "プレイヤーには Kiln {version} 以降が必要です。このパックは {count} 個のモッドをリンクしています。",
+      "needsKiln.other": "プレイヤーには Kiln {version} 以降が必要です。このパックは {count} 個のモッドをリンクしています。",
+      "carried.one": "{list} は今はパックに入ります。このコピーにはリンク先のページがありません。",
+      "carried.other": "次はリンク先がないため、今はパックに入ります: {list}。"
+    },
+    "refused": {
+      "title": "kiln.nexus がパックを受け付けませんでした",
+      "cant": "次はリンクできません:",
+      "choice": "次はパックに入れられません:",
+      "off": "現在 kiln.nexus はパック内のリンクを受け付けていません。",
+      "putIn": "ファイルをパックに入れる",
+      "linkInstead.one": "代わりにリンクする",
+      "linkInstead.other": "代わりにリンクする",
+      "takeOut.one": "パックから外して、もう一度お試しください。",
+      "takeOut.other": "パックから外して、もう一度お試しください。"
+    },
+    "reason": {
+      "missing": "そこでは入手できません",
+      "unpublished": "まだ公開されていません",
+      "withdrawn": "作者が取り下げました",
+      "pulled": "削除されました",
+      "none": "作者はパックへの収録を望んでいません",
+      "mismatch": "そこのファイルはこれと違います",
+      "carry": "代わりにページをリンクしてください",
+      "linkOnly": "リンク限定のパックだけが同梱できます",
+      "closed": "パックに入れられず、リンク先のページもありません"
+    }
   }
 }

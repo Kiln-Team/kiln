@@ -195,6 +195,51 @@
     "updateKiln.few": "Ta paczka pobiera {count} mody z kiln.nexus, co wymaga nowszego Kiln: zaktualizuj Kiln, a potem zainstaluj.",
     "updateKiln.many": "Ta paczka pobiera {count} modów z kiln.nexus, co wymaga nowszego Kiln: zaktualizuj Kiln, a potem zainstaluj.",
     "unchecked.few": "Ta paczka pobiera {count} mody z kiln.nexus, a Kiln nie mógł ich teraz sprawdzić. Spróbuj ponownie.",
-    "unchecked.many": "Ta paczka pobiera {count} modów z kiln.nexus, a Kiln nie mógł ich teraz sprawdzić. Spróbuj ponownie."
+    "unchecked.many": "Ta paczka pobiera {count} modów z kiln.nexus, a Kiln nie mógł ich teraz sprawdzić. Spróbuj ponownie.",
+    "studio": {
+      "column": "Pliki",
+      "inPack": "W paczce",
+      "link": "Link do strony",
+      "linkAll": "Linkuj wszystkie, które mają stronę",
+      "choiceAria": "Skąd gracze biorą {name}",
+      "goesIn": "Ta kopia nie ma strony, więc trafi do paczki.",
+      "lookFailed": "Nie udało się zapytać kiln.nexus, które mody mają stronę. {error}",
+      "changeFailed": "Nie udało się tego zmienić.",
+      "byPage": "Ze strony",
+      "needsKiln.one": "Gracze potrzebują Kiln {version} lub nowszego: ta paczka linkuje {count} moda.",
+      "needsKiln.other": "Gracze potrzebują Kiln {version} lub nowszego: ta paczka linkuje {count} modów.",
+      "needsKiln.few": "Gracze potrzebują Kiln {version} lub nowszego: ta paczka linkuje {count} mody.",
+      "needsKiln.many": "Gracze potrzebują Kiln {version} lub nowszego: ta paczka linkuje {count} modów.",
+      "carried.one": "{list} trafi teraz do paczki: ta kopia nie ma strony.",
+      "carried.other": "Te trafią teraz do paczki, bo nie mają strony: {list}.",
+      "carried.few": "Te trafią teraz do paczki, bo nie mają strony: {list}.",
+      "carried.many": "Te trafią teraz do paczki, bo nie mają strony: {list}."
+    },
+    "refused": {
+      "title": "kiln.nexus nie przyjął paczki",
+      "cant": "Tych nie można podlinkować:",
+      "choice": "Tych paczka nie może zawierać:",
+      "off": "kiln.nexus nie przyjmuje teraz linków w paczkach.",
+      "putIn": "Włóż ich pliki do paczki",
+      "linkInstead.one": "Zamiast tego podlinkuj",
+      "linkInstead.other": "Zamiast tego podlinkuj je",
+      "linkInstead.few": "Zamiast tego podlinkuj je",
+      "linkInstead.many": "Zamiast tego podlinkuj je",
+      "takeOut.one": "Usuń go z paczki i spróbuj ponownie.",
+      "takeOut.other": "Usuń je z paczki i spróbuj ponownie.",
+      "takeOut.few": "Usuń je z paczki i spróbuj ponownie.",
+      "takeOut.many": "Usuń je z paczki i spróbuj ponownie."
+    },
+    "reason": {
+      "missing": "nie da się go tam pobrać",
+      "unpublished": "nie jest jeszcze opublikowany",
+      "withdrawn": "autor go wycofał",
+      "pulled": "został zdjęty",
+      "none": "autor nie chce go w paczkach",
+      "mismatch": "plik tam jest inny",
+      "carry": "zamiast tego podlinkuj stronę",
+      "linkOnly": "tylko paczki udostępniane linkiem mogą go zawierać",
+      "closed": "paczki nie mogą go zawierać, a nie ma strony do podlinkowania"
+    }
   }
 }

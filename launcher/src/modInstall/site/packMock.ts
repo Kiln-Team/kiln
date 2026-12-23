@@ -1,0 +1,101 @@
+// The mock's side of linked mods (?packlinks=..., several with commas), laid over the Studio's, the share's and the pack
+// window's answers; without the flag nothing changes. Not in the Nexus Mods build (../mockOff.ts).
+//   on: the site lets packs link (Pack Studio offers it) · choice: it refuses a carried mod until that one is linked
+//   off: it takes no links just now · healthy | gone | offline: a pack window whose last two mods are linked
+import type { CruciblePreview, CrucibleShareRequest, KilnError, PackIndex, PackPreview, Profile, Studio, StudioMod } from "../../api/commands";
+
+type Handler = (args: Record<string, unknown>) => unknown;
+
+const MB = 1_048_576;
+/** The mod whose author asks packs to link to it (`choice`), and one that has no page (the maker's own). */
+const LINK_ONLY = "new-items";
+const NO_PAGE = "night-sky";
+const key = (m: { kind: string; id: string }) => m.kind + "/" + m.id;
+const source = (m: { id: string }, size = 4 * MB) => ({ type: "kiln.nexus", project: m.id, version: "mv_" + m.id, sha256: "ab".repeat(32), size });
+
+export function packMock(handlers: Record<string, Handler>): Record<string, Handler> {
+  const flags = new Set((typeof location !== "undefined" ? new URLSearchParams(location.search).get("packlinks") ?? "" : "").split(",").filter(Boolean));
+  if (!flags.size) return {};
+  const base = { ...handlers };
+  const chosen = new Map<string, Set<string>>();
+  const of = (pack: string) => chosen.get(pack) ?? chosen.set(pack, new Set()).get(pack)!;
+  const refuse = (error: string, message: string, mods: unknown[] = []): never => {
+    throw { code: "invalid_argument", message, detail: { status: 422, service: { error, message, mods } } } satisfies KilnError;
+  };
+  const linkOnly = () => refuse("pack-choice", "New items: packs may not carry a copy of it. Take the file out and link to the mod: Pack Studio does it for you",
+    [{ where: "mod", kind: "kiln", id: LINK_ONLY, reason: "reference", page: "https://kiln.nexus/mods/" + LINK_ONLY }]);
+  const noLinks = () => refuse("bad-index", "This pack links to mods on kiln.nexus, which packs can't do here yet. Put the mods' files into the pack instead.");
+
+  // ---------------------------------------------------------------- Pack Studio
+  const decorate = (st: Studio): Studio => {
+    const picked = of(st.source.id);
+    const mods = st.mods.map((m): StudioMod => picked.has(key(m)) ? { ...m, link: true, ...(m.id === NO_PAGE ? {} : { linked: source(m) }) } : m);
+    return { ...st, mods, revision: st.revision + [...picked].join(), ...(mods.some((m) => m.linked) ? { needsKiln: "1.0.0" } : {}) };
+  };
+  const get = (packId: unknown) => base.studio_get({ packId }) as Studio;
+  const linkedNames = (packId: unknown) => decorate(get(packId)).mods.filter((m) => m.linked).map((m) => m.name);
+
+  // ---------------------------------------------------------------- the pack window
+  const state = ["healthy", "gone", "offline"].find((f) => flags.has(f));
+  const linkTwo = <P extends PackPreview | CruciblePreview>(p: P, lacking: number): P => {
+    if (!state) return p;
+    const index: PackIndex = JSON.parse(JSON.stringify(p.index));
+    const two = index.mods.filter((m) => m.kind === "kiln").slice(-2);
+    for (const m of two) { m.source = source(m, 6 * MB); delete m.file; delete m.credit; }
+    index.format = 3;
+    const fresh = two.length;
+    const gone = state === "gone" ? two[0] : null;
+    return {
+      ...p, index,
+      missing: [...p.missing.filter((r) => !two.some((m) => m.kind === r.kind && m.id === r.id)), ...two.map((m) => ({ kind: m.kind, id: m.id, version: m.version, hash: m.hash }))],
+      download: Math.max(0, p.download - lacking),
+      linked: {
+        count: two.length, download: state === "offline" ? 12 * MB : (fresh - (gone ? 1 : 0)) * 6 * MB, missing: fresh, fetches: true,
+        ...(gone ? { cant: [{ kind: gone.kind, id: gone.id, name: gone.name ?? gone.id, version: gone.version, why: "withdrawn", optional: gone.dep === "optional" }] } : {}),
+        ...(state === "offline" ? { problem: "offline" } : { pages: two.map((m) => ({ kind: m.kind, id: m.id, maker: "emberforge", page: "https://kiln.nexus/mods/" + m.id })) }),
+      },
+    };
+  };
+
+  const out: Record<string, Handler> = {
+    studio_get: (a) => decorate(base.studio_get(a) as Studio),
+    studio_save: (a) => decorate(base.studio_save(a) as Studio),
+    studio_credits_set: (a) => decorate(base.studio_credits_set(a) as Studio),
+    studio_links: (a) => {
+      const studio = decorate(get(a.packId));
+      return { studio, offered: flags.has("on"), can: flags.has("on") ? studio.mods.filter((m) => m.id !== NO_PAGE).map(key) : [] };
+    },
+    studio_link_set: (a) => {
+      for (const m of a.mods as string[]) { if (a.on) of(String(a.packId)).add(m); else of(String(a.packId)).delete(m); }
+      return decorate(get(a.packId));
+    },
+    studio_publish_check: (a) => {
+      const linked = linkedNames(a.packId);
+      return (base.studio_publish_check(a) as string[]).flatMap((need) => {
+        if (!need.startsWith("credits for ")) return [need];
+        const left = need.slice("credits for ".length).split(", ").filter((n) => !linked.includes(n));
+        return left.length ? ["credits for " + left.join(", ")] : [];
+      });
+    },
+    studio_publish: (a) => {
+      const studio = decorate(get(a.packId));
+      if (flags.has("off") && studio.mods.some((m) => m.linked)) noLinks();
+      if (flags.has("choice") && studio.mods.some((m) => m.id === LINK_ONLY && !m.linked)) linkOnly();
+      return base.studio_publish(a);
+    },
+    crucible_share: (a) => {
+      const req = a.request as CrucibleShareRequest;
+      const prof = base.profile_get({ profileId: req.profile }) as Profile;
+      if (flags.has("off") && req.link?.length) noLinks();
+      if (flags.has("choice") && prof.mods.kiln.some((m) => m.id === LINK_ONLY) && !req.link?.includes("kiln/" + LINK_ONLY)) linkOnly();
+      return base.crucible_share(a);
+    },
+    crucible_open: (a) => {
+      const answer = base.crucible_open(a);
+      const p = answer as CruciblePreview;
+      return p && "index" in p ? linkTwo(p, 0) : answer;
+    },
+    pack_inspect: (a) => linkTwo(base.pack_inspect(a) as PackPreview, 0),
+  };
+  return out;
+}
