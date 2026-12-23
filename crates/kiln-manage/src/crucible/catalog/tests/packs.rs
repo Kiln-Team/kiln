@@ -357,6 +357,11 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let dirs = player(&w, "b");
     let done = install(&source(&w, &dirs), &dirs, &built.file).unwrap();
     assert_eq!(done.profile.mods.kiln.len(), 4);
+    // "Test this pack" has the linked mods in the maker's Library: nothing is downloaded
+    let before = downloads(&w);
+    let tried = with_site(&w, &maker, || studio::test(&maker, &st.dir, None, &mut NoProgress)).unwrap();
+    assert_eq!((tried.profile.mods.kiln.len(), downloads(&w)), (4, before));
+    studio::test_end(&maker, &st.dir, None).unwrap();
 
     // back into the pack: format 2 again
     let st = studio::set_links(&maker, &st.dir, &seen.can, false).unwrap();
