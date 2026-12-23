@@ -223,7 +223,7 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     // healthy: looked up, fetched, nothing against it
     let dirs = player(&w, "a");
     let s = source(&w, &dirs);
-    linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
+    linked::LinkedSource::look(&*s, "Evening", &needs, &|| false).unwrap();
     linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, u64::MAX, &mut NoProgress).unwrap();
     linked::LinkedSource::check_again(&*s, "Evening", &needs).unwrap();
     linked::LinkedSource::check_entries(&*s, &lamps.mods).unwrap();
@@ -345,7 +345,7 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
     loop {
         let dirs = player(&w, &format!("stop-{stopped}"));
         let s = source(&w, &dirs);
-        linked::LinkedSource::look(&*s, "Evening", &needs[1..]).unwrap();
+        linked::LinkedSource::look(&*s, "Evening", &needs[1..], &|| false).unwrap();
         let mut stops = Stops { after: stopped, asked: 0.into(), half: half.clone(), dirs: dirs.clone() };
         match linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs[1..], u64::MAX, &mut stops) {
             Ok(()) => break,
@@ -360,7 +360,7 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
     // the limit counts every mod of a file, also the one the pack doesn't name, and stops the second try as the first
     let dirs = player(&w, "b");
     let s = source(&w, &dirs);
-    linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
+    linked::LinkedSource::look(&*s, "Evening", &needs, &|| false).unwrap();
     linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, u64::MAX, &mut NoProgress).unwrap();
     let all: u64 = library::list(&dirs, None).unwrap().iter().flat_map(|e| &e.versions).map(|v| linked::unpacked(&dirs, &LibraryRef { kind: ModKind::Kiln,
         id: v.manifest.as_ref().unwrap()["id"].as_str().unwrap().into(), version: v.version.clone(), hash: v.hash.clone() })).sum();
@@ -368,7 +368,7 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
         let dirs = player(&w, &format!("room-{room}"));
         for _ in 0..2 {
             let s = source(&w, &dirs);
-            linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
+            linked::LinkedSource::look(&*s, "Evening", &needs, &|| false).unwrap();
             let got = linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, room, &mut NoProgress);
             assert_eq!((got.is_ok(), empty(&dirs)), (fits, !fits), "{got:?}");
             assert_eq!(Ledger::read(&dirs).entries.is_empty(), !fits);
