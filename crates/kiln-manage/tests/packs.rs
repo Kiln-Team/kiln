@@ -1349,8 +1349,13 @@ fn a_linked_mod_the_library_has_installs_and_one_it_lacks_is_the_players_to_add(
     // the creator has it already: their own profile takes their pack
     pack::update_own(&l.creator, &l.pid, &l.one, None, &mut NoProgress).unwrap();
     // nothing of a linked mod is a stored file, and none goes into a file put together from parts
-    assert!(pack::lacking(&l.friend("empty"), &read.index).unwrap().iter().all(|(id, _)| id != "alpha"));
-    assert!(pack::lacking_cheap(&l.friend("empty"), &read.index, &|_| false).unwrap().iter().all(|(id, _)| id != "alpha"));
+    let mut stored = read.index.clone();
+    let file = pack::StoredFile { sha256: "c".repeat(64), size: 7, url: None };
+    stored.mods.iter_mut().filter(|m| m.source.is_none()).for_each(|m| m.file = Some(file.clone()));
+    stored.layer.as_mut().unwrap().file = Some(file);
+    let ids = |found: Vec<(String, pack::StoredFile)>| found.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(pack::lacking(&l.friend("empty"), &stored).unwrap()), ["beta", "pack.ember-run"]);
+    assert_eq!(ids(pack::lacking_cheap(&l.friend("empty"), &stored, &|_| false).unwrap()), ["beta", "pack.ember-run"]);
     let out = l.t.0.join("assembled.kilnpack");
     let blobs = read.overrides.values().map(|b| (kiln_manage::hash::sha256_hex(b), b.clone())).collect();
     pack::assemble(&dirs, &read.index, &BTreeMap::new(), &blobs, &out).unwrap();

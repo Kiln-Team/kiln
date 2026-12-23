@@ -3372,6 +3372,10 @@ pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> boo
     let now = crate::profile::get(dirs, pid)?;
     let before: Profile = crate::util::read_json(&undo.join(crate::profile::META))?
         .ok_or_else(|| Error::not_found(format!("{}: no profile copy", undo.display())))?;
+    // (a build without the update engine takes nothing as taken down)
+    #[cfg(not(feature = "mod-updates"))]
+    let _ = (&now, &before, down);
+    #[cfg(feature = "mod-updates")]
     for kind in ModKind::ALL {
         for m in before.mods.list(kind) {
             // (what the profile has already stays as it is)

@@ -1653,11 +1653,11 @@ fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error
     whole(&p, &ix, &[&a], None, &[]);
     let r = check(Input::Pack(&p), &opts(&d)).unwrap();
     says(&r, "refused", "carries files for it");
-    // a server drop plans with the index alone: refused there too
+    // a server drop plans with the index alone: the linked mod is not among the files it carries
     whole(&p, &ix, &[], None, &[]);
-    let e = pack::peek_parts(&p).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Unsupported);
-    assert!(e.message.contains("kiln.nexus"), "{}", e.message);
+    let (read, present) = pack::peek_parts(&p).unwrap();
+    assert_eq!(read.format, 3);
+    assert!(present.is_empty(), "{present:?}");
     std::fs::remove_dir_all(&d).ok();
 }
 
