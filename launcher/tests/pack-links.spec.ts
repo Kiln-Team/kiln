@@ -63,7 +63,7 @@ test("the pack window: linked mods are mods like any other, with one line of whe
 test("the pack window with a mod that can't be had says which and why", async ({ page }) => {
   await preview(page, "gone"); // the list of mods is open by itself then
   await expect(page.getByTestId("crucible-mod-cant")).toHaveCount(1);
-  await says(page, "crucible-mod-cant", "its author withdrew it");
+  await says(page, "crucible-mod-why", "its author withdrew it");
   await page.getByTestId("crucible-trust").check();
   await shot(page, "pack-window-gone");
 });
