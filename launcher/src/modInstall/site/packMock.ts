@@ -22,8 +22,8 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
   const refuse = (error: string, message: string, mods: unknown[] = []): never => {
     throw { code: "invalid_argument", message, detail: { status: 422, service: { error, message, mods } } } satisfies KilnError;
   };
-  const linkOnly = () => refuse("pack-choice", "New items: packs may not carry a copy of it. Take the file out and link to the mod: Pack Studio does it for you",
-    [{ where: "mod", kind: "kiln", id: LINK_ONLY, reason: "reference", page: "https://kiln.nexus/mods/" + LINK_ONLY }]);
+  const linkOnly = (id = LINK_ONLY, name = "New items") => refuse("pack-choice", name + ": packs may not carry a copy of it. Take the file out and link to the mod: Pack Studio does it for you",
+    [{ where: "mod", kind: "kiln", id, reason: "reference", page: "https://kiln.nexus/mods/" + id }]);
   const noLinks = () => refuse("bad-index", "This pack links to mods on kiln.nexus, which packs can't do here yet. Put the mods' files into the pack instead.");
 
   // ---------------------------------------------------------------- Pack Studio
@@ -92,7 +92,8 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     crucible_share_server: (a) => {
       const link = (a.link as string[] | null) ?? [];
       if (flags.has("off") && link.length) noLinks();
-      if (flags.has("choice") && !link.includes("kiln/" + LINK_ONLY)) linkOnly();
+      // (the mock server's one mod)
+      if (flags.has("choice") && !link.includes("kiln/isle-icons")) linkOnly("isle-icons", "isle-icons");
       return base.crucible_share_server(a);
     },
     crucible_open: (a) => {

@@ -59,6 +59,9 @@ export function useShareRefusal(profileId: ProfileId): { refusal: PackRefusal | 
   return { refusal, retry: refusal?.kind === "link" ? link.filter((k) => !refusal.mods.some((m) => m.key === k)) : link };
 }
 
+/** The Deck's share dialog is up: what the site says no to is said in it, not in a toast over it. */
+export const deckShare = { open: false };
+
 /** Starts (or restarts) the share of a profile; the result is copied and remembered in useShareRun. `link`: the mods to
  *  link to (left out: as the last time). */
 export async function startShare(qc: QueryClient, profileId: ProfileId, link?: string[]) {
@@ -80,7 +83,8 @@ export async function startShare(qc: QueryClient, profileId: ProfileId, link?: s
   } catch (e) {
     const err = api.toKilnError(e);
     useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], error: err, pendingSignIn: err.code === "auth_failed" ? useShareRun.getState().runs[profileId]?.pendingSignIn ?? false : false });
-    if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId)) && err.code !== "auth_failed" && useDock.getState().open !== "share")
+    const saidThere = useDock.getState().open === "share" || (deckShare.open && !!packRefusal(err, {}, links.length > 0, links));
+    if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId)) && err.code !== "auth_failed" && !saidThere)
       toast.error(crucibleError(err, true), t("crucible.share.failed"));
   }
 }

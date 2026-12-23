@@ -159,13 +159,15 @@ export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { re
         onClick={() => fix.link ? onLink?.(fix.link) : onPutIn?.()}>{fix.label}</Button>
     : undefined;
   return (
-    <Banner tone="warn" title={site("pack.refused.title")} actions={action}>
-      <div data-testid="pack-refused">
-        {refusal.kind === "off" ? <p>{site("pack.refused.off")}</p> : (
+    <Banner tone="warn" actions={action}>
+      {/* (the heading in the text: beside it, a list sat far to the right) */}
+      <div className="k-stack" data-testid="pack-refused">
+        <div className="k-banner-title k-tone-warn">{site("pack.refused.title")}</div>
+        {refusal.kind === "off" ? <div>{site("pack.refused.off")}</div> : (
           <>
-            <p>{site(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</p>
-            <ul className="kst-needs">{refusal.mods.map((m) => <li key={m.key}>{m.name}: {site("pack.reason." + m.why)}</li>)}</ul>
-            {refusal.kind === "choice" && rest > 0 && <p>{site("pack.refused.takeOut", { count: rest })}</p>}
+            <div>{site(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</div>
+            <ul style={{ margin: 0, paddingLeft: 20 }}>{refusal.mods.map((m) => <li key={m.key}>{m.name}: {site("pack.reason." + m.why)}</li>)}</ul>
+            {refusal.kind === "choice" && rest > 0 && <div>{site("pack.refused.takeOut", { count: rest })}</div>}
           </>
         )}
       </div>

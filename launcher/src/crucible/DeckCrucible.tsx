@@ -17,7 +17,7 @@ import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { anyChange, checksLine, codeInput, countsOf, crucibleTarget } from "./code";
 import { installBlock, neededKiln, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
-import { ShareConfirm, changeWords, startShare, useProfileShare, useShareRefusal } from "./Share";
+import { ShareConfirm, changeWords, deckShare, startShare, useProfileShare, useShareRefusal } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
 import { crk, crucibleError, refreshCrucible, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
@@ -37,6 +37,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const [exporting, setExporting] = useState(false);
   const { refusal, retry } = useShareRefusal(profileId);
   const fix = refusal && packRefusalFix(refusal);
+  useEffect(() => { deckShare.open = true; return () => { deckShare.open = false; }; }, []);
   if (exporting) return <DeckExportDialog profileId={profileId} profileName={profileName} onClose={() => setExporting(false)} />;
   const signedIn = !!status.data?.signedIn;
   const s = shared.data;

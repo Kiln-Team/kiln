@@ -69,9 +69,9 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
                 <td>{m.name} <span className="kst-dim kst-mono">{m.version}</span></td>
-                <td><TextInput value={r.author} placeholder="?" aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
+                <td><TextInput value={r.author} placeholder={m.linked ? "" : "?"} aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
                   onChange={(e) => edit(m.id, { ...r, author: e.target.value })} /></td>
-                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
+                <td><TextInput value={r.source} placeholder={m.linked ? "" : "https://"} invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
                   onChange={(e) => edit(m.id, { ...r, source: e.target.value })} /></td>
                 <td>{ok && f && r.author === (f.author ?? "") && r.source === (f.source ?? "")
                   ? <span>{t(matchWord(f.match))} {f.confidence !== "certain" && <Badge tone={f.confidence === "conflict" ? "err" : "warn"}>{t(confidenceWord(f.confidence))}</Badge>}</span>
