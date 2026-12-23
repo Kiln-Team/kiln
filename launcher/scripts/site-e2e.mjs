@@ -350,8 +350,7 @@ async function publish(spec) {
     const state = v?.version?.state ?? v?.state;
     seen = `${state} ${v?.version?.stateReason ?? v?.stateReason ?? ''}`;
     if (['rejected', 'held', 'quarantined'].includes(state)) {
-      const x = v.version ?? v;
-      throw new Error(`${spec.slug} ${spec.version} ended ${seen}: ${JSON.stringify({ compat: x.compat, checks: x.checks, review: x.review }).slice(0, 2500)}`);
+      throw new Error(`${spec.slug} ${spec.version} ended ${seen}: ${JSON.stringify(v).slice(0, 3500)}`);
     }
     return state === 'published';
   }).catch((e) => { throw new Error(`${e.message}\nlast state: ${seen}`); });
@@ -372,7 +371,9 @@ const actions = {
   publish,
   withdraw: async ({ slug, version }) => {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
-    await until('the list without it', async () => !(await list()).includes(version));
+    let listed = '';
+    await until('the list without it', async () => !(listed = await list()).includes(version))
+      .catch((e) => { throw new Error(`${e.message}\nthe list: ${listed.slice(0, 1500)}`); });
     return {};
   },
   quarantine: async ({ version, sha256: file }) => {
@@ -463,13 +464,20 @@ for (const test of tests) {
     KILN_DATA_DIR: data, KILN_CRUCIBLE_DEV: spec, KILN_E2E_CONTROL: `127.0.0.1:${control.address().port}`, KILN_NO_KEYRING: '1',
     HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };
   const at = Date.now();
+  const from = asked.length;
   const r = await run(binary, ['--exact', test.name, '--ignored', '--nocapture', '--test-threads=1'], { cwd: path.join(repo, 'launcher', 'src-tauri'), env });
   const passed = r.code === 0 && /test result: ok\. 1 passed/.test(r.out);
   results.push({ name: test.name.split('::').pop(), passed, s: ((Date.now() - at) / 1000).toFixed(1) });
   say(`${passed ? 'ok  ' : 'FAIL'} ${test.name.split('::').pop()} (${results.at(-1).s}s)`);
   const lines = r.out.split('\n');
-  if (!passed) console.log(lines.filter((l) => !/^running |^\s*$/.test(l)).slice(-45).join('\n'));
-  else console.log(lines.filter((l) => l.startsWith('note ')).join('\n'));
+  // (the first note of a test stands on the line cargo starts with the test's name)
+  const notes = lines.flatMap((l) => /\bnote (?!:).*$/.exec(l)?.[0].slice(0, 1200) ?? []);
+  if (notes.length) console.log(notes.join('\n'));
+  if (!passed) {
+    console.log(lines.filter((l) => !/^running |^\s*$|^test |^failures|^FAILED|RUST_BACKTRACE/.test(l)).slice(-12).map((l) => l.slice(0, 1500)).join('\n'));
+    console.log(`what the launcher asked (last ${Math.min(30, asked.length - from)}):`);
+    console.log(asked.slice(from).filter((q) => /^kiln/i.test(q.ua)).slice(-30).map((q) => `  ${q.side} ${q.method} ${q.status}${q.cut ? ' cut' : ''} ${q.path.slice(0, 110)}`).join('\n'));
+  }
 }
 const failed = results.filter((r) => !r.passed);
 console.log(`\nscenarios against the local site: ${results.length - failed.length} of ${results.length} tests passed`);

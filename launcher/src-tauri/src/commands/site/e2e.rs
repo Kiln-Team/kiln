@@ -117,7 +117,7 @@ fn put(root: &Path, rel: &str, data: &[u8]) {
 fn runtime(root: &Path) -> PathBuf {
     let s = root.join("stage");
     put(&s, "kiln-runtime.json", br#"{
-  "format": 1, "kiln": "0.2.0-dev", "abi": 2, "api": "0.2.20", "dotnet": "10.0.14",
+  "format": 1, "kiln": "1.0.0", "abi": 2, "api": "0.2.20", "dotnet": "10.0.14",
   "components": {
     "core": { "sides": ["server", "client"], "default": true, "description": "proxy, core, host" },
     "sigdb-client": { "sides": ["client"], "default": true, "requires": ["core"] }
@@ -125,7 +125,7 @@ fn runtime(root: &Path) -> PathBuf {
   "builds": { "client": [ { "sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618", "steamBuild": "26404966" } ] },
   "config": ["kiln/kiln.json"]
 }"#);
-    put(&s, "core/dinput8.dll", &kiln_manage::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev+a\0"));
+    put(&s, "core/dinput8.dll", &kiln_manage::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], b"KilnProxy/2 1.0.0+a\0"));
     put(&s, "core/kiln/kiln-core.dll", b"core");
     put(&s, "core/kiln/kiln.json", b"{\n  \"policy\": \"verified-only\"\n}\n");
     put(&s, "core/kiln/host/Kiln.Host.dll", b"host");
