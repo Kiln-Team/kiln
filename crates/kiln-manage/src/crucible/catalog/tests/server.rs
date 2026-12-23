@@ -358,7 +358,15 @@ fn a_server_on_another_computer_gets_a_new_mod_the_updates_way_and_a_silent_one_
 fn a_new_mod_whose_own_file_asks_for_a_newer_kiln_does_not_go_onto_a_server() {
     let mut w = world("server-kiln-range");
     let to = with_kiln(&w);
-    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lamps", "1.0.0", &["lamp"]) });
+    w.publish(New { kiln: Some(">=0.2"), ..new("lights", "1.0.0", &["light"]) });
+    let (view, plan) = w.on_server(&to, "lights");
+    assert!(view.row == Row::New && view.stopped.is_none() && !plan.is_empty(), "the Kiln it asks for is there: {view:?}");
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lanterns", "1.0.0", &["lantern"]) });
+    let (view, plan) = w.on_server(&to, "lanterns");
+    assert!(matches!(&view.row, Row::NeedsKiln { api: None, needs_kiln: Some(_), .. }) && plan.is_empty(), "before the download: {view:?}");
+
+    // a record that doesn't say it: the file does
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), unsaid: true, ..new("lamps", "1.0.0", &["lamp"]) });
     let (view, plan) = w.on_server(&to, "lamps");
     assert!(view.row == Row::New && !plan.is_empty(), "{view:?}");
     let e = w.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap_err());

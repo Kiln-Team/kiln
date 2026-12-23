@@ -221,7 +221,7 @@ impl Site<'_> {
                 }
                 continue;
             }
-            if dep.kind_of != "required" || have.is_some() {
+            if dep.kind_of != "required" || have.is_some() || dep.comes_with_kiln() {
                 continue;
             }
             let manual = || {
@@ -451,6 +451,11 @@ impl SiteSteps for Site<'_> {
         self.ledger().entries.iter()
             .find(|c| c.how != How::Pack && c.project == project && c.is(mv) && own(&c.library_ref) && in_library(self.client.dirs, &c.library_ref))
             .map(|c| c.library_ref.clone())
+    }
+
+    fn kiln_ranges(&self, s: &ModUpdateStatus) -> Vec<String> {
+        let record = offered(s).and_then(|(_, mv)| self.client.kept_record(mv));
+        record.map(|r| r.kiln_ranges().map(str::to_string).collect()).unwrap_or_default()
     }
 
     fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool {

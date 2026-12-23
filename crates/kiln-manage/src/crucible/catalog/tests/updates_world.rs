@@ -61,12 +61,14 @@ pub struct New<'a> {
     pub listed: Option<&'a str>,
     /// Where the download runs (`both`, `client`, `server`).
     pub side: &'a str,
-    /// The versions of Kiln the first mod's own manifest asks for. The site's record and list never say it.
+    /// The versions of Kiln the first mod's own manifest asks for. The record names it like a mod it needs.
     pub kiln: Option<&'a str>,
+    /// The record leaves that out (the list never has it).
+    pub unsaid: bool,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
@@ -246,7 +248,8 @@ impl World {
             Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
             None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
-        }).chain(v.clashes.iter().map(|(m, range)| json!({"type": "incompatible", "kind": "kiln", "mod": m, "range": range, "project": null,
+        }).chain(v.kiln.filter(|_| !v.unsaid).map(|range| json!({"type": "required", "kind": "kiln", "mod": "kiln", "range": range, "project": null})))
+        .chain(v.clashes.iter().map(|(m, range)| json!({"type": "incompatible", "kind": "kiln", "mod": m, "range": range, "project": null,
             "name": m.to_uppercase(), "url": null}))).collect();
         let at = self.b.clock.load(Ordering::SeqCst);
         let kind = |i: usize| if i + 1 == v.mods.len() { v.kind } else { "kiln" };

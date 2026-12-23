@@ -166,9 +166,18 @@ pub(super) fn refuses_kiln(manifest: &KilnManifest, games: &[Runtime]) -> Option
 }
 
 fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> Option<String> {
-    let text = manifest.kiln_range()?;
-    let range = VersionRange::try_parse(text).ok()?;
-    games.iter().filter_map(|g| SemVersion::try_parse(&g.kiln.as_ref()?.0)).any(|has| says(&range, &has)).then(|| text.to_string())
+    manifest.kiln_range().filter(|range| one_says(range, games, says)).map(str::to_string)
+}
+
+fn one_says(range: &str, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> bool {
+    let Ok(range) = VersionRange::try_parse(range) else { return false };
+    games.iter().filter_map(|g| SemVersion::try_parse(&g.kiln.as_ref()?.0)).any(|has| says(&range, &has))
+}
+
+/// [`needs_kiln`] for a range that is known without the file.
+#[cfg(feature = "catalog")]
+pub(crate) fn asks_newer_kiln(range: &str, games: &[Runtime]) -> bool {
+    one_says(range, games, VersionRange::asks_newer_kiln)
 }
 
 /// A server and its players need the same version of this mod.

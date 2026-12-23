@@ -299,6 +299,11 @@ fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, in_
     });
     let fit = judge(side);
     let needs_kiln = copy_here(ctx, s, in_library).and_then(|copy| env::needs_kiln(ctx.dirs, &copy, games));
+    #[cfg(feature = "catalog")]
+    let needs_kiln = needs_kiln.or_else(|| {
+        let site = ctx.site.filter(|_| !in_library && s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog))?;
+        site.kiln_ranges(s).into_iter().find(|range| env::asks_newer_kiln(range, games))
+    });
     if fit == Compatibility::Incompatible {
         if judge(None) == Compatibility::Incompatible {
             let api = declared.map(|d| d.api_version.clone());

@@ -13,7 +13,7 @@ use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::apply::{
-    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, change_notes, games, name_of, needs_kiln,
+    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, asks_newer_kiln, change_notes, games, name_of, needs_kiln,
     newer, shared_with_server, shown,
 };
 use crate::updates::github_select::{self, Declared};
@@ -669,8 +669,7 @@ fn kiln_stops(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKin
 }
 
 /// The first of `mods` that a Kiln in `games` is too old for: by the mod API the site's record names, or by the `kiln`
-/// range the mod itself names. The record has no such range, so it is known here of the copies the Library holds (`here`),
-/// and of any other version once that is downloaded.
+/// range the mod itself names: its own file's, of a copy the Library holds (`here`), else the one the record has.
 pub(super) fn too_new(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
     for (kind, id) in mods {
         let copy = here.into_iter().flatten().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id));
@@ -681,7 +680,9 @@ pub(super) fn too_new(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &
             let api = declared.as_ref()
                 .filter(|d| github_select::compatibility_for_kind(Some(d), has, None, *kind) == Compatibility::Incompatible)
                 .map(|d| d.api_version.clone());
-            let range = copy.and_then(|r| needs_kiln(dirs, r, std::slice::from_ref(g)));
+            let on = std::slice::from_ref(g);
+            let range = copy.and_then(|r| needs_kiln(dirs, r, on))
+                .or_else(|| found.record.kiln_ranges().find(|range| asks_newer_kiln(range, on)).map(str::to_string));
             if api.is_some() || range.is_some() {
                 return Some(Row::NeedsKiln { api, needs_kiln: range, has: version.clone() });
             }

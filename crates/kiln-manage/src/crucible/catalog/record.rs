@@ -50,6 +50,18 @@ pub struct RecordDep {
     pub url: Option<String>,
 }
 
+impl RecordDep {
+    /// Kiln itself, or a mod that comes with it: the site names these like any mod its checker found a need for, and
+    /// there is nothing to get.
+    pub fn comes_with_kiln(&self) -> bool {
+        self.of_kiln() || mod_kind(&self.kind) == Some(ModKind::Kiln) && crate::library::KILN_BUNDLED_MOD_DIRS.contains(&self.mod_id.as_str())
+    }
+
+    fn of_kiln(&self) -> bool {
+        mod_kind(&self.kind) == Some(ModKind::Kiln) && self.mod_id == crate::manifest::KILN_ID
+    }
+}
+
 /// One mod in a primary file that holds several.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Part {
@@ -98,6 +110,11 @@ pub struct Record {
 impl Record {
     pub fn primary(&self) -> &RecordFile {
         &self.files[0]
+    }
+
+    /// The versions of Kiln the file's own mods ask for.
+    pub fn kiln_ranges(&self) -> impl Iterator<Item = &str> {
+        self.deps.iter().filter(|d| d.kind_of == "required" && d.of_kiln()).map(|d| d.range.as_str())
     }
 
     /// The mods the primary file holds as (kind word, mod id), the main one first.

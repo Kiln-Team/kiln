@@ -376,9 +376,12 @@ function build(spec) {
     mods.push({ kind: 'kiln', modKind: 'kiln', id: mod.id, version, name: mod.id, path: folder, runs: true, side: 'both',
       manifest: { id: mod.id, name: mod.id, version, authors, api: range }, apiRange: { range, satisfied: true }, hash: kdh1(own) });
     for (const [id, want] of Object.entries(mod.deps ?? {})) {
-      if (id === 'kiln') continue; // (as the real checker: the Kiln a mod asks for is no mod it needs, and the record doesn't name it)
       const known = [...projects.values()].find((p) => p.mods?.includes(id));
-      deps.push({ ...dep({ id, range: want, resolution: known ? 'catalog' : 'missing', ...(known && { project: known.id }) }), mod: mod.id });
+      // (as the real checker: the Kiln a mod asks for is one of its needs, "bundled", and the record names it so. A file
+      // whose need the checker missed, `unsaid`, is none of the real one's)
+      if (id === 'kiln' && spec.unsaid) continue;
+      const resolution = id === 'kiln' ? 'bundled' : known ? 'catalog' : 'missing';
+      deps.push({ ...dep({ id, range: want, resolution, ...(known && { project: known.id }) }), mod: mod.id });
     }
   }
   const bytes = makeZip(entries);

@@ -563,7 +563,9 @@ fn s06_several_mods_in_one_file_and_a_bare_dll() {
 fn s07_a_needed_library_comes_along_or_is_named() {
     let h = home();
     publish("lamp-lib", "1.0.0");
-    publish_spec(json!({ "slug": "fancy-lamps", "version": "1.0.0", "mods": [{ "id": "fancy-lamps", "deps": { "lamp-lib": ">=1.0.0" } }] }));
+    publish_spec(json!({ "slug": "fancy-lamps", "version": "1.0.0", "mods": [{ "id": "fancy-lamps",
+        // (what a mod asks of Kiln stands in the record like a mod it needs: nothing to get, nothing to name)
+        "deps": { "lamp-lib": ">=1.0.0", "kiln": ">=0.2.0-dev.33.27" } }] }));
     later(11 * MINUTE);
     let (token, view) = h.window("kiln://crucible/mod/fancy-lamps");
     assert_eq!(view["also"].as_array().map(|a| a.iter().map(|x| format!("{} {}", x["name"], x["version"])).collect::<Vec<_>>()),
@@ -1024,36 +1026,50 @@ fn s12_two_starts_of_the_same_link_make_one_install() {
 
 // ---- 13 -----------------------------------------------------------------------------------------------------------------
 
-/// The site's record and list say the mod API a version needs, never the Kiln its own file asks for.
+/// The site's list says the mod API a version needs, its record also the Kiln its own file asks for; and a file that asks
+/// for more than the record says is still held against its own word.
 #[test]
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
-fn s13_a_file_that_asks_for_a_newer_kiln_than_the_site_says_stays_out() {
+fn s13_a_mod_that_asks_for_a_newer_kiln_stays_out() {
     let h = home();
-    let late = |version: &str| json!({ "slug": "late-lamps", "version": version, "mods": [{ "id": "late-lamps", "deps": { "kiln": ">=2.0.0-beta.1" } }] });
-    publish_spec(late("1.0.0"));
-    later(11 * MINUTE);
-    let link = "kiln://crucible/mod/late-lamps";
-    let (token, view) = h.window(link);
-    assert_eq!(view["row"], "new", "nothing says it before the download: {view}");
-    let done = h.press(token, false).unwrap();
-    assert_eq!(done["outcomes"][0]["state"], "failed", "{done}");
-    assert_eq!(done["outcomes"][0]["error"]["detail"]["needsKiln"], ">=2.0.0-beta.1", "{done}");
-    assert!(h.mods().is_empty());
-    let (_, view) = h.window(link);
-    assert_eq!((&view["row"], &view["needsKiln"]), (&json!("needs-kiln"), &json!(">=2.0.0-beta.1")), "from then on the window says it: {view}");
-    assert!(view["has"].as_str().is_some_and(|v| v.starts_with("1.0.0")), "with the Kiln that is there: {view}");
+    let newer = ">=2.0.0-beta.1";
+    let spec = |slug: &str, version: &str, unsaid: bool| json!({ "slug": slug, "version": version, "unsaid": unsaid, "mods": [{ "id": slug, "deps": { "kiln": newer } }] });
+    let files = |since: u64| requests(since).0.iter().filter(|r| r["side"] == "cdn" && r["path"].as_str().is_some_and(|p| p.ends_with(".zip"))).count();
 
-    // an update the same way: failed once, then the row says it
+    // the record says it: so does the window, and nothing is downloaded
+    publish_spec(spec("late-lamps", "1.0.0", false));
     publish("oil-lamps", "1.0.0");
     later(11 * MINUTE);
+    let since = mark();
+    let (_, view) = h.window("kiln://crucible/mod/late-lamps");
+    assert_eq!((&view["row"], &view["needsKiln"]), (&json!("needs-kiln"), &json!(newer)), "{view}");
+    assert!(view["has"].as_str().is_some_and(|v| v.starts_with("1.0.0")), "with the Kiln that is there: {view}");
+    assert_eq!(files(since), 0);
+
+    // an update the same way: the button's plan says it
     h.install("oil-lamps");
-    publish_spec(json!({ "slug": "oil-lamps", "version": "1.1.0", "mods": [{ "id": "oil-lamps", "deps": { "kiln": ">=2.0.0-beta.1" } }] }));
+    publish_spec(spec("oil-lamps", "1.1.0", false));
     later(11 * MINUTE);
-    assert!(offers(&h.rows(), "oil-lamps", "1.1.0"));
+    let since = mark();
+    assert!(offers(&h.rows(), "oil-lamps", "1.1.0"), "the list doesn't say it");
     let done = h.update(&["kiln/oil-lamps"]);
-    assert_eq!(done["outcomes"][0]["error"]["detail"]["needsKiln"], ">=2.0.0-beta.1", "{done}");
-    assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
+    note(format!("an update for a newer Kiln: {done}"));
+    assert_eq!((h.mods(), files(since)), (vec!["oil-lamps 1.0.0".to_string()], 0));
+    let needs = |rows: &Value| rows["blocked"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "oil-lamps" && b["needsKiln"] == newer));
     let rows = h.rows();
-    assert!(rows["blocked"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "oil-lamps" && b["needsKiln"] == ">=2.0.0-beta.1")), "{rows}");
-    assert!(!offers(&rows, "oil-lamps", "1.1.0"), "{rows}");
+    assert!(needs(&rows) && !offers(&rows, "oil-lamps", "1.1.0"), "from then on the row says it: {rows}");
+
+    // only the file says it
+    publish_spec(spec("sly-lamps", "1.0.0", true));
+    later(11 * MINUTE);
+    let link = "kiln://crucible/mod/sly-lamps";
+    let (token, view) = h.window(link);
+    assert_eq!(view["row"], "new", "nothing says it before the download: {view}");
+    let since = mark();
+    let done = h.press(token, false).unwrap();
+    assert_eq!(files(since), 1, "{:?}", requests(since).0);
+    assert_eq!((&done["outcomes"][0]["state"], &done["outcomes"][0]["error"]["detail"]["needsKiln"]), (&json!("failed"), &json!(newer)), "{done}");
+    assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
+    let (_, view) = h.window(link);
+    assert_eq!((&view["row"], &view["needsKiln"]), (&json!("needs-kiln"), &json!(newer)), "from then on the window says it: {view}");
 }

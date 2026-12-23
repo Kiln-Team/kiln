@@ -171,7 +171,7 @@ fn no_kiln_and_a_newer_kiln_stop_it() {
 #[test]
 fn a_mod_whose_own_file_asks_for_a_newer_kiln_stays_out() {
     let mut w = world("kiln-range");
-    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lamps", "1.0.0", &["lamp"]) });
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), unsaid: true, ..new("lamps", "1.0.0", &["lamp"]) });
     assert_eq!(w.row("lamps"), Row::New);
     let done = w.press("lamps", None, false);
     let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
@@ -191,6 +191,22 @@ fn a_mod_whose_own_file_asks_for_a_newer_kiln_stays_out() {
     assert_eq!(w.row("lamps"), Row::New);
     updated(&w.press("lamps", None, false));
     assert_eq!(w.mods(), ["lamp 1.1.0"]);
+}
+
+/// The site's checker reports the Kiln a mod asks for like a mod it needs, and the record names it so.
+#[test]
+fn the_kiln_a_record_names_is_no_mod_to_get_and_a_newer_one_is_said_before_the_download() {
+    let mut w = world("kiln-need");
+    w.publish(New { kiln: Some(">=0.2"), ..new("lamps", "1.0.0", &["lamp"]) });
+    let (view, _) = w.view("lamps", None);
+    assert!(view.row == Row::New && view.stopped.is_none() && view.also.is_empty(), "{view:?}");
+    updated(&w.press("lamps", None, false));
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lights", "1.0.0", &["light"]) });
+    let (view, plan) = w.view("lights", None);
+    assert!(matches!(&view.row, Row::NeedsKiln { api: None, needs_kiln: Some(range), .. } if range == ">=1.0.0-beta.1"), "{view:?}");
+    assert!(plan.groups.is_empty(), "{plan:?}");
 }
 
 #[test]

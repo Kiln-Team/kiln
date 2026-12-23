@@ -24,6 +24,8 @@ mod switching;
 #[cfg(feature = "catalog")]
 pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
+#[cfg(feature = "catalog")]
+pub(crate) use env::asks_newer_kiln;
 pub(crate) use env::{Runtime, change_notes, games, installed_kiln, needs_kiln, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
@@ -273,7 +275,7 @@ pub struct Blocked {
     /// The mod API version the new version needs ([`Why::NeedsNewerKiln`]).
     pub api: Option<String>,
     /// The `kiln` range of the new version's `dependencies`, when it asks for a newer Kiln than the game has
-    /// ([`Why::NeedsNewerKiln`]; only of a version the Library has: no source says it before the download).
+    /// ([`Why::NeedsNewerKiln`]; of a version the Library has, or whose source says it before the download).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_kiln: Option<String>,
     pub page_url: Option<String>,
