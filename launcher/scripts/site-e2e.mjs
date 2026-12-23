@@ -287,6 +287,8 @@ function build(spec) {
   const version = spec.version;
   const api = spec.api ?? '0.2';
   const range = `>=${api === '0.2' ? '0.2.0' : api}`;
+  // the manifest names the project's own people, or the site holds the version as someone else's mod
+  const authors = [`Author ${spec.slug}`, `Heir ${spec.slug}`];
   if (spec.raw) {
     const bytes = readFileSync(spec.raw.path);
     const id = spec.raw.name.replace(/\.dll$/i, '');
@@ -301,13 +303,13 @@ function build(spec) {
   const deps = [];
   for (const mod of spec.mods) {
     const folder = several || mod.folder ? (mod.folder ?? mod.id) : '';
-    const manifest = { id: mod.id, name: mod.id, version, apiVersion: api, side: 'both', authors: ['Test Author'], ...(mod.deps && { dependencies: mod.deps }) };
+    const manifest = { id: mod.id, name: mod.id, version, apiVersion: api, side: 'both', authors, ...(mod.deps && { dependencies: mod.deps }) };
     const own = [{ name: 'kiln.mod.json', data: Buffer.from(JSON.stringify(manifest)) },
       { name: 'content/data.json', data: Buffer.from(JSON.stringify({ format: 1, note: `${mod.id} ${version} ${spec.note ?? ''}` })) }];
     if (mod.big) own.push({ name: 'assets/noise.bin', data: crypto.createHash('shake256', { outputLength: mod.big }).update(`${mod.id} ${version}`).digest() });
     for (const f of own) entries.push({ name: folder ? `${folder}/${f.name}` : f.name, data: f.data });
     mods.push({ kind: 'kiln', modKind: 'kiln', id: mod.id, version, name: mod.id, path: folder, runs: true, side: 'both',
-      manifest: { id: mod.id, name: mod.id, version, authors: ['Test Author'], api: range }, apiRange: { range, satisfied: true }, hash: kdh1(own) });
+      manifest: { id: mod.id, name: mod.id, version, authors, api: range }, apiRange: { range, satisfied: true }, hash: kdh1(own) });
     for (const [id, want] of Object.entries(mod.deps ?? {})) {
       const known = [...projects.values()].find((p) => p.mods?.includes(id));
       deps.push({ ...dep({ id, range: want, resolution: known ? 'catalog' : 'missing', ...(known && { project: known.id }) }), mod: mod.id });
@@ -347,7 +349,10 @@ async function publish(spec) {
     const v = (await api('GET', `/mod-versions/${id}`, { token: project.token })).json;
     const state = v?.version?.state ?? v?.state;
     seen = `${state} ${v?.version?.stateReason ?? v?.stateReason ?? ''}`;
-    if (['rejected', 'held', 'quarantined'].includes(state)) throw new Error(`${spec.slug} ${spec.version} ended ${seen}: ${JSON.stringify(v).slice(0, 900)}`);
+    if (['rejected', 'held', 'quarantined'].includes(state)) {
+      const x = v.version ?? v;
+      throw new Error(`${spec.slug} ${spec.version} ended ${seen}: ${JSON.stringify({ compat: x.compat, checks: x.checks, review: x.review }).slice(0, 2500)}`);
+    }
     return state === 'published';
   }).catch((e) => { throw new Error(`${e.message}\nlast state: ${seen}`); });
   if (!project.listed) {
