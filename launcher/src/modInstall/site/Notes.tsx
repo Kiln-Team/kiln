@@ -82,12 +82,12 @@ function useSentences(mi: ModInstall, mod: RowMod, note: SiteNote, back: { versi
     if (leadsToUpdate(mi, mod)) say.push(site("note.update", { to: mi.data.offered.find((o) => keyOf(o) === keyOf(note))?.version ?? "" }));
     else {
       if (state?.is === "blocked" && state.blocked.why === "stays") say.push(site("note.stays", { to: state.blocked.version ?? "", ask: t("modInstall.choice.ask") }));
-      if (outOfReach(mi)) say.push(back ? site("note.backOnly", { to: back.version }) : site("note.far"));
-      else {
-        if (note.goBack) say.push(site("note.back", { to: note.goBack.version }));
-        else if (note.pulled === "harmful") say.push(site("note.remove"));
-        say.push(site("note.itself"));
-      }
+      const far = outOfReach(mi);
+      if (far) say.push(back ? site("note.backOnly", { to: back.version }) : site("note.far"));
+      else if (note.goBack) say.push(site("note.back", { to: note.goBack.version }));
+      else if (note.pulled === "harmful") say.push(site("note.remove"));
+      // (`note.far` says already who has to take it off)
+      if (!far || back) say.push(site("note.itself"));
     }
     out.push(say.join(" "));
   } else if (note.gone) out.push(site("note.gone", who));

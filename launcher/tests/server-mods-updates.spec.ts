@@ -1040,25 +1040,24 @@ test("a rented server: what a player leaves out stays as it is, its dropped mod 
   const id = await linkRented(page);
   await mocks(page, ({ m, u }) => {
     const sid = decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]);
-    for (const [mod, name] of [["isle-guard", "Isle Guard"], ["ember-lamps", "Ember Lamps"], ["tide-clock", "Tide Clock"]]) {
+    for (const [mod, name] of [["kiln-kindred-flame", "Kindred Flame"], ["ember-lamps", "Ember Lamps"], ["tide-clock", "Tide Clock"]]) {
       const old = m.addLibraryMod("kiln", { id: mod, name, version: "1.0.0", side: "server", clients: "none" });
       if (mod !== "tide-clock") m.addLibraryMod("kiln", { id: mod, name, version: "1.1.0", side: "server", clients: "none" });
       u.source("kiln", mod, `example-org/${mod}`, mod === "tide-clock" ? "1.0.0" : "1.1.0");
-      m.rentedMod(sid, { id: mod, version: "1.0.0", folder: mod, enabled: true, clients: null, state: null, kind: "kiln", source: old,
-        effects: mod === "isle-guard" ? { changesCharacters: "It marks every joining character." } : null });
+      m.rentedMod(sid, { id: mod, version: "1.0.0", folder: mod, enabled: true, clients: null, state: null, kind: "kiln", source: old });
     }
   });
-  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.dropped("tide-clock", "isle-guard"));
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.dropped("tide-clock", "kiln-kindred-flame"));
   await reopen(page, `/servers/${encodeURIComponent(id)}`);
   await expect(page.getByTestId("update-all")).toHaveText("Update all (2)", { timeout: 8000 });
   await page.getByTestId("update-all").click();
   await page.getByTestId("update-go").click();
   const ask = page.getByTestId("mods-ask");
-  await expect(ask).toContainText("It marks every joining character.");
+  await expect(ask).toContainText("Kindred Flame changes characters when players join");
   await page.getByTestId("ask-keep").click();
   const plan = page.getByTestId("rented-plan");
   await expect(plan).toContainText("ember-lamps");
-  await expect(plan).not.toContainText("isle-guard");
+  await expect(plan).not.toContainText("kindred-flame");
   await expect(plan).not.toContainText("tide-clock");
   await page.getByTestId("rented-write").click();
   await expect.poll(async () => (await asked(page, "mod_updates_server_written")).map((a) => (a.ready as { mods: { id: string }[] }[]).flatMap((r) => r.mods.map((x) => x.id))))

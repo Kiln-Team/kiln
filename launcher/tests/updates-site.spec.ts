@@ -308,7 +308,6 @@ async function seek(page: Page, selector: string) {
 async function step(page: Page, button: string) {
   const was = await screen(page);
   await pad(page, button);
-  // (at the end of the row nothing opens)
   await expect.poll(async () => ![was, null].includes(await screen(page)), { timeout: 5000 }).toBe(true).catch(() => {});
 }
 async function mods(page: Page) {

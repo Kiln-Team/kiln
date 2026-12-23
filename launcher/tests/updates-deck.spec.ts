@@ -124,13 +124,13 @@ async function seek(page: Page, selector: string) {
 async function step(page: Page, button: string) {
   const was = await screen(page);
   await pad(page, button);
-  // (at the end of the row nothing opens)
   await expect.poll(async () => ![was, null].includes(await screen(page)), { timeout: 5000 }).toBe(true).catch(() => {});
 }
-/** RB (or LB) until that screen. */
+/** RB until that screen, from the end of the row LB: there RB opens nothing to wait for. */
 async function tab(page: Page, name: string) {
-  for (const button of ["rb", "lb"])
-    for (let i = 0; i < 10 && (await screen(page)) !== name; i++) await step(page, button);
+  const on = (which: string) => page.locator(`.deck-tabs > button:${which}-of-type[aria-current="page"]`).count();
+  for (const [button, end] of [["rb", "last"], ["lb", "first"]])
+    for (let i = 0; i < 10 && (await screen(page)) !== name && !(await on(end)); i++) await step(page, button);
   await expect.poll(() => screen(page)).toBe(name);
 }
 
