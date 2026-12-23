@@ -35,7 +35,11 @@ export interface Plan {
   live?: Reach;
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
-export interface Ready { profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[] }
+/** `leaving`: mods its new version no longer holds, which go (from a mod's site). */
+export interface Ready {
+  profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[];
+  leaving?: { kind: ModKind; id: string; name: string; from: LibraryRef; enabled: boolean }[];
+}
 /** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. */
 export interface Failed { group: string; names: string[]; mods: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
 export interface Switched { profile: ProfileId; group: string; mods: ReadyMod[]; notes: string[]; notActivated: string[]; history: number }
@@ -177,7 +181,8 @@ export interface ServerState {
  *  server on another computer). `settingsKept`: the folder on this PC that has them. */
 export interface ServerPreview { entry: ServerEntry; how: Reach; settingsDiffer: boolean; settingsBack: "now" | "stop" | "by-hand"; settingsKept: string }
 /** A mod that changes characters, or only the world, when players join. */
-export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null }
+/** `costs`: a mod that goes, whose cheaper skills the players' talent trees rely on. */
+export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null; costs?: boolean }
 
 export const serverTold = (serverId: ServerId, ids: number[]) => call<void>("mod_updates_server_told", { serverId, ids });
 export const serverPreview = (gameId: GameId, serverId: ServerId, history: number) =>
@@ -185,6 +190,8 @@ export const serverPreview = (gameId: GameId, serverId: ServerId, history: numbe
 /** `settings` null: take back what still waits for a start; else go back with those settings. */
 export const serverBack = (gameId: GameId, serverId: ServerId, history: number, settings: "keep" | "before" | null) =>
   call<ServerEntry>("mod_updates_server_back", { gameId, serverId, history, settings });
+/** Right before a rented server's page writes: fails for a version its site pulled meanwhile. */
+export const serverCheck = (ready: Ready[]) => call<void>("mod_updates_server_check", { ready });
 export const serverWritten = (serverId: ServerId, ready: Ready[], backup: string | null) =>
   call<void>("mod_updates_server_written", { serverId, ready, backup });
 export const serverWentBack = (serverId: ServerId, history: number) => call<void>("mod_updates_server_went_back", { serverId, history });

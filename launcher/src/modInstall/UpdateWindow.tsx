@@ -359,8 +359,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
             {r.brings.length > 0 && <p>{t("modInstall.ask.brings", nameOfMods(r))}</p>}
             {r.joins?.map((j) => (
               <div key={j.id}>
-                <p className="k-mi-head">{joinTitle(t, j.name, j.world)}</p>
-                <p>{joinText(j.what, j.whatIn)}</p>
+                <p className="k-mi-head">{j.costs ? t("servers.mods.ask.costsTitle", { name: j.name }) : joinTitle(t, j.name, j.world)}</p>
+                <p>{j.costs ? t("servers.mods.ask.costsText") : joinText(j.what, j.whatIn)}</p>
               </div>
             ))}
             <div className="k-mi-actions">

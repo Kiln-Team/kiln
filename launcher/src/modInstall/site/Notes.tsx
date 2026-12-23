@@ -23,6 +23,9 @@ export const noteOf = (mi: ModInstall, mod: RowMod): SiteNote | undefined =>
 /** The one thing a row has room for. */
 export const noteWord = (n: SiteNote) => (n.pulled === "harmful" ? "row.harmful" : n.pulled ? "row.pulled" : n.ownerChanged ? "row.newOwner" : n.gone ? "row.gone" : "row.outdated");
 
+/** A server on another computer over SSH: nothing here takes a mod off it or puts an older version on it. */
+const outOfReach = (mi: ModInstall) => !!mi.data.server && !mi.data.server.canAuto && mi.data.server.reach !== "rented";
+
 /** The version was taken down and there is a newer one to take: its Update comes first. */
 export const leadsToUpdate = (mi: ModInstall, mod: RowMod) => !!noteOf(mi, mod)?.pulled && mi.offered(mod);
 
@@ -53,7 +56,7 @@ export function SiteRowNote({ mi, mod, note }: { mi: ModInstall; mod: RowMod; no
   return (
     <span className={"k-mi-note k-site-row" + (note.pulled || note.ownerChanged ? " warn" : "")} data-testid="site-row">
       <span title={site(noteWord(note))}>{site(noteWord(note))}</span>
-      {note.pulled && !leadsToUpdate(mi, mod) && (
+      {note.pulled && !leadsToUpdate(mi, mod) && !outOfReach(mi) && (
         <>
           <button type="button" className="k-link" data-testid="site-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</button>
           {back && <button type="button" className="k-link" data-testid="site-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</button>}
@@ -102,8 +105,8 @@ export function SiteDetails({ mi, mod, note, update }: { mi: ModInstall; mod: Ro
       {(note.pulled || page) && (
         <div className="k-mi-actions">
           {update}
-          {note.pulled && back && <Button size="s" data-testid="site-note-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</Button>}
-          {note.pulled && <Button size="s" variant="danger" data-testid="site-note-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</Button>}
+          {note.pulled && back && !outOfReach(mi) && <Button size="s" data-testid="site-note-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</Button>}
+          {note.pulled && !outOfReach(mi) && <Button size="s" variant="danger" data-testid="site-note-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</Button>}
           {page && <button type="button" className="k-link" onClick={() => openPage(page)}>{t("modInstall.openPage")}</button>}
         </div>
       )}

@@ -15,6 +15,7 @@ import { closeWindow, goBack, openWindow, refresh, ROWS_KEY, setChoice, useModIn
 import { Frame } from "./Frame";
 import { handTaken, namesOf, serverGoBackNow, takeBack, useServerHandOver } from "./onServer";
 import { RowUpdate, rowSays } from "./RowUpdate";
+import { noteOf } from "./site/Notes";
 import { modInstallOf, type ModInstall, type RowMod } from "./useModInstall";
 import { serverError, serverSays } from "./words";
 import "./style.css";
@@ -179,9 +180,11 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
   }
   const state = mi.state(mod);
   const why = state?.is === "blocked" ? state.blocked.why : null;
-  if (why === "by-hand") return <>{fallback}</>;
+  // (what the mod's site says of this version is said whatever the update would do)
+  const note = noteOf(mi, mod);
+  if (why === "by-hand" && !note) return <>{fallback}</>;
   // (a version the player chose not to take, or went back from, is not offered by the old mark either)
-  if (why === "stays" || why === "undone") return null;
+  if ((why === "stays" || why === "undone") && !note) return null;
   if (!rowSays(mi, mod)) return <>{fallback}</>;
   return (
     // (one change at a time on a server: while another runs, its buttons wait)
@@ -258,6 +261,7 @@ export function useRentedHandOver(server: ServerId) {
   return { ready: open ? undefined : ready, back: open ? undefined : back };
 }
 export const rentedTaken = handTaken;
+export const rentedCheck = (ready: api.Ready[]) => api.serverCheck(ready);
 
 /** The rented page wrote what was handed over, or put the backup back: the server's list of updates says so. */
 export async function rentedWrote(qc: QueryClient, server: ServerId, done: { ready: api.Ready[]; backup: string | null } | { history: number }) {

@@ -47,7 +47,7 @@ import {
   type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
-import { DetailsUpdate, rowSays, ServerRowUpdate, ServerUpdates, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
+import { DetailsUpdate, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
 import type { ModUpdateStatus } from "../../api/updates";
 import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upToDate, updateBlock, type MatchMod, type ServerModUpdate } from "./serverModUpdates";
 
@@ -202,6 +202,14 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     if (await removeFromServer(ms, mods)) setPicked(new Set());
   });
   const enable = (r: Row, on: boolean) => { if (r.disk) void act(() => switchMod(ms, r.disk!, on, !!live)); };
+  // Remove and Go back of a mod's warning (../../modInstall): the page's own removal and add, with their questions
+  useAskedSite((asked) => {
+    const r = rows.find((x) => x.id === asked.id && x.disk && (x.disk.kind ?? "kiln") === asked.kind);
+    if (!r) return;
+    if (!canWrite) { toast.info(writeHint ?? ""); return; }
+    if (asked.do === "remove") void removeRows([r]);
+    else void act(() => addToServer(ms, [{ kind: asked.kind, id: asked.id, version: asked.version, hash: asked.hash }], disk.data));
+  });
   const pickVersion = (title: string, nm: string, choices: { version: LibraryVersion; current: boolean }[], go: (v: LibraryVersion) => void) =>
     setVersion({ title, name: nm, choices, onPick: (v) => { setVersion(null); go(v); } });
   const updateTo = (r: Row) => {

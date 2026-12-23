@@ -33,6 +33,7 @@ export const ServerRowUpdate: typeof On.ServerRowUpdate = ({ fallback }) => <>{f
 export const useRentedHandOver: typeof On.useRentedHandOver = () => ({ ready: undefined, back: undefined });
 export const rentedTaken: typeof On.rentedTaken = () => {};
 export const rentedWrote: typeof On.rentedWrote = async () => {};
+export const rentedCheck: typeof On.rentedCheck = async () => {};
 export const beforePlay: typeof On.beforePlay = async () => {};
 export const afterDailyCheck: typeof On.afterDailyCheck = async () => {};
 export const foundDetail: typeof On.foundDetail = () => t("shell.modUpdates.foundDetail");
