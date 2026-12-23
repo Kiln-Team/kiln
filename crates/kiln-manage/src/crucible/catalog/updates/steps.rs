@@ -12,6 +12,7 @@ use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::semver::VersionRange;
 use crate::task::Progress;
+use crate::updates::apply::server::server_of;
 use crate::updates::apply::{
     Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, Refused, SiteRelease, SiteSteps, Source, Wanted, Why, change_notes,
     in_library, name_of, newer, shown, version_of,
@@ -330,6 +331,10 @@ impl Site<'_> {
                     continue;
                 }
                 let Some(of) = of_record(&record, kind, &id) else { continue };
+                // (a server takes no part only the game runs)
+                if of.side == Side::Client && server_of(&profile.id).is_some() {
+                    continue;
+                }
                 let mut source = first.source.clone();
                 if let Source::Catalog { version, same_source, owner_changed, .. } = &mut source {
                     (*version, *same_source, *owner_changed) = (of.version.clone(), None, None);

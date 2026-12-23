@@ -167,7 +167,8 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
     }
     for gone in &group.leaves {
         if profile.mods.list(gone.kind).iter().any(|x| x.id == gone.id && x.version == gone.from.version && x.hash == gone.from.hash) {
-            got.notes.push(format!("{} is taken out of the profile: it is no longer part of the download. It stays in the Library.", gone.name));
+            let from = if super::server::server_of(&profile.id).is_some() { "off the server" } else { "out of the profile" };
+            got.notes.push(format!("{} is taken {from}: it is no longer part of the download. It stays in the Library.", gone.name));
             got.leaving.push(gone.clone());
         }
     }

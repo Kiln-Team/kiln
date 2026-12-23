@@ -378,7 +378,7 @@ fn activated(dirs: &DataDirs, done: Done, progress: &mut dyn Progress) -> Outcom
 }
 
 /// What of the group came from the site is asked about again: a version pulled since it was downloaded does not go in.
-fn still_offered(ctx: &Ctx, ready: &Ready) -> Result<()> {
+pub(super) fn still_offered(ctx: &Ctx, ready: &Ready) -> Result<()> {
     if ready.from_site.is_empty() {
         return Ok(());
     }
@@ -392,7 +392,7 @@ fn still_offered(ctx: &Ctx, ready: &Ready) -> Result<()> {
 }
 
 /// Tells the site's client what went in.
-fn went_in(ctx: &Ctx, ready: &Ready, outcome: &Outcome) {
+pub(super) fn went_in(ctx: &Ctx, ready: &Ready, outcome: &Outcome) {
     #[cfg(feature = "catalog")]
     if let Some(site) = ctx.site
         && !ready.from_site.is_empty()

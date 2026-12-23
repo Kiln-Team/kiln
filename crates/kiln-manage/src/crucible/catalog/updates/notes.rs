@@ -105,6 +105,11 @@ impl Site<'_> {
 
     /// What the list says of the mods of `profile`: only of the ones there is something to say about.
     pub fn notes(&self, profile: &str) -> Result<Vec<SiteNote>> {
+        self.notes_of(&crate::profile::get(self.client.dirs, profile)?)
+    }
+
+    /// [`Site::notes`] for mods that are no saved profile: a server's ([`crate::updates::apply::server::listed`]).
+    pub fn notes_of(&self, profile: &Profile) -> Result<Vec<SiteNote>> {
         let dirs = self.client.dirs;
         let ledger = self.ledger();
         // a pulled version stays pulled however old the list is; what is offered is the last list's word
@@ -112,7 +117,7 @@ impl Site<'_> {
         if ledger.entries.is_empty() && ledger.answers.is_empty() && !feed.names_harmful_files() {
             return Ok(Vec::new());
         }
-        let mods = mods_of(&crate::profile::get(dirs, profile)?);
+        let mods = mods_of(profile);
         let mut library = None;
         let mut out = Vec::new();
         for r in &mods {
@@ -175,12 +180,17 @@ impl Site<'_> {
 
     /// The downloads of `profile` that hold several of its mods: a choice about updates counts for all of one.
     pub fn downloads(&self, profile: &str) -> Result<Vec<Together>> {
+        self.downloads_of(&crate::profile::get(self.client.dirs, profile)?)
+    }
+
+    /// [`Site::downloads`] for mods that are no saved profile.
+    pub fn downloads_of(&self, profile: &Profile) -> Result<Vec<Together>> {
         let dirs = self.client.dirs;
         let ledger = self.ledger();
         if ledger.entries.is_empty() {
             return Ok(Vec::new());
         }
-        let mods = mods_of(&crate::profile::get(dirs, profile)?);
+        let mods = mods_of(profile);
         let mut out: Vec<Together> = Vec::new();
         for r in &mods {
             let key = choice::key(r.kind, &r.id);

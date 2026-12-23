@@ -258,7 +258,7 @@ pub fn told(dirs: &DataDirs, instance: &ServerInstance, ids: &[u64]) -> Result<(
     change(dirs, instance, |f| f.entries.iter_mut().filter(|e| ids.contains(&e.id) && e.state != State::Waiting).for_each(|e| e.told = true))
 }
 
-/// A version the player went back from on this server.
+/// A version of one mod that an entry put on this server.
 pub(super) struct Left {
     pub kind: ModKind,
     pub id: String,
@@ -268,10 +268,6 @@ pub(super) struct Left {
 fn versions_of(entries: &[Entry], state: State) -> Vec<Left> {
     entries.iter().filter(|e| e.state == state).flat_map(|e| &e.mods)
         .map(|m| Left { kind: m.kind, id: m.id.clone(), version: m.to.version.clone() }).collect()
-}
-
-pub(super) fn left_behind(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Left>> {
-    Ok(versions_of(&load(dirs, instance)?.entries, State::WentBack))
 }
 
 /// What was taken back before it started: not to be put in again by itself, though the button still offers it.

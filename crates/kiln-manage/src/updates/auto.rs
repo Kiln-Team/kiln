@@ -285,7 +285,7 @@ pub(in crate::updates) fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
 /// What the site itself says of a version of one of its projects stands for the comparisons other sources need: whose
 /// the project is, where the copy came from, and how long the version has been out by the site's own clock.
 #[cfg(feature = "catalog")]
-fn of_site(f: &mut Facts, m: &PlanMod) {
+pub(in crate::updates) fn of_site(f: &mut Facts, m: &PlanMod) {
     let apply::Source::Catalog { beta, signed, same_source, owner_changed, .. } = &m.source else { return };
     f.beta = *beta;
     let matched = |known: Option<bool>| match known {
@@ -635,7 +635,7 @@ impl Judge<'_> {
 
 /// The source is asked about this very mod, by its name, when its update is planned. The pass does that only for the
 /// mods set to Automatic and what goes with them.
-fn by_name(s: &ModUpdateStatus) -> bool {
+pub(in crate::updates) fn by_name(s: &ModUpdateStatus) -> bool {
     #[cfg(feature = "catalog")]
     {
         s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)
@@ -648,7 +648,7 @@ fn by_name(s: &ModUpdateStatus) -> bool {
 }
 
 /// `s` needs one of `chosen`, or one of them needs it.
-fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
+pub(in crate::updates) fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
     let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
     chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
 }
