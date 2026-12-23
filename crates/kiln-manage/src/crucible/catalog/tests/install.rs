@@ -176,7 +176,7 @@ fn a_mod_whose_own_file_asks_for_a_newer_kiln_stays_out() {
     let done = w.press("lamps", None, false);
     let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
     assert_eq!((f.error.code, f.error.message.as_str(), f.api.as_deref()),
-        (crate::ErrorCode::Unsupported, "LAMP 1.0.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.", None));
+        (crate::ErrorCode::Unsupported, "LAMPS 1.0.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.", None));
     assert_eq!(f.error.detail, Some(serde_json::json!({"needsKiln": ">=1.0.0-beta.1"})));
     assert!(w.mods().is_empty());
 

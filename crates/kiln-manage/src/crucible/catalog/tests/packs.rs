@@ -525,15 +525,21 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().filter_map(std::result::Result::ok).map(|n| n.into_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");
     assert!(!names.iter().any(|n| ["lamps", "axe", "saw"].iter().any(|id| n.starts_with(&format!("mods/kiln/{id}/")))), "{names:?}");
-    // and a player gets all of it
+    // and a player gets all of it, from the first Kiln on that installs it (this source may still be an earlier one)
     let dirs = player(&w, "b");
-    let done = install(&source(&w, &dirs), &dirs, &built.file).unwrap();
-    assert_eq!(done.profile.mods.kiln.len(), 4);
-    // "Test this pack" has the linked mods in the maker's Library: nothing is downloaded
     let before = downloads(&w);
-    let tried = with_site(&w, &maker, || studio::test(&maker, &st.dir, None, &mut NoProgress)).unwrap();
-    assert_eq!((tried.profile.mods.kiln.len(), downloads(&w)), (4, before));
-    studio::test_end(&maker, &st.dir, None).unwrap();
+    let done = install(&source(&w, &dirs), &dirs, &built.file);
+    if range.satisfies(&crate::semver::SemVersion::parse(crate::VERSION).unwrap()) {
+        assert_eq!(done.unwrap().profile.mods.kiln.len(), 4);
+        // "Test this pack" has the linked mods in the maker's Library: nothing is downloaded
+        let before = downloads(&w);
+        let tried = with_site(&w, &maker, || studio::test(&maker, &st.dir, None, &mut NoProgress)).unwrap();
+        assert_eq!((tried.profile.mods.kiln.len(), downloads(&w)), (4, before));
+        studio::test_end(&maker, &st.dir, None).unwrap();
+    } else {
+        assert_eq!(done.unwrap_err().message, "This pack needs Kiln >=1.0.0-beta. Update Kiln first.");
+        assert!(empty(&dirs) && downloads(&w) == before);
+    }
 
     // back into the pack: format 2 again
     let st = studio::set_links(&maker, &st.dir, &seen.can, false).unwrap();

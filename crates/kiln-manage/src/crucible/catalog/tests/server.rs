@@ -373,7 +373,7 @@ fn a_new_mod_whose_own_file_asks_for_a_newer_kiln_does_not_go_onto_a_server() {
     // a server whose Kiln Kiln can't name rules nothing out
     std::fs::write(to.dir.as_ref().unwrap().join("kiln/kiln-core.dll"), b"another build").unwrap();
     let (view, plan) = w.on_server(&to, "lamps");
-    assert!(view.row == Row::New, "{view:?}");
+    assert!(view.row == Row::InLibrary && !plan.is_empty(), "{view:?}");
     w.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap());
 }
 
