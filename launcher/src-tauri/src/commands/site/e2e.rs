@@ -512,14 +512,14 @@ fn s06_several_mods_in_one_file_and_a_bare_dll() {
     assert_eq!(h.mods(), ["lamp-core 1.0.0", "lamp-posts 1.0.0"], "together undone");
 
     let dll = PathBuf::from(format!("{}-pc", h.d.root.display())).join("BrightNights.dll");
-    put(dll.parent().unwrap(), "BrightNights.dll", &kiln_manage::pe::build_test_dll(&["kiln_plugin_main"], b"1.0.0"));
+    put(dll.parent().unwrap(), "BrightNights.dll", &kiln_manage::pe::build_test_dll(&[], b"1.0.0"));
     publish_spec(json!({ "slug": "bright-nights", "version": "1.0.0", "raw": { "name": "BrightNights.dll", "path": dll } }));
     later(11 * MINUTE);
     h.install("bright-nights");
     let all = h.all_mods().to_string();
     note(format!("the bare DLL in the profile: {all}"));
     assert!(all.to_lowercase().contains("brightnights"), "{all}");
-    put(dll.parent().unwrap(), "BrightNights.dll", &kiln_manage::pe::build_test_dll(&["kiln_plugin_main"], b"1.1.0"));
+    put(dll.parent().unwrap(), "BrightNights.dll", &kiln_manage::pe::build_test_dll(&[], b"1.1.0"));
     publish_spec(json!({ "slug": "bright-nights", "version": "1.1.0", "raw": { "name": "BrightNights.dll", "path": dll } }));
     later(11 * MINUTE);
     let rows = h.rows();
