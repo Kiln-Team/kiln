@@ -226,8 +226,7 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     let e = install(&source(&w, &fresh), &fresh, &file).unwrap_err();
     assert!(e.message.contains("LAMPS 1.9.0: its author withdrew it") && empty(&fresh), "{}", e.message);
     // the window says so before: nothing of it would download
-    let s = source(&w, &fresh);
-    let seen = linked::with_linked(Some(s.clone()), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
+    let seen = linked::with_linked(Some(source(&w, &fresh)), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
     assert_eq!(seen.cant.iter().map(|c| (c.id.as_str(), c.why.as_str())).collect::<Vec<_>>(), [("lamps", "withdrawn")]);
     assert_eq!(seen.download, kit.size);
 
@@ -255,6 +254,8 @@ fn links_on(w: &World, on: bool) {
     for base in [FROSTDEV, NEXUS] {
         w.b.site.put(&format!("{base}/"), ok(ix.to_string().into_bytes()));
     }
+    // an index read moments ago is believed for five minutes
+    w.b.advance(6 * 60 * 1000);
 }
 
 /// The maker's Library with a published version's mods, as a download from the site leaves them. `noted`: written down

@@ -78,7 +78,8 @@ impl Fake {
 
     fn files_of(index: &Value) -> Vec<(String, String, u64)> {
         let mut v = Vec::new();
-        for m in index["mods"].as_array().unwrap() {
+        // (a mod the pack links to has no file of its own)
+        for m in index["mods"].as_array().unwrap().iter().filter(|m| m.get("source").is_none()) {
             v.push(("mod".into(), m["file"]["sha256"].as_str().unwrap().into(), m["file"]["size"].as_u64().unwrap()));
         }
         if let Some(f) = index.get("layer").and_then(|l| l.get("file")) {
