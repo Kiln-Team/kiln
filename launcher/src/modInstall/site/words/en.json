@@ -12,6 +12,8 @@
     "pulled": "kiln.nexus took down {name} {version}.",
     "update": "Update to {to}.",
     "back": "Go back to {to}, or remove it.",
+    "backOnly": "Go back to {to}.",
+    "far": "Kiln can't take it off a server on another computer. Remove it there by hand.",
     "remove": "Remove it.",
     "stays": "Version {to} is out, but you chose to keep this one. To get it, choose “{ask}”.",
     "itself": "Kiln doesn't remove it by itself.",
@@ -65,6 +67,11 @@
   "undo": {
     "returns": "Brought back, because the update took it out: {names}"
   },
+  "server": {
+    "recalled": "This update was taken down before the server restarted, so Kiln took it back. The server stays as it is.",
+    "pulled": "This update was taken down. Take it back before the server restarts.",
+    "wentDown": "{name} {version} was taken down, so Kiln doesn't put it back on the server."
+  },
   "wait": {
     "beta": "It is a beta."
   },
@@ -102,7 +109,8 @@
     },
     "into": "Goes into",
     "servers": "Servers",
-    "otherServers": "A server on another computer gets its mods on its own page.",
+    "otherServers": "These servers get their mods on their own pages: {names}",
+    "farServer": "Kiln can't add {name} to a server on another computer from here. That server's Mods page says how.",
     "row": {
       "same": "You have this version.",
       "inLibrary": "You already have it.",

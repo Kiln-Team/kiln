@@ -16,6 +16,8 @@ import { Frame } from "./Frame";
 import { handTaken, namesOf, serverGoBackNow, takeBack, useServerHandOver } from "./onServer";
 import { RowUpdate, rowSays } from "./RowUpdate";
 import { noteOf } from "./site/Notes";
+import { offWords, pulledWords } from "./site/server";
+import { siteT } from "./site/words";
 import { modInstallOf, type ModInstall, type RowMod } from "./useModInstall";
 import { serverError, serverSays } from "./words";
 import "./style.css";
@@ -81,7 +83,7 @@ function Loaded({ e }: { e: ServerEntry }) {
     <div className="k-mi-said" role="status">
       {loaded.length > 0 && <p>{t("modInstall.server.loaded", { names: namesOf(loaded) })}</p>}
       {quiet.length > 0 && <p>{t("modInstall.server.quiet", { names: namesOf(quiet) })}</p>}
-      {gone.length > 0 && <p>{t("modInstall.undo.leaves", { names: namesOf(gone) })}</p>}
+      {gone.length > 0 && <p>{offWords(t, e, namesOf(gone))}</p>}
     </div>
   );
 }
@@ -135,13 +137,13 @@ export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
       )}
       {server.pending.map((e) => (
         <div key={e.id} className="k-mi-server-line" data-testid="server-pending">
-          <p role="status" className={e.part ? "k-mi-note warn" : undefined}><bdi>{namesOf(e.mods)}</bdi> · {t(e.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>
+          <p role="status" className={e.part || e.pulled ? "k-mi-note warn" : undefined}><bdi>{namesOf(e.mods)}</bdi> · {pulledWords(e) ?? t(e.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>
           <Button size="s" loading={busy === e.id} disabled={busy !== null} onClick={() => run(e.id, () => takeBack(qc, mi.at, e.id))}>{t("modInstall.server.takeBack")}</Button>
         </div>
       ))}
       {server.report.map((e) => (
         <div key={e.id} className="k-mi-server-line" data-testid="server-report" data-state={e.state}>
-          {e.state === "half" ? (
+          {e.pulled ? <p className="k-mi-note warn" role="status"><bdi>{namesOf(e.mods)}</bdi> · {pulledWords(e)}</p> : e.state === "half" ? (
             <>
               <NotLoaded problems={e.problems} of={e.mods.length} />
               {/* (a way back that came up half: forward again is What changed's to offer) */}
@@ -170,10 +172,10 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
   const key = keyOf({ kind: mod.kind, id: mod.id });
   const pending = mi.data.server?.pending.find((e) => e.mods.some((m) => keyOf(m) === key));
   if (pending) {
-    const goes = pending.mods.some((m) => keyOf(m) === key && m.removed);
+    const goes = pending.mods.find((m) => keyOf(m) === key && m.removed);
     return (
       <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
-        <span>{pending.part ? t("modInstall.server.partWaiting") : goes ? t("modInstall.undo.leaves", { names: mod.id }) : t("modInstall.server.live")}</span>
+        <span>{pulledWords(pending) ?? (pending.part ? t("modInstall.server.partWaiting") : goes ? offWords(t, pending, goes.name) : t("modInstall.server.live"))}</span>
         <button type="button" className="k-link" disabled={taking} onClick={() => { setTaking(true); void takeBack(qc, mi.at, pending.id).finally(() => setTaking(false)); }}>{t("modInstall.server.takeBack")}</button>
       </span>
     );
@@ -226,7 +228,7 @@ export function ServerBackWindow({ win }: { win: Extract<Win, { kind: "server-ba
         <ul className="k-mi-list">
           {preview.entry.mods.map((m) => (
             <li key={keyOf(m)} className="k-mi-item">
-              <p>{m.from ? t("modInstall.undo.backTo", { name: m.name, version: m.from.version }) : t("modInstall.undo.leaves", { names: m.name })}</p>
+              <p>{m.removed ? siteT("undo.returns", { names: m.name }) : m.from ? t("modInstall.undo.backTo", { name: m.name, version: m.from.version }) : t("modInstall.undo.leaves", { names: m.name })}</p>
             </li>
           ))}
         </ul>

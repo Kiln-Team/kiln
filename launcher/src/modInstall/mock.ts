@@ -333,7 +333,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
           updated.push(put({ profile, created: profileOf(profile).created, group: g.id, notes: [],
             mods: g.mods.map((m) => ({ kind: m.kind, id: m.id, name: m.name, from: m.from, to: { ...m.from, version: m.version }, switchOn: false })) }, true));
         }
-      return { updated, waiting: profile ? rows(profile).waiting : [], servers: server.automatic() };
+      return { updated, waiting: profile ? rows(profile).waiting : [], servers: server.automatic(), recalled: server.recalled() };
     }, 120),
     mod_updates_match: (a) => site.match(a),
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },

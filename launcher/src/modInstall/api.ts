@@ -61,8 +61,9 @@ export interface HistoryEntry {
   /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
   notes: string[];
   /** A server's entry: what became of it. */
-  server?: Pick<ServerEntry, "state" | "how" | "problems" | "automatic" | "backOf" | "backup" | "part" | "quiet"> & {
-    /** Names of the mods it takes off the server: a way back from an update that had added them. */
+  server?: Pick<ServerEntry, "state" | "how" | "problems" | "automatic" | "backOf" | "backup" | "part" | "quiet" | "pulled"> & {
+    /** Names of the mods it takes off the server: a way back what the update had added, an update what its new version
+     *  no longer holds. */
     removed: string[];
   };
 }
@@ -107,7 +108,11 @@ export interface Rows {
   server?: ServerState;
 }
 
-export interface AutoReport { updated: Switched[]; waiting: Waiting[]; servers?: { id: ServerId; name: string; count: number }[] }
+/** `recalled`: servers where an update waited for a restart that its site took down since; `mods` were taken back. */
+export interface AutoReport {
+  updated: Switched[]; waiting: Waiting[]; servers?: { id: ServerId; name: string; count: number }[];
+  recalled?: { id: ServerId; name: string; mods: string[] }[];
+}
 export type Change = { what: "automatic" | "sharedToo"; on: boolean } | { what: "mod"; kind: ModKind; id: string; choice: ChoiceName }
   | { what: "server"; id: ServerId; on: boolean };
 
@@ -162,6 +167,8 @@ export interface ServerEntry {
   part: boolean;
   /** After a start: names of the mods that are there, without the server saying that they loaded. */
   quiet: string[];
+  /** Its site took a version of it down before the server started with it: Kiln took it back, or tries to while it waits. */
+  pulled?: boolean;
   /** `removed`: it is taken off the server. */
   mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean; removed: boolean }[];
 }

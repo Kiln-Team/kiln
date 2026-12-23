@@ -23,7 +23,8 @@ export const noteOf = (mi: ModInstall, mod: RowMod): SiteNote | undefined =>
 /** The one thing a row has room for. */
 export const noteWord = (n: SiteNote) => (n.pulled === "harmful" ? "row.harmful" : n.pulled ? "row.pulled" : n.ownerChanged ? "row.newOwner" : n.gone ? "row.gone" : "row.outdated");
 
-/** A server on another computer over SSH: nothing here takes a mod off it or puts an older version on it. */
+/** A server on another computer over SSH: nothing here takes a mod off it, and only an update's own way back puts an
+ *  older version on it. */
 const outOfReach = (mi: ModInstall) => !!mi.data.server && !mi.data.server.canAuto && mi.data.server.reach !== "rented";
 
 /** The version was taken down and there is a newer one to take: its Update comes first. */
@@ -36,9 +37,12 @@ function useWayBack(mi: ModInstall, mod: RowMod, note: SiteNote) {
   const to = note.goBack;
   if (!to) return null;
   const back = mi.back(mod);
+  const own = back && back.version === to.version && back.hash === to.hash ? back : null;
+  // (over SSH the update's own way back is the only one)
+  if (!own && outOfReach(mi)) return null;
   return {
     version: to.version,
-    run: () => (back && back.version === to.version && back.hash === to.hash ? void goBack(qc, mi.at, back.history, true)
+    run: () => (own ? void goBack(qc, mi.at, own.history, true)
       : askSite({ do: "version", kind: note.kind, id: note.id, version: to.version, hash: to.hash })),
   };
 }
@@ -56,9 +60,9 @@ export function SiteRowNote({ mi, mod, note }: { mi: ModInstall; mod: RowMod; no
   return (
     <span className={"k-mi-note k-site-row" + (note.pulled || note.ownerChanged ? " warn" : "")} data-testid="site-row">
       <span title={site(noteWord(note))}>{site(noteWord(note))}</span>
-      {note.pulled && !leadsToUpdate(mi, mod) && !outOfReach(mi) && (
+      {note.pulled && !leadsToUpdate(mi, mod) && (
         <>
-          <button type="button" className="k-link" data-testid="site-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</button>
+          {!outOfReach(mi) && <button type="button" className="k-link" data-testid="site-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</button>}
           {back && <button type="button" className="k-link" data-testid="site-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</button>}
         </>
       )}
@@ -67,7 +71,7 @@ export function SiteRowNote({ mi, mod, note }: { mi: ModInstall; mod: RowMod; no
 }
 
 /** Every sentence there is to say about the mod: for a version that was taken down why, then what to do. */
-function useSentences(mi: ModInstall, mod: RowMod, note: SiteNote): string[] {
+function useSentences(mi: ModInstall, mod: RowMod, note: SiteNote, back: { version: string } | null): string[] {
   const t = useT();
   const site = useSiteT();
   const who = { name: note.name, version: note.version };
@@ -78,9 +82,12 @@ function useSentences(mi: ModInstall, mod: RowMod, note: SiteNote): string[] {
     if (leadsToUpdate(mi, mod)) say.push(site("note.update", { to: mi.data.offered.find((o) => keyOf(o) === keyOf(note))?.version ?? "" }));
     else {
       if (state?.is === "blocked" && state.blocked.why === "stays") say.push(site("note.stays", { to: state.blocked.version ?? "", ask: t("modInstall.choice.ask") }));
-      if (note.goBack) say.push(site("note.back", { to: note.goBack.version }));
-      else if (note.pulled === "harmful") say.push(site("note.remove"));
-      say.push(site("note.itself"));
+      if (outOfReach(mi)) say.push(back ? site("note.backOnly", { to: back.version }) : site("note.far"));
+      else {
+        if (note.goBack) say.push(site("note.back", { to: note.goBack.version }));
+        else if (note.pulled === "harmful") say.push(site("note.remove"));
+        say.push(site("note.itself"));
+      }
     }
     out.push(say.join(" "));
   } else if (note.gone) out.push(site("note.gone", who));
@@ -97,7 +104,7 @@ function useSentences(mi: ModInstall, mod: RowMod, note: SiteNote): string[] {
 export function SiteDetails({ mi, mod, note, update }: { mi: ModInstall; mod: RowMod; note: SiteNote; update: ReactNode }) {
   const t = useT();
   const back = useWayBack(mi, mod, note);
-  const sentences = useSentences(mi, mod, note);
+  const sentences = useSentences(mi, mod, note, back);
   const page = note.pageUrl && safeExternalUrl(note.pageUrl) ? note.pageUrl : null;
   return (
     <div className={"k-site-note" + (note.pulled || note.ownerChanged ? " warn" : "")} data-testid="site-note">
@@ -105,7 +112,7 @@ export function SiteDetails({ mi, mod, note, update }: { mi: ModInstall; mod: Ro
       {(note.pulled || page) && (
         <div className="k-mi-actions">
           {update}
-          {note.pulled && back && !outOfReach(mi) && <Button size="s" data-testid="site-note-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</Button>}
+          {note.pulled && back && <Button size="s" data-testid="site-note-goback" onClick={back.run}>{t("modInstall.goBack", { version: back.version })}</Button>}
           {note.pulled && !outOfReach(mi) && <Button size="s" variant="danger" data-testid="site-note-remove" onClick={() => askSite({ do: "remove", kind: note.kind, id: note.id })}>{t("common.remove")}</Button>}
           {page && <button type="button" className="k-link" onClick={() => openPage(page)}>{t("modInstall.openPage")}</button>}
         </div>
@@ -118,7 +125,7 @@ export function SiteDetails({ mi, mod, note, update }: { mi: ModInstall; mod: Ro
 export function SiteDeckNote({ mi, mod, note, update }: { mi: ModInstall; mod: RowMod; note: SiteNote; update: ReactNode }) {
   const t = useT();
   const back = useWayBack(mi, mod, note);
-  const sentences = useSentences(mi, mod, note);
+  const sentences = useSentences(mi, mod, note, back);
   return (
     <div className={"k-mi-page-line k-site-deck" + (note.pulled ? " warn" : "")} data-testid="deck-site-note">
       {sentences.map((s) => <p key={s} className="deck-note">{s}</p>)}

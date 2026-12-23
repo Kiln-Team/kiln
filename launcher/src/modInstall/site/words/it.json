@@ -12,6 +12,8 @@
     "pulled": "kiln.nexus ha ritirato {name} {version}.",
     "update": "Aggiornala a {to}.",
     "back": "Torna a {to} o rimuovila.",
+    "backOnly": "Torna a {to}.",
+    "far": "Kiln non può toglierla da un server su un altro computer. Rimuovila lì a mano.",
     "remove": "Rimuovila.",
     "stays": "È uscita la versione {to}, ma hai scelto di restare a questa. Per averla, scegli «{ask}».",
     "itself": "Kiln non la rimuove da solo.",
@@ -65,6 +67,11 @@
   "undo": {
     "returns": "Rimessa, perché l'aveva tolta l'aggiornamento: {names}"
   },
+  "server": {
+    "recalled": "Questo aggiornamento è stato rimosso dal sito prima del riavvio del server, quindi Kiln l'ha ritirato. Il server resta com'è.",
+    "pulled": "Questo aggiornamento è stato rimosso dal sito. Ritiralo prima che il server si riavvii.",
+    "wentDown": "{name} {version} è stata rimossa dal sito, quindi Kiln non la rimette sul server."
+  },
   "wait": {
     "beta": "È una beta."
   },
@@ -102,7 +109,8 @@
     },
     "into": "Va in",
     "servers": "Server",
-    "otherServers": "Un server su un altro computer riceve le mod dalla sua pagina.",
+    "otherServers": "Questi server ricevono le mod dalla loro pagina: {names}",
+    "farServer": "Kiln non può aggiungere {name} da qui a un server su un altro computer. La pagina delle mod di quel server spiega come fare.",
     "row": {
       "same": "Hai già questa versione.",
       "inLibrary": "Ce l’hai già.",

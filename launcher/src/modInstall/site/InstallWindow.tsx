@@ -62,7 +62,7 @@ function useKilnWait() {
 const FACTS = ["network", "process", "registry", "native-code", "scripts", "files-outside", "programs"];
 /** `>=0.9.0` -> `0.9.0`, and a build's `+...` is nothing to read. */
 const plainVersion = (v: string) => v.replace(/^[<>=^~\s]+/, "").split("+")[0];
-interface Server { kind: string; runner?: string; dir: string | null }
+interface Server { name: string; kind: string; runner?: string; dir: string | null }
 /** A server only its own panel changes. */
 const panel = (s: Server) => s.runner === "control";
 /** A server on another computer. */
@@ -136,6 +136,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const known = useServers().data;
   const allServers = deck ? undefined : known;
   const servers = allServers?.filter(takes);
+  const paneled = allServers?.filter(panel) ?? [];
   const active = useActiveProfile(gameId);
   const [look, setLook] = useState<Look | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
@@ -336,7 +337,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const trouble = view?.trouble;
   const stopped = !view?.stopped ? null
     : trouble?.kind === "byHand" ? { text: t("modInstall.server.why.byHand", { name: trouble.name ?? "" }), detail: null }
-      : trouble?.kind === "ownPage" ? { text: s("install.otherServers"), detail: null }
+      : trouble?.kind === "ownPage" ? { text: s("install.farServer", { name: trouble.name ?? "" }), detail: null }
         : (trouble && serverSays(t, trouble)) || { text: view.stopped.message, detail: null };
   // while it installs they stay where they are, off: a second click there must not land on another button
   const button = (id: string, label: string, run: () => void, opts: { primary?: boolean; held?: boolean } = {}) =>
@@ -468,7 +469,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 </div>
               </section>
             )}
-            {allServers?.some(panel) && <p className="k-hint" data-testid="mi-away">{s("install.otherServers")}</p>}
+            {paneled.length > 0 && <p className="k-hint" data-testid="mi-away">{s("install.otherServers", { names: paneled.map((x) => x.name).join(", ") })}</p>}
             {profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
             <div className="k-mi-row" aria-live="polite">
               {target && !view && !failure && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
@@ -501,7 +502,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                   )}
                   {(view.leaves?.length ?? 0) > 0 && <p className="k-mi-note warn">{s(onServer ? "install.leavesServer" : "install.leaves", { names: view.leaves!.join(", ") })}</p>}
                   {onServer && (view.players?.length ?? 0) > 0 && <p data-testid="mi-players">{s("install.players", { names: view.players!.join(", ") })}</p>}
-                  {view.unknownFit && !view.stopped && <p className="k-mi-note warn">{t("modInstall.ask.unknownFit", { name: about.title, version: about.version })}</p>}
+                  {view.unknownFit && !view.stopped && <p className="k-mi-note warn">{t(onServer ? "modInstall.server.unknownFit" : "modInstall.ask.unknownFit", { name: about.title, version: about.version })}</p>}
                   {view.running && !onServer && !["same", "pack"].includes(view.row) && <p className="k-mi-note">{s("install.running")}</p>}
                   {view.running && view.update && !view.stopped && <p className="k-mi-note">{s("install.serverStaged")}</p>}
                   {view.serverBound && <p className="k-mi-note warn">{t("modInstall.ask.serverProfile")}</p>}

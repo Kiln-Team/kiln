@@ -12,6 +12,7 @@ import { runTask, toast, undoAction } from "../ui";
 import * as api from "./api";
 import { keyOf, serverOf, type Outcome, type Plan, type Ready, type ServerPreview, type Switched, type UndoPreview, type UpdateResult } from "./api";
 import { handOver, sayStaged, serverGoBack } from "./onServer";
+import { sayRecalled } from "./site/server";
 import { needsYes, type Question } from "./site/types";
 import { serverError } from "./words";
 
@@ -372,6 +373,8 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     // (also without a profile: the servers on this PC that update by themselves)
     const report = await runTask<api.AutoReport>(() => api.automatic(gameId, profile ?? ""), { quiet: true });
     const servers = report.servers ?? [];
+    const recalled = report.recalled ?? [];
+    sayRecalled(recalled, onDeck());
     // (one message, however many servers; the Deck's bar draws only a title, so there the names are in it)
     const opts = onDeck() ? { ms: 8000 } : undefined;
     if (servers.length === 1) toast.info(t("modInstall.server.autoUpdated", { server: servers[0].name, count: servers[0].count }), undefined, opts);
@@ -381,7 +384,7 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
       if (onDeck()) toast.info(`${said} ${names}`, undefined, opts);
       else toast.info(said, names);
     }
-    for (const s of servers) await refresh(qc, api.serverProfile(s.id));
+    for (const s of [...servers, ...recalled]) await refresh(qc, api.serverProfile(s.id));
     if (report.updated.length && profile) await refresh(qc, profile);
     else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
   } catch { /* canceled by Play, or said by the list: the rows show what waits and why */ }

@@ -42,6 +42,8 @@ const serverTrouble = (t: TFunction, e: KilnError) => {
 export function serverError(t: TFunction, e: unknown): unknown {
   const k = toKilnError(e);
   const said = serverTrouble(t, k);
+  const d = k.detail as { reason?: unknown; name?: string; version?: string } | null | undefined;
+  if (d?.reason === "pulled") return { ...k, message: siteT("server.wentDown", { name: d.name ?? "", version: d.version ?? "" }) };
   return said ? { ...k, message: said.text } : e;
 }
 

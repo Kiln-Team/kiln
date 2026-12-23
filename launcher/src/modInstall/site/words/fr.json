@@ -12,6 +12,8 @@
     "pulled": "kiln.nexus a retiré {name} {version}.",
     "update": "Mettez-le à jour vers {to}.",
     "back": "Revenez à {to} ou retirez-le.",
+    "backOnly": "Revenez à {to}.",
+    "far": "Kiln ne peut pas le retirer d’un serveur sur un autre ordinateur. Retirez-le là-bas à la main.",
     "remove": "Retirez-le.",
     "stays": "La version {to} est sortie, mais vous avez choisi de rester sur celle-ci. Pour l'avoir, choisissez « {ask} ».",
     "itself": "Kiln ne le retire pas de lui-même.",
@@ -65,6 +67,11 @@
   "undo": {
     "returns": "Remis en place, car la mise à jour l'avait retiré : {names}"
   },
+  "server": {
+    "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l’a donc annulée. Le serveur reste tel qu’il est.",
+    "pulled": "Cette mise à jour a été retirée. Annulez-la avant que le serveur ne redémarre.",
+    "wentDown": "{name} {version} a été retiré : Kiln ne le remet donc pas sur le serveur."
+  },
   "wait": {
     "beta": "C'est une bêta."
   },
@@ -102,7 +109,8 @@
     },
     "into": "Ira dans",
     "servers": "Serveurs",
-    "otherServers": "Les mods d’un serveur sur un autre ordinateur s’ajoutent sur sa propre page.",
+    "otherServers": "Les mods de ces serveurs s’ajoutent sur leur propre page : {names}",
+    "farServer": "Kiln ne peut pas ajouter {name} d’ici à un serveur sur un autre ordinateur. La page des mods de ce serveur explique comment faire.",
     "row": {
       "same": "Vous avez déjà cette version.",
       "inLibrary": "Vous l’avez déjà.",

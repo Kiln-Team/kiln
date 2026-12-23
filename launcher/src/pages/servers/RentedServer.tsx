@@ -141,6 +141,9 @@ export default function RentedServer({ id }: { id: string }) {
   return <RentedServerPage key={id} id={id} />;
 }
 
+/** Mod updates that were downloaded for this server, for its plan to write. */
+type Updates = NonNullable<ReturnType<typeof useRentedHandOver>["ready"]>;
+
 function RentedServerPage({ id }: { id: string }) {
   const t = useT();
   const qc = useQueryClient();
@@ -300,22 +303,38 @@ function RentedServerPage({ id }: { id: string }) {
   };
   /** (0.2.0-dev.33.2) A dropped plan's mods onto the server, one change at a time per server as a Library add is. An
    *  update of a copy that changes characters when players join asks first, also when the dropped version no longer
-   *  says so (withReplaced; the backend's plan asks only about the new version); the rest is the plan's own asks. */
-  const dropOn = async (items: ServerAddItem[], remove: ServerModTarget[] = []) => {
+   *  says so (withReplaced; the backend's plan asks only about the new version); the rest is the plan's own asks.
+   *  `updates`: they are mod updates: one goes on whole or not at all, and the mods its new version no longer holds go
+   *  off in the same write. */
+  const dropOn = async (items: ServerAddItem[], updates?: Updates) => {
     let go = withReplaced(items, mods).filter((i) => i.action === "new" || i.action === "update");
     const chars = go.filter((i) => !!i.effects?.changesCharacters);
+    let remove = leavingOf(updates);
     if (!chars.length) {
       return ask(remove.length ? { kind: "change", add: go.map((i) => i.entry), remove } : { kind: "add", entries: go.map((i) => i.entry) });
     }
     const asks = addAsk(chars);
-    const a = await askFirst({ what: "add", server: name, ask: asks, others: go.length - chars.length });
+    const rest = updates?.filter((u) => !chars.some((i) => holds(u, i)));
+    const others = go.filter((i) => (rest ? rest.some((u) => holds(u, i)) : !i.effects?.changesCharacters));
+    const a = await askFirst({ what: "add", server: name, ask: asks, others: others.length });
     if (!a) return;
-    if (a === "keep") go = go.filter((i) => !i.effects?.changesCharacters);
-    if (!go.length && !remove.length) return;
+    if (a === "keep") {
+      go = others;
+      remove = leavingOf(rest);
+      if (rest) handOver(rest);
+    }
+    if (!go.length) return;
     return ask({ kind: "change", add: go.map((i) => i.entry), remove, replaceByHand: asks.byHand.length > 0, changesCharacters: a === "yes" });
   };
   // mod updates (0.2.0-dev.33.x): P4's button and words per mod. What it downloads for a rented server comes back here
   // and is written through this page's plan, like a dropped file.
+  const holds = (u: Updates[number], i: ServerAddItem) => u.mods.some((m) => m.kind === i.entry.kind && m.id === i.entry.id);
+  const leavingOf = (updates?: Updates): ServerModTarget[] => (updates ?? []).flatMap((u) => u.leaving ?? [])
+    .flatMap((gone) => mods.filter((m) => (m.kind ?? "kiln") === gone.kind && m.id === gone.id).map(targetOf));
+  /** What the next plan writes for them: this is what the server's list of updates then has. */
+  const handOver = (updates: Updates) => {
+    handing.current = { plan: null, check: () => rentedCheck(updates), done: (backup) => rentedWrote(qc, id, { ready: updates, backup }) };
+  };
   const rowMod = (m: ServerMod): RowMod => {
     const version = m.version ?? m.source?.version;
     return { kind: m.kind ?? "kiln", id: m.id, entry: version ? { version, hash: m.source?.hash ?? "" } : null };
@@ -335,14 +354,15 @@ function RentedServerPage({ id }: { id: string }) {
     const { ready, back } = handed;
     if (ready) {
       rentedTaken(id, "ready");
-      handing.current = { plan: null, check: () => rentedCheck(ready), done: (backup) => rentedWrote(qc, id, { ready, backup }) };
       void (async () => {
         try {
           const items = await api.serverModsCheck(id, ready.flatMap((r) => r.mods.map((m) => m.to)));
-          // the mods a new version no longer holds go off in the same write
-          const remove = ready.flatMap((r) => r.leaving ?? []).flatMap((gone) => mods
-            .filter((m) => (m.kind ?? "kiln") === gone.kind && m.id === gone.id).map(targetOf));
-          if (!(await actOn(id, () => dropOn(items, remove)))) handing.current = null;
+          const refused = items.filter((i) => i.action === "refused");
+          if (refused.length) toast.info(t("servers.mods.cantGo", { server: name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+          const updates = ready.filter((u) => !refused.some((i) => holds(u, i)));
+          if (!updates.length) return;
+          handOver(updates);
+          if (!(await actOn(id, () => dropOn(items.filter((i) => updates.some((u) => holds(u, i))), updates)))) handing.current = null;
         } catch (e) {
           handing.current = null;
           toast.error(e, t("servers.rented.planFailed"));

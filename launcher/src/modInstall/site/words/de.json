@@ -12,6 +12,8 @@
     "pulled": "kiln.nexus hat {name} {version} zurückgezogen.",
     "update": "Aktualisiere auf {to}.",
     "back": "Geh auf {to} zurück oder entferne die Mod.",
+    "backOnly": "Geh auf {to} zurück.",
+    "far": "Von einem Server auf einem anderen Computer kann Kiln sie nicht entfernen. Entferne sie dort von Hand.",
     "remove": "Entferne die Mod.",
     "stays": "Version {to} ist da, aber du wolltest bei dieser bleiben. Wähle „{ask}“, um sie zu bekommen.",
     "itself": "Kiln entfernt die Mod nicht von selbst.",
@@ -65,6 +67,11 @@
   "undo": {
     "returns": "Kommt zurück, weil das Update es herausgenommen hat: {names}"
   },
+  "server": {
+    "recalled": "Dieses Update wurde vor dem Neustart des Servers zurückgezogen, deshalb hat Kiln es zurückgenommen. Der Server bleibt, wie er ist.",
+    "pulled": "Dieses Update wurde zurückgezogen. Nimm es zurück, bevor der Server neu startet.",
+    "wentDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder auf den Server."
+  },
   "wait": {
     "beta": "Es ist eine Beta."
   },
@@ -102,7 +109,8 @@
     },
     "into": "Kommt in",
     "servers": "Server",
-    "otherServers": "Ein Server auf einem anderen Computer bekommt seine Mods auf seiner eigenen Seite.",
+    "otherServers": "Diese Server bekommen ihre Mods auf ihrer eigenen Seite: {names}",
+    "farServer": "Kiln kann {name} von hier aus nicht auf einen Server auf einem anderen Computer legen. Wie es geht, steht auf der Mods-Seite des Servers.",
     "row": {
       "same": "Du hast diese Version schon.",
       "inLibrary": "Du hast sie schon.",
