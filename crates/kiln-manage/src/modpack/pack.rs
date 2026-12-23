@@ -1,5 +1,7 @@
-//! Crucible packs: format 2 of `kiln-modpack.json` (a `.kilnpack` zip) and the instances they install as.
-//! Docs: docs/kiln/launcher/crucible.md; schema: schema/kiln-modpack.schema.json (format 2).
+//! Crucible packs: formats 2 and 3 of `kiln-modpack.json` (a `.kilnpack` zip) and the instances they install as.
+//! Docs: docs/kiln/launcher/crucible.md; schema: schema/kiln-modpack.schema.json (formats 2 and 3).
+//! Format 3 is format 2 where a mod may name a version published on kiln.nexus (`mods[].source`) instead of carrying
+//! its files. It is read and checked here; this version installs none of it ([`installable`]).
 //!
 //! A pack is a profile made shareable: every mod it needs (pinned by kdh1, the files inside), plus the pack's own layer:
 //! a data-only Kiln mod that loads after its mods, config overrides (merge patches, INI keys, whole files), the switches
@@ -34,6 +36,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub const FORMAT: u32 = 2;
+/// The format of a pack with at least one mod that points to kiln.nexus (`mods[].source`); every other pack stays
+/// [`FORMAT`] ([`format_of`]).
+pub const FORMAT_POINTED: u32 = 3;
+/// The only `mods[].source.type` there is.
+pub const SOURCE_KILN_NEXUS: &str = "kiln.nexus";
 pub const KIND: &str = "pack";
 /// File extension of a pack (MIME application/vnd.kiln.pack+zip).
 pub const EXTENSION: &str = "kilnpack";
@@ -123,6 +130,28 @@ pub struct StoredFile {
     pub url: Option<String>,
 }
 
+/// Where a mod's files are when the pack does not carry them: a version published on kiln.nexus (format 3). The
+/// version's whole file (`sha256`, `size`) may hold more mods than the entry names; several entries may name one version.
+/// The zip holds nothing under such an entry's `path`, and the entry has no `file`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModSource {
+    /// [`SOURCE_KILN_NEXUS`]; anything else needs a newer Kiln.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The project's address word, for messages and the link to its page only: which mod it is comes from the version.
+    #[serde(default)]
+    pub project: String,
+    /// The version's id (`mv_…`).
+    #[serde(default)]
+    pub version: String,
+    /// Of the version's file, as the site gives it out.
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
 /// Attribution of a mod (required for public packs on Crucible).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +191,9 @@ pub struct PackMod {
     pub file: Option<StoredFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit: Option<Credit>,
+    /// The files are a version on kiln.nexus, not in the pack (format 3); never beside `file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ModSource>,
 }
 
 impl PackMod {
@@ -182,7 +214,7 @@ impl PackMod {
 
 /// The version and name the pack recorded for each of `mods`: an entry whose files name neither (an add-on,
 /// crate::addons) gets them, so it is the entry the pack's profile names.
-fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
+pub(super) fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
     crate::library::ImportHints { entries: mods.map(|m| (m.library_ref(), m.name.clone())).collect(), ..Default::default() }
 }
 
@@ -265,7 +297,7 @@ pub struct CrucibleRef {
     pub code: Option<String>,
 }
 
-/// `kiln-modpack.json` format 2 (schema/kiln-modpack.schema.json).
+/// `kiln-modpack.json` format 2 or 3 (schema/kiln-modpack.schema.json).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackIndex {
@@ -319,6 +351,21 @@ impl PackIndex {
     }
 }
 
+/// The format an index with these mods is written as: [`FORMAT_POINTED`] when one points to kiln.nexus, else
+/// [`FORMAT`].
+pub fn format_of(mods: &[PackMod]) -> u32 {
+    if mods.iter().any(|m| m.source.is_some()) { FORMAT_POINTED } else { FORMAT }
+}
+
+/// Every way of installing a pack asks this before it writes anything: a pack with a mod on kiln.nexus is refused,
+/// because nothing here downloads from there yet.
+pub fn installable(ix: &PackIndex) -> Result<()> {
+    if ix.mods.iter().any(|m| m.source.is_some()) {
+        return Err(err(ErrorCode::Unsupported, "This pack gets some of its mods from kiln.nexus, which this version of Kiln can't install yet: update Kiln."));
+    }
+    Ok(())
+}
+
 /// The zip folder of a mod.
 pub fn mod_path(kind: ModKind, id: &str) -> String {
     format!("{MODS_DIR}/{}/{id}", kind.as_str())
@@ -364,11 +411,53 @@ fn sha256_ok(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+/// A project's address word as a link may hold it.
+fn address_word_ok(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-')
+}
+
+/// `mv_` and lower case letters and digits.
+fn version_id_ok(s: &str) -> bool {
+    s.len() <= 64 && s.strip_prefix("mv_").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+}
+
+/// What is wrong with `m`'s `source` (format 3).
+fn source_problems<'a>(m: &'a PackMod, s: &'a ModSource, files: &mut BTreeMap<&'a str, (&'a str, u64)>, problems: &mut Vec<String>) {
+    if m.file.is_some() {
+        problems.push(format!("mod {}: file and source never stand together", m.id));
+    }
+    if !address_word_ok(&s.project) {
+        problems.push(format!("mod {}: source.project {:?} is not a project's address word", m.id, s.project));
+    }
+    if !version_id_ok(&s.version) {
+        problems.push(format!("mod {}: source.version {:?} is not a version id (mv_…)", m.id, s.version));
+    }
+    if !sha256_ok(&s.sha256) {
+        problems.push(format!("mod {}: source.sha256", m.id));
+    }
+    if s.size == 0 || s.size > MAX_FILE {
+        problems.push(format!("mod {}: source.size is 1 to {MAX_FILE} bytes", m.id));
+    }
+    // one version has one file: entries that name it say the same of it
+    let said = (s.sha256.as_str(), s.size);
+    if *files.entry(s.version.as_str()).or_insert(said) != said {
+        problems.push(format!("mod {}: source.sha256 and source.size differ from another mod's of version {}", m.id, s.version));
+    }
+}
+
 /// The index's own rules (before any file is looked at): every problem, as a Schema error.
 pub fn check_index(ix: &PackIndex) -> Result<()> {
+    // a kind of source from a later Kiln: nothing else about it can be judged here
+    if let Some(s) = ix.mods.iter().filter_map(|m| m.source.as_ref()).find(|s| s.kind != SOURCE_KILN_NEXUS) {
+        return Err(err(ErrorCode::Unsupported, format!("{}: a mod's source {:?} needs a newer Kiln", super::MANIFEST, s.kind)));
+    }
     let mut problems = Vec::new();
-    if ix.format != FORMAT {
-        problems.push(format!("format {} (this is format {FORMAT})", ix.format));
+    let pointed = ix.mods.iter().any(|m| m.source.is_some());
+    match ix.format {
+        FORMAT if pointed => problems.push(format!("mods[].source needs format {FORMAT_POINTED}")),
+        FORMAT_POINTED if !pointed => problems.push(format!("format {FORMAT_POINTED} without a mods[].source (such a pack is format {FORMAT})")),
+        FORMAT | FORMAT_POINTED => {}
+        n => problems.push(format!("format {n} (this is format {FORMAT} or {FORMAT_POINTED})")),
     }
     if ix.kind != KIND {
         problems.push(format!("kind {:?} (must be pack)", ix.kind));
@@ -383,7 +472,11 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
         problems.push(format!("version {:?} is not SemVer", ix.version));
     }
     let mut seen = BTreeSet::new();
+    let mut version_files = BTreeMap::new();
     for m in &ix.mods {
+        if let Some(s) = &m.source {
+            source_problems(m, s, &mut version_files, &mut problems);
+        }
         let path_ok = if m.kind == ModKind::Plugin {
             m.path.strip_prefix("mods/plugin/").is_some_and(|f| !f.contains('/') && f.to_ascii_lowercase().ends_with(".dll")) && valid_rel(&m.path)
         } else {
@@ -477,6 +570,17 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
 
 // ================================================================================================= reading a pack
 
+/// What a reader does with a mod the pack points to (`source`, format 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pointed {
+    /// A way into an install: the pack is refused before anything is written ([`installable`]).
+    Refuse,
+    /// Reading the pack: the zip holds no file of such a mod, and it is in [`ReadPack::absent`].
+    Absent,
+    /// The pack check put the files under its path itself: read like any carried mod.
+    Filled,
+}
+
 /// A verified pack: its index, its overrides' bytes, and the zip's sha256 and size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadPack {
@@ -486,8 +590,8 @@ pub struct ReadPack {
     pub size: u64,
     /// Ids of the mods (and the layer) with code files in them (.dll, .exe, .so, .lua, scripts).
     pub code: BTreeSet<String>,
-    /// Mods the zip leaves out (a pack put together for one side lacks the mods the other side alone uses): only those
-    /// the reader allowed ([`read_partial`]).
+    /// Mods the zip leaves out: those on kiln.nexus (their files are never in the zip), and those the reader allowed
+    /// ([`read_partial`]: a pack put together for one side lacks the mods the other side alone uses).
     pub absent: BTreeSet<String>,
 }
 
@@ -585,13 +689,14 @@ pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKin
         e.take(4 << 20).read_to_end(&mut b)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
-            Some(2) => {}
+            Some(2 | 3) => {}
             Some(n) => return Err(err(ErrorCode::Unsupported, format!("{} format {n} is not a Crucible pack", super::MANIFEST))),
             None => return Err(err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST))),
         }
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
     };
     check_index(&index)?;
+    installable(&index)?;
     // an entry's mod by one lookup: a plugin is its file (mods/plugin/<file>.dll), any other mod its folder
     // (mods/<kind>/<id>/..., check_index pins the path); kind and id, as one id may be two kinds' mods
     let owners: BTreeMap<&str, &PackMod> = index.mods.iter().map(|m| (m.path.as_str(), m)).collect();
@@ -639,14 +744,44 @@ pub(super) fn missing_mod(id: &str) -> Error {
 /// carry is checked as always.
 #[cfg(feature = "zip")]
 pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
-    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true)
+    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, Pointed::Absent)
+}
+
+/// [`read_partial`] of a zip whose pointed-to mods the caller put in ([`Pointed::Filled`]): the pack check.
+#[cfg(feature = "zip")]
+pub(super) fn read_filled(zip_file: &Path, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
+    read_inner(zip_file, None, extract_to, absent_ok, &|_| true, Pointed::Filled)
+}
+
+/// [`read_partial`] for a way into an install: a pack with a pointed-to mod is refused, nothing written.
+fn read_to_install(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
+    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, Pointed::Refuse)
+}
+
+/// [`installable`] of a pack file, for a way in that writes something before it reads the pack. A file that is no
+/// readable index is left to the read that follows, which says what is wrong with it.
+#[cfg(feature = "zip")]
+fn refuse_pointed(zip_file: &Path) -> Result<()> {
+    use std::io::Read;
+    let index = || -> Option<PackIndex> {
+        let mut a = open_pack_zip(zip_file).ok()?;
+        let mut b = Vec::new();
+        a.by_name(super::MANIFEST).ok()?.take(4 << 20).read_to_end(&mut b).ok()?;
+        serde_json::from_slice(&b).ok()
+    };
+    index().map_or(Ok(()), |ix| installable(&ix))
+}
+
+#[cfg(not(feature = "zip"))]
+fn refuse_pointed(_: &Path) -> Result<()> {
+    Ok(())
 }
 
 /// [`read_partial`] that unpacks (into `extract_to`) only the files of the mods `extract` names and the layer's: every
 /// entry is still checked and hashed as always. An update unpacks only what the Library lacks.
 #[cfg(feature = "zip")]
-fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool)
-    -> Result<ReadPack> {
+fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
+    pointed: Pointed) -> Result<ReadPack> {
     use std::io::{Read, Write};
     let (have_sha, size) = crate::hash::sha256_file(zip_file).map_err(|e| e.with_detail(zip_file.display().to_string()))?;
     if let Some(want) = sha256 && !have_sha.eq_ignore_ascii_case(want) {
@@ -660,7 +795,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         e.take(4 << 20).read_to_end(&mut b)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
-            Some(2) => {}
+            Some(2 | 3) => {}
             Some(1) => return Err(err(ErrorCode::Unsupported, "this is a server modpack (format 1), not a Crucible pack: install it from the server's offer")),
             Some(n) => return Err(err(ErrorCode::Unsupported, format!("{} format {n} is newer than this launcher: update Kiln", super::MANIFEST))),
             None => return Err(err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST))),
@@ -668,6 +803,9 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
     };
     check_index(&index)?;
+    if pointed == Pointed::Refuse {
+        installable(&index)?;
+    }
     // which mods' files are unpacked (asked once per mod, not per entry)
     let unpack: Vec<bool> = index.mods.iter().map(|m| extract_to.is_some() && extract(m)).collect();
     if let Some(dir) = extract_to {
@@ -779,6 +917,13 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
     let mut absent = BTreeSet::new();
     for (k, m) in index.mods.iter().enumerate() {
         let rs = recs.remove(&k).unwrap_or_default();
+        if m.source.is_some() && pointed != Pointed::Filled {
+            if !rs.is_empty() {
+                return Err(err(ErrorCode::Refused, format!("mod {} is on kiln.nexus by its index, yet the pack carries files for it", m.id)));
+            }
+            absent.insert(m.id.clone());
+            continue;
+        }
         if rs.is_empty() {
             if absent_ok(m) {
                 absent.insert(m.id.clone());
@@ -822,9 +967,14 @@ pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&P
 }
 
 #[cfg(not(feature = "zip"))]
-fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool)
-    -> Result<ReadPack> {
-    let _ = extract;
+fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
+    pointed: Pointed) -> Result<ReadPack> {
+    let _ = (extract, pointed);
+    read_partial(zip_file, sha256, extract_to, absent_ok)
+}
+
+#[cfg(not(feature = "zip"))]
+fn read_to_install(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
     read_partial(zip_file, sha256, extract_to, absent_ok)
 }
 
@@ -1282,6 +1432,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 env,
                 file: None,
                 credit: req.credits.get(&m.id).cloned(),
+                source: None,
             });
         }
     }
@@ -1301,7 +1452,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     }
     let kiln_ids: Vec<String> = mods.iter().filter(|m| m.kind == ModKind::Kiln).map(|m| m.id.clone()).collect();
     let mut index = PackIndex {
-        format: FORMAT,
+        format: format_of(&mods),
         kind: KIND.into(),
         id,
         name,
@@ -1555,6 +1706,7 @@ pub fn lacking(dirs: &DataDirs, ix: &PackIndex) -> Result<Vec<(String, StoredFil
 
 /// [`lacking`] without the mods `skip` names (`client_skips`: what a game client downloads).
 pub fn lacking_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool) -> Result<Vec<(String, StoredFile)>> {
+    installable(ix)?;
     let mut out = Vec::new();
     for (id, lr, file) in parts(ix) {
         if ix.mods.iter().any(|m| m.id == id && m.kind == lr.kind && skip(m)) {
@@ -1571,6 +1723,7 @@ pub fn lacking_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> b
 /// [`lacking_for`] as an update asks it: a mod counts as there when the Library has it as imported ([`library_has_mod`]:
 /// its record and the cheap changed check, never every file), the layer (small) when it hashes to its name.
 pub fn lacking_cheap(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool) -> Result<Vec<(String, StoredFile)>> {
+    installable(ix)?;
     let mut out = Vec::new();
     for (id, lr, file) in parts(ix) {
         let have = match ix.mods.iter().find(|m| m.id == id && m.kind == lr.kind) {
@@ -1596,7 +1749,7 @@ fn parts(ix: &PackIndex) -> Vec<(String, LibraryRef, Option<StoredFile>)> {
 }
 
 /// A Library entry's files when it is there and still hashes to its name: (zip-relative files).
-fn library_part(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<(String, PathBuf)>> {
+pub(super) fn library_part(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<(String, PathBuf)>> {
     let at = crate::library::path_of(dirs, r).ok()?;
     if r.kind == ModKind::Plugin {
         let name = at.file_name()?.to_str()?.to_string();
@@ -1627,6 +1780,7 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
     -> Result<Assembled> {
     use std::io::Write;
     check_index(ix)?;
+    installable(ix)?;
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
@@ -1789,7 +1943,7 @@ pub struct PackPreview {
 
 /// What the install preview shows (nothing is imported).
 pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result<PackPreview> {
-    let r = read_partial(zip_file, sha256, None, &client_skips)?;
+    let r = read_to_install(zip_file, sha256, None, &client_skips)?;
     let mut missing = Vec::new();
     let mut present = Vec::new();
     let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
@@ -1984,7 +2138,7 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        let r = read_to_install(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
@@ -2058,7 +2212,7 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want);
+    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, Pointed::Refuse);
     let read = match read {
         Ok(r) => r,
         Err(e) => {
@@ -2377,6 +2531,7 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
             }
         }
     }
+    refuse_pointed(zip_file)?;
     progress.report(Some(0.0), "backing up");
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
     let backup = backup_profile(dirs, pid)?;
@@ -2901,7 +3056,7 @@ pub(crate) fn plan_update_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha2
     may_lack: &dyn Fn(&PackMod) -> bool) -> Result<UpdatePlan> {
     let profile = crate::profile::get(dirs, pid)?;
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
-    let r = read_partial(zip_file, sha256, None, &|m| client_skips(m) || may_lack(m))?;
+    let r = read_to_install(zip_file, sha256, None, &|m| client_skips(m) || may_lack(m))?;
     same_pack(&inst, &r.index)?;
     Ok(compute(dirs, &profile, &inst, &r, zip_file, optional)?.plan)
 }
@@ -3576,7 +3731,7 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
     let want: BTreeSet<(ModKind, String)> = parts.iter().map(|(_, lr, _)| (lr.kind, lr.id.clone())).collect();
     let wanted = |m: &PackMod| want.contains(&(m.kind, m.id.clone()));
     progress.report(Some(0.1), "checking the pack");
-    let checked = read_partial(zip_file, sha256, None, &|m| !wanted(m))?;
+    let checked = read_to_install(zip_file, sha256, None, &|m| !wanted(m))?;
     let ix = &checked.index;
     if !same_version(ix, &base) {
         return Err(err(ErrorCode::Refused, format!("That file is {} {}, not the {} {} this profile has installed.", ix.name, ix.version, base.name, base.version)));

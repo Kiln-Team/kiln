@@ -903,6 +903,13 @@ pub fn verify(zip_file: &Path, sha256: Option<&str>) -> Result<ModpackManifest> 
         if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT)) {
             return Err(err(ErrorCode::Unsupported, "this is a Crucible pack (format 2), not a server modpack: install it as a pack"));
         }
+        // a pack that points to mods on kiln.nexus, dropped where a server's modpack is read: the same words as any
+        // other way in
+        if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT_POINTED))
+            && let Ok(ix) = serde_json::from_value::<pack::PackIndex>(v.clone())
+        {
+            pack::installable(&ix)?;
+        }
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?
     };
     if manifest.format != 1 {

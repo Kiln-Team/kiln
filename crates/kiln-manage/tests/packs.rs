@@ -1066,3 +1066,170 @@ fn a_client_only_mod_a_pack_lists_for_the_server_is_named_as_left_out() {
     assert!(!server.join("kiln/mods/hud-tweaks").exists());
     assert_eq!(r.left_out, ["hud-tweaks"], "{r:?}");
 }
+
+// ------------------------------------------------------------------------- format 3: mods the pack points to
+
+/// The format-2 example of the schema (today's fixture).
+fn example() -> (Vec<u8>, pack::PackIndex) {
+    let raw = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/examples/kiln-pack.json")).unwrap();
+    let ix = serde_json::from_slice(&raw).unwrap();
+    (raw, ix)
+}
+
+/// The pack's mod `id` points to a version on kiln.nexus instead of being carried: format 3.
+fn point(ix: &mut pack::PackIndex, id: &str) {
+    ix.format = 3;
+    let m = ix.mods.iter_mut().find(|m| m.id == id).unwrap();
+    m.file = None;
+    m.source = Some(pack::ModSource { kind: "kiln.nexus".into(), project: id.into(), version: "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        sha256: "a".repeat(64), size: 100 });
+}
+
+#[test]
+fn a_format_2_pack_is_read_and_written_byte_for_byte() {
+    let (raw, ix) = example();
+    pack::check_index(&ix).unwrap();
+    pack::installable(&ix).unwrap();
+    assert_eq!(pack::format_of(&ix.mods), 2);
+    let mut out = serde_json::to_vec_pretty(&ix).unwrap();
+    out.push(b'\n');
+    assert_eq!(String::from_utf8(out).unwrap(), String::from_utf8(raw).unwrap());
+}
+
+#[test]
+fn format_3_is_for_packs_that_point_to_kiln_nexus_and_only_those() {
+    let mut p = example().1;
+    point(&mut p, "kiln-auto-loot");
+    pack::check_index(&p).unwrap();
+    assert_eq!(pack::format_of(&p.mods), 3);
+    // written with the entry's source and no file, and read back the same
+    let v = serde_json::to_value(&p).unwrap();
+    assert_eq!(v["format"], 3);
+    assert_eq!(v["mods"][0]["source"], serde_json::json!({ "type": "kiln.nexus", "project": "kiln-auto-loot",
+        "version": "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa", "sha256": "a".repeat(64), "size": 100 }));
+    assert!(v["mods"][0].get("file").is_none() && v["mods"][1].get("source").is_none());
+    assert_eq!(serde_json::from_value::<pack::PackIndex>(v).unwrap(), p);
+
+    let wrong = |change: &dyn Fn(&mut pack::PackIndex), says: &str| {
+        let mut bad = p.clone();
+        change(&mut bad);
+        let e = pack::check_index(&bad).unwrap_err();
+        assert!(e.message.contains(says), "{says:?}: {}", e.message);
+    };
+    fn src(p: &mut pack::PackIndex) -> &mut pack::ModSource {
+        p.mods[0].source.as_mut().unwrap()
+    }
+    wrong(&|p| p.format = 2, "needs format 3");
+    wrong(&|p| p.mods[0].source = None, "without a mods[].source");
+    wrong(&|p| p.format = 4, "format 4");
+    wrong(&|p| p.mods[0].file = Some(pack::StoredFile { sha256: "b".repeat(64), size: 1, url: None }), "never stand together");
+    wrong(&|p| src(p).project = "Not A Word".into(), "address word");
+    wrong(&|p| src(p).version = "1.0.0".into(), "version id");
+    wrong(&|p| src(p).sha256 = "zz".into(), "source.sha256");
+    wrong(&|p| src(p).size = 0, "source.size");
+    wrong(&|p| src(p).size = pack::MAX_FILE + 1, "source.size");
+    // a kind of source from a later Kiln, whatever else it says
+    let mut later = serde_json::to_value(&p).unwrap();
+    later["mods"][0]["source"] = serde_json::json!({ "type": "elsewhere" });
+    let e = pack::check_index(&serde_json::from_value(later).unwrap()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(e.message.contains("needs a newer Kiln"), "{}", e.message);
+    // several mods of one version name one file
+    let mut two = p.clone();
+    point(&mut two, "minimap");
+    pack::check_index(&two).unwrap();
+    two.mods[2].source.as_mut().unwrap().size = 101;
+    let e = pack::check_index(&two).unwrap_err();
+    assert!(e.message.contains("differ from another mod's"), "{}", e.message);
+}
+
+/// `built` with its mod `id` pointed to kiln.nexus: format 3, and no file of it in the zip.
+fn pointed_copy(built: &Path, to: &Path, id: &str) {
+    use std::io::{Read, Write};
+    let mut src = zip::ZipArchive::new(std::fs::File::open(built).unwrap()).unwrap();
+    let mut w = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let gone = format!("mods/kiln/{id}/");
+    for i in 0..src.len() {
+        let mut e = src.by_index(i).unwrap();
+        let name = e.name().unwrap().to_string();
+        if name.starts_with(&gone) {
+            continue;
+        }
+        let mut data = Vec::new();
+        e.read_to_end(&mut data).unwrap();
+        if name == "kiln-modpack.json" {
+            let mut ix: pack::PackIndex = serde_json::from_slice(&data).unwrap();
+            point(&mut ix, id);
+            data = serde_json::to_vec_pretty(&ix).unwrap();
+        }
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&data).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+#[test]
+fn no_way_in_installs_a_pack_that_points_to_kiln_nexus() {
+    let t = tmp("pointed");
+    let creator_dirs = DataDirs::at(t.0.join("creator"));
+    let pid = creator(&creator_dirs, &t.0);
+    let built = pack::build(&creator_dirs, &request(&pid, &t.0, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap();
+    let three = t.0.join("three.kilnpack");
+    pointed_copy(&built.file, &three, "alpha");
+
+    // reading it is fine, and says which mod is not in it
+    let read = pack::read(&three, None, None).unwrap();
+    assert_eq!(read.index.format, 3);
+    assert_eq!(read.absent.iter().collect::<Vec<_>>(), ["alpha"]);
+    assert_eq!(pack::peek_format(&three).unwrap(), 3);
+
+    fn refused(what: &str, e: kiln_manage::Error) {
+        assert_eq!(e.code, ErrorCode::Unsupported, "{what}: {e:?}");
+        assert!(e.message.contains("kiln.nexus") && e.message.contains("update Kiln"), "{what}: {}", e.message);
+    }
+    // a friend's launcher
+    let dirs = DataDirs::at(t.0.join("friend"));
+    let from = |file: &Path| ModpackSource::Path { path: file.to_path_buf(), sha256: None };
+    let request_of = |file: &Path| InstallRequest { source: from(file), consent: true, allow_http: false, name: None, optional: BTreeMap::new(), activate: None };
+    refused("inspect", pack::inspect(&dirs, &three, None).unwrap_err());
+    refused("install", pack::install(&dirs, None, &request_of(&three), &mut NoProgress).unwrap_err());
+    refused("server modpack reader", modpack::verify(&three, None).unwrap_err());
+    // what a download from Crucible would ask for and put together
+    let ix = read.index.clone();
+    refused("lacking", pack::lacking(&dirs, &ix).unwrap_err());
+    refused("lacking_cheap", pack::lacking_cheap(&dirs, &ix, &|_| false).unwrap_err());
+    let assembled = t.0.join("assembled.kilnpack");
+    refused("assemble", pack::assemble(&dirs, &ix, &BTreeMap::new(), &BTreeMap::new(), &assembled).unwrap_err());
+    assert!(!assembled.exists());
+    // the server part
+    let server = t.0.join("server");
+    put(&server, "enshrouded_server.json", br#"{ "name": "Isles", "queryPort": 15637, "gameSettings": {} }"#);
+    let inst = kiln_manage::server::instance::steam_instance("pack-pointed", &server, None);
+    let sreq = pack::ServerInstallRequest { source: from(&three), consent: true, allow_http: false, optional: BTreeMap::new(), settings: true,
+        modpack_out: None, answers: Default::default() };
+    refused("install_server", pack::install_server(&dirs, &inst, &sreq, &mut NoProgress).unwrap_err());
+    refused("plan_server", pack::plan_server(&dirs, &inst, &sreq, &mut NoProgress).unwrap_err());
+    // nothing was written by any of them
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+    assert!(pack::instances(&dirs).unwrap().is_empty());
+    assert!(!dirs.root.join("modpacks").exists());
+    assert!(!server.join("kiln").exists());
+
+    // the creator's own profile: refused before the backups an update takes first
+    refused("update_own", pack::update_own(&creator_dirs, &pid, &three, None, &mut NoProgress).unwrap_err());
+    assert!(!creator_dirs.backups().exists());
+
+    // an installed format-2 copy neither updates to it nor is repaired from it
+    let done = pack::install(&dirs, None, &request_of(&built.file), &mut NoProgress).unwrap();
+    let ip = done.profile.id.clone();
+    let up = UpdateRequest { profile: ip.clone(), source: from(&three), consent: true, allow_http: false, optional: BTreeMap::new(),
+        resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: vec![] };
+    refused("update", pack::update(&dirs, &up, &mut NoProgress).unwrap_err());
+    refused("plan_update", pack::plan_update(&dirs, &ip, &three, None, &BTreeMap::new()).unwrap_err());
+    refused("stage_update", pack::stage_update(&dirs, &ip, &three, None, &|_| false, &mut NoProgress).unwrap_err());
+    let alpha = done.profile.mods.kiln.iter().find(|m| m.id == "alpha").unwrap();
+    let alpha = LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: alpha.id.clone(), version: alpha.version.clone(), hash: alpha.hash.clone() };
+    std::fs::remove_dir_all(library::path_of(&dirs, &alpha).unwrap()).unwrap();
+    refused("repair_from", pack::repair_from(&dirs, &ip, &three, None, &mut NoProgress).unwrap_err());
+    assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.0.0");
+}
