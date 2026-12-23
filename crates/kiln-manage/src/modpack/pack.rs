@@ -3423,7 +3423,7 @@ pub struct Queued {
     pub queued: String,
     /// Why it did not go in when it was last tried (a mod the pack links to can't be had now): it keeps waiting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
+    pub why: Option<super::linked::Held>,
 }
 
 /// Remembers an update for when the game is closed (one per instance: a later one replaces it, and the thin pack the
@@ -3545,7 +3545,7 @@ pub struct UpdateOutcome {
     pub took_ms: u64,
     /// The waiting update stays waiting, and why: the profile is as it was, Play goes on with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held: Option<String>,
+    pub held: Option<super::linked::Held>,
 }
 
 /// After an update: the profile written into each game it is loaded on (the game folder is ready, Play just starts).
@@ -3633,8 +3633,9 @@ pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameIns
         Ok(r) => r,
         // a linked mod: nothing changed, the game starts with the version it has, and the pack's row says why
         Err(e) if super::linked::is_about(&e) => {
-            queue(dirs, pid, &Queued { why: Some(e.message.clone()), ..q.clone() })?;
-            return Ok(UpdateOutcome { held: Some(e.message), ..empty_outcome() });
+            let held = super::linked::Held { message: e.message, detail: e.detail };
+            queue(dirs, pid, &Queued { why: Some(held.clone()), ..q.clone() })?;
+            return Ok(UpdateOutcome { held: Some(held), ..empty_outcome() });
         }
         Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::NotFound) => {
             unqueue(dirs, pid);
@@ -3692,6 +3693,9 @@ pub struct Lacking {
     pub names: Vec<String>,
     /// Bytes to download (the stored archives' sizes the index gives; a pack file's own mods are read from the file).
     pub download: u64,
+    /// How many of `missing` the pack links to: with that many of all, no pack file is needed for a repair.
+    #[serde(default)]
+    pub linked: usize,
 }
 
 impl Lacking {
@@ -3767,6 +3771,7 @@ pub fn lacking_of(dirs: &DataDirs, pid: &str) -> Result<Lacking> {
         names: parts.iter().map(|(_, lr, _)| name(lr)).collect(),
         download: parts.iter().map(|(_, _, f)| f.as_ref().map_or(0, |f| f.size)).fold(0u64, u64::saturating_add)
             .saturating_add(super::linked::bytes(base.mods.iter().filter(|m| parts.iter().any(|(id, lr, _)| id == &m.id && lr.kind == m.kind)))),
+        linked: parts.iter().filter(|(id, lr, _)| base.mods.iter().any(|m| &m.id == id && m.kind == lr.kind && m.source.is_some())).count(),
         missing: parts.into_iter().map(|(_, lr, _)| lr).collect(),
     })
 }
@@ -3886,7 +3891,15 @@ pub fn repair_linked(dirs: &DataDirs, pid: &str, progress: &mut dyn Progress) ->
     let (inst, base, parts) = lacking_parts(dirs, pid)?;
     let needs = needs_of(&base, &|m| parts.iter().any(|(id, lr, _)| id == &m.id && lr.kind == m.kind).then_some(true));
     let downloaded = super::linked::bytes(super::linked::lacking(dirs, &needs).iter().map(|n| n.m));
-    let imported = super::linked::bring(dirs, &base, &needs, progress)?;
+    let imported = match super::linked::bring(dirs, &base, &needs, progress) {
+        // an optional one that can't be had stays missing: the others come back
+        Err(e) if !super::linked::only_optional(&e).is_empty() => {
+            let gone = super::linked::only_optional(&e);
+            let rest: Vec<_> = needs.iter().filter(|n| !gone.iter().any(|g| g.kind == n.m.kind && g.id == n.m.id)).copied().collect();
+            super::linked::bring(dirs, &base, &rest, progress)?
+        }
+        other => other?,
+    };
     let left = lacking_of(dirs, pid)?.missing;
     progress.report(Some(1.0), &format!("{} of {} back in the Library", parts.len() - left.len(), parts.len()));
     Ok(RepairResult { profile: pid.into(), version: inst.version, imported, downloaded, left })
@@ -3977,6 +3990,9 @@ pub struct ServerInstallResult {
     pub settings: bool,
     /// Mods a server does not take (their kind has no server folder; 0.2.0-dev.32.25: or made for the game client only), by id.
     pub left_out: Vec<String>,
+    /// Optional mods the pack links to that can't be had, left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<super::linked::CantHave>,
     pub modpack: Option<super::BuiltModpack>,
     /// (0.2.0-dev.32.25) The launcher's mods the pack leaves out, taken off into the launcher's backups (never deleted):
     /// `backup` is what Undo puts back (server::manage::undo); `kept`: the ones the player kept.
@@ -4000,6 +4016,9 @@ pub struct ServerInstallPlan {
     pub plan: crate::server::manage::ExactPlan,
     /// Mods a server does not take (their kind has no server folder), by id.
     pub left_out: Vec<String>,
+    /// Optional mods the pack links to that can't be had: the server gets the pack without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<super::linked::CantHave>,
 }
 
 /// Puts the server part of a pack on a local server: its server mods (env.server not unsupported, optional ones as
@@ -4017,7 +4036,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }
-    let (r, imported, refs, mut left_out) = server_part(dirs, req, progress)?;
+    let ServerPart { r, imported, refs, mut left_out, gone, choices } = server_part(dirs, req, progress)?;
     // (0.2.0-dev.32.25 review) what can fail on the pack's content (an override that does not merge into the server's
     // config file, game settings its settings file does not take) fails here, before a mod comes off
     let overrides = merged_overrides(&dir.join("kiln/config"), &r, &|s| s.for_server())?;
@@ -4027,7 +4046,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     }
     // what goes on new is asked about as new, what the server has already as what it has
     let goes_on = crate::server::manage::exact_plan(dirs, server, &refs)?.add;
-    let used = |m: &PackMod| placed_on_server(m, &req.optional).then(|| !goes_on.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id));
+    let used = |m: &PackMod| placed_on_server(m, &choices).then(|| !goes_on.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id));
     super::linked::check_again(&r.index.name, &needs_of(&r.index, &used))?;
     progress.report(Some(0.82), "placing the mods on the server");
     // (0.2.0-dev.32.25) the launcher's mods the pack leaves out go into the launcher's backups, never a plain delete, and
@@ -4071,22 +4090,46 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     };
     progress.report(Some(1.0), &format!("pack {} {} placed on the server", r.index.name, r.index.version));
     Ok(ServerInstallResult { mods, imported, overrides, settings, left_out, modpack, removed: placed.removed, backup: placed.backup, kept: placed.kept,
-        notes: placed.notes })
+        notes: placed.notes, gone })
+}
+
+/// What [`server_part`] brought: the pack, what was imported, the entries for the server, the ids a server does not
+/// take, the optional linked mods left out because they can't be had, and the switches as they then stand.
+struct ServerPart {
+    r: ReadPack,
+    imported: Vec<LibraryRef>,
+    refs: Vec<LibraryRef>,
+    left_out: Vec<String>,
+    gone: Vec<super::linked::CantHave>,
+    choices: BTreeMap<String, bool>,
 }
 
 /// The server part of a pack: fetched, its server mods (env.server not unsupported, optional ones as chosen) and the
-/// layer into the Library; the pack, what was imported, the entries for the server and the ids a server does not take.
-fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
+/// layer into the Library.
+fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<ServerPart> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
-    let choices = req.optional.clone();
+    let mut choices = req.optional.clone();
+    let mut read = |choices: &BTreeMap<String, bool>, progress: &mut dyn Progress| {
+        let wanted = |m: &PackMod| placed_on_server(m, choices);
+        import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|m| wanted(m).then_some(false), progress)
+    };
+    let mut gone = Vec::new();
+    let (r, imported) = match read(&choices, progress) {
+        // (nothing went in yet: every linked mod is looked at before the first file is)
+        Err(e) if !super::linked::only_optional(&e).is_empty() => {
+            gone = super::linked::only_optional(&e);
+            choices.extend(gone.iter().map(|m| (m.id.clone(), false)));
+            read(&choices, progress)?
+        }
+        other => other?,
+    };
     let wanted = |m: &PackMod| placed_on_server(m, &choices);
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|m| wanted(m).then_some(false), progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
     let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
     if let Some(l) = &r.index.layer {
         refs.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
     }
-    Ok((r, imported, refs, left_out))
+    Ok(ServerPart { r, imported, refs, left_out, gone, choices })
 }
 
 /// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods with a server folder
@@ -4121,9 +4164,9 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 /// marked), and what the server does not take. The pack's mods go into the Library; the server does not change.
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
-    let (r, _, refs, left_out) = server_part(dirs, req, progress)?;
+    let ServerPart { r, refs, left_out, gone, .. } = server_part(dirs, req, progress)?;
     let plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
-    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out })
+    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, gone })
 }
 
 #[cfg(test)]

@@ -46,6 +46,10 @@ pub trait LinkedSource {
     /// Before these Library entries go on a server: an error keeps one out that was taken down since it came from a
     /// pack's link.
     fn check_entries(&self, refs: &[LibraryRef]) -> Result<()>;
+    /// Their pages and makers, for a window: nothing is decided by it, and what can't be read is left out.
+    fn about(&self, _needs: &[Need]) -> Vec<LinkedPage> {
+        Vec::new()
+    }
 }
 
 thread_local! {
@@ -86,6 +90,32 @@ pub struct CantHave {
     /// Other versions of it the Library has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub have: Vec<String>,
+}
+
+impl CantHave {
+    /// Of a pack's entry, for a source that says why itself.
+    pub fn of(m: &PackMod, why: &str) -> CantHave {
+        CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: m.version.clone(), why: why.to_string(),
+            optional: m.dep == Dep::Optional, have: Vec::new() }
+    }
+}
+
+/// Why something that waited did not go in: the engine's sentence, and the parts a window says in its own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+}
+
+/// A linked mod's page and who makes it, for a window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedPage {
+    pub kind: ModKind,
+    pub id: String,
+    pub maker: Option<String>,
+    pub page: String,
 }
 
 /// A source's word for why a mod can't be had, as a part of an English sentence (the launcher has its own words for
@@ -197,6 +227,12 @@ pub fn is_about(e: &Error) -> bool {
     e.detail.as_ref().and_then(|d| d.get("reason")).and_then(|r| r.as_str()).is_some_and(|r| r.starts_with("linked-"))
 }
 
+/// The mods of an error that stopped only because of optional ones: without them it can go on. Empty: it can't.
+pub fn only_optional(e: &Error) -> Vec<CantHave> {
+    let d = e.detail.as_ref().filter(|d| is_about(e) && d.get("optionalOnly").and_then(|v| v.as_bool()) == Some(true));
+    d.and_then(|d| d.get("mods")).and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default()
+}
+
 /// An error of getting or checking a linked mod, marked as one ([`is_about`]).
 fn tagged(e: Error) -> Error {
     if is_about(&e) || matches!(e.code, ErrorCode::Canceled | ErrorCode::Io) {
@@ -286,18 +322,22 @@ pub(crate) fn installed<'a>(mods: impl Iterator<Item = &'a PackMod>) {
 pub struct Survey {
     /// How many of the pack's mods are linked (those this side uses).
     pub count: usize,
-    /// What has to be downloaded for them with the switches as they stand: each version the Library lacks, once.
+    /// What has to be downloaded for them with the switches as they stand: each version the Library lacks and that
+    /// can be had, once.
     pub download: u64,
     /// The linked mods the Library lacks.
     pub missing: usize,
     /// Those of them that can't be had, with why; without a source, all of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cant: Vec<CantHave>,
-    /// Nothing could be found out (no network), in a sentence.
+    /// Nothing could be found out about the missing ones: "offline", "update-kiln" or "unchecked".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
     /// Whether this build can get linked mods at all.
     pub fetches: bool,
+    /// Where each of them is shown, when a source was there to say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<LinkedPage>,
 }
 
 /// [`Survey`] of the linked mods among `mods` (those this side uses; `on`: the ones switched on, whose files
@@ -308,20 +348,31 @@ pub fn survey<'a>(dirs: &DataDirs, pack: &str, mods: impl Iterator<Item = &'a Pa
         return None;
     }
     let missing = lacking(dirs, &needs);
-    let mut s = Survey { count: needs.len(), download: bytes(missing.iter().map(|n| n.m).filter(|m| on(m))), missing: missing.len(), ..Default::default() };
+    let mut s = Survey { count: needs.len(), missing: missing.len(), ..Default::default() };
     let source = current();
     s.fetches = source.is_some();
     match source {
         None => s.cant = missing.iter().map(|n| cant(dirs, n.m, String::new())).collect(),
-        Some(_) if missing.is_empty() => {}
-        Some(source) => match source.look(pack, &missing) {
-            Ok(gone) => {
-                s.cant = gone.into_iter()
-                    .filter_map(|(kind, id, why)| missing.iter().find(|n| n.m.kind == kind && n.m.id == id).map(|n| cant(dirs, n.m, why)))
-                    .collect();
+        Some(source) => {
+            if !missing.is_empty() {
+                match source.look(pack, &missing) {
+                    Ok(gone) => {
+                        s.cant = gone.into_iter()
+                            .filter_map(|(kind, id, why)| missing.iter().find(|n| n.m.kind == kind && n.m.id == id).map(|n| cant(dirs, n.m, why)))
+                            .collect();
+                    }
+                    Err(e) => {
+                        s.problem = Some(e.detail.as_ref().and_then(|d| d.get("why")).and_then(|w| w.as_str()).unwrap_or("unchecked").to_string());
+                    }
+                }
             }
-            Err(e) => s.problem = Some(e.message),
-        },
+            // (asked after the look, which may know the makers already; not asked when nothing could be read)
+            if s.problem.is_none() {
+                s.pages = source.about(&needs);
+            }
+        }
     }
+    let got: Vec<&PackMod> = missing.iter().map(|n| n.m).filter(|m| on(m) && !s.cant.iter().any(|c| c.kind == m.kind && c.id == m.id)).collect();
+    s.download = bytes(got.into_iter());
     Some(s)
 }
