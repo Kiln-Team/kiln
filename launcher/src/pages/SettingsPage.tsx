@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api/commands";
 import { qk, useAppInfo, useDistribution, useGame, useGameSel, useNexusEnabled, useSettings } from "../api/hooks";
 import { useCrucibleOn } from "../crucible/state";
+import { useAutomaticSettings } from "../modInstall";
 import { useLanguage, useT } from "../i18n";
 import { RouteErrorBoundary } from "../shell/ErrorBoundary";
 import { Banner, CardLevel, Kbd, Page, Select, WellInput, errorText } from "../ui";
@@ -85,13 +86,14 @@ function useSettingsCtx(): SettingsCtx {
   const dist = useDistribution();
   const nexus = useNexusEnabled();
   const crucible = useCrucibleOn();
+  const site = useAutomaticSettings().data?.site === true;
   const { game } = useGame();
   const doc = useQuery({ queryKey: qk.kilnJson(game?.id ?? ""), queryFn: () => api.configKilnRead(game!.id), enabled: !!game });
   const festive = useFestiveSwitch().offered;
   return useMemo(() => ({
-    info: info.data, settings: settings.data, dist, nexus, crucible, tauri: api.isTauri(), client: game?.kind === "client",
+    info: info.data, settings: settings.data, dist, nexus, crucible, site, tauri: api.isTauri(), client: game?.kind === "client",
     schema: doc.data?.schema, values: doc.data?.values, festive,
-  }), [info.data, settings.data, dist, nexus, crucible, game?.kind, doc.data, festive]);
+  }), [info.data, settings.data, dist, nexus, crucible, site, game?.kind, doc.data, festive]);
 }
 
 export default function SettingsPage() {

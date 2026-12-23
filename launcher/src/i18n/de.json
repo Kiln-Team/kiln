@@ -7388,6 +7388,7 @@
       "notCarried.one": "In diesem Pack fehlt {count} seiner Mods: {names}. Füge sie zu deiner Bibliothek hinzu und installiere den Pack dann noch einmal.",
       "notCarried.other": "In diesem Pack fehlen {count} seiner Mods: {names}. Füge sie zu deiner Bibliothek hinzu und installiere den Pack dann noch einmal.",
       "libraryHas": "{name} {version} (in deiner Bibliothek: {have})",
+      "librarySame": "{name} {version} (in deiner Bibliothek: dieselbe Version mit anderem Inhalt)",
       "notInLibrary": "Nicht in deiner Bibliothek",
       "notAvailable": "Nicht verfügbar",
       "addFirst": "Erst die fehlenden Mods hinzufügen",

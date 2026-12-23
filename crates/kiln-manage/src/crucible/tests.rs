@@ -1821,7 +1821,7 @@ fn walk_size(p: &Path) -> u64 {
 /// Says alpha is a version somewhere, and nothing else.
 struct OneLink;
 impl crate::modpack::linked::LinkedSource for OneLink {
-    fn look(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<Vec<(ModKind, String, String)>> {
+    fn look(&self, _: &str, _: &[crate::modpack::linked::Need], _: &dyn Fn() -> bool) -> Result<Vec<(ModKind, String, String)>> {
         Ok(Vec::new())
     }
     fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: u64, _: &mut dyn crate::task::Progress) -> Result<()> {

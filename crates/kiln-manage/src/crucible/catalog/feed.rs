@@ -56,10 +56,18 @@ pub struct FeedProject {
     pub o: Option<String>,
     /// Every identity the project holds, as (kind, mod id), its parts' too.
     pub ids: Vec<(String, String)>,
+    /// Its author asks modpacks to leave it out (`"packs": "none"`). Without the word, or with any other value, nobody
+    /// knows: an older list has none, and a value that cannot be read never makes the list unreadable.
+    #[serde(rename = "packs", default, deserialize_with = "no_packs")]
+    pub no_packs: bool,
     #[serde(deserialize_with = "required")]
     pub release: Option<FeedEntry>,
     #[serde(deserialize_with = "required")]
     pub beta: Option<FeedEntry>,
+}
+
+fn no_packs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d).is_ok_and(|v| v.as_str() == Some("none")))
 }
 
 /// An owner mark; an empty one is none.

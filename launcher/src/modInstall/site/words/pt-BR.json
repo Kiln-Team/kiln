@@ -185,6 +185,7 @@
       "linkAll": "Linkar todos que têm página",
       "choiceAria": "De onde os jogadores pegam {name}",
       "goesIn": "Esta cópia não tem página, então vai dentro do pacote.",
+      "leaveOut": "O autor pede que os pacotes não o incluam.",
       "lookFailed": "Não foi possível perguntar ao kiln.nexus quais mods têm página. {error}",
       "changeFailed": "Não foi possível mudar isso.",
       "byPage": "Da página",
@@ -214,7 +215,7 @@
       "unpublished": "ainda não foi publicado",
       "withdrawn": "o autor o retirou",
       "pulled": "foi removido",
-      "none": "o autor não quer que entre em pacotes",
+      "none": "o autor pede que os pacotes não o incluam",
       "mismatch": "o arquivo de lá não é este",
       "carry": "use o link da página no lugar",
       "linkOnly": "só pacotes por link podem contê-lo",
@@ -223,5 +224,8 @@
       "otherCopy": "a página dele não tem exatamente esta cópia"
     },
     "down": "{name} {version} foi removido do site, então o Kiln não o coloca no servidor. Nada foi alterado."
+  },
+  "settings": {
+    "statsHint": "O Crucible conta as instalações por dia de cada pacote e de cada mod. Nada sobre você é enviado."
   }
 }

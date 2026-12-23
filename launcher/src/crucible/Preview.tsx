@@ -26,7 +26,7 @@ import { compareVersions } from "../api/updates";
 import { t, useT } from "../i18n";
 import { Banner, Button, Modal, Skeleton, TextInput, Toggle, fmtBytes, runTask, toast, undoAction, useTasks } from "../ui";
 import { checksLine, coverFor, uniqueName } from "./code";
-import { cantWord, downloadFor, linkedBlock, linkedNames, switches } from "./linked";
+import { cantWord, downloadFor, linkedBlock, linkedNames, switches, libraryHas } from "./linked";
 import { packLinkedLine } from "../modInstall";
 import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
@@ -303,7 +303,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   // linked mods: the switches as the pack goes in (one that can't be had is off), and what of them is in the way
   const chosen = switches(m?.mods ?? [], optional ?? m?.optional ?? {});
   const stop = m && !m.instance ? linkedBlock(m.mods, m.linked, chosen) : null;
-  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.fresh && x.cant ? [x.cant] : [])) : [];
+  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.cant ? [x.cant] : [])) : [];
   // Install and play needs the game closed and Kiln in it; Install alone touches neither (installBlock)
   const block = installBlock(m, game, status.data) ?? fileBlock ?? stop?.text ?? null;
   const blockInstall = installBlock(m, game, status.data, false) ?? fileBlock ?? stop?.text ?? null;
@@ -327,7 +327,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const optionalMods = m?.mods.filter((x) => x.optional) ?? [];
   const sizeWord = m ? sizeLine({ ...m, download: downloadFor(m.download, m.mods, m.linked, chosen) }) : "";
   // a mod that can't be had is marked in the list, so the list is open
-  const anyCant = !!m?.mods.some((x) => x.fresh && x.cant);
+  const anyCant = !!m?.mods.some((x) => x.cant);
   useEffect(() => { if (anyCant) setShowMods(true); }, [anyCant]);
   const missing = missingCount(m);
   const repair = async () => {
@@ -475,7 +475,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
             {optionalMods.length > 0 && !m.instance && (
               <div className="kcr-optional" data-testid="crucible-optional">
                 <span className="kcr-label">{t("crucible.preview.optional")}</span>
-                {optionalMods.map((x) => (x.fresh && x.cant
+                {optionalMods.map((x) => (x.cant
                   ? <Toggle key={x.id} checked={false} disabled onChange={() => {}} label={x.name} hint={cantWord(x.cant, !!m.linked?.fetches)} />
                   : <Toggle key={x.id} checked={!!optional?.[x.id]} onChange={(on) => setOptional((o) => ({ ...(o ?? {}), [x.id]: on }))} label={x.name} />
                 ))}
@@ -572,14 +572,14 @@ export function ModList({ mods, fetches }: { mods: PreviewMod[]; fetches: boolea
             <span className="kcr-mod-sub">
               {x.author ? t("crucible.preview.modBy", { name: x.author }) : KIND_NAME[x.kind]}
               {x.source && <> · <button type="button" className="k-link" data-menu-link={x.source} onClick={() => api.appOpenUrl(x.source!).catch((e) => toast.error(e))}>{hostOf(x.source)}</button></>}
-              {x.fresh && x.cant && <> · <span className="k-tone-warn" data-testid="crucible-mod-why">{cantWord(x.cant, fetches)}
-                {x.cant.have?.length ? " · " + t("crucible.linked.libraryHas", { name: x.name, version: x.version, have: x.cant.have.join(", ") }) : ""}</span></>}
+              {x.cant && <> · <span className="k-tone-warn" data-testid="crucible-mod-why">{cantWord(x.cant, fetches)}
+                {libraryHas(x.cant) ? " · " + libraryHas(x.cant) : ""}</span></>}
             </span>
           </span>
           <span className="kcr-mod-tags">
             {x.code && <span className="k-pill k-tone-warn" title={t("crucible.preview.codeTip")}>{t("crucible.preview.codeTag")}</span>}
             {x.optional && <span className="k-pill">{t("crucible.preview.optionalTag")}</span>}
-            {x.fresh && x.cant
+            {x.cant
               ? <span className="k-pill k-tone-warn" data-testid="crucible-mod-cant">{fetches ? t("crucible.linked.notAvailable") : t("crucible.linked.notInLibrary")}</span>
               : <span className={"k-pill" + (x.fresh ? " k-tone-ember" : "")}>{x.fresh ? (x.size ? fmtBytes(x.size) : t("crucible.preview.newTag")) : t("crucible.preview.inLibrary")}</span>}
           </span>

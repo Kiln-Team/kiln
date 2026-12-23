@@ -1,5 +1,8 @@
 // The mock's side of linked mods (?packlinks=..., several with commas), laid over the Studio's, the share's and the pack
 // window's answers; without the flag nothing changes. Not in the Nexus Mods build (../mockOff.ts).
+//   leave: one mod's author asks modpacks to leave it out
+//   marked: the Library has one of the two linked mods already, and it was taken down since · same: it has the other
+//   one's version number with other contents
 //   on: the site lets packs link (Pack Studio offers it) · choice: it refuses a carried mod until that one is linked
 //   kept: "Ember run" (?crucible=shared) was shared with that mod linked
 //   off: it takes no links just now · healthy | gone | offline: a pack window whose last two mods are linked
@@ -8,8 +11,10 @@ import type { CruciblePreview, CrucibleShareRequest, KilnError, PackIndex, PackP
 type Handler = (args: Record<string, unknown>) => unknown;
 
 const MB = 1_048_576;
-/** The mod whose author asks packs to link to it (`choice`), and one that has no page (the maker's own). */
+/** The mod whose author asks packs to link to it (`choice`), one whose author asks to leave it out (`leave`), and one
+ *  that has no page (the maker's own). */
 const LINK_ONLY = "new-items";
+const LEFT_OUT = "more-hotbars";
 const NO_PAGE = "night-sky";
 const key = (m: { kind: string; id: string }) => m.kind + "/" + m.id;
 const source = (m: { id: string }, size = 4 * MB) => ({ type: "kiln.nexus", project: m.id, version: "mv_" + m.id, sha256: "ab".repeat(32), size });
@@ -24,7 +29,8 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     throw { code: "invalid_argument", message, detail: { status: 422, service: { error, message, mods } } } satisfies KilnError;
   };
   const linkOnly = (id = LINK_ONLY, name = "New items") => refuse("pack-choice", name + ": packs may not carry a copy of it. Take the file out and link to the mod: Pack Studio does it for you",
-    [{ where: "mod", kind: "kiln", id, reason: "reference", page: "https://kiln.nexus/mods/" + id }]);
+    [{ where: "mod", kind: "kiln", id, reason: "reference", page: "https://kiln.nexus/mods/" + id },
+      ...(flags.has("leave") ? [{ where: "mod", kind: "kiln", id: LEFT_OUT, reason: "none" }] : [])]);
   const noLinks = () => refuse("bad-index", "This pack links to mods on kiln.nexus, which packs can't do here yet. Put the mods' files into the pack instead.");
 
   // ---------------------------------------------------------------- Pack Studio
@@ -37,21 +43,24 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
   const linkedNames = (packId: unknown) => decorate(get(packId)).mods.filter((m) => m.linked).map((m) => m.name);
 
   // ---------------------------------------------------------------- the pack window
-  const state = ["healthy", "gone", "offline"].find((f) => flags.has(f));
+  const state = ["healthy", "gone", "offline", "marked"].find((f) => flags.has(f));
   const linkTwo = <P extends PackPreview | CruciblePreview>(p: P): P => {
     if (!state) return p;
     const index: PackIndex = JSON.parse(JSON.stringify(p.index));
     const two = index.mods.filter((m) => m.kind === "kiln").slice(-2);
     for (const m of two) { m.source = source(m, 6 * MB); delete m.file; delete m.credit; }
     index.format = 3;
-    const fresh = two.length;
-    const gone = state === "gone" ? two[0] : null;
+    // (marked: the second one is in the Library already, so it is not missing)
+    const lacking = state === "marked" ? two.slice(0, 1) : two;
+    const fresh = lacking.length;
+    const gone = state === "gone" ? two[0] : state === "marked" ? two[1] : null;
     return {
       ...p, index,
-      missing: [...p.missing.filter((r) => !two.some((m) => m.kind === r.kind && m.id === r.id)), ...two.map((m) => ({ kind: m.kind, id: m.id, version: m.version, hash: m.hash }))],
+      missing: [...p.missing.filter((r) => !two.some((m) => m.kind === r.kind && m.id === r.id)), ...lacking.map((m) => ({ kind: m.kind, id: m.id, version: m.version, hash: m.hash }))],
       linked: {
-        count: two.length, download: state === "offline" ? 12 * MB : (fresh - (gone ? 1 : 0)) * 6 * MB, missing: fresh, fetches: true,
-        ...(gone ? { cant: [{ kind: gone.kind, id: gone.id, name: gone.name ?? gone.id, version: gone.version, why: "withdrawn", optional: gone.dep === "optional" }] } : {}),
+        count: two.length, download: state === "offline" ? 12 * MB : (fresh - (state === "gone" ? 1 : 0)) * 6 * MB, missing: fresh, fetches: true,
+        ...(gone ? { cant: [{ kind: gone.kind, id: gone.id, name: gone.name ?? gone.id, version: gone.version, why: state === "marked" ? "taken-down" : "withdrawn", optional: gone.dep === "optional",
+          ...(flags.has("same") ? { same: true } : {}) }] } : {}),
         ...(state === "offline" ? { problem: "offline" } : { pages: two.map((m) => ({ kind: m.kind, id: m.id, maker: "emberforge", page: "https://kiln.nexus/mods/" + m.id })) }),
       },
     };
@@ -68,7 +77,8 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     studio_credits_set: (a) => decorate(base.studio_credits_set(a) as Studio),
     studio_links: (a) => {
       const studio = decorate(get(a.packId));
-      return { studio, offered: flags.has("on"), can: flags.has("on") ? studio.mods.filter((m) => m.id !== NO_PAGE).map(key) : [] };
+      return { studio, offered: flags.has("on"), can: flags.has("on") ? studio.mods.filter((m) => m.id !== NO_PAGE).map(key) : [],
+        leave: flags.has("leave") ? studio.mods.filter((m) => m.id === LEFT_OUT).map(key) : [] };
     },
     studio_link_set: (a) => {
       for (const m of a.mods as string[]) { if (a.on) of(String(a.packId)).add(m); else of(String(a.packId)).delete(m); }

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { flatten } from "../src/i18n/format";
-import { checkLocale, pluralShapeProblems, untranslated } from "../scripts/i18n-check";
+import { checkLocale, pluralShapeProblems, sameProblems, untranslated } from "../scripts/i18n-check";
 
 const src = join(import.meta.dir, "..", "src");
 const words = join(src, "modInstall", "site", "words");
@@ -18,4 +18,13 @@ test("the site's words are in every language the launcher is in", () => {
     const table = read(join(words, file));
     expect({ file, problems: checkLocale(en, table), untranslated: untranslated(en, table) }).toEqual({ file, problems: [], untranslated: [] });
   }
+});
+
+// as scripts/i18n-same.json for the launcher's own words: the copies of English that are meant to be. Kept here, so
+// that the launcher's list names none of the site's words.
+const SAME = { "install.beta": ["de", "es", "it", "pl", "pt-BR"], "install.version": ["de", "fr"] };
+
+test("a text that is still English's is one that is meant to be", () => {
+  const files = Object.fromEntries(langs(words).filter((f) => f !== "en.json").map((f) => [f.replace(/\.json$/, ""), read(join(words, f))]));
+  expect(sameProblems(en, files, SAME, true)).toEqual([]);
 });

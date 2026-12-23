@@ -203,6 +203,7 @@
       "linkAll": "Linkuj wszystkie, które mają stronę",
       "choiceAria": "Skąd gracze biorą {name}",
       "goesIn": "Ta kopia nie ma strony, więc trafi do paczki.",
+      "leaveOut": "Autor prosi, żeby nie dodawać go do paczek.",
       "lookFailed": "Nie udało się zapytać kiln.nexus, które mody mają stronę. {error}",
       "changeFailed": "Nie udało się tego zmienić.",
       "byPage": "Ze strony",
@@ -244,7 +245,7 @@
       "unpublished": "nie jest jeszcze opublikowany",
       "withdrawn": "autor go wycofał",
       "pulled": "został zdjęty",
-      "none": "autor nie chce go w paczkach",
+      "none": "autor prosi, żeby nie dodawać go do paczek",
       "mismatch": "plik tam jest inny",
       "carry": "zamiast tego podlinkuj stronę",
       "linkOnly": "tylko paczki udostępniane linkiem mogą go zawierać",
@@ -253,5 +254,8 @@
       "otherCopy": "na jego stronie nie ma dokładnie tej kopii"
     },
     "down": "{name} {version} zdjęto ze strony, więc Kiln nie umieści tej wersji na serwerze. Nic nie zmieniono."
+  },
+  "settings": {
+    "statsHint": "Crucible liczy dziennie instalacje każdej paczki i każdego moda. Nic o tobie nie jest wysyłane."
   }
 }

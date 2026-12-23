@@ -105,6 +105,19 @@ fn empty(dirs: &DataDirs) -> bool {
 }
 
 #[test]
+fn looking_up_stops_between_two_mods_when_the_task_is_canceled() {
+    let mut w = world("pack-cancel");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let dirs = player(&w, "c");
+    let m: pack::PackMod = serde_json::from_value(entry(&lamps, &lamps.mods[0])).unwrap();
+    let needs = [linked::Need { m: &m, had: false }];
+    w.b.site.forget();
+    let e = linked::LinkedSource::look(&*source(&w, &dirs), "Evening", &needs, &|| true).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+    assert_eq!(w.b.site.urls(), Vec::<String>::new());
+}
+
+#[test]
 fn a_linked_pack_installs_from_the_site_one_download_for_each_version() {
     let mut w = world("packs-healthy");
     let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
@@ -528,6 +541,36 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
     assert_eq!(built.index.format, 2);
     assert!(built.index.mods.iter().all(|m| m.source.is_none()));
+}
+
+#[test]
+fn a_mod_whose_author_wants_it_in_no_pack_is_named_and_only_the_maker_links_it() {
+    let mut w = world("studio-leave");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe", "saw"]);
+    let maker = player(&w, "maker");
+    let mut refs = downloaded(&w, &maker, &lamps, true);
+    refs.extend(downloaded(&w, &maker, &kit, false));
+    refs.push(by_hand(&maker, "mine", "1.0.0"));
+    let st = studio_of(&maker, &refs);
+    w.projects.get_mut("kit").unwrap().no_packs = true;
+    w.serve();
+
+    links_on(&w, true);
+    let seen = with_site(&w, &maker, || studio::links(&maker, &st.dir)).unwrap();
+    // both of the file's mods, whether known by the record or by the file; a mod of no site is not guessed at
+    assert_eq!(seen.leave, ["kiln/axe", "kiln/saw"]);
+    assert_eq!(seen.can, ["kiln/lamps", "kiln/axe", "kiln/saw"], "the maker may still choose: the mod may be theirs");
+    assert!(seen.studio.mods.iter().all(|m| !m.link), "nothing links by itself");
+    let st = with_site(&w, &maker, || studio::set_links(&maker, &st.dir, &["kiln/axe".to_string()], true)).unwrap();
+    assert!(mod_of(&st, "axe").linked.is_some(), "chosen, it is linked");
+
+    // said with links off too: the site refuses such a mod's file as well
+    links_on(&w, false);
+    let dir = st.dir.clone();
+    let st = with_site(&w, &maker, || studio::set_links(&maker, &dir, &["kiln/axe".to_string()], false)).unwrap();
+    let seen = with_site(&w, &maker, || studio::links(&maker, &st.dir)).unwrap();
+    assert_eq!((seen.offered, seen.can.len(), seen.leave.len()), (false, 0, 2));
 }
 
 #[test]

@@ -108,6 +108,8 @@ fn bare_zip(dll: &str, version: &str) -> Vec<u8> {
 pub struct Listed {
     /// Empty: the site gives none.
     pub owner: String,
+    /// Its author asks modpacks to leave it out.
+    pub no_packs: bool,
     pub ids: Vec<String>,
     /// The catalog's kind word of an id that is not a Kiln mod.
     pub kinds: BTreeMap<String, String>,
@@ -191,7 +193,11 @@ impl World {
         let entries: Vec<(String, Value)> = self.projects.iter().map(|(name, l)| {
             let p = id_of("prj_", name);
             let ids: Vec<Value> = l.ids.iter().map(|m| json!([l.kinds.get(m).map_or("kiln", String::as_str), m])).collect();
-            (p.clone(), json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta}))
+            let mut listed = json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta});
+            if l.no_packs {
+                listed["packs"] = "none".into();
+            }
+            (p.clone(), listed)
         }).collect();
         let signed = |kind: &str, v: Value| sign(kind, v.to_string().as_bytes()).to_string().into_bytes();
         let head = if self.split {

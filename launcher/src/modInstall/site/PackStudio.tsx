@@ -10,8 +10,9 @@ import { siteT, useSiteT } from "./words";
 
 const keyOf = (m: { kind: string; id: string }) => m.kind + "/" + m.id;
 
-/** `show`: the choice has a place; `can`: the mods that could be linked, by kind/id. */
-export interface PackLinks { show: boolean; can: string[]; error: string | null }
+/** `show`: the choice has a place; `can`: the mods that could be linked, by kind/id; `leave`: those whose authors ask
+ *  modpacks to leave them out, which only the maker's own choice links. */
+export interface PackLinks { show: boolean; can: string[]; leave: string[]; error: string | null }
 
 /** Which mods can be linked. The chosen ones are looked up again whenever the pack changes (a mod got a new version). */
 export function usePackLinks(st: Studio): PackLinks {
@@ -22,13 +23,14 @@ export function usePackLinks(st: Studio): PackLinks {
       const r = await api.studioLinks(st.source.id);
       // (a save on its way answers with the newer source itself)
       if (!qc.isMutating({ mutationKey: ["studio_save", st.source.id] })) qc.setQueryData(sk.get(st.source.id), r.studio);
-      return { offered: r.offered, can: r.can };
+      return { offered: r.offered, can: r.can, leave: r.leave };
     },
     enabled: st.mods.length > 0, retry: false, refetchOnWindowFocus: false, staleTime: 60_000, placeholderData: (before) => before,
   });
   return {
-    show: !!q.data?.offered || st.mods.some((m) => m.link),
+    show: !!q.data?.offered || st.mods.some((m) => m.link) || !!q.data?.leave.length,
     can: q.data?.can ?? [],
+    leave: q.data?.leave ?? [],
     error: q.error ? api.toKilnError(q.error).message : null,
   };
 }
@@ -55,7 +57,8 @@ export function PackLinkCell({ studio: st, mod: m, links }: { studio: Studio; mo
   const site = useSiteT();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  if (!m.link && !links.can.includes(keyOf(m))) return <span className="kst-dim">{site("pack.studio.inPack")}</span>;
+  const leave = links.leave.includes(keyOf(m)) && <div className="kst-warn-text" data-testid={"studio-leave-" + m.id}>{site("pack.studio.leaveOut")}</div>;
+  if (!m.link && !links.can.includes(keyOf(m))) return <><span className="kst-dim">{site("pack.studio.inPack")}</span>{leave}</>;
   const set = async (v: string) => {
     setBusy(true);
     await choose(qc, st.source.id, [keyOf(m)], v === "link");
@@ -66,6 +69,7 @@ export function PackLinkCell({ studio: st, mod: m, links }: { studio: Studio; mo
       <Select value={m.link ? "link" : "pack"} disabled={busy} aria-label={site("pack.studio.choiceAria", { name: m.name })} data-testid={"studio-link-" + m.id}
         onChange={(v) => void set(v)} options={[{ value: "pack", label: site("pack.studio.inPack") }, { value: "link", label: site("pack.studio.link") }]} />
       {m.link && !m.linked && <div className="kst-warn-text" data-testid={"studio-link-none-" + m.id}>{site("pack.studio.goesIn")}</div>}
+      {leave}
     </>
   );
 }
@@ -75,7 +79,7 @@ export function PackLinkAll({ studio: st, links }: { studio: Studio; links: Pack
   const site = useSiteT();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const left = st.mods.filter((m) => !m.link && links.can.includes(keyOf(m))).map(keyOf);
+  const left = st.mods.filter((m) => !m.link && links.can.includes(keyOf(m)) && !links.leave.includes(keyOf(m))).map(keyOf);
   return (
     <>
       {links.error && <p className="kst-p kst-warn-text" data-testid="studio-link-error">{site("pack.studio.lookFailed", { error: links.error })}</p>}
@@ -157,8 +161,9 @@ const CARRY = ["missing", "unpublished", "withdrawn", "mismatch"];
 
 /** A publish's or share's error as one of these; null: something else. `names`: the pack's mods by kind/id; `linked`:
  *  the pack links to something; `tried`: the mods asked to be linked (one refused all the same has no page for this
- *  copy); `no`: what `notLinks` said of the tries before. Linking either is not offered a second time. */
-export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = [], no: string[] = []): PackRefusal | null {
+ *  copy); `no`: what `notLinks` said of the tries before. Linking either is not offered a second time, and a mod whose
+ *  author asks modpacks to leave it out (`leave`) is never offered. */
+export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = [], no: string[] = [], leave: string[] = []): PackRefusal | null {
   const s = (k.detail as { service?: { error?: string; message?: string; mods?: Refused[] } } | undefined)?.service;
   if (!s) return null;
   if (s.error === "bad-index") return linked && s.message?.includes("links to mods") ? { kind: "off", links: tried.length, mods: [] } : null;
@@ -170,10 +175,11 @@ export function packRefusal(k: KilnError, names: Record<string, string>, linked:
       const key = m.kind ? m.kind + "/" + m.id : m.id;
       // a mod with a page others can open may be linked to; a settings file or the layer's can't
       const could = !link && (m.where ?? "mod") === "mod" && ["reference", "unset", "public"].includes(m.reason) && !!m.page;
+      const left = could && leave.includes(key);
       const neither = could && (no.includes(key) || no.includes(ANY));
-      const linkable = could && !neither && !tried.includes(key);
+      const linkable = could && !left && !neither && !tried.includes(key);
       const why = link ? (WHY.includes(m.reason) ? m.reason : "missing")
-        : could ? (neither ? "neither" : !linkable ? "otherCopy" : m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
+        : left ? "none" : could ? (neither ? "neither" : !linkable ? "otherCopy" : m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
       return { key, name: names[key] ?? m.id, why, linkable, carry: link && CARRY.includes(why) };
     }),
   };

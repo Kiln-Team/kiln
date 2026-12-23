@@ -7388,6 +7388,7 @@
       "notCarried.one": "Este pack no trae {count} de sus mods: {names}. Añádelo a tu biblioteca y vuelve a instalarlo.",
       "notCarried.other": "Este pack no trae {count} de sus mods: {names}. Añádelos a tu biblioteca y vuelve a instalarlo.",
       "libraryHas": "{name} {version} (tu biblioteca tiene {have})",
+      "librarySame": "{name} {version} (tu biblioteca tiene esta versión con otro contenido)",
       "notInLibrary": "No está en tu biblioteca",
       "notAvailable": "No disponible",
       "addFirst": "Añade antes los mods que faltan",

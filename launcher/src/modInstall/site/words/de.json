@@ -185,6 +185,7 @@
       "linkAll": "Alle mit Seite verlinken",
       "choiceAria": "Woher Spieler {name} bekommen",
       "goesIn": "Für diese Version gibt es keine Seite, sie kommt in den Pack.",
+      "leaveOut": "Der Autor bittet darum, die Mod nicht in Packs aufzunehmen.",
       "lookFailed": "Kiln konnte bei kiln.nexus nicht nachfragen, welche Mods eine Seite haben. {error}",
       "changeFailed": "Das ließ sich nicht ändern.",
       "byPage": "Von der Seite",
@@ -214,7 +215,7 @@
       "unpublished": "sie ist noch nicht veröffentlicht",
       "withdrawn": "der Autor hat sie zurückgezogen",
       "pulled": "sie wurde entfernt",
-      "none": "der Autor möchte sie nicht in Packs",
+      "none": "der Autor bittet darum, sie nicht in Packs aufzunehmen",
       "mismatch": "die Datei dort ist eine andere",
       "carry": "stattdessen die Seite verlinken",
       "linkOnly": "nur Packs per Link dürfen sie enthalten",
@@ -223,5 +224,8 @@
       "otherCopy": "auf der Seite gibt es genau diese Kopie nicht"
     },
     "down": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Mod nicht auf den Server. Nichts wurde geändert."
+  },
+  "settings": {
+    "statsHint": "Crucible zählt für jedes Pack und jede Mod die Installationen pro Tag. Von dir wird nichts gesendet."
   }
 }

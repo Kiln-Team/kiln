@@ -7223,6 +7223,7 @@
       "notCarried.one": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
       "notCarried.other": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
       "libraryHas": "{name} {version}（ライブラリにあるのは {have}）",
+      "librarySame": "{name} {version}（ライブラリにあるのは同じバージョンで中身が違います）",
       "notInLibrary": "ライブラリにありません",
       "notAvailable": "入手できません",
       "addFirst": "先に足りないモッドを追加",

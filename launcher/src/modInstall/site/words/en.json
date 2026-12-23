@@ -185,6 +185,7 @@
       "linkAll": "Link to all that have a page",
       "choiceAria": "Where players get {name} from",
       "goesIn": "This copy has no page, so it goes into the pack.",
+      "leaveOut": "Its author asks modpacks to leave it out.",
       "lookFailed": "Couldn't ask kiln.nexus which mods have a page. {error}",
       "changeFailed": "Couldn't change that.",
       "byPage": "From its page",
@@ -214,7 +215,7 @@
       "unpublished": "it isn't published yet",
       "withdrawn": "its author withdrew it",
       "pulled": "it was taken down",
-      "none": "its author doesn't want it in packs",
+      "none": "its author asks modpacks to leave it out",
       "mismatch": "the file there isn't this one",
       "carry": "link to its page instead",
       "linkOnly": "only link-only packs may carry it",
@@ -223,5 +224,8 @@
       "otherCopy": "its page doesn't have this exact copy"
     },
     "down": "{name} {version} was taken down, so Kiln doesn't put it on the server. Nothing was changed."
+  },
+  "settings": {
+    "statsHint": "Crucible counts installs per day for each pack and mod. Nothing about you is sent."
   }
 }

@@ -8927,6 +8927,7 @@
       "notCarried.few": "Ta paczka nie zawiera {count} swoich modów: {names}. Dodaj je do Biblioteki i zainstaluj paczkę ponownie.",
       "notCarried.many": "Ta paczka nie zawiera {count} swoich modów: {names}. Dodaj je do Biblioteki i zainstaluj paczkę ponownie.",
       "libraryHas": "{name} {version} (w Bibliotece masz {have})",
+      "librarySame": "{name} {version} (w Bibliotece masz tę wersję z inną zawartością)",
       "notInLibrary": "Brak w Bibliotece",
       "notAvailable": "Niedostępny",
       "addFirst": "Najpierw dodaj brakujące mody",

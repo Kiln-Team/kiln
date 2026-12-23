@@ -456,8 +456,14 @@ mod imp {
         Server { id: String, on: bool },
     }
 
+    /// The choices, and `site`: whether the site is asked anything, which decides what "installs are counted" says.
     pub(super) async fn settings() -> Result<Value, Error> {
-        blocking(|| to_value(choice::load(&dirs()?))).await
+        blocking(|| {
+            let mut out = to_value(choice::load(&dirs()?))?;
+            out["site"] = crate::commands::site::in_build().into();
+            Ok(out)
+        })
+        .await
     }
 
     pub(super) async fn set(change: Value) -> Result<Value, Error> {

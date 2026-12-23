@@ -8523,6 +8523,7 @@
       "notCarried.one": "Questo pacchetto non contiene {count} delle sue mod: {names}. Aggiungila alla tua libreria, poi installalo di nuovo.",
       "notCarried.other": "Questo pacchetto non contiene {count} delle sue mod: {names}. Aggiungile alla tua libreria, poi installalo di nuovo.",
       "libraryHas": "{name} {version} (nella tua libreria c’è {have})",
+      "librarySame": "{name} {version} (nella tua libreria c’è questa versione con un altro contenuto)",
       "notInLibrary": "Non è nella tua libreria",
       "notAvailable": "Non disponibile",
       "addFirst": "Prima aggiungi le mod mancanti",

@@ -8773,6 +8773,7 @@
       "notCarried.one": "This pack doesn't carry {count} of its mods: {names}. Add it to your Library, then install it again.",
       "notCarried.other": "This pack doesn't carry {count} of its mods: {names}. Add them to your Library, then install it again.",
       "libraryHas": "{name} {version} (your Library has {have})",
+      "librarySame": "{name} {version} (your Library has this version with other contents)",
       "notInLibrary": "Not in your Library",
       "notAvailable": "Not available",
       "addFirst": "Add the missing mods first",

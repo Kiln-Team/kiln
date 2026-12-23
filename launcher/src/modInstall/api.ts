@@ -87,7 +87,8 @@ export interface Waiting { profile: ProfileId; kind: ModKind; id: string; name: 
 
 export interface Choices { automatic: boolean; sharedToo: boolean; servers: string[]; mods: Record<string, ChoiceName> }
 export type Trouble = "newer" | "unreadable" | null;
-export interface Settings { choices: Choices; trouble: Trouble }
+/** `site`: the site is in this build (it has the key). */
+export interface Settings { choices: Choices; trouble: Trouble; site?: boolean }
 
 /** Everything the mod list says about updates for one profile. */
 export interface Rows {

@@ -145,7 +145,7 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   // linked mods: as on the desktop (./Preview.tsx)
   const chosen = switches(m?.mods ?? [], optional ?? m?.optional ?? {});
   const stop = m && !m.instance ? linkedBlock(m.mods, m.linked, chosen) : null;
-  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.fresh && x.cant ? [x.cant] : [])) : [];
+  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.cant ? [x.cant] : [])) : [];
   const installWord = stop ? stop.button : gone.length ? t("crucible.linked.playWithout", { count: gone.length }) : t("crucible.preview.installPlay");
   const block = installBlock(m, game, status.data) ?? stop?.text ?? null;
   const ready = !!m && (trust || m.trusted) && !block && !m.instance && !busy;
@@ -221,7 +221,7 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
         {q.isLoading ? <p className="deck-line">{t("crucible.deck.loading")}</p> : q.error ? <p className="deck-line"><Word tone="err">{crucibleError(q.error)}</Word></p> : m && <DeckPreviewBody m={m} chosen={chosen} stop={stop} gone={gone} />}
         {stop?.kind === "problem" && <Row id="crucible-retry" title={t("common.retry")} sub={stop.button} onClick={() => void q.refetch()} />}
         {m && m.uploading != null && !wait && <Row id="crucible-wait" title={t("crucible.preview.wait")} sub={t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading })} onClick={() => setWait(true)} />}
-        {m && m.mods.filter((x) => x.optional).map((x) => (x.fresh && x.cant
+        {m && m.mods.filter((x) => x.optional).map((x) => (x.cant
           // (it stays on the list, with why, and cannot be switched on)
           ? <Row key={x.id} id={"opt-" + x.id} title={x.name} sub={cantWord(x.cant, !!m.linked?.fetches)} lit={false} dim onClick={() => {}} />
           : <Row key={x.id} id={"opt-" + x.id} title={x.name} sub={t("crucible.preview.optionalTag")} lit={!!optional?.[x.id]} a={optional?.[x.id] ? t("crucible.deck.turnOff") : t("crucible.deck.turnOn")}
@@ -263,7 +263,7 @@ function DeckPreviewBody({ m, chosen, stop, gone }: { m: PreviewModel; chosen: R
           : checks.kind === "problems" ? t("crucible.checks.lineProblems", { count: checks.count }) : checks.kind === "pending" ? t("crucible.checks.pending") : t("crucible.checks.lineFailed")}
       </Word></p>}
       <p className="deck-note">{m.instance ? t("crucible.preview.have") : t("crucible.preview.ownProfile")}</p>
-      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "") + (x.fresh && x.cant ? ": " + cantWord(x.cant, !!m.linked?.fetches) : "")).join(", ")}</p>}
+      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "") + (x.cant ? ": " + cantWord(x.cant, !!m.linked?.fetches) : "")).join(", ")}</p>}
     </>
   );
 }

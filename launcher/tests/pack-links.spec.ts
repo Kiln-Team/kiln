@@ -68,6 +68,21 @@ test("the pack window with a mod that can't be had says which and why", async ({
   await shot(page, "pack-window-gone");
 });
 
+test("the pack window marks a mod the Library has that was taken down, and does not start", async ({ page }) => {
+  await preview(page, "marked");
+  await expect(page.getByTestId("crucible-mod-cant")).toHaveCount(1); // the list is open by itself
+  await says(page, "crucible-mod-why", "taken down");
+  await page.getByTestId("crucible-trust").check();
+  await expect(page.getByTestId("crucible-install")).toBeDisabled();
+  await shot(page, "pack-window-marked");
+});
+
+test("the pack window says when the Library has that version with other contents", async ({ page }) => {
+  await preview(page, "gone,same");
+  await says(page, "crucible-mod-why", "your Library has this version with other contents");
+  await shot(page, "pack-window-same-number");
+});
+
 test("the pack window offline says to go online and does not start", async ({ page }) => {
   await preview(page, "offline");
   await says(page, "crucible-linked-stop", "go online to install this pack");
@@ -104,6 +119,30 @@ test("Pack Studio: the choice per mod, all at once, the Kiln it needs and the cr
   await says(page, "studio-needs-kiln", "Players need Kiln 1.0.0 or newer");
   await shot(page, "studio-publish");
   expect((await sent(page, "__kilnStudioMock", "studio_publish")).length).toBe(0);
+});
+
+test("Pack Studio: a mod whose author asks modpacks to leave it out says so, and only the maker links it", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&packlinks=on,leave#/studio/ember-run/mods");
+  await says(page, "studio-leave-more-hotbars", "Its author asks modpacks to leave it out.");
+  await expect(page.getByTestId("studio-leave-new-items")).toHaveCount(0);
+  await page.getByTestId("studio-link-all").click();
+  await expect(page.getByTestId("studio-link-all")).toBeDisabled();
+  await expect(page.getByTestId("studio-link-new-items")).toHaveValue("link");
+  await expect(page.getByTestId("studio-link-more-hotbars")).toHaveValue("pack");
+  await shot(page, "studio-leave-out");
+  await page.getByTestId("studio-link-more-hotbars").selectOption("link"); // the maker's own choice: their mod, maybe
+  await expect(page.getByTestId("studio-link-more-hotbars")).toHaveValue("link");
+  await says(page, "studio-leave-more-hotbars", "Its author asks modpacks to leave it out.");
+});
+
+test("Pack Studio: what may not be carried is not linked for a mod its author wants left out", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&packlinks=on,choice,leave#/studio/ember-run/publish");
+  await page.getByTestId("studio-publish-go").click();
+  await says(page, "pack-refused", "its author asks modpacks to leave it out");
+  await shot(page, "studio-refused-leave-out");
+  await expect(page.getByTestId("pack-link-instead")).toHaveText("Link to it instead"); // one mod, not the left-out one
+  await page.getByTestId("pack-link-instead").click();
+  await expect.poll(async () => (await sent(page, "__kilnStudioMock", "studio_link_set")).map((a) => a.mods)).toContainEqual(["kiln/new-items"]);
 });
 
 test("Pack Studio: a site that offers no links shows no choice", async ({ page }) => {

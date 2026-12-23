@@ -894,7 +894,7 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     // the linked files: each version once, and only what is switched on downloads
     let on = |m: &pack::PackMod| m.on(&BTreeMap::new());
     size = size.saturating_add(linked::bytes(clients()));
-    let linked = linked::survey(dirs, &index.name, clients(), &on);
+    let linked = linked::survey(dirs, &index.name, clients(), &on, &|_| false);
     download = download.saturating_add(linked.as_ref().map_or(0, |l| l.download));
     if let Some(l) = &index.layer {
         size = size.saturating_add(part_size(l.file.as_ref()));

@@ -658,6 +658,8 @@ pub struct StudioLinks {
     pub offered: bool,
     /// The mods that could be linked, by [`pack::link_key`].
     pub can: Vec<String>,
+    /// The mods whose authors ask modpacks to leave them out, by the same key: never linked without the maker choosing it.
+    pub leave: Vec<String>,
 }
 
 /// Writes what was found for `mods` into the source. -> the source as it is then.
@@ -683,17 +685,18 @@ fn keep_links(dirs: &DataDirs, dir: &Path, st: Studio, mods: Vec<(String, String
 /// now, or the version taken back). Where nothing can be asked ([`linked::current`]), nothing is offered or changed.
 pub fn links(dirs: &DataDirs, dir: &Path) -> Result<StudioLinks> {
     let st = open(dirs, dir)?;
-    let none = |studio| StudioLinks { studio, offered: false, can: Vec::new() };
-    let Some(site) = linked::current() else { return Ok(none(st)) };
+    let Some(site) = linked::current() else { return Ok(StudioLinks { studio: st, offered: false, can: Vec::new(), leave: Vec::new() }) };
     let offered = site.may_link()?;
-    if !offered && st.source.links.is_empty() {
-        return Ok(none(st));
-    }
     let refs: Vec<LibraryRef> = st.mods.iter().map(StudioMod::library_ref).collect();
+    // said also with links off (the site refuses such a mod's file too); nothing known when it can't be asked
+    let leave: Vec<String> = site.left_out(&refs).map(|l| st.mods.iter().zip(l).filter(|(_, l)| *l).map(|(m, _)| m.key()).collect()).unwrap_or_default();
+    if !offered && st.source.links.is_empty() {
+        return Ok(StudioLinks { studio: st, offered: false, can: Vec::new(), leave });
+    }
     let found = site.find(&refs)?;
     let can = st.mods.iter().zip(&found).filter(|(_, f)| offered && f.is_some()).map(|(m, _)| m.key()).collect();
     let chosen = st.mods.iter().zip(found).filter(|(m, _)| m.link).map(|(m, f)| (m.key(), m.hash.clone(), f)).collect();
-    Ok(StudioLinks { studio: keep_links(dirs, dir, st, chosen)?, offered, can })
+    Ok(StudioLinks { studio: keep_links(dirs, dir, st, chosen)?, offered, can, leave })
 }
 
 /// "Link to its page" (`on`) or "In the pack" for these mods (by [`pack::link_key`]) of the pack's profile. A linked

@@ -87,10 +87,13 @@ fn unchecked(reason: &str, n: usize) -> Error {
 }
 
 impl LinkedSource for PackSource {
-    fn look(&self, _pack: &str, needs: &[Need]) -> Result<Vec<(ModKind, String, String)>> {
+    fn look(&self, _pack: &str, needs: &[Need], canceled: &dyn Fn() -> bool) -> Result<Vec<(ModKind, String, String)>> {
         let site = self.connect.site(&self.dirs);
         let mut cant = Vec::new();
         for (version, needs_of) in by_version(needs) {
+            if canceled() {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled."));
+            }
             let source = needs_of[0].m.source.as_ref().expect("grouped by it");
             let link = ModLink { slug: source.project.clone(), version: Some(version.to_string()) };
             let had = needs_of.iter().all(|n| n.had);
@@ -168,21 +171,15 @@ impl LinkedSource for PackSource {
     /// Offline, the last list that passed stands, however old it is; with none ever, nothing is known against a mod the
     /// Library already has, so it installs as offline does.
     fn check_again(&self, _pack: &str, needs: &[Need]) -> Result<()> {
-        let site = self.connect.site(&self.dirs);
-        let Some(feed) = site.checked().ok().map(|f| f.as_ref().clone()).or_else(|| site.client().kept_feed()) else { return Ok(()) };
-        let ledger = Ledger::read(&self.dirs);
-        for (version, needs_of) in by_version(needs) {
-            let Some(project) = self.project_of(&site, &ledger, version, needs_of[0].m) else { continue };
-            let had = needs_of.iter().all(|n| n.had);
-            let why = why_not(&feed, &project, version, had);
-            if let Some(why) = why {
-                let names = names(&needs_of.iter().map(|n| **n).collect::<Vec<_>>());
-                let mods: Vec<CantHave> = needs_of.iter().map(|n| CantHave::of(n.m, why)).collect();
-                return Err(Error::new(ErrorCode::Refused, format!("Nothing was changed: {names} can't be had from kiln.nexus now ({}).", linked::plain(why)))
-                    .with_detail(cant_detail(&mods)));
-            }
-        }
-        Ok(())
+        let Some((needs_of, why)) = self.held_back(needs).into_iter().next() else { return Ok(()) };
+        let names = names(&needs_of.iter().map(|n| **n).collect::<Vec<_>>());
+        let mods: Vec<CantHave> = needs_of.iter().map(|n| CantHave::of(n.m, why)).collect();
+        Err(Error::new(ErrorCode::Refused, format!("Nothing was changed: {names} can't be had from kiln.nexus now ({}).", linked::plain(why)))
+            .with_detail(cant_detail(&mods)))
+    }
+
+    fn taken_back(&self, needs: &[Need]) -> Vec<(ModKind, String, String)> {
+        self.held_back(needs).into_iter().flat_map(|(needs_of, why)| needs_of.into_iter().map(move |n| (n.m.kind, n.m.id.clone(), why.to_string()))).collect()
     }
 
     fn installed(&self, mods: &[&PackMod]) {
@@ -228,19 +225,7 @@ impl LinkedSource for PackSource {
         let ledger = Ledger::read(&self.dirs);
         let receipts = crate::updates::receipt::load(&self.dirs)?;
         refs.iter().map(|r| {
-            let (project, versions) = match ledger.of(r) {
-                Some(copy) => (copy.project.clone(), std::iter::once(copy.version_id.clone()).chain(copy.also.iter().rev().cloned()).collect()),
-                None => {
-                    let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.clone())
-                        .or_else(|| crate::library::path_of(&self.dirs, r).ok().and_then(|at| crate::updates::coordinator::package_sha256(&self.dirs, r, &at)));
-                    let found = match sha {
-                        Some(sha) => feed.by_file(r.kind.as_str(), &r.id, &sha)?.map(|(p, e)| (p.p.clone(), vec![e.mv.clone()])),
-                        None => None,
-                    };
-                    let Some(found) = found else { return Ok(None) };
-                    found
-                }
-            };
+            let Some((project, versions)) = self.came_from(&feed, &ledger, &receipts, r)? else { return Ok(None) };
             for mv in versions {
                 match site.client().record_by(&Want { id: &mv, project: Some(&project), exact: false }, &feed) {
                     Ok(record) if record.mods().iter().any(|(k, id)| super::mod_kind(k) == Some(r.kind) && id.eq_ignore_ascii_case(&r.id)) => {
@@ -255,6 +240,20 @@ impl LinkedSource for PackSource {
             }
             Ok(None)
         }).collect()
+    }
+
+    fn left_out(&self, refs: &[LibraryRef]) -> Result<Vec<bool>> {
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let site = self.connect.site(&self.dirs);
+        let feed = site.checked()?;
+        let ledger = Ledger::read(&self.dirs);
+        let receipts = crate::updates::receipt::load(&self.dirs)?;
+        refs.iter().map(|r| Ok(match self.came_from(&feed, &ledger, &receipts, r)? {
+            Some((project, _)) => feed.project(&project)?.is_some_and(|p| p.no_packs),
+            None => false,
+        })).collect()
     }
 
     /// The page of each, and its maker where the look or the site says; the site is left alone after one answer that
@@ -286,6 +285,33 @@ impl LinkedSource for PackSource {
 }
 
 impl PackSource {
+    /// The versions among `needs` that the site takes no longer, each with its mods and why. By the last list that
+    /// passed (offline it stands, however old); with none ever, nothing is known.
+    fn held_back<'n, 'm>(&self, needs: &'n [Need<'m>]) -> Vec<(Vec<&'n Need<'m>>, &'static str)> {
+        let site = self.connect.site(&self.dirs);
+        let Some(feed) = site.checked().ok().map(|f| f.as_ref().clone()).or_else(|| site.client().kept_feed()) else { return Vec::new() };
+        let ledger = Ledger::read(&self.dirs);
+        by_version(needs).into_iter().filter_map(|(version, needs_of)| {
+            let project = self.project_of(&site, &ledger, version, needs_of[0].m)?;
+            let why = why_not(&feed, &project, version, needs_of.iter().all(|n| n.had))?;
+            Some((needs_of, why))
+        }).collect()
+    }
+
+    /// Where a copy is from on the site, as the project and the versions it may be (the newest first): what was written
+    /// down when it was installed, else whose newest file it is. None: nobody knows it there.
+    fn came_from(&self, feed: &Feed, ledger: &Ledger, receipts: &crate::updates::receipt::ReceiptFile, r: &LibraryRef) -> Result<Option<(String, Vec<String>)>> {
+        if let Some(copy) = ledger.of(r) {
+            return Ok(Some((copy.project.clone(), std::iter::once(copy.version_id.clone()).chain(copy.also.iter().rev().cloned()).collect())));
+        }
+        let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.clone())
+            .or_else(|| crate::library::path_of(&self.dirs, r).ok().and_then(|at| crate::updates::coordinator::package_sha256(&self.dirs, r, &at)));
+        Ok(match sha {
+            Some(sha) => feed.by_file(r.kind.as_str(), &r.id, &sha)?.map(|(p, e)| (p.p.clone(), vec![e.mv.clone()])),
+            None => None,
+        })
+    }
+
     /// The project a version belongs to: what the Library's record says, else the signed record, else the site.
     fn project_of(&self, site: &Site, ledger: &Ledger, version: &str, m: &PackMod) -> Option<String> {
         ledger.of(&m.library_ref()).filter(|c| c.is(version)).map(|c| c.project.clone())

@@ -5,6 +5,7 @@ import type { GameId } from "../api/commands";
 import { t } from "../i18n";
 import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
+import { siteT } from "./site/words";
 
 export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList, useAskedPage } from "./DeckUpdates";
 export { ModUpdateHost } from "./Host";
@@ -25,6 +26,10 @@ export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
 
 /** Play's first step (shell/play.ts): what waited for the game goes in. */
 export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBeforePlay(gameId, qc);
+
+/** Under "Count my installs" (pages/settings/searchIndex.ts). `site`: the site is in the build, so mods are counted
+ *  too. */
+export const statsHint = (site: boolean) => (site ? siteT("settings.statsHint") : t("crucible.settings.statsHint"));
 
 /** After the daily check (shell/modUpdates.tsx). */
 export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);

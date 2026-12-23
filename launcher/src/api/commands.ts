@@ -4374,7 +4374,7 @@ export interface PackMod {
 }
 /** A linked mod that can't be had (kiln_manage::modpack::linked::CantHave). `why`: a word, or empty when nothing here
  *  can get linked mods; `have`: other versions of it the Library has. */
-export interface PackCantHave { kind: ModKind; id: string; name: string; version: string; why: string; optional: boolean; have?: string[] }
+export interface PackCantHave { kind: ModKind; id: string; name: string; version: string; why: string; optional: boolean; have?: string[]; same?: boolean }
 /** What a window says of a pack's linked mods before anything is installed (linked::Survey). `download`: what comes for
  *  them with the switches as they stand; `problem`: "offline", "update-kiln" or "unchecked"; `fetches`: this build can
  *  get them. */
@@ -4827,8 +4827,9 @@ export interface StudioMod {
   /** "Link to its page" is chosen; `linked`: what the pack points to. Chosen without it, the mod goes into the pack. */
   link?: boolean; linked?: PackModSource;
 }
-/** What the Mods tab offers (studio::StudioLinks). `can`: the mods that could be linked, by kind/id. */
-export interface StudioLinks { studio: Studio; offered: boolean; can: string[] }
+/** What the Mods tab offers (studio::StudioLinks). `can`: the mods that could be linked, by kind/id; `leave`: those whose
+ *  authors ask modpacks to leave them out. */
+export interface StudioLinks { studio: Studio; offered: boolean; can: string[]; leave: string[] }
 export interface Studio {
   dir: string; source: PackSourceDoc; mods: StudioMod[]; credits: Record<string, PackCredit>; profileName?: string; layerFiles: number;
   /** With a linked mod: the Kiln version players need at least. */

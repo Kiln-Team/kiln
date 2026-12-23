@@ -78,3 +78,10 @@ test("any other error is left as it is", () => {
   expect(packRefusal(answer("pack-choice", []), names, true)).toBeNull();
   expect(packRefusal({ code: "io", message: "no disk" }, names, true)).toBeNull();
 });
+
+test("a mod the list says to leave out is never offered to be linked, whatever the refusal says", () => {
+  const page = "https://kiln.nexus/mods/lamps";
+  const no = packRefusal(answer("pack-choice", [mod("lamps", "reference", page), mod("bear", "reference", page)]), names, false, [], [], ["kiln/lamps"])!;
+  expect(no.mods.map((m) => [m.key, m.linkable, m.why])).toEqual([["kiln/lamps", false, "none"], ["kiln/bear", true, "carry"]]);
+  expect(packRefusalFix(no)).toEqual({ label: "Link to it instead", to: "link", mods: ["kiln/bear"] });
+});

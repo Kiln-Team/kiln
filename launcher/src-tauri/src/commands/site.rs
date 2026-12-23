@@ -44,6 +44,11 @@ impl Connect for Connections {
     }
 }
 
+/// Whether this program asks the site anything: it has the site's key.
+pub(crate) fn in_build() -> bool {
+    Connections::new(true).is_some()
+}
+
 /// Runs one piece of work on packs with the site as where their linked mods come from, then counts what went in. A build
 /// without the site's key asks it nothing: linked mods come from the Library.
 pub(crate) fn with_packs<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {

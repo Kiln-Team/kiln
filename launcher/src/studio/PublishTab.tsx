@@ -11,7 +11,7 @@ import { AskHost } from "../pages/servers/ServerModsPanes";
 import { PackPlanPreview, putPack } from "../pages/servers/serverPackPut";
 import { useGame } from "../api/hooks";
 import { useT } from "../i18n";
-import { notLinks, PackLinkPublish, packRefusal, PackRefusalBanner, type PackFix, type PackRefusal } from "../modInstall";
+import { notLinks, PackLinkPublish, packRefusal, PackRefusalBanner, usePackLinks, type PackFix, type PackRefusal } from "../modInstall";
 import { useCommunityUi } from "../community/state";
 import { copyText, crucibleError, shortLink, useCrucibleStatus } from "../crucible/state";
 import { Banner, Button, Field, Modal, Select, TextArea, TextInput, fmtAgo, pickPaths, runTask, toast } from "../ui";
@@ -44,6 +44,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
   const [done, setDone] = useState<StudioPublishResult | null>(null);
   const [server, setServer] = useState<string | null>(null);
   useEffect(() => { setVersion(s.version); }, [s.version]);
+  const { leave } = usePackLinks(st);
   const request = { version, changes: changes.trim() || null, visibility: vis, attest, gameBuilds: tested && build ? [build] : [], fresh: gone };
   const needs = useQuery({ queryKey: ["studio_publish_check", s.id, request, s.updated], queryFn: () => api.studioPublishCheck(s.id, request), retry: false });
   const summaryDirty = (summary.trim() || null) !== (s.summary ?? null);
@@ -72,7 +73,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
       // deleted or taken down on Crucible: never quietly a new pack; the creator chooses it
       if ((k.detail as { gone?: boolean } | undefined)?.gone) setGone(true);
       const said = packRefusal(k, Object.fromEntries(st.mods.map((m) => [m.kind + "/" + m.id, m.name])), asked.length > 0 || st.mods.some((m) => m.linked),
-        [...asked, ...st.mods.filter((m) => m.link).map((m) => m.kind + "/" + m.id)], no);
+        [...asked, ...st.mods.filter((m) => m.link).map((m) => m.kind + "/" + m.id)], no, leave);
       setNoLinks([...no, ...notLinks(said)]);
       // (with mods named, the banner says it; else the toast does)
       if (said) setRefused(said);

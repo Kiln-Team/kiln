@@ -7596,6 +7596,7 @@
       "notCarried.one": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它添加到模组库，再重新安装。",
       "notCarried.other": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它们添加到模组库，再重新安装。",
       "libraryHas": "{name} {version}（模组库中是 {have}）",
+      "librarySame": "{name} {version}（模组库中有同一版本，但内容不同）",
       "notInLibrary": "模组库中没有",
       "notAvailable": "无法获取",
       "addFirst": "请先添加缺少的模组",

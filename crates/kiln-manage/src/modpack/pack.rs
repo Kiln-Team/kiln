@@ -351,8 +351,9 @@ impl PackIndex {
     }
 }
 
-/// The first Kiln that installs a pack with a linked mod: what such a pack asks for at least, its betas too.
-/// The site's own "pack-links" switch goes on with it: the platform session sets both for good before that release.
+/// The first Kiln that installs a pack with a linked mod: what such a pack asks for at least. It is 1.0.0 for good, and
+/// its betas count: a build writes `>=1.0.0-beta`, so every 1.0 beta installs such a pack. The site's "pack-links"
+/// switch goes on for a launcher from this version on.
 pub const LINKS_KILN: &str = "1.0.0";
 
 /// How a build names one mod of a profile in [`BuildRequest::links`] (two kinds may hold one id).
@@ -2010,7 +2011,7 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     code.extend(packaged_code(dirs, zip_file, &r));
     let clients = || r.index.mods.iter().filter(|m| !client_skips(m));
     code.extend(clients().filter(|m| m.source.is_some() && linked_code(dirs, m)).map(|m| m.id.clone()));
-    let linked = super::linked::survey(dirs, &r.index.name, clients(), &|m| m.on(&BTreeMap::new()));
+    let linked = super::linked::survey(dirs, &r.index.name, clients(), &|m| m.on(&BTreeMap::new()), &|_| false);
     let code = code.into_iter().collect::<Vec<_>>();
     let optional = r.index.mods.iter().filter(|m| m.dep == Dep::Optional).map(|m| (m.id.clone(), m.default.unwrap_or(true))).collect();
     let instance = instances(dirs)?.into_iter().find(|(_, i)| i.pack == r.index.id).map(|(p, _)| p);
@@ -3142,7 +3143,8 @@ pub(crate) fn plan_update_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha2
     same_pack(&inst, &r.index)?;
     let c = compute(dirs, &profile, &inst, &r, zip_file, optional)?;
     let mut plan = c.plan;
-    plan.linked = super::linked::survey(dirs, &r.index.name, r.index.mods.iter().filter(|m| switched_on(&c.mods, m)), &|_| true);
+    plan.linked = super::linked::survey(dirs, &r.index.name, r.index.mods.iter().filter(|m| switched_on(&c.mods, m)), &|_| true,
+        &|m| profile_loads(&profile, m.kind, &m.id, &m.hash));
     Ok(plan)
 }
 
@@ -4224,6 +4226,26 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pack_with_a_linked_mod_asks_for_1_0_0_and_its_betas_count() {
+        assert_eq!(LINKS_KILN, "1.0.0");
+        let mods = |linked: bool| -> Vec<PackMod> {
+            let mut m: PackMod = serde_json::from_value(serde_json::json!({ "id": "a", "kind": "kiln", "path": "mods/kiln/a", "version": "1.0.0", "hash": "unused" })).unwrap();
+            if linked {
+                m.source = Some(ModSource { kind: SOURCE_KILN_NEXUS.into(), project: "a".into(), version: "mv_0000000000000001".into(), sha256: "a".repeat(64), size: 1 });
+            }
+            vec![m]
+        };
+        let range = crate::semver::VersionRange::parse(&kiln_range(&mods(true))).unwrap();
+        let version = |v: &str| crate::semver::SemVersion::parse(v).unwrap();
+        for v in ["1.0.0-beta", "1.0.0-beta.7", "1.0.0", "2.0.0"] {
+            assert!(range.satisfies(&version(v)), "{v}");
+        }
+        assert!(!range.satisfies(&version("0.2.0-dev.33.26")), "a Kiln before the betas");
+        // without a linked mod nothing changes: the version of this tree
+        assert_eq!(kiln_range(&mods(false)), format!(">={}", env!("CARGO_PKG_VERSION")));
+    }
 
     #[test]
     fn a_server_takes_its_kinds_and_respects_sides_and_switches() {

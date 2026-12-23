@@ -185,6 +185,7 @@
       "linkAll": "Lier tout ce qui a une page",
       "choiceAria": "D’où les joueurs obtiennent {name}",
       "goesIn": "Cette copie n’a pas de page : elle va dans le pack.",
+      "leaveOut": "Son auteur demande que les packs ne l’incluent pas.",
       "lookFailed": "Impossible de demander à kiln.nexus quels mods ont une page. {error}",
       "changeFailed": "Impossible de changer cela.",
       "byPage": "D’après sa page",
@@ -214,7 +215,7 @@
       "unpublished": "il n’est pas encore publié",
       "withdrawn": "son auteur l’a retiré",
       "pulled": "il a été retiré",
-      "none": "son auteur ne veut pas qu’il figure dans des packs",
+      "none": "son auteur demande que les packs ne l’incluent pas",
       "mismatch": "le fichier là-bas n’est pas celui-ci",
       "carry": "mettez plutôt un lien vers sa page",
       "linkOnly": "seuls les packs partagés par lien peuvent le contenir",
@@ -223,5 +224,8 @@
       "otherCopy": "sa page n’a pas exactement cette copie"
     },
     "down": "{name} {version} a été retiré du site, Kiln ne le met donc pas sur le serveur. Rien n’a été modifié."
+  },
+  "settings": {
+    "statsHint": "Crucible compte les installations par jour pour chaque pack et chaque mod. Rien sur vous n'est envoyé."
   }
 }

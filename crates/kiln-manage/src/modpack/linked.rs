@@ -33,8 +33,14 @@ pub struct Need<'a> {
 /// Where linked mods come from. `pack` is the pack's name, for messages.
 pub trait LinkedSource {
     /// Looks all of them up; nothing is downloaded. -> each that can't be had, by kind and id, with why as a word
-    /// ([`plain`]). An error: nothing could be found out, so nothing is installed.
-    fn look(&self, pack: &str, needs: &[Need]) -> Result<Vec<(ModKind, String, String)>>;
+    /// ([`plain`]). An error: nothing could be found out, so nothing is installed. `canceled` is asked between two
+    /// look-ups (`ErrorCode::Canceled` then).
+    fn look(&self, pack: &str, needs: &[Need], canceled: &dyn Fn() -> bool) -> Result<Vec<(ModKind, String, String)>>;
+    /// Of linked mods the Library already has: those the site takes back from a new install, by kind and id, with why
+    /// as a word. By the last list that passed; nothing is known without one.
+    fn taken_back(&self, _needs: &[Need]) -> Vec<(ModKind, String, String)> {
+        Vec::new()
+    }
     /// Puts them all into the Library, each checked against what the pack says of it (after [`LinkedSource::look`] found
     /// all of them). Nothing of a file that is not as said stays. What the files hold unpacks to at most `room` bytes
     /// together, else nothing that came stays ([`unpacks_to_too_much`]).
@@ -55,6 +61,11 @@ pub trait LinkedSource {
     /// it. An error: it couldn't be found out, so nothing is changed.
     fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<ModSource>>> {
         Ok(vec![None; refs.len()])
+    }
+    /// Pack Studio: which of these copies are of a mod whose author asks modpacks to leave it out, one answer per copy
+    /// (false: nobody said so).
+    fn left_out(&self, refs: &[LibraryRef]) -> Result<Vec<bool>> {
+        Ok(vec![false; refs.len()])
     }
     /// Their pages and makers, for a window: nothing is decided by it, and what can't be read is left out.
     fn about(&self, _needs: &[Need]) -> Vec<LinkedPage> {
@@ -100,13 +111,16 @@ pub struct CantHave {
     /// Other versions of it the Library has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub have: Vec<String>,
+    /// The Library has this very version number, with other contents.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same: bool,
 }
 
 impl CantHave {
     /// Of a pack's entry, for a source that says why itself.
     pub fn of(m: &PackMod, why: &str) -> CantHave {
         CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: said(&m.version), why: why.to_string(),
-            optional: m.dep == Dep::Optional, have: Vec::new() }
+            optional: m.dep == Dep::Optional, have: Vec::new(), same: false }
     }
 }
 
@@ -164,9 +178,17 @@ fn others_in_library(dirs: &DataDirs, m: &PackMod) -> Vec<String> {
     out
 }
 
+/// Whether the Library has this version number of the mod with other contents than the pack's.
+fn same_number_in_library(dirs: &DataDirs, m: &PackMod) -> bool {
+    !library_has_mod(dirs, m)
+        && crate::library::list(dirs, Some(m.kind)).unwrap_or_default().into_iter()
+            .filter(|e| e.id == m.id)
+            .any(|e| e.versions.iter().any(|v| v.version == m.version))
+}
+
 fn cant(dirs: &DataDirs, m: &PackMod, why: String) -> CantHave {
     CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: said(&m.version), why, optional: m.dep == Dep::Optional,
-        have: others_in_library(dirs, m) }
+        have: others_in_library(dirs, m), same: same_number_in_library(dirs, m) }
 }
 
 /// The names and versions, for one sentence: "Lamps 1.9.0 (your Library has 1.8.0), Bear 2.0.0".
@@ -174,7 +196,9 @@ fn listed(mods: &[CantHave]) -> String {
     mods.iter()
         .map(|m| {
             let mut s = format!("{} {}", m.name, m.version);
-            if !m.have.is_empty() {
+            if m.same {
+                s.push_str(&format!(" (your Library has a {} with other contents)", m.version));
+            } else if !m.have.is_empty() {
                 s.push_str(&format!(" (your Library has {})", m.have.join(", ")));
             }
             if !m.why.is_empty() {
@@ -271,7 +295,7 @@ fn get(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], missing: &[Need], progre
         return Err(Error::new(ErrorCode::Refused, "This pack and the mods it links to are larger than Kiln allows (2 GB)."));
     }
     let Some(source) = current() else { return Err(not_carried(missing.iter().map(|n| cant(dirs, n.m, String::new())).collect())) };
-    let gone = source.look(&ix.name, missing)?;
+    let gone = source.look(&ix.name, missing, &|| progress.canceled())?;
     if !gone.is_empty() {
         let mods = gone.into_iter()
             .filter_map(|(kind, id, why)| missing.iter().find(|n| n.m.kind == kind && n.m.id == id).map(|n| cant(dirs, n.m, why)))
@@ -364,9 +388,11 @@ pub struct Survey {
 }
 
 /// [`Survey`] of the linked mods among `mods` (those this side uses; `on`: the ones switched on, whose files
-/// `download` counts); None when the pack links none. Downloads nothing.
-pub fn survey<'a>(dirs: &DataDirs, pack: &str, mods: impl Iterator<Item = &'a PackMod>, on: &dyn Fn(&PackMod) -> bool) -> Option<Survey> {
-    let needs: Vec<Need> = mods.filter(|m| m.source.is_some()).map(|m| Need { m, had: false }).collect();
+/// `download` counts; `had`: the ones the profile has already, at that very copy); None when the pack links none.
+/// Downloads nothing.
+pub fn survey<'a>(dirs: &DataDirs, pack: &str, mods: impl Iterator<Item = &'a PackMod>, on: &dyn Fn(&PackMod) -> bool,
+    had: &dyn Fn(&PackMod) -> bool) -> Option<Survey> {
+    let needs: Vec<Need> = mods.filter(|m| m.source.is_some()).map(|m| Need { m, had: had(m) }).collect();
     if needs.is_empty() {
         return None;
     }
@@ -378,7 +404,7 @@ pub fn survey<'a>(dirs: &DataDirs, pack: &str, mods: impl Iterator<Item = &'a Pa
         None => s.cant = missing.iter().map(|n| cant(dirs, n.m, String::new())).collect(),
         Some(source) => {
             if !missing.is_empty() {
-                match source.look(pack, &missing) {
+                match source.look(pack, &missing, &|| false) {
                     Ok(gone) => {
                         s.cant = gone.into_iter()
                             .filter_map(|(kind, id, why)| missing.iter().find(|n| n.m.kind == kind && n.m.id == id).map(|n| cant(dirs, n.m, why)))
@@ -392,6 +418,12 @@ pub fn survey<'a>(dirs: &DataDirs, pack: &str, mods: impl Iterator<Item = &'a Pa
             // (asked after the look, which may know the makers already; not asked when nothing could be read)
             if s.problem.is_none() {
                 s.pages = source.about(&needs);
+            }
+            // a copy the Library has already, which the install would refuse all the same
+            let there: Vec<Need> = needs.iter().filter(|n| !missing.iter().any(|x| x.m.kind == n.m.kind && x.m.id == n.m.id)).copied().collect();
+            if !there.is_empty() {
+                s.cant.extend(source.taken_back(&there).into_iter()
+                    .filter_map(|(kind, id, why)| there.iter().find(|n| n.m.kind == kind && n.m.id == id).map(|n| cant(dirs, n.m, why))));
             }
         }
     }

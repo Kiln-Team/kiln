@@ -79,6 +79,25 @@ fn a_checked_feed_is_kept_and_the_site_asked_at_most_once_in_10_minutes() {
 }
 
 #[test]
+fn the_list_says_which_authors_want_their_mods_in_no_pack_and_nothing_is_made_of_other_words() {
+    let b = Bench::new("feed-packs");
+    b.open_site_with_feed();
+    let feed = b.client().check_feed().unwrap();
+    assert_eq!(feed.projects.iter().filter(|p| p.no_packs).count(), 1, "the contract's list names one");
+    for value in ["all", "NONE", "", "no"].map(serde_json::Value::from).into_iter().chain([5.into(), serde_json::Value::Null, serde_json::json!({ "none": 1 }), serde_json::json!(["none"])]) {
+        let b = Bench::new("feed-packs-odd");
+        b.open_site();
+        b.site.put(FEED_URL, ok(signed("feed.json", |p| {
+            for project in p["projects"].as_array_mut().unwrap() {
+                project["packs"] = value.clone();
+            }
+        })));
+        let feed = b.client().check_feed().unwrap_or_else(|e| panic!("{value}: {e:?}"));
+        assert_eq!((feed.projects.len(), feed.projects.iter().filter(|p| p.no_packs).count()), (18, 0), "{value}");
+    }
+}
+
+#[test]
 fn a_bad_feed_is_refused_and_the_good_one_stays() {
     for (name, why) in [
         ("feed-fail-lower-seq.json", Check::LowerSeq),

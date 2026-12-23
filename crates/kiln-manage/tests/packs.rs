@@ -1266,7 +1266,10 @@ impl Shelf {
 }
 
 impl LinkedSource for Shelf {
-    fn look(&self, _: &str, needs: &[linked::Need]) -> kiln_manage::Result<Vec<(ModKind, String, String)>> {
+    fn look(&self, _: &str, needs: &[linked::Need], canceled: &dyn Fn() -> bool) -> kiln_manage::Result<Vec<(ModKind, String, String)>> {
+        if canceled() {
+            return Err(kiln_manage::Error::new(ErrorCode::Canceled, "Canceled."));
+        }
         self.note("look", needs.iter().map(|n| n.m.id.clone()));
         Ok(needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect())
     }
@@ -1276,6 +1279,9 @@ impl LinkedSource for Shelf {
             library::import(dirs, &[self.files[&n.m.id].clone()], &mut NoProgress)?;
         }
         Ok(())
+    }
+    fn taken_back(&self, needs: &[linked::Need]) -> Vec<(ModKind, String, String)> {
+        needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect()
     }
     fn check_again(&self, _: &str, needs: &[linked::Need]) -> kiln_manage::Result<()> {
         self.note("again", needs.iter().map(|n| format!("{}{}", n.m.id, if n.had { " (had)" } else { "" })));
@@ -1386,6 +1392,14 @@ fn a_linked_mod_the_library_has_installs_and_one_it_lacks_is_the_players_to_add(
     let old = kiln_mod(&l.t.0, "alpha", "0.9.0");
     import(&dirs, std::slice::from_ref(&old));
     refused(pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap_err(), " (your Library has 0.9.0)");
+    // the same number with other contents is not it either, and the message says so
+    let other = l.t.0.join("src/alpha-other");
+    put(&other, "kiln.mod.json", br#"{ "id": "alpha", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both" }"#);
+    put(&other, "M.dll", b"another alpha 1.0.0");
+    import(&dirs, std::slice::from_ref(&other));
+    refused(pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap_err(), " (your Library has a 1.0.0 with other contents)");
+    let seen = pack::inspect(&dirs, &l.one, None).unwrap().linked.unwrap();
+    assert!(seen.cant[0].same, "{:?}", seen.cant);
     // exactly that one, added by hand: it installs, here and on the server
     import(&dirs, &[l.t.0.join("src/alpha-1.0.0")]);
     let done = pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap();
@@ -1407,6 +1421,34 @@ fn a_linked_mod_the_library_has_installs_and_one_it_lacks_is_the_players_to_add(
     let blobs = read.overrides.values().map(|b| (kiln_manage::hash::sha256_hex(b), b.clone())).collect();
     pack::assemble(&dirs, &read.index, &BTreeMap::new(), &blobs, &out).unwrap();
     assert_eq!(pack::read(&out, None, None).unwrap().absent.iter().collect::<Vec<_>>(), ["alpha"]);
+}
+
+#[test]
+fn a_taken_down_mod_the_library_has_is_marked_before_the_install_and_a_look_stops_when_canceled() {
+    let l = linked_packs("linked-marked");
+    let dirs = l.friend("has-it");
+    import(&dirs, &[l.t.0.join("src/alpha-1.0.0")]);
+    let shelf = Rc::new(Shelf { gone: vec!["alpha"], ..l.shelf() });
+    let seen = with(&shelf, || pack::inspect(&dirs, &l.one, None)).unwrap().linked.unwrap();
+    assert_eq!((seen.missing, seen.cant.iter().map(|c| (c.id.as_str(), c.why.as_str())).collect::<Vec<_>>()), (0, vec![("alpha", "taken-down")]));
+    // nothing is marked while the site takes it
+    let seen = with(&Rc::new(l.shelf()), || pack::inspect(&dirs, &l.one, None)).unwrap().linked.unwrap();
+    assert!(seen.cant.is_empty(), "{:?}", seen.cant);
+
+    // canceled: nothing is looked up, nothing is fetched, nothing is written
+    struct Canceled;
+    impl Progress for Canceled {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool {
+            true
+        }
+    }
+    let shelf = Rc::new(l.shelf());
+    let empty = l.friend("empty");
+    let e = with(&shelf, || pack::install(&empty, None, &ask(&l.one, None), &mut Canceled)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+    assert_eq!(shelf.asked(), Vec::<String>::new());
+    assert!(library::list(&empty, None).unwrap().is_empty());
 }
 
 #[test]

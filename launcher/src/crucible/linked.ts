@@ -18,9 +18,13 @@ export interface LinkedMod {
   file: string | null;
 }
 
+/** What the Library has in its place: the same number with other contents, else its other versions; "" for neither. */
+export const libraryHas = (m: PackCantHave) =>
+  m.same ? t("crucible.linked.librarySame", { name: m.name, version: m.version })
+    : m.have?.length ? t("crucible.linked.libraryHas", { name: m.name, version: m.version, have: m.have.join(", ") }) : "";
+
 /** "Lamps 1.9.0 (your Library has 1.8.0), Bear 2.0.0". */
-export const linkedNames = (mods: PackCantHave[]) =>
-  mods.map((m) => (m.have?.length ? t("crucible.linked.libraryHas", { name: m.name, version: m.version, have: m.have.join(", ") }) : m.name + " " + m.version)).join(", ");
+export const linkedNames = (mods: PackCantHave[]) => mods.map((m) => libraryHas(m) || m.name + " " + m.version).join(", ");
 
 /** The pack doesn't carry these, and nothing here gets them. */
 export const notCarried = (mods: PackCantHave[]) => t("crucible.linked.notCarried", { count: mods.length, names: linkedNames(mods) });
@@ -59,7 +63,7 @@ export interface LinkedBlock {
 /** Why the pack can't go in as the switches stand (null: nothing about its linked mods). */
 export function linkedBlock(mods: LinkedMod[], survey: PackLinked | null | undefined, optional: Record<string, boolean>): LinkedBlock | null {
   if (!survey) return null;
-  const needed = mods.flatMap((m) => (m.linked && m.fresh && !m.optional && m.cant ? [m.cant] : []));
+  const needed = mods.flatMap((m) => (m.linked && !m.optional && m.cant ? [m.cant] : []));
   if (needed.length) {
     return survey.fetches
       ? { kind: "cant", button: t("crucible.linked.cantInstall"), text: packLinkedError({ reason: "linked-unavailable", mods: needed }) || t("crucible.linked.cantInstall") }
