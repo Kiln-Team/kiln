@@ -925,6 +925,19 @@ fn s11_slow_down_a_broken_download_an_old_list_a_wrong_key_and_a_split_list() {
     let rows = h.rows();
     assert!(offers(&rows, "oil-lamps", "1.1.0"), "after the wait: {rows}");
 
+    // a list somebody changed on its way: the right key's name on it, and a signature that does not fit
+    publish("filler", "1.0.0");
+    later(11 * MINUTE);
+    ctl("fault", json!({ "side": "cdn", "match": "feed\\.json", "kind": "forge", "from": "\"v\":\"1.1.0\"", "to": "\"v\":\"7.7.7\"", "times": 9 }));
+    let since = mark();
+    let rows = h.rows();
+    let look = h.look("kiln://crucible/mod/oil-lamps");
+    ctl("clear", json!({}));
+    assert!(requests(since).0.iter().any(|r| r["forged"] == true), "the forged list was read: {:?}", requests(since).0);
+    note(format!("a forged list: {look}; last check {}", last_check(&h)));
+    assert!(!offers(&rows, "oil-lamps", "7.7.7"), "a forged list is not used: {rows}");
+    assert_ne!(look["state"], "found", "{look}");
+
     // the server dies in the middle of a download and comes back
     publish_spec(json!({ "slug": "big-lamps", "version": "1.0.0", "mods": [{ "id": "big-lamps", "big": 3_000_000 }] }));
     later(11 * MINUTE);

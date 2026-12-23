@@ -83,14 +83,15 @@ const asked = [];
 let player = '198.51.100.1';
 let hops = 0;
 const elsewhere = () => { hops += 1; return `10.${(hops >> 16) & 255}.${(hops >> 8) & 255}.${hops & 255}`; };
-let faults = []; // { side, match, kind: 'cut' or a status ('429', '401', '302', ...), times, retryAfter, after }
+// { side, match, kind: 'cut', 'forge' or a status ('429', '401', '302', ...), times, retryAfter, after, from, to }
+let faults = [];
 function proxy(side, targetPort) {
   const server = http.createServer((req, res) => {
     const entry = { n: asked.length, side, method: req.method, path: req.url, ua: String(req.headers['user-agent'] ?? ''), range: req.headers.range ?? null, status: 0 };
     asked.push(entry);
     const fault = faults.find((f) => f.side === side && f.times > 0 && new RegExp(f.match).test(req.url) && /^kiln/i.test(entry.ua));
     if (fault) fault.times -= 1;
-    if (fault && fault.kind !== 'cut') {
+    if (fault && fault.kind !== 'cut' && fault.kind !== 'forge') {
       const status = Number(fault.kind);
       entry.status = status;
       res.writeHead(status, { 'content-type': status === 302 ? 'text/html' : 'application/json',
@@ -100,9 +101,25 @@ function proxy(side, targetPort) {
     }
     // as the web server in front of the site does: kiln.nexus/api/... is the service's one API path
     const to = side === 'api' && req.url.startsWith('/api/') ? `/kiln/crucible${req.url}` : req.url;
-    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: to,
-      headers: side === 'api' ? { 'x-real-ip': player, ...req.headers } : req.headers }, (answer) => {
+    const headers = side === 'api' ? { 'x-real-ip': player, ...req.headers } : { ...req.headers };
+    // (all of it, as it is stored: "not changed since" can't be forged)
+    if (fault?.kind === 'forge') { delete headers['if-none-match']; delete headers['accept-encoding']; }
+    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: to, headers }, (answer) => {
       entry.status = answer.statusCode;
+      if (fault?.kind === 'forge') {
+        // somebody on the way changes what was signed and leaves the signature as it is
+        const got = [];
+        answer.on('data', (c) => got.push(c));
+        answer.on('end', () => {
+          const envelope = JSON.parse(Buffer.concat(got).toString('utf8'));
+          const signed = Buffer.from(envelope.payload, 'base64').toString('utf8');
+          entry.forged = signed.includes(fault.from);
+          envelope.payload = Buffer.from(signed.replaceAll(fault.from, fault.to)).toString('base64');
+          res.writeHead(200, { 'content-type': 'application/json', etag: '"forged"' });
+          res.end(JSON.stringify(envelope));
+        });
+        return;
+      }
       res.writeHead(answer.statusCode, answer.headers);
       if (fault?.kind !== 'cut') { answer.pipe(res); return; }
       // the server dies in the middle: the head and some bytes go out, then the connection is gone
