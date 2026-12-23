@@ -123,6 +123,7 @@
       "kilnServer": "Kiln {need} が必要です。このサーバーは {has} です。",
       "newerKiln": "新しい Kiln が必要です。このゲームは {has} です。",
       "newerKilnServer": "新しい Kiln が必要です。このサーバーは {has} です。",
+      "olderKiln": "古い Kiln 向けの MOD です。Kiln {has} では読み込まれません。",
       "noKiln": "先に Kiln をインストールしてください。",
       "noKilnServer": "このサーバーには Kiln がありません。"
     },

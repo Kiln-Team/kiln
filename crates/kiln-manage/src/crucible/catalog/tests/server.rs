@@ -351,6 +351,10 @@ fn a_server_on_another_computer_gets_a_new_mod_the_updates_way_and_a_silent_one_
     w.publish(New { api: ">=0.3.0", ..new("lamps", "2.0.0", &["lamp"]) });
     let (_, view, plan) = w.said(&host, "lamps");
     assert!(matches!(view.row, Row::NeedsKiln { .. }) && plan.is_empty(), "{view:?}");
+    // or too new
+    w.publish(New { api: "0.1.x", ..new("lamps", "3.0.0", &["lamp"]) });
+    let (_, view, plan) = w.said(&host, "lamps");
+    assert!(matches!(view.row, Row::OlderKiln { .. }) && plan.is_empty(), "{view:?}");
 }
 
 /// The server's own add flow never looks at the Kiln a mod's file asks for, and the server would not load it.

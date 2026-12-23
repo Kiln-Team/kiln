@@ -126,6 +126,7 @@
       "kilnServer": "Richiede Kiln {need}, questo server ha {has}.",
       "newerKiln": "Richiede un Kiln più recente, questo gioco ha {has}.",
       "newerKilnServer": "Richiede un Kiln più recente, questo server ha {has}.",
+      "olderKiln": "Fatto per un Kiln precedente. Non si carica con Kiln {has}.",
       "noKiln": "Installa prima Kiln.",
       "noKilnServer": "Questo server non ha Kiln."
     },

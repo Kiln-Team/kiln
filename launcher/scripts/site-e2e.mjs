@@ -347,7 +347,8 @@ async function until(what, check, ms = 20000) {
 function build(spec) {
   const version = spec.version;
   const api = spec.api ?? '0.2';
-  const range = `>=${api === '0.2' ? '0.2.0' : api}`;
+  // (as the checker reports it: the manifest's own words)
+  const range = api;
   // the manifest names the project's own people, or the site holds the version as someone else's mod
   const authors = [`Author ${spec.slug}`, `Heir ${spec.slug}`];
   if (spec.raw) {

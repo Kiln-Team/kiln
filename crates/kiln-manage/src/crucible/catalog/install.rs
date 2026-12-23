@@ -13,7 +13,7 @@ use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::apply::{
-    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, asks_newer_kiln, change_notes, games, name_of, needs_kiln,
+    self, Addition, Ctx, Group, LeavingMod, Outcome, Plan, PlanMod, Runtime, Source, Why, asks_newer_kiln, asks_older_kiln, change_notes, games, name_of, needs_kiln,
     newer, shared_with_server, shown,
 };
 use crate::updates::github_select::{self, Declared};
@@ -298,6 +298,9 @@ pub enum Row {
         needs_kiln: Option<String>,
         has: String,
     },
+    /// It names older Kilns alone, by mod API or by its `kiln` range: updating Kiln is no help. `has`: the Kiln in a game
+    /// of the profile.
+    OlderKiln { has: String },
     NoKiln,
 }
 
@@ -588,7 +591,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
     {
         row = no;
     }
-    let settled = matches!(row, Row::Same { .. } | Row::Pack { .. } | Row::NeedsKiln { .. } | Row::NoKiln);
+    let settled = matches!(row, Row::Same { .. } | Row::Pack { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
 
     let Changes { group, also, stopped, new_owner } = if settled {
         Changes::none(key(main_kind, &main_id))
@@ -665,26 +668,30 @@ fn kiln_stops(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKin
     if !games.iter().any(|g| g.kiln.is_some() || has_core(&g.game.path)) {
         return Some(Row::NoKiln);
     }
-    too_new(dirs, games, found, mods, here)
+    wrong_kiln(dirs, games, found, mods, here)
 }
 
-/// The first of `mods` that a Kiln in `games` is too old for: by the mod API the site's record names, or by the `kiln`
-/// range the mod itself names: its own file's, of a copy the Library holds (`here`), else the one the record has.
-pub(super) fn too_new(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
+/// The first of `mods` that a Kiln in `games` is too old for, or too new: by the mod API the site's record names, or by
+/// the `kiln` range the mod itself names: its own file's, of a copy the Library holds (`here`), else the one the record
+/// has.
+pub(super) fn wrong_kiln(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
     for (kind, id) in mods {
         let copy = here.into_iter().flatten().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id));
         let declared = of_record(&found.record, *kind, id)
             .and_then(|of| Some(Declared { side: of.side, api_version: of.api.or_else(|| found.record.api.clone())? }));
         for g in games {
             let Some((version, has)) = &g.kiln else { continue };
-            let api = declared.as_ref()
-                .filter(|d| github_select::compatibility_for_kind(Some(d), has, None, *kind) == Compatibility::Incompatible)
-                .map(|d| d.api_version.clone());
+            let api = declared.as_ref().filter(|d| github_select::asks_newer_kiln(d, has, *kind)).map(|d| d.api_version.clone());
             let on = std::slice::from_ref(g);
             let range = copy.and_then(|r| needs_kiln(dirs, r, on))
                 .or_else(|| found.record.kiln_ranges().find(|range| asks_newer_kiln(range, on)).map(str::to_string));
             if api.is_some() || range.is_some() {
                 return Some(Row::NeedsKiln { api, needs_kiln: range, has: version.clone() });
+            }
+            if github_select::compatibility_for_kind(declared.as_ref(), has, None, *kind) == Compatibility::Incompatible
+                || found.record.kiln_ranges().any(|range| asks_older_kiln(range, on))
+            {
+                return Some(Row::OlderKiln { has: version.clone() });
             }
         }
     }

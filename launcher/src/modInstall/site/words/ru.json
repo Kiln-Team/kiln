@@ -132,6 +132,7 @@
       "kilnServer": "Нужен Kiln {need}, на этом сервере {has}.",
       "newerKiln": "Нужен более новый Kiln, в этой игре {has}.",
       "newerKilnServer": "Нужен более новый Kiln, на этом сервере {has}.",
+      "olderKiln": "Сделан для более старого Kiln. С Kiln {has} не загружается.",
       "noKiln": "Сначала установите Kiln.",
       "noKilnServer": "На этом сервере нет Kiln."
     },

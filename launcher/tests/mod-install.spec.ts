@@ -69,6 +69,8 @@ const ROWS: Row[] = [
     says: ["No Kiln that runs it is out yet."], buttons: ["close"] },
   { name: "needs a newer mod API", c: view({ row: "needs-kiln", api: ">=0.3.0", has: "0.2.0-dev.33.28", kiln: "game" }), row: "needs-kiln",
     says: ["Needs a newer Kiln, this game has 0.2.0-dev.33.28.", "Update Kiln, then install"], buttons: ["close", "kiln"] },
+  { name: "made for an older Kiln", c: view({ row: "older-kiln", has: "1.0.0+b1" }), row: "older-kiln",
+    says: ["Made for an older Kiln. It doesn't load with Kiln 1.0.0."], buttons: ["close"] },
   { name: "no Kiln in the game", c: view({ row: "no-kiln" }), row: "no-kiln", says: ["Install Kiln first.", "Install Kiln"], buttons: ["close", "kiln"] },
   { name: "a needed mod is missing", c: view({ stopped: { message: "Night Lamp needs Moon Core, which kiln.nexus no longer has.", pageUrl: null } }), row: "new",
     says: ["Night Lamp needs Moon Core, which kiln.nexus no longer has."], buttons: ["close"] },

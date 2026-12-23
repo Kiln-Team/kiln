@@ -180,6 +180,12 @@ pub(crate) fn asks_newer_kiln(range: &str, games: &[Runtime]) -> bool {
     one_says(range, games, VersionRange::asks_newer_kiln)
 }
 
+/// The same for a range one of `games` is past: it names older Kilns alone.
+#[cfg(feature = "catalog")]
+pub(crate) fn asks_older_kiln(range: &str, games: &[Runtime]) -> bool {
+    one_says(range, games, |range, has| !range.satisfies_kiln(has) && !range.asks_newer_kiln(has))
+}
+
 /// A server and its players need the same version of this mod.
 pub(crate) fn shared_with_server(dirs: &DataDirs, r: &LibraryRef) -> bool {
     manifest(dirs, r).is_some_and(|m| m.side != Side::Client && m.players_clients() != Clients::None)

@@ -149,6 +149,18 @@ fn a_copy_from_elsewhere_is_replaced_and_a_packs_stays_the_packs() {
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 }
 
+/// A version for older Kilns alone, by mod API or by its `kiln` range: nobody is told to update Kiln.
+#[test]
+fn a_version_for_an_older_kiln_is_said_to_be_that() {
+    let mut w = world("older-kiln");
+    w.publish(New { api: "0.1.x", ..new("lamps", "1.0.0", &["lamp"]) });
+    w.publish(New { kiln: Some("<0.1"), ..new("bells", "1.0.0", &["bell"]) });
+    for slug in ["lamps", "bells"] {
+        let (view, plan) = w.view(slug, None);
+        assert!(matches!(&view.row, Row::OlderKiln { has } if has.starts_with("0.2.0-dev")) && plan.groups.is_empty(), "{slug}: {view:?}");
+    }
+}
+
 #[test]
 fn no_kiln_and_a_newer_kiln_stop_it() {
     let mut w = world("kiln");

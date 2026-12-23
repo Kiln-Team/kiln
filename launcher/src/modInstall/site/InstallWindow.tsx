@@ -386,6 +386,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       case "needs-kiln":
         if (onServer || !view.kiln) return [];
         return [kilnFirst(view.kiln)];
+      case "older-kiln": return [];
       case "newer": return [button("use", s("install.use", { version: about!.version }), () => void install(true), { held: true }),
         button("keep", s("install.keep", { version: view.have ?? "" }), leave, { primary: true })];
       default: break;
@@ -414,6 +415,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           : s(onServer ? "install.row.newerKilnServer" : "install.row.newerKiln", { has });
         return words + (!v.kiln && !onServer ? ` ${t("modInstall.noKilnYet")}` : "");
       }
+      case "older-kiln": return s("install.row.olderKiln", { has: plainVersion(v.has ?? "") });
       case "no-kiln": return s(onServer ? "install.row.noKilnServer" : "install.row.noKiln");
       default: return null;
     }

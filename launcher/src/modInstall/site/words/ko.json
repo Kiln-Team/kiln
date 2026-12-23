@@ -123,6 +123,7 @@
       "kilnServer": "Kiln {need}이(가) 필요하지만 이 서버는 {has}입니다.",
       "newerKiln": "더 새로운 Kiln이 필요하지만 이 게임은 {has}입니다.",
       "newerKilnServer": "더 새로운 Kiln이 필요하지만 이 서버는 {has}입니다.",
+      "olderKiln": "이전 버전의 Kiln용이라 Kiln {has}에서는 불러올 수 없습니다.",
       "noKiln": "먼저 Kiln을 설치하세요.",
       "noKilnServer": "이 서버에는 Kiln이 없습니다."
     },

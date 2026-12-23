@@ -5,7 +5,7 @@
 //! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
 //! here writes into a server's folder.
 
-use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, too_new};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, wrong_kiln};
 use super::updates::{Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
@@ -235,14 +235,14 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         match kiln_on(ctx, host)? {
             None => row = Row::NoKiln,
             Some(games) => {
-                if let Some(no) = too_new(ctx.dirs, &games, found, &mods, copies_here.as_deref()) {
+                if let Some(no) = wrong_kiln(ctx.dirs, &games, found, &mods, copies_here.as_deref()) {
                     row = no;
                 }
                 kiln = games.into_iter().next();
             }
         }
     }
-    let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::NoKiln);
+    let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
     // the update's way: an older version there (never over a copy put there by hand), and everything on a server that
     // has no add flow
     let update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })

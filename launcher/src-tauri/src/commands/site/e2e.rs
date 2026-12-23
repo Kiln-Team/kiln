@@ -393,7 +393,7 @@ fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
     let had = ["lantern 1.0.0", "oil-lamps 1.1.0"];
     assert_eq!(h.mods(), had, "what has been out for a day, and nothing younger: {report}");
     assert!(offers(&h.rows(), "lantern", "1.1.0"), "the younger one is there, for the button: {}", h.rows());
-    publish_ago(25, newer("2.0.0", "0.3"));
+    publish_ago(25, newer("2.0.0", "99.0"));
     later(11 * MINUTE);
     let report = h.by_itself(now());
     assert_eq!(h.mods(), had, "it needs a newer Kiln: {report}");
