@@ -266,8 +266,16 @@ fn install_update_undo_uninstall_an_instance() {
     let inst = pack::instance(&dirs, &ip).unwrap().unwrap();
     assert_eq!((inst.version.as_str(), inst.previous.as_deref()), ("1.1.0", Some("1.0.0")));
 
-    // undo: the instance as it was before the update
-    let back = pack::undo(&dirs, &ip).unwrap();
+    // a version taken down since is not put back, and then nothing changes
+    let e = pack::undo_unless(&dirs, &ip, &|r| r.id == "pack.ember-run" && r.version == "1.0.0").unwrap_err();
+    assert_eq!((e.code, &e.detail.as_ref().unwrap()["reason"]), (ErrorCode::Refused, &serde_json::json!("pulled")), "{e:?}");
+    assert!(e.message.contains("1.0.0") && e.message.contains("Nothing was changed"), "{}", e.message);
+    assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.1.0");
+    assert!(profile::get(&dirs, &ip).unwrap().mods.kiln.iter().any(|m| m.id == "gamma"));
+    assert_eq!(json_of(&cfg.join("alpha.json")), serde_json::json!({ "range": 30, "smash": true }));
+
+    // undo: the instance as it was before the update (alpha stays as it is, so what is said of it doesn't count)
+    let back = pack::undo_unless(&dirs, &ip, &|r| r.id == "alpha").unwrap();
     assert!(!back.mods.kiln.iter().any(|m| m.id == "gamma"));
     assert_eq!(json_of(&cfg.join("alpha.json")), serde_json::json!({ "range": 30, "smash": false }));
     assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.0.0");

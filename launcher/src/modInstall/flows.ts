@@ -14,7 +14,7 @@ import { keyOf, serverOf, type Outcome, type Plan, type Ready, type ServerPrevie
 import { handOver, sayStaged, serverGoBack } from "./onServer";
 import { sayRecalled } from "./site/server";
 import { needsYes, type Question } from "./site/types";
-import { serverError } from "./words";
+import { serverError, undoError } from "./words";
 
 /** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile (false: that
  *  failed, and was said). */
@@ -300,7 +300,7 @@ export async function undoNow(qc: QueryClient, at: Target, history: number, data
     await refresh(qc, at.profile).catch(() => {});
     return true;
   } catch (e) {
-    toast.error(e, t("modInstall.undo.failed"));
+    toast.error(undoError(e), t("modInstall.undo.failed"));
     await refresh(qc, at.profile).catch(() => {});
     return false;
   }

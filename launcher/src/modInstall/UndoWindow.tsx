@@ -23,7 +23,8 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
       <Frame onClose={closeWindow} title={t("modInstall.undo.title")} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
         <div className="k-mi" data-testid="undo-window">
           <p>{t("modInstall.undo.no")}</p>
-          {preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
+          {preview.takenDown ? <p className="k-mi-note warn">{site("undo.takenDown", preview.takenDown)}</p>
+            : preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
         </div>
       </Frame>
     );

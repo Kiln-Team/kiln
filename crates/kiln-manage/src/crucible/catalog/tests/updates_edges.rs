@@ -9,7 +9,7 @@ use crate::crucible::catalog::updates::Pulled;
 use crate::crucible::catalog::updates::ledger::Ledger;
 use crate::manifest::ModKind;
 use crate::task::NoProgress;
-use crate::updates::apply::{self, Outcome, Plan, Why};
+use crate::updates::apply::{self, Outcome, Plan, SiteSteps, Why};
 use crate::updates::auto::Rule;
 use crate::updates::choice::{self, Choice};
 use crate::updates::{UnknownReason, UpdateState, before};
@@ -470,4 +470,56 @@ fn offline_an_old_no_longer_offered_says_couldn_t_check() {
     w.offline(true);
     w.b.advance(HOUR);
     assert_eq!(stays(&w.plan(&["lamp"])).0, Why::NotChecked);
+}
+
+/// Undo asked with what the site knows, as the launcher asks it.
+fn preview_as_asked(w: &World, history: u64) -> before::UndoPreview {
+    let site = w.site();
+    before::preview_unless(&w.b.dirs, history, &|r| site.taken_back(r)).unwrap()
+}
+
+fn undo_as_asked(w: &World, history: u64) -> crate::Result<before::Undone> {
+    let site = w.site();
+    before::undo_unless(&w.b.dirs, Some(&w.game), &CLOSED, history, &[], &|r| site.taken_back(r))
+}
+
+#[test]
+fn a_profile_never_goes_back_to_a_version_taken_down_since() {
+    let mut w = world("edge-undo-taken-down");
+    let first = w.publish(new("wild", "1.0.0", &["wild"]));
+    w.install(&first);
+    w.publish(new("wild", "1.1.0", &["wild"]));
+    let history = updated(&w.update(&w.plan(&["wild"])));
+    w.check();
+    let preview = preview_as_asked(&w, history);
+    assert!(preview.possible && preview.taken_down.is_none(), "{preview:?}");
+
+    // taken down after the preview: the press asks again
+    w.take_back("wild", &first, "removed");
+    w.check();
+    let e = undo_as_asked(&w, history).unwrap_err();
+    assert_eq!((e.code, &e.detail.as_ref().unwrap()["reason"]), (ErrorCode::Refused, &serde_json::json!("pulled")), "{e:?}");
+    assert!(e.message.contains("1.0.0") && e.message.contains("Nothing was changed"), "{}", e.message);
+    assert_eq!(w.mods(), ["wild 1.1.0"], "nothing changed");
+
+    let preview = preview_as_asked(&w, history);
+    let taken = preview.taken_down.expect("named");
+    assert!(!preview.possible && taken.version == "1.0.0", "{taken:?}");
+    assert!(preview.why_not.unwrap().contains("taken down"));
+    // a build without the site asks nothing
+    assert!(before::preview(&w.b.dirs, history).unwrap().possible);
+}
+
+#[test]
+fn a_version_its_author_withdrew_is_still_gone_back_to() {
+    let mut w = world("edge-undo-withdrawn");
+    let first = w.publish(new("wild", "1.0.0", &["wild"]));
+    w.install(&first);
+    w.publish(new("wild", "1.1.0", &["wild"]));
+    let history = updated(&w.update(&w.plan(&["wild"])));
+    w.take_back("wild", &first, "withdrawn");
+    w.check();
+    assert!(preview_as_asked(&w, history).possible);
+    undo_as_asked(&w, history).unwrap();
+    assert_eq!(w.mods(), ["wild 1.0.0"]);
 }

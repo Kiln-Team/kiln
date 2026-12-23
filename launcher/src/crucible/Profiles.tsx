@@ -10,6 +10,7 @@ import type { CrucibleUpdate, PackInstance, PackLacking, ProfileId } from "../ap
 import { useGame, useProfiles } from "../api/hooks";
 import type { MenuItem } from "../ui";
 import { t, useT } from "../i18n";
+import { packUndoError } from "../modInstall";
 import { Button, Card, Modal, fmtAgo, toast } from "../ui";
 import EMPTY from "../assets/crucible/empty.webp";
 import { anyChange, countsOf, coverFor } from "./code";
@@ -35,7 +36,7 @@ async function undoUpdate(qc: QueryClient, profileId: ProfileId, instance: PackI
     await api.packUndo(profileId);
     refreshCrucible(qc, gameId);
     toast.ok(t("crucible.update.undone", { name: instance.name, version: instance.previous ?? "" }));
-  } catch (e) { toast.error(e, t("crucible.update.undoFailed")); }
+  } catch (e) { toast.error(packUndoError(e), t("crucible.update.undoFailed")); }
 }
 
 /** The instance's entries in the row's menu. `lacking` (usePackLacking): mods of its installed version missing from the

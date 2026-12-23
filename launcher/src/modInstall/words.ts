@@ -47,6 +47,16 @@ export function serverError(t: TFunction, e: unknown): unknown {
   return said ? { ...k, message: said.text } : e;
 }
 
+/** Undo, refused because a version it would put back was taken down since. Any other error stays as it is. */
+export function undoError(e: unknown, key: "undo.takenDown" | "undo.takenDownPack" = "undo.takenDown"): unknown {
+  const k = toKilnError(e);
+  const d = k.detail as { reason?: unknown; name?: string; version?: string } | null | undefined;
+  return d?.reason === "pulled" ? { ...k, message: siteT(key, { name: d.name ?? "", version: d.version ?? "" }) } : e;
+}
+
+/** The same for going back after a pack's update. */
+export const packUndoError = (e: unknown) => undoError(e, "undo.takenDownPack");
+
 const RULE_KEY: Record<Rule, string> = {
   "switched-off": "", "not-chosen": "", "server-bound": "serverBound", "server-elsewhere": "serverElsewhere", "pack-brings": "packBrings",
   "pack-copy": "packCopy", "from-nexus": "fromNexus", "game-open": "gameOpen", busy: "busy", "not-checked": "notChecked",

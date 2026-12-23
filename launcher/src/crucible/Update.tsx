@@ -14,6 +14,7 @@ import * as api from "../api/commands";
 import type { CrucibleUpdate, GameInstall, PackChoice, PackUpdateOutcome, PackUpdatePlan, ProfileId } from "../api/commands";
 import { qk, useGame, useGameStatus, useLibrary, useProfiles } from "../api/hooks";
 import { t, useT } from "../i18n";
+import { packUndoError } from "../modInstall";
 import { Banner, Button, Modal, ProgressBar, Skeleton, Spinner, fmtBytes, runTask, toast, useTasks } from "../ui";
 import { notifyActivation } from "../shell/notices";
 import { usePlayControl } from "../shell/play";
@@ -180,7 +181,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
   };
   const undo = async () => {
     try { await api.packUndo(profileId); refreshCrucible(qc, game?.id); toast.ok(t("crucible.update.undone", { name, version: plan?.from ?? "" })); close(); }
-    catch (e) { toast.error(e, t("crucible.update.undoFailed")); }
+    catch (e) { toast.error(packUndoError(e), t("crucible.update.undoFailed")); }
   };
   const play = () => { close(); ctl.play("profile"); };
   const result = done ? resultLine(done, name) : null;

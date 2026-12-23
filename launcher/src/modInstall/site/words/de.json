@@ -65,7 +65,9 @@
     "leaves": "Nimmt {name} heraus: Die neue Version enthält es nicht mehr."
   },
   "undo": {
-    "returns": "Kommt zurück, weil das Update es herausgenommen hat: {names}"
+    "returns": "Kommt zurück, weil das Update es herausgenommen hat: {names}",
+    "takenDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder ins Profil. Aktualisiere die Mod oder entferne sie.",
+    "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere den Pack oder entferne die Mod."
   },
   "server": {
     "recalled": "Dieses Update wurde vor dem Neustart des Servers zurückgezogen, deshalb hat Kiln es zurückgenommen. Der Server bleibt, wie er ist.",

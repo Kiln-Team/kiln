@@ -9,6 +9,7 @@ import { runAutomatic, applyWaitingBeforePlay } from "./flows";
 export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList, useAskedPage } from "./DeckUpdates";
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
+export { packUndoError } from "./words";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { useAskedSite } from "./site/Notes";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";

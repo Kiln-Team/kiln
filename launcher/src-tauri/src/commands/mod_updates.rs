@@ -425,14 +425,20 @@ mod imp {
     }
 
     pub(super) async fn undo_preview(history: u64) -> Result<Value, Error> {
-        blocking(move || to_value(before::preview(&dirs()?, history)?)).await
+        blocking(move || {
+            let dirs = dirs()?;
+            to_value(crate::commands::site::with_down(&dirs, |down| before::preview_unless(&dirs, history, down))?)
+        })
+        .await
     }
 
     pub(super) async fn undo(game_id: Option<String>, history: u64, data_from_before: Vec<String>) -> Result<Value, Error> {
         blocking(move || {
             let dirs = dirs()?;
             let game = game_id.as_deref().and_then(|id| game(id).ok());
-            let undone = before::undo(&dirs, game.as_ref(), &running_or_starting, history, &data_from_before)?;
+            let undone = crate::commands::site::with_down(&dirs, |down| {
+                before::undo_unless(&dirs, game.as_ref(), &running_or_starting, history, &data_from_before, down)
+            })?;
             let mods: Vec<String> = undone.mods.iter().map(|m| format!("{} {}", m.id, m.version.as_deref().unwrap_or("removed"))).collect();
             launcher_log("updates", &format!("{}: went back: {}", undone.profile, mods.join(", ")));
             to_value(undone)

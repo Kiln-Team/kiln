@@ -5,9 +5,11 @@ use crate::state::{blocking, dirs};
 use kiln_manage::crucible::site::updates::ledger::Ledger;
 use kiln_manage::crucible::site::updates::{Asked, Site, SiteNote, Together};
 use kiln_manage::crucible::site::{self, Client};
+use kiln_manage::library::LibraryRef;
 use kiln_manage::manifest::ModKind;
 use kiln_manage::net::UreqTransport;
 use kiln_manage::paths::DataDirs;
+use kiln_manage::updates::apply::SiteSteps;
 use kiln_manage::Error;
 use serde::Serialize;
 
@@ -31,6 +33,18 @@ impl Connections {
 
     pub(crate) fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
         Site::new(Client::new(dirs, &self.api, &self.feed, &self.files))
+    }
+}
+
+/// Runs `f` with what tells whether a copy's version was taken down since, by the last list that passed a check: no
+/// request. (A build without the site's key knows of none.)
+pub(crate) fn with_down<T>(dirs: &DataDirs, f: impl FnOnce(&dyn Fn(&LibraryRef) -> bool) -> T) -> T {
+    match Connections::new(true) {
+        Some(connections) => {
+            let site = connections.site(dirs);
+            f(&|r| site.taken_back(r))
+        }
+        None => f(&|_| false),
     }
 }
 

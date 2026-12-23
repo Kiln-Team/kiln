@@ -65,7 +65,9 @@
     "leaves": "Quita {name}: la nueva versión ya no lo trae."
   },
   "undo": {
-    "returns": "Vuelve, porque la actualización lo quitó: {names}"
+    "returns": "Vuelve, porque la actualización lo quitó: {names}",
+    "takenDown": "{name} {version} se retiró, así que Kiln no lo vuelve a poner. Actualízalo o quítalo.",
+    "takenDownPack": "{name} {version} se retiró, así que Kiln no vuelve atrás. Actualiza el pack o quita el mod."
   },
   "server": {
     "recalled": "Esta actualización se retiró antes de que el servidor se reiniciara, así que Kiln la deshizo. El servidor se queda como está.",

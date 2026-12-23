@@ -14,6 +14,7 @@ export const deckPageActions: typeof On.deckPageActions = () => [];
 export const deckHasPage: typeof On.deckHasPage = () => false;
 export const deckRowWords: typeof On.deckRowWords = () => [];
 export const deckRowBadge: typeof On.deckRowBadge = () => null;
+export const packUndoError: typeof On.packUndoError = (e) => e;
 export const UpdateAll: typeof On.UpdateAll = () => null;
 export const UpdateNews: typeof On.UpdateNews = () => null;
 export const historyItems: typeof On.historyItems = () => [];

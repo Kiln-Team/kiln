@@ -28,7 +28,9 @@ mod store;
 mod undo;
 
 pub(crate) use restore::{after_place, follow, Follow};
-pub use undo::{latest_for, preview, recover, stop_undo_for_tests, undo, DataState, PreviewMod, UndoPreview, UndoStep, Undone, UndoneMod};
+pub(crate) use undo::not_down;
+pub use undo::{latest_for, preview, preview_unless, recover, stop_undo_for_tests, undo, undo_unless, DataState, Down, PreviewMod, TakenDown, UndoPreview, UndoStep, Undone,
+    UndoneMod};
 
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;

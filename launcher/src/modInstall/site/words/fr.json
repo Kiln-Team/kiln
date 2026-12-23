@@ -65,7 +65,9 @@
     "leaves": "Retire {name} : la nouvelle version ne l'a plus."
   },
   "undo": {
-    "returns": "Remis en place, car la mise à jour l'avait retiré : {names}"
+    "returns": "Remis en place, car la mise à jour l'avait retiré : {names}",
+    "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
+    "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod."
   },
   "server": {
     "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",

@@ -74,7 +74,7 @@ export interface PreviewMod {
   dataAlso: string[];
 }
 /** `leaves`: the names of mods the update had added, which go again; `returns`: of mods it had taken out. */
-export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[]; returns?: string[] }
+export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[]; returns?: string[]; takenDown?: { name: string; version: string } }
 export interface Undone {
   profile: ProfileId; history: number; mods: { kind: ModKind; id: string; name: string; version: string | null }[];
   notes: string[]; notActivated: string[];

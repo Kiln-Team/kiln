@@ -3320,10 +3320,30 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
 /// Takes the last update back: the mods, the player layer, the config folder, the base and instance.json as they were
 /// before it (after a save backup of each game the instance is active on).
 pub fn undo(dirs: &DataDirs, pid: &str) -> Result<Profile> {
+    undo_unless(dirs, pid, &|_| false)
+}
+
+/// [`undo`] for a caller that can tell which versions were taken down since: none of them is put back, and then nothing
+/// changes.
+pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> bool) -> Result<Profile> {
     let undo = pack_dir(dirs, pid).join("undo");
     if !undo.join(crate::profile::META).is_file() {
         crate::profile::get(dirs, pid)?;
         return Err(Error::not_found(format!("profile {pid} has no update to undo")));
+    }
+    let now = crate::profile::get(dirs, pid)?;
+    let before: Profile = crate::util::read_json(&undo.join(crate::profile::META))?
+        .ok_or_else(|| Error::not_found(format!("{}: no profile copy", undo.display())))?;
+    for kind in ModKind::ALL {
+        for m in before.mods.list(kind) {
+            // (what the profile has already stays as it is)
+            if now.mods.list(kind).iter().any(|x| x.id == m.id && x.version == m.version && x.hash == m.hash) {
+                continue;
+            }
+            let to = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+            crate::updates::before::not_down(down, &to, &crate::updates::apply::name_of(dirs, &to),
+                "Update the pack, or remove the mod.")?;
+        }
     }
     backup_active(dirs, pid, "before undoing a pack update")?;
     let p = restore_from(dirs, pid, &undo, true, true)?;

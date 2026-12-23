@@ -137,7 +137,14 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
 
 #[tauri::command]
 pub async fn pack_undo(profile_id: String) -> Result<Profile, Error> {
-    blocking(move || pack::undo(&dirs()?, &profile_id)).await
+    blocking(move || {
+        let dirs = dirs()?;
+        #[cfg(feature = "self-update")]
+        return crate::commands::site::with_down(&dirs, |down| pack::undo_unless(&dirs, &profile_id, down));
+        #[cfg(not(feature = "self-update"))]
+        pack::undo(&dirs, &profile_id)
+    })
+    .await
 }
 
 #[tauri::command]
