@@ -75,7 +75,7 @@ test("a sentence of the site that stands in the program is found", () => {
   expect(wrong).toContain(`holds the site's word: ${JSON.stringify(word)}`);
 });
 
-test("data of the program that reads as a stored block is no page", () => {
+test("data of the program that reads as stored blocks is no page", () => {
   // brotli stores what it can't pack as it is: such a stretch stands in the program, and is found as a "stream"
   const stretch = Buffer.concat([noise(3000, 11), Buffer.from("k-mi-target"), noise(3000, 12)]);
   const stored = packed(stretch as unknown as string);
@@ -83,6 +83,11 @@ test("data of the program that reads as a stored block is no page", () => {
   const found = look(program(...clean.parts, stored), markers, words, clean.dist);
   expect(found.streams.some((s) => s.equals(stretch))).toBe(true);
   expect(found.pages).toEqual([]);
+  // nor when only what stands before the word is the program's (a reading that goes on into something else)
+  const lead = "what a literal of the program says before: ";
+  const half = packed(`${"x".repeat(200)}${lead}k-mi-target${"y".repeat(50)}`);
+  expect(look(program(...clean.parts, half), markers, words, clean.dist).pages).toEqual(["k-mi-target"]);
+  expect(look(program(...clean.parts, half, `${lead}k-mi-target`), markers, words, clean.dist).pages).toEqual([]);
 });
 
 test("a word of the site in a packed page is found", () => {

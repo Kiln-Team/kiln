@@ -128,27 +128,40 @@ export function unpacked(b: Buffer): Buffer[] {
 
 export interface Look { engine: Record<string, string[]>; pages: string[]; stored: string[]; streams: Buffer[] }
 
+/** How much around a word shows where it was read from. */
+const AROUND = 24;
+
 /**
- * The streams that are pages. Packed text never stands in the program as it unpacks: a "stream" that does is a chance
- * reading of the program's own data as a stored block, in which Rust's literals look like a page. A file of the pages
- * stored that way is a page all the same.
+ * Whether a word, where it stands in a "stream", is the program's own data: with the bytes before it, or after it, it
+ * stands in the program as it is. Packed text never does. What looks like a stream and does is a chance reading of the
+ * program's data as stored blocks, in which Rust's literals (`source.type` among them) look like a page. The site's
+ * sentences are looked for in the data itself.
  */
-function pageStreams(b: Buffer, streams: Buffer[], dist: string | null): Buffer[] {
-  const own = dist ? files(dist).map((f) => readFileSync(f)) : [];
-  return streams.filter((s) => b.indexOf(s) < 0 || own.some((f) => f.equals(s)));
+function copied(data: Buffer, stream: Buffer, word: string): boolean {
+  const w = Buffer.from(word);
+  let at = stream.indexOf(w);
+  if (at < 0) return false; // (it is there only once escapes are undone: a script)
+  for (; at >= 0; at = stream.indexOf(w, at + 1)) {
+    const before = stream.subarray(Math.max(0, at - AROUND), at + w.length);
+    const after = stream.subarray(at, at + w.length + AROUND);
+    if (![before, after].some((around) => around.length >= w.length + AROUND && data.indexOf(around) >= 0)) return false;
+  }
+  return true;
 }
 
 /** What of the site a program holds. */
 export function look(b: Buffer, markers = engineMarkers(), pageWords = pageMarkers(), dist: string | null = null, words = siteWords()): Look {
   const streams = unpacked(b);
   const texts = streams.map((s) => withoutMap(decode(s.toString("utf8"))));
-  const pages = pageStreams(b, streams, dist).map((s) => withoutMap(decode(s.toString("utf8"))));
-  // the site's sentences as the Rust side would hold them
+  // the program's data, for the site's sentences as the Rust side would hold them
   const data = Buffer.concat(dataRanges(b).map(([from, to]) => b.subarray(from, to)));
+  // a file of the pages is a page, however it was stored (most are found this way, without another look)
+  const own = dist ? files(dist).map((f) => readFileSync(f)) : [];
+  const page = streams.map((s) => own.some((f) => f.equals(s)));
   const holds = (m: string) => b.indexOf(m, 0, "utf8") >= 0 || b.indexOf(m, 0, "utf16le") >= 0 || texts.some((t) => t.includes(m));
   return {
     engine: Object.fromEntries(Object.entries(markers).map(([kind, list]) => [kind, list.filter(holds)])),
-    pages: pageWords.filter((w) => pages.some((t) => t.includes(w))),
+    pages: pageWords.filter((w) => texts.some((t, i) => t.includes(w) && (page[i] || !copied(data, streams[i], w)))),
     stored: words.filter((w) => data.indexOf(w, 0, "utf8") >= 0),
     streams,
   };
