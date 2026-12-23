@@ -628,7 +628,7 @@ pub(super) fn has_core(folder: &std::path::Path) -> bool {
     folder.join("kiln").join("kiln-core.dll").is_file()
 }
 
-fn fit(games: &[Runtime], found: &Found, kind: ModKind, api: &Option<String>, side: Side) -> Compatibility {
+pub(super) fn fit(games: &[Runtime], found: &Found, kind: ModKind, api: &Option<String>, side: Side) -> Compatibility {
     let declared = api.clone().or_else(|| found.record.api.clone()).map(|api_version| Declared { side, api_version });
     let mut all = !games.is_empty();
     for g in games {

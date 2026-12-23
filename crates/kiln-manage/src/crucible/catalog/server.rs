@@ -5,7 +5,7 @@
 //! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
 //! here writes into a server's folder.
 
-use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, has_core, key};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key};
 use super::updates::{Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
@@ -38,6 +38,8 @@ pub struct ServerView {
     pub new_owner: bool,
     pub withdrawn: bool,
     pub download_bytes: u64,
+    /// Kiln can't tell whether it fits the Kiln on the server.
+    pub unknown_fit: bool,
     /// The server runs.
     pub running: bool,
     /// It goes the update's way, not the server's add flow.
@@ -150,6 +152,7 @@ fn silent(found: &Found, instance: &ServerInstance, why: Error) -> (ServerView, 
         new_owner: false,
         withdrawn: found.record.withdrawn,
         download_bytes: 0,
+        unknown_fit: false,
         running: false,
         update: true,
     };
@@ -254,8 +257,12 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     let mut trouble = None;
     let mut new_owner = false;
     let mut sizes: Vec<(String, u64)> = Vec::new();
-    if update {
-        let there = updates::there(ctx.dirs, host)?;
+    let there = if settled { None } else { Some(updates::there(ctx.dirs, host)?) };
+    let unknown_fit = there.as_ref().is_some_and(|there| {
+        mods.iter().filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
+            .any(|(kind, of)| fit(&there.games, found, kind, &of.api, of.side) == Compatibility::Unknown)
+    });
+    if let Some(there) = there.filter(|_| update) {
         let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
         let gone: Vec<Have> = dropped.iter().map(|m| m.copy()).collect();
         let at = At { profile: &there.profile, games: &there.games, copies: &copies, present: &here, dropped: &gone };
@@ -346,6 +353,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         new_owner,
         withdrawn: record.withdrawn,
         download_bytes: sizes.iter().map(|(_, size)| size).sum(),
+        unknown_fit,
         running,
         update,
         trouble,
