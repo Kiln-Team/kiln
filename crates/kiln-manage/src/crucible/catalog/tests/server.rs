@@ -452,6 +452,9 @@ fn a_version_pulled_while_it_waits_for_a_restart_is_taken_back() {
         assert_eq!(host.staged(), ["-chair", "lamp"]);
 
         w.take_back("lamps", &mv, why);
+        // (known since the last check: nothing here asks the site)
+        assert!(recall(&w).unwrap().is_empty());
+        w.check();
         // a server that doesn't answer keeps it until the next look, and that is known
         host.silent.set(true);
         assert!(recall(&w).is_err());
@@ -472,6 +475,7 @@ fn a_version_pulled_while_it_waits_for_a_restart_is_taken_back() {
     history(&w.onto_update(&host, &found, &view, false).unwrap());
     host.restart();
     w.take_back("lamps", &mv, "removed");
+    w.check();
     assert!(recall(&w).unwrap().is_empty());
     assert_eq!(on(&host.folder), ["chair 1.4.0", "lamp 1.4.0"]);
 }
@@ -488,6 +492,7 @@ fn a_server_never_goes_back_to_a_version_pulled_since() {
     let preview = |w: &World| w.with_ctx(false, |ctx, _| updates::preview(ctx, &host, id));
     assert!(preview(&w).is_ok());
     w.take_back("lamps", &first, "removed");
+    w.check();
     // (a rented server's page asks the same before it puts its backup back)
     let no = preview(&w).unwrap_err();
     assert_eq!(no.detail.unwrap(), json!({"reason": "pulled", "name": "LAMP", "version": "1.0.0"}));
@@ -505,6 +510,7 @@ fn a_server_never_goes_back_to_a_version_pulled_since() {
     let (found, view, _) = w.said(&host, "lamps");
     let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
     w.take_back("lamps", &first, "removed");
+    w.check();
     let no = w.with_ctx(false, |ctx, _| updates::take_back(ctx, &host, id, &mut NoProgress)).unwrap_err();
     assert_eq!(no.detail.unwrap()["reason"], "pulled");
     assert_eq!(on(&to.dir.unwrap()), ["lamp 1.1.0"]);
