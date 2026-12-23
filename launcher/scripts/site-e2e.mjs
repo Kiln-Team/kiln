@@ -336,7 +336,8 @@ function build(spec) {
   if (spec.raw) {
     // the site takes no loose DLL: it comes packed, with no manifest and so no id of its own
     const dll = readFileSync(spec.raw.path);
-    const id = spec.raw.name.replace(/\.dll$/i, '');
+    // the id a player's PC takes from the file's name, as the real checker reports it
+    const id = spec.raw.name.replace(/\.dll$/i, '').toLowerCase();
     const bytes = makeZip([{ name: spec.raw.name, data: dll }]);
     const name = `${spec.slug}-${version}.zip`;
     const files = [{ path: spec.raw.name, size: dll.length, sha256: sha256(dll), type: 'pe', code: true }];
