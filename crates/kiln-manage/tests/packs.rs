@@ -1476,7 +1476,7 @@ fn an_optional_linked_mod_that_is_off_is_not_fetched_and_one_that_is_gone_can_be
     let dirs = l.friend("on");
     let shelf = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
     let e = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap_err();
-    assert_eq!(e.detail.as_ref().unwrap()["optionalOnly"], true);
+    assert_eq!(e.detail.as_ref().unwrap()["optionalOnly"].as_bool(), Some(true));
     let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(false)), &mut NoProgress)).unwrap();
     assert_eq!(enabled(&done.profile, "beta"), Some(false));
     assert_eq!(done.instance.optional["beta"], false);
