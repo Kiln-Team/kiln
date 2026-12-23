@@ -473,4 +473,11 @@ fn an_update_whose_own_file_asks_for_a_newer_kiln_stays_out() {
     assert_eq!((plan.groups.len(), b.why, b.needs_kiln.as_deref(), b.message.as_str()),
         (0, Why::NeedsNewerKiln, Some(">=1.0.0-beta.1"), "LAMP 1.3.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first."));
     assert!(w.offers_in(&w.pid).offered.is_empty(), "and from then on the row");
+
+    // or an older one: nobody is told to update Kiln
+    w.publish(New { kiln: Some("<0.1"), ..new("lamp", "1.4.0", &["lamp"]) });
+    let plan = w.plan(&["lamp"]);
+    let [b] = plan.blocked.as_slice() else { panic!("{plan:?}") };
+    assert_eq!((plan.groups.len(), b.why, b.needs_kiln.as_deref(), b.message.as_str()),
+        (0, Why::Unavailable, None, "LAMP 1.4.0 is made for an older Kiln (Kiln <0.1) and doesn't load on this one. It stays as it is."));
 }
