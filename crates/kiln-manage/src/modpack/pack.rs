@@ -351,6 +351,28 @@ impl PackIndex {
     }
 }
 
+/// The first Kiln that installs a pack with a linked mod: what such a pack asks for at least, its betas too.
+/// Set for good before that release.
+pub const LINKS_KILN: &str = "1.0.0";
+
+/// How a build names one mod of a profile in [`BuildRequest::links`] (two kinds may hold one id).
+pub fn link_key(kind: ModKind, id: &str) -> String {
+    format!("{}/{id}", kind.as_str())
+}
+
+/// The Kiln range a build writes. The tree's version (0.2.0-dev), not this build's: a pack made here keeps loading on an
+/// earlier patch of the same release line (its `api` floor is the real requirement). With a linked mod, at least the
+/// first Kiln that installs one.
+fn kiln_range(mods: &[PackMod]) -> String {
+    let own = env!("CARGO_PKG_VERSION");
+    let first = format!("{LINKS_KILN}-beta");
+    let older = match (crate::semver::SemVersion::try_parse(own), crate::semver::SemVersion::try_parse(&first)) {
+        (Some(own), Some(first)) => own.compare(&first) == std::cmp::Ordering::Less,
+        _ => false,
+    };
+    if older && mods.iter().any(|m| m.source.is_some()) { format!(">={first}") } else { format!(">={own}") }
+}
+
 /// The format an index with these mods is written as: [`FORMAT_POINTED`] when one points to kiln.nexus, else
 /// [`FORMAT`].
 pub fn format_of(mods: &[PackMod]) -> u32 {
@@ -1035,6 +1057,9 @@ pub struct BuildRequest {
     pub env: BTreeMap<String, Env>,
     #[serde(default)]
     pub credits: BTreeMap<String, Credit>,
+    /// [`link_key`] -> the version the mod's entry points to instead of carrying its files.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, ModSource>,
     /// A folder with the pack layer's content (content/*.json, assets/...); its kiln.mod.json is written when absent.
     #[serde(default)]
     pub layer: Option<PathBuf>,
@@ -1416,7 +1441,9 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 let file = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", m.id)))?;
                 format!("{MODS_DIR}/plugin/{file}")
             } else { mod_path(kind, &m.id) };
-            for (rel, p) in files {
+            // a linked mod's files stay out: the zip holds nothing under its path
+            let source = req.links.get(&link_key(kind, &m.id)).cloned();
+            for (rel, p) in files.into_iter().filter(|_| source.is_none()) {
                 stamp(&p);
                 let zp = if kind == ModKind::Plugin { path.clone() } else { format!("{path}/{rel}") };
                 entries.push((zp, Src::Disk(p)));
@@ -1442,13 +1469,18 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 env,
                 file: None,
                 credit: req.credits.get(&m.id).cloned(),
-                source: None,
+                source,
             });
         }
     }
     for id in req.optional.keys().chain(req.env.keys()).chain(req.credits.keys()) {
         if !mods.iter().any(|m| &m.id == id) {
             return Err(Error::invalid(format!("{id} is not a mod of profile {}", profile.id)));
+        }
+    }
+    for key in req.links.keys() {
+        if !mods.iter().any(|m| &link_key(m.kind, &m.id) == key) {
+            return Err(Error::invalid(format!("{key} is not a mod of profile {}", profile.id)));
         }
     }
     if let Some(s) = &req.server_settings {
@@ -1471,9 +1503,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         authors: req.authors.clone(),
         description: req.description.clone().filter(|s| !s.trim().is_empty()),
         game: (!req.game_builds.is_empty()).then(|| PackGame { builds: req.game_builds.clone() }),
-        // The tree's version (0.2.0-dev), not this build's: a pack made here keeps loading on an earlier patch of the
-        // same release line; its `api` floor below is the real requirement.
-        kiln: Some(format!(">={}", env!("CARGO_PKG_VERSION"))),
+        kiln: Some(kiln_range(&mods)),
         api: Some(format!(">={}", crate::profile::KILN_API)),
         crucible: None,
         mods,

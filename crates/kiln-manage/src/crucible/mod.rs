@@ -1548,6 +1548,9 @@ pub struct ShareRequest {
     /// Settings files to include ("include my settings"; reviewed by the build's allowlist and secret scan).
     #[serde(default)]
     pub overrides: Vec<pack::OverrideSpec>,
+    /// Mods to link to instead of putting their files in, by [`pack::link_key`]. One with no page to link to goes in.
+    #[serde(default)]
+    pub link: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1597,8 +1600,9 @@ impl ShareSource {
     fn of_profile(dirs: &DataDirs, req: &ShareRequest) -> Result<ShareSource> {
         let profile = crate::profile::get(dirs, &req.profile)?;
         let config_dir = dirs.profile(&profile.id).join("config");
+        let links = links_for(&profile, &req.link)?;
         Ok(ShareSource { key: req.profile.clone(), profile, config_dir,
-            request: pack::BuildRequest { overrides: req.overrides.clone(), ..Default::default() }, settings: None })
+            request: pack::BuildRequest { overrides: req.overrides.clone(), links, ..Default::default() }, settings: None })
     }
 
     /// What changed since `ix` was shared: the mods, and (a server's pack) the settings files.
@@ -1613,6 +1617,20 @@ impl ShareSource {
         }
         c
     }
+}
+
+/// The versions these mods of a profile are, for a pack that links to them.
+fn links_for(profile: &crate::profile::Profile, keys: &[String]) -> Result<BTreeMap<String, pack::ModSource>> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let Some(site) = linked::current() else { return Err(err(ErrorCode::Unsupported, "This Kiln can't link to mods.")) };
+    let refs: Vec<(String, LibraryRef)> = ModKind::ALL.iter()
+        .flat_map(|kind| profile.mods.list(*kind).iter().map(move |m| (pack::link_key(*kind, &m.id), LibraryRef { kind: *kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })))
+        .filter(|(key, _)| keys.contains(key))
+        .collect();
+    let found = site.find(&refs.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>())?;
+    Ok(refs.into_iter().zip(found).filter_map(|((key, _), source)| source.map(|s| (key, s))).collect())
 }
 
 /// Builds the pack of a share's source and the archives Crucible stores (one per mod, the layer, each override).
@@ -1647,7 +1665,8 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
         let mut total = 0u64;
         let cache = root(dirs).join("cache");
         let n = ix.mods.len().max(1);
-        for (i, m) in ix.mods.iter_mut().enumerate() {
+        // a linked mod's files are not the pack's to send
+        for (i, m) in ix.mods.iter_mut().enumerate().filter(|(_, m)| m.source.is_none()) {
             progress.report(Some(0.2 + i as f32 / n as f32 * 0.1), &format!("packing {}", m.name.clone().unwrap_or_else(|| m.id.clone())));
             let tmp = cache.join("f").join(format!("new-{}-{}.zip", m.kind.as_str(), crate::hash::hex(&crate::util::random_bytes::<4>()?)));
             let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
@@ -1731,13 +1750,15 @@ pub fn share(dirs: &DataDirs, c: &Crucible, req: &ShareRequest, game: Option<&Ga
 /// mods picked for players, every setting of those mods and its game settings, as a link-only pack whose code players
 /// install before they join. The same flow as a profile's share (the next share is the pack's next version), kept in
 /// shared.json under `server:<id>`.
-pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, game: Option<&GameInstall>,
+pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, link: &[String], game: Option<&GameInstall>,
                     progress: &mut dyn Progress) -> Result<ShareResult> {
     let p = crate::server::players_pack::source(dirs, server)?;
     if p.plan.mods.is_empty() && p.plan.layer.is_none() {
         return Err(err(ErrorCode::Refused, "This server has no mods from the Library to share yet."));
     }
-    let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(),
+    let mut request = p.request.clone();
+    request.links = links_for(&p.profile, link)?;
+    let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request,
         settings: Some(p.captured.clone()) };
     share_source(dirs, c, &src, title, game, progress)
 }

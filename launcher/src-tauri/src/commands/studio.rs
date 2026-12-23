@@ -40,6 +40,26 @@ pub async fn studio_save(pack_id: String, source: PackSource) -> Result<Studio, 
     blocking(move || studio::save(&dirs()?, &dir(&pack_id)?, source)).await
 }
 
+/// Which of the pack's mods can be linked to instead of carried, with the chosen ones looked up again.
+#[tauri::command]
+pub async fn studio_links(pack_id: String) -> Result<studio::StudioLinks, Error> {
+    blocking(move || {
+        let (d, at) = (dirs()?, dir(&pack_id)?);
+        super::pack::with_sources(&d, false, || studio::links(&d, &at))
+    })
+    .await
+}
+
+/// "Link to its page" (`on`) or "In the pack" for these mods (`<kind>/<id>`).
+#[tauri::command]
+pub async fn studio_link_set(pack_id: String, mods: Vec<String>, on: bool) -> Result<Studio, Error> {
+    blocking(move || {
+        let (d, at) = (dirs()?, dir(&pack_id)?);
+        super::pack::with_sources(&d, false, || studio::set_links(&d, &at, &mods, on))
+    })
+    .await
+}
+
 /// The pack's draft goes to backups; a test instance the game has loaded goes back to the pack's own profile first.
 #[tauri::command]
 pub async fn studio_delete(pack_id: String, game_id: Option<String>) -> Result<(), Error> {
@@ -241,7 +261,7 @@ pub async fn studio_publish(app: AppHandle, pack_id: String, request: publish::P
     Ok(spawn_task(&app, "studio_publish", "Publishing to Crucible".into(), move |p| {
         let (ep, t) = super::crucible::service()?;
         let c = Crucible::new(&ep, t.as_ref(), &super::crucible::launcher_version()).with_session(Some(key));
-        let r = publish::publish(&d, &c, &at, &request, g.as_ref(), p)?;
+        let r = super::pack::with_sources(&d, false, || publish::publish(&d, &c, &at, &request, g.as_ref(), p))?;
         launcher_log("studio", &format!("published {} version {} ({})", r.pack.id, r.version.version, if r.public { "public" } else { "link" }));
         to_value(r)
     }))

@@ -5,10 +5,10 @@
 
 use super::updates::ledger::{How, Ledger};
 use super::updates::{Site, record_install};
-use super::{Feed, ModLink, Record, RevokedWhy};
+use super::{Failure, Feed, ModLink, Record, RevokedWhy, Want};
 use crate::library::LibraryRef;
 use crate::modpack::linked::{self, CantHave, LinkedPage, LinkedSource, Need};
-use crate::modpack::pack::{self, PackMod};
+use crate::modpack::pack::{self, ModSource, PackMod};
 use crate::paths::DataDirs;
 use crate::task::{Progress, Share};
 use crate::updates::apply::SiteSteps;
@@ -218,6 +218,54 @@ impl LinkedSource for PackSource {
 
     /// The page of each, and its maker where the look or the site says; the site is left alone after one answer that
     /// does not come, so a window opens without the network too.
+    fn may_link(&self) -> Result<bool> {
+        match self.connect.site(&self.dirs).client().index_with("pack-links") {
+            Ok(_) => Ok(true),
+            Err(Failure::NO_CATALOG) => Ok(false),
+            Err(f) => Err(f.into()),
+        }
+    }
+
+    /// From the record of the copy's install, else by its file: the newest version it is in that a new pack may still
+    /// point to (not taken back, and not withdrawn: no new install takes that).
+    fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<ModSource>>> {
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let site = self.connect.site(&self.dirs);
+        let feed = site.checked()?;
+        let ledger = Ledger::read(&self.dirs);
+        let receipts = crate::updates::receipt::load(&self.dirs)?;
+        refs.iter().map(|r| {
+            let (project, versions) = match ledger.of(r) {
+                Some(copy) => (copy.project.clone(), std::iter::once(copy.version_id.clone()).chain(copy.also.iter().rev().cloned()).collect()),
+                None => {
+                    let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.clone())
+                        .or_else(|| crate::library::path_of(&self.dirs, r).ok().and_then(|at| crate::updates::coordinator::package_sha256(&self.dirs, r, &at)));
+                    let found = match sha {
+                        Some(sha) => feed.by_file(r.kind.as_str(), &r.id, &sha)?.map(|(p, e)| (p.p.clone(), vec![e.mv.clone()])),
+                        None => None,
+                    };
+                    let Some(found) = found else { return Ok(None) };
+                    found
+                }
+            };
+            for mv in versions {
+                match site.client().record_by(&Want { id: &mv, project: Some(&project), exact: false }, &feed) {
+                    Ok(record) if record.mods().iter().any(|(k, id)| super::mod_kind(k) == Some(r.kind) && id.eq_ignore_ascii_case(&r.id)) => {
+                        let file = record.primary();
+                        return Ok(Some(ModSource { kind: pack::SOURCE_KILN_NEXUS.into(), project: record.slug.clone(), version: record.id.clone(),
+                            sha256: file.sha256.clone(), size: file.size }));
+                    }
+                    // nobody could be asked: nothing is said about the copy
+                    Err(f @ (Failure::Unavailable(_) | Failure::UpdateKiln { .. } | Failure::Canceled | Failure::Disk(_))) => return Err(f.into()),
+                    Ok(_) | Err(_) => {}
+                }
+            }
+            Ok(None)
+        }).collect()
+    }
+
     fn about(&self, needs: &[Need]) -> Vec<LinkedPage> {
         let site = self.connect.site(&self.dirs);
         let mut asking = true;

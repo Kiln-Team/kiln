@@ -557,6 +557,8 @@ pub fn run() {
             commands::studio::studio_create,
             commands::studio::studio_get,
             commands::studio::studio_save,
+            commands::studio::studio_links,
+            commands::studio::studio_link_set,
             commands::studio::studio_delete,
             commands::studio::studio_credits_set,
             commands::studio::studio_capture,

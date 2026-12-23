@@ -7,7 +7,7 @@
 //! only what the Library lacks, and only then does the caller write anything. Right before the profile or the server
 //! changes, [`check_again`] asks once more.
 
-use super::pack::{Dep, MAX_EXPANDED, PackIndex, PackMod, library_has_mod};
+use super::pack::{Dep, MAX_EXPANDED, ModSource, PackIndex, PackMod, library_has_mod};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
@@ -46,6 +46,15 @@ pub trait LinkedSource {
     /// Before these Library entries go on a server: an error keeps one out that was taken down since it came from a
     /// pack's link.
     fn check_entries(&self, refs: &[LibraryRef]) -> Result<()>;
+    /// Pack Studio: whether a new pack may link to mods at all. An error: it couldn't be asked.
+    fn may_link(&self) -> Result<bool> {
+        Ok(false)
+    }
+    /// Pack Studio: for each of these Library copies, the version it is where it came from, when a new pack may link to
+    /// it. An error: it couldn't be found out, so nothing is changed.
+    fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<ModSource>>> {
+        Ok(vec![None; refs.len()])
+    }
     /// Their pages and makers, for a window: nothing is decided by it, and what can't be read is left out.
     fn about(&self, _needs: &[Need]) -> Vec<LinkedPage> {
         Vec::new()

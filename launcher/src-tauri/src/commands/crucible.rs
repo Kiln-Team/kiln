@@ -277,7 +277,7 @@ pub async fn crucible_share(app: AppHandle, game_id: Option<String>, request: cr
     Ok(spawn_task(&app, "crucible_share", title, move |p| {
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version()).with_session(key);
-        let r = crucible::share(&d, &c, &request, g.as_ref(), p)?;
+        let r = super::pack::with_sources(&d, false, || crucible::share(&d, &c, &request, g.as_ref(), p))?;
         launcher_log("crucible", &format!("shared profile {} as {} version {}", request.profile, r.pack.id, r.version.number));
         to_value(r)
     }))
@@ -313,7 +313,7 @@ pub async fn server_players_pack_set(server_id: String, client_mods: Vec<kiln_ma
 /// Shares a server's pack for its players to Crucible (a task; result `crucible::ShareResult`): the code players install
 /// before they join. The next share is the pack's next version under the same code.
 #[tauri::command]
-pub async fn crucible_share_server(app: AppHandle, server_id: String, title: Option<String>) -> Result<TaskId, Error> {
+pub async fn crucible_share_server(app: AppHandle, server_id: String, title: Option<String>, link: Option<Vec<String>>) -> Result<TaskId, Error> {
     let (d, key) = blocking(move || {
         enabled()?;
         Ok((dirs()?, super::community::session_key()))
@@ -327,7 +327,8 @@ pub async fn crucible_share_server(app: AppHandle, server_id: String, title: Opt
             // the settings as the server has them now (read only), then the pack
             super::rented::read_players_settings(&inst.id, &mut kiln_manage::server::instance::Scaled { inner: p, from: 0.0, to: 0.1 })?;
         }
-        let r = crucible::share_server(&d, &c, &inst, title.as_deref(), None, p)?;
+        let link = link.unwrap_or_default();
+        let r = super::pack::with_sources(&d, false, || crucible::share_server(&d, &c, &inst, title.as_deref(), &link, None, p))?;
         launcher_log("crucible", &format!("shared server {} as {} version {}", inst.id, r.pack.id, r.version.number));
         to_value(r)
     }))
