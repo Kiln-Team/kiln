@@ -298,20 +298,24 @@ fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, in_
         None => Compatibility::Unknown,
     });
     let fit = judge(side);
-    let needs_kiln = copy_here(ctx, s, in_library).and_then(|copy| env::needs_kiln(ctx.dirs, &copy, games));
+    let copy = copy_here(ctx, s, in_library);
+    let needs_kiln = copy.as_ref().and_then(|copy| env::needs_kiln(ctx.dirs, copy, games));
+    let older = declared.and_then(|d| env::older_api(d, r.kind, games))
+        .or_else(|| copy.as_ref().and_then(|copy| env::older_kiln(&env::manifest(ctx.dirs, copy)?, copy.kind, games)));
     #[cfg(feature = "catalog")]
-    let needs_kiln = needs_kiln.or_else(|| {
-        let site = ctx.site.filter(|_| !in_library && s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog))?;
-        site.kiln_ranges(s).into_iter().find(|range| env::asks_newer_kiln(range, games))
-    });
+    let (needs_kiln, older) = {
+        let site = ctx.site.filter(|_| !in_library && s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog));
+        let ranges = site.map(|site| site.kiln_ranges(s)).unwrap_or_default();
+        let one = |says: fn(&str, &[Runtime]) -> bool| ranges.iter().find(|range| says(range, games));
+        (needs_kiln.or_else(|| one(env::asks_newer_kiln).cloned()), older.or_else(|| one(env::asks_older_kiln).map(|range| format!("Kiln {range}"))))
+    };
+    if let Some(asks) = older {
+        return Err(blocked(s, Why::Unavailable, for_an_older_kiln(name, version, &asks, false), None));
+    }
     if fit == Compatibility::Incompatible {
         if judge(None) == Compatibility::Incompatible {
-            let newer = |d: &Declared| games.iter().filter_map(|g| g.kiln.as_ref()).any(|(_, has)| github_select::asks_newer_kiln(d, has, r.kind));
-            if let Some(d) = declared.filter(|d| needs_kiln.is_none() && !newer(d)) {
-                return Err(blocked(s, Why::Unavailable, for_an_older_kiln(name, version, &d.api_version, false), None));
-            }
             let api = declared.map(|d| d.api_version.clone());
-            let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
+            let needs = declared.map(|d| format!(" ({})", env::asked(d, r.kind))).unwrap_or_default();
             let message = format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first.");
             return Err(Blocked { needs_kiln, ..blocked(s, Why::NeedsNewerKiln, message, api) });
         }

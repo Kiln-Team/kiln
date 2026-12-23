@@ -24,8 +24,7 @@ mod switching;
 #[cfg(feature = "catalog")]
 pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
-#[cfg(feature = "catalog")]
-pub(crate) use env::{asks_newer_kiln, asks_older_kiln};
+pub(crate) use env::{asks_newer_kiln, asks_older_kiln, is_for_older_kiln};
 pub(crate) use env::{Runtime, change_notes, games, installed_kiln, needs_kiln, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
@@ -417,10 +416,10 @@ pub(crate) fn newer_kiln(name: &str, version: &str, api: Option<&str>, range: Op
     }
 }
 
-/// Why a version stays out whose mod API ends before this Kiln's: updating Kiln is no help.
-fn for_an_older_kiln(name: &str, version: &str, api: &str, server: bool) -> String {
+/// Why a version stays out that updating Kiln is no help to. `asks`: what it names ([`env::older_kiln`]).
+fn for_an_older_kiln(name: &str, version: &str, asks: &str, server: bool) -> String {
     let here = if server { "this server" } else { "this one" };
-    format!("{name} {version} is made for an older Kiln (mod API {api}) and doesn't load on {here}. It stays as it is.")
+    format!("{name} {version} is made for an older Kiln ({asks}) and doesn't load on {here}. It stays as it is.")
 }
 
 impl Failed {
