@@ -213,7 +213,8 @@
       "mismatch": "the file there isn't this one",
       "carry": "link to its page instead",
       "linkOnly": "only link-only packs may carry it",
-      "closed": "packs may not carry it, and it has no page to link to"
+      "closed": "packs may not carry it, and it has no page to link to",
+      "otherCopy": "its page doesn't have this exact copy"
     }
   }
 }

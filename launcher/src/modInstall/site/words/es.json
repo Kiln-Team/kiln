@@ -213,7 +213,8 @@
       "mismatch": "el archivo de allí no es este",
       "carry": "enlaza su página en su lugar",
       "linkOnly": "solo los packs por enlace pueden incluirlo",
-      "closed": "los packs no pueden incluirlo y no tiene página que enlazar"
+      "closed": "los packs no pueden incluirlo y no tiene página que enlazar",
+      "otherCopy": "su página no tiene esta copia exacta"
     }
   }
 }

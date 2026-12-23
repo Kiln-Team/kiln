@@ -239,7 +239,8 @@
       "mismatch": "plik tam jest inny",
       "carry": "zamiast tego podlinkuj stronę",
       "linkOnly": "tylko paczki udostępniane linkiem mogą go zawierać",
-      "closed": "paczki nie mogą go zawierać, a nie ma strony do podlinkowania"
+      "closed": "paczki nie mogą go zawierać, a nie ma strony do podlinkowania",
+      "otherCopy": "na jego stronie nie ma dokładnie tej kopii"
     }
   }
 }

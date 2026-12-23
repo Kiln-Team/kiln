@@ -213,7 +213,8 @@
       "mismatch": "il file lì non è questo",
       "carry": "collega invece la sua pagina",
       "linkOnly": "solo i pacchetti condivisi via link possono contenerla",
-      "closed": "i pacchetti non possono contenerla e non ha una pagina da collegare"
+      "closed": "i pacchetti non possono contenerla e non ha una pagina da collegare",
+      "otherCopy": "la sua pagina non ha proprio questa copia"
     }
   }
 }

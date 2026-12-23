@@ -90,6 +90,12 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
       if (flags.has("choice") && prof.mods.kiln.some((m) => m.id === LINK_ONLY) && !req.link?.includes("kiln/" + LINK_ONLY)) linkOnly();
       return base.crucible_share(a);
     },
+    crucible_share_server: (a) => {
+      const link = (a.link as string[] | null) ?? [];
+      if (flags.has("off") && link.length) noLinks();
+      if (flags.has("choice") && !link.includes("kiln/" + LINK_ONLY)) linkOnly();
+      return base.crucible_share_server(a);
+    },
     crucible_open: (a) => {
       const answer = base.crucible_open(a);
       const p = answer as CruciblePreview;

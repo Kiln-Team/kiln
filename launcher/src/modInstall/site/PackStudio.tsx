@@ -120,8 +120,9 @@ interface Refused { where?: string; kind?: string; id: string; reason: string; p
 const WHY = ["missing", "unpublished", "withdrawn", "pulled", "none", "mismatch"];
 
 /** A publish's or share's error as one of these; null: something else. `names`: the pack's mods by kind/id; `linked`:
- *  the pack links to something. */
-export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean): PackRefusal | null {
+ *  the pack links to something; `tried`: the mods already asked to be linked (one refused again has no page for this
+ *  copy, so linking it is not offered a second time). */
+export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = []): PackRefusal | null {
   const s = (k.detail as { service?: { error?: string; message?: string; mods?: Refused[] } } | undefined)?.service;
   if (!s) return null;
   if (s.error === "bad-index") return linked && s.message?.includes("links to mods") ? { kind: "off", mods: [] } : null;
@@ -132,24 +133,31 @@ export function packRefusal(k: KilnError, names: Record<string, string>, linked:
     mods: s.mods.map((m) => {
       const key = m.kind ? m.kind + "/" + m.id : m.id;
       // a mod with a page others can open may be linked to; a settings file or the layer's can't
-      const linkable = !link && (m.where ?? "mod") === "mod" && ["reference", "unset", "public"].includes(m.reason) && !!m.page;
+      const could = !link && (m.where ?? "mod") === "mod" && ["reference", "unset", "public"].includes(m.reason) && !!m.page;
+      const linkable = could && !tried.includes(key);
       const why = link ? (WHY.includes(m.reason) ? m.reason : "missing")
-        : linkable ? (m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
+        : could ? (!linkable ? "otherCopy" : m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
       return { key, name: names[key] ?? m.id, why, linkable };
     }),
   };
 }
 
-/** What the site said, with the one thing that puts it right where there is one. */
-export function PackRefusalBanner({ refusal, busy, onLink, onPutIn }: { refusal: PackRefusal; busy?: boolean; onLink: (mods: string[]) => void; onPutIn: () => void }) {
+/** The one thing that puts it right: its words, and the mods to link (null: put the files in again). Null: nothing. */
+export function packRefusalFix(refusal: PackRefusal): { label: string; link: string[] | null } | null {
+  if (refusal.kind === "off") return { label: siteT("pack.refused.putIn"), link: null };
+  const link = refusal.mods.filter((m) => m.linkable).map((m) => m.key);
+  return link.length ? { label: siteT("pack.refused.linkInstead", { count: link.length }), link } : null;
+}
+
+/** What the site said, with that button; `bare`: the window has the button among its own (the Deck). */
+export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { refusal: PackRefusal; busy?: boolean; bare?: boolean; onLink?: (mods: string[]) => void; onPutIn?: () => void }) {
   const t = useSiteT();
-  const linkable = refusal.mods.filter((m) => m.linkable).map((m) => m.key);
-  const rest = refusal.mods.length - linkable.length;
-  const action = refusal.kind === "off"
-    ? <Button size="s" variant="primary" loading={busy} onClick={onPutIn} data-testid="pack-put-in">{t("pack.refused.putIn")}</Button>
-    : linkable.length > 0
-      ? <Button size="s" variant="primary" loading={busy} onClick={() => onLink(linkable)} data-testid="pack-link-instead">{t("pack.refused.linkInstead", { count: linkable.length })}</Button>
-      : undefined;
+  const fix = bare ? null : packRefusalFix(refusal);
+  const rest = refusal.mods.filter((m) => !m.linkable).length;
+  const action = fix
+    ? <Button size="s" variant="primary" loading={busy} data-testid={fix.link ? "pack-link-instead" : "pack-put-in"}
+        onClick={() => fix.link ? onLink?.(fix.link) : onPutIn?.()}>{fix.label}</Button>
+    : undefined;
   return (
     <Banner tone="warn" title={t("pack.refused.title")} actions={action}>
       <div data-testid="pack-refused">

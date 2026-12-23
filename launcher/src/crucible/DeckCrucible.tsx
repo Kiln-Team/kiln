@@ -17,13 +17,13 @@ import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { anyChange, checksLine, codeInput, countsOf, crucibleTarget } from "./code";
 import { installBlock, neededKiln, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
-import { ShareConfirm, changeWords, startShare, useProfileShare } from "./Share";
+import { ShareConfirm, changeWords, startShare, useProfileShare, useShareRefusal } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
 import { crk, crucibleError, refreshCrucible, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
 import { leadsWithOwn, ownDiffLines, ownSummary } from "./own";
 import { cantWord, downloadFor, linkedBlock, linkedNames, switches, type LinkedBlock } from "./linked";
-import { packLinkedLine } from "../modInstall";
+import { PackRefusalBanner, packLinkedLine, packRefusalFix } from "../modInstall";
 import "./crucible.css";
 
 export function DeckShareDialog({ profileId, profileName, onClose }: { profileId: ProfileId; profileName: string; onClose: () => void }) {
@@ -35,6 +35,8 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const task = useTasks((s) => (run?.taskId ? s.tasks[run.taskId] : undefined));
   const [signIn, setSignIn] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const { refusal, retry } = useShareRefusal(profileId);
+  const fix = refusal && packRefusalFix(refusal);
   if (exporting) return <DeckExportDialog profileId={profileId} profileName={profileName} onClose={() => setExporting(false)} />;
   const signedIn = !!status.data?.signedIn;
   const s = shared.data;
@@ -58,7 +60,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   } else if (needsSignIn && !pack) {
     body = <p className="deck-line" data-testid="deck-crucible-signin">{t("crucible.share.signInText")}</p>;
   } else if (run?.error && run.error.code !== "auth_failed") {
-    body = <p className="deck-line"><Word tone="err">{crucibleError(run.error)}</Word></p>;
+    body = refusal ? <div className="deck-list"><PackRefusalBanner refusal={refusal} bare /></div> : <p className="deck-line"><Word tone="err">{crucibleError(run.error)}</Word></p>;
   } else if (pack) {
     body = (
       <div className="kcr-deck-share" data-testid="deck-crucible-shared">
@@ -76,7 +78,8 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
     : confirm ? <DeckButton primary onClick={() => void startShare(qc, profileId)} id="crucible-share-confirm" autoFocus>{t("crucible.share.confirmShare")}</DeckButton>
     : needsSignIn && (changed || !pack) ? <DeckButton primary onClick={() => setSignIn(true)}>{t("crucible.share.signIn")}</DeckButton>
     : changed ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("crucible.share.updateLink")}</DeckButton>
-    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
+    : run?.error && fix ? <DeckButton primary id="crucible-share-fix" autoFocus onClick={() => void startShare(qc, profileId, fix.link ? [...(run.link ?? []), ...fix.link] : [])}>{fix.label}</DeckButton>
+    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId, retry)}>{t("common.retry")}</DeckButton>
     : <DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton>;
   return (
     <>

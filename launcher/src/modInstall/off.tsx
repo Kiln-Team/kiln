@@ -27,6 +27,7 @@ export const PackLinkPublish: typeof On.PackLinkPublish = () => null;
 export const PackCreditByPage: typeof On.PackCreditByPage = () => <></>;
 export const packRefusal: typeof On.packRefusal = () => null;
 export const PackRefusalBanner: typeof On.PackRefusalBanner = () => <></>;
+export const packRefusalFix: typeof On.packRefusalFix = () => null;
 export const UpdateAll: typeof On.UpdateAll = () => null;
 export const UpdateNews: typeof On.UpdateNews = () => null;
 export const historyItems: typeof On.historyItems = () => [];

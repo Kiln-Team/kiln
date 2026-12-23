@@ -213,7 +213,8 @@
       "mismatch": "die Datei dort ist eine andere",
       "carry": "stattdessen die Seite verlinken",
       "linkOnly": "nur Packs per Link dürfen sie enthalten",
-      "closed": "Packs dürfen sie nicht enthalten, und es gibt keine Seite zum Verlinken"
+      "closed": "Packs dürfen sie nicht enthalten, und es gibt keine Seite zum Verlinken",
+      "otherCopy": "auf der Seite gibt es genau diese Kopie nicht"
     }
   }
 }
