@@ -221,7 +221,7 @@ impl Site<'_> {
                 }
                 continue;
             }
-            if dep.kind_of != "required" || have.is_some() || dep.comes_with_kiln() {
+            if dep.kind_of != "required" || have.is_some() || dep.nothing_to_get() {
                 continue;
             }
             let manual = || {

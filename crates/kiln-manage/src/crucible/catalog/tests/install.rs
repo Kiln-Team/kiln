@@ -207,6 +207,14 @@ fn the_kiln_a_record_names_is_no_mod_to_get_and_a_newer_one_is_said_before_the_d
     let (view, plan) = w.view("lights", None);
     assert!(matches!(&view.row, Row::NeedsKiln { api: None, needs_kiln: Some(range), .. } if range == ">=1.0.0-beta.1"), "{view:?}");
     assert!(plan.groups.is_empty(), "{plan:?}");
+
+    // what else is no mod to get, and one that is
+    w.publish(New { needs: &[("kiln/hello", None), ("emf/lua", None), ("xhl/xhl-core", None)], ..new("torches", "1.0.0", &["torch"]) });
+    let (view, plan) = w.view("torches", None);
+    assert!(view.row == Row::New && view.stopped.is_none() && view.also.is_empty() && plan.groups.len() == 1, "{view:?}");
+    w.publish(New { needs: &[("emf/minimap", None)], ..new("candles", "1.0.0", &["candle"]) });
+    let (view, _) = w.view("candles", None);
+    assert_eq!(view.stopped.unwrap().message, "CANDLES needs minimap, which Kiln can't get from kiln.nexus. Add it yourself first.");
 }
 
 #[test]

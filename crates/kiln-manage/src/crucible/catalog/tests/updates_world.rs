@@ -42,7 +42,7 @@ pub struct New<'a> {
     pub beta: bool,
     /// Published this long before the site's clock.
     pub age: i64,
-    /// (mod, the project that carries it)
+    /// (mod, the project that carries it). A mod of another kind, without an address of its own: `<kind>/<mod>`.
     pub needs: &'a [(&'a str, Option<&'a str>)],
     /// (mod, the versions of it that this one does not work with)
     pub clashes: &'a [(&'a str, &'a str)],
@@ -246,6 +246,10 @@ impl World {
         let sha = crate::hash::sha256_hex(&zip);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {
             Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
+            None if m.contains('/') => {
+                let (kind, m) = m.split_once('/').unwrap();
+                json!({"type": "required", "kind": kind, "mod": m, "range": "*", "project": null})
+            }
             None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
         }).chain(v.kiln.filter(|_| !v.unsaid).map(|range| json!({"type": "required", "kind": "kiln", "mod": "kiln", "range": range, "project": null})))

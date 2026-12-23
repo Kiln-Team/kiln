@@ -51,10 +51,16 @@ pub struct RecordDep {
 }
 
 impl RecordDep {
-    /// Kiln itself, or a mod that comes with it: the site names these like any mod its checker found a need for, and
-    /// there is nothing to get.
-    pub fn comes_with_kiln(&self) -> bool {
-        self.of_kiln() || mod_kind(&self.kind) == Some(ModKind::Kiln) && crate::library::KILN_BUNDLED_MOD_DIRS.contains(&self.mod_id.as_str())
+    /// No mod to get: Kiln itself, what comes with it (EMF's `lua` too, for which the site has an address when Kiln's own
+    /// does not fit), and XHL-Core, which Kiln looks for in the game and not among a profile's mods. The site's checker
+    /// finds these like any other need, and the record names them so, without a project.
+    pub fn nothing_to_get(&self) -> bool {
+        self.of_kiln() || self.project.is_none() && self.url.is_none() && match mod_kind(&self.kind) {
+            Some(ModKind::Kiln) => crate::library::KILN_BUNDLED_MOD_DIRS.contains(&self.mod_id.as_str()),
+            Some(ModKind::Emf) => self.mod_id == "lua",
+            Some(ModKind::Xhl) => self.mod_id == crate::library::XHL_CORE_ID,
+            _ => false,
+        }
     }
 
     fn of_kiln(&self) -> bool {
