@@ -309,7 +309,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       e.undone = true;
       return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []), mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };
     },
-    mod_updates_settings: () => ({ choices: clone(choices), trouble: null, site: seed.site !== undefined || seed.link !== undefined }),
+    mod_updates_settings: () => ({ choices: clone(choices), trouble: null, site: seed.site !== undefined || seed.links !== undefined }),
     mod_updates_set: (a) => {
       const c = a.change as Change;
       if (c.what === "mod") {
