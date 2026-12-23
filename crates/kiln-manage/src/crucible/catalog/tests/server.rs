@@ -494,8 +494,9 @@ fn a_server_never_goes_back_to_a_version_pulled_since() {
     w.take_back("lamps", &first, "removed");
     w.check();
     // (a rented server's page asks the same before it puts its backup back)
+    // (a download of one mod goes by its title on the site)
     let no = preview(&w).unwrap_err();
-    assert_eq!(no.detail.unwrap(), json!({"reason": "pulled", "name": "LAMP", "version": "1.0.0"}));
+    assert_eq!(no.detail.unwrap(), json!({"reason": "pulled", "name": "LAMPS", "version": "1.0.0"}));
     let no = w.with_ctx(false, |ctx, _| updates::go_back(ctx, &host, id, updates::SettingsChoice::Keep, &mut NoProgress)).unwrap_err();
     assert_eq!(no.detail.unwrap()["reason"], "pulled");
     assert!(host.staged().is_empty());
