@@ -80,8 +80,11 @@ test("data of the program that reads as stored blocks is no page", () => {
   const stretch = Buffer.concat([noise(3000, 11), Buffer.from("k-mi-target"), noise(3000, 12)]);
   const stored = packed(stretch as unknown as string);
   expect(stored.indexOf(stretch)).toBeGreaterThanOrEqual(0);
-  const found = look(program(...clean.parts, stored), markers, words, clean.dist);
-  expect(found.streams.some((s) => s.equals(stretch))).toBe(true);
+  const made = program(...clean.parts, stored);
+  expect(unpacked(made).some((s) => s.equals(stretch))).toBe(true);
+  const found = look(made, markers, words, clean.dist);
+  // it is the program's data again: not searched a second time, and no page
+  expect(found.streams.some((s) => s.equals(stretch))).toBe(false);
   expect(found.pages).toEqual([]);
   // nor when only what stands before the word is the program's (a reading that goes on into something else)
   const lead = "what a literal of the program says before: ";

@@ -107,8 +107,8 @@ function mayStart(b: Buffer, i: number): boolean {
   return nibbles === 4 || ((bits >>> (at + 2 + 4 * (nibbles - 1))) & 0xf) !== 0;
 }
 
-/** Every brotli stream in the program's data. */
-export function unpacked(b: Buffer): Buffer[] {
+/** Every brotli stream in the program's data that `keep` wants. */
+export function unpacked(b: Buffer, keep: (stream: Buffer) => boolean = () => true): Buffer[] {
   const out: Buffer[] = [];
   const peek = { finishFlush: constants.BROTLI_OPERATION_FLUSH, maxOutputLength: 1 << 24 };
   for (const [from, to] of dataRanges(b)) {
@@ -119,7 +119,7 @@ export function unpacked(b: Buffer): Buffer[] {
       catch (e) { if ((e as { code?: string }).code !== "ERR_BUFFER_TOO_LARGE") continue; }
       try {
         const bytes = brotliDecompressSync(b.subarray(i, to), { maxOutputLength: 1 << 26 });
-        if (bytes.length > 16) out.push(bytes);
+        if (bytes.length > 16 && keep(bytes)) out.push(bytes);
       } catch { /* not a stream after all */ }
     }
   }
@@ -128,14 +128,27 @@ export function unpacked(b: Buffer): Buffer[] {
 
 export interface Look { engine: Record<string, string[]>; pages: string[]; stored: string[]; streams: Buffer[] }
 
+/**
+ * Whether a "stream" is only the program's data again: the four places looked at all stand in the data as they are.
+ * Packed text never does. Nearly all that unpacks is this (chance readings of data as stored blocks, hundreds of
+ * megabytes of it), and the data itself is searched as it is: searching those too took minutes for each program.
+ */
+function again(data: Buffer, stream: Buffer): boolean {
+  const width = Math.min(48, stream.length);
+  return [0, 1, 2, 3].every((k) => {
+    const at = Math.floor(((stream.length - width) * k) / 3);
+    return data.indexOf(stream.subarray(at, at + width)) >= 0;
+  });
+}
+
 /** How much around a word shows where it was read from. */
 const AROUND = 24;
 
 /**
  * Whether a word, where it stands in a "stream", is the program's own data: with the bytes before it, or after it, it
- * stands in the program as it is. Packed text never does. What looks like a stream and does is a chance reading of the
- * program's data as stored blocks, in which Rust's literals (`source.type` among them) look like a page. The site's
- * sentences are looked for in the data itself.
+ * stands in the program as it is. Packed text never does. What looks like a stream and does in part is a chance reading
+ * that runs from the program's data into something else; Rust's literals (`source.type` among them) then look like a
+ * page. The site's sentences are looked for in the data itself.
  */
 function copied(data: Buffer, stream: Buffer, word: string): boolean {
   const w = Buffer.from(word);
@@ -151,13 +164,14 @@ function copied(data: Buffer, stream: Buffer, word: string): boolean {
 
 /** What of the site a program holds. */
 export function look(b: Buffer, markers = engineMarkers(), pageWords = pageMarkers(), dist: string | null = null, words = siteWords()): Look {
-  const streams = unpacked(b);
-  const texts = streams.map((s) => withoutMap(decode(s.toString("utf8"))));
   // the program's data, for the site's sentences as the Rust side would hold them
   const data = Buffer.concat(dataRanges(b).map(([from, to]) => b.subarray(from, to)));
   // a file of the pages is a page, however it was stored (most are found this way, without another look)
   const own = dist ? files(dist).map((f) => readFileSync(f)) : [];
-  const page = streams.map((s) => own.some((f) => f.equals(s)));
+  const isOwn = (s: Buffer) => own.some((f) => f.equals(s));
+  const streams = unpacked(b, (s) => isOwn(s) || !again(data, s));
+  const texts = streams.map((s) => withoutMap(decode(s.toString("utf8"))));
+  const page = streams.map(isOwn);
   const holds = (m: string) => b.indexOf(m, 0, "utf8") >= 0 || b.indexOf(m, 0, "utf16le") >= 0 || texts.some((t) => t.includes(m));
   return {
     engine: Object.fromEntries(Object.entries(markers).map(([kind, list]) => [kind, list.filter(holds)])),
