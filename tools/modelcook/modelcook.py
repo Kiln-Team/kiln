@@ -10,7 +10,7 @@
     modelcook.py visual --base-template GUID --model GUID --guid GUID --assets DIR [--name NAME] [--stem S]
     modelcook.py validate DIR/cooked/NAME.bin [--blob NAME.blob] [--against GUID] [--gltf IN.gltf]
     modelcook.py looks MODDIR [--mod ID] [--update-manifest] [--check] [--jobs N]
-                                         the looks a mod's blocks/*.json name, for a mod with no assets/cook.json of modelcook's (that recipe cooks them itself);
+                                         the looks a mod's blocks/*.json name, for a mod whose assets/cook.json runs no modelcook (one that does cooks them itself);
                                          for a body or animation with files that no recipe cooks, writes assets/cook.json and cooks it
                                          (in the author's project only: an installed mod's own files stay as they are)
     modelcook.py skeleton OUT.glb [--body male|female|none]
@@ -27,7 +27,8 @@ A recipe with several models makes them side by side (cook/pool.py), with the sa
 many as this machine carries (at most half its threads and no more than its free memory holds, at a lowered priority); 1 makes one after the other.
 Common options: --game DIR (default Steam's Enshrouded), --exe EXE (default the game's exe; read only).
 --game may be a dedicated server's folder (enshrouded_server.kfc): recipe and looks then skip the model steps, one line each
-("skipped on a dedicated server: only a game client draws it"), and cook the rest. assets.json is the same file as after a client's cook.
+("skipped on a dedicated server: only a game client draws it"), describe the ones a creature's body can have
+(<stem>.model.json) and cook the rest. assets.json is the same file as after a client's cook.
 Everything a cook writes from the game goes into the mod's assets/cooked folder; a recipe whose "out" is elsewhere is refused.
 """
 import argparse
@@ -249,7 +250,9 @@ def cmd_looks(a):
             return _creature(a, real)
         print("blocks/*.json have a body or an animation with files, and no recipe of the mod cooks it: only its author can add one "
               "(kiln cook in the mod's project writes assets/cook.json, which the mod then ships)")
-    if not recipe.own_steps(asked):
+    # The recipe's own tool runs modelcook, and that run takes in all the blocks name (recipe.load). A looks run after it would not know the recipe's
+    # steps: it would make a body's model once more, with the glTF's own materials, and write their blocks/<stem>.materials.json into a mod that ships without them
+    if not recipe.own_steps(asked) or recipe.cooks_models(real):
         print("no looks")
         return 0
     if a.check:

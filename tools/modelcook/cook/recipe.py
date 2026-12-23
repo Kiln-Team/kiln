@@ -36,7 +36,7 @@ skeletons. A step of this recipe is read directly from its glTF, so it makes no 
 says what to draw with; without `guid` such a model's GUID follows from <mod>:model:<name>, as the animation tools' ids do.
 
 `"skeleton": "@player"` is the player's skeleton, with no input to declare. A model on it is worn: cook/worn.py has the "worn" step, and the steps a mod's blocks/*.json ask for by themselves.
-A mod with no assets/cook.json of modelcook's still has those: looks_recipe() is the recipe they make on their own (`modelcook.py looks MODDIR`, which `kiln cook` runs), with its report in
+A mod whose assets/cook.json runs no modelcook (cooks_models()), or that has none, still has those: looks_recipe() is the recipe they make on their own (`modelcook.py looks MODDIR`, which `kiln cook` runs), with its report in
 cook-report.looks.json.
 
 Cloth and bone chains (cook/physics.py, docs/kiln/modding/models.md#physics): the mod's assets/physics.json names them per model file (and a
@@ -60,7 +60,9 @@ Cook again when any of them differs, or when an output is missing.
 
 On a dedicated server's files (`enshrouded_server.kfc`) the model steps (and worn and placed looks, which are model steps) are
 skipped: a server has no RenderModel, and only a game client draws one (docs/kiln/modding/models.md, "On a dedicated server").
-An input of a type a server's files never hold (CLIENT_ONLY_TYPES) is then not read; any other input still has to be there.
+Of a model a body of the mod can have, a server's cook still writes <stem>.model.json (steps.server_side): Kiln.Blocks defines a
+creature from it on both sides. An input of a type a server's files never hold (CLIENT_ONLY_TYPES) is then not read; any other
+input still has to be there.
 Everything else runs as on a client: a visual template is served on both sides, and the material blocks a step makes from its
 glTF are blocks every machine reads. The manifest is the same file on both sides: a skipped step's entries are the ones a client's
 cook writes (they follow from the step, steps.model_entries), so a server's cook finds the shipped assets.json complete and leaves
@@ -112,6 +114,13 @@ def side_of(k):
 def _stem_of(st):
     """The file stem a model step writes (steps.model: stem, else name, else the glTF's)."""
     return st.get("stem") or st.get("name") or Path(st["gltf"]).stem
+
+
+def _may_be_a_body(st):
+    """A model step a body of the mod can have, which Kiln.Blocks defines on a dedicated server too: one on a skeleton of the mod's own, or on one of the
+    game's ("@input"). Not on the player's: those are worn looks, as is a piece attached to a joint of a game skeleton."""
+    skeleton = st.get("skeleton")
+    return st.get("op") == "model" and isinstance(skeleton, str) and skeleton != "@player" and not (skeleton.startswith("@") and st.get("attach") is not None)
 
 
 def _resolve(ref, inputs):
@@ -166,7 +175,10 @@ def _check_bounds(i, b):
 def load(path, given=None):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
-    doc = json.loads(json.dumps(given)) if given is not None else json.loads(p.read_text())
+    try:
+        doc = json.loads(json.dumps(given)) if given is not None else json.loads(p.read_text())
+    except (OSError, ValueError) as e:  # not there, a comment, a byte order mark: said as soundcook and animcook say it
+        raise RecipeError(f"{p}: {e}") from e
     if doc.get("format") != 1:
         raise RecipeError(f"{p}: format {doc.get('format')!r}, expected 1")
     if doc.get("tool", TOOL) not in KNOWN_TOOLS:
@@ -197,7 +209,8 @@ def load(path, given=None):
                 _check_bounds(i, st["bounds"])
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     named = {st.get("model") for st in doc.get("steps", []) if st.get("op") == "worn"}
-    doc["steps"] = doc.get("steps", []) + [st for st in W.steps_from_blocks(_mod_dir(p)) if st["model"] not in named]
+    # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
+    doc["steps"] = doc.get("steps", []) + [dict(st, tool=TOOL) for st in W.steps_from_blocks(_mod_dir(p)) if st["model"] not in named]
     # the models of placed things the blocks show; a model step of the recipe for the same file says more, and wins
     from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
@@ -241,6 +254,23 @@ def _refs(v, out):
         for x in v.values():
             _refs(x, out)
     return out
+
+
+def cooks_models(path):
+    """Whether the cook of the recipe at `path` runs modelcook, which then makes every model the mod's blocks name beside the recipe's own steps (load):
+    a recipe of modelcook's, or one whose own tool hands steps over. animcook sees the bodies of the blocks (its load), soundcook the file's steps only."""
+    p = Path(path)
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as e:
+        raise RecipeError(f"{p}: {e}") from e
+    if doc.get("tool", TOOL) == TOOL:
+        return True
+    if doc["tool"] == "animcook":
+        doc = _creature_blocks(doc, p)
+    return bool(own_steps(doc))
 
 
 def _foreign_inputs(doc):
@@ -290,6 +320,11 @@ def needs_cook(path, given=None):
         # a server's cook of 0.2.0-dev.26: it marked the models' entries in assets.json, which made the server's copy another mod than the
         # players'. This cook takes the marks out
         return True
+    if r.get("game", {}).get("side") == "server":
+        # a server's cook before 0.2.0-dev.33.28 wrote no side file of the models it skips, and no creature on one of them could be defined there
+        said = {s.get("step"): s for s in r.get("steps", [])}
+        if any(_may_be_a_body(st) and "sidecar" not in said.get(i, {}) for i, st in own_steps(doc)):
+            return True
     # A new file can take precedence over a previous block and change the vertex format
     # even if every recorded source still matches. A glTF's own blocks are outputs.
     sources = r.get("sources", {})
@@ -304,6 +339,9 @@ def needs_cook(path, given=None):
             _check_grid_owner(doc, mod_dir, r.get("steps", []))
         except (RecipeError, MB.MaterialError, KeyError, ValueError):
             return True
+    # a step that report knows nothing of: a worn look of the blocks in a recipe of another tool's, which its cook left to the looks run before
+    if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", [])}:
+        return True
     if any(f not in sources and f not in made for f in _material_files(doc, p)):
         return True
     if any(not CP.matches(p.parent / f, h) for f, h in made.items()):
@@ -691,6 +729,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
                     step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
+                    if _may_be_a_body(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
+                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p)),
+                                        dict(attach=st.get("attach"), physics=physics.get(model_file)))
                 else:
                     base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
@@ -709,12 +750,17 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     except Exception as e:
         unreadable = e
 
+    boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     for step, made in _make_models(k, t, plan, jobs, say, sidecars):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model step on a dedicated server
             generated, said = step["skipped"]
             entries.extend(generated)
             reports.append(said)
+            if "side" in step:
+                args, kwargs = step["side"]
+                said["sidecar"] = f"{out}/{_stem_of(st)}.model.json"
+                files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, sources=sidecars, **kwargs)
             if deferred:
                 deferred_files.update(e["file"] for e in generated)
             else:

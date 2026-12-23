@@ -274,6 +274,10 @@ function towardsUntried(moves: Moves, from: string) {
   }
   return null;
 }
+/** Until the page is done with what it was told: its next frame is drawn and nothing waits to run. */
+const idle = (page: Page) => page.evaluate(() => new Promise<void>((ok) => {
+  requestAnimationFrame(() => requestIdleCallback(() => ok(), { timeout: 2_000 }));
+}));
 /** Walks the focus to the element with the D-pad alone, trying each way from every stop it finds. Fails when none gets
  *  there: the controller cannot reach it. */
 async function seek(page: Page, selector: string) {
@@ -297,6 +301,7 @@ async function seek(page: Page, selector: string) {
       continue;
     }
     await pad(page, way);
+    await idle(page);
     const next = await here();
     known.set(way, next.stop);
     now = next;

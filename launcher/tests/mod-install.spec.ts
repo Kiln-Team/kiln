@@ -623,12 +623,17 @@ test.describe("Deck", () => {
     await page.waitForTimeout(60);
   }
   const at = (page: Page, selector: string) => page.evaluate((s) => !!document.activeElement?.matches(s), selector);
+  /** Until the page is done with what it was told: its next frame is drawn and nothing waits to run. */
+  const idle = (page: Page) => page.evaluate(() => new Promise<void>((ok) => {
+    requestAnimationFrame(() => requestIdleCallback(() => ok(), { timeout: 2_000 }));
+  }));
   /** Down as far as it goes, then right, as a player walks to the buttons under the choices. */
   async function seek(page: Page, selector: string) {
     for (let i = 0; i < 12 && !(await at(page, selector)); i++) {
       const was = await page.evaluateHandle(() => document.activeElement);
       await pad(page, "down");
-      if (await page.evaluate((e) => e === document.activeElement, was)) await pad(page, "right");
+      await idle(page);
+      if (await page.evaluate((e) => e === document.activeElement, was)) { await pad(page, "right"); await idle(page); }
     }
     const is = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120));
     expect(await at(page, selector), `the controller reaches ${selector}, and is on ${is}`).toBe(true);
