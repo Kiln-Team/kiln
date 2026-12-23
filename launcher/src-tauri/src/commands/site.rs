@@ -7,7 +7,7 @@ use kiln_manage::crucible::site::updates::{Asked, Site, SiteNote, Together};
 use kiln_manage::crucible::site::{self, Client};
 use kiln_manage::library::LibraryRef;
 use kiln_manage::manifest::ModKind;
-use kiln_manage::net::{Transport, UreqTransport};
+use kiln_manage::net::Transport;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::updates::apply::SiteSteps;
 use kiln_manage::Error;
