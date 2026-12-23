@@ -131,6 +131,53 @@ fn a_pack_is_built_deterministically_from_a_profile_and_verifies() {
     assert_eq!(pack::peek_format(&a.file).unwrap(), 2);
 }
 
+/// A pack with no linked mod is written as format 2, as before there were linked mods: this index, byte for byte.
+#[test]
+fn a_pack_without_a_link_is_written_byte_for_byte_as_before() {
+    let t = tmp("format2");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let alpha = find(&import(&dirs, &[kiln_mod(&t.0, "alpha", "1.0.0")]), "alpha");
+    let mut p = profile::create(&dirs, "Fixed", None).unwrap();
+    p.mods.kiln = vec![pm(&alpha, true)];
+    profile::save(&dirs, &p).unwrap();
+    let req = BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), ..Default::default() };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let mut index = String::new();
+    std::io::Read::read_to_string(&mut zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().by_name("kiln-modpack.json").unwrap(), &mut index).unwrap();
+    let want = r#"{
+  "format": 2,
+  "kind": "pack",
+  "id": "fixed",
+  "name": "Fixed",
+  "version": "1.0.0",
+  "created": "CREATED",
+  "kiln": ">=KILN",
+  "api": ">=API",
+  "mods": [
+    {
+      "kind": "kiln",
+      "id": "alpha",
+      "version": "1.0.0",
+      "path": "mods/kiln/alpha",
+      "hash": "HASH",
+      "dep": "required"
+    }
+  ],
+  "order": {
+    "kiln": [
+      "alpha"
+    ],
+    "late": []
+  }
+}
+"#
+    .replace("CREATED", built.index.created.as_deref().unwrap())
+    .replace("KILN", env!("CARGO_PKG_VERSION"))
+    .replace("API", kiln_manage::profile::KILN_API)
+    .replace("HASH", &alpha.hash);
+    assert_eq!(index, want);
+}
+
 /// A copy of `file` with one more entry, or one entry's bytes changed.
 fn rezip(file: &Path, to: &Path, change: Option<(&str, &[u8])>, add: Option<(&str, &[u8])>) {
     use std::io::{Read, Write};

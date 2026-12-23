@@ -7,7 +7,9 @@ use super::*;
 use crate::crucible::catalog::Want;
 use crate::crucible::catalog::packs::{Connect, PackSource};
 use crate::crucible::catalog::updates::ledger::Ledger;
-use crate::crucible::catalog::updates::{How, Site as Nexus};
+use crate::crucible::catalog::updates::{How, Site as Nexus, record_install};
+use crate::modpack::studio;
+use crate::updates::receipt::{ReceiptProvider, SourceReceipt};
 use crate::library::{self, LibraryRef};
 use crate::modpack::ModpackSource;
 use crate::modpack::linked;
@@ -240,4 +242,177 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     assert!(e.message.contains("AXE 2.0.0: it was taken down") && e.message.contains("LAMPS 1.9.0: its author withdrew it"), "all at once: {}", e.message);
     assert!(empty(&fresh));
     assert_eq!(profile::list(&fresh).unwrap().len(), 0);
+}
+
+// ------------------------------------------------------------------------------------------- Pack Studio's side
+
+/// The site says whether packs may link.
+fn links_on(w: &World, on: bool) {
+    let mut ix = super::json("index.json");
+    if on {
+        ix["features"].as_array_mut().unwrap().push("pack-links".into());
+    }
+    for base in [FROSTDEV, NEXUS] {
+        w.b.site.put(&format!("{base}/"), ok(ix.to_string().into_bytes()));
+    }
+}
+
+/// The maker's Library with a published version's mods, as a download from the site leaves them. `noted`: written down
+/// as such; else the player brought the file, and Kiln only knows the file's hash.
+fn downloaded(w: &World, maker: &DataDirs, p: &Published, noted: bool) -> Vec<LibraryRef> {
+    let client = w.b.client();
+    let record = client.record(&Want { id: &p.mv, project: None, exact: true }).unwrap();
+    let file = client.download(&record, 0, &mut NoProgress).unwrap();
+    let done = library::import(maker, &[file], &mut NoProgress).unwrap();
+    let refs: Vec<LibraryRef> = p.mods.iter().map(|m| done.imported.iter().chain(&done.existing).find(|r| r.id == m.id).unwrap().clone()).collect();
+    if noted {
+        record_install(maker, &refs, &record, None, How::Install).unwrap();
+    } else {
+        crate::updates::receipt::update(maker, |f| {
+            f.receipts.extend(refs.iter().map(|r| SourceReceipt { library_ref: r.clone(), provider: ReceiptProvider::Local, destination: String::new(),
+                mod_id: r.id.clone(), installed_version: r.version.clone(), release_id: None, tag: None, asset_id: None, artifact_sha256: Some(p.sha256.clone()),
+                file_chain_id: None, file_version_id: None, metadata_sha256: None, policy_version: crate::updates::POLICY_VERSION }));
+            (true, ())
+        }).unwrap();
+    }
+    refs
+}
+
+/// A mod of the maker's own, on no site.
+fn by_hand(dirs: &DataDirs, id: &str, version: &str) -> LibraryRef {
+    let d = dirs.root.parent().unwrap().join(format!("hand-{id}-{version}/{id}"));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), format!(r#"{{ "id": "{id}", "version": "{version}", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both" }}"#)).unwrap();
+    std::fs::write(d.join("M.dll"), format!("{id} {version} by hand")).unwrap();
+    library::import(dirs, &[d], &mut NoProgress).unwrap().imported[0].clone()
+}
+
+fn put_in_profile(dirs: &DataDirs, pid: &str, refs: &[LibraryRef]) {
+    let mut p = profile::get(dirs, pid).unwrap();
+    for r in refs {
+        p.mods.kiln.retain(|m| m.id != r.id);
+        p.mods.kiln.push(profile::ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true });
+    }
+    profile::save(dirs, &p).unwrap();
+}
+
+fn studio_of(maker: &DataDirs, refs: &[LibraryRef]) -> studio::Studio {
+    let pid = profile::create(maker, "Evening", None).unwrap().id;
+    put_in_profile(maker, &pid, refs);
+    studio::create(maker, &studio::NewPack { name: "Evening".into(), from: Some(pid), id: None }).unwrap()
+}
+
+fn mod_of<'a>(st: &'a studio::Studio, id: &str) -> &'a studio::StudioMod {
+    st.mods.iter().find(|m| m.id == id).unwrap()
+}
+
+fn with_site<T>(w: &World, dirs: &DataDirs, f: impl FnOnce() -> T) -> T {
+    linked::with_linked(Some(source(w, dirs)), f)
+}
+
+#[test]
+fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
+    let mut w = world("studio-links");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe", "saw"]);
+    let maker = player(&w, "maker");
+    let mut refs = downloaded(&w, &maker, &lamps, true);
+    refs.extend(downloaded(&w, &maker, &kit, false));
+    refs.push(by_hand(&maker, "mine", "1.0.0"));
+    let st = studio_of(&maker, &refs);
+    assert!(st.mods.iter().all(|m| !m.link && m.linked.is_none()));
+
+    // not while the site does not say so
+    links_on(&w, false);
+    let seen = with_site(&w, &maker, || studio::links(&maker, &st.dir)).unwrap();
+    assert_eq!((seen.offered, seen.can.len()), (false, 0));
+
+    links_on(&w, true);
+    let seen = with_site(&w, &maker, || studio::links(&maker, &st.dir)).unwrap();
+    assert!(seen.offered);
+    assert_eq!(seen.can, ["kiln/lamps", "kiln/axe", "kiln/saw"], "by its record, or by its file");
+    assert!(seen.studio.mods.iter().all(|m| !m.link), "in the pack until the maker says");
+
+    let st = with_site(&w, &maker, || studio::set_links(&maker, &st.dir, &seen.can, true)).unwrap();
+    let s = mod_of(&st, "lamps").linked.clone().unwrap();
+    assert_eq!((s.kind.as_str(), s.project.as_str(), s.version.as_str(), s.sha256.as_str(), s.size), ("kiln.nexus", "lamps", lamps.mv.as_str(), lamps.sha256.as_str(), lamps.size));
+    assert_eq!(mod_of(&st, "axe").linked.as_ref().map(|s| s.version.as_str()), Some(kit.mv.as_str()));
+    assert!(mod_of(&st, "mine").linked.is_none());
+    // no credit is asked for a linked mod
+    let needs = studio::public_needs(&st);
+    assert!(needs[0].starts_with("credits for ") && !needs[0].contains(',') && needs[0].to_lowercase().contains("mine"), "{needs:?}");
+
+    // format 3, none of the linked mods' files, and at least the first Kiln that installs it
+    let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
+    assert_eq!(built.index.format, 3);
+    assert_eq!(built.index.kiln.as_deref(), Some(">=1.0.0-beta"));
+    let range = crate::semver::VersionRange::parse(">=1.0.0-beta").unwrap();
+    for (v, ok) in [("1.0.0-beta.1", true), ("1.0.0", true), ("1.2.0", true), ("0.2.0-dev.33.26", false)] {
+        assert_eq!(range.satisfies(&crate::semver::SemVersion::parse(v).unwrap()), ok, "{v}");
+    }
+    let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().map(str::to_string).collect();
+    assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");
+    assert!(!names.iter().any(|n| ["lamps", "axe", "saw"].iter().any(|id| n.starts_with(&format!("mods/kiln/{id}/")))), "{names:?}");
+    // and a player gets all of it
+    let dirs = player(&w, "b");
+    let done = install(&source(&w, &dirs), &dirs, &built.file).unwrap();
+    assert_eq!(done.profile.mods.kiln.len(), 4);
+
+    // back into the pack: format 2 again
+    let st = studio::set_links(&maker, &st.dir, &seen.can, false).unwrap();
+    assert!(st.source.links.is_empty());
+    let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
+    assert_eq!(built.index.format, 2);
+    assert!(built.index.mods.iter().all(|m| m.source.is_none()));
+}
+
+#[test]
+fn a_link_survives_an_update_of_the_mod_or_says_it_goes_into_the_pack() {
+    let mut w = world("studio-update");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let maker = player(&w, "maker");
+    let st = studio_of(&maker, &downloaded(&w, &maker, &lamps, true));
+    let dir = st.dir.clone();
+    let pid = st.source.profile.clone();
+    links_on(&w, true);
+    with_site(&w, &maker, || studio::set_links(&maker, &dir, &["kiln/lamps".to_string()], true)).unwrap();
+
+    // the maker's copy gets a new version: looked up again, linked to that one
+    let lamps2 = publish(&mut w, "lamps", "2.0.0", &["lamps"]);
+    put_in_profile(&maker, &pid, &downloaded(&w, &maker, &lamps2, true));
+    let st = studio::open(&maker, &dir).unwrap();
+    assert!(mod_of(&st, "lamps").link && mod_of(&st, "lamps").linked.is_none(), "not looked up yet");
+    let st = with_site(&w, &maker, || studio::links(&maker, &dir)).unwrap().studio;
+    assert_eq!(mod_of(&st, "lamps").linked.as_ref().map(|s| s.version.as_str()), Some(lamps2.mv.as_str()));
+
+    // offline, what was found stands: the pack builds with it, and nothing is changed
+    for host in ["frostdev.io", "kiln.nexus", "cdn.frostdev.io"] {
+        w.b.site.set_down(host, true);
+    }
+    assert_eq!(studio::build(&maker, &dir, None, &mut NoProgress).unwrap().index.format, 3);
+    w.b.advance(2 * HOUR * 24);
+    assert!(with_site(&w, &maker, || studio::links(&maker, &dir)).is_err());
+    assert!(mod_of(&studio::open(&maker, &dir).unwrap(), "lamps").linked.is_some());
+    for host in ["frostdev.io", "kiln.nexus", "cdn.frostdev.io"] {
+        w.b.site.set_down(host, false);
+    }
+
+    // its author withdraws it: publishing says once that it goes into the pack now
+    w.version_page("lamps", &lamps2.mv, "withdrawn", w.secs() * 1000, &["lamps"]);
+    w.take_back("lamps", &lamps2.mv, "withdrawn");
+    let ep = crate::crucible::Endpoints::production();
+    let c = crate::crucible::Crucible::new(&ep, &*w.b.site, "0.2.0-dev").with_session(Some("key".into()));
+    let req = crate::crucible::publish::PublishRequest { version: "1.0.0".into(), ..Default::default() };
+    let e = with_site(&w, &maker, || crate::crucible::publish::publish(&maker, &c, &dir, &req, None, &mut NoProgress)).unwrap_err();
+    assert!(e.message.contains("can't be linked any more"), "{}", e.message);
+    let st = studio::open(&maker, &dir).unwrap();
+    assert!(mod_of(&st, "lamps").link && mod_of(&st, "lamps").linked.is_none());
+
+    // a copy that is on no site goes into the pack, and the build says so
+    put_in_profile(&maker, &pid, &[by_hand(&maker, "lamps", "3.0.0")]);
+    let st = with_site(&w, &maker, || studio::links(&maker, &dir)).unwrap().studio;
+    assert!(mod_of(&st, "lamps").link && mod_of(&st, "lamps").linked.is_none());
+    let built = studio::build(&maker, &dir, None, &mut NoProgress).unwrap();
+    assert_eq!(built.index.format, 2);
+    assert!(built.notes.iter().any(|n| n.contains("goes into the pack")), "{:?}", built.notes);
 }

@@ -1816,3 +1816,46 @@ fn walk_size(p: &Path) -> u64 {
         if m.is_dir() { walk_size(&e.path()) } else { m.len() }
     }).sum()
 }
+
+/// Says alpha is a version somewhere, and nothing else.
+struct OneLink;
+impl crate::modpack::linked::LinkedSource for OneLink {
+    fn look(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<Vec<(ModKind, String, String)>> {
+        Ok(Vec::new())
+    }
+    fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: &mut dyn crate::task::Progress) -> Result<()> {
+        Ok(())
+    }
+    fn check_again(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<()> {
+        Ok(())
+    }
+    fn installed(&self, _: &[&pack::PackMod]) {}
+    fn check_entries(&self, _: &[LibraryRef]) -> Result<()> {
+        Ok(())
+    }
+    fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<pack::ModSource>>> {
+        Ok(refs.iter().map(|r| (r.id == "alpha").then(|| pack::ModSource { kind: pack::SOURCE_KILN_NEXUS.into(), project: "alpha".into(),
+            version: "mv_0000000000000001".into(), sha256: "a".repeat(64), size: 10 })).collect())
+    }
+}
+
+#[test]
+fn a_share_that_links_a_mod_sends_none_of_its_files() {
+    let t = tmp("share-link");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile: pid.clone(), link: vec!["kiln/alpha".into(), "kiln/beta".into()], ..Default::default() };
+    // without anywhere to ask, nothing can be linked
+    assert_eq!(share(&a, &ca, &req, None, &mut NoProgress).unwrap_err().code, ErrorCode::Unsupported);
+    let r = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &req, None, &mut NoProgress)).unwrap();
+    // alpha is linked; beta has no page and goes in
+    assert_eq!(r.files, 1);
+    assert_eq!(fake.s.lock().unwrap().puts.len(), 1);
+    let sent = shared_all(&a).profiles[&pid].index.clone();
+    assert_eq!(sent.format, 3);
+    let alpha = sent.mods.iter().find(|m| m.id == "alpha").unwrap();
+    assert!(alpha.file.is_none() && alpha.source.as_ref().is_some_and(|s| s.project == "alpha"), "{alpha:?}");
+    assert!(sent.mods.iter().find(|m| m.id == "beta").unwrap().file.is_some());
+}
