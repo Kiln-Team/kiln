@@ -56,7 +56,7 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
                 ))}
                 {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: nameOf(a) })} <code className="k-mono">{a.version}</code></p>)}
                 {!e.undone && e.notes.map((n) => <p key={n} className="k-mi-note" data-testid="history-note">{n}</p>)}
-                {!!e.server?.removed.length && <p>{offWords(t, e.server, e.server.removed.join(", "))}</p>}
+                {!e.undone && !!e.server?.removed.length && <p>{offWords(t, e.server, e.server.removed.join(", "))}</p>}
                 {e.server?.pulled && <p className="k-mi-note warn">{pulledWords(e.server)}</p>}
                 {e.server?.state === "waiting" && !e.server.pulled && <p className={e.server.part ? "k-mi-note warn" : "k-mi-note"}>{t(e.server.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>}
                 {e.server?.state === "half" && <NotLoaded problems={e.server.problems} of={e.changes.length + e.added.length + e.server.removed.length} />}

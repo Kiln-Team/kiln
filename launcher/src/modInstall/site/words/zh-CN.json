@@ -62,7 +62,7 @@
     "leaves": "移除 {name}:新版本里已经没有它。"
   },
   "undo": {
-    "returns": "更新时移掉了它，现在放回来: {names}"
+    "returns": "更新时移掉了它，现在放回来：{names}"
   },
   "server": {
     "recalled": "此更新在服务器重启前已被下架，因此 Kiln 已将它撤回。服务器保持原样。",

@@ -13,7 +13,7 @@
     "update": "Mettez-le à jour vers {to}.",
     "back": "Revenez à {to} ou retirez-le.",
     "backOnly": "Revenez à {to}.",
-    "far": "Kiln ne peut pas le retirer d’un serveur sur un autre ordinateur. Retirez-le là-bas à la main.",
+    "far": "Kiln ne peut pas le retirer d'un serveur sur un autre ordinateur. Retirez-le là-bas à la main.",
     "remove": "Retirez-le.",
     "stays": "La version {to} est sortie, mais vous avez choisi de rester sur celle-ci. Pour l'avoir, choisissez « {ask} ».",
     "itself": "Kiln ne le retire pas de lui-même.",
@@ -68,7 +68,7 @@
     "returns": "Remis en place, car la mise à jour l'avait retiré : {names}"
   },
   "server": {
-    "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l’a donc annulée. Le serveur reste tel qu’il est.",
+    "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",
     "pulled": "Cette mise à jour a été retirée. Annulez-la avant que le serveur ne redémarre.",
     "wentDown": "{name} {version} a été retiré : Kiln ne le remet donc pas sur le serveur."
   },
@@ -79,9 +79,9 @@
     "title": "Installer depuis kiln.nexus",
     "looking": "Recherche du mod…",
     "notFound": "Kiln ne le trouve pas. Le lien est peut-être ancien.",
-    "unchecked": "Impossible de vérifier ce mod. Rien n’a été installé.",
-    "tooOld": "Ce lien nécessite un Kiln plus récent. Mettez d’abord Kiln à jour.",
-    "changed": "Quelque chose a changé entre-temps. Rien n’a encore été installé.",
+    "unchecked": "Impossible de vérifier ce mod. Rien n'a été installé.",
+    "tooOld": "Ce lien nécessite un Kiln plus récent. Mettez d'abord Kiln à jour.",
+    "changed": "Quelque chose a changé entre-temps. Rien n'a encore été installé.",
     "onHold": "En attente pendant sa vérification.",
     "takenDown": "Il a été retiré.",
     "withdrawn": "Son auteur a retiré cette version.",
@@ -94,9 +94,9 @@
     "checks": {
       "title": "Résultat des vérifications",
       "noCode": "Aucun code : uniquement des fichiers et des données",
-      "incomplete": "Toutes les vérifications n’ont pas pu être faites",
+      "incomplete": "Toutes les vérifications n'ont pas pu être faites",
       "failed": "Certaines vérifications ont échoué",
-      "nothing": "Les vérifications n’ont rien signalé"
+      "nothing": "Les vérifications n'ont rien signalé"
     },
     "fact": {
       "network": "Peut utiliser le réseau",
@@ -109,12 +109,12 @@
     },
     "into": "Ira dans",
     "servers": "Serveurs",
-    "otherServers": "Les mods de ces serveurs s’ajoutent sur leur propre page : {names}",
-    "farServer": "Kiln ne peut pas ajouter {name} d’ici à un serveur sur un autre ordinateur. La page des mods de ce serveur explique comment faire.",
-    "unread": "Kiln n’a pas encore lu ce serveur. Ouvrez sa page une fois, puis réessayez.",
+    "otherServers": "Les mods de ces serveurs s'ajoutent sur leur propre page : {names}",
+    "farServer": "Kiln ne peut pas ajouter {name} d'ici à un serveur sur un autre ordinateur. La page des mods de ce serveur explique comment faire.",
+    "unread": "Kiln n'a pas encore lu ce serveur. Ouvrez sa page une fois, puis réessayez.",
     "row": {
       "same": "Vous avez déjà cette version.",
-      "inLibrary": "Vous l’avez déjà.",
+      "inLibrary": "Vous l'avez déjà.",
       "newer": "Vous avez la {have}, qui est plus récente.",
       "github": "Remplace votre copie de GitHub. Les mises à jour viendront ensuite de kiln.nexus.",
       "nexus": "Remplace votre copie de Nexus Mods. Les mises à jour viendront ensuite de kiln.nexus.",
@@ -122,10 +122,10 @@
       "pack": "{pack} fournit ce mod et le met à jour.",
       "kiln": "Nécessite Kiln {need}, ce jeu a la {has}.",
       "kilnServer": "Nécessite Kiln {need}, ce serveur a la {has}.",
-      "noKiln": "Installez d’abord Kiln.",
-      "noKilnServer": "Ce serveur n’a pas Kiln."
+      "noKiln": "Installez d'abord Kiln.",
+      "noKilnServer": "Ce serveur n'a pas Kiln."
     },
-    "newOwner": "Il vient désormais de quelqu’un d’autre. Continuez seulement si vous lui faites confiance.",
+    "newOwner": "Il vient désormais de quelqu'un d'autre. Continuez seulement si vous lui faites confiance.",
     "brings": {
       "one": "Apporte {count} mod :",
       "other": "Apporte {count} mods :"
@@ -137,14 +137,14 @@
     },
     "also": "Installe aussi :",
     "neededBy": "requis par {by}",
-    "leaves": "N’en fait plus partie et quitte donc le profil : {names}",
-    "leavesServer": "N’en fait plus partie et quitte donc le serveur : {names}",
+    "leaves": "N'en fait plus partie et quitte donc le profil : {names}",
+    "leavesServer": "N'en fait plus partie et quitte donc le serveur : {names}",
     "players": "Les joueurs qui rejoignent peuvent aussi en avoir besoin : {names}",
     "gameOnly": "Seul le jeu utilise ce mod : il ne peut pas aller sur un serveur.",
     "install": "Installer",
     "addMine": "Ajouter à Mes mods",
     "addServer": "Ajouter au serveur",
-    "show": "L’afficher",
+    "show": "L'afficher",
     "openPack": "Ouvrir le pack",
     "replace": "Remplacer",
     "keep": "Garder la {version}",
@@ -152,10 +152,10 @@
     "installKiln": "Installer Kiln",
     "updateKiln": "Mettre Kiln à jour, puis installer",
     "comesBack": "Cette fenêtre reviendra une fois Kiln en place.",
-    "running": "Le jeu est en cours. L’installation se fera quand vous le fermerez.",
+    "running": "Le jeu est en cours. L'installation se fera quand vous le fermerez.",
     "serverStaged": "Le serveur continue de tourner. Ce sera actif à son prochain redémarrage.",
     "working": "Installation…",
     "done": "{name} installé",
-    "failed": "Rien n’a été installé"
+    "failed": "Rien n'a été installé"
   }
 }

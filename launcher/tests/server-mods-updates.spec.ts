@@ -794,6 +794,7 @@ const takenDown = (page: Page) => page.evaluate(() => (window as unknown as Win)
 
 test("an update taken down while it waits for a restart is taken back, and the page and What changed say so", async ({ page }) => {
   await mods(page);
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.dropped("tide-clock", "isle-guard"));
   await serverRow(page, "isle-guard").getByTestId("row-update").click();
   await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
   // the server does not answer: it still waits there, and says what to do
@@ -809,13 +810,16 @@ test("an update taken down while it waits for a restart is taken back, and the p
   await trouble(page, null);
   await reopen(page, "/servers/lab/mods");
   const report = page.getByTestId("server-report");
-  await expect(report).toContainText("Isle Guard 1.1.0 · This update was taken down before the server restarted, so Kiln took it back.");
+  await expect(report).toContainText("Isle Guard 1.1.0, Tide Clock · This update was taken down before the server restarted, so Kiln took it back.");
   await expect(pending).toHaveCount(0);
   await expect(serverRow(page, "isle-guard")).toContainText("1.0.0");
   await page.getByTestId("what-changed").click();
   const entry = page.getByTestId("history-entry").first();
   await expect(entry).toContainText("so Kiln took it back");
-  await expect(entry).toContainText("Undone");
+  // (nothing came off the server; and the word beside the text stays whole)
+  await expect(entry).not.toContainText("comes off the server");
+  const undone = entry.getByText("Undone", { exact: true });
+  expect((await undone.boundingBox())!.height).toBeLessThan(30);
   await expect(entry.getByRole("button")).toHaveCount(0);
 });
 
