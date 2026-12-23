@@ -28,9 +28,9 @@ impl Kind {
     }
 }
 
-/// The catalog's own public key (raw Ed25519, base64), which the server makes. Until it is written here, every record
-/// and feed is refused and the player reads "couldn't check". This is the one line to fill in.
-pub const CATALOG_KEY: &str = "";
+/// The catalog's own public key (raw Ed25519, base64; key id 117c26f6ffa19f09). The server made it on December 23, 2026
+/// and holds the other half. Were this empty, every record and feed would be refused ("couldn't check").
+pub const CATALOG_KEY: &str = "IBuCrERHPsP1dkODrmyQis9vfUq+97BtyrMftTJqzNo=";
 
 /// The kinds the catalog's key signs, and no other key.
 pub const CATALOG_KINDS: &[Kind] = &[Kind::Record, Kind::Feed, Kind::FeedIndex];
