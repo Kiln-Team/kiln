@@ -732,8 +732,9 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
         _ if mods.iter().any(|m| m.content_hash.is_some()) => vec![crate::mod_package::filename(id), format!("{id}.zip")],
         _ => vec![format!("{id}.zip"), crate::mod_package::filename(id)],
     };
-    // why the last name's import did not give every entry
+    // what the first import that worked says is wrong, else why none did
     let mut problems: Vec<(&'static str, &str, String)> = Vec::new();
+    let mut unread: Vec<(&'static str, &str, String)> = Vec::new();
     for (i, name) in names.iter().enumerate() {
         let dir = work.join(i.to_string());
         let dirs = crate::paths::DataDirs::at(dir.join("data"));
@@ -746,7 +747,7 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
         let (report, listed) = match report {
             Ok(r) => r,
             Err(e) => {
-                problems = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file from kiln.nexus cannot be read: {}", e.message))).collect();
+                unread = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file from kiln.nexus cannot be read: {}", e.message))).collect();
                 continue;
             }
         };
@@ -755,32 +756,35 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
         let content = |r: &crate::library::LibraryRef| listed.iter().filter(|e| e.kind == r.kind && e.id == r.id).flat_map(|e| &e.versions)
             .find(|v| v.version == r.version && v.hash == r.hash).and_then(|v| v.content_hash.clone());
         let mut files = Vec::new();
-        problems.clear();
+        let mut wrong: Vec<(&'static str, &str, String)> = Vec::new();
         for m in mods {
             let found = held.iter().find(|r| r.kind == m.kind && r.id == m.id && r.hash == m.hash)
                 .and_then(|r| Some((content(r), pack::library_part(&dirs, r)?)));
             match found {
-                Some((c, _)) if c != m.content_hash && (c.is_some() || m.content_hash.is_some()) => problems.push(("hash", &m.id,
+                Some((c, _)) if c != m.content_hash && (c.is_some() || m.content_hash.is_some()) => wrong.push(("hash", &m.id,
                     format!("in its file from kiln.nexus its contentHash is {}, the index says {}", c.as_deref().unwrap_or("none"), m.content_hash.as_deref().unwrap_or("none")))),
                 Some((_, part)) => files.extend(part.into_iter().map(|(rel, p)| {
                     (if m.kind == ModKind::Plugin { m.path.clone() } else { format!("{}/{rel}", m.path) }, p)
                 })),
-                None => problems.push(match held.iter().find(|r| r.kind == m.kind && r.id == m.id) {
+                None => wrong.push(match held.iter().find(|r| r.kind == m.kind && r.id == m.id) {
                     Some(r) => ("hash", &m.id, format!("in its file from kiln.nexus it hashes to {}, the index says {}", r.hash, m.hash)),
                     None => ("source", &m.id, format!("its file from kiln.nexus holds no {} mod {}{}", m.kind.as_str(), m.id,
                         report.skipped.first().map(|s| format!(" ({})", s.reason)).unwrap_or_default())),
                 }),
             }
         }
-        if problems.is_empty() {
+        if wrong.is_empty() {
             for r in &held {
                 shas.push((first.id.clone(), r.hash.clone()));
                 shas.extend(content(r).map(|c| (first.id.clone(), c)));
             }
             return Some(files);
         }
+        if problems.is_empty() {
+            problems = wrong;
+        }
     }
-    for (code, id, why) in problems {
+    for (code, id, why) in if problems.is_empty() { unread } else { problems } {
         out.add(Level::Error, code, format!("mod {id}: {why}"), Some(id), None);
     }
     None
