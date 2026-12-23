@@ -468,7 +468,7 @@ fn read_for_check(zip: &Path, root: &Path, filled: bool, out: &mut Out) -> Optio
     };
     let result = if filled { pack::read_filled(zip, Some(root), &may_lack) } else { pack::read_partial(zip, None, Some(root), &may_lack) };
     for m in result.iter().filter(|_| !filled).flat_map(|r| &r.index.mods).filter(|m| m.source.is_some()) {
-        out.add(Level::Error, "missing-file", format!("mod {}: it comes from kiln.nexus, so its files are not in this pack and were not checked", m.id), Some(&m.id), None);
+        out.add(Level::Error, "missing-file", format!("mod {}: it comes from the mod's own page, so its files are not in this pack and were not checked", m.id), Some(&m.id), None);
     }
     if let Some(e) = first_missing.into_inner() {
         out.error(code_of(&e), e.message);
@@ -631,7 +631,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     let linked = pointed.keys().fold(0u64, |n, (_, size)| n.saturating_add(*size));
     let fits = linked == 0 || total.saturating_add(linked) <= MAX_PACK;
     if !fits && total <= MAX_PACK {
-        out.error("size", format!("the pack and the mods it links to on kiln.nexus are {} bytes together: at most 2 GiB", total.saturating_add(linked)));
+        out.error("size", format!("the pack and the mods it links to are {} bytes together: at most 2 GiB", total.saturating_add(linked)));
     }
     ok &= fits;
     // the parts of each kiln.nexus file, for the zip: (path in it, file)
@@ -640,10 +640,10 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     let mut room = MAX_EXPANDED;
     for (n, ((sha, size), mods)) in pointed.iter().enumerate().take_while(|_| fits) {
         let ids: Vec<&str> = mods.iter().take(5).map(|m| m.id.as_str()).collect();
-        let what = format!("{} {}{} (from kiln.nexus)", if mods.len() == 1 { "mod" } else { "mods" }, ids.join(", "), if mods.len() > ids.len() { "…" } else { "" });
+        let what = format!("{} {}{} (linked)", if mods.len() == 1 { "mod" } else { "mods" }, ids.join(", "), if mods.len() > ids.len() { "…" } else { "" });
         // Crucible leaves out the file of a version nobody can get any more
         if !files.join(sha).is_file() {
-            out.error("missing-file", format!("{what}: kiln.nexus no longer gives out the version this pack links to"));
+            out.error("missing-file", format!("{what}: the version this pack links to is no longer given out"));
             ok = false;
             continue;
         }
@@ -654,7 +654,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             None => ok = false,
         }
         if room == 0 {
-            out.error("size", format!("the mods this pack links to on kiln.nexus unpack to more than {} together", mib(MAX_EXPANDED)));
+            out.error("size", format!("the mods this pack links to unpack to more than {} together", mib(MAX_EXPANDED)));
             ok = false;
             break;
         }
@@ -749,7 +749,7 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, room: &mut u64, shas:
         }
     };
     if claimed_entries(file).is_some_and(|n| n > MAX_ENTRIES as u64) {
-        cannot(out, format!("its file on kiln.nexus holds more than {MAX_ENTRIES} files"));
+        cannot(out, format!("its file on the mod's own page holds more than {MAX_ENTRIES} files"));
         return None;
     }
     let mut head = [0u8; 4];
@@ -789,7 +789,7 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, room: &mut u64, shas:
             Ok(r) => r,
             Err(e) => {
                 remove_tree(&dir);
-                unread = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file on kiln.nexus cannot be read: {}", e.message))).collect();
+                unread = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file on the mod's own page cannot be read: {}", e.message))).collect();
                 continue;
             }
         };
@@ -803,18 +803,18 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, room: &mut u64, shas:
             let found = held.iter().find(|r| r.kind == m.kind && r.id == m.id && r.hash == m.hash)
                 .and_then(|r| Some((content(r), r.version.as_str(), pack::library_part(&dirs, r)?)));
             let another = |there: &str, here: &str| ("hash", m.id.as_str(),
-                format!("the file on kiln.nexus holds another build of it than this pack names. Add it again from kiln.nexus ({there} there, {here} in the pack)"));
+                format!("the file on the mod's own page holds another build of it than this pack names. Add it again from there ({there} there, {here} in the pack)"));
             match found {
                 Some((c, _, _)) if c != m.content_hash => wrong.push(another(c.as_deref().unwrap_or("no package"), m.content_hash.as_deref().unwrap_or("no package"))),
                 // a profile names a Library entry by its number too: with another one the pack installs and does not load it
                 Some((_, version, _)) if version != m.version => wrong.push(("version", &m.id,
-                    format!("its file on kiln.nexus is version {version} of it, and this pack says {}. Add it again from kiln.nexus", m.version))),
+                    format!("its file on the mod's own page is version {version} of it, and this pack says {}. Add it again from there", m.version))),
                 Some((_, _, part)) => files.extend(part.into_iter().map(|(rel, p)| {
                     (if m.kind == ModKind::Plugin { m.path.clone() } else { format!("{}/{rel}", m.path) }, p)
                 })),
                 None => wrong.push(match held.iter().find(|r| r.kind == m.kind && r.id == m.id) {
                     Some(r) => another(&r.hash, &m.hash),
-                    None => ("source", &m.id, format!("its file on kiln.nexus holds no {} mod {}{}", m.kind.as_str(), m.id,
+                    None => ("source", &m.id, format!("its file on the mod's own page holds no {} mod {}{}", m.kind.as_str(), m.id,
                         report.skipped.first().map(|s| format!(" ({})", s.reason)).unwrap_or_default())),
                 }),
             }

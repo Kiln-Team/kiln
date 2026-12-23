@@ -1625,18 +1625,18 @@ fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error
         bad["mods"][0]["source"][key] = v;
         check_stored(&d, &bad, &[])
     };
-    says(&changed("sha256", json!("0".repeat(64))), "missing-file", "mod a (from kiln.nexus): kiln.nexus no longer gives out");
+    says(&changed("sha256", json!("0".repeat(64))), "missing-file", "mod a (linked): the version this pack links to is no longer given out");
     says(&changed("size", json!(good.1 + 1)), "size", "mod a");
     // the index names another build of the mod than the file holds
     let mut bad = ix.clone();
     bad["mods"][0]["hash"] = json!(hash_of(&kiln("a", &[("x.txt", b"y")], json!({}))));
-    says(&check_stored(&d, &bad, &[]), "hash", "mod a: the file on kiln.nexus holds another build of it");
+    says(&check_stored(&d, &bad, &[]), "hash", "mod a: the file on the mod's own page holds another build of it");
     // and a mod the file does not hold
     let mut bad = ix.clone();
     bad["mods"][0]["id"] = json!("zed");
     bad["mods"][0]["path"] = json!("mods/kiln/zed");
     bad["order"]["kiln"] = json!(["zed"]);
-    says(&check_stored(&d, &bad, &[]), "source", "mod zed: its file on kiln.nexus holds no kiln mod zed");
+    says(&check_stored(&d, &bad, &[]), "source", "mod zed: its file on the mod's own page holds no kiln mod zed");
     // other bytes under the file's name
     let mut bytes = std::fs::read(files.join(&good.0)).unwrap();
     *bytes.last_mut().unwrap() ^= 1;

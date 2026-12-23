@@ -52,7 +52,14 @@ struct Published {
 }
 
 fn publish_spec(spec: Value) -> Published {
-    let v = ctl("publish", spec);
+    published(ctl("publish", spec))
+}
+/// A version that has been out for `hours`, by the site's own dates.
+fn publish_ago(hours: u32, mut spec: Value) -> Published {
+    spec["hours"] = hours.into();
+    published(ctl("publishedAgo", spec))
+}
+fn published(v: Value) -> Published {
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     Published { mv: text("version"), sha: text("sha256"), file: PathBuf::from(text("file")) }
 }
@@ -365,25 +372,29 @@ fn s02_update_keeps_settings_and_undo_is_remembered() {
 fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
     let h = home();
     publish("oil-lamps", "1.0.0");
+    publish("lantern", "1.0.0");
     h.install("oil-lamps");
+    h.install("lantern");
     wait(mod_updates::mod_updates_set(json!({ "what": "automatic", "on": true }))).unwrap();
-    publish("oil-lamps", "1.1.0");
+    let newer = |version: &str, api: &str| json!({ "slug": "oil-lamps", "version": version, "api": api, "mods": [{ "id": "oil-lamps" }] });
+
+    // one has been out for a day, one came out just now
+    publish_ago(25, newer("1.1.0", "0.2"));
+    publish("lantern", "1.1.0");
     later(11 * MINUTE);
-    let fresh = h.by_itself(now());
-    assert_eq!(h.mods(), ["oil-lamps 1.0.0"], "not before it has been out for a day: {fresh}");
-    later(25 * HOUR);
-    let report = h.by_itself(now() + 25 * 3600);
-    assert_eq!(h.mods(), ["oil-lamps 1.1.0"], "a day later: {report}");
-    publish_spec(json!({ "slug": "oil-lamps", "version": "2.0.0", "api": "0.3", "mods": [{ "id": "oil-lamps" }] }));
+    let report = h.by_itself(now());
+    let had = ["lantern 1.0.0", "oil-lamps 1.1.0"];
+    assert_eq!(h.mods(), had, "what has been out for a day, and nothing younger: {report}");
+    publish_ago(25, newer("2.0.0", "0.3"));
     later(11 * MINUTE);
-    let report = h.by_itself(now() + 50 * 3600);
-    assert_eq!(h.mods(), ["oil-lamps 1.1.0"], "it needs a newer Kiln: {report}");
+    let report = h.by_itself(now());
+    assert_eq!(h.mods(), had, "it needs a newer Kiln: {report}");
     note(format!("a version for a newer Kiln, by itself: {report}"));
     ctl("transfer", json!({ "slug": "oil-lamps" }));
-    publish("oil-lamps", "1.2.0");
+    publish_ago(25, newer("1.2.0", "0.2"));
     later(11 * MINUTE);
-    let report = h.by_itself(now() + 75 * 3600);
-    assert_eq!(h.mods(), ["oil-lamps 1.1.0"], "the project changed hands: {report}");
+    let report = h.by_itself(now());
+    assert_eq!(h.mods(), had, "the project changed hands: {report}");
     let rows = h.rows();
     note(format!("after the new owner: {}", note_of(&rows, "oil-lamps").cloned().unwrap_or_default()));
     assert!(note_of(&rows, "oil-lamps").is_some_and(|n| n["ownerChanged"] == true), "the list says so: {rows}");
@@ -654,10 +665,15 @@ mod pack_links {
         assert_eq!(said["error"], "pack-choice", "{e:?}");
         assert!(said["mods"].as_array().is_some_and(|m| m.iter().any(|m| m["id"] == "lantern" && m["reason"] == "none")), "{said}");
 
-        // links switched off on the site
+        // links switched off on the site, with a link already chosen
         h.remove("lantern");
+        publish("candle", "1.0.0");
+        later(11 * MINUTE);
+        h.install("candle");
+        h.remove("oil-lamps");
         let st = pack(&h, "Dusk");
-        let st = link(&h, &st, true);
+        let st = crate::commands::pack::with_sources(&h.d, false, || studio::set_links(&h.d, &st.dir, &["kiln/candle".to_string()], true)).unwrap();
+        assert!(st.source.links.contains_key("kiln/candle"), "linked: {:?}", st.source.links);
         ctl("restart", json!({ "settings": { "CRUCIBLE_PACK_LINKS": "off" } }));
         let e = publish_pack(&h, &st, &session, "1.0.0").expect_err("links are off");
         let said = refusal(&e);

@@ -962,7 +962,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         let rs = recs.remove(&k).unwrap_or_default();
         if m.source.is_some() && pointed != Pointed::Filled {
             if !rs.is_empty() {
-                return Err(err(ErrorCode::Refused, format!("mod {} is on kiln.nexus by its index, yet the pack carries files for it", m.id)));
+                return Err(err(ErrorCode::Refused, format!("mod {} is a link by the pack's index, yet the pack carries files for it", m.id)));
             }
             absent.insert(m.id.clone());
             continue;

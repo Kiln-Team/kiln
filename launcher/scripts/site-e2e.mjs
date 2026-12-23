@@ -130,14 +130,14 @@ const cdnProxy = await proxy('cdn', () => minioPort);
 const apiProxy = await proxy('api', () => servicePort);
 const cdnPort = cdnProxy.address().port;
 const apiPort = apiProxy.address().port;
-const bucket = 'site-e2e';
 const s3At = `http://127.0.0.1:${cdnPort}`;
-for (const [name, publicRead] of [[bucket, true], [`${bucket}-hold`, false]]) {
+async function bucketFor(name, publicRead) {
   for (let i = 0; ; i++) {
-    try { await s3Client({ endpoint: m.endpoint, region: m.region, bucket: name, accessKeyId: m.accessKeyId, secretAccessKey: m.secretAccessKey }).ensureBucket({ publicRead }); break; }
+    try { await s3Client({ endpoint: m.endpoint, region: m.region, bucket: name, accessKeyId: m.accessKeyId, secretAccessKey: m.secretAccessKey }).ensureBucket({ publicRead }); return; }
     catch (e) { if (e.status !== 503 || i > 150) throw e; await sleep(200); }
   }
 }
+const projects = new Map(); // slug -> { id, author, token }, on the site that is up
 const secrets = { relay: secret(), admin: secret(), worker: secret(), review: secret(), pepper: secret() };
 const relay = fakeRelay({ secret: secrets.relay });
 const relayUrl = await relay.listen();
@@ -152,10 +152,8 @@ const modOrigin = `http://localhost:${apiPort}`;
 const hosts = { packs: `127.0.0.1:${apiPort}`, mods: `localhost:${apiPort}` };
 const BASE = {
   HOST: '127.0.0.1',
-  CRUCIBLE_DB: path.join(dir, 'crucible.db'),
   CRUCIBLE_PUBLIC_ORIGIN: apiOrigin,
-  CRUCIBLE_CDN_ORIGIN: `${s3At}/${bucket}`,
-  S3_ENDPOINT: s3At, S3_REGION: m.region, S3_BUCKET: bucket, S3_ACCESS_KEY_ID: m.accessKeyId, S3_SECRET_ACCESS_KEY: m.secretAccessKey,
+  S3_ENDPOINT: s3At, S3_REGION: m.region, S3_ACCESS_KEY_ID: m.accessKeyId, S3_SECRET_ACCESS_KEY: m.secretAccessKey,
   RELAY_INTERNAL_URL: relayUrl,
   CRUCIBLE_RELAY_SECRET: secrets.relay, CRUCIBLE_ADMIN_SECRET: secrets.admin, CRUCIBLE_WORKER_SECRET: secrets.worker,
   CRUCIBLE_REVIEW_SECRET: secrets.review, CRUCIBLE_TOKEN_PEPPER: secrets.pepper,
@@ -163,18 +161,39 @@ const BASE = {
   CRUCIBLE_ENGINE: 'on', CRUCIBLE_UPLOAD_ALLOW: 'community', CRUCIBLE_PACK_LINKS: 'on', CRUCIBLE_FEED_DEBOUNCE_MS: '0',
 };
 
-/** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed'. */
-async function start({ settings = {}, gate = 'open' } = {}) {
+// One scenario, one site: its own database and buckets, so nothing an earlier one published or took down is in it.
+let here = null; // { name, cdn, settings }
+async function freshSite(name) {
+  if (here?.name === name) return; // (the two runs of a scenario share one)
+  const bucket = `site-e2e-${name}`;
+  await bucketFor(bucket, true);
+  await bucketFor(`${bucket}-hold`, false);
+  here = { name, cdn: `${s3At}/${bucket}`, settings: { CRUCIBLE_DB: path.join(dir, `crucible-${name}.db`), CRUCIBLE_CDN_ORIGIN: `${s3At}/${bucket}`, S3_BUCKET: bucket } };
+  projects.clear();
+  await start();
+}
+
+// A service that was up some hours ago: its own clock is behind, not the one its storage requests are signed with (the
+// storage refuses a request dated that far back).
+const clockBehind = path.join(dir, 'clock-behind.mjs');
+writeFileSync(clockBehind, `const behind = Number(process.env.E2E_BEHIND_MS);
+const real = Date.now.bind(Date);
+Date.now = () => (/[\\/]s3\\.mjs:/.test(new Error().stack ?? '') ? real() : real() - behind);
+`);
+
+/** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed', `behind` hours. */
+async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
   if (service && service.exitCode === null) {
     const gone = new Promise((r) => service.once('exit', r));
     service.kill('SIGTERM');
     await gone;
   }
   const site = { origin: modOrigin, publicBase: '', cookie: '__Host-kiln', indexing: 'noindex', signIn: '/signin', gate, mods: true };
-  const env = { ...BASE, PORT: String(servicePort), CRUCIBLE_SITES: JSON.stringify([site]), ...settings };
+  const env = { ...BASE, ...here.settings, PORT: String(servicePort), CRUCIBLE_SITES: JSON.stringify([site]), ...settings };
   const envFile = path.join(dir, 'crucible.env');
   writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n'), { mode: 0o600 });
-  service = spawn(process.execPath, [path.join(svc, 'src/main.mjs')], { env: { PATH: process.env.PATH, CRUCIBLE_ENV_FILE: envFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const nodeArgs = [...(behind ? ['--import', pathToFileURL(clockBehind).href] : []), path.join(svc, 'src/main.mjs')];
+  service = spawn(process.execPath, nodeArgs, { env: { PATH: process.env.PATH, CRUCIBLE_ENV_FILE: envFile, ...(behind && { E2E_BEHIND_MS: String(behind * 3600e3) }) }, stdio: ['ignore', 'pipe', 'pipe'] });
   const keep = (d) => { serviceLog.push(...String(d).split('\n').filter(Boolean)); serviceLog = serviceLog.slice(-60); };
   service.stdout.on('data', keep);
   service.stderr.on('data', keep);
@@ -185,7 +204,7 @@ async function start({ settings = {}, gate = 'open' } = {}) {
   }
   throw new Error(`the service did not start:\n${serviceLog.join('\n')}`);
 }
-await start();
+await freshSite('none');
 say('service up', servicePort);
 
 // ---- the checks' stand-ins: the worker's jobs and the model reviewer -------------------------------------------------
@@ -246,7 +265,6 @@ const staff = async (p, body) => ok(await request('POST', servicePort, `/admin/s
   headers: { host: '127.0.0.1', 'x-crucible-admin': secrets.admin, 'content-type': 'application/json' }, body: JSON.stringify({ by: 'e2e', reason: 'End-to-end test.', ...body }),
 }), p);
 
-const projects = new Map(); // slug -> { id, author, token }
 async function projectOf(slug, title) {
   const known = projects.get(slug);
   if (known) return known;
@@ -296,10 +314,13 @@ function build(spec) {
   // the manifest names the project's own people, or the site holds the version as someone else's mod
   const authors = [`Author ${spec.slug}`, `Heir ${spec.slug}`];
   if (spec.raw) {
-    const bytes = readFileSync(spec.raw.path);
+    // the site takes no loose DLL: it comes packed, with no manifest and so no id of its own
+    const dll = readFileSync(spec.raw.path);
     const id = spec.raw.name.replace(/\.dll$/i, '');
-    const files = [{ path: spec.raw.name, size: bytes.length, sha256: sha256(bytes), type: 'pe', code: true }];
-    return { name: spec.raw.name, bytes, check: { type: 'pe', name: spec.raw.name, files, id, version: '', side: 'both', modKind: 'native', kind: 'bare-dll',
+    const bytes = makeZip([{ name: spec.raw.name, data: dll }]);
+    const name = `${spec.slug}-${version}.zip`;
+    const files = [{ path: spec.raw.name, size: dll.length, sha256: sha256(dll), type: 'pe', code: true }];
+    return { name, bytes, check: { type: 'zip', name, files, id, version: '', side: 'both', modKind: 'native', kind: 'bare-dll',
       mods: [{ kind: 'bare-dll', modKind: 'native', id, version: '', name: id, path: '', runs: true, side: 'both', manifest: null, apiRange: null }],
       code: { managed: [], native: [spec.raw.name], scripts: [], touches: [], evidence: [] }, over: { manifest: null } } };
   }
@@ -376,8 +397,19 @@ async function publish(spec) {
 }
 
 // ---- what the tests ask for -------------------------------------------------------------------------------------------
+let ticks = 0;
 const actions = {
   publish,
+  // a version the site published `hours` ago: the service's clock is behind while the author publishes it; then the
+  // list is signed anew at the present (some other mod comes out, as happens all day)
+  publishedAgo: async ({ hours, ...spec }) => {
+    await start({ behind: hours });
+    const out = await publish(spec);
+    await start();
+    ticks += 1;
+    await publish({ slug: 'another-mod', version: `1.0.${ticks}`, mods: [{ id: 'another-mod' }] });
+    return out;
+  },
   withdraw: async ({ slug, version }) => {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
     // a withdrawn version moves to the list's `revoked`
@@ -463,7 +495,6 @@ const listed = await run(binary, ['--list', '--ignored'], { cwd: path.join(repo,
 const tests = [...listed.out.matchAll(/^(commands::site::e2e::(?:[a-z_]+::)?(s\d\d)[a-z0-9_]*): test$/gm)].map((x) => ({ name: x[1], scenario: x[2] }))
   .filter((t) => !only.length || only.includes(t.scenario)).sort((a, b) => a.scenario.localeCompare(b.scenario) || a.name.localeCompare(b.name));
 if (!tests.length) { console.error('no end-to-end test found'); process.exit(1); }
-const spec = `api=${apiOrigin}/kiln/crucible/api/v1 cdn=${s3At}/${bucket} key=${packKey.publicKey} catalog=${catalogKey} catalog-api=${modOrigin}/api/v1`;
 const results = [];
 for (const test of tests) {
   const data = path.join(dir, `data-${test.scenario}`);
@@ -472,6 +503,8 @@ for (const test of tests) {
   mkdirSync(home, { recursive: true });
   faults = [];
   player = `198.51.100.${results.length + 1}`;
+  await freshSite(test.scenario);
+  const spec = `api=${apiOrigin}/kiln/crucible/api/v1 cdn=${here.cdn} key=${packKey.publicKey} catalog=${catalogKey} catalog-api=${modOrigin}/api/v1`;
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'),
     KILN_DATA_DIR: data, KILN_CRUCIBLE_DEV: spec, KILN_E2E_CONTROL: `127.0.0.1:${control.address().port}`, KILN_NO_KEYRING: '1',
     HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };

@@ -308,7 +308,7 @@ fn show_index(ix: &pack::PackIndex) {
     println!("pack {} {} ({}), {} mod(s)", ix.name, ix.version, ix.id, ix.mods.len());
     for m in &ix.mods {
         let dep = match m.dep { pack::Dep::Required => "required".to_string(), pack::Dep::Optional => format!("optional, {}", if m.default.unwrap_or(true) { "on" } else { "off" }) };
-        let from = m.source.as_ref().map_or_else(String::new, |s| format!(", from kiln.nexus ({})", s.project));
+        let from = m.source.as_ref().map_or_else(String::new, |s| format!(", linked ({})", s.project));
         println!("  {:<7} {:<24} {:<10} {dep}{from}", m.kind.as_str(), m.id, m.version);
     }
     if let Some(l) = &ix.layer {
@@ -539,7 +539,7 @@ pub fn run(cmd: PackCmd) -> Result<i32> {
                     println!("  {l} {}: {}", f.code, f.message);
                 }
                 for (m, s) in r.mods.iter().filter_map(|m| Some((m, m.source.as_ref()?))) {
-                    println!("  from kiln.nexus {:<16} {} (project {})", m.id, m.version, s.project);
+                    println!("  linked {:<16} {} (project {})", m.id, m.version, s.project);
                 }
                 for c in &r.credits {
                     println!("  credit {:<24} {} {} ({}, {})", c.id, c.author.as_deref().unwrap_or("?"), c.source.as_deref().unwrap_or("-"), c.match_kind, c.confidence);
