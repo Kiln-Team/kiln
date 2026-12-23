@@ -84,8 +84,8 @@
     "changed": "Nel frattempo è cambiato qualcosa. Non è ancora stato installato nulla.",
     "onHold": "In sospeso mentre viene controllata.",
     "takenDown": "È stata rimossa.",
-    "withdrawn": "L’autore ha ritirato questa versione.",
-    "newest": "Mostra l’ultima versione",
+    "withdrawn": "L'autore ha ritirato questa versione.",
+    "newest": "Mostra l'ultima versione",
     "anyway": "Installa comunque",
     "by": "di {name}",
     "version": "Versione {version}",
@@ -114,7 +114,7 @@
     "unread": "Kiln non ha ancora letto questo server. Apri una volta la sua pagina, poi riprova.",
     "row": {
       "same": "Hai già questa versione.",
-      "inLibrary": "Ce l’hai già.",
+      "inLibrary": "Ce l'hai già.",
       "newer": "Hai la {have}, che è più recente.",
       "github": "Sostituisce la tua copia da GitHub. Gli aggiornamenti arriveranno da kiln.nexus.",
       "nexus": "Sostituisce la tua copia da Nexus Mods. Gli aggiornamenti arriveranno da kiln.nexus.",
@@ -125,7 +125,7 @@
       "noKiln": "Installa prima Kiln.",
       "noKilnServer": "Questo server non ha Kiln."
     },
-    "newOwner": "Ora la pubblica un’altra persona. Continua solo se ti fidi.",
+    "newOwner": "Ora la pubblica un'altra persona. Continua solo se ti fidi.",
     "brings": {
       "one": "Porta {count} mod:",
       "other": "Porta {count} mod:"
