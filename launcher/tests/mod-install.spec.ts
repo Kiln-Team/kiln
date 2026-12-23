@@ -493,12 +493,60 @@ test("a copy put on the server by hand is asked about once", async ({ page }) =>
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("a server on another computer is no choice, and the window says where its mods go in", async ({ page }) => {
-  await open(page, { query: "&servers=3" });
-  await expect(inside(page, "mi-away")).toHaveText("A server on another computer gets its mods on its own page.");
-  await expect(inside(page, "mi-into-server-ember-isles")).toBeVisible();
-  await expect(inside(page, "mi-into-server-frostwood")).toHaveCount(0);
+// ---------------------------------------------------------------- a server's older copy, and servers on other computers:
+// the update's own way (settings kept, listed, taken back), not the add flow
+
+const putOnServer = (page: Page, version: string) => page.evaluate((v) => (window as unknown as W).__kilnMock.serverMods.put([
+  { id: "night-lamp", name: "Night Lamp", version: v, folder: "night-lamp", enabled: true, source: { kind: "kiln", id: "night-lamp", version: v, hash: "1".repeat(64) },
+    clients: "none", state: null, kind: "kiln" }]), version);
+
+test("an older copy on a running server is updated the update's way: live at the next restart, and in What changed", async ({ page }) => {
+  await open(page, { start: [], cases: { [A]: { look: { changes: "Fixed the lamp." }, views: { "server/lab": { row: "older", have: "0.9.0", update: true, running: true } } } } });
+  await putOnServer(page, "0.9.0");
+  await arrive(page, A);
+  await inside(page, "mi-into-server-lab").click();
+  await expect(row(page)).toHaveAttribute("data-row", "older");
+  await expect(row(page)).toContainText("The server keeps running. It goes live at its next restart.");
+  await expect(inside(page, "mi-go")).toHaveText("Update");
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(toast(page, "Ready. Live at the next restart.")).toBeVisible();
+  // the add flow took no part
+  expect(await calls(page, "mod_install_added")).toEqual([]);
+  await page.evaluate(() => { location.hash = "#/servers/lab/mods"; });
+  await page.getByTestId("what-changed").click();
+  await expect(page.getByTestId("history-entry").first()).toContainText("Night Lamp");
 });
+
+test("a server on another computer is a place too, and a new mod goes there the update's way", async ({ page }) => {
+  await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true } } } } });
+  // no server only gets its mods on its own page
+  await expect(inside(page, "mi-into-server-ember-isles")).toBeVisible();
+  await expect(inside(page, "mi-away")).toHaveCount(0);
+  await inside(page, "mi-into-server-frostwood").click();
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(toast(page, "Ready. Live at the next restart.")).toBeVisible();
+  expect((await calls(page, "mod_install_start")).map((c) => c.args.target)).toEqual([{ kind: "server", id: "frostwood" }]);
+  expect(await calls(page, "mod_install_added")).toEqual([]);
+});
+
+for (const [what, trouble, says] of [
+  ["that does not answer", { kind: "silent", message: "no answer" }, "The server doesn't answer. Check that it runs and that you can reach it, then try again."],
+  ["with a copy put there by hand", { kind: "byHand", message: "by hand", name: "Night Lamp" },
+    "Night Lamp was put on this server by hand. Update it from the server's mod list, which asks first."],
+] as const) {
+  test(`a server ${what} is said to be that, and the window goes on`, async ({ page }) => {
+    const stopped = { message: trouble.message, pageUrl: null, again: trouble.kind === "silent" };
+    await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true, stopped, trouble } } } } });
+    await inside(page, "mi-into-server-frostwood").click();
+    await expect(row(page)).toContainText(says);
+    await expect.poll(() => buttons(page)).toEqual(trouble.kind === "silent" ? ["close", "retry"] : ["close"]);
+    // the other places are still there
+    await inside(page, "mi-into-profile-ember-run").click();
+    await expect(inside(page, "mi-go")).toHaveText("Install");
+  });
+}
 
 // ---------------------------------------------------------------- the Deck, with a controller
 

@@ -239,6 +239,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
   const link = linkMock(seed.links, emit, {
     ...deps,
     profile: profileOf,
+    serverInstall: (id, mod) => server.install(id, mod),
     save: (profile) => { handlers.profile_save({ profile }); },
     record: (profile, added, name) => {
       const history = entries.length + 1;
@@ -248,7 +249,9 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     },
   });
 
-  const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload });
+  const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload,
+    // (a server's mods as a profile's, without the questions: those are the profiles')
+    said: (copies) => ({ ...site.said({ mods: Object.fromEntries(copies.map((c) => [c.kind, copies.filter((x) => x.kind === c.kind)])) } as unknown as Profile), questions: [] }) });
 
   if (typeof window !== "undefined") {
     (window as unknown as { __kilnInstallMock?: unknown }).__kilnInstallMock = {

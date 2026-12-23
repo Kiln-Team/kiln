@@ -436,7 +436,8 @@ test.use({ actionTimeout: 8000 });
 interface InstallMock {
   set: (key: string, patch: Record<string, unknown>) => void;
   calls: () => { command: string; args: Record<string, unknown> }[];
-  server: { restart: (id: string, notLoaded?: string[], quiet?: string[]) => void; problem: (kind: string | null) => void; settingsDiffer: (on: boolean) => void; added: (on: boolean) => void };
+  server: { restart: (id: string, notLoaded?: string[], quiet?: string[]) => void; problem: (kind: string | null) => void; settingsDiffer: (on: boolean) => void; added: (on: boolean) => void;
+    pulled: (on: boolean) => void };
 }
 type Win = { __kilnInstallMock: InstallMock; __kilnInstallSeed?: unknown; __kilnDailyMs?: number };
 
@@ -860,6 +861,79 @@ test("a rented server: Update downloads, the server's own page plans the write, 
   await page.getByTestId("what-changed").click();
   await expect(page.getByTestId("history-entry").first()).toContainText("Isle Guard");
   expect((await asked(page, "mod_updates_server_written")).length).toBe(1);
+});
+
+// ---- kiln.nexus on a server
+
+/** kiln.nexus says nothing yet: a test adds what it says once the Library has the copies it names. */
+const withSite = (page: Page) => page.addInitScript(() => { (window as unknown as Win).__kilnInstallSeed = { site: { notes: [] } }; });
+
+/** Isle Guard 1.1.0 on the server, 1.0.0 before it in the Library; kiln.nexus took 1.1.0 down. */
+async function pulled(page: Page) {
+  const older = await mocks(page, ({ m }) => {
+    const older = m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.0.0", side: "server", clients: "none" });
+    const now = m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.1.0", side: "server", clients: "none" });
+    m.serverMods.put([{ id: "isle-guard", name: "Isle Guard", version: "1.1.0", folder: "isle-guard", enabled: true, source: now, clients: "none", state: null, kind: "kiln" }]);
+    return older;
+  });
+  await page.evaluate((to) => (window as unknown as { __kilnInstallSeed: { site: { notes: unknown[] } } }).__kilnInstallSeed.site.notes.push(
+    { key: "kiln/isle-guard", version: "1.1.0", name: "Isle Guard", pulled: "harmful", goBack: to }), older);
+}
+
+test("a version kiln.nexus took down is marked on a server's page as in a profile, and Go back puts the older one on", async ({ page }) => {
+  await withSite(page);
+  await open(page, "/servers");
+  await pulled(page);
+  await go(page, "/servers/lab/mods");
+  const line = serverRow(page, "isle-guard").getByTestId("site-row");
+  await expect(line).toContainText("May be harmful", { timeout: 10_000 });
+  await expect(line.getByTestId("site-remove")).toHaveText("Remove");
+  await expect(line.getByTestId("site-goback")).toHaveText("Go back to 1.0.0");
+  await line.getByTestId("site-goback").click();
+  await expect(serverRow(page, "isle-guard")).toContainText("1.0.0");
+  await expect(serverRow(page, "isle-guard").getByTestId("site-row")).toHaveCount(0);
+});
+
+test("Remove of a mod kiln.nexus took down takes it off the server, as the page's own Remove does", async ({ page }) => {
+  await withSite(page);
+  await open(page, "/servers");
+  await pulled(page);
+  await go(page, "/servers/lab/mods");
+  await serverRow(page, "isle-guard").getByTestId("site-remove").click({ timeout: 10_000 });
+  await expect(serverRow(page, "isle-guard")).toHaveCount(0);
+});
+
+test("on a server over SSH the warning is there, and no button that nothing could carry out", async ({ page }) => {
+  await withSite(page);
+  await open(page, "/servers", "?servers=3");
+  await pulled(page);
+  await go(page, "/servers/frostwood/mods");
+  const line = serverRow(page, "isle-guard").getByTestId("site-row");
+  await expect(line).toContainText("May be harmful", { timeout: 10_000 });
+  await expect(line.getByRole("button")).toHaveCount(0);
+});
+
+test("a rented server: a version taken down after the download is not written", async ({ page }) => {
+  await open(page, "/servers");
+  const id = await linkRented(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __kilnMock: Mocks["m"]; __kilnUpdatesMock: Mocks["u"] };
+    const sid = decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]);
+    const old = w.__kilnMock.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.0.0", side: "server", clients: "none" });
+    w.__kilnMock.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.1.0", side: "server", clients: "none" });
+    w.__kilnUpdatesMock.source("kiln", "isle-guard", "example-org/isle-guard", "1.1.0");
+    w.__kilnMock.rentedMod(sid, { id: "isle-guard", version: "1.0.0", folder: "isle-guard", enabled: true, clients: null, state: null, kind: "kiln", source: old });
+  });
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
+  const guard = page.locator("li[data-folder=isle-guard]");
+  await expect(guard.getByTestId("row-update")).toHaveText("Update 1.1.0", { timeout: 8000 });
+  await guard.getByTestId("row-update").click();
+  await expect(page.getByTestId("rented-plan")).toContainText("isle-guard");
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.pulled(true));
+  await page.getByTestId("rented-write").click();
+  await expect(toastWith(page, "The change was not written")).toBeVisible();
+  await expect(page.getByTestId("rented-plan")).toHaveCount(0);
+  expect((await asked(page, "mod_updates_server_written")).length).toBe(0);
 });
 
 // ---- pictures

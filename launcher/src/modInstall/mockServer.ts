@@ -6,6 +6,7 @@
 import type { KilnError, ModKind, ServerMod } from "../api/commands";
 import { serverOf, type Blocked, type Change, type Choices, type HistoryEntry, type JoinAsk, type Plan, type PlanMod, type Ready, type ReadyMod, type Reach,
   type Rows, type ServerEntry, type ServerProblem } from "./api";
+import type { SiteSaid } from "./site/types";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -22,6 +23,8 @@ export interface ServerMockDeps {
   rentedMods: (server: string) => Record<string, unknown>[] | null;
   /** Into the Library, as a download lands; gives its hash. */
   addDownload: (kind: ModKind, id: string, version: string) => string;
+  /** What a mod's site says of these copies (./site/mock.ts). */
+  said: (copies: Copy[]) => SiteSaid;
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -38,6 +41,7 @@ export function serverMock(deps: ServerMockDeps) {
   let problem: ServerProblem | null = null;
   let differ = false;
   let brings = false;
+  let pulled = false;
 
   const entries = (id: string) => all.get(id) ?? (all.set(id, []), all.get(id)!);
   const instance = (id: string) => handlers.server_get({ serverId: id }) as { name: string; runner?: string; dir: string | null };
@@ -109,6 +113,7 @@ export function serverMock(deps: ServerMockDeps) {
         }
       }
     }
+    out.site = deps.said(copies(id));
     out.server = { id, reach: problem && problem !== "part" ? null : reach(id), problem: problem && problem !== "part" ? { kind: problem, message: "mock", said: SAID } : null, canAuto: local,
       auto: local && choices.servers.includes(id), pending: clone(waiting), report: clone(list.filter((e) => !e.told && (e.state === "done" || e.state === "half"))) };
     return out;
@@ -197,6 +202,7 @@ export function serverMock(deps: ServerMockDeps) {
         const id = a.serverId as string;
         return { entry: clone(entry), how: reach(id), settingsDiffer: differ, settingsBack: settingsBack(id), settingsKept: `/home/you/.local/share/kiln/updates/servers/${id}.settings/${entry.id}/before` };
       },
+      mod_updates_server_check: () => { if (pulled) throw { code: "conflict", message: "mock: the site took this version down", detail: { reason: "revoked" } } satisfies KilnError; return null; },
       mod_updates_server_back: (a) => back(a.serverId as string, a.history as number, (a.settings as "keep" | "before" | null) ?? null),
       mod_updates_server_written: (a) => {
         const ready = a.ready as Ready[];
@@ -209,6 +215,17 @@ export function serverMock(deps: ServerMockDeps) {
 
   return {
     answers,
+    /** "Install with Kiln" over an older copy, or onto a server on another computer (./site/installMock.ts): the
+     *  update's own way, so it is in the server's list of updates and can be taken back. */
+    install(id: string, mod: { kind: ModKind; id: string; name: string; to: ReadyMod["to"] }) {
+      check();
+      const profile = `@server.${id}`;
+      const old = copies(id).find((x) => x.id === mod.id && x.kind === mod.kind);
+      const from = old ? { kind: old.kind, id: old.id, version: old.version, hash: old.hash } : null;
+      const ready: Ready = { profile, created: "", group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ ...mod, from, switchOn: false }] };
+      const live = reach(id);
+      return live === "rented" ? { outcomes: [], asks: [], handOver: [ready], live } : { outcomes: [put(id, ready)], asks: [], handOver: [], live };
+    },
     /** The automatic pass: every server with its switch on takes what is set to Automatic and no player needs too. */
     automatic(): { id: string; name: string; count: number }[] {
       return choices.servers.flatMap((id) => {
@@ -235,6 +252,8 @@ export function serverMock(deps: ServerMockDeps) {
       },
       problem(kind: ServerProblem | null) { problem = kind; },
       settingsDiffer(on: boolean) { differ = on; },
+      /** The site takes what was downloaded down before a rented server's page writes it. */
+      pulled(on: boolean) { pulled = on; },
       /** Every update also brings a mod the server does not have. */
       added(on: boolean) { brings = on; },
     },

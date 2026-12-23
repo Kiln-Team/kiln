@@ -32,6 +32,8 @@ export interface LinkMockDeps {
   save: (profile: Profile) => void;
   /** Writes the install down, so Undo works. -> its number. */
   record: (profile: string, added: LibraryRef[], name: string) => number;
+  /** Onto a server the update's way (../mockServer.ts). */
+  serverInstall: (server: string, mod: { kind: ModKind; id: string; name: string; to: LibraryRef }) => unknown;
 }
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpMIQAAAABJRU5ErkJggg==";
@@ -99,7 +101,10 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
           moved.add(link);
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
         }
-        if (target.kind === "server") return { refs: [ref()] };
+        if (target.kind === "server") {
+          if (!viewOf(c, target).update) return { refs: [ref()] };
+          return deps.serverInstall(target.id, { kind: mod.kind, id: mod.id, name: about.title, to: ref() });
+        }
         if (c.result === "failed") return failed({ code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." });
         if (c.result === "authors" && !a.confirmed)
           return failed({ code: "conflict", message: "other authors", detail: { reason: "authors", name: about.title, candidate: ["Ash"], installed: ["Ember"] } });
