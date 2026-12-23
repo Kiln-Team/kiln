@@ -122,6 +122,20 @@ bun() {{ local a; for a in "${{@:2}}"; do sleep 0.1; echo "checked $a"; [[ $a !=
         self.assertEqual((code, out), (0, "went on\n"), err)
         self.assertEqual(sorted(log.split("\n")), ["", "checked one", "checked three", "checked two"])
 
+    def test_a_check_beside_a_build_leaves_the_stage_to_the_script(self):
+        # "failed" tells --resume that the build folders are consistent: not while the next build writes to them
+        self.with_client("programs.ts")
+        body = """resume_py() { echo "$1 ($where)" >&2; }
+cur_stage=launcher where="beside the build"
+site_check_beside programs.ts bad
+sleep 0.5
+where="after it"
+site_checks_done"""
+        code, _, err, _ = self.run_checks(body)
+        self.assertEqual(code, 1)
+        self.assertIn("fail (after it)", err)
+        self.assertNotIn("fail (beside the build)", err)
+
     def test_the_windows_launchers_wait_for_their_own_only(self):
         # in the background, while the script's own shell has checks running, as release.sh does
         self.with_client("programs.ts")

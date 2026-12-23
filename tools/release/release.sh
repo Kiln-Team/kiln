@@ -359,9 +359,9 @@ site_check() {
   (cd "$src/launcher" && quiet low bun "scripts/$1" "${@:2}")
 }
 # A program takes up to a minute, so it is checked beside what comes next; no stage is done before its own checks are
-# (site_checks_done).
+# (site_checks_done). It has no stage of its own to mark as failed: the stage's next build may still be writing then.
 site_pids=()
-site_check_beside() { site_check "$@" & site_pids+=($!); }
+site_check_beside() { (cur_stage=""; site_check "$@") & site_pids+=($!); }
 site_checks_done() {
   local pid bad=0
   for pid in "${site_pids[@]}"; do wait "$pid" || bad=1; done
