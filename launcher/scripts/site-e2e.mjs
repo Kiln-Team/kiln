@@ -171,6 +171,7 @@ async function freshSite(name) {
   await bucketFor(`${bucket}-hold`, false);
   here = { name, cdn: `${s3At}/${bucket}`, settings: { CRUCIBLE_DB: path.join(dir, `crucible-${name}.db`), CRUCIBLE_CDN_ORIGIN: `${s3At}/${bucket}`, S3_BUCKET: bucket } };
   projects.clear();
+  checker = null;
   await start();
 }
 
@@ -220,8 +221,11 @@ say('service up', servicePort);
 /** sha256 of an uploaded file -> what the mod check says of it. */
 const specs = new Map();
 const real = await loadJobs();
+// The newest Kiln the checker has: the site checks older versions again once it has seen a newer one, and refuses a
+// report from an older Kiln than that.
+let checker = null;
 const stand = {
-  modcheck: (job) => jobAnswer(job, (f) => specs.get(f.sha256) ?? {}),
+  modcheck: (job) => jobAnswer(job, (f) => ({ ...(checker && { api: checker, kiln: checker }), ...specs.get(f.sha256) })),
   scan: () => ({ report: scanReport() }),
   analyze: (job) => {
     const parts = job.files.map((f, i) => {
@@ -337,7 +341,7 @@ function build(spec) {
     const name = `${spec.slug}-${version}.zip`;
     const files = [{ path: spec.raw.name, size: dll.length, sha256: sha256(dll), type: 'pe', code: true }];
     return { name, bytes, check: { type: 'zip', name, files, id, version: '', side: 'both', modKind: 'native', kind: 'bare-dll',
-      mods: [{ kind: 'bare-dll', modKind: 'native', id, version: '', name: id, path: '', runs: true, side: 'both', manifest: null, apiRange: null }],
+      mods: [{ kind: 'bare-dll', modKind: 'native', id, version: '', name: id, path: '', runs: true, side: 'both', manifest: null }], apiRange: '>=0.2.0',
       code: { managed: [], native: [spec.raw.name], scripts: [], touches: [], evidence: [] }, over: { manifest: null } } };
   }
   const several = spec.mods.length > 1;
@@ -367,6 +371,20 @@ function build(spec) {
     code: { managed: [], native: [], scripts: [], touches: [], evidence: [] } } };
 }
 
+// The site can lose a change made while it is writing the list (REPORT.md, site bugs): it then stays out until another
+// change. So the driver makes one, by setting the project public again.
+async function inList(what, project, check) {
+  let tries = 0;
+  await until(what, async () => {
+    if (await check()) return true;
+    if (++tries % 25 === 0) {
+      say(`the list missed a change (${what}): written again`);
+      ok(await api('PATCH', `/projects/${project.id}`, { token: project.token, body: { visibility: 'public' } }), 'the list again');
+    }
+    return false;
+  });
+}
+
 /**
  * spec: { slug, title?, version, channel?, changelog?, note?, api?, mods | raw }. Publishes it and waits until the signed
  * list names it. -> { project, slug, version (mv_), sha256, size }
@@ -376,6 +394,7 @@ async function publish(spec) {
   const file = build(spec);
   const sha = sha256(file.bytes);
   specs.set(sha, file.check);
+  if (file.check.kiln) checker = file.check.kiln;
   // a file with several mods needs its author to name the main one
   const main = spec.mods?.length > 1 ? { main: { kind: 'kiln', mod: spec.mods[0].id } } : {};
   const made = ok(await api('POST', `/projects/${project.id}/versions`, { token: project.token, body: {
@@ -406,7 +425,7 @@ async function publish(spec) {
   }
   project.mods = [...new Set([...(project.mods ?? []), ...(spec.mods ?? []).map((x) => x.id)])];
   // offered by it: a published version of a project that is not public yet stands under `revoked`
-  await until(`${spec.slug} ${spec.version} offered by the signed list`, async () => {
+  await inList(`${spec.slug} ${spec.version} offered by the signed list`, project, async () => {
     const all = (await list()).split('\n').filter(Boolean).map((part) => JSON.parse(part));
     return all.some((part) => (part.projects ?? []).some((p) => p.release?.mv === id || p.beta?.mv === id))
       && !all.some((part) => (part.revoked ?? []).some((r) => r.mv === id));
@@ -433,7 +452,7 @@ const actions = {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
     // a withdrawn version moves to the list's `revoked`
     let text = '';
-    await until('the list naming it as withdrawn', async () => (text = await list()).split('\n').filter(Boolean)
+    await inList('the list naming it as withdrawn', projects.get(slug), async () => (text = await list()).split('\n').filter(Boolean)
       .some((part) => (JSON.parse(part).revoked ?? []).some((r) => r.mv === version && r.why === 'withdrawn')))
       .catch((e) => { throw new Error(`${e.message}\nthe list: ${text.slice(0, 1500)}`); });
     return {};
@@ -540,6 +559,8 @@ for (const test of tests) {
   const notes = lines.flatMap((l) => /\bnote (?!:).*$/.exec(l)?.[0].slice(0, 1200) ?? []);
   if (notes.length) console.log(notes.join('\n'));
   if (!passed) {
+    const died = lines.findIndex((l) => l.includes('panicked at'));
+    if (died >= 0) console.log(lines.slice(died, died + 3).map((l) => l.slice(0, 600)).join('\n'));
     console.log(lines.filter((l) => !/^running |^\s*$|^test |^failures|^FAILED|RUST_BACKTRACE/.test(l)).slice(-12).map((l) => l.slice(0, 1500)).join('\n'));
     console.log(`what the launcher asked (last ${Math.min(30, asked.length - from)}):`);
     console.log(asked.slice(from).filter((q) => /^kiln/i.test(q.ua)).slice(-30).map((q) => `  ${q.side} ${q.method} ${q.status}${q.cut ? ' cut' : ''} ${q.path.slice(0, 110)}`).join('\n'));
