@@ -132,6 +132,7 @@ KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, K
         }
     }
     if (replace == kNone && live_leases_.load(std::memory_order_relaxed) >= KILN_CONTROL_MAX_LEASES) {
+        log_holders("1024 leases are open");
         refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Capacity: 1024 leases are open");
         return KILN_OK;
     }
@@ -141,6 +142,7 @@ KilnResult Broker::acquire(KilnOwner owner, const KilnControlRequest* request, K
     }
     const uint32_t slot = alloc_lease();
     if (slot == kNone) {
+        log_holders("no lease slot is free");
         refuse(out, q, KILN_CONTROL_RESULT_BUSY, "Capacity: no lease slot is free");
         return KILN_OK;
     }
