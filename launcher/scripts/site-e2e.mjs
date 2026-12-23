@@ -234,7 +234,9 @@ const stand = {
       files: job.files.map((f, i) => ({ sha256: f.sha256, size: f.size, path: parts[i].path })) }) };
   },
 };
-const registry = jobRegistry(real.types().filter((t) => stand[t]).map((t) => ({ ...real.get(t), ready: () => true, run: async (job) => stand[t](job) })));
+let lastJob = 'none';
+const registry = jobRegistry(real.types().filter((t) => stand[t]).map((t) => ({ ...real.get(t), ready: () => true,
+  run: async (job) => { lastJob = `${t} ${job.id ?? ''} ${job.version ?? ''}${job.recheck ? ' re-check' : ''}`; return stand[t](job); } })));
 const openRouter = await fakeOpenRouter();
 const { config: review } = reviewerConfig({ CRUCIBLE_REVIEW_SECRET: secrets.review, CRUCIBLE_REVIEW_OPENROUTER_KEY: 'sk-or-e2e-0000000000000000',
   CRUCIBLE_REVIEW_OPENROUTER_URL: openRouter.url, CRUCIBLE_REVIEW_URL: `http://127.0.0.1:${servicePort}`, CRUCIBLE_REVIEW_KNOWN: 'off' });
@@ -246,7 +248,7 @@ const trouble = (what, e) => { const line = `${what}: ${String(e?.message ?? e).
   const log = (what, d) => { if (/refused|failed|dropped/.test(what)) trouble(what, JSON.stringify(d)); };
   const once = async () => {
     let busy = false;
-    try { busy = (await workOnce(worker, { reg: registry, log })) !== 'idle'; } catch (e) { if (service.exitCode === null) trouble('worker', e); }
+    try { busy = (await workOnce(worker, { reg: registry, log })) !== 'idle'; } catch (e) { if (service.exitCode === null) trouble(`worker, last job ${lastJob}`, e); }
     try { busy = (await reviewOnce(review, { state: reviewState, log, sleep: async () => {} })).result !== 'idle' || busy; } catch (e) { if (service.exitCode === null) trouble('reviewer', e); }
     return busy;
   };
@@ -403,7 +405,12 @@ async function publish(spec) {
     project.listed = true;
   }
   project.mods = [...new Set([...(project.mods ?? []), ...(spec.mods ?? []).map((x) => x.id)])];
-  await until(`${spec.slug} ${spec.version} in the signed list`, async () => (await list()).includes(id));
+  // offered by it: a published version of a project that is not public yet stands under `revoked`
+  await until(`${spec.slug} ${spec.version} offered by the signed list`, async () => {
+    const all = (await list()).split('\n').filter(Boolean).map((part) => JSON.parse(part));
+    return all.some((part) => (part.projects ?? []).some((p) => p.release?.mv === id || p.beta?.mv === id))
+      && !all.some((part) => (part.revoked ?? []).some((r) => r.mv === id));
+  });
   // the same bytes, for a test that brings them from elsewhere
   const copy = path.join(dir, `${sha}-${file.name}`);
   writeFileSync(copy, file.bytes);
@@ -411,17 +418,15 @@ async function publish(spec) {
 }
 
 // ---- what the tests ask for -------------------------------------------------------------------------------------------
-let ticks = 0;
 const actions = {
   publish,
   // a version the site published `hours` ago: the service's clock is behind while the author publishes it; then the
-  // list is signed anew at the present (some other mod comes out, as happens all day)
+  // list is signed anew at the present (the project's word about modpacks changes and changes back)
   publishedAgo: async ({ hours, ...spec }) => {
     await start({ behind: hours });
     const out = await publish(spec);
     await start();
-    ticks += 1;
-    await publish({ slug: 'another-mod', version: `1.0.${ticks}`, mods: [{ id: 'another-mod' }] });
+    for (const packs of ['none', 'reference']) await actions.bundling({ slug: spec.slug, packs });
     return out;
   },
   withdraw: async ({ slug, version }) => {
