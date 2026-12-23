@@ -3710,9 +3710,9 @@ pub(crate) fn importing_exact() -> bool {
 /// (crate::addons) names no title or version of its own.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ImportHints {
-    /// A Nexus Mods install: the mod page's title.
+    /// The title of the page a download is from (Nexus Mods and the like).
     pub title: Option<String>,
-    /// A Nexus Mods install: the file's version.
+    /// The version that page gives the file.
     pub version: Option<String>,
     /// A pack or modpack ([`import_exact`]): the version (in the ref) and name it recorded for each entry, by kind, id
     /// and hash, so the entry is the one its profile names.
