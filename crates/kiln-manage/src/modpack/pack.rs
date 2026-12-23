@@ -572,6 +572,7 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
 
 /// What a reader does with a mod the pack points to (`source`, format 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "zip"), allow(dead_code))] // only the zip reader takes one
 pub(super) enum Pointed {
     /// A way into an install: the pack is refused before anything is written ([`installable`]).
     Refuse,
