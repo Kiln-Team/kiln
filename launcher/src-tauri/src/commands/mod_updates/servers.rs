@@ -80,8 +80,10 @@ pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpda
             "problem": trouble,
             "canAuto": local,
             "auto": local && choice::load(dirs).choices.server_on(&instance.id),
-            "pending": entries.iter().filter(|e| e.state == State::Waiting).collect::<Vec<_>>(),
-            "report": entries.iter().filter(|e| !e.told && matches!(e.state, State::Done | State::Half)).collect::<Vec<_>>(),
+            // (`pulled`: its site took it down, and the server did not answer when it was to be taken back)
+            "pending": entries.iter().filter(|e| e.state == State::Waiting)
+                .map(|e| Entry { pulled: e.how == Reach::Staged && server::pulled(ctx, e), ..e.clone() }).collect::<Vec<_>>(),
+            "report": entries.iter().filter(|e| !e.told && (e.pulled || matches!(e.state, State::Done | State::Half))).collect::<Vec<_>>(),
         },
     }))
 }
@@ -160,11 +162,34 @@ pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
         };
         let mut entry = value(entry)?;
         entry["server"] = json!({ "state": e.state, "how": e.how, "problems": e.problems, "automatic": e.automatic, "backOf": e.back_of,
-            "backup": e.backup, "part": e.part, "quiet": e.quiet,
+            "backup": e.backup, "part": e.part, "quiet": e.quiet, "pulled": e.pulled,
             "removed": e.mods.iter().filter(|m| m.removed).map(|m| m.name.clone()).collect::<Vec<_>>() });
         Ok(entry)
     }).collect::<Result<Vec<_>, Error>>()?;
     Ok(list.into())
+}
+
+/// Before the automatic pass, on every server: what waits for a restart and was pulled by its site since is taken back. Only
+/// a server that has such an update is asked anything. -> those where something was.
+pub(super) fn recalled(ctx: &Ctx, progress: &mut dyn Progress) -> Vec<Value> {
+    let mut out = Vec::new();
+    for s in instance::list().unwrap_or_default() {
+        if progress.canceled() {
+            break;
+        }
+        let host = Live::new(s);
+        let (id, name) = (&host.instance().id, &host.instance().name);
+        match server::recall(ctx, &host) {
+            Ok(entries) if !entries.is_empty() => {
+                let mods: Vec<String> = entries.iter().flat_map(|e| &e.mods).filter(|m| !m.removed).map(|m| format!("{} {}", m.name, m.to.version)).collect();
+                crate::commands::app::launcher_log("updates", &format!("{name}: pulled before its restart, taken back: {}", mods.join(", ")));
+                out.push(json!({ "id": id, "name": name, "mods": mods }));
+            }
+            Ok(_) => {}
+            Err(e) => crate::commands::app::launcher_log("updates", &format!("{name}: an update that was pulled still waits there: {}", e.message)),
+        }
+    }
+    out
 }
 
 /// The automatic pass over every server on this PC whose switch is on. -> those where something went in.

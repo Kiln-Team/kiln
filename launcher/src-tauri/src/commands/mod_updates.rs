@@ -496,6 +496,7 @@ mod imp {
                     launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
                 }
                 let mut report = to_value(report)?;
+                report["recalled"] = servers::recalled(ctx, p).into();
                 report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
                 Ok(report)
             })
@@ -730,12 +731,14 @@ pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String,
     imp::server_back(game_id, server_id, history, settings).await
 }
 
-/// A rented server's own plan wrote what `mod_updates_update` handed over (`apply::Ready[]`), with its backup.
+/// Right before a rented server's page writes what `mod_updates_update` handed over (`apply::Ready[]`): an error when a
+/// mod's site no longer offers it.
 #[tauri::command]
 pub async fn mod_updates_server_check(ready: Value) -> Result<(), Error> {
     imp::server_check(ready).await
 }
 
+/// A rented server's own plan wrote what `mod_updates_update` handed over, with its backup.
 #[tauri::command]
 pub async fn mod_updates_server_written(server_id: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
     imp::server_written(server_id, ready, backup).await
