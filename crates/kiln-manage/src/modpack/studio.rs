@@ -566,7 +566,6 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
     let s = read_source(&dir_of(dirs, studio_id)?)?;
     // a pack put together for game clients lacks the server-only mods' files
     let ix = pack::read_partial(zip_file, sha256, None, &pack::client_skips)?.index;
-    pack::installable(&ix)?;
     let theirs = ix.crucible.as_ref().and_then(|c| c.pack.as_deref());
     let mine = s.published.as_ref().map(|p| p.pack.as_str());
     if ix.id != s.id || (theirs.is_some() && theirs != mine) {

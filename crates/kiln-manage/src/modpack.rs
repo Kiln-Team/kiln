@@ -19,6 +19,8 @@ pub const MANIFEST: &str = "kiln-modpack.json";
 
 /// Crucible packs (format 2, `.kilnpack`): build, verify, install as an instance, update, uninstall.
 pub mod pack;
+/// The mods a pack links to instead of carrying them.
+pub mod linked;
 /// The three-way merge of a pack's config overrides.
 pub mod merge;
 /// The player layer (`local.<pid>`) and data fields of pack layers.
@@ -900,15 +902,8 @@ pub fn verify(zip_file: &Path, sha256: Option<&str>) -> Result<ModpackManifest> 
         let mut b = Vec::new();
         e.take(4 << 20).read_to_end(&mut b)?;
         let v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?;
-        if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT)) {
-            return Err(err(ErrorCode::Unsupported, "this is a Crucible pack (format 2), not a server modpack: install it as a pack"));
-        }
-        // a pack that points to mods on kiln.nexus, dropped where a server's modpack is read: the same words as any
-        // other way in
-        if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT_POINTED))
-            && let Ok(ix) = serde_json::from_value::<pack::PackIndex>(v.clone())
-        {
-            pack::installable(&ix)?;
+        if let Some(n) = v.get("format").and_then(|f| f.as_u64()).filter(|n| [pack::FORMAT, pack::FORMAT_POINTED].map(u64::from).contains(n)) {
+            return Err(err(ErrorCode::Unsupported, format!("this is a Crucible pack (format {n}), not a server modpack: install it as a pack")));
         }
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?
     };

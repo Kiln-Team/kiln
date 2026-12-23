@@ -357,15 +357,6 @@ pub fn format_of(mods: &[PackMod]) -> u32 {
     if mods.iter().any(|m| m.source.is_some()) { FORMAT_POINTED } else { FORMAT }
 }
 
-/// Every way of installing a pack asks this before it writes anything: a pack with a mod on kiln.nexus is refused,
-/// because nothing here downloads from there yet.
-pub fn installable(ix: &PackIndex) -> Result<()> {
-    if ix.mods.iter().any(|m| m.source.is_some()) {
-        return Err(err(ErrorCode::Unsupported, "This pack gets some of its mods from kiln.nexus, which this version of Kiln can't install yet: update Kiln."));
-    }
-    Ok(())
-}
-
 /// The zip folder of a mod.
 pub fn mod_path(kind: ModKind, id: &str) -> String {
     format!("{MODS_DIR}/{}/{id}", kind.as_str())
@@ -585,9 +576,7 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "zip"), allow(dead_code))] // only the zip reader takes one
 pub(super) enum Pointed {
-    /// A way into an install: the pack is refused before anything is written ([`installable`]).
-    Refuse,
-    /// Reading the pack: the zip holds no file of such a mod, and it is in [`ReadPack::absent`].
+    /// Reading the pack (and every way into an install, which takes such mods by [`super::linked`]): the zip holds no file of such a mod, and it is in [`ReadPack::absent`].
     Absent,
     /// The pack check put the files under its path itself: read like any carried mod.
     Filled,
@@ -708,7 +697,6 @@ pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKin
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
     };
     check_index(&index)?;
-    installable(&index)?;
     // an entry's mod by one lookup: a plugin is its file (mods/plugin/<file>.dll), any other mod its folder
     // (mods/<kind>/<id>/..., check_index pins the path); kind and id, as one id may be two kinds' mods
     let owners: BTreeMap<&str, &PackMod> = index.mods.iter().map(|m| (m.path.as_str(), m)).collect();
@@ -765,29 +753,41 @@ pub(super) fn read_filled(zip_file: &Path, extract_to: Option<&Path>, absent_ok:
     read_inner(zip_file, None, extract_to, absent_ok, &|_| true, Pointed::Filled)
 }
 
-/// [`read_partial`] for a way into an install: a pack with a pointed-to mod is refused, nothing written.
-#[cfg(feature = "zip")]
-fn read_to_install(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
-    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, Pointed::Refuse)
+/// Which linked mods of a pack a way in uses: None for one it doesn't, else whether the profile (or server) has that
+/// very copy already.
+type Used<'a> = &'a dyn Fn(&PackMod) -> Option<bool>;
+
+fn needs_of<'a>(ix: &'a PackIndex, used: Used) -> Vec<super::linked::Need<'a>> {
+    ix.mods.iter().filter(|m| m.source.is_some()).filter_map(|m| used(m).map(|had| super::linked::Need { m, had })).collect()
 }
 
-/// [`installable`] of a pack file, for a way in that writes something before it reads the pack. A file that is no
-/// readable index is left to the read that follows, which says what is wrong with it.
+/// The linked mods `used` names brought into the Library before a way in writes anything else (a save backup, a copy of
+/// the profile). A file that is no readable pack is left to the read that follows, which says what is wrong with it.
 #[cfg(feature = "zip")]
-fn refuse_pointed(zip_file: &Path) -> Result<()> {
-    use std::io::Read;
-    let index = || -> Option<PackIndex> {
-        let mut a = open_pack_zip(zip_file).ok()?;
-        let mut b = Vec::new();
-        a.by_name(super::MANIFEST).ok()?.take(4 << 20).read_to_end(&mut b).ok()?;
-        serde_json::from_slice(&b).ok()
-    };
-    index().map_or(Ok(()), |ix| installable(&ix))
+fn bring_first(dirs: &DataDirs, zip_file: &Path, used: Used, progress: &mut dyn Progress) -> Result<()> {
+    match peek_parts(zip_file) {
+        Ok((ix, _)) => super::linked::bring(dirs, &ix, &needs_of(&ix, used), progress).map(drop),
+        Err(_) => Ok(()),
+    }
 }
 
 #[cfg(not(feature = "zip"))]
-fn refuse_pointed(_: &Path) -> Result<()> {
+fn bring_first(_: &DataDirs, _: &Path, _: Used, _: &mut dyn Progress) -> Result<()> {
     Ok(())
+}
+
+/// The files of a linked mod may hold code: one the Library doesn't have yet is taken to, and so is a package.
+fn linked_code(dirs: &DataDirs, m: &PackMod) -> bool {
+    fn walk(at: &Path) -> bool {
+        match std::fs::read_dir(at) {
+            Ok(d) => d.flatten().any(|e| {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if e.path().is_dir() { walk(&e.path()) } else { is_code(&name) || name.ends_with(".kiln") }
+            }),
+            Err(_) => true,
+        }
+    }
+    !library_has_mod(dirs, m) || m.kind == ModKind::Plugin || crate::library::path_of(dirs, &m.library_ref()).map_or(true, |at| walk(&at))
 }
 
 /// [`read_partial`] that unpacks (into `extract_to`) only the files of the mods `extract` names and the layer's: every
@@ -816,9 +816,6 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
     };
     check_index(&index)?;
-    if pointed == Pointed::Refuse {
-        installable(&index)?;
-    }
     // which mods' files are unpacked (asked once per mod, not per entry)
     let unpack: Vec<bool> = index.mods.iter().map(|m| extract_to.is_some() && extract(m)).collect();
     if let Some(dir) = extract_to {
@@ -1719,10 +1716,9 @@ pub fn lacking(dirs: &DataDirs, ix: &PackIndex) -> Result<Vec<(String, StoredFil
 
 /// [`lacking`] without the mods `skip` names (`client_skips`: what a game client downloads).
 pub fn lacking_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool) -> Result<Vec<(String, StoredFile)>> {
-    installable(ix)?;
     let mut out = Vec::new();
     for (id, lr, file) in parts(ix) {
-        if ix.mods.iter().any(|m| m.id == id && m.kind == lr.kind && skip(m)) {
+        if ix.mods.iter().any(|m| m.id == id && m.kind == lr.kind && (skip(m) || m.source.is_some())) {
             continue;
         }
         if library_part(dirs, &lr).is_none() {
@@ -1736,11 +1732,10 @@ pub fn lacking_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> b
 /// [`lacking_for`] as an update asks it: a mod counts as there when the Library has it as imported ([`library_has_mod`]:
 /// its record and the cheap changed check, never every file), the layer (small) when it hashes to its name.
 pub fn lacking_cheap(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool) -> Result<Vec<(String, StoredFile)>> {
-    installable(ix)?;
     let mut out = Vec::new();
     for (id, lr, file) in parts(ix) {
         let have = match ix.mods.iter().find(|m| m.id == id && m.kind == lr.kind) {
-            Some(m) if skip(m) => continue,
+            Some(m) if skip(m) || m.source.is_some() => continue,
             Some(m) => library_has_mod(dirs, m),
             None => library_part(dirs, &lr).is_some(),
         };
@@ -1793,7 +1788,6 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
     -> Result<Assembled> {
     use std::io::Write;
     check_index(ix)?;
-    installable(ix)?;
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
@@ -1815,6 +1809,8 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
         let mut expanded = 0u64;
         for (id, lr, file) in parts(ix) {
             let zip_path = match ix.mods.iter().find(|m| m.id == id && m.kind == lr.kind) {
+                // a linked mod is never in the file
+                Some(m) if m.source.is_some() => continue,
                 Some(m) if skip(m) => {
                     done.left_out.push(id);
                     continue;
@@ -1952,11 +1948,14 @@ pub struct PackPreview {
     /// The player made this pack here: its Studio source and own profile ([super::studio::own_of]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<super::studio::OwnPack>,
+    /// What there is to know about the mods the pack links to (None: it links none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<super::linked::Survey>,
 }
 
 /// What the install preview shows (nothing is imported).
 pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result<PackPreview> {
-    let r = read_to_install(zip_file, sha256, None, &client_skips)?;
+    let r = read_partial(zip_file, sha256, None, &client_skips)?;
     let mut missing = Vec::new();
     let mut present = Vec::new();
     let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
@@ -1969,6 +1968,9 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     let mut code = r.code.clone();
     #[cfg(feature = "zip")]
     code.extend(packaged_code(dirs, zip_file, &r));
+    let clients = || r.index.mods.iter().filter(|m| !client_skips(m));
+    code.extend(clients().filter(|m| m.source.is_some() && linked_code(dirs, m)).map(|m| m.id.clone()));
+    let linked = super::linked::survey(dirs, &r.index.name, clients(), &|m| m.on(&BTreeMap::new()));
     let code = code.into_iter().collect::<Vec<_>>();
     let optional = r.index.mods.iter().filter(|m| m.dep == Dep::Optional).map(|m| (m.id.clone(), m.default.unwrap_or(true))).collect();
     let instance = instances(dirs)?.into_iter().find(|(_, i)| i.pack == r.index.id).map(|(p, _)| p);
@@ -1978,7 +1980,7 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     let installed = base.map(|(base, _)| base.version);
     // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
     let own = super::studio::own_of(dirs, None, &r.index).ok().flatten();
-    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own })
+    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own, linked })
 }
 
 // ================================================================================================= instances
@@ -2132,10 +2134,11 @@ fn fetch(dirs: &DataDirs, source: &ModpackSource, allow_http: bool, progress: &m
     }
 }
 
-/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library.
-fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
+/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library; the
+/// linked mods `linked` names are brought into it first ([`super::linked`]).
+fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, linked: Used, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, true, progress)
+    import_parts(dirs, zip_file, sha256, use_mod, linked, true, progress)
 }
 
 /// [`import_pack`] without the pack layer: only the mods `use_mod` names go into the Library (a pack dropped on a server's
@@ -2143,18 +2146,21 @@ fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: 
 #[cfg(feature = "zip")]
 pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, false, progress)
+    import_parts(dirs, zip_file, sha256, use_mod, &|m| use_mod(m).then_some(false), false, progress)
 }
 
-fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
-    -> Result<(ReadPack, Vec<LibraryRef>)> {
+fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, linked: Used, layer: bool,
+    progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_to_install(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        // the linked ones first: one that can't be had stops before the Library takes anything of the pack
+        let fetched = super::linked::bring(dirs, &r.index, &needs_of(&r.index, linked), &mut Scaled { inner: progress, from: 0.55, to: 0.75 })?;
+        let from = if fetched.is_empty() { 0.6 } else { 0.75 };
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
-        for m in r.index.mods.iter().filter(|m| use_mod(m)) {
+        for m in r.index.mods.iter().filter(|m| m.source.is_none() && use_mod(m)) {
             paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &staging.join(&m.path), m.content_hash.as_deref())?);
             want.push(m.library_ref());
         }
@@ -2162,10 +2168,10 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
             paths.push(staging.join(&l.path));
             want.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
         }
-        progress.report(Some(0.6), "importing into the library");
-        let hints = entry_hints(r.index.mods.iter().filter(|m| use_mod(m)));
+        progress.report(Some(from), "importing into the library");
+        let hints = entry_hints(r.index.mods.iter().filter(|m| m.source.is_none() && use_mod(m)));
         let report = crate::library::with_import_hints(hints,
-            || crate::library::import_exact(dirs, &paths, &mut Scaled { inner: progress, from: 0.6, to: 0.8 }))?;
+            || crate::library::import_exact(dirs, &paths, &mut Scaled { inner: progress, from, to: 0.8 }))?;
         let refs: Vec<&LibraryRef> = report.imported.iter().chain(&report.existing).collect();
         for w in &want {
             if !refs.iter().any(|r| r.kind == w.kind && r.id == w.id && r.hash == w.hash) {
@@ -2173,7 +2179,9 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
                     .with_detail(serde_json::to_value(&report.skipped).unwrap_or_default()));
             }
         }
-        Ok((r, report.imported))
+        let mut imported = report.imported;
+        imported.extend(fetched);
+        Ok((r, imported))
     })();
     let _ = std::fs::remove_dir_all(&staging);
     result
@@ -2219,13 +2227,13 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
     let unpacked = std::cell::RefCell::new(BTreeSet::new());
     let held = |r: &LibraryRef| game_runs && library_entry_there(dirs, r);
     let want = |m: &PackMod| {
-        let w = m.env().client != Need::Unsupported && !library_has_mod(dirs, m) && !held(&m.library_ref());
+        let w = m.source.is_none() && m.env().client != Need::Unsupported && !library_has_mod(dirs, m) && !held(&m.library_ref());
         if w {
             unpacked.borrow_mut().insert((m.kind, m.id.clone()));
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, Pointed::Refuse);
+    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, Pointed::Absent);
     let read = match read {
         Ok(r) => r,
         Err(e) => {
@@ -2413,12 +2421,14 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
     }
     let (zip_file, sha, url) = fetch(dirs, &req.source, req.allow_http, progress)?;
     progress.report(Some(0.52), "checking the pack");
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, progress)?;
+    let used = |m: &PackMod| (!client_skips(m) && m.on(&req.optional)).then_some(false);
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, &used, progress)?;
     for id in req.optional.keys() {
         if !r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional) {
             return Err(Error::invalid(format!("{id} is not an optional mod of this pack")));
         }
     }
+    super::linked::check_again(&r.index.name, &needs_of(&r.index, &used))?;
     progress.report(Some(0.82), "making the instance");
     // never a name a profile has already ("My mods (2)"): the player tells the pack from their own profile
     let name = crate::profile::unique_name(dirs, req.name.as_deref().filter(|n| !n.trim().is_empty()).unwrap_or(&r.index.name))?;
@@ -2458,6 +2468,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
             return Err(e);
         }
     };
+    super::linked::installed(needs_of(&r.index, &used).iter().map(|n| n.m));
     let (mut backup, mut activation) = (None, None);
     if let Some(game) = game && req.activate != Some(false) {
         progress.report(Some(0.9), "backing up saves");
@@ -2544,12 +2555,18 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
             }
         }
     }
-    refuse_pointed(zip_file)?;
+    // the linked mods this profile will have on: its own switch where it has the mod, else the pack's default
+    let had = profile.clone();
+    let used = |m: &PackMod| {
+        let mine = had.mods.list(m.kind).iter().find(|e| e.id == m.id);
+        (!client_skips(m) && mine.map_or_else(|| m.on(&BTreeMap::new()), |e| e.enabled)).then(|| profile_loads(&had, m.kind, &m.id, &m.hash))
+    };
+    bring_first(dirs, zip_file, &used, progress)?;
     progress.report(Some(0.0), "backing up");
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
     let backup = backup_profile(dirs, pid)?;
     progress.report(Some(0.1), "checking the pack");
-    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
+    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &used, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
     let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
     let mut old: BTreeMap<(ModKind, String), ProfileMod> = BTreeMap::new();
@@ -2565,7 +2582,8 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
     let mut mods = crate::profile::ProfileMods::default();
     for m in list {
         let mine = old.remove(&(m.kind, m.id.clone()));
-        if !have.contains(&(m.kind, m.id.clone(), m.hash.clone())) {
+        // (a linked client mod that is off may not be downloaded: it is the profile's all the same)
+        if !have.contains(&(m.kind, m.id.clone(), m.hash.clone())) && !(m.source.is_some() && !client_skips(m)) {
             // a server-only mod this PC has no file of
             if mine.as_ref().is_none_or(|p| p.hash != m.hash) {
                 left.push(m.id.clone());
@@ -2590,7 +2608,9 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
     let removed: Vec<String> = old.into_keys().map(|(_, id)| id).collect();
     profile.mods = mods;
     profile.late = r.index.order.late.clone();
+    super::linked::check_again(&r.index.name, &needs_of(&r.index, &used))?;
     let profile = crate::profile::save(dirs, &profile)?;
+    super::linked::installed(needs_of(&r.index, &used).iter().filter(|n| !n.had).map(|n| n.m));
     progress.report(Some(1.0), &format!("profile {} has the mods of {} {}", profile.name, r.index.name, r.index.version));
     Ok(OwnUpdate { profile, backup, saves, imported, added, updated, removed, left })
 }
@@ -2689,6 +2709,9 @@ pub struct UpdatePlan {
     /// The player layer (None: the player has no data changes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<LocalPlan>,
+    /// What there is to know about the mods the new version links to (None: none; only a plan says it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<super::linked::Survey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -3047,8 +3070,14 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         files: merges,
         conflicts,
         local: local_plan,
+        linked: None,
     };
     Ok(Computed { plan, mods, files, renamed })
+}
+
+/// Whether these profile lists have this very mod of a pack, switched on.
+fn switched_on(mods: &crate::profile::ProfileMods, m: &PackMod) -> bool {
+    mods.list(m.kind).iter().any(|e| e.id == m.id && e.version == m.version && e.hash == m.hash && e.enabled)
 }
 
 fn same_pack(inst: &Instance, ix: &PackIndex) -> Result<()> {
@@ -3069,9 +3098,12 @@ pub(crate) fn plan_update_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha2
     may_lack: &dyn Fn(&PackMod) -> bool) -> Result<UpdatePlan> {
     let profile = crate::profile::get(dirs, pid)?;
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
-    let r = read_to_install(zip_file, sha256, None, &|m| client_skips(m) || may_lack(m))?;
+    let r = read_partial(zip_file, sha256, None, &|m| client_skips(m) || may_lack(m))?;
     same_pack(&inst, &r.index)?;
-    Ok(compute(dirs, &profile, &inst, &r, zip_file, optional)?.plan)
+    let c = compute(dirs, &profile, &inst, &r, zip_file, optional)?;
+    let mut plan = c.plan;
+    plan.linked = super::linked::survey(dirs, &r.index.name, r.index.mods.iter().filter(|m| switched_on(&c.mods, m)), &|_| true);
+    Ok(plan)
 }
 
 fn conflict_key(path: &str, key: &str) -> String {
@@ -3164,14 +3196,19 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
         let out = if edits.is_empty() { live.unwrap_or_default() } else { merge::apply(f.mode, &f.path, live.as_deref(), &edits)? };
         writes.push((target, out));
     }
+    // the linked mods the updated profile will load: brought before anything of the pack goes into the Library
+    let needs = needs_of(&r.index, &|m| switched_on(&c.mods, m).then(|| profile_loads(&profile, m.kind, &m.id, &m.hash)));
+    let fetched = super::linked::bring(dirs, &r.index, &needs, progress)?;
     progress.stage("import");
-    let imported = stage_import(dirs, &staged, progress)?;
+    let mut imported = stage_import(dirs, &staged, progress)?;
+    imported.extend(fetched);
     progress.stage("apply");
     progress.report(Some(0.82), "backing up saves");
     let backups = backup_active(dirs, &profile.id, &format!("before updating pack {} to {}", r.index.name, r.index.version))?;
     progress.report(Some(0.85), "keeping an undo copy");
     // the instance as it is now, staged: it becomes the undo copy once the update stands, and puts the instance back if
     // a step fails (a profile changed meanwhile, a file that cannot be written), so a failed update changes nothing
+    super::linked::check_again(&r.index.name, &needs)?;
     let pd = pack_dir(dirs, &profile.id);
     let staged = pd.join("undo.new");
     snapshot_undo(dirs, &profile.id, &staged)?;
@@ -3231,6 +3268,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     };
     // the update stands: one waiting for the game ([`queue`]) is done with
     unqueue(dirs, &profile.id);
+    super::linked::installed(needs.iter().filter(|n| !n.had).map(|n| n.m));
     // its copy replaces the last undo copy
     let undo = pd.join("undo");
     let _ = std::fs::remove_dir_all(&undo);
@@ -3379,6 +3417,9 @@ pub struct Queued {
     pub drop: Vec<String>,
     /// When it was asked for (RFC 3339).
     pub queued: String,
+    /// Why it did not go in when it was last tried (a mod the pack links to can't be had now): it keeps waiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// Remembers an update for when the game is closed (one per instance: a later one replaces it, and the thin pack the
@@ -3442,15 +3483,21 @@ pub struct Waiting {
 /// the client mods the Library lacks (and the layer) imported into the Library as new, immutable entries. The profile,
 /// its config folder, the base and the game folder do not change: the game holds those. A file of another pack is
 /// refused.
-pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
-    -> Result<(PackIndex, Vec<LibraryRef>)> {
+pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool,
+    optional: &BTreeMap<String, bool>, progress: &mut dyn Progress) -> Result<(PackIndex, Vec<LibraryRef>)> {
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     progress.stage("check");
     progress.report(Some(0.5), "checking the pack");
     let staged = stage_read(dirs, zip_file, sha256, may_lack, true)?;
     same_pack(&inst, &staged.read.index)?;
+    // the linked mods the update will load, but those whose folder is there: the game holds them ([`stage_read`])
+    let profile = crate::profile::get(dirs, pid)?;
+    let c = compute(dirs, &profile, &inst, &staged.read, zip_file, optional)?;
+    let needs = needs_of(&staged.read.index, &|m| (switched_on(&c.mods, m) && !library_entry_there(dirs, &m.library_ref())).then_some(false));
+    let fetched = super::linked::bring(dirs, &staged.read.index, &needs, progress)?;
     progress.stage("import");
-    let imported = stage_import(dirs, &staged, progress)?;
+    let mut imported = stage_import(dirs, &staged, progress)?;
+    imported.extend(fetched);
     Ok((staged.read.index.clone(), imported))
 }
 
@@ -3492,6 +3539,9 @@ pub struct UpdateOutcome {
     /// How long it took (ms).
     #[serde(default)]
     pub took_ms: u64,
+    /// The waiting update stays waiting, and why: the profile is as it was, Play goes on with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
 }
 
 /// After an update: the profile written into each game it is loaded on (the game folder is ready, Play just starts).
@@ -3530,7 +3580,7 @@ pub fn update_now(dirs: &DataDirs, req: &UpdateRequest, running: &mut dyn FnMut(
             Some(s) => s,
             None => crate::hash::sha256_file(&zip_file)?.0,
         };
-        let (ix, imported) = stage_update(dirs, &req.profile, &zip_file, Some(&sha), &|_| false, progress)?;
+        let (ix, imported) = stage_update(dirs, &req.profile, &zip_file, Some(&sha), &|_| false, &req.optional, progress)?;
         queue(dirs, &req.profile, &Queued {
             version: ix.version.clone(),
             source: ModpackSource::Path { path: zip_file, sha256: Some(sha) },
@@ -3540,6 +3590,7 @@ pub fn update_now(dirs: &DataDirs, req: &UpdateRequest, running: &mut dyn FnMut(
             all: req.all,
             drop: req.drop.clone(),
             queued: crate::util::now_rfc3339(),
+            why: None,
         })?;
         progress.report(Some(1.0), &format!("{} {} is downloaded: it finishes at your next Play", ix.name, ix.version));
         return Ok(UpdateOutcome { waiting: Some(Waiting { game: g.id, version: ix.version, imported }), took_ms: t0.elapsed().as_millis() as u64, ..empty_outcome() });
@@ -3550,7 +3601,7 @@ pub fn update_now(dirs: &DataDirs, req: &UpdateRequest, running: &mut dyn FnMut(
 }
 
 pub(crate) fn empty_outcome() -> UpdateOutcome {
-    UpdateOutcome { updated: None, waiting: None, activated: Vec::new(), not_activated: Vec::new(), downloaded: 0, took_ms: 0 }
+    UpdateOutcome { updated: None, waiting: None, activated: Vec::new(), not_activated: Vec::new(), downloaded: 0, took_ms: 0, held: None }
 }
 
 /// Applies the update waiting for a profile ([`Queued`]): from its pinned file, with the player's choices, nothing
@@ -3576,6 +3627,11 @@ pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameIns
     // (update_with forgets the queued update and its thin pack once it stands)
     let r = match update_with(dirs, &req, &|_| true, progress) {
         Ok(r) => r,
+        // a linked mod: nothing changed, the game starts with the version it has, and the pack's row says why
+        Err(e) if super::linked::is_about(&e) => {
+            queue(dirs, pid, &Queued { why: Some(e.message.clone()), ..q.clone() })?;
+            return Ok(UpdateOutcome { held: Some(e.message), ..empty_outcome() });
+        }
         Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::NotFound) => {
             unqueue(dirs, pid);
             return Err(stale(&e));
@@ -3705,7 +3761,8 @@ pub fn lacking_of(dirs: &DataDirs, pid: &str) -> Result<Lacking> {
     Ok(Lacking {
         version: base.version.clone(),
         names: parts.iter().map(|(_, lr, _)| name(lr)).collect(),
-        download: parts.iter().map(|(_, _, f)| f.as_ref().map_or(0, |f| f.size)).fold(0u64, u64::saturating_add),
+        download: parts.iter().map(|(_, _, f)| f.as_ref().map_or(0, |f| f.size)).fold(0u64, u64::saturating_add)
+            .saturating_add(super::linked::bytes(base.mods.iter().filter(|m| parts.iter().any(|(id, lr, _)| id == &m.id && lr.kind == m.kind)))),
         missing: parts.into_iter().map(|(_, lr, _)| lr).collect(),
     })
 }
@@ -3732,13 +3789,13 @@ impl RepairParts {
 /// repair it from its file).
 pub fn repair_parts(dirs: &DataDirs, pid: &str) -> Result<RepairParts> {
     let (_, base, parts) = lacking_parts(dirs, pid)?;
-    // a newer Kiln installed it: refused before anything is downloaded for it
-    if !parts.is_empty() {
-        installable(&base)?;
-    }
     let (_, ov) = read_base(dirs, pid)?;
     let mut lacking = Vec::new();
-    for (id, _, f) in parts {
+    // (a linked mod has no stored file: [`repair_linked`])
+    for (id, lr, f) in parts {
+        if base.mods.iter().any(|m| m.id == id && m.kind == lr.kind && m.source.is_some()) {
+            continue;
+        }
         lacking.push((id.clone(), f.ok_or_else(|| err(ErrorCode::Schema, format!("{id}: the index names no file for it")))?));
     }
     let blobs = ov.into_values().map(|b| (crate::hash::sha256_hex(&b), b)).collect();
@@ -3768,13 +3825,13 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
     let want: BTreeSet<(ModKind, String)> = parts.iter().map(|(_, lr, _)| (lr.kind, lr.id.clone())).collect();
     let wanted = |m: &PackMod| want.contains(&(m.kind, m.id.clone()));
     progress.report(Some(0.1), "checking the pack");
-    let checked = read_to_install(zip_file, sha256, None, &|m| !wanted(m))?;
+    let checked = read_partial(zip_file, sha256, None, &|m| !wanted(m))?;
     let ix = &checked.index;
     if !same_version(ix, &base) {
         return Err(err(ErrorCode::Refused, format!("That file is {} {}, not the {} {} this profile has installed.", ix.name, ix.version, base.name, base.version)));
     }
     // the bytes just checked, and no other: a file the player picked has no sha256 of its own, and may change meanwhile
-    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, progress)?;
+    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, &|m| wanted(m).then_some(true), progress)?;
     let left = lacking_of(dirs, pid)?.missing;
     // a lacking part whose entry was there but changed is back too: the import put its original files back and
     // reported it as already in the Library
@@ -3805,6 +3862,11 @@ pub fn repair(dirs: &DataDirs, req: &RepairRequest, progress: &mut dyn Progress)
         progress.report(Some(1.0), "nothing is missing");
         return Ok(RepairResult { profile: req.profile.clone(), version: inst.version, imported: Vec::new(), downloaded: 0, left: Vec::new() });
     }
+    // only linked mods are lacking: no pack file is needed for them
+    let (_, base, parts) = lacking_parts(dirs, &req.profile)?;
+    if parts.iter().all(|(id, lr, _)| base.mods.iter().any(|m| &m.id == id && m.kind == lr.kind && m.source.is_some())) {
+        return repair_linked(dirs, &req.profile, progress);
+    }
     let source = match (&req.source, &inst.url) {
         (Some(s), _) => s.clone(),
         (None, Some(url)) => ModpackSource::Url { url: url.clone(), sha256: inst.sha256.clone() },
@@ -3812,6 +3874,18 @@ pub fn repair(dirs: &DataDirs, req: &RepairRequest, progress: &mut dyn Progress)
     };
     let (zip_file, sha, _) = fetch(dirs, &source, req.allow_http, &mut Scaled { inner: progress, from: 0.0, to: 0.4 })?;
     repair_from(dirs, &req.profile, &zip_file, sha.as_deref(), &mut Scaled { inner: progress, from: 0.4, to: 1.0 })
+}
+
+/// Brings the linked mods an instance's profile loads and the Library lacks back into the Library. Nothing else changes.
+/// -> what came back, and what still lacks (the pack's own parts, which [`repair_from`] puts back).
+pub fn repair_linked(dirs: &DataDirs, pid: &str, progress: &mut dyn Progress) -> Result<RepairResult> {
+    let (inst, base, parts) = lacking_parts(dirs, pid)?;
+    let needs = needs_of(&base, &|m| parts.iter().any(|(id, lr, _)| id == &m.id && lr.kind == m.kind).then_some(true));
+    let downloaded = super::linked::bytes(super::linked::lacking(dirs, &needs).iter().map(|n| n.m));
+    let imported = super::linked::bring(dirs, &base, &needs, progress)?;
+    let left = lacking_of(dirs, pid)?.missing;
+    progress.report(Some(1.0), &format!("{} of {} back in the Library", parts.len() - left.len(), parts.len()));
+    Ok(RepairResult { profile: pid.into(), version: inst.version, imported, downloaded, left })
 }
 
 // ================================================================================================= two packs
@@ -3947,6 +4021,10 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     if let Some(s) = game_settings {
         crate::server::settings::check_write(server, s)?;
     }
+    // what goes on new is asked about as new, what the server has already as what it has
+    let goes_on = crate::server::manage::exact_plan(dirs, server, &refs)?.add;
+    let used = |m: &PackMod| placed_on_server(m, &req.optional).then(|| !goes_on.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id));
+    super::linked::check_again(&r.index.name, &needs_of(&r.index, &used))?;
     progress.report(Some(0.82), "placing the mods on the server");
     // (0.2.0-dev.32.25) the launcher's mods the pack leaves out go into the launcher's backups, never a plain delete, and
     // every ask comes before anything on the server changes (server::manage::exact)
@@ -3979,6 +4057,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
             return Err(e);
         }
     };
+    super::linked::installed(needs_of(&r.index, &used).iter().filter(|n| !n.had).map(|n| n.m));
     let settings = game_settings.is_some();
     // client-only mods the pack lists for the server are not placed there (server::manage::exact): named with the others
     left_out.extend(placed.not_needed);
@@ -3997,7 +4076,7 @@ fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn P
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
     let choices = req.optional.clone();
     let wanted = |m: &PackMod| placed_on_server(m, &choices);
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|m| wanted(m).then_some(false), progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
     let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
     if let Some(l) = &r.index.layer {

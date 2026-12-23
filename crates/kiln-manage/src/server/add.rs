@@ -300,7 +300,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
     let file = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut pack_skipped: Vec<PackSkipped> = Vec::new();
     let (dropped, refs) = match format {
-        2 => {
+        2 | 3 => {
             let (ix, present) = pack::peek_parts(zip)?;
             let named = |m: &PackMod| m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
             let mut wanted: Vec<(ModKind, String)> = Vec::new();
@@ -310,7 +310,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     Some(PackSkip::Client)
                 } else if !m.on(&Default::default()) {
                     Some(PackSkip::Off)
-                } else if !present.contains(&(m.kind, m.id.clone())) {
+                } else if m.source.is_none() && !present.contains(&(m.kind, m.id.clone())) {
                     absent = true;
                     Some(PackSkip::Absent)
                 } else {
@@ -613,6 +613,8 @@ pub fn add_with(dirs: &DataDirs, instance: &ServerInstance, refs: &[LibraryRef],
         progress.report(Some(1.0), "every mod is on the server already");
         return Ok(ServerAddResult { items, mods: control::mods(instance)?, live: false, backup: None });
     }
+    // a mod that came from a pack's link and was taken down since stays off the server
+    crate::modpack::linked::check_entries(&todo)?;
     let aside = super::manage::set_aside(dirs, instance, &items, progress)?;
     match control::sync_add_with(dirs, instance, &todo, &aside.keep_off, progress) {
         Ok((mods, live)) => Ok(ServerAddResult { items, mods, live: live && running, backup: aside.backup }),

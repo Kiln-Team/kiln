@@ -34,6 +34,7 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::modpack::ModpackSource;
+use crate::modpack::linked;
 use crate::modpack::pack::{self, PackIndex, StoredFile};
 use crate::modpack::studio;
 use crate::net::{self, Body, Method, Request, Transport};
@@ -781,6 +782,9 @@ pub struct Preview {
     /// version shown ([`studio::own_of`]). The preview leads with playing that profile; installing a copy stays possible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<studio::OwnPack>,
+    /// What there is to know about the mods the pack links to (None: it links none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<crate::modpack::linked::Survey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -856,16 +860,21 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     let mut download = 0u64;
     let mut code = Vec::new();
     // what this game client takes: a server-only mod is neither downloaded nor installed here
-    for m in index.mods.iter().filter(|m| !pack::client_skips(m)) {
+    let clients = || index.mods.iter().filter(|m| !pack::client_skips(m));
+    for m in clients() {
         size = size.saturating_add(part_size(m.file.as_ref()));
         let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+        // a linked mod's file is on its page: there when the Library has it, and taken to hold code when it hasn't
+        let unknown = m.source.is_some() && !pack::library_has_mod(dirs, m);
         if let Some(f) = m.file.as_ref().and_then(|f| lacking.get(&f.sha256)) {
             download = download.saturating_add(f.size);
+            missing.push(lr.clone());
+        } else if unknown {
             missing.push(lr.clone());
         } else {
             present.push(lr.clone());
         }
-        let has_code = match m.kind {
+        let has_code = unknown || match m.kind {
             ModKind::Kiln => crate::library::path_of(dirs, &lr).ok().and_then(|p| crate::manifest::read_kiln(&p).ok()).is_some_and(|k| !k.entry_assembly.is_empty()),
             ModKind::Xhl => false,
             _ => true,
@@ -874,6 +883,11 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
             code.push(m.id.clone());
         }
     }
+    // the linked files: each version once, and only what is switched on downloads
+    let on = |m: &pack::PackMod| m.on(&BTreeMap::new());
+    size = size.saturating_add(linked::bytes(clients()));
+    let linked = linked::survey(dirs, &index.name, clients(), &on);
+    download = download.saturating_add(linked.as_ref().map_or(0, |l| l.download));
     if let Some(l) = &index.layer {
         size = size.saturating_add(part_size(l.file.as_ref()));
         let lr = LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() };
@@ -904,7 +918,7 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     let trusted = pack.owner.as_ref().is_some_and(|o| trusted(dirs).iter().any(|t| t.id == o.id));
     // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
     let own = studio::own_of(dirs, Some(&pack.id), &index).ok().flatten();
-    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted, own })
+    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted, own, linked })
 }
 
 /// Downloads what the Library lacks of a version and puts the .kilnpack together for this game client
@@ -1194,6 +1208,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
         },
         &mut Scaled { inner: progress, from: 0.6, to: 1.0 },
     )?;
+    let downloaded = downloaded + linked::bytes_of(&ix, &r.imported);
     if req.trust_always
         && let Some(o) = owner.filter(|o| !o.id.is_empty())
     {
@@ -1228,10 +1243,11 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
 pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progress) -> Result<pack::RepairResult> {
     let inst = pack::instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is no Crucible pack")))?;
     let vid = inst.crucible.as_ref().and_then(|x| x.version.clone()).ok_or_else(|| Error::not_found("this pack was not installed from Crucible"))?;
+    let linked = pack::repair_linked(dirs, pid, &mut Scaled { inner: progress, from: 0.0, to: 0.1 })?;
     let parts = pack::repair_parts(dirs, pid)?;
     if parts.lacking.is_empty() {
-        progress.report(Some(1.0), "nothing is missing");
-        return Ok(pack::RepairResult { profile: pid.into(), version: inst.version, imported: Vec::new(), downloaded: 0, left: Vec::new() });
+        progress.report(Some(1.0), if linked.imported.is_empty() { "nothing is missing" } else { "the missing mods are back" });
+        return Ok(linked);
     }
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(&vid)?;
@@ -1257,7 +1273,10 @@ pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progr
     let done = pack::assemble_for(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out);
     let r = done.and_then(|a| pack::repair_from(dirs, pid, &a.file, Some(&a.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 }));
     let _ = std::fs::remove_file(&out);
-    Ok(pack::RepairResult { downloaded: fetched, ..r? })
+    let mut r = r?;
+    r.downloaded = fetched + linked.downloaded;
+    r.imported.extend(linked.imported.into_iter().filter(|x| !r.imported.contains(x)).collect::<Vec<_>>());
+    Ok(r)
 }
 
 /// An instance whose pack has a newer version on Crucible.
@@ -1351,7 +1370,8 @@ pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn 
     let planned = same_crucible_pack(&inst, &thin.index)
         .and_then(|_| pack::plan_update_with(dirs, pid, &thin.file.file, Some(&thin.file.sha256), &BTreeMap::new(), &|_| true));
     let _ = std::fs::remove_file(&thin.file.file);
-    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, plan: planned? })
+    let plan = planned?;
+    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download + plan.linked.as_ref().map_or(0, |l| l.download), plan })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1424,7 +1444,7 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
     let source = ModpackSource::Path { path: file.clone(), sha256: Some(thin.file.sha256.clone()) };
     let mut rest = Scaled { inner: progress, from: 0.6, to: 1.0 };
     if let Some(g) = held {
-        let staged = pack::stage_update(dirs, &req.profile, &file, Some(&thin.file.sha256), &|_| true, &mut rest);
+        let staged = pack::stage_update(dirs, &req.profile, &file, Some(&thin.file.sha256), &|_| true, &req.optional, &mut rest);
         let (ix, imported) = match staged {
             Ok(x) => x,
             Err(e) => {
@@ -1435,10 +1455,11 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
         // the thin pack stays: the next Play applies the update from it and the Library, nothing downloaded
         pack::queue(dirs, &req.profile, &pack::Queued {
             version: ix.version.clone(), source, version_id: Some(req.version_id.clone()), optional: req.optional.clone(), resolve: req.resolve.clone(),
-            all: req.all, drop: req.drop.clone(), queued: crate::util::now_rfc3339(),
+            all: req.all, drop: req.drop.clone(), queued: crate::util::now_rfc3339(), why: None,
         })?;
         rest.report(Some(1.0), &format!("{} {} is downloaded: it finishes at your next Play", ix.name, ix.version));
-        return Ok(pack::UpdateOutcome { waiting: Some(pack::Waiting { game: g.id, version: ix.version, imported }), downloaded: thin.downloaded,
+        let downloaded = thin.downloaded + linked::bytes_of(&ix, &imported);
+        return Ok(pack::UpdateOutcome { waiting: Some(pack::Waiting { game: g.id, version: ix.version, imported }), downloaded,
             took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() });
     }
     let r = pack::update_with(
@@ -1460,7 +1481,8 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
     let r = r?;
     let (activated, not_activated) = pack::activate_loaded(dirs, &req.profile, &mut rest);
     rest.report(Some(1.0), &format!("{} is up to date ({})", r.instance.name, r.instance.version));
-    Ok(pack::UpdateOutcome { updated: Some(r), activated, not_activated, downloaded: thin.downloaded, took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() })
+    let downloaded = thin.downloaded + linked::bytes_of(&thin.index, &r.imported);
+    Ok(pack::UpdateOutcome { updated: Some(r), activated, not_activated, downloaded, took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() })
 }
 
 // ================================================================================================= a code onto a server
