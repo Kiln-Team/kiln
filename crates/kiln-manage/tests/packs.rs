@@ -1567,4 +1567,16 @@ fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
     assert_eq!(r.imported.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["alpha"]);
     assert_eq!(r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["beta"]);
     assert_eq!(pack::lacking_of(&dirs, &done.profile.id).unwrap().linked, 1);
+
+    // also when mods the pack carries are missing with it: its file brings those back, beta stays missing
+    let dirs = l.friend("friend2");
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap();
+    for m in &done.profile.mods.kiln {
+        library::remove(&dirs, &LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }, true).unwrap();
+    }
+    let all = pack::lacking_of(&dirs, &done.profile.id).unwrap().missing.len();
+    assert!(all > 2, "the pack carries something too");
+    let repair = pack::RepairRequest { profile: done.profile.id.clone(), source: Some(from_file(&l.both)), allow_http: false };
+    let r = with(&gone, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
+    assert_eq!((r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), r.imported.len(), r.downloaded), (vec!["beta"], all - 1, 200));
 }

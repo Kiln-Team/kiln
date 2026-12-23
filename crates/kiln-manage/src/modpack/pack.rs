@@ -3879,8 +3879,15 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
     if !same_version(ix, &base) {
         return Err(err(ErrorCode::Refused, format!("That file is {} {}, not the {} {} this profile has installed.", ix.name, ix.version, base.name, base.version)));
     }
+    // the linked mods on their own: an optional one that can't be had keeps nothing else of the pack away
+    let linked = match ix.mods.iter().any(|m| m.source.is_some() && wanted(m)) {
+        true => Some(repair_linked(dirs, pid, &mut Scaled { inner: progress, from: 0.1, to: 0.3 })?),
+        false => None,
+    };
     // the bytes just checked, and no other: a file the player picked has no sha256 of its own, and may change meanwhile
-    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, &|m| wanted(m).then_some(true), progress)?;
+    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, &|_| None, progress)?;
+    let downloaded = linked.as_ref().map_or(0, |r| r.downloaded);
+    imported.extend(linked.into_iter().flat_map(|r| r.imported));
     let left = lacking_of(dirs, pid)?.missing;
     // a lacking part whose entry was there but changed is back too: the import put its original files back and
     // reported it as already in the Library
@@ -3890,7 +3897,7 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
         }
     }
     progress.report(Some(1.0), &format!("{} of {} back in the Library", parts.len() - left.len(), parts.len()));
-    Ok(RepairResult { profile: pid.into(), version: inst.version, imported, downloaded: 0, left })
+    Ok(RepairResult { profile: pid.into(), version: inst.version, imported, downloaded, left })
 }
 
 /// Repairs a pack installed from a file ([`repair_from`]): from `source` (the pack file the player picked), or without
