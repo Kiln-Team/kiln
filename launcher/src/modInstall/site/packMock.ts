@@ -37,7 +37,7 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
 
   // ---------------------------------------------------------------- the pack window
   const state = ["healthy", "gone", "offline"].find((f) => flags.has(f));
-  const linkTwo = <P extends PackPreview | CruciblePreview>(p: P, lacking: number): P => {
+  const linkTwo = <P extends PackPreview | CruciblePreview>(p: P): P => {
     if (!state) return p;
     const index: PackIndex = JSON.parse(JSON.stringify(p.index));
     const two = index.mods.filter((m) => m.kind === "kiln").slice(-2);
@@ -48,7 +48,6 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     return {
       ...p, index,
       missing: [...p.missing.filter((r) => !two.some((m) => m.kind === r.kind && m.id === r.id)), ...two.map((m) => ({ kind: m.kind, id: m.id, version: m.version, hash: m.hash }))],
-      download: Math.max(0, p.download - lacking),
       linked: {
         count: two.length, download: state === "offline" ? 12 * MB : (fresh - (gone ? 1 : 0)) * 6 * MB, missing: fresh, fetches: true,
         ...(gone ? { cant: [{ kind: gone.kind, id: gone.id, name: gone.name ?? gone.id, version: gone.version, why: "withdrawn", optional: gone.dep === "optional" }] } : {}),
@@ -99,9 +98,9 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     crucible_open: (a) => {
       const answer = base.crucible_open(a);
       const p = answer as CruciblePreview;
-      return p && "index" in p ? linkTwo(p, 0) : answer;
+      return p && "index" in p ? linkTwo(p) : answer;
     },
-    pack_inspect: (a) => linkTwo(base.pack_inspect(a) as PackPreview, 0),
+    pack_inspect: (a) => linkTwo(base.pack_inspect(a) as PackPreview),
   };
   return out;
 }

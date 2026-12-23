@@ -46,16 +46,16 @@ async function choose(qc: ReturnType<typeof useQueryClient>, id: string, mods: s
 }
 
 export function PackLinkColumn() {
-  const t = useSiteT();
-  return <>{t("pack.studio.column")}</>;
+  const site = useSiteT();
+  return <>{site("pack.studio.column")}</>;
 }
 
 /** One mod's choice; a mod with no page only says that it is in the pack. */
 export function PackLinkCell({ studio: st, mod: m, links }: { studio: Studio; mod: StudioMod; links: PackLinks }) {
-  const t = useSiteT();
+  const site = useSiteT();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  if (!m.link && !links.can.includes(keyOf(m))) return <span className="kst-dim">{t("pack.studio.inPack")}</span>;
+  if (!m.link && !links.can.includes(keyOf(m))) return <span className="kst-dim">{site("pack.studio.inPack")}</span>;
   const set = async (v: string) => {
     setBusy(true);
     await choose(qc, st.source.id, [keyOf(m)], v === "link");
@@ -63,26 +63,26 @@ export function PackLinkCell({ studio: st, mod: m, links }: { studio: Studio; mo
   };
   return (
     <>
-      <Select value={m.link ? "link" : "pack"} disabled={busy} aria-label={t("pack.studio.choiceAria", { name: m.name })} data-testid={"studio-link-" + m.id}
-        onChange={(v) => void set(v)} options={[{ value: "pack", label: t("pack.studio.inPack") }, { value: "link", label: t("pack.studio.link") }]} />
-      {m.link && !m.linked && <div className="kst-warn-text" data-testid={"studio-link-none-" + m.id}>{t("pack.studio.goesIn")}</div>}
+      <Select value={m.link ? "link" : "pack"} disabled={busy} aria-label={site("pack.studio.choiceAria", { name: m.name })} data-testid={"studio-link-" + m.id}
+        onChange={(v) => void set(v)} options={[{ value: "pack", label: site("pack.studio.inPack") }, { value: "link", label: site("pack.studio.link") }]} />
+      {m.link && !m.linked && <div className="kst-warn-text" data-testid={"studio-link-none-" + m.id}>{site("pack.studio.goesIn")}</div>}
     </>
   );
 }
 
 /** Over the list: every mod that has a page, at once. Also says why nothing could be asked. */
 export function PackLinkAll({ studio: st, links }: { studio: Studio; links: PackLinks }) {
-  const t = useSiteT();
+  const site = useSiteT();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const left = st.mods.filter((m) => !m.link && links.can.includes(keyOf(m))).map(keyOf);
   return (
     <>
-      {links.error && <p className="kst-p kst-warn-text" data-testid="studio-link-error">{t("pack.studio.lookFailed", { error: links.error })}</p>}
+      {links.error && <p className="kst-p kst-warn-text" data-testid="studio-link-error">{site("pack.studio.lookFailed", { error: links.error })}</p>}
       {links.show && links.can.length > 0 && (
         <div className="kst-row">
           <Button size="s" loading={busy} disabled={!left.length} data-testid="studio-link-all"
-            onClick={() => { setBusy(true); void choose(qc, st.source.id, left, true).finally(() => setBusy(false)); }}>{t("pack.studio.linkAll")}</Button>
+            onClick={() => { setBusy(true); void choose(qc, st.source.id, left, true).finally(() => setBusy(false)); }}>{site("pack.studio.linkAll")}</Button>
         </div>
       )}
     </>
@@ -91,23 +91,23 @@ export function PackLinkAll({ studio: st, links }: { studio: Studio; links: Pack
 
 /** The Publish tab: which Kiln players need, and the chosen mods that go into the pack after all. */
 export function PackLinkPublish({ studio: st }: { studio: Studio }) {
-  const t = useSiteT();
+  const site = useSiteT();
   usePackLinks(st);
   const linked = st.mods.filter((m) => m.linked).length;
   const carried = st.mods.filter((m) => m.link && !m.linked).map((m) => m.name);
   if (!linked && !carried.length) return null;
   return (
     <div data-testid="studio-linked">
-      {linked > 0 && st.needsKiln && <p className="kst-p" data-testid="studio-needs-kiln">{t("pack.studio.needsKiln", { count: linked, version: st.needsKiln })}</p>}
-      {carried.length > 0 && <p className="kst-p kst-warn-text" data-testid="studio-carried">{t("pack.studio.carried", { count: carried.length, list: carried.join(", ") })}</p>}
+      {linked > 0 && st.needsKiln && <p className="kst-p" data-testid="studio-needs-kiln">{site("pack.studio.needsKiln", { count: linked, version: st.needsKiln })}</p>}
+      {carried.length > 0 && <p className="kst-p kst-warn-text" data-testid="studio-carried">{site("pack.studio.carried", { count: carried.length, list: carried.join(", ") })}</p>}
     </div>
   );
 }
 
 /** The Credits tab: a linked mod is credited by its page. */
 export function PackCreditByPage() {
-  const t = useSiteT();
-  return <span data-testid="studio-credit-by-page">{t("pack.studio.byPage")}</span>;
+  const site = useSiteT();
+  return <span data-testid="studio-credit-by-page">{site("pack.studio.byPage")}</span>;
 }
 
 // ------------------------------------------------------------------------------- the site did not take the pack
@@ -151,7 +151,7 @@ export function packRefusalFix(refusal: PackRefusal): { label: string; link: str
 
 /** What the site said, with that button; `bare`: the window has the button among its own (the Deck). */
 export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { refusal: PackRefusal; busy?: boolean; bare?: boolean; onLink?: (mods: string[]) => void; onPutIn?: () => void }) {
-  const t = useSiteT();
+  const site = useSiteT();
   const fix = bare ? null : packRefusalFix(refusal);
   const rest = refusal.mods.filter((m) => !m.linkable).length;
   const action = fix
@@ -159,13 +159,13 @@ export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { re
         onClick={() => fix.link ? onLink?.(fix.link) : onPutIn?.()}>{fix.label}</Button>
     : undefined;
   return (
-    <Banner tone="warn" title={t("pack.refused.title")} actions={action}>
+    <Banner tone="warn" title={site("pack.refused.title")} actions={action}>
       <div data-testid="pack-refused">
-        {refusal.kind === "off" ? <p>{t("pack.refused.off")}</p> : (
+        {refusal.kind === "off" ? <p>{site("pack.refused.off")}</p> : (
           <>
             <p>{t(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</p>
-            <ul className="kst-needs">{refusal.mods.map((m) => <li key={m.key}>{m.name}: {t("pack.reason." + m.why)}</li>)}</ul>
-            {refusal.kind === "choice" && rest > 0 && <p>{t("pack.refused.takeOut", { count: rest })}</p>}
+            <ul className="kst-needs">{refusal.mods.map((m) => <li key={m.key}>{m.name}: {site("pack.reason." + m.why)}</li>)}</ul>
+            {refusal.kind === "choice" && rest > 0 && <p>{site("pack.refused.takeOut", { count: rest })}</p>}
           </>
         )}
       </div>
