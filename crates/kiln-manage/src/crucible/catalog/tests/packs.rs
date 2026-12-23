@@ -227,7 +227,7 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     assert!(e.message.contains("LAMPS 1.9.0: its author withdrew it") && empty(&fresh), "{}", e.message);
     // the window says so before: nothing of it would download
     let s = source(&w, &fresh);
-    let seen = linked::with_linked(Some(s), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
+    let seen = linked::with_linked(Some(s.clone()), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
     assert_eq!(seen.cant.iter().map(|c| (c.id.as_str(), c.why.as_str())).collect::<Vec<_>>(), [("lamps", "withdrawn")]);
     assert_eq!(seen.download, kit.size);
 
@@ -350,7 +350,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     for (v, ok) in [("1.0.0-beta.1", true), ("1.0.0", true), ("1.2.0", true), ("0.2.0-dev.33.26", false)] {
         assert_eq!(range.satisfies(&crate::semver::SemVersion::parse(v).unwrap()), ok, "{v}");
     }
-    let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().map(str::to_string).collect();
+    let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().filter_map(std::result::Result::ok).map(|n| n.into_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");
     assert!(!names.iter().any(|n| ["lamps", "axe", "saw"].iter().any(|id| n.starts_with(&format!("mods/kiln/{id}/")))), "{names:?}");
     // and a player gets all of it
