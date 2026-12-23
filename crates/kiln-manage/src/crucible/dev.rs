@@ -31,6 +31,7 @@ impl LocalTransport {
     }
 
     /// One more local origin.
+    #[cfg(feature = "catalog")]
     pub(crate) fn and(mut self, local: Local) -> Result<LocalTransport> {
         self.map.push(local);
         LocalTransport::new(self.map)
