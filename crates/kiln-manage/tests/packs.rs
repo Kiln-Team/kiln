@@ -1472,7 +1472,8 @@ fn linked_mods_are_all_looked_up_first_and_asked_about_again_before_the_switch()
     let dirs = l.friend("gone");
     let shelf = Rc::new(Shelf { gone: vec!["alpha", "beta"], ..l.shelf() });
     let e = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap_err();
-    assert_eq!(e.message, "Ember run needs mods that can't be had: alpha 1.0.0: it was taken down, beta 1.0.0: it was taken down. Nothing was changed.");
+    let why = linked::plain("taken-down");
+    assert_eq!(e.message, format!("Ember run needs mods that can't be had: alpha 1.0.0: {why}, beta 1.0.0: {why}. Nothing was changed."));
     assert_eq!(e.detail.as_ref().unwrap()["optionalOnly"], false);
     assert_eq!(shelf.asked(), ["look alpha,beta"]);
     assert!(library::list(&dirs, None).unwrap().is_empty());
@@ -1508,7 +1509,7 @@ fn an_optional_linked_mod_that_is_off_is_not_fetched_and_one_that_is_gone_can_be
     assert_eq!((lacking.ids().into_iter().collect::<Vec<_>>(), lacking.download), (vec!["beta".to_string()], 100));
     let repair = pack::RepairRequest { profile: pid.clone(), source: None, allow_http: false };
     let e = with(&shelf, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap_err();
-    assert!(e.message.contains("beta 1.0.0: it was taken down"), "{}", e.message);
+    assert!(e.message.contains(&format!("beta 1.0.0: {}", linked::plain("taken-down"))), "{}", e.message);
     let shelf = Rc::new(l.shelf());
     let r = with(&shelf, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
     assert_eq!((r.imported.len(), r.downloaded, r.left.len()), (1, 100, 0));

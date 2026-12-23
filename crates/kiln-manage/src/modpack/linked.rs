@@ -144,6 +144,7 @@ pub struct LinkedPage {
 
 /// A source's word for why a mod can't be had, as a part of an English sentence (the launcher has its own words for
 /// each).
+#[cfg(feature = "catalog")]
 pub fn plain(why: &str) -> &str {
     match why {
         "taken-down" => "it was taken down",
@@ -154,6 +155,12 @@ pub fn plain(why: &str) -> &str {
         "other-file" => "its file isn't the one the pack names",
         other => other,
     }
+}
+
+/// A build without the site has no source that gives such a word, and carries none of its sentences.
+#[cfg(not(feature = "catalog"))]
+pub fn plain(why: &str) -> &str {
+    why
 }
 
 /// What a pack or a page says, for a message or a window: one line, not too long, without marks that change the words

@@ -126,16 +126,30 @@ export function unpacked(b: Buffer): Buffer[] {
   return out;
 }
 
-export interface Look { engine: Record<string, string[]>; pages: string[]; streams: Buffer[] }
+export interface Look { engine: Record<string, string[]>; pages: string[]; stored: string[]; streams: Buffer[] }
+
+/**
+ * The streams that are pages. Packed text never stands in the program as it unpacks: a "stream" that does is a chance
+ * reading of the program's own data as a stored block, in which Rust's literals look like a page. A file of the pages
+ * stored that way is a page all the same.
+ */
+function pageStreams(b: Buffer, streams: Buffer[], dist: string | null): Buffer[] {
+  const own = dist ? files(dist).map((f) => readFileSync(f)) : [];
+  return streams.filter((s) => b.indexOf(s) < 0 || own.some((f) => f.equals(s)));
+}
 
 /** What of the site a program holds. */
-export function look(b: Buffer, markers = engineMarkers(), pageWords = pageMarkers()): Look {
+export function look(b: Buffer, markers = engineMarkers(), pageWords = pageMarkers(), dist: string | null = null, words = siteWords()): Look {
   const streams = unpacked(b);
   const texts = streams.map((s) => withoutMap(decode(s.toString("utf8"))));
+  const pages = pageStreams(b, streams, dist).map((s) => withoutMap(decode(s.toString("utf8"))));
+  // the site's sentences as the Rust side would hold them
+  const data = Buffer.concat(dataRanges(b).map(([from, to]) => b.subarray(from, to)));
   const holds = (m: string) => b.indexOf(m, 0, "utf8") >= 0 || b.indexOf(m, 0, "utf16le") >= 0 || texts.some((t) => t.includes(m));
   return {
     engine: Object.fromEntries(Object.entries(markers).map(([kind, list]) => [kind, list.filter(holds)])),
-    pages: pageWords.filter((w) => texts.some((t) => t.includes(w))),
+    pages: pageWords.filter((w) => pages.some((t) => t.includes(w))),
+    stored: words.filter((w) => data.indexOf(w, 0, "utf8") >= 0),
     streams,
   };
 }
@@ -157,6 +171,7 @@ export function judge(found: Look, want: "present" | "absent", dist: string | nu
   if (want === "absent") {
     for (const [kind, list] of Object.entries(found.engine)) wrong.push(...list.map((m) => `holds the site's ${kind}: ${JSON.stringify(m)}`));
     wrong.push(...found.pages.map((m) => `its pages hold the site's: ${JSON.stringify(m)}`));
+    wrong.push(...found.stored.map((m) => `holds the site's word: ${JSON.stringify(m)}`));
   } else {
     for (const kind of Object.keys(markers)) if (!found.engine[kind]?.length) wrong.push(`no ${kind} of the site found`);
     if (dist && found.pages.length < WORDS_A_DIRECT_BUILD_HOLDS) wrong.push(`only ${found.pages.length} of the site's words found in its pages`);
@@ -179,11 +194,11 @@ function main(args: string[]): number {
     console.error(`only ${markers.sentence.length} sentences of the engine's site code to look for`);
     return 2;
   }
-  siteWords(); // (throws when the words are gone)
+  const sentences = siteWords(); // (throws when the words are gone)
   let bad = 0;
   for (const program of programs) {
     const at = Date.now();
-    const found = look(readFileSync(program), markers, words);
+    const found = look(readFileSync(program), markers, words, dist, sentences);
     const wrong = judge(found, want, dist, markers);
     bad += wrong.length ? 1 : 0;
     for (const w of wrong.slice(0, 30)) console.log(`${program}: ${w}`);

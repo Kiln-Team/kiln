@@ -69,6 +69,22 @@ test("each thing of the site is found where it stands as it is", () => {
   }
 });
 
+test("a sentence of the site that stands in the program is found", () => {
+  const word = siteWords().find((w) => w.length > 30 && /^[\x20-\x7e]+$/.test(w))!;
+  const wrong = judge(look(program(...clean.parts, word), markers, words, clean.dist), "absent", clean.dist, markers);
+  expect(wrong).toContain(`holds the site's word: ${JSON.stringify(word)}`);
+});
+
+test("data of the program that reads as a stored block is no page", () => {
+  // brotli stores what it can't pack as it is: such a stretch stands in the program, and is found as a "stream"
+  const stretch = Buffer.concat([noise(3000, 11), Buffer.from("k-mi-target"), noise(3000, 12)]);
+  const stored = packed(stretch as unknown as string);
+  expect(stored.indexOf(stretch)).toBeGreaterThanOrEqual(0);
+  const found = look(program(...clean.parts, stored), markers, words, clean.dist);
+  expect(found.streams.some((s) => s.equals(stretch))).toBe(true);
+  expect(found.pages).toEqual([]);
+});
+
 test("a word of the site in a packed page is found", () => {
   const word = siteWords().find((w) => w.length > 30 && /^[\x20-\x7e]+$/.test(w))!;
   const dirty = pages("dirty", `const a="${"Install with Kiln. ".repeat(20)}";const b=${JSON.stringify(word)};`);
