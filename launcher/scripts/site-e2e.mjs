@@ -92,7 +92,9 @@ function proxy(side, targetPort) {
       res.end(status === 302 ? '<a href="/signin">Sign in</a>' : JSON.stringify({ error: status === 429 ? 'rate-limited' : 'refused', message: 'No.' }));
       return;
     }
-    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: req.url, headers: req.headers }, (answer) => {
+    // as the web server in front of the site does: kiln.nexus/api/... is the service's one API path
+    const to = side === 'api' && req.url.startsWith('/api/') ? `/kiln/crucible${req.url}` : req.url;
+    const up = http.request({ host: '127.0.0.1', port: targetPort(), method: req.method, path: to, headers: req.headers }, (answer) => {
       entry.status = answer.statusCode;
       res.writeHead(answer.statusCode, answer.headers);
       if (fault?.kind !== 'cut') { answer.pipe(res); return; }
@@ -229,7 +231,7 @@ const ok = (r, what) => {
   throw new Error(`${what}: ${r.status} ${r.body.toString('utf8').slice(0, 900)}`);
 };
 /** The mod site's API (kiln.nexus). */
-const api = async (method, p, { token, cookie, body } = {}) => request(method, servicePort, `/api/v1${p}`, {
+const api = async (method, p, { token, cookie, body } = {}) => request(method, servicePort, `/kiln/crucible/api/v1${p}`, {
   headers: { host: hosts.mods, ...(token && { authorization: `Bearer ${token}` }), ...(cookie && { cookie: `__Host-kiln=${cookie}`, origin: modOrigin }), ...(body && { 'content-type': 'application/json' }) },
   body: body ? JSON.stringify(body) : null,
 });
