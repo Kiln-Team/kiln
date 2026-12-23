@@ -437,7 +437,7 @@ interface InstallMock {
   set: (key: string, patch: Record<string, unknown>) => void;
   calls: () => { command: string; args: Record<string, unknown> }[];
   server: { restart: (id: string, notLoaded?: string[], quiet?: string[]) => void; problem: (kind: string | null) => void; settingsDiffer: (on: boolean) => void; added: (on: boolean) => void;
-    pulled: (on: boolean) => void };
+    pulled: (on: boolean) => void; dropped: (id: string, by: string) => void; takenDown: (on: boolean) => void };
 }
 type Win = { __kilnInstallMock: InstallMock; __kilnInstallSeed?: unknown; __kilnDailyMs?: number };
 
@@ -770,6 +770,82 @@ test("an update that brought a mod: What changed lists it, and going back says t
   await expect(page.getByTestId("server-report")).toContainText("Loaded at the last start: Isle Guard 1.0.0");
 });
 
+test("an update that takes a mod out: the row, the report, What changed and the way back say which and why", async ({ page }) => {
+  await mods(page);
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.dropped("tide-clock", "isle-guard"));
+  await serverRow(page, "isle-guard").getByTestId("row-update").click();
+  const says = "No longer part of it, so it comes off the server: Tide Clock";
+  await expect(serverRow(page, "tide-clock").getByTestId("row-pending")).toContainText(says);
+  await restart(page, "lab");
+  await expect(page.getByTestId("server-report")).toContainText(says);
+  await page.getByTestId("what-changed").click();
+  await expect(page.getByTestId("history-entry").first()).toContainText(says);
+  await expect(page.getByTestId("history-window")).not.toContainText("because the update added it");
+  await page.keyboard.press("Escape");
+  await page.getByRole("table", { name: "Server mods" }).getByText("isle-guard", { exact: true }).first().click();
+  await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
+  const back = page.getByTestId("server-back-window");
+  await expect(back).toContainText("Isle Guard goes back to 1.0.0.");
+  await expect(back).toContainText("Brought back, because the update took it out: Tide Clock");
+});
+
+/** What waits for a restart, and what was there before an update, was taken down on its site. */
+const takenDown = (page: Page) => page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.takenDown(true));
+
+test("an update taken down while it waits for a restart is taken back, and the page and What changed say so", async ({ page }) => {
+  await mods(page);
+  await serverRow(page, "isle-guard").getByTestId("row-update").click();
+  await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
+  // the server does not answer: it still waits there, and says what to do
+  await takenDown(page);
+  await trouble(page, "silent");
+  await reopen(page, "/servers/lab/mods");
+  const pending = page.getByTestId("server-pending");
+  await expect(pending).toContainText("This update was taken down. Take it back before the server restarts.");
+  await expect(pending).not.toContainText("Live at the next restart");
+  await expect(pending.getByRole("button", { name: "Take it back" })).toBeVisible();
+  await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toContainText("This update was taken down.");
+
+  await trouble(page, null);
+  await reopen(page, "/servers/lab/mods");
+  const report = page.getByTestId("server-report");
+  await expect(report).toContainText("Isle Guard 1.1.0 · This update was taken down before the server restarted, so Kiln took it back.");
+  await expect(pending).toHaveCount(0);
+  await expect(serverRow(page, "isle-guard")).toContainText("1.0.0");
+  await page.getByTestId("what-changed").click();
+  const entry = page.getByTestId("history-entry").first();
+  await expect(entry).toContainText("so Kiln took it back");
+  await expect(entry).toContainText("Undone");
+  await expect(entry.getByRole("button")).toHaveCount(0);
+});
+
+test("the daily check takes back what was taken down on every server, and names the server and the mods", async ({ page }) => {
+  await mods(page);
+  await serverRow(page, "isle-guard").getByTestId("row-update").click();
+  await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
+  await quiet(page);
+  await takenDown(page);
+  await page.evaluate(async () => {
+    const flows = (await import("/src/modInstall/flows.ts" as string)) as unknown as { runAutomatic: (qc: unknown, gameId: string) => Promise<void> };
+    await flows.runAutomatic({ invalidateQueries: async () => {} }, "client-steam");
+  });
+  const said = page.locator(".k-toast").filter({ hasText: "so Kiln took it back" });
+  await expect(said).toHaveCount(1);
+  await expect(said).toContainText("Isle Guard 1.1.0");
+});
+
+test("a server does not go back to a version that was taken down since", async ({ page }) => {
+  await mods(page);
+  await serverRow(page, "isle-guard").getByTestId("row-update").click();
+  await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
+  await restart(page, "lab");
+  await takenDown(page);
+  await page.getByTestId("what-changed").click();
+  await page.getByTestId("history-entry").first().getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Isle Guard 1.0.0 was taken down, so Kiln doesn't put it back on the server." })).toBeVisible();
+  expect((await asked(page, "mod_updates_server_back")).length).toBe(0);
+});
+
 test("several servers update by themselves: one message for all of them", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as Win;
@@ -913,6 +989,29 @@ test("on a server over SSH the warning is there, and no button that nothing coul
   await expect(line.getByRole("button")).toHaveCount(0);
 });
 
+test("on a server over SSH the update's own way back is offered for a version taken down, and Remove is not", async ({ page }) => {
+  await withSite(page);
+  await mods(page, "frostwood", "?servers=3");
+  await serverRow(page, "isle-guard").getByTestId("row-update").click();
+  await expect(serverRow(page, "isle-guard").getByTestId("row-pending")).toBeVisible();
+  await page.evaluate(async () => {
+    const api = (await import("/src/modInstall/api.ts" as string)) as unknown as { history: (p: string) => Promise<{ changes: { from: unknown }[] }[]> };
+    const from = (await api.history("@server.frostwood"))[0].changes[0].from;
+    (window as unknown as { __kilnInstallSeed: { site: { notes: unknown[] } } }).__kilnInstallSeed.site.notes.push(
+      { key: "kiln/isle-guard", version: "1.1.0", name: "Isle Guard", pulled: "harmful", goBack: from });
+  });
+  await restart(page, "frostwood");
+  const line = serverRow(page, "isle-guard").getByTestId("site-row");
+  await expect(line).toContainText("May be harmful", { timeout: 10_000 });
+  await expect(line.getByRole("button")).toHaveText(["Go back to 1.0.0"]);
+  await page.getByRole("table", { name: "Server mods" }).getByText("isle-guard", { exact: true }).first().click();
+  const note = page.getByRole("complementary", { name: "Selected mod" }).getByTestId("site-note");
+  await expect(note).toContainText("Go back to 1.0.0. Kiln doesn't remove it by itself.");
+  await expect(note).not.toContainText("or remove it");
+  await line.getByTestId("site-goback").click();
+  await expect(toastWith(page, "Going back at the next restart: Isle Guard 1.0.0")).toBeVisible();
+});
+
 test("a rented server: a version taken down after the download is not written", async ({ page }) => {
   await open(page, "/servers");
   const id = await linkRented(page);
@@ -934,6 +1033,57 @@ test("a rented server: a version taken down after the download is not written", 
   await expect(toastWith(page, "The change was not written")).toBeVisible();
   await expect(page.getByTestId("rented-plan")).toHaveCount(0);
   expect((await asked(page, "mod_updates_server_written")).length).toBe(0);
+});
+
+test("a rented server: what a player leaves out stays as it is, its dropped mod too, and is not counted as written", async ({ page }) => {
+  await open(page, "/servers");
+  const id = await linkRented(page);
+  await mocks(page, ({ m, u }) => {
+    const sid = decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]);
+    for (const [mod, name] of [["isle-guard", "Isle Guard"], ["ember-lamps", "Ember Lamps"], ["tide-clock", "Tide Clock"]]) {
+      const old = m.addLibraryMod("kiln", { id: mod, name, version: "1.0.0", side: "server", clients: "none" });
+      if (mod !== "tide-clock") m.addLibraryMod("kiln", { id: mod, name, version: "1.1.0", side: "server", clients: "none" });
+      u.source("kiln", mod, `example-org/${mod}`, mod === "tide-clock" ? "1.0.0" : "1.1.0");
+      m.rentedMod(sid, { id: mod, version: "1.0.0", folder: mod, enabled: true, clients: null, state: null, kind: "kiln", source: old,
+        effects: mod === "isle-guard" ? { changesCharacters: "It marks every joining character." } : null });
+    }
+  });
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.dropped("tide-clock", "isle-guard"));
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
+  await expect(page.getByTestId("update-all")).toHaveText("Update all (2)", { timeout: 8000 });
+  await page.getByTestId("update-all").click();
+  await page.getByTestId("update-go").click();
+  const ask = page.getByTestId("mods-ask");
+  await expect(ask).toContainText("It marks every joining character.");
+  await page.getByTestId("ask-keep").click();
+  const plan = page.getByTestId("rented-plan");
+  await expect(plan).toContainText("ember-lamps");
+  await expect(plan).not.toContainText("isle-guard");
+  await expect(plan).not.toContainText("tide-clock");
+  await page.getByTestId("rented-write").click();
+  await expect.poll(async () => (await asked(page, "mod_updates_server_written")).map((a) => (a.ready as { mods: { id: string }[] }[]).flatMap((r) => r.mods.map((x) => x.id))))
+    .toEqual([["ember-lamps"]]);
+});
+
+test("a rented server: a backup with a version that was taken down since is not put back", async ({ page }) => {
+  await open(page, "/servers");
+  const id = await linkRented(page);
+  await mocks(page, ({ m, u }) => {
+    const sid = decodeURIComponent(location.hash.replace(/^#\/servers\//, "").split(/[/?]/)[0]);
+    const old = m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.0.0", side: "server", clients: "none" });
+    m.addLibraryMod("kiln", { id: "isle-guard", name: "Isle Guard", version: "1.1.0", side: "server", clients: "none" });
+    u.source("kiln", "isle-guard", "example-org/isle-guard", "1.1.0");
+    m.rentedMod(sid, { id: "isle-guard", version: "1.0.0", folder: "isle-guard", enabled: true, clients: null, state: null, kind: "kiln", source: old });
+  });
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
+  await page.locator("li[data-folder=isle-guard]").getByTestId("row-update").click({ timeout: 10_000 });
+  await page.getByTestId("rented-write").click();
+  await expect.poll(async () => (await asked(page, "mod_updates_server_written")).length).toBe(1);
+  await takenDown(page);
+  await page.getByTestId("what-changed").click();
+  await page.getByTestId("history-entry").first().getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Isle Guard 1.0.0 was taken down, so Kiln doesn't put it back on the server." })).toBeVisible();
+  await expect(page.getByTestId("rented-plan")).toHaveCount(0);
 });
 
 // ---- pictures

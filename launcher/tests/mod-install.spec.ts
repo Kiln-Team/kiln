@@ -533,6 +533,8 @@ test("a server on another computer is a place too, and a new mod goes there the 
 
 for (const [what, trouble, says] of [
   ["that does not answer", { kind: "silent", message: "no answer" }, "The server doesn't answer. Check that it runs and that you can reach it, then try again."],
+  ["that takes this kind of mod only on its own page", { kind: "ownPage", message: "own page", name: "Night Lamp" },
+    "Kiln can't add Night Lamp to a server on another computer from here. That server's Mods page says how."],
   ["with a copy put there by hand", { kind: "byHand", message: "by hand", name: "Night Lamp" },
     "Night Lamp was put on this server by hand. Update it from the server's mod list, which asks first."],
 ] as const) {
@@ -547,6 +549,29 @@ for (const [what, trouble, says] of [
     await expect(inside(page, "mi-go")).toHaveText("Install");
   });
 }
+
+test("a server is asked about its own Kiln: what nobody can tell is said of the server, not of the game", async ({ page }) => {
+  await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true, unknownFit: true } } } } });
+  await inside(page, "mi-into-server-frostwood").click();
+  await expect(row(page)).toContainText("Kiln can't tell whether Night Lamp 1.0.0 fits this server.");
+});
+
+test("a server that only its own page changes is named, beside those a mod can go to", async ({ page }) => {
+  await open(page, { start: [], query: "&servers=3" });
+  await page.evaluate(() => { location.hash = "#/servers"; });
+  await page.getByTestId("control-open").click();
+  const d = page.getByRole("dialog", { name: "Link a remote Kiln server" });
+  await d.getByTestId("control-host").fill("srv1.example.com:15637");
+  await d.getByTestId("control-user").fill("owner");
+  await d.getByTestId("control-password").fill("s3cret-pass-word");
+  await d.getByTestId("control-connect").click();
+  await d.getByTestId("control-link").click();
+  await expect(page.getByTestId("control-server")).toBeVisible();
+  await arrive(page, A);
+  await expect(inside(page, "mi-away")).toHaveText("These servers get their mods on their own pages: Island B");
+  await expect(inside(page, "mi-into-server-frostwood")).toBeVisible();
+  await expect(inside(page, "mi-into-server-island-b")).toHaveCount(0);
+});
 
 // ---------------------------------------------------------------- the Deck, with a controller
 

@@ -98,13 +98,20 @@ async function seek(page: Page, selector: string) {
     el.dataset.seek ??= String(Math.random()).slice(2);
     return { stop: el.dataset.seek, found: el.matches(s) };
   }, selector);
-  const moves: Moves = new Map();
+  let moves: Moves = new Map();
   let now = await here();
-  for (let step = 0; step < 250 && !now.found; step++) {
+  for (let press = 0, again = 0; press < 250 && !now.found; press++) {
     const known = moves.get(now.stop) ?? new Map<string, string>();
     moves.set(now.stop, known);
     const way = WAYS.find((w) => !known.has(w)) ?? towardsUntried(moves, now.stop);
-    if (!way) break;
+    if (!way) {
+      // (a screen that was still filling up: what is there now is walked once more)
+      if (++again > 3) break;
+      await page.waitForTimeout(700);
+      moves = new Map();
+      now = await here();
+      continue;
+    }
     await pad(page, way);
     const next = await here();
     known.set(way, next.stop);
@@ -113,10 +120,17 @@ async function seek(page: Page, selector: string) {
   await expect.poll(() => at(page, selector), { message: `the D-pad reaches ${selector}` }).toBe(true);
 }
 
+/** One press of RB or LB, until the screen it opens is there: on a slow machine the next press would run past it. */
+async function step(page: Page, button: string) {
+  const was = await screen(page);
+  await pad(page, button);
+  // (at the end of the row nothing opens)
+  await expect.poll(async () => ![was, null].includes(await screen(page)), { timeout: 5000 }).toBe(true).catch(() => {});
+}
 /** RB (or LB) until that screen. */
 async function tab(page: Page, name: string) {
   for (const button of ["rb", "lb"])
-    for (let i = 0; i < 10 && (await screen(page)) !== name; i++) await pad(page, button);
+    for (let i = 0; i < 10 && (await screen(page)) !== name; i++) await step(page, button);
   await expect.poll(() => screen(page)).toBe(name);
 }
 
