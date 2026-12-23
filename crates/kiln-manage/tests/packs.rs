@@ -1221,7 +1221,7 @@ impl Shelf {
 impl LinkedSource for Shelf {
     fn look(&self, _: &str, needs: &[linked::Need]) -> kiln_manage::Result<Vec<(ModKind, String, String)>> {
         self.note("look", needs.iter().map(|n| n.m.id.clone()));
-        Ok(needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "it was taken down".into())).collect())
+        Ok(needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect())
     }
     fn fetch(&self, dirs: &DataDirs, _: &str, needs: &[linked::Need], _: &mut dyn Progress) -> kiln_manage::Result<()> {
         self.note("fetch", needs.iter().map(|n| n.m.id.clone()));

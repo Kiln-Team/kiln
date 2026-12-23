@@ -455,7 +455,7 @@ impl World {
 
     pub fn with_site<T>(&self, site: Nexus, running: bool, f: impl FnOnce(&Ctx, &Nexus) -> T) -> T {
         let running: &dyn Fn(&GameInstall) -> crate::Result<bool> = if running { &RUNNING } else { &CLOSED };
-        let ctx = Ctx { dirs: &self.b.dirs, game: Some(&self.game), github: &self.b.site, nexus: None, crucible: None, running, site: Some(&site) };
+        let ctx = Ctx { dirs: &self.b.dirs, game: Some(&self.game), github: &*self.b.site, nexus: None, crucible: None, running, site: Some(&site) };
         f(&ctx, &site)
     }
 

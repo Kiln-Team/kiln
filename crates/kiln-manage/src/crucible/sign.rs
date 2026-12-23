@@ -69,8 +69,8 @@ pub fn open(envelope: &[u8], keys: &[PublicKey]) -> Result<(PackIndex, serde_jso
         .map_err(|_| refused("the signature does not match"))?;
     let value: serde_json::Value = serde_json::from_slice(&payload).map_err(|_| refused("the payload is no JSON"))?;
     match value.get("format").and_then(|v| v.as_u64()) {
-        Some(2) => {}
-        Some(n) if n > 2 => return Err(Error::new(ErrorCode::Unsupported, format!("This pack uses format {n}, newer than this Kiln: update Kiln."))),
+        Some(2 | 3) => {}
+        Some(n) if n > 3 => return Err(Error::new(ErrorCode::Unsupported, format!("This pack uses format {n}, newer than this Kiln: update Kiln."))),
         _ => return Err(Error::new(ErrorCode::Schema, "This pack's index is not format 2.")),
     }
     let index: PackIndex = serde_json::from_value(value.clone()).map_err(|e| Error::new(ErrorCode::Schema, format!("This pack's index cannot be read: {e}")))?;
@@ -168,7 +168,7 @@ mod tests {
         let s = Signer::new(7);
         let bad = serde_json::json!({ "format": 2, "kind": "pack", "id": "../x", "name": "x", "version": "1.0.0", "mods": [] }).to_string();
         assert!(open(s.envelope(bad.as_bytes()).as_bytes(), std::slice::from_ref(&s.key)).is_err());
-        let newer = serde_json::json!({ "format": 3, "kind": "pack" }).to_string();
+        let newer = serde_json::json!({ "format": 4, "kind": "pack" }).to_string();
         assert_eq!(open(s.envelope(newer.as_bytes()).as_bytes(), std::slice::from_ref(&s.key)).unwrap_err().code, ErrorCode::Unsupported);
     }
 

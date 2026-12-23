@@ -214,7 +214,7 @@ impl PackMod {
 
 /// The version and name the pack recorded for each of `mods`: an entry whose files name neither (an add-on,
 /// crate::addons) gets them, so it is the entry the pack's profile names.
-pub(super) fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
+pub(crate) fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
     crate::library::ImportHints { entries: mods.map(|m| (m.library_ref(), m.name.clone())).collect(), ..Default::default() }
 }
 

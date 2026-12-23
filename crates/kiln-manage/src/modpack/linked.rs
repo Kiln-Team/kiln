@@ -32,8 +32,8 @@ pub struct Need<'a> {
 
 /// Where linked mods come from. `pack` is the pack's name, for messages.
 pub trait LinkedSource {
-    /// Looks all of them up; nothing is downloaded. -> each that can't be had, by kind and id, with why in a sentence
-    /// part for the player. An error: nothing could be found out, so nothing is installed.
+    /// Looks all of them up; nothing is downloaded. -> each that can't be had, by kind and id, with why as a word
+    /// ([`plain`]). An error: nothing could be found out, so nothing is installed.
     fn look(&self, pack: &str, needs: &[Need]) -> Result<Vec<(ModKind, String, String)>>;
     /// Puts them all into the Library, each checked against what the pack says of it (after [`LinkedSource::look`] found
     /// all of them). Nothing of a file that is not as said stays.
@@ -78,7 +78,7 @@ pub struct CantHave {
     pub id: String,
     pub name: String,
     pub version: String,
-    /// Why, when a source was asked; empty without one.
+    /// Why, as a word ([`plain`]), when a source was asked; empty without one.
     #[serde(default)]
     pub why: String,
     /// The pack marks it optional: the player may go on without it.
@@ -86,6 +86,20 @@ pub struct CantHave {
     /// Other versions of it the Library has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub have: Vec<String>,
+}
+
+/// A source's word for why a mod can't be had, as a part of an English sentence (the launcher has its own words for
+/// each).
+pub fn plain(why: &str) -> &str {
+    match why {
+        "taken-down" => "it was taken down",
+        "harmful" => "it may be harmful",
+        "withdrawn" => "its author withdrew it",
+        "on-hold" => "it is on hold",
+        "gone" => "it isn't there any more",
+        "other-file" => "its file isn't the one the pack names",
+        other => other,
+    }
 }
 
 fn name_of(m: &PackMod) -> String {
@@ -118,7 +132,7 @@ fn listed(mods: &[CantHave]) -> String {
                 s.push_str(&format!(" (your Library has {})", m.have.join(", ")));
             }
             if !m.why.is_empty() {
-                s.push_str(&format!(": {}", m.why));
+                s.push_str(&format!(": {}", plain(&m.why)));
             }
             s
         })

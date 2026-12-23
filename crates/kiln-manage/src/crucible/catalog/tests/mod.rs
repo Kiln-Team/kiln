@@ -10,6 +10,7 @@ mod fixtures;
 mod hosts;
 mod install;
 mod keys;
+mod packs;
 mod records;
 mod server;
 mod site;
@@ -105,7 +106,7 @@ pub struct Bench {
     /// The data folder's parent: removed with the bench.
     _tmp: crate::library::TempDir,
     pub dirs: DataDirs,
-    pub site: Site,
+    pub site: Arc<Site>,
     pub clock: Arc<AtomicI64>,
 }
 
@@ -113,13 +114,13 @@ impl Bench {
     pub fn new(name: &str) -> Bench {
         let tmp = crate::library::TempDir::new(&std::env::temp_dir(), &format!("kiln-catalog-{name}")).unwrap();
         let dirs = DataDirs::at(tmp.path().join("data"));
-        Bench { _tmp: tmp, dirs, site: Site::default(), clock: Arc::new(AtomicI64::new(NOW)) }
+        Bench { _tmp: tmp, dirs, site: Arc::default(), clock: Arc::new(AtomicI64::new(NOW)) }
     }
 
     /// A client as a build would make it, but trusting the test key and reading the test's clock.
     pub fn client(&self) -> Client<'_> {
         let clock = self.clock.clone();
-        Client::new(&self.dirs, &self.site, &self.site, &self.site)
+        Client::new(&self.dirs, &*self.site, &*self.site, &*self.site)
             .with_keys_for_tests(test_keys())
             .with_clock_for_tests(move || clock.load(Ordering::SeqCst))
             .with_version_for_tests("0.2.0-dev.33.26")
