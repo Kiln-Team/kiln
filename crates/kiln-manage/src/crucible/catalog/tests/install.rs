@@ -23,11 +23,11 @@ fn link(slug: &str, mv: Option<&str>) -> ModLink {
 const DAY: i64 = 24 * HOUR;
 
 impl World {
-    fn look(&self, slug: &str, mv: Option<&str>) -> Looked {
+    pub(super) fn look(&self, slug: &str, mv: Option<&str>) -> Looked {
         install::look(&self.site(), &link(slug, mv))
     }
 
-    fn found(&self, slug: &str, mv: Option<&str>) -> Box<Found> {
+    pub(super) fn found(&self, slug: &str, mv: Option<&str>) -> Box<Found> {
         match self.look(slug, mv) {
             Looked::Found(f) => f,
             other => panic!("not found: {other:?}"),
@@ -49,7 +49,7 @@ impl World {
         self.with_ctx(false, |ctx, _| install::install(ctx, &plan, confirmed, &mut NoProgress).unwrap())
     }
 
-    fn downloads(&self) -> usize {
+    pub(super) fn downloads(&self) -> usize {
         self.b.site.urls().iter().filter(|u| u.starts_with("https://cdn.frostdev.io/f/")).count()
     }
 
@@ -612,7 +612,7 @@ fn a_name_of_nothing_is_the_address() {
 
 impl World {
     /// A server on this PC, with a Kiln that says no version (so nothing is ruled out).
-    fn server(&self) -> ServerInstance {
+    pub(super) fn server(&self) -> ServerInstance {
         let dir = self.game.path.parent().unwrap().join("server");
         std::fs::create_dir_all(dir.join("kiln")).unwrap();
         std::fs::write(dir.join("kiln/kiln-core.dll"), b"core").unwrap();
@@ -624,13 +624,13 @@ impl World {
         }
     }
 
-    fn on_server(&self, to: &ServerInstance, slug: &str) -> (ServerView, ServerPlan) {
+    pub(super) fn on_server(&self, to: &ServerInstance, slug: &str) -> (ServerView, ServerPlan) {
         let found = self.found(slug, None);
         self.with_ctx(false, |ctx, site| server::view(ctx, site, &found, to).unwrap())
     }
 
     /// The window's button, then the server's own add flow.
-    fn onto(&self, to: &ServerInstance, slug: &str, options: AddOptions) -> crate::Result<()> {
+    pub(super) fn onto(&self, to: &ServerInstance, slug: &str, options: AddOptions) -> crate::Result<()> {
         let (_, plan) = self.on_server(to, slug);
         let refs = self.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap());
         add_with(&self.b.dirs, to, &refs, options, &mut NoProgress).map(drop)
@@ -659,10 +659,11 @@ fn a_mod_goes_onto_a_server_through_its_own_add_flow() {
     assert!(matches!(view.row, Row::Same { .. }), "{:?}", view.row);
     assert!(plan.is_empty());
 
+    // an older copy goes the update's way (server.rs), not through the add flow
     w.publish(new("lamps", "1.1.0", &["lamp"]));
-    assert_eq!(w.on_server(&to, "lamps").0.row, Row::Older { have: "1.0.0".into() });
-    w.onto(&to, "lamps", AddOptions::default()).unwrap();
-    assert!(matches!(w.on_server(&to, "lamps").0.row, Row::Same { .. }));
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert_eq!((view.row, view.update), (Row::Older { have: "1.0.0".into() }, true));
+    assert!(plan.update.is_some() && plan.versions().is_empty());
 }
 
 #[test]

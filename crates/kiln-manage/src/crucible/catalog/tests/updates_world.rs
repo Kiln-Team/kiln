@@ -69,13 +69,15 @@ pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
 /// what the first one's manifest says it needs.
-fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[&str]) -> Vec<u8> {
+fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[&str], side: &str) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
     for (i, id) in mods.iter().enumerate() {
         let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
-        let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": "both",
+        // (only a mod the server alone runs says so in its file: what a link's window shows comes from the record)
+        let side = if side == "server" { "server" } else { "both" };
+        let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
         if i == 0 && !depends.is_empty() {
             manifest["dependencies"] = depends.iter().map(|d| (d.to_string(), json!("*"))).collect::<serde_json::Map<_, _>>().into();
@@ -223,7 +225,7 @@ impl World {
         let needs: Vec<&str> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| *m).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
-            None => zip_of(v.mods, v.version, v.project, v.own, &needs),
+            None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side),
         };
         let named = |m: &str| if v.capitals { m.to_uppercase() } else { v.listed.unwrap_or(m).to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
@@ -353,7 +355,7 @@ impl World {
     /// `depends`: what the first mod says it needs.
     pub fn from_file_that_needs(&self, mods: &[&str], version: &str, salt: &str, depends: &[&str]) -> Vec<LibraryRef> {
         let path = self.b.dirs.root.parent().unwrap().join(format!("file-{}-{version}-{salt}.zip", mods[0]));
-        std::fs::write(&path, zip_of(mods, version, salt, &[], depends)).unwrap();
+        std::fs::write(&path, zip_of(mods, version, salt, &[], depends, "both")).unwrap();
         let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
         let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
         for r in &refs {

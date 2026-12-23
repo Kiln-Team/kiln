@@ -11,6 +11,7 @@ mod hosts;
 mod install;
 mod keys;
 mod records;
+mod server;
 mod site;
 mod updates;
 mod updates_edges;

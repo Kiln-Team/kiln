@@ -1,21 +1,24 @@
-//! Installing one mod from its link onto a server on this PC: what the site's mod means for that server ([`view`]), and
-//! the download into the Library ([`fetch`]). Putting it on the server is the server's own add flow, with its own
-//! questions (`server::add`): nothing here writes into a server's folder.
+//! Installing one mod from its link onto a server: what the site's mod means for that server ([`view`]). Where the
+//! server has an older version, and on a server on another computer, the button's plan is the update's own
+//! ([`crate::updates::apply::server`]): settings are kept, there is a way back, and parts the new version dropped are
+//! taken off. Else (a server on this PC that has none of it, or a copy the update leaves alone) the download goes into
+//! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
+//! here writes into a server's folder.
 
-use super::install::{Also, Copies, FilePart, Found, From, Row, Stopped, changed, has_core, key};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, has_core, key};
 use super::updates::{Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
-use crate::profile::{Profile, ProfileMod, ProfileMods};
-use crate::server::ServerMod;
-use crate::server::instance::ServerInstance;
+use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::Progress;
-use crate::updates::apply::{Ctx, SiteSteps, Source, installed_kiln, newer, shown};
+use crate::updates::apply::server::{self as updates, Host, Live, Reach};
+use crate::updates::apply::{Ctx, Plan, Runtime, SiteSteps, Source, installed_kiln, newer, shown};
 use crate::updates::github_select::{self, Declared};
 use crate::updates::status::Compatibility;
 use crate::{Error, ErrorCode, Result};
 use serde::Serialize;
+use serde_json::Value;
 
 /// What the window says about one server.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -25,6 +28,8 @@ pub struct ServerView {
     pub row: Row,
     pub also: Vec<Also>,
     pub parts: Vec<FilePart>,
+    /// Mods the server has that the new version no longer holds.
+    pub leaves: Vec<String>,
     /// Only the game runs this download: a server takes none of it.
     pub game_only: bool,
     /// Mods of the download that run in the game too: whoever joins may need them.
@@ -35,13 +40,19 @@ pub struct ServerView {
     pub download_bytes: u64,
     /// The server runs.
     pub running: bool,
+    /// It goes the update's way, not the server's add flow.
+    pub update: bool,
+    /// Why the server cannot take it now, as its updates say it (`{kind, message, said}`), for the window's own words.
+    pub trouble: Option<Value>,
 }
 
-/// What [`fetch`] brings into the Library.
+/// What the button does for one server.
 #[derive(Debug, Clone)]
 pub struct ServerPlan {
     pub server: String,
-    /// The mods the server gets, the link's own first.
+    /// The update's plan, when it goes that way.
+    pub update: Option<Plan>,
+    /// The mods the server's add flow gets, the link's own first.
     mods: Vec<(ModKind, String)>,
     /// From the site: a mod's name and its version there.
     site: Vec<(String, Source)>,
@@ -51,10 +62,11 @@ pub struct ServerPlan {
 
 impl ServerPlan {
     pub fn is_empty(&self) -> bool {
-        self.mods.is_empty()
+        self.mods.is_empty() && self.update.is_none()
     }
 
-    /// The site's versions in it, each once: what to count once the server has them.
+    /// The site's versions the add flow is given, each once: what to count once the server has them. (The update's way
+    /// counts its own.)
     pub fn versions(&self) -> Vec<String> {
         let mut out: Vec<String> = self.site.iter().filter_map(|(_, s)| match s {
             Source::Catalog { version_id, .. } => Some(version_id.clone()),
@@ -66,54 +78,125 @@ impl ServerPlan {
     }
 }
 
-fn kind_of(m: &ServerMod) -> ModKind {
-    m.kind.unwrap_or(ModKind::Kiln)
+/// One mod the server has.
+struct Has {
+    kind: ModKind,
+    id: String,
+    version: String,
+    enabled: bool,
+    /// The Library's copy it is, as far as known.
+    source: Option<LibraryRef>,
+    /// Somebody put it there (not known for a server over SSH).
+    by_hand: bool,
 }
 
-/// The server as the needed-mods walk reads a profile.
-fn as_profile(instance: &ServerInstance, have: &[ServerMod]) -> Profile {
-    let mut mods = ProfileMods::default();
-    for m in have {
-        mods.list_mut(kind_of(m)).push(ProfileMod {
-            id: m.id.clone(), version: m.version.clone().unwrap_or_default(), hash: String::new(), enabled: m.enabled,
-        });
+impl Has {
+    fn copy(&self) -> Have {
+        let r = self.source.clone().unwrap_or_else(|| LibraryRef { kind: self.kind, id: self.id.clone(), version: self.version.clone(), hash: String::new() });
+        Have { kind: self.kind, r, enabled: self.enabled }
     }
-    Profile {
-        format: 1, id: format!("@server.{}", instance.id), name: instance.name.clone(), created: String::new(), updated: String::new(),
-        generation: 0, notes: String::new(), mods, dropins: Vec::new(), dropins_engines: false, data_dir: Default::default(), server: None,
-        late: Vec::new(), mod_sets: Vec::new(), isolated_saves: false, companion_opt_outs: Vec::new(),
+
+    fn is(&self, kind: ModKind, id: &str) -> bool {
+        self.kind == kind && self.id.eq_ignore_ascii_case(id)
     }
 }
 
-/// Why the Kiln on the server rules the version out. A server with a Kiln Kiln cannot name is not ruled out.
-fn kiln_stops(ctx: &Ctx, instance: &ServerInstance, found: &Found, mods: &[(ModKind, String)]) -> Result<Option<Row>> {
-    let dir = instance.local_dir()?;
-    if !has_core(dir) {
-        return Ok(Some(Row::NoKiln));
+/// The server's folder on this PC, or what its Kiln.Admin says of it.
+fn mods_on(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Has>> {
+    let instance = host.instance();
+    if instance.local_dir().is_ok() {
+        return Ok(crate::server::control::mods(instance)?.into_iter().map(|m| Has {
+            kind: m.kind.unwrap_or(ModKind::Kiln), version: m.version.clone().unwrap_or_default(), enabled: m.enabled,
+            by_hand: m.source.is_none(), source: m.source, id: m.id,
+        }).collect());
     }
-    let game = GameInstall {
-        id: instance.id.clone(), kind: GameKind::Server, path: dir.to_path_buf(), exe: crate::game::SERVER_EXE.into(),
-        app_id: crate::SERVER_APP_ID, library: None, platform: if cfg!(windows) { Platform::Windows } else { Platform::Wine },
-        prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Native, source: "manual".into(),
-    };
-    let Some((version, has)) = installed_kiln(ctx.dirs, &game) else { return Ok(None) };
+    let profile = updates::there(ctx.dirs, host)?.profile;
+    Ok(ModKind::ALL.iter().flat_map(|kind| profile.mods.list(*kind).iter().map(|m| Has {
+        kind: *kind, id: m.id.clone(), version: m.version.clone(), enabled: m.enabled, by_hand: false,
+        source: (!m.hash.is_empty()).then(|| LibraryRef { kind: *kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }),
+    })).collect())
+}
+
+/// Whether the Kiln `has` takes every one of `mods`; the first that it does not.
+fn too_new(found: &Found, mods: &[(ModKind, String)], version: &str, has: &str) -> Option<Row> {
     for (kind, id) in mods {
         let Some(of) = of_record(&found.record, *kind, id) else { continue };
         let Some(api) = of.api.clone().or_else(|| found.record.api.clone()) else { continue };
         let declared = Declared { side: of.side, api_version: api.clone() };
-        if github_select::compatibility_for_kind(Some(&declared), &has, None, *kind) == Compatibility::Incompatible {
-            return Ok(Some(Row::NeedsKiln { api, has: version }));
+        if github_select::compatibility_for_kind(Some(&declared), has, None, *kind) == Compatibility::Incompatible {
+            return Some(Row::NeedsKiln { api, has: version.to_string() });
         }
     }
-    Ok(None)
+    None
 }
 
-/// What the window says about `instance`, and what its button brings into the Library before the server's add flow
-/// runs. Reads only.
+/// Why the server cannot take updates as it is, as its mod page is told.
+fn said_of(e: &Error) -> Value {
+    let of = |key: &str| e.detail.as_ref().map(|d| d[key].clone()).unwrap_or(Value::Null);
+    serde_json::json!({ "kind": of("server"), "message": e.message, "said": of("said") })
+}
+
+/// A server that doesn't answer is shown as that; nothing goes anywhere.
+fn silent(found: &Found, instance: &ServerInstance, why: Error) -> (ServerView, ServerPlan) {
+    let view = ServerView {
+        row: Row::New,
+        also: Vec::new(),
+        parts: found.parts(|_, _| None),
+        leaves: Vec::new(),
+        game_only: false,
+        players: Vec::new(),
+        trouble: Some(said_of(&why)),
+        stopped: Some(Stopped { message: why.message, page_url: None, again: true }),
+        new_owner: false,
+        withdrawn: found.record.withdrawn,
+        download_bytes: 0,
+        running: false,
+        update: true,
+    };
+    (view, ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new() })
+}
+
+/// Why the Kiln on the server rules the version out. A server with a Kiln Kiln cannot name is not ruled out.
+fn kiln_stops(ctx: &Ctx, host: &dyn Host, found: &Found, mods: &[(ModKind, String)]) -> Result<Option<Row>> {
+    let instance = host.instance();
+    if instance.runner != ServerRunner::Rented && instance.local_dir().is_ok() {
+        let dir = instance.local_dir()?;
+        if !has_core(dir) {
+            return Ok(Some(Row::NoKiln));
+        }
+        let game = GameInstall {
+            id: instance.id.clone(), kind: GameKind::Server, path: dir.to_path_buf(), exe: crate::game::SERVER_EXE.into(),
+            app_id: crate::SERVER_APP_ID, library: None, platform: if cfg!(windows) { Platform::Windows } else { Platform::Wine },
+            prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Native, source: "manual".into(),
+        };
+        return Ok(installed_kiln(ctx.dirs, &game).and_then(|(version, has)| too_new(found, mods, &version, &has)));
+    }
+    let games: Vec<Runtime> = updates::there(ctx.dirs, host)?.games;
+    let kiln = games.iter().find_map(|g| g.kiln.as_ref());
+    // (a rented server's copy here says its version; a server over SSH answered, so it has Kiln)
+    if kiln.is_none() && instance.runner == ServerRunner::Rented {
+        return Ok(Some(Row::NoKiln));
+    }
+    Ok(kiln.and_then(|(version, has)| too_new(found, mods, version, has)))
+}
+
+/// What the window says about `instance`, and what its button does. Reads only.
 pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) -> Result<(ServerView, ServerPlan)> {
+    view_on(ctx, site, found, &Live::new(instance.clone()))
+}
+
+/// [`view`] over the server as `host` reaches it.
+pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result<(ServerView, ServerPlan)> {
+    let instance = host.instance();
     let record = &found.record;
     let project = found.project.id.as_str();
-    let have = crate::server::control::mods(instance)?;
+    // only a server on this PC has an add flow of its own
+    let on_this_pc = instance.local_dir().is_ok() && !matches!(instance.runner, ServerRunner::Rented | ServerRunner::Control);
+    let have = match mods_on(ctx, host) {
+        Ok(have) => have,
+        Err(e) if !on_this_pc => return Ok(silent(found, instance, updates::reach(host).err().unwrap_or(e))),
+        Err(e) => return Err(e),
+    };
     let ledger = site.ledger();
     let receipts = site.receipts()?;
     let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
@@ -124,26 +207,29 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
     let side_of = |kind: ModKind, id: &str| of_record(record, kind, id).map_or(Side::Both, |of| of.side);
     let mods: Vec<(ModKind, String)> = all.iter().filter(|(k, id)| side_of(*k, id) != Side::Client).cloned().collect();
     let game_only = mods.is_empty();
-    let present: Vec<&ServerMod> = mods.iter()
-        .filter_map(|(k, id)| have.iter().find(|m| kind_of(m) == *k && m.id.eq_ignore_ascii_case(id)))
+    let present: Vec<&Has> = mods.iter().filter_map(|(k, id)| have.iter().find(|m| m.is(*k, id))).collect();
+    // copies of this project's earlier versions that the new one no longer has for a server
+    let dropped: Vec<&Has> = have.iter()
+        .filter(|m| !game_only && !mods.iter().any(|(k, id)| m.is(*k, id)))
+        .filter(|m| m.source.as_ref().is_some_and(|r| ledger.of(r).is_some_and(|c| c.project == project)))
         .collect();
-    let is_this = |m: &ServerMod| m.source.as_ref().is_some_and(|r| copies.is_this(r));
-    let version = |m: &ServerMod| m.source.as_ref().map_or_else(|| shown(m.version.as_deref().unwrap_or_default()), |r| copies.version(r));
+    let is_this = |m: &Has| m.source.as_ref().is_some_and(|r| copies.is_this(r));
+    let version = |m: &Has| m.source.as_ref().map_or_else(|| shown(&m.version), |r| copies.version(r));
     let held = site.held(record).is_some();
 
-    let changing: Vec<&ServerMod> = present.iter().copied().filter(|m| !is_this(m)).collect();
+    let changing: Vec<&Has> = present.iter().copied().filter(|m| !is_this(m)).chain(dropped.iter().copied()).collect();
     // (by hand: nothing says it is this project's)
     let other = changing.iter().find(|m| m.source.as_ref().is_none_or(|r| copies.elsewhere(site, r)));
     let mut row = if let Some(other) = other {
-        let have = shown(other.version.as_deref().unwrap_or_default());
-        let to = of_record(record, kind_of(other), &other.id).map_or_else(|| record.version.clone(), |of| of.version);
+        let have = shown(&other.version);
+        let to = of_record(record, other.kind, &other.id).map_or_else(|| record.version.clone(), |of| of.version);
         let from = other.source.as_ref().map_or(From::File, |r| copies.came_from(r));
         Row::Elsewhere { newer: newer(&have, &to), have, from }
     } else if let Some(old) = changing.first() {
         let older = old.source.as_ref().is_some_and(|r| copies.is_older(r, found.newest()));
         if older { Row::Newer { have: version(old) } } else { Row::Older { have: version(old) } }
     } else if let Some(first) = present.first().filter(|_| present.len() == mods.len()) {
-        Row::Same { key: key(kind_of(first), &first.id) }
+        Row::Same { key: key(first.kind, &first.id) }
     } else if !game_only && held {
         Row::InLibrary
     } else {
@@ -151,21 +237,58 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
     };
     if !game_only
         && !matches!(row, Row::Same { .. })
-        && let Some(no) = kiln_stops(ctx, instance, found, &mods)?
+        && let Some(no) = kiln_stops(ctx, host, found, &mods)?
     {
         row = no;
     }
     let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::NoKiln);
+    // the update's way: an older version there (never over a copy put there by hand), and everything on a server that
+    // has no add flow
+    let update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
+        && !changing.iter().any(|m| m.by_hand)));
 
-    let mut plan = ServerPlan { server: instance.id.clone(), mods: Vec::new(), site: Vec::new(), library: Vec::new() };
+    let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new() };
     let mut also = Vec::new();
+    let mut leaves = Vec::new();
     let mut stopped = None;
+    let mut trouble = None;
     let mut new_owner = false;
     let mut sizes: Vec<(String, u64)> = Vec::new();
-    if !settled {
+    if update {
+        let there = updates::there(ctx.dirs, host)?;
+        let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
+        let gone: Vec<Have> = dropped.iter().map(|m| m.copy()).collect();
+        let at = At { profile: &there.profile, games: &there.games, copies: &copies, present: &here, dropped: &gone };
+        let mut c = changes(ctx, site, found, &at, &mods, &all)?;
+        for m in &mut c.group.mods {
+            // (what is on the server is left where it is, and may be needed by those who join)
+            m.data_too_big = false;
+            m.shared_with_server |= there.players.contains(&(m.kind, m.id.clone()));
+        }
+        (also, new_owner, stopped) = (c.also, c.new_owner, c.stopped);
+        leaves = c.group.leaves.iter().map(|l| l.name.clone()).collect();
+        if stopped.is_none()
+            && let Some((why, said)) = cannot_now(host, &there.by_hand, &c.group, &found.title())?
+        {
+            (stopped, trouble) = (Some(why), said);
+        }
+        let downloads = |s: &Source| if let Source::Catalog { version_id, size, .. } = s { Some((version_id.clone(), *size)) } else { None };
+        sizes.extend(c.group.mods.iter().filter_map(|m| downloads(&m.source)));
+        sizes.extend(c.group.brings.iter().filter_map(|a| downloads(&a.source)));
+        sizes.retain(|(version, _)| !held || *version != record.id);
+        let empty = c.group.mods.is_empty() && c.group.brings.is_empty() && c.group.leaves.is_empty();
+        if stopped.is_none() && !empty {
+            sizes.sort();
+            sizes.dedup();
+            plan.update = Some(Plan {
+                profile: there.profile.id, groups: vec![c.group], blocked: Vec::new(), running: None, server_bound: false,
+                keeps_none: false, download_bytes: sizes.iter().map(|(_, size)| size).sum(),
+            });
+        }
+    } else if !settled {
         for (kind, id) in &mods {
             let Some(of) = of_record(record, *kind, id) else { continue };
-            let on_server = present.iter().find(|m| kind_of(m) == *kind && m.id.eq_ignore_ascii_case(id));
+            let on_server = present.iter().find(|m| m.is(*kind, id));
             if on_server.is_some_and(|m| is_this(m)) {
                 continue;
             }
@@ -209,33 +332,93 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) ->
     sizes.sort();
     sizes.dedup();
 
-    let parts = found.parts(|kind, id| changing.iter().find(|m| kind_of(m) == kind && m.id.eq_ignore_ascii_case(id)).map(|m| version(m)));
+    let parts = found.parts(|kind, id| changing.iter().find(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id)).map(|m| version(m)));
     let players = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
+    let running = host.running();
     let view = ServerView {
         row,
         also,
         parts,
+        leaves,
         game_only,
         players,
         stopped,
         new_owner,
         withdrawn: record.withdrawn,
         download_bytes: sizes.iter().map(|(_, size)| size).sum(),
-        running: crate::server::run::pid(instance).is_some(),
+        running,
+        update,
+        trouble,
     };
     Ok((view, plan))
 }
 
-/// Right after the button: what it brings now, if that is what the window `said` (as [`super::install::as_shown`]).
-pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance, said: &ServerView, yes: bool) -> Result<ServerPlan> {
-    let (now, plan) = view(ctx, site, found, instance)?;
-    let asks = now.new_owner || now.withdrawn || matches!(now.row, Row::Newer { .. } | Row::Elsewhere { .. });
-    let same = ServerView { running: said.running, download_bytes: said.download_bytes, ..now } == *said;
-    if !same || plan.is_empty() || (asks && !yes) { Err(changed()) } else { Ok(plan) }
+/// Why the update's way cannot take `group` to the server as it is now, in the words of a stopped window, and as the
+/// server's updates say it where they have words for it.
+fn cannot_now(host: &dyn Host, by_hand: &[(ModKind, String)], group: &crate::updates::apply::Group, name: &str)
+              -> Result<Option<(Stopped, Option<Value>)>> {
+    let touched = group.mods.iter().map(|m| (m.kind, &m.id, &m.name)).chain(group.leaves.iter().map(|l| (l.kind, &l.id, &l.name)));
+    if let Some((_, _, hand)) = touched.into_iter().find(|(kind, id, _)| by_hand.iter().any(|(k, i)| k == kind && i == *id)) {
+        let message = format!("{hand} was put on this server by hand. Update it from the server's mod list, which asks first.");
+        let said = serde_json::json!({ "kind": "byHand", "name": hand });
+        return Ok(Some((Stopped { message, page_url: None, again: false }, Some(said))));
+    }
+    match updates::reach(host) {
+        Err(e) => Ok(Some((Stopped { message: e.message.clone(), page_url: None, again: true }, Some(said_of(&e))))),
+        Ok(Reach::Staged) => {
+            let kinds = group.mods.iter().map(|m| m.kind).chain(group.brings.iter().map(|a| a.kind)).chain(group.leaves.iter().map(|l| l.kind));
+            let other = kinds.into_iter().any(|k| k != ModKind::Kiln);
+            // (a server on another computer is never known to be stopped, so nothing to say "stop it" about)
+            if other && host.instance().local_dir().is_err() {
+                let message = format!("A server on another computer gets {name} on its own page.");
+                let said = serde_json::json!({ "kind": "ownPage", "name": name });
+                return Ok(Some((Stopped { message, page_url: None, again: false }, Some(said))));
+            }
+            if other || (!group.leaves.is_empty() && !host.admin()?.has("update_remove")) {
+                let message = format!("{name} can only change while the server is stopped. Stop it, then try again.");
+                let said = serde_json::json!({ "kind": updates::trouble::NEEDS_STOP, "message": message, "said": null });
+                return Ok(Some((Stopped { message, page_url: None, again: true }, Some(said))));
+            }
+            Ok(None)
+        }
+        Ok(_) => Ok(None),
+    }
 }
 
-/// Brings what [`view`] planned into the Library (the engine's own download, checks and records). -> the entries to give
-/// the server's add flow.
+/// The server as the needed-mods walk reads a profile.
+fn as_profile(instance: &ServerInstance, have: &[Has]) -> crate::profile::Profile {
+    let mut mods = crate::profile::ProfileMods::default();
+    for m in have {
+        mods.list_mut(m.kind).push(crate::profile::ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: String::new(), enabled: m.enabled });
+    }
+    crate::profile::Profile {
+        format: 1, id: updates::profile_id(&instance.id), name: instance.name.clone(), created: String::new(), updated: String::new(),
+        generation: 0, notes: String::new(), mods, dropins: Vec::new(), dropins_engines: false, data_dir: Default::default(), server: None,
+        late: Vec::new(), mod_sets: Vec::new(), isolated_saves: false, companion_opt_outs: Vec::new(),
+    }
+}
+
+/// Right after the button: what it does now, if that is what the window `said` (as [`super::install::as_shown`]).
+pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance, said: &ServerView, yes: bool) -> Result<ServerPlan> {
+    as_shown_on(ctx, site, found, &Live::new(instance.clone()), said, yes)
+}
+
+/// [`as_shown`] over the server as `host` reaches it.
+pub fn as_shown_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host, said: &ServerView, yes: bool) -> Result<ServerPlan> {
+    let (now, mut plan) = view_on(ctx, site, found, host)?;
+    let asks = now.new_owner || now.withdrawn || matches!(now.row, Row::Newer { .. } | Row::Elsewhere { .. });
+    let same = ServerView { running: said.running, download_bytes: said.download_bytes, ..now } == *said;
+    if !same || plan.is_empty() || (asks && !yes) {
+        return Err(changed());
+    }
+    if yes {
+        plan.update = plan.update.map(|p| confirmed(&p));
+    }
+    Ok(plan)
+}
+
+/// Brings what [`view`] planned for the add flow into the Library (the engine's own download, checks and records). -> the
+/// entries to give the server's add flow.
 pub fn fetch(ctx: &Ctx, site: &Site, plan: &ServerPlan, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let mut entries = plan.library.clone();
     let mut had: Vec<&str> = Vec::new();

@@ -356,13 +356,13 @@ impl View {
 }
 
 #[derive(Clone)]
-struct Have {
-    kind: ModKind,
-    r: LibraryRef,
-    enabled: bool,
+pub(super) struct Have {
+    pub kind: ModKind,
+    pub r: LibraryRef,
+    pub enabled: bool,
 }
 
-fn have(profile: &Profile, kind: ModKind, id: &str) -> Option<Have> {
+pub(super) fn have(profile: &Profile, kind: ModKind, id: &str) -> Option<Have> {
     entry(profile, kind, id).map(|m: &ProfileMod| Have {
         kind,
         r: LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() },
@@ -423,6 +423,103 @@ pub(super) fn key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
+/// What a download changes among the mods of a profile, or of a server read as one.
+pub(super) struct Changes {
+    pub group: Group,
+    pub also: Vec<Also>,
+    pub stopped: Option<Stopped>,
+    pub new_owner: bool,
+}
+
+impl Changes {
+    fn none(id: String) -> Changes {
+        Changes { group: Group { id, mods: Vec::new(), brings: Vec::new(), leaves: Vec::new() }, also: Vec::new(), stopped: None, new_owner: false }
+    }
+}
+
+/// What the download meets there.
+pub(super) struct At<'a> {
+    pub profile: &'a Profile,
+    pub games: &'a [Runtime],
+    pub copies: &'a Copies<'a>,
+    /// The copies of the download's mods that are there.
+    pub present: &'a [Have],
+    /// The copies of the project's earlier versions that the new one no longer holds.
+    pub dropped: &'a [Have],
+}
+
+/// The copies it replaces, the parts it brings and takes away, and the mods it needs. `mods`: the download's mods that
+/// go there; `all`: every mod the download holds.
+pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(ModKind, String)], all: &[(ModKind, String)])
+                      -> Result<Changes> {
+    let dirs = ctx.dirs;
+    let record = &found.record;
+    let project = found.project.id.as_str();
+    let At { profile, games, copies, present, dropped } = *at;
+    let ledger = copies.ledger;
+    let Some((main_kind, main_id)) = mods.first().cloned() else { return Ok(Changes::none(String::new())) };
+    let mut group = Group { id: key(main_kind, &main_id), mods: Vec::new(), brings: Vec::new(), leaves: Vec::new() };
+    let mut also = Vec::new();
+    let mut stopped = None;
+    let mut new_owner = false;
+    // the parts that came with the copies that are there: one of them that is not was taken out on purpose
+    let before: Vec<(ModKind, String)> = present.iter().chain(dropped)
+        .filter_map(|h| ledger.of(&h.r).filter(|c| c.project == project))
+        .flat_map(|c| c.mods.iter().cloned())
+        .collect();
+    let notes = found.shown.as_ref().and_then(|v| change_notes(&v.changelog));
+    let paths: Vec<_> = games.iter().map(|g| g.game.path.clone()).collect();
+    for (kind, id) in mods {
+        let Some(of) = of_record(record, *kind, id) else { continue };
+        let name = found.name(*kind, id);
+        match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
+            Some(h) if copies.is_this(&h.r) => {}
+            Some(h) => {
+                // (what the window calls somebody else's, the engine takes only with a yes)
+                let same_source = if copies.elsewhere(site, &h.r) { Some(false) } else { site.same_source(&h.r, project) };
+                let owner_changed = ledger.owner_of(&h.r, project).zip(found.owner.as_deref()).map(|(had, now)| had != now);
+                new_owner |= owner_changed == Some(true);
+                group.mods.push(PlanMod {
+                    kind: *kind,
+                    id: h.r.id.clone(),
+                    name,
+                    from: h.r.clone(),
+                    version: of.version.clone(),
+                    source: found.source(of.version.clone(), same_source, owner_changed),
+                    fit: fit(games, found, *kind, &of.api, of.side),
+                    side: Some(of.side),
+                    shared_with_server: shared_with_server(dirs, &h.r),
+                    published: Some(crate::util::rfc3339(record.published / 1000)),
+                    notes: notes.clone(),
+                    size: Some(record.primary().size),
+                    data_too_big: crate::updates::before::data_too_big(dirs, profile, &paths, &h.r.id),
+                    confirmed: false,
+                    page_url: Some(found.project.page()),
+                });
+            }
+            None if lists(&before, *kind, id) => {}
+            // (also when the Library has it: the download is left out then, but not the last look at whether it was pulled)
+            None => {
+                let source = found.source(of.version.clone(), None, None);
+                group.brings.push(Addition { kind: *kind, id: id.clone(), name, version: of.version, source, needed_by: None });
+            }
+        }
+    }
+    for h in dropped {
+        group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled });
+    }
+    let planned: Vec<(ModKind, String)> = all.iter().cloned().chain(dropped.iter().map(|h| (h.kind, h.r.id.clone()))).collect();
+    match site.needed(profile, record, &found.title(), &planned) {
+        Ok(needed) => {
+            also = needed.iter().map(|a| Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() })
+                .collect();
+            group.brings.extend(needed);
+        }
+        Err(why) => stopped = Some(Stopped::of(why)),
+    }
+    Ok(Changes { group, also, stopped, new_owner })
+}
+
 /// What the window says about `profile`, and the plan its button carries out. Reads only.
 pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(View, Plan)> {
     let dirs = ctx.dirs;
@@ -478,67 +575,12 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
     }
     let settled = matches!(row, Row::Same { .. } | Row::Pack { .. } | Row::NeedsKiln { .. } | Row::NoKiln);
 
-    let mut group = Group { id: key(main_kind, &main_id), mods: Vec::new(), brings: Vec::new(), leaves: Vec::new() };
-    let mut also = Vec::new();
-    let mut stopped = None;
-    let mut new_owner = false;
-    if !settled {
-        // the parts that came with the copies the profile has: one of them that is not there was taken out on purpose
-        let before: Vec<(ModKind, String)> = present.iter().chain(&dropped)
-            .filter_map(|h| ledger.of(&h.r).filter(|c| c.project == project))
-            .flat_map(|c| c.mods.iter().cloned())
-            .collect();
-        let notes = found.shown.as_ref().and_then(|v| change_notes(&v.changelog));
-        let paths: Vec<_> = games.iter().map(|g| g.game.path.clone()).collect();
-        for (kind, id) in &mods {
-            let Some(of) = of_record(record, *kind, id) else { continue };
-            let name = found.name(*kind, id);
-            match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
-                Some(h) if copies.is_this(&h.r) => {}
-                Some(h) => {
-                    // (what the window calls somebody else's, the engine takes only with a yes)
-                    let same_source = if copies.elsewhere(site, &h.r) { Some(false) } else { site.same_source(&h.r, project) };
-                    let owner_changed = ledger.owner_of(&h.r, project).zip(found.owner.as_deref()).map(|(had, now)| had != now);
-                    new_owner |= owner_changed == Some(true);
-                    group.mods.push(PlanMod {
-                        kind: *kind,
-                        id: h.r.id.clone(),
-                        name,
-                        from: h.r.clone(),
-                        version: of.version.clone(),
-                        source: found.source(of.version.clone(), same_source, owner_changed),
-                        fit: fit(&games, found, *kind, &of.api, of.side),
-                        side: Some(of.side),
-                        shared_with_server: shared_with_server(dirs, &h.r),
-                        published: Some(crate::util::rfc3339(record.published / 1000)),
-                        notes: notes.clone(),
-                        size: Some(record.primary().size),
-                        data_too_big: crate::updates::before::data_too_big(dirs, &profile, &paths, &h.r.id),
-                        confirmed: false,
-                        page_url: Some(found.project.page()),
-                    });
-                }
-                None if lists(&before, *kind, id) => {}
-                // (also when the Library has it: the download is left out then, but not the last look at whether it was pulled)
-                None => {
-                    let source = found.source(of.version.clone(), None, None);
-                    group.brings.push(Addition { kind: *kind, id: id.clone(), name, version: of.version, source, needed_by: None });
-                }
-            }
-        }
-        for h in &dropped {
-            group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled });
-        }
-        let planned: Vec<(ModKind, String)> = mods.iter().cloned().chain(dropped.iter().map(|h| (h.kind, h.r.id.clone()))).collect();
-        match site.needed(&profile, record, &found.title(), &planned) {
-            Ok(needed) => {
-                also = needed.iter().map(|a| Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() })
-                    .collect();
-                group.brings.extend(needed);
-            }
-            Err(why) => stopped = Some(Stopped::of(why)),
-        }
-    }
+    let Changes { group, also, stopped, new_owner } = if settled {
+        Changes::none(key(main_kind, &main_id))
+    } else {
+        let at = At { profile: &profile, games: &games, copies: &copies, present: &present, dropped: &dropped };
+        changes(ctx, site, found, &at, &mods, &mods)?
+    };
 
     let downloads = |s: &Source| if let Source::Catalog { version_id, size, .. } = s { Some((version_id.clone(), *size)) } else { None };
     let mut files: Vec<(String, u64)> = group.mods.iter().filter_map(|m| downloads(&m.source))
