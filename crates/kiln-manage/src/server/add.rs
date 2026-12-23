@@ -321,10 +321,33 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     None => wanted.push((m.kind, m.id.clone())),
                 }
             }
-            let refs: Vec<LibraryRef> = ix.mods.iter().filter(|m| wanted.contains(&(m.kind, m.id.clone()))).map(PackMod::library_ref).collect();
-            if !refs.is_empty() {
-                pack::import_pack_mods(dirs, zip, None, &|m| wanted.contains(&(m.kind, m.id.clone())), progress)?;
+            if !wanted.is_empty() {
+                let mut import = |wanted: &[(ModKind, String)]| {
+                    let goes = |m: &PackMod| wanted.contains(&(m.kind, m.id.clone()));
+                    // (also of what the Library has already, which is not looked up)
+                    let needs: Vec<_> = ix.mods.iter().filter(|m| goes(m)).map(|m| crate::modpack::linked::Need { m, had: false }).collect();
+                    crate::modpack::linked::check_again(&ix.name, &needs)?;
+                    pack::import_pack_mods(dirs, zip, None, &goes, progress).map(drop)
+                };
+                if let Err(e) = import(&wanted) {
+                    // an optional linked mod that can't be had stays off, as when the pack is put on the server; nothing
+                    // went in yet
+                    let gone = crate::modpack::linked::only_optional(&e);
+                    if gone.is_empty() {
+                        return Err(e);
+                    }
+                    for m in ix.mods.iter() {
+                        let Some(g) = gone.iter().find(|g| g.kind == m.kind && g.id == m.id) else { continue };
+                        wanted.retain(|(kind, id)| (*kind, id) != (m.kind, &m.id));
+                        let reason = Some(crate::modpack::linked::why_not_here(g));
+                        pack_skipped.push(PackSkipped { entry: m.library_ref(), name: g.name.clone(), pack: ix.name.clone(), why: PackSkip::Refused, reason });
+                    }
+                    if !wanted.is_empty() {
+                        import(&wanted)?;
+                    }
+                }
             }
+            let refs: Vec<LibraryRef> = ix.mods.iter().filter(|m| wanted.contains(&(m.kind, m.id.clone()))).map(PackMod::library_ref).collect();
             (DroppedPack { name: ix.name.clone(), version: ix.version.clone(), file, format, for_players: absent, not_applied: pack_extras(&ix) }, refs)
         }
         1 => {

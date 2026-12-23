@@ -190,6 +190,14 @@ fn detail(reason: &str, mods: &[CantHave]) -> serde_json::Value {
     serde_json::json!({ "reason": reason, "mods": mods, "optionalOnly": mods.iter().all(|m| m.optional) })
 }
 
+/// Why an optional one stays off a server, as a sentence of its own.
+pub(crate) fn why_not_here(m: &CantHave) -> String {
+    match plain(&m.why) {
+        "" => "The pack doesn't carry it, and your Library doesn't have this version.".to_string(),
+        why => format!("It can't be had: {why}."),
+    }
+}
+
 /// The Library lacks these and nothing here can get them.
 fn not_carried(mods: Vec<CantHave>) -> Error {
     let n = mods.len();
@@ -312,8 +320,9 @@ pub(crate) fn check_again(pack: &str, needs: &[Need]) -> Result<()> {
     }
 }
 
-/// Before these Library entries go on a server ([`LinkedSource::check_entries`]).
-pub(crate) fn check_entries(refs: &[LibraryRef]) -> Result<()> {
+/// Before these Library entries go on a server ([`LinkedSource::check_entries`]). Without a source nothing is known
+/// against one: every way onto a server runs inside [`with_linked`] where there is one.
+pub fn check_entries(refs: &[LibraryRef]) -> Result<()> {
     match current() {
         Some(source) => source.check_entries(refs).map_err(tagged),
         None => Ok(()),

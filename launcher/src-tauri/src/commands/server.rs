@@ -249,7 +249,9 @@ pub async fn server_mods_sync(app: AppHandle, server_id: String, mods: Vec<Libra
 pub fn server_mods_sync_to(sink: &Sink, server_id: String, mods: Vec<LibraryRef>, answers: Option<kiln_manage::server::manage::ExactOptions>) -> TaskId {
     spawn_task_to(sink, "server_mods_sync", format!("Syncing mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::manage::exact(&dirs()?, &inst, &mods, &answers.clone().unwrap_or_default(), p)?)
+        let d = dirs()?;
+        // (asks about the mods that came from a pack's link before they go on the server)
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::manage::exact(&d, &inst, &mods, &answers.clone().unwrap_or_default(), p))?)
     })
 }
 

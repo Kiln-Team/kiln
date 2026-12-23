@@ -199,11 +199,10 @@ impl LinkedSource for PackSource {
         let _ = site.checked();
         match linked.iter().find(|r| site.taken_back(r)) {
             Some(r) => {
-                let down = CantHave { kind: r.kind, id: r.id.clone(), name: r.id.clone(), version: r.version.clone(), why: "taken-down".into(),
-                    optional: false, have: Vec::new() };
-                Err(Error::new(ErrorCode::Refused,
-                    format!("{} {} was taken down since, so Kiln doesn't put it on the server. Nothing was changed.", r.id, r.version))
-                    .with_detail(cant_detail(&[down])))
+                let name = crate::library::record(&self.dirs, r).ok().and_then(|x| x.name).map(|n| linked::said(&n)).filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| r.id.clone());
+                Err(Error::new(ErrorCode::Refused, format!("{name} {} was taken down since, so Kiln doesn't put it on the server. Nothing was changed.", r.version))
+                    .with_detail(serde_json::json!({ "reason": "linked-down", "id": r.id, "name": name, "version": r.version })))
             }
             None => Ok(()),
         }

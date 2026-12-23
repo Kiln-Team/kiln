@@ -502,6 +502,8 @@ pub async fn control_mods_add_library(app: AppHandle, server_id: String, entries
     let (s, _) = control(&server_id)?;
     Ok(spawn_task(&app, "control_mods_add_library", format!("Adding mods to {}", s.name), move |p| {
         let d = dirs()?;
+        // a mod that came from a pack's link and was taken down since stays off the server
+        super::pack::with_sources(&d, false, || kiln_manage::modpack::linked::check_entries(&entries))?;
         let tmp = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "kiln-control-upload")?;
         let n = entries.len().max(1);
         let mut out = Vec::new();
