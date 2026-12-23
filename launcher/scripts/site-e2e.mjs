@@ -137,7 +137,8 @@ const main = (p) => JSON.parse(execFileSync(process.execPath, [path.join(svc, 's
 const packKeyFile = path.join(dir, 'pack-key.pem');
 const modsKeyFile = path.join(dir, 'mods-key.pem');
 const packKey = main(['--gen-key', packKeyFile]);
-main(['--gen-key', modsKeyFile]);
+// (both printed by the service's own command as it makes them)
+const catalogKey = main(['--gen-key', modsKeyFile]).publicKey;
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const modOrigin = `http://localhost:${apiPort}`;
 const hosts = { packs: `127.0.0.1:${apiPort}`, mods: `localhost:${apiPort}` };
@@ -153,9 +154,6 @@ const BASE = {
   CRUCIBLE_SIGNING_KEY_FILE: packKeyFile, CRUCIBLE_MODS_SIGNING_KEY_FILE: modsKeyFile,
   CRUCIBLE_ENGINE: 'on', CRUCIBLE_UPLOAD_ALLOW: 'community', CRUCIBLE_PACK_LINKS: 'on', CRUCIBLE_FEED_DEBOUNCE_MS: '0',
 };
-const modsPublic = execFileSync(process.execPath, [path.join(svc, 'src/main.mjs'), '--mods-public-key'],
-  { encoding: 'utf8', env: { PATH: process.env.PATH, CRUCIBLE_MODS_SIGNING_KEY_FILE: modsKeyFile } }).trim();
-const catalogKey = (() => { try { return JSON.parse(modsPublic).publicKey; } catch { return modsPublic.split(/\s+/).pop(); } })();
 
 /** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed'. */
 async function start({ settings = {}, gate = 'open' } = {}) {
