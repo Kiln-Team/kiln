@@ -61,8 +61,7 @@ test("the pack window: linked mods are mods like any other, with one line of whe
 });
 
 test("the pack window with a mod that can't be had says which and why", async ({ page }) => {
-  await preview(page, "gone");
-  await page.getByTestId("crucible-mods-toggle").click();
+  await preview(page, "gone"); // the list of mods is open by itself then
   await expect(page.getByTestId("crucible-mod-cant")).toHaveCount(1);
   await says(page, "crucible-mod-cant", "its author withdrew it");
   await page.getByTestId("crucible-trust").check();
@@ -110,7 +109,7 @@ test("Pack Studio: a mod the pack may not carry is linked to with one button, an
   await open(page, "/?mock=1&discord=in&packlinks=on,choice#/studio/ember-run/publish");
   await page.getByTestId("studio-publish-go").click();
   await says(page, "pack-refused", "A pack may not carry these");
-  await says(page, "pack-refused", "New items");
+  await says(page, "pack-refused", "New Items");
   await shot(page, "studio-refused");
   await page.getByTestId("pack-link-instead").click();
   await expect(page.getByTestId("studio-published-link")).toBeVisible({ timeout: 15_000 });
@@ -156,7 +155,9 @@ test.describe("on the Deck", () => {
   });
 
   test("the pack window with a mod that can't be had", async ({ page }) => {
-    await open(page, "/?deck=steamdeck&crucible=resume&packlinks=gone#/");
+    await open(page, "/?deck=steamdeck&packlinks=gone#/");
+    await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __kilnCrucibleMock: { link: (u: string) => void } }).__kilnCrucibleMock.link("https://frostdev.io/kiln/crucible/p/K4TW-9XRB"));
     await expect(page.getByTestId("deck-crucible-linked-gone")).toBeVisible();
     await shot(page, "deck-pack-window-gone");
   });
