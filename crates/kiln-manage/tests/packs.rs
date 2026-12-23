@@ -1141,6 +1141,21 @@ fn format_3_is_for_packs_that_point_to_kiln_nexus_and_only_those() {
     two.mods[2].source.as_mut().unwrap().size = 101;
     let e = pack::check_index(&two).unwrap_err();
     assert!(e.message.contains("differ from another mod's"), "{}", e.message);
+    // two mods in one place, as Windows compares names
+    wrong(&|p| {
+        let mut twin = p.mods[0].clone();
+        twin.id = twin.id.to_uppercase();
+        twin.path = format!("mods/kiln/{}", twin.id);
+        p.mods.push(twin);
+    }, "is another mod's too");
+    // an index may hold megabytes of text: a message repeats the start of it
+    let long = "x".repeat(1 << 20);
+    for change in [&(|p: &mut pack::PackIndex, s: &str| src(p).project = s.into()) as &dyn Fn(&mut pack::PackIndex, &str), &|p, s| src(p).version = s.into(), &|p, s| src(p).kind = s.into()] {
+        let mut bad = p.clone();
+        change(&mut bad, &long);
+        let e = pack::check_index(&bad).unwrap_err();
+        assert!(e.message.len() < 400 && serde_json::to_string(&e.detail).unwrap().len() < 1000, "{} bytes", e.message.len());
+    }
 }
 
 /// `built` with its mod `id` pointed to kiln.nexus: format 3, and no file of it in the zip.
@@ -1232,4 +1247,11 @@ fn no_way_in_installs_a_pack_that_points_to_kiln_nexus() {
     std::fs::remove_dir_all(library::path_of(&dirs, &alpha).unwrap()).unwrap();
     refused("repair_from", pack::repair_from(&dirs, &ip, &three, None, &mut NoProgress).unwrap_err());
     assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.0.0");
+    // a copy a newer Kiln installed from it, opened here: its repair says so before anything is downloaded
+    let base = dirs.profile(&ip).join("pack/base/kiln-modpack.json");
+    let mut ix: pack::PackIndex = serde_json::from_slice(&std::fs::read(&base).unwrap()).unwrap();
+    point(&mut ix, "alpha");
+    std::fs::write(&base, serde_json::to_vec(&ix).unwrap()).unwrap();
+    assert_eq!(pack::lacking_of(&dirs, &ip).unwrap().missing, [alpha]);
+    refused("repair_parts", pack::repair_parts(&dirs, &ip).unwrap_err());
 }

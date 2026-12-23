@@ -421,16 +421,22 @@ fn version_id_ok(s: &str) -> bool {
     s.len() <= 64 && s.strip_prefix("mv_").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
+/// A text of the index in a message: quoted, its first 64 characters (an index may hold megabytes of it).
+fn quoted(s: &str) -> String {
+    let cut: String = s.chars().take(64).collect();
+    if cut.len() < s.len() { format!("{cut:?}…") } else { format!("{cut:?}") }
+}
+
 /// What is wrong with `m`'s `source` (format 3).
 fn source_problems<'a>(m: &'a PackMod, s: &'a ModSource, files: &mut BTreeMap<&'a str, (&'a str, u64)>, problems: &mut Vec<String>) {
     if m.file.is_some() {
         problems.push(format!("mod {}: file and source never stand together", m.id));
     }
     if !address_word_ok(&s.project) {
-        problems.push(format!("mod {}: source.project {:?} is not a project's address word", m.id, s.project));
+        problems.push(format!("mod {}: source.project {} is not a project's address word", m.id, quoted(&s.project)));
     }
     if !version_id_ok(&s.version) {
-        problems.push(format!("mod {}: source.version {:?} is not a version id (mv_…)", m.id, s.version));
+        problems.push(format!("mod {}: source.version {} is not a version id (mv_…)", m.id, quoted(&s.version)));
     }
     if !sha256_ok(&s.sha256) {
         problems.push(format!("mod {}: source.sha256", m.id));
@@ -441,7 +447,7 @@ fn source_problems<'a>(m: &'a PackMod, s: &'a ModSource, files: &mut BTreeMap<&'
     // one version has one file: entries that name it say the same of it
     let said = (s.sha256.as_str(), s.size);
     if *files.entry(s.version.as_str()).or_insert(said) != said {
-        problems.push(format!("mod {}: source.sha256 and source.size differ from another mod's of version {}", m.id, s.version));
+        problems.push(format!("mod {}: source.sha256 and source.size differ from another mod's of version {}", m.id, quoted(&s.version)));
     }
 }
 
@@ -449,7 +455,7 @@ fn source_problems<'a>(m: &'a PackMod, s: &'a ModSource, files: &mut BTreeMap<&'
 pub fn check_index(ix: &PackIndex) -> Result<()> {
     // a kind of source from a later Kiln: nothing else about it can be judged here
     if let Some(s) = ix.mods.iter().filter_map(|m| m.source.as_ref()).find(|s| s.kind != SOURCE_KILN_NEXUS) {
-        return Err(err(ErrorCode::Unsupported, format!("{}: a mod's source {:?} needs a newer Kiln", super::MANIFEST, s.kind)));
+        return Err(err(ErrorCode::Unsupported, format!("{}: a mod's source {} needs a newer Kiln", super::MANIFEST, quoted(&s.kind))));
     }
     let mut problems = Vec::new();
     let pointed = ix.mods.iter().any(|m| m.source.is_some());
@@ -473,6 +479,7 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
     }
     let mut seen = BTreeSet::new();
     let mut version_files = BTreeMap::new();
+    let mut places = BTreeSet::new(); // the mods' paths as Windows compares them
     for m in &ix.mods {
         if let Some(s) = &m.source {
             source_problems(m, s, &mut version_files, &mut problems);
@@ -484,6 +491,10 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
         };
         if !path_ok {
             problems.push(format!("mod {}: path {:?} (must be {})", m.id, m.path, mod_path(m.kind, &m.id)));
+        }
+        // two carried mods in one place clash in the zip; for a pointed-to one nothing there would show it
+        if pointed && !places.insert(fold_name(&m.path)) {
+            problems.push(format!("mod {}: path {} is another mod's too", m.id, quoted(&m.path)));
         }
         if !mod_id_ok(&m.id) || m.id.starts_with(LAYER_PREFIX) || m.id.starts_with(PLAYER_LAYER_PREFIX) {
             problems.push(format!("mod id {:?} is not valid", m.id));
@@ -3701,6 +3712,10 @@ impl RepairParts {
 /// repair it from its file).
 pub fn repair_parts(dirs: &DataDirs, pid: &str) -> Result<RepairParts> {
     let (_, base, parts) = lacking_parts(dirs, pid)?;
+    // a newer Kiln installed it: refused before anything is downloaded for it
+    if !parts.is_empty() {
+        installable(&base)?;
+    }
     let (_, ov) = read_base(dirs, pid)?;
     let mut lacking = Vec::new();
     for (id, _, f) in parts {
