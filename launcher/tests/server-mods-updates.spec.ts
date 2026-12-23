@@ -1003,3 +1003,44 @@ for (const look of ["classic", "new"] as const) {
     });
   }
 }
+
+// kiln.nexus on a server, to look at: the page with a version taken down, and a mod's link onto a server
+const JOIN_DIR = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", ".out", "launcher", "join-shots");
+const LINK = (slug: string) => `kiln://crucible/mod/${slug}`;
+const ON_SERVERS = {
+  [LINK("night-lamp")]: { look: { changes: "Fixed the lamp.\nIt stays on in rain." },
+    views: { "server/lab": { row: "older", have: "0.9.0", update: true, running: true, leaves: ["Old Lamp"], players: ["Night Lamp"] } } },
+  [LINK("tall-pines")]: { look: { title: "Tall Pines" },
+    views: { "server/frostwood": { update: true, stopped: { message: "no answer", pageUrl: null, again: true }, trouble: { kind: "silent", message: "no answer" } } } },
+};
+
+for (const look of ["new", "classic"] as const) {
+  for (const lang of ["en", "de", "ru"]) {
+    test(`pictures: mods from kiln.nexus on a server, ${look} look, ${lang}`, async ({ page }) => {
+      test.skip(process.env.SHOTS === "0", "pictures are off");
+      const picture = async (n: string) => {
+        mkdirSync(JOIN_DIR, { recursive: true });
+        await page.waitForTimeout(450); // windows scale in
+        await page.screenshot({ path: join(JOIN_DIR, `${look}-${lang}-${n}.png`) });
+      };
+      await page.addInitScript((cases) => { (window as unknown as Win).__kilnInstallSeed = { site: { notes: [] }, links: { start: [], cases } }; }, ON_SERVERS);
+      await open(page, "/servers", `?look=${look}&servers=3`);
+      await language(page, lang);
+      await pulled(page);
+      await go(page, "/servers/lab/mods");
+      await expect(page.getByRole("row").filter({ hasText: "isle-guard" }).first().getByTestId("site-row")).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => spilling(page)).toEqual([]);
+      await picture("server-taken-down");
+      const window_ = page.getByRole("dialog").filter({ has: page.getByTestId("install-window") });
+      const arrive = (l: string) => page.evaluate((x) => (window as unknown as { __kilnInstallMock: { link: (l: string) => void } }).__kilnInstallMock.link(x), l);
+      for (const [slug, server, name] of [["night-lamp", "lab", "link-older-running"], ["tall-pines", "frostwood", "link-no-answer"]]) {
+        await arrive(LINK(slug));
+        await window_.getByTestId(`mi-into-server-${server}`).click();
+        await expect(window_.getByTestId("mi-row")).toBeVisible();
+        await picture(name);
+        await window_.getByTestId("mi-close").click();
+        await expect(window_).toHaveCount(0);
+      }
+    });
+  }
+}
