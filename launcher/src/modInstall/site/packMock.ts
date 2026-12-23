@@ -47,7 +47,8 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
   const linkTwo = <P extends PackPreview | CruciblePreview>(p: P): P => {
     if (!state) return p;
     const index: PackIndex = JSON.parse(JSON.stringify(p.index));
-    const two = index.mods.filter((m) => m.kind === "kiln").slice(-2);
+    // (marked: two mods the pack needs, so the window can't go on without the one that was taken down)
+    const two = index.mods.filter((m) => m.kind === "kiln" && (state !== "marked" || m.dep !== "optional")).slice(-2);
     for (const m of two) { m.source = source(m, 6 * MB); delete m.file; delete m.credit; }
     index.format = 3;
     // (marked: the second one is in the Library already, so it is not missing)

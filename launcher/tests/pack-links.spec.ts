@@ -140,9 +140,13 @@ test("Pack Studio: what may not be carried is not linked for a mod its author wa
   await page.getByTestId("studio-publish-go").click();
   await says(page, "pack-refused", "its author asks modpacks to leave it out");
   await shot(page, "studio-refused-leave-out");
-  await expect(page.getByTestId("pack-link-instead")).toHaveText("Link to it instead"); // one mod, not the left-out one
+  if (english) await expect(page.getByTestId("pack-link-instead")).toHaveText("Link to it instead"); // one mod, not the left-out one
   await page.getByTestId("pack-link-instead").click();
-  await expect.poll(async () => (await sent(page, "__kilnStudioMock", "studio_link_set")).map((a) => a.mods)).toContainEqual(["kiln/new-items"]);
+  await expect(page.getByTestId("studio-published-link")).toBeVisible({ timeout: 15_000 });
+  // the one that may only be linked is linked now, the one its author wants left out is not
+  await page.evaluate(() => { location.hash = "#/studio/ember-run/mods"; });
+  await expect(page.getByTestId("studio-link-new-items")).toHaveValue("link");
+  await expect(page.getByTestId("studio-link-more-hotbars")).toHaveValue("pack");
 });
 
 test("Pack Studio: a site that offers no links shows no choice", async ({ page }) => {
