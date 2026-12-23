@@ -410,10 +410,17 @@ async function publish(spec) {
   }
   ok(await api('POST', `/mod-versions/${id}/finish`, { token: project.token, body: {} }), 'finish');
   let seen = '';
+  let approved = false;
   await until(`${spec.slug} ${spec.version} to be published`, async () => {
     const v = (await api('GET', `/mod-versions/${id}`, { token: project.token })).json;
     const state = v?.version?.state ?? v?.state;
     seen = `${state} ${v?.version?.stateReason ?? v?.stateReason ?? ''}`;
+    // a native mod waits for a person: here staff publishes the packed DLL, as they would
+    if (state === 'held' && spec.raw && !approved) {
+      approved = true;
+      await staff(`/mod-versions/${id}/publish`, {});
+      return false;
+    }
     if (['rejected', 'held', 'quarantined'].includes(state)) {
       throw new Error(`${spec.slug} ${spec.version} ended ${seen}: ${JSON.stringify(v).slice(0, 3500)}`);
     }
@@ -469,6 +476,9 @@ const actions = {
     ok(await api('GET', '/me/tokens', { cookie: to.session }), 'the new owner signs in');
     const before = await list();
     await staff(`/projects/${project.id}/transfer`, { to: { user: to.id } });
+    // the site writes a change of owner into the list with its next sweep: every 10 minutes, and when it starts
+    await start();
+    project.token = ok(await api('POST', '/me/tokens', { cookie: to.session, body: { name: 'e2e', scopes: ['projects:read', 'projects:write', 'versions:write', 'versions:publish'] } }), "the new owner's token").token;
     await until('the list with its new owner', async () => (await list()).replace(/"(seq|generated)":\d+/g, '') !== before.replace(/"(seq|generated)":\d+/g, ''));
     return {};
   },
