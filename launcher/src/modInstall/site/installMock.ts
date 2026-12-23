@@ -15,8 +15,10 @@ export interface LinkCase {
   /** The mod's picture, instead of one that works. */
   picture?: string;
   /** The install ends this way instead. `changed`: the window's answer is out of date, and `then` is what the site says
-   *  from now on. `authors`: other authors, unless the player said yes. */
-  result?: "waiting" | "failed" | "changed" | "authors";
+   *  from now on. `authors`: other authors, unless the player said yes. `needs-kiln`: the downloaded file asks for a newer
+   *  Kiln, which `kiln` has. */
+  result?: "waiting" | "failed" | "changed" | "authors" | "needs-kiln";
+  kiln?: "game" | "launcher" | null;
   then?: LinkCase;
   lookMs?: number;
   installMs?: number;
@@ -101,11 +103,17 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
           moved.add(link);
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
         }
+        const newerKiln = { code: "unsupported", message: "Night Lamp 1.0.0 needs a newer Kiln (Kiln >=1.1.0). Update Kiln first.", detail: { needsKiln: ">=1.1.0" } };
         if (target.kind === "server") {
+          if (c.result === "needs-kiln") throw newerKiln;
           if (!viewOf(c, target).update) return { refs: [ref()] };
           return deps.serverInstall(target.id, { kind: mod.kind, id: mod.id, name: about.title, to: ref() });
         }
         if (c.result === "failed") return failed({ code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." });
+        if (c.result === "needs-kiln") {
+          const r = failed(newerKiln);
+          return { ...r, outcomes: r.outcomes.map((o) => ({ ...o, api: null, kiln: c.kiln ?? null })) };
+        }
         if (c.result === "authors" && !a.confirmed)
           return failed({ code: "conflict", message: "other authors", detail: { reason: "authors", name: about.title, candidate: ["Ash"], installed: ["Ember"] } });
         const r = ref();

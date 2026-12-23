@@ -1625,6 +1625,7 @@ fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
     let repair = pack::RepairRequest { profile: done.profile.id.clone(), source: Some(from_file(&l.both)), allow_http: false };
     let r = with(&gone, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
     assert_eq!((r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), r.imported.len(), r.downloaded), (vec!["beta"], all - 1, 100));
+}
 
 // ------------------------------------------------------------------------------------------------ the Kiln a pack needs
 
@@ -1681,6 +1682,74 @@ fn a_pack_file_that_needs_a_newer_kiln_goes_in_nowhere() {
     let any = with_kiln(&v2.file, t.0.join("any.kilnpack"), None);
     pack::install(&new, None, &install_of(&any), &mut NoProgress).unwrap();
     assert_eq!(pack::update(&dirs, &update_of(&ip, &any), &mut NoProgress).unwrap().instance.version, "1.1.0");
+}
+
+/// A pack that points to its mods is refused for its range before one of them is asked for, whichever way it comes in.
+#[test]
+fn a_pack_that_needs_a_newer_kiln_asks_for_none_of_its_linked_mods() {
+    use kiln_manage::modpack::studio;
+    let l = linked_packs("kiln-linked");
+    let shelf = Rc::new(l.shelf());
+    let newer = with_kiln(&l.both, l.t.0.join("newer.kilnpack"), Some(">=999"));
+    let nothing = |what: &str, dirs: &DataDirs| {
+        assert_eq!(shelf.asked(), Vec::<String>::new(), "{what}");
+        assert!(!library::list(dirs, None).unwrap().iter().any(|e| e.id == "alpha" || e.id == "beta"), "{what}");
+    };
+
+    let new = l.friend("new");
+    refused_for_kiln("install", with(&shelf, || pack::install(&new, None, &ask(&newer, Some(true)), &mut NoProgress)).unwrap_err());
+    nothing("install", &new);
+    assert!(profile::list(&new).unwrap().is_empty());
+
+    // the same pack as it was first shared, installed; its linked mods are not in the Library any more
+    let dirs = l.friend("friend");
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.built, Some(true)), &mut NoProgress)).unwrap();
+    let ip = done.profile.id.clone();
+    for m in done.profile.mods.kiln.iter().filter(|m| m.id == "alpha" || m.id == "beta") {
+        library::remove(&dirs, &LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }, true).unwrap();
+    }
+    let update = update_of(&ip, &newer);
+    refused_for_kiln("update", with(&shelf, || pack::update(&dirs, &update, &mut NoProgress)).unwrap_err());
+    nothing("update", &dirs);
+    for running in [false, true] {
+        refused_for_kiln("update_now", with(&shelf, || pack::update_now(&dirs, &update, &mut |_| Ok(running), &mut NoProgress)).unwrap_err());
+        nothing("update_now", &dirs);
+    }
+    refused_for_kiln("stage_update", with(&shelf, || pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &BTreeMap::new(), &mut NoProgress)).unwrap_err());
+    nothing("stage_update", &dirs);
+    // one that waited for the game to close, under a launcher that is older by then
+    pack::queue(&dirs, &ip, &waiting(&newer)).unwrap();
+    refused_for_kiln("apply_queued", with(&shelf, || pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress)).unwrap_err());
+    nothing("apply_queued", &dirs);
+    assert!(pack::queued(&dirs).unwrap().is_empty() && newer.exists());
+
+    // the maker's own pack from a file
+    let maker = l.friend("maker");
+    let pid = creator(&maker, &l.t.0.join("again"));
+    let own = studio::create(&maker, &studio::NewPack { name: "Ember run".into(), from: Some(pid), id: None }).unwrap();
+    refused_for_kiln("own", with(&shelf, || studio::update_own_from(&maker, &own.source.id, &newer, None, &mut NoProgress)).unwrap_err());
+    assert_eq!(shelf.asked(), Vec::<String>::new(), "own");
+
+    // a server with an older Kiln: its preview says both versions and still asks for nothing
+    let (server, inst) = server_at(&l.t.0, "srv");
+    put(&server, "kiln/kiln-core.dll", b"core");
+    put(&server, "kiln/.install.json", serde_json::json!({
+        "format": 1, "installId": "4b8e2c1a-0000-4000-8000-000000000001", "installed": "2026-12-20T12:00:00Z", "side": "server",
+        "runtime": { "version": "0.2.0-dev.33.20", "components": ["core"] },
+        "files": [{ "path": "kiln/kiln-core.dll", "sha256": kiln_manage::hash::sha256_hex(b"core") }],
+    }).to_string().as_bytes());
+    let host = l.friend("host");
+    let both = with_kiln(&l.both, l.t.0.join("one-oh.kilnpack"), Some(">=1.0.0"));
+    let mut req = server_ask(&both);
+    req.optional.insert("beta".into(), true);
+    let plan = with(&shelf, || pack::plan_server(&host, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(serde_json::to_value(&plan).unwrap()["kiln"], serde_json::json!({ "needs": ">=1.0.0", "has": "0.2.0-dev.33.20", "ok": false }));
+    nothing("plan_server", &host);
+    let e = with(&shelf, || pack::install_server(&host, &inst, &req, &mut NoProgress)).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported,
+        "This pack needs Kiln >=1.0.0, and this server has Kiln 0.2.0-dev.33.20. Update Kiln on the server first."));
+    nothing("install_server", &host);
+    assert!(!server.join("kiln/mods").exists());
 }
 
 #[test]

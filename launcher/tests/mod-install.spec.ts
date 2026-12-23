@@ -63,10 +63,12 @@ const ROWS: Row[] = [
     says: ["Replaces your copy from a file. Updates then come from kiln.nexus."], buttons: ["close", "go"], go: "Replace" },
   { name: "a modpack's mod", c: view({ row: "pack", pack: "Farm pack", keys: ["kiln/night-lamp"] }), row: "pack",
     says: ["Farm pack brings this mod and updates it.", "Open the pack", "Manage it myself"], buttons: ["close", "manage", "show"] },
-  { name: "needs a newer Kiln", c: view({ row: "needs-kiln", api: ">=1.1.0", has: "1.0.0+b1", kiln: "game" }), row: "needs-kiln",
+  { name: "needs a newer Kiln", c: view({ row: "needs-kiln", needsKiln: ">=1.1.0", has: "1.0.0+b1", kiln: "game" }), row: "needs-kiln",
     says: ["Needs Kiln 1.1.0, this game has 1.0.0.", "Update Kiln, then install"], buttons: ["close", "kiln"] },
-  { name: "needs a Kiln that is not out", c: view({ row: "needs-kiln", api: ">=1.1.0", has: "1.0.0", kiln: null }), row: "needs-kiln",
+  { name: "needs a Kiln that is not out", c: view({ row: "needs-kiln", needsKiln: ">=1.1.0", has: "1.0.0", kiln: null }), row: "needs-kiln",
     says: ["No Kiln that runs it is out yet."], buttons: ["close"] },
+  { name: "needs a newer mod API", c: view({ row: "needs-kiln", api: ">=0.3.0", has: "0.2.0-dev.33.28", kiln: "game" }), row: "needs-kiln",
+    says: ["Needs a newer Kiln, this game has 0.2.0-dev.33.28.", "Update Kiln, then install"], buttons: ["close", "kiln"] },
   { name: "no Kiln in the game", c: view({ row: "no-kiln" }), row: "no-kiln", says: ["Install Kiln first.", "Install Kiln"], buttons: ["close", "kiln"] },
   { name: "a needed mod is missing", c: view({ stopped: { message: "Night Lamp needs Moon Core, which kiln.nexus no longer has.", pageUrl: null } }), row: "new",
     says: ["Night Lamp needs Moon Core, which kiln.nexus no longer has."], buttons: ["close"] },
@@ -361,6 +363,28 @@ test("a download that is not what the site says installs nothing and says so", a
   expect(await versionOf(page, "night-lamp")).toBe(null);
 });
 
+test("a file that asks for a newer Kiln, which the site did not say: that Kiln first", async ({ page }) => {
+  await open(page, { query: "&kilnRuntime=0.1.9%2B20261101.a41c2d0", cases: { [A]: { result: "needs-kiln", kiln: "game" } } });
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toContainText("It needs a newer Kiln.");
+  await expect.poll(() => buttons(page)).toEqual(["close", "kiln"]);
+  expect(await versionOf(page, "night-lamp")).toBe(null);
+  await inside(page, "mi-kiln").click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/runtime/);
+});
+
+test("a file that asks for a Kiln that is not out says so, on a server too", async ({ page }) => {
+  await open(page, { cases: { [A]: { result: "needs-kiln", kiln: null } } });
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toContainText("It needs a newer Kiln. No Kiln that runs it is out yet.");
+  await expect.poll(() => buttons(page)).toEqual(["close", "retry"]);
+  await inside(page, "mi-into-server-lab").click();
+  await inside(page, "mi-go").click();
+  await expect(frame(page)).toContainText("It needs a newer Kiln.");
+  await expect.poll(() => buttons(page)).toEqual(["close", "retry"]);
+});
+
 test("what changed while the window was open is shown again, and asked again", async ({ page }) => {
   await open(page, { cases: { [A]: { result: "changed", then: { look: { version: "1.1.0" } } } } });
   await inside(page, "mi-go").click();
@@ -416,7 +440,7 @@ test("a profile that is deleted meanwhile is not where it goes", async ({ page }
 // ---------------------------------------------------------------- Kiln first, a server
 
 test("Update Kiln, then install: the window comes back once the game has the new Kiln", async ({ page }) => {
-  await open(page, { query: "&kilnRuntime=0.1.9%2B20261101.a41c2d0", cases: { [A]: view({ row: "needs-kiln", api: ">=1.1.0", has: "0.1.9", kiln: "game" }) } });
+  await open(page, { query: "&kilnRuntime=0.1.9%2B20261101.a41c2d0", cases: { [A]: view({ row: "needs-kiln", needsKiln: ">=1.1.0", has: "0.1.9", kiln: "game" }) } });
   await inside(page, "mi-kiln").click();
   await expect(frame(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#\/runtime/);
@@ -432,7 +456,7 @@ test("Update Kiln, then install: the window comes back once the game has the new
 });
 
 test("a Kiln that comes with a launcher update: the link is handed back before the restart", async ({ page }) => {
-  await open(page, { cases: { [A]: view({ row: "needs-kiln", api: ">=1.1.0", has: "1.0.0", kiln: "launcher" }) } });
+  await open(page, { cases: { [A]: view({ row: "needs-kiln", needsKiln: ">=1.1.0", has: "1.0.0", kiln: "launcher" }) } });
   await inside(page, "mi-kiln").click();
   await expect.poll(async () => (await calls(page, "mod_install_restart")).map((c) => c.args.link), { timeout: 20_000 }).toEqual([A]);
 });
@@ -704,7 +728,7 @@ const FULL = {
     also: [{ name: "Moon Core", version: "2.0.0", neededBy: "Night Lamp" }] },
 };
 const C = link("red-roofs"), D = link("old-mill");
-const SHOWN = { [A]: FULL, [B]: view({ row: "elsewhere", from: "github" }), [C]: view({ row: "needs-kiln", api: ">=1.1.0", has: "1.0.0", kiln: "game" }),
+const SHOWN = { [A]: FULL, [B]: view({ row: "elsewhere", from: "github" }), [C]: view({ row: "needs-kiln", needsKiln: ">=1.1.0", has: "1.0.0", kiln: "game" }),
   [D]: { look: { state: "unchecked", reason: "offline", page: PAGE } } };
 
 /** What of the window sticks out sideways: of the window, or of the button it is on. */

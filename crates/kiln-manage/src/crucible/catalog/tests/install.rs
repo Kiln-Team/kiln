@@ -154,8 +154,8 @@ fn no_kiln_and_a_newer_kiln_stop_it() {
     let mut w = world("kiln");
     w.publish(New { api: ">=0.9.0", ..new("lamps", "1.0.0", &["lamp"]) });
     let (view, plan) = w.view("lamps", None);
-    let Row::NeedsKiln { api, has } = &view.row else { panic!("{:?}", view.row) };
-    assert!(api == ">=0.9.0" && has.starts_with("0.2.0-dev"), "{api} {has}");
+    let Row::NeedsKiln { api, needs_kiln: None, has } = &view.row else { panic!("{:?}", view.row) };
+    assert!(api.as_deref() == Some(">=0.9.0") && has.starts_with("0.2.0-dev"), "{api:?} {has}");
     assert!(plan.groups.is_empty());
     // a Kiln that somebody built: it is there, and rules nothing out
     std::fs::write(w.game.path.join("kiln/kiln-core.dll"), b"another build").unwrap();
@@ -164,6 +164,33 @@ fn no_kiln_and_a_newer_kiln_stop_it() {
     std::fs::remove_file(w.game.path.join("kiln/kiln-core.dll")).unwrap();
     assert_eq!(w.row("lamps"), Row::NoKiln);
     assert!(w.mods().is_empty());
+}
+
+/// The record says the mod API a version needs, never the Kiln its own file asks for: the button says it once the file is
+/// here, and the window from then on, before another download.
+#[test]
+fn a_mod_whose_own_file_asks_for_a_newer_kiln_stays_out() {
+    let mut w = world("kiln-range");
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lamps", "1.0.0", &["lamp"]) });
+    assert_eq!(w.row("lamps"), Row::New);
+    let done = w.press("lamps", None, false);
+    let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
+    assert_eq!((f.error.code, f.error.message.as_str(), f.api.as_deref()),
+        (crate::ErrorCode::Unsupported, "LAMP 1.0.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.", None));
+    assert_eq!(f.error.detail, Some(serde_json::json!({"needsKiln": ">=1.0.0-beta.1"})));
+    assert!(w.mods().is_empty());
+
+    let (view, plan) = w.view("lamps", None);
+    let Row::NeedsKiln { api: None, needs_kiln: Some(range), has } = &view.row else { panic!("{:?}", view.row) };
+    assert!(range == ">=1.0.0-beta.1" && has.starts_with("0.2.0-dev"), "{range} {has}");
+    assert!(plan.groups.is_empty(), "{plan:?}");
+    assert_eq!(serde_json::to_value(&view.row).unwrap(), serde_json::json!({"row": "needs-kiln", "needsKiln": range, "has": has}));
+
+    // the next version runs here again
+    w.publish(New { kiln: Some(">=0.2"), ..new("lamps", "1.1.0", &["lamp"]) });
+    assert_eq!(w.row("lamps"), Row::New);
+    updated(&w.press("lamps", None, false));
+    assert_eq!(w.mods(), ["lamp 1.1.0"]);
 }
 
 #[test]

@@ -353,6 +353,30 @@ fn a_server_on_another_computer_gets_a_new_mod_the_updates_way_and_a_silent_one_
     assert!(matches!(view.row, Row::NeedsKiln { .. }) && plan.is_empty(), "{view:?}");
 }
 
+/// The server's own add flow never looks at the Kiln a mod's file asks for, and the server would not load it.
+#[test]
+fn a_new_mod_whose_own_file_asks_for_a_newer_kiln_does_not_go_onto_a_server() {
+    let mut w = world("server-kiln-range");
+    let to = with_kiln(&w);
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lamps", "1.0.0", &["lamp"]) });
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert!(view.row == Row::New && !plan.is_empty(), "{view:?}");
+    let e = w.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap_err());
+    assert_eq!((e.code, e.message.as_str()),
+        (ErrorCode::Unsupported, "LAMP 1.0.0 needs a newer Kiln on this server (Kiln >=1.0.0-beta.1). Update Kiln there first."));
+    assert_eq!(e.detail, Some(json!({"needsKiln": ">=1.0.0-beta.1"})));
+    // now that its file is here, the window says it before the button
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert!(matches!(&view.row, Row::NeedsKiln { api: None, needs_kiln: Some(range), .. } if range == ">=1.0.0-beta.1"), "{view:?}");
+    assert!(plan.is_empty() && on(to.dir.as_ref().unwrap()).is_empty());
+
+    // a server whose Kiln Kiln can't name rules nothing out
+    std::fs::write(to.dir.as_ref().unwrap().join("kiln/kiln-core.dll"), b"another build").unwrap();
+    let (view, plan) = w.on_server(&to, "lamps");
+    assert!(view.row == Row::New, "{view:?}");
+    w.with_ctx(false, |ctx, site| server::fetch(ctx, site, &plan, &mut NoProgress).unwrap());
+}
+
 #[test]
 fn a_rented_server_that_kiln_never_read_is_not_said_to_have_no_kiln() {
     let mut w = world("server-unread");

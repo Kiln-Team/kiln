@@ -61,15 +61,17 @@ pub struct New<'a> {
     pub listed: Option<&'a str>,
     /// Where the download runs (`both`, `client`, `server`).
     pub side: &'a str,
+    /// The versions of Kiln the first mod's own manifest asks for. The site's record and list never say it.
+    pub kiln: Option<&'a str>,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both" }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
-/// what the first one's manifest says it needs.
-fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[&str], side: &str) -> Vec<u8> {
+/// what the first one's manifest says it needs, each in the versions it names.
+fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
@@ -80,7 +82,7 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
         let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
         if i == 0 && !depends.is_empty() {
-            manifest["dependencies"] = depends.iter().map(|d| (d.to_string(), json!("*"))).collect::<serde_json::Map<_, _>>().into();
+            manifest["dependencies"] = depends.iter().map(|(d, range)| (d.to_string(), json!(range))).collect::<serde_json::Map<_, _>>().into();
         }
         let code = format!("{id} {version} {salt} {}", "x".repeat(2048));
         for (name, data) in [("kiln.mod.json", serde_json::to_vec(&manifest).unwrap()), ("M.dll", code.into_bytes())] {
@@ -228,7 +230,7 @@ impl World {
     pub fn publish(&mut self, v: New) -> String {
         let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
         let project = id_of("prj_", v.project);
-        let needs: Vec<&str> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| *m).collect();
+        let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, "*")).chain(v.kiln.map(|range| ("kiln", range))).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
             None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side),
@@ -361,7 +363,7 @@ impl World {
     /// `depends`: what the first mod says it needs.
     pub fn from_file_that_needs(&self, mods: &[&str], version: &str, salt: &str, depends: &[&str]) -> Vec<LibraryRef> {
         let path = self.b.dirs.root.parent().unwrap().join(format!("file-{}-{version}-{salt}.zip", mods[0]));
-        std::fs::write(&path, zip_of(mods, version, salt, &[], depends, "both")).unwrap();
+        std::fs::write(&path, zip_of(mods, version, salt, &[], &depends.iter().map(|d| (*d, "*")).collect::<Vec<_>>(), "both")).unwrap();
         let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
         let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
         for r in &refs {

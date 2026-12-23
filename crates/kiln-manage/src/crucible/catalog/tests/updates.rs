@@ -436,3 +436,32 @@ fn a_kind_this_kiln_does_not_know_needs_a_newer_kiln() {
         assert_eq!(w.mods(), ["lamp 1.0.0"]);
     }
 }
+
+/// The list says the mod API a version needs, never the Kiln its own file asks for: that fails the group once the file is
+/// here, and from then on the row and the plan say it.
+#[test]
+fn an_update_whose_own_file_asks_for_a_newer_kiln_stays_out() {
+    let (mut w, _) = lamp("site-kiln-range");
+    w.publish(New { kiln: Some(">=1.0.0-beta.1"), ..new("lamp", "1.1.0", &["lamp"]) });
+    assert_eq!(w.offers_in(&w.pid).offered.len(), 1);
+    let plan = w.plan(&["lamp"]);
+    assert_eq!((plan.groups.len(), plan.blocked.len()), (1, 0), "{plan:?}");
+    let done = w.update(&plan);
+    let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
+    let words = "LAMP 1.1.0 needs a newer Kiln (Kiln >=1.0.0-beta.1). Update Kiln first.";
+    assert_eq!((f.error.code, f.error.message.as_str()), (ErrorCode::Unsupported, words));
+    assert_eq!(f.error.detail, Some(json!({"needsKiln": ">=1.0.0-beta.1"})));
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    let offers = w.offers_in(&w.pid);
+    let plan = w.plan(&["lamp"]);
+    assert!(offers.offered.is_empty() && plan.groups.is_empty(), "{offers:?} {plan:?}");
+    for blocked in [&offers.blocked, &plan.blocked] {
+        let [b] = blocked.as_slice() else { panic!("{blocked:?}") };
+        assert_eq!((b.why, b.api.as_deref(), b.needs_kiln.as_deref(), b.message.as_str()), (Why::NeedsNewerKiln, None, Some(">=1.0.0-beta.1"), words));
+    }
+    // the next version runs here again
+    w.publish(New { kiln: Some(">=0.2"), ..new("lamp", "1.2.0", &["lamp"]) });
+    updated(&w.update(&w.plan(&["lamp"])));
+    assert_eq!(w.mods(), ["lamp 1.2.0"]);
+}
