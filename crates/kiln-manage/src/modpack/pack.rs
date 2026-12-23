@@ -4109,7 +4109,7 @@ struct ServerPart {
 fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<ServerPart> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
     let mut choices = req.optional.clone();
-    let mut read = |choices: &BTreeMap<String, bool>, progress: &mut dyn Progress| {
+    let read = |choices: &BTreeMap<String, bool>, progress: &mut dyn Progress| {
         let wanted = |m: &PackMod| placed_on_server(m, choices);
         import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|m| wanted(m).then_some(false), progress)
     };
