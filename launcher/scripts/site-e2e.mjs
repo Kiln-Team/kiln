@@ -359,6 +359,7 @@ function build(spec) {
     mods.push({ kind: 'kiln', modKind: 'kiln', id: mod.id, version, name: mod.id, path: folder, runs: true, side: 'both',
       manifest: { id: mod.id, name: mod.id, version, authors, api: range }, apiRange: { range, satisfied: true }, hash: kdh1(own) });
     for (const [id, want] of Object.entries(mod.deps ?? {})) {
+      if (id === 'kiln') continue; // (as the real checker: the Kiln a mod asks for is no mod it needs, and the record doesn't name it)
       const known = [...projects.values()].find((p) => p.mods?.includes(id));
       deps.push({ ...dep({ id, range: want, resolution: known ? 'catalog' : 'missing', ...(known && { project: known.id }) }), mod: mod.id });
     }
@@ -370,20 +371,6 @@ function build(spec) {
     // the Kiln the site checked it with: a version for a newer Kiln was checked with that newer one
     ...(api !== '0.2' && { api: `${api}.0`, kiln: `${api}.0` }),
     code: { managed: [], native: [], scripts: [], touches: [], evidence: [] } } };
-}
-
-// The site can lose a change made while it is writing the list (REPORT.md, site bugs): it then stays out until another
-// change. So the driver makes one, by setting the project public again.
-async function inList(what, project, check) {
-  let tries = 0;
-  await until(what, async () => {
-    if (await check()) return true;
-    if (++tries % 25 === 0) {
-      say(`the list missed a change (${what}): written again`);
-      ok(await api('PATCH', `/projects/${project.id}`, { token: project.token, body: { visibility: 'public' } }), 'the list again');
-    }
-    return false;
-  });
 }
 
 /**
@@ -433,7 +420,7 @@ async function publish(spec) {
   }
   project.mods = [...new Set([...(project.mods ?? []), ...(spec.mods ?? []).map((x) => x.id)])];
   // offered by it: a published version of a project that is not public yet stands under `revoked`
-  await inList(`${spec.slug} ${spec.version} offered by the signed list`, project, async () => {
+  await until(`${spec.slug} ${spec.version} offered by the signed list`, async () => {
     const all = (await list()).split('\n').filter(Boolean).map((part) => JSON.parse(part));
     return all.some((part) => (part.projects ?? []).some((p) => p.release?.mv === id || p.beta?.mv === id))
       && !all.some((part) => (part.revoked ?? []).some((r) => r.mv === id));
@@ -460,7 +447,7 @@ const actions = {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
     // a withdrawn version moves to the list's `revoked`
     let text = '';
-    await inList('the list naming it as withdrawn', projects.get(slug), async () => (text = await list()).split('\n').filter(Boolean)
+    await until('the list naming it as withdrawn', async () => (text = await list()).split('\n').filter(Boolean)
       .some((part) => (JSON.parse(part).revoked ?? []).some((r) => r.mv === version && r.why === 'withdrawn')))
       .catch((e) => { throw new Error(`${e.message}\nthe list: ${text.slice(0, 1500)}`); });
     return {};

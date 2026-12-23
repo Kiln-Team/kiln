@@ -328,7 +328,7 @@ fn s01_a_link_is_looked_up_installed_and_counted_once() {
     assert_eq!(sent.len(), 1, "counted once: {sent:?}");
     // the same link again: nothing to install, nothing counted
     let (_, again) = h.window("kiln://crucible/mod/oil-lamps");
-    note(format!("the same link again: {}", again["row"]));
+    assert_eq!(again["row"], "same", "the same link again: {again}");
     let record = requests(since).0.iter().any(|r| r["path"].as_str().is_some_and(|p| p.contains("mv_")));
     assert!(record, "the version's record was fetched");
     assert_eq!(counted(since).len(), 1);
@@ -392,11 +392,13 @@ fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
     let report = h.by_itself(now());
     let had = ["lantern 1.0.0", "oil-lamps 1.1.0"];
     assert_eq!(h.mods(), had, "what has been out for a day, and nothing younger: {report}");
+    assert!(offers(&h.rows(), "lantern", "1.1.0"), "the younger one is there, for the button: {}", h.rows());
     publish_ago(25, newer("2.0.0", "0.3"));
     later(11 * MINUTE);
     let report = h.by_itself(now());
     assert_eq!(h.mods(), had, "it needs a newer Kiln: {report}");
-    note(format!("a version for a newer Kiln, by itself: {report}"));
+    let blocked = h.rows()["blocked"].clone();
+    assert!(blocked.as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "oil-lamps" && b["version"] == "2.0.0" && b["why"] == "needs-newer-kiln")), "the row says why: {blocked}");
     ctl("transfer", json!({ "slug": "oil-lamps" }));
     publish_ago(25, newer("1.2.0", "0.2"));
     later(11 * MINUTE);
@@ -422,7 +424,13 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     h.update(&["kiln/oil-lamps"]);
     note("s04: updated");
     assert_eq!(h.mods(), ["oil-lamps 1.1.0"]);
-    // the same file from elsewhere, in another profile
+    // a pack that links to it, which friends get by code
+    let session = pack_links::session();
+    let shared = pack_links::publish_pack(&h, &pack_links::link(&h, &pack_links::pack(&h, "Evening"), true), &session, "1.0.0").unwrap_or_else(|e| panic!("publish: {e:?}"));
+    // another mod of the site that only ever came as a file from elsewhere: Kiln never had it from the site
+    let loose = publish("night-lamps", "1.0.0");
+    h.from_elsewhere(&loose.file);
+    // the same file again, in another profile
     let other = profile::create(&h.d, "Other", None).unwrap().id;
     let brought = kiln_manage::library::import(&h.d, std::slice::from_ref(&bad.file), &mut NoProgress).unwrap();
     let mut p = profile::get(&h.d, &other).unwrap();
@@ -432,6 +440,7 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     profile::save(&h.d, &p).unwrap();
 
     ctl("quarantine", json!({ "version": bad.mv, "sha256": bad.sha }));
+    ctl("quarantine", json!({ "version": loose.mv, "sha256": loose.sha }));
     note("s04: taken down");
     later(11 * MINUTE);
     note("s04: asking for the rows");
@@ -440,8 +449,15 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     assert!(!warning["pulled"].is_null(), "a warning on the installed copy: {rows}");
     assert!(!warning["goBack"].is_null(), "go back is offered: {warning}");
     let there = wait(mod_updates::mod_updates_rows(h.gid(), other.clone())).unwrap();
-    assert!(note_of(&there, "oil-lamps").is_some_and(|n| !n["pulled"].is_null()), "a warning on the copy from elsewhere: {there}");
-    assert_eq!(h.mods(), ["oil-lamps 1.1.0"], "nothing is removed by itself");
+    assert!(note_of(&there, "oil-lamps").is_some_and(|n| !n["pulled"].is_null()), "a warning in the other profile: {there}");
+    assert!(note_of(&rows, "night-lamps").is_some_and(|n| !n["pulled"].is_null()), "a warning on the copy from elsewhere: {rows}");
+    assert_eq!(h.mods(), ["night-lamps 1.0.0", "oil-lamps 1.1.0"], "nothing is removed by itself");
+    h.remove("night-lamps");
+    // by a pack: a friend who has nothing of it yet
+    let no = pack_links::friend_tries(&h, &shared.pack.code).expect_err("the pack brought the harmful version");
+    note(format!("the pack for a friend: {:?} {}", no.code, no.message));
+    assert!(kiln_manage::modpack::linked::is_about(&no), "{no:?}");
+    assert!(kiln_manage::library::list(&pack_links::friend(&h), None).unwrap().is_empty(), "nothing of it stays");
 
     // go back
     h.undo(h.latest()).unwrap();
@@ -487,6 +503,8 @@ fn s05_withdrawn_is_not_offered_and_keeps_working() {
     let said = note_of(&rows, "oil-lamps").cloned().unwrap_or_default();
     note(format!("the installed one withdrawn: {said}"));
     assert!(said["pulled"].is_null(), "withdrawn is not harmful: {said}");
+    let look = h.look(&format!("kiln://crucible/mod/oil-lamps/{}", first.mv));
+    assert_eq!((&look["state"], &look["withdrawn"]), (&json!("found"), &json!(true)), "the site has it withdrawn: {look}");
     assert_eq!(h.mods(), ["oil-lamps 1.0.0"], "what is installed stays, switched on");
     let state = profile::activate(&h.d, &h.pid, &h.game);
     assert!(state.is_ok(), "and still goes into the game: {:?}", state.err());
@@ -542,7 +560,8 @@ fn s07_a_needed_library_comes_along_or_is_named() {
     publish_spec(json!({ "slug": "fancy-lamps", "version": "1.0.0", "mods": [{ "id": "fancy-lamps", "deps": { "lamp-lib": ">=1.0.0" } }] }));
     later(11 * MINUTE);
     let (token, view) = h.window("kiln://crucible/mod/fancy-lamps");
-    assert!(view["also"].to_string().contains("1.0.0"), "the library comes along: {view}");
+    assert_eq!(view["also"].as_array().map(|a| a.iter().map(|x| format!("{} {}", x["name"], x["version"])).collect::<Vec<_>>()),
+        Some(vec!["\"lamp-lib\" \"1.0.0\"".to_string()]), "the library comes along: {view}");
     assert_updated(&h.press(token, false).unwrap(), &view);
     assert_eq!(h.mods(), ["fancy-lamps 1.0.0", "lamp-lib 1.0.0"]);
 
@@ -552,8 +571,8 @@ fn s07_a_needed_library_comes_along_or_is_named() {
     note(format!("a library the site does not have: {}", view));
     let pressed = h.press(token, false);
     note(format!("pressed: {:?}", pressed.as_ref().map(Value::to_string).map_err(|e| e.message.clone())));
-    let said = format!("{view}{}", pressed.map(|v| v.to_string()).unwrap_or_else(|e| e.message));
-    assert!(said.contains("ghost-lib"), "the missing library is named: {said}");
+    assert!(view["stopped"]["message"].as_str().is_some_and(|m| m.contains("ghost-lib")), "the sentence names the missing library: {view}");
+    assert_eq!(h.mods(), ["fancy-lamps 1.0.0", "lamp-lib 1.0.0"], "and nothing goes in without it");
 }
 
 // ---- 8 ------------------------------------------------------------------------------------------------------------------
@@ -593,18 +612,27 @@ mod pack_links {
         studio::create(&h.d, &NewPack { name: name.into(), from: Some(h.pid.clone()), id: None }).unwrap()
     }
 
-    /// A friend, not signed in, installs by code.
-    pub(super) fn friend_installs(h: &Home, code: &str) -> (Value, Vec<String>) {
-        let friend = DataDirs::at(PathBuf::from(format!("{}-friend", h.d.root.display())));
+    /// A friend's PC, with a Library of its own.
+    pub(super) fn friend(h: &Home) -> DataDirs {
+        DataDirs::at(PathBuf::from(format!("{}-friend", h.d.root.display())))
+    }
+
+    /// A friend, not signed in, installs by code. -> the pack's index and the profile's mods.
+    pub(super) fn friend_tries(h: &Home, code: &str) -> kiln_manage::Result<(Value, Vec<String>)> {
+        let friend = friend(h);
         let (ep, t) = crate::commands::crucible::service().unwrap();
         let c = Crucible::new(&ep, t.as_ref(), "1.0.0");
         crate::commands::pack::with_sources(&friend, false, || {
-            let (pv, _) = crucible::preview(&friend, &c, code, None).expect("preview");
+            let (pv, _) = crucible::preview(&friend, &c, code, None)?;
             let request = crucible::InstallRequest { target: pv.version.id.clone(), consent: true, ..Default::default() };
-            let done = crucible::install(&friend, &c, None, &request, pv.pack.owner.as_ref(), true, &mut NoProgress).expect("install by code");
+            let done = crucible::install(&friend, &c, None, &request, pv.pack.owner.as_ref(), true, &mut NoProgress)?;
             let mods = done.profile.mods.kiln.iter().map(|m| format!("{} {}", m.id, m.version)).collect();
-            (serde_json::to_value(&pv.index).unwrap(), mods)
+            Ok((serde_json::to_value(&pv.index).unwrap(), mods))
         })
+    }
+
+    fn friend_installs(h: &Home, code: &str) -> (Value, Vec<String>) {
+        friend_tries(h, code).unwrap_or_else(|e| panic!("install by code: {e:?}"))
     }
 
     fn refusal(e: &kiln_manage::Error) -> Value {
@@ -628,6 +656,7 @@ mod pack_links {
         let since = mark();
         let (index, mods) = friend_installs(&h, &first.pack.code);
         assert_eq!(index["format"], 3, "{index}");
+        assert!(index["mods"][0]["source"]["version"].as_str().is_some_and(|v| v.starts_with("mv_")) && index["mods"][0]["file"].is_null(), "linked, not carried: {index}");
         assert_eq!(mods, ["oil-lamps 1.0.0"]);
         let sent = wait_counted(since, 2);
         note(format!("the friend's install counted: {sent:?}"));
@@ -697,8 +726,7 @@ mod pack_links {
         let said = refusal(&e);
         note(format!("links off: {said}"));
         // the launcher knows this refusal by the word and these words of the message
-        assert!(said["error"] == "bad-index" && said["message"].as_str().is_some_and(|m| m.contains("links to mods"))
-            || e.message.contains("link"), "{e:?}");
+        assert!(said["error"] == "bad-index" && said["message"].as_str().is_some_and(|m| m.contains("links to mods")), "{e:?}");
     }
 }
 
@@ -926,8 +954,14 @@ fn s11_slow_down_a_broken_download_an_old_list_a_wrong_key_and_a_split_list() {
     assert_ne!(look["state"], "found", "{look}");
     note(format!("with the wrong key: {}; last check {}", look, last_check(&h)));
     unsafe { std::env::set_var("KILN_CRUCIBLE_DEV", spec) };
+    later(11 * MINUTE);
+    let rows = h.rows();
+    assert!(offers(&rows, "oil-lamps", "1.3.0"), "with the right key it is there: {rows}");
 
-    // a list older than 48 hours
+    // a list older than 48 hours, with the mod set to update by itself
+    wait(mod_updates::mod_updates_set(json!({ "what": "automatic", "on": true }))).unwrap();
+    wait(mod_updates::mod_updates_set(json!({ "what": "sharedToo", "on": true }))).unwrap();
+    wait(mod_updates::mod_updates_set(json!({ "what": "mod", "kind": "kiln", "id": "oil-lamps", "choice": "automatic" }))).unwrap();
     later(49 * HOUR);
     clock_ahead(49 * HOUR);
     let rows = h.rows();
@@ -957,4 +991,39 @@ fn s12_two_starts_of_the_same_link_make_one_install() {
     assert_eq!(wait_counted(since, 1).len(), 1, "one install counted");
     let entries = h.history();
     assert_eq!(entries.len(), 1, "one install in the history: {entries:?}");
+}
+
+// ---- 13 -----------------------------------------------------------------------------------------------------------------
+
+/// The site's record and list say the mod API a version needs, never the Kiln its own file asks for.
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s13_a_file_that_asks_for_a_newer_kiln_than_the_site_says_stays_out() {
+    let h = home();
+    let late = |version: &str| json!({ "slug": "late-lamps", "version": version, "mods": [{ "id": "late-lamps", "deps": { "kiln": ">=2.0.0-beta.1" } }] });
+    publish_spec(late("1.0.0"));
+    later(11 * MINUTE);
+    let link = "kiln://crucible/mod/late-lamps";
+    let (token, view) = h.window(link);
+    assert_eq!(view["row"], "new", "nothing says it before the download: {view}");
+    let done = h.press(token, false).unwrap();
+    assert_eq!(done["outcomes"][0]["state"], "failed", "{done}");
+    assert_eq!(done["outcomes"][0]["error"]["detail"]["needsKiln"], ">=2.0.0-beta.1", "{done}");
+    assert!(h.mods().is_empty());
+    let (_, view) = h.window(link);
+    assert_eq!((&view["row"], &view["needsKiln"], &view["has"]), (&json!("needs-kiln"), &json!(">=2.0.0-beta.1"), &json!("1.0.0")), "from then on the window says it: {view}");
+
+    // an update the same way: failed once, then the row says it
+    publish("oil-lamps", "1.0.0");
+    later(11 * MINUTE);
+    h.install("oil-lamps");
+    publish_spec(json!({ "slug": "oil-lamps", "version": "1.1.0", "mods": [{ "id": "oil-lamps", "deps": { "kiln": ">=2.0.0-beta.1" } }] }));
+    later(11 * MINUTE);
+    assert!(offers(&h.rows(), "oil-lamps", "1.1.0"));
+    let done = h.update(&["kiln/oil-lamps"]);
+    assert_eq!(done["outcomes"][0]["error"]["detail"]["needsKiln"], ">=2.0.0-beta.1", "{done}");
+    assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
+    let rows = h.rows();
+    assert!(rows["blocked"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "oil-lamps" && b["needsKiln"] == ">=2.0.0-beta.1")), "{rows}");
+    assert!(!offers(&rows, "oil-lamps", "1.1.0"), "{rows}");
 }
