@@ -94,7 +94,7 @@ pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, 
             .map(|m| m.name.as_str()).collect();
         if !lost.is_empty() {
             return Err(err(ErrorCode::Refused, format!("These can't be linked any more, so they would go into the pack now: {}. Publish again to go on.", lost.join(", ")))
-                .with_detail(json!({ "linksLost": lost })));
+                .with_detail(json!({ "reason": "linked-lost", "names": lost })));
         }
         st = now;
     }

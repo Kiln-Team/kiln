@@ -40,7 +40,7 @@ test("where nothing gets linked mods, it names what to add and never a site", ()
 test("offline keeps it out only while a mod that has to come is switched on", () => {
   const s = survey({ problem: "offline" });
   const optional = mod("b", { optional: true });
-  expect(linkedBlock([mod("a"), optional], s, {})!.text).toBe("This pack gets 1 mod from kiln.nexus: go online to install it.");
+  expect(linkedBlock([mod("a"), optional], s, {})!.text).toBe("1 mod still has to come from kiln.nexus: go online to install this pack.");
   expect(linkedBlock([optional], s, { b: true })!.button).toBe("Go online first");
   expect(linkedBlock([optional], s, { b: false })).toBeNull();
   expect(linkedBlock([mod("a", { fresh: false })], s, {})).toBeNull();
@@ -50,8 +50,13 @@ test("offline keeps it out only while a mod that has to come is switched on", ()
 
 test("an engine's refusal is said in the launcher's words, any other stays as it is", () => {
   expect(linkedError({ detail: { reason: "linked-offline", why: "update-kiln", count: 2 } }))
-    .toBe("This pack gets 2 mods from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.");
+    .toBe("2 mods still have to come from kiln.nexus, which needs a newer Kiln: update Kiln, then install this pack.");
   expect(linkedError({ detail: { reason: "linked-wrong", name: "Lamps", version: "1.0.0" } })).toContain("Lamps 1.0.0");
+  expect(linkedError({ detail: { reason: "linked-down", name: "Lamps", version: "1.0.0" } }))
+    .toBe("Lamps 1.0.0 was taken down, so Kiln doesn't put it on the server. Nothing was changed.");
+  expect(linkedError({ detail: { reason: "linked-lost", names: ["Lamps", "Bear"] } }))
+    .toBe("These can't be linked any more and go into the pack now: Lamps, Bear. Publish again to go on.");
+  expect(linkedError({ detail: { reason: "linked-lost", names: [] } })).toBeNull();
   expect(linkedError({ detail: { reason: "linked-failed" } })).toBeNull();
   expect(linkedError({ detail: { reason: "pulled" } })).toBeNull();
   expect(linkedError({ detail: null })).toBeNull();

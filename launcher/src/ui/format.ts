@@ -81,9 +81,13 @@ function runtimeFileText(detail: unknown): string | null {
   }
 }
 
+const moreWords: ((e: KilnError) => string | null)[] = [];
+/** A part of the launcher that has words of its own for some errors (null: not one of them) adds them here. */
+export const addErrorWords = (f: (e: KilnError) => string | null) => void moreWords.push(f);
+
 /** `e` as the player reads it: its message, or the same in their language where the backend says what it is. */
 export function inWords(e: KilnError): KilnError {
-  const message = runtimeFileText(e.detail);
+  const message = runtimeFileText(e.detail) ?? moreWords.map((f) => f(e)).find((m) => m !== null) ?? null;
   return message === null ? e : { ...e, message };
 }
 

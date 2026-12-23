@@ -11,7 +11,10 @@ export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { packUndoError } from "./words";
 export { packLinkedError, packLinkedLine, packLinkedProblem, packLinkedWhy } from "./site/packWords";
-export { PackCreditByPage, PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkPublish, packRefusal, PackRefusalBanner, packRefusalFix, usePackLinks, type PackLinks, type PackRefusal } from "./site/PackStudio";
+export {
+  creditOnPage, fixedLinks, notLinks, PackCreditByPage, PackCreditOnPage, PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkPublish, PackLinkSource, packRefusal,
+  PackRefusalBanner, packRefusalFix, usePackLinks, type PackFix, type PackLinks, type PackRefusal,
+} from "./site/PackStudio";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { useAskedSite } from "./site/Notes";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";

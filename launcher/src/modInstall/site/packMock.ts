@@ -1,6 +1,7 @@
 // The mock's side of linked mods (?packlinks=..., several with commas), laid over the Studio's, the share's and the pack
 // window's answers; without the flag nothing changes. Not in the Nexus Mods build (../mockOff.ts).
 //   on: the site lets packs link (Pack Studio offers it) · choice: it refuses a carried mod until that one is linked
+//   kept: "Ember run" (?crucible=shared) was shared with that mod linked
 //   off: it takes no links just now · healthy | gone | offline: a pack window whose last two mods are linked
 import type { CruciblePreview, CrucibleShareRequest, KilnError, PackIndex, PackPreview, Profile, Studio, StudioMod } from "../../api/commands";
 
@@ -56,6 +57,11 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     };
   };
 
+  // ---------------------------------------------------------------- shares: the links are kept with them
+  const kept = new Map<string, string[]>(flags.has("kept") ? [["ember-run", ["kiln/" + LINK_ONLY]]] : []);
+  const links = (id: string, asked: unknown) => (asked as string[] | null | undefined) ?? kept.get(id) ?? [];
+  const withLinks = (id: string, answer: unknown) => (answer ? { ...(answer as object), ...(kept.get(id)?.length ? { link: kept.get(id) } : {}) } : answer);
+
   const out: Record<string, Handler> = {
     studio_get: (a) => decorate(base.studio_get(a) as Studio),
     studio_save: (a) => decorate(base.studio_save(a) as Studio),
@@ -85,16 +91,23 @@ export function packMock(handlers: Record<string, Handler>): Record<string, Hand
     crucible_share: (a) => {
       const req = a.request as CrucibleShareRequest;
       const prof = base.profile_get({ profileId: req.profile }) as Profile;
-      if (flags.has("off") && req.link?.length) noLinks();
-      if (flags.has("choice") && prof.mods.kiln.some((m) => m.id === LINK_ONLY) && !req.link?.includes("kiln/" + LINK_ONLY)) linkOnly();
-      return base.crucible_share(a);
+      const link = links(req.profile, req.link);
+      if (flags.has("off") && link.length) noLinks();
+      if (flags.has("choice") && prof.mods.kiln.some((m) => m.id === LINK_ONLY) && !link.includes("kiln/" + LINK_ONLY)) linkOnly();
+      const answer = base.crucible_share(a);
+      kept.set(req.profile, link);
+      return answer;
     },
+    crucible_shared: (a) => withLinks(String(a.profileId), base.crucible_shared(a)),
+    crucible_server_shared: (a) => withLinks("server:" + a.serverId, base.crucible_server_shared(a)),
     crucible_share_server: (a) => {
-      const link = (a.link as string[] | null) ?? [];
+      const link = links("server:" + a.serverId, a.link);
       if (flags.has("off") && link.length) noLinks();
       // (the mock server's one mod)
       if (flags.has("choice") && !link.includes("kiln/isle-icons")) linkOnly("isle-icons", "isle-icons");
-      return base.crucible_share_server(a);
+      const answer = base.crucible_share_server(a);
+      kept.set("server:" + a.serverId, link);
+      return answer;
     },
     crucible_open: (a) => {
       const answer = base.crucible_open(a);

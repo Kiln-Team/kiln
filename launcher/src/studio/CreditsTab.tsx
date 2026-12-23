@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { PackCredit, PackCreditRow, Studio } from "../api/commands";
 import { useT } from "../i18n";
-import { PackCreditByPage } from "../modInstall";
+import { creditOnPage, PackCreditByPage, PackCreditOnPage } from "../modInstall";
 import { Badge, Button, Spinner, TextInput, toast } from "../ui";
 import { analyze, confidenceWord, matchWord, sk, useAnalysisOf } from "./state";
 
@@ -19,6 +19,8 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   const [rows, setRows] = useState<Record<string, PackCredit>>({});
   // rows the creator typed in keep their text when the analysis or the pack is read again
   const [touched, setTouched] = useState<Record<string, true>>({});
+  // linked mods the maker types a credit for all the same (their page names the maker)
+  const [typing, setTyping] = useState<Record<string, true>>({});
   const [busy, setBusy] = useState(false);
   const edit = (id: string, c: PackCredit) => { setTouched((x) => ({ ...x, [id]: true })); setRows((x) => ({ ...x, [id]: c })); };
   const found = useMemo(() => new Map<string, PackCreditRow>((an.report?.credits ?? []).map((c) => [c.id, c])), [an.report]);
@@ -66,13 +68,15 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
             const f = found.get(m.id);
             const bad = !!r.source && !https(r.source);
             const ok = r.author.trim() && https(r.source);
+            const onPage = creditOnPage(m) && !typing[m.id] && !touched[m.id] && !r.author && !r.source;
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
                 <td>{m.name} <span className="kst-dim kst-mono">{m.version}</span></td>
-                <td><TextInput value={r.author} placeholder={m.linked ? "" : "?"} aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
+                {onPage ? <td colSpan={2}><PackCreditOnPage name={m.name} onType={() => setTyping((x) => ({ ...x, [m.id]: true }))} /></td> : <>
+                <td><TextInput value={r.author} placeholder={m.linked ? "" : "?"} autoFocus={!!typing[m.id]} aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
                   onChange={(e) => edit(m.id, { ...r, author: e.target.value })} /></td>
-                <td><TextInput value={r.source} placeholder={m.linked ? "" : "https://"} invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
-                  onChange={(e) => edit(m.id, { ...r, source: e.target.value })} /></td>
+                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
+                  onChange={(e) => edit(m.id, { ...r, source: e.target.value })} /></td></>}
                 <td>{ok && f && r.author === (f.author ?? "") && r.source === (f.source ?? "")
                   ? <span>{t(matchWord(f.match))} {f.confidence !== "certain" && <Badge tone={f.confidence === "conflict" ? "err" : "warn"}>{t(confidenceWord(f.confidence))}</Badge>}</span>
                   : ok ? <span>{t("studio.match.manual")}</span>

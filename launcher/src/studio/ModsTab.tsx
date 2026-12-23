@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameId, ImportReport, LibraryRef, PackEnv, Studio, StudioMod } from "../api/commands";
 import { useT } from "../i18n";
-import { PackLinkAll, PackLinkCell, PackLinkColumn, usePackLinks } from "../modInstall";
+import { PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkSource, usePackLinks } from "../modInstall";
 import { Badge, Button, Modal, Select, WellInput, pickPaths, runTask, toast } from "../ui";
 import { latestSource, matchWord, refreshStudio, useAnalysisOf, useSaveSource } from "./state";
 
@@ -85,8 +85,8 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
                       onChange={(v) => setChoice(m, { sides: v as Sides })}
                       options={[{ value: "both", label: t("studio.mods.both") }, { value: "client", label: t("studio.mods.client") }, { value: "server", label: t("studio.mods.server") }]} />
                   </td>
-                  <td className="kst-source">{own ? <span title={own.source}>{own.author}{c ? <span className="kst-dim"> · {t(matchWord(c.match))}</span> : null}</span>
-                    : an.running ? <span className="kst-dim">{t("studio.mods.checking")}</span> : <span className="kst-warn-text">{t("studio.mods.unknown")}</span>}</td>
+                  <td className="kst-source"><PackLinkSource mod={m}>{own ? <span title={own.source}>{own.author}{c ? <span className="kst-dim"> · {t(matchWord(c.match))}</span> : null}</span>
+                    : an.running ? <span className="kst-dim">{t("studio.mods.checking")}</span> : <span className="kst-warn-text">{t("studio.mods.unknown")}</span>}</PackLinkSource></td>
                   {links.show && <td data-testid={"studio-travel-" + m.id}><PackLinkCell studio={st} mod={m} links={links} /></td>}
                   <td><Button size="s" variant="ghost" onClick={() => void remove(m)} data-testid={"studio-remove-" + m.id}>{t("common.remove")}</Button></td>
                 </tr>

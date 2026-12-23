@@ -14,7 +14,7 @@ export const packLinkedLine = (count: number) => siteT("pack.linked", { count })
 /** Why a mod can't be had, in a few words ("": a word these don't know). */
 export const packLinkedWhy = (why: string) => (Object.hasOwn(WHY, why) ? siteT("pack.why." + WHY[why]) : "");
 
-/** Nothing could be found out about `count` of them: "offline", "update-kiln" or anything else. */
+/** Nothing could be found out about the `count` of them the Library still lacks: "offline", "update-kiln" or anything else. */
 export function packLinkedProblem(problem: string, count: number): string {
   return siteT(problem === "update-kiln" ? "pack.updateKiln" : problem === "offline" ? "pack.offline" : "pack.unchecked", { count });
 }
@@ -32,6 +32,9 @@ export function packLinkedError(detail: Record<string, unknown>): string | null 
     return siteT("pack.unavailable", { count: mods.length, list });
   }
   if (detail.reason === "linked-offline" && typeof detail.count === "number") return packLinkedProblem(String(detail.why), detail.count);
+  if (detail.reason === "linked-down" && typeof detail.name === "string") return siteT("pack.down", { name: detail.name, version: String(detail.version ?? "") });
+  if (detail.reason === "linked-lost" && Array.isArray(detail.names) && detail.names.length)
+    return siteT("pack.studio.lost", { count: detail.names.length, list: detail.names.join(", ") });
   if (detail.reason === "linked-wrong" && typeof detail.name === "string") return siteT("pack.wrong", { name: detail.name, version: String(detail.version ?? "") });
   return null;
 }

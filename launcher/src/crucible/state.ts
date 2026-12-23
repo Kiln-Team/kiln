@@ -8,6 +8,7 @@ import * as api from "../api/commands";
 import type { CrucibleShareResult, GameId, KilnError, ProfileId } from "../api/commands";
 import { invalidateGame, qk } from "../api/hooks";
 import { t } from "../i18n";
+import { addErrorWords } from "../ui/format";
 import { linkedError } from "./linked";
 
 export const crk = {
@@ -102,6 +103,8 @@ export interface ShareRun {
   pendingSignIn?: boolean;
   /** The mods this profile's pack links to instead of carrying, by kind/id (kept for "Update link"). */
   link?: string[];
+  /** What the site did not take as a link, while the refusal's button puts one after the other right. */
+  notLinks?: string[];
 }
 export const useShareRun = create<{ runs: Record<string, ShareRun>; set: (r: ShareRun) => void; clear: (pid: string) => void }>((set) => ({
   runs: {},
@@ -129,6 +132,9 @@ export async function readClipboard(): Promise<string | null> {
 export const shortLink = (url: string) => url.replace(/^https?:\/\//, "");
 
 // ---------------------------------------------------------------- player wording
+
+// a server's windows and every toast say it in these words too
+addErrorWords(linkedError);
 
 /** Crucible's errors as a player reads them (DESIGN 1.6). `share`: the player was sharing (offline means their own
  *  connection, not a pack to ask a friend for). */

@@ -171,16 +171,16 @@
     "why.otherFile": "o arquivo não é o indicado pelo pacote",
     "unavailable.one": "Este pacote precisa de um mod que não pode ser obtido: {list}. Nada foi alterado.",
     "unavailable.other": "Este pacote precisa de mods que não podem ser obtidos: {list}. Nada foi alterado.",
-    "offline.one": "Este pacote baixa {count} mod do kiln.nexus: conecte-se para instalar.",
-    "offline.other": "Este pacote baixa {count} mods do kiln.nexus: conecte-se para instalar.",
-    "updateKiln.one": "Este pacote baixa {count} mod do kiln.nexus, que exige um Kiln mais novo: atualize o Kiln e instale.",
-    "updateKiln.other": "Este pacote baixa {count} mods do kiln.nexus, que exige um Kiln mais novo: atualize o Kiln e instale.",
-    "unchecked.one": "Este pacote baixa {count} mod do kiln.nexus, e o Kiln não conseguiu verificá-lo agora. Tente de novo.",
-    "unchecked.other": "Este pacote baixa {count} mods do kiln.nexus, e o Kiln não conseguiu verificá-los agora. Tente de novo.",
+    "offline.one": "Ainda falta {count} mod do kiln.nexus: conecte-se para instalar este pacote.",
+    "offline.other": "Ainda faltam {count} mods do kiln.nexus: conecte-se para instalar este pacote.",
+    "updateKiln.one": "Ainda falta {count} mod do kiln.nexus, que exige um Kiln mais novo: atualize o Kiln e instale este pacote.",
+    "updateKiln.other": "Ainda faltam {count} mods do kiln.nexus, que exige um Kiln mais novo: atualize o Kiln e instale este pacote.",
+    "unchecked.one": "Ainda falta {count} mod do kiln.nexus, e o Kiln não conseguiu verificá-lo agora. Tente de novo.",
+    "unchecked.other": "Ainda faltam {count} mods do kiln.nexus, e o Kiln não conseguiu verificá-los agora. Tente de novo.",
     "wrong": "O arquivo de {name} {version} do kiln.nexus não contém o que o pacote indica. Nada foi instalado.",
     "studio": {
       "column": "Arquivos",
-      "inPack": "No pacote",
+      "inPack": "Incluir o arquivo",
       "link": "Link para a página",
       "linkAll": "Linkar todos que têm página",
       "choiceAria": "De onde os jogadores pegam {name}",
@@ -191,14 +191,19 @@
       "needsKiln.one": "Os jogadores precisam do Kiln {version} ou mais novo: este pacote linka {count} mod.",
       "needsKiln.other": "Os jogadores precisam do Kiln {version} ou mais novo: este pacote linka {count} mods.",
       "carried.one": "{list} agora vai dentro do pacote: esta cópia não tem página.",
-      "carried.other": "Estes agora vão dentro do pacote, não têm página: {list}."
+      "carried.other": "Estes agora vão dentro do pacote, não têm página: {list}.",
+      "pageNames": "A página dele diz quem o criou.",
+      "typeCredit": "Adicionar crédito",
+      "lost.one": "{list} não pode mais ser vinculado e agora vai dentro do pacote. Publique de novo para continuar.",
+      "lost.other": "Estes não podem mais ser vinculados e agora vão dentro do pacote: {list}. Publique de novo para continuar."
     },
     "refused": {
       "title": "O kiln.nexus não aceitou o pacote",
       "cant": "Estes não podem ser linkados:",
       "choice": "Um pacote não pode conter estes:",
       "off": "No momento o kiln.nexus não aceita links em pacotes.",
-      "putIn": "Colocar os arquivos no pacote",
+      "putIn.one": "Colocar o arquivo no pacote",
+      "putIn.other": "Colocar os arquivos no pacote",
       "linkInstead.one": "Usar link no lugar",
       "linkInstead.other": "Usar links no lugar",
       "takeOut.one": "Tire-o do pacote e tente de novo.",
@@ -214,7 +219,9 @@
       "carry": "use o link da página no lugar",
       "linkOnly": "só pacotes por link podem contê-lo",
       "closed": "pacotes não podem contê-lo, e não há página para linkar",
+      "neither": "pacotes não podem contê-lo, e no momento também não dá para linkar",
       "otherCopy": "a página dele não tem exatamente esta cópia"
-    }
+    },
+    "down": "{name} {version} foi removido do site, então o Kiln não o coloca no servidor. Nada foi alterado."
   }
 }

@@ -171,16 +171,16 @@
     "why.otherFile": "its file isn't the one the pack names",
     "unavailable.one": "This pack needs a mod that can't be had: {list}. Nothing was changed.",
     "unavailable.other": "This pack needs mods that can't be had: {list}. Nothing was changed.",
-    "offline.one": "This pack gets {count} mod from kiln.nexus: go online to install it.",
-    "offline.other": "This pack gets {count} mods from kiln.nexus: go online to install it.",
-    "updateKiln.one": "This pack gets {count} mod from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.",
-    "updateKiln.other": "This pack gets {count} mods from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.",
-    "unchecked.one": "This pack gets {count} mod from kiln.nexus, and Kiln couldn't check it there just now. Try again.",
-    "unchecked.other": "This pack gets {count} mods from kiln.nexus, and Kiln couldn't check them there just now. Try again.",
+    "offline.one": "{count} mod still has to come from kiln.nexus: go online to install this pack.",
+    "offline.other": "{count} mods still have to come from kiln.nexus: go online to install this pack.",
+    "updateKiln.one": "{count} mod still has to come from kiln.nexus, which needs a newer Kiln: update Kiln, then install this pack.",
+    "updateKiln.other": "{count} mods still have to come from kiln.nexus, which needs a newer Kiln: update Kiln, then install this pack.",
+    "unchecked.one": "{count} mod still has to come from kiln.nexus, and Kiln couldn't check it there just now. Try again.",
+    "unchecked.other": "{count} mods still have to come from kiln.nexus, and Kiln couldn't check them there just now. Try again.",
     "wrong": "The file of {name} {version} from kiln.nexus doesn't hold what the pack names. Nothing was installed.",
     "studio": {
       "column": "Files",
-      "inPack": "In the pack",
+      "inPack": "Carry the file",
       "link": "Link to its page",
       "linkAll": "Link to all that have a page",
       "choiceAria": "Where players get {name} from",
@@ -191,14 +191,19 @@
       "needsKiln.one": "Players need Kiln {version} or newer: this pack links to {count} mod.",
       "needsKiln.other": "Players need Kiln {version} or newer: this pack links to {count} mods.",
       "carried.one": "{list} goes into the pack now: this copy has no page to link to.",
-      "carried.other": "These go into the pack now, they have no page to link to: {list}."
+      "carried.other": "These go into the pack now, they have no page to link to: {list}.",
+      "pageNames": "Its page names the maker.",
+      "typeCredit": "Add a credit",
+      "lost.one": "{list} can't be linked any more and goes into the pack now. Publish again to go on.",
+      "lost.other": "These can't be linked any more and go into the pack now: {list}. Publish again to go on."
     },
     "refused": {
       "title": "kiln.nexus didn't take the pack",
       "cant": "These can't be linked:",
       "choice": "A pack may not carry these:",
       "off": "kiln.nexus doesn't take links in packs right now.",
-      "putIn": "Put their files in the pack",
+      "putIn.one": "Put its file in the pack",
+      "putIn.other": "Put their files in the pack",
       "linkInstead.one": "Link to it instead",
       "linkInstead.other": "Link to them instead",
       "takeOut.one": "Take it out of the pack, then try again.",
@@ -214,7 +219,9 @@
       "carry": "link to its page instead",
       "linkOnly": "only link-only packs may carry it",
       "closed": "packs may not carry it, and it has no page to link to",
+      "neither": "packs may not carry it, and it can't be linked right now either",
       "otherCopy": "its page doesn't have this exact copy"
-    }
+    },
+    "down": "{name} {version} was taken down, so Kiln doesn't put it on the server. Nothing was changed."
   }
 }

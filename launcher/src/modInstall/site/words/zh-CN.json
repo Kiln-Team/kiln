@@ -167,16 +167,16 @@
     "why.otherFile": "文件与整合包指定的不一致",
     "unavailable.one": "这个整合包需要一个无法获取的模组：{list}。没有做任何更改。",
     "unavailable.other": "这个整合包需要无法获取的模组：{list}。没有做任何更改。",
-    "offline.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组：请联网后安装。",
-    "offline.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组：请联网后安装。",
-    "updateKiln.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组，需要更新版本的 Kiln：请先更新 Kiln，再安装。",
-    "updateKiln.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，需要更新版本的 Kiln：请先更新 Kiln，再安装。",
-    "unchecked.one": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
-    "unchecked.other": "这个整合包要从 kiln.nexus 获取 {count} 个模组，Kiln 刚才无法检查。请重试。",
+    "offline.one": "还有 {count} 个模组要从 kiln.nexus 获取：请联网后安装这个整合包。",
+    "offline.other": "还有 {count} 个模组要从 kiln.nexus 获取：请联网后安装这个整合包。",
+    "updateKiln.one": "还有 {count} 个模组要从 kiln.nexus 获取，需要更新版本的 Kiln：请先更新 Kiln，再安装这个整合包。",
+    "updateKiln.other": "还有 {count} 个模组要从 kiln.nexus 获取，需要更新版本的 Kiln：请先更新 Kiln，再安装这个整合包。",
+    "unchecked.one": "还有 {count} 个模组要从 kiln.nexus 获取，Kiln 刚才无法检查。请重试。",
+    "unchecked.other": "还有 {count} 个模组要从 kiln.nexus 获取，Kiln 刚才无法检查。请重试。",
     "wrong": "kiln.nexus 上 {name} {version} 的文件与整合包指定的内容不符。没有安装任何东西。",
     "studio": {
       "column": "文件",
-      "inPack": "放进整合包",
+      "inPack": "附带文件",
       "link": "链接到它的页面",
       "linkAll": "链接所有有页面的模组",
       "choiceAria": "玩家从哪里获取 {name}",
@@ -187,14 +187,19 @@
       "needsKiln.one": "玩家需要 Kiln {version} 或更新版本：此整合包链接了 {count} 个模组。",
       "needsKiln.other": "玩家需要 Kiln {version} 或更新版本：此整合包链接了 {count} 个模组。",
       "carried.one": "{list} 现在会放进整合包：这份文件没有可链接的页面。",
-      "carried.other": "以下模组没有可链接的页面，现在会放进整合包：{list}。"
+      "carried.other": "以下模组没有可链接的页面，现在会放进整合包：{list}。",
+      "pageNames": "作者信息在它的页面上。",
+      "typeCredit": "添加署名",
+      "lost.one": "{list} 不能再链接了，现在会放进整合包。请再次发布以继续。",
+      "lost.other": "以下模组不能再链接了，现在会放进整合包：{list}。请再次发布以继续。"
     },
     "refused": {
       "title": "kiln.nexus 没有接受该整合包",
       "cant": "以下模组无法链接：",
       "choice": "整合包不能包含以下模组：",
       "off": "kiln.nexus 目前不接受整合包中的链接。",
-      "putIn": "把它们的文件放进整合包",
+      "putIn.one": "把它的文件放进整合包",
+      "putIn.other": "把它们的文件放进整合包",
       "linkInstead.one": "改为链接",
       "linkInstead.other": "改为链接",
       "takeOut.one": "请把它从整合包中移除后重试。",
@@ -210,7 +215,9 @@
       "carry": "请改为链接其页面",
       "linkOnly": "只有仅限链接分享的整合包可以包含它",
       "closed": "整合包不能包含它，也没有可链接的页面",
+      "neither": "整合包不能包含它，目前也无法链接到它",
       "otherCopy": "它的页面上没有与此完全相同的文件"
-    }
+    },
+    "down": "{name} {version} 已被下架，因此 Kiln 不会把它放到服务器上。没有做任何更改。"
   }
 }

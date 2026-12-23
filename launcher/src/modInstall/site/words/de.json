@@ -171,16 +171,16 @@
     "why.otherFile": "die Datei ist nicht die, die der Pack nennt",
     "unavailable.one": "Dieser Pack braucht eine Mod, die es nicht gibt: {list}. Nichts wurde geändert.",
     "unavailable.other": "Dieser Pack braucht Mods, die es nicht gibt: {list}. Nichts wurde geändert.",
-    "offline.one": "Dieser Pack holt {count} Mod von kiln.nexus: Geh online, um ihn zu installieren.",
-    "offline.other": "Dieser Pack holt {count} Mods von kiln.nexus: Geh online, um ihn zu installieren.",
-    "updateKiln.one": "Dieser Pack holt {count} Mod von kiln.nexus, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere ihn dann.",
-    "updateKiln.other": "Dieser Pack holt {count} Mods von kiln.nexus, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere ihn dann.",
-    "unchecked.one": "Dieser Pack holt {count} Mod von kiln.nexus, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
-    "unchecked.other": "Dieser Pack holt {count} Mods von kiln.nexus, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
+    "offline.one": "{count} Mod muss noch von kiln.nexus kommen: Geh online, um diesen Pack zu installieren.",
+    "offline.other": "{count} Mods müssen noch von kiln.nexus kommen: Geh online, um diesen Pack zu installieren.",
+    "updateKiln.one": "{count} Mod muss noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann den Pack.",
+    "updateKiln.other": "{count} Mods müssen noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann den Pack.",
+    "unchecked.one": "{count} Mod muss noch von kiln.nexus kommen, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
+    "unchecked.other": "{count} Mods müssen noch von kiln.nexus kommen, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
     "wrong": "Die Datei von {name} {version} von kiln.nexus enthält nicht, was der Pack nennt. Nichts wurde installiert.",
     "studio": {
       "column": "Dateien",
-      "inPack": "Im Pack",
+      "inPack": "Datei mitliefern",
       "link": "Seite verlinken",
       "linkAll": "Alle mit Seite verlinken",
       "choiceAria": "Woher Spieler {name} bekommen",
@@ -191,14 +191,19 @@
       "needsKiln.one": "Spieler brauchen Kiln {version} oder neuer: Dieser Pack verlinkt {count} Mod.",
       "needsKiln.other": "Spieler brauchen Kiln {version} oder neuer: Dieser Pack verlinkt {count} Mods.",
       "carried.one": "{list} kommt jetzt in den Pack: Für diese Version gibt es keine Seite.",
-      "carried.other": "Diese kommen jetzt in den Pack, sie haben keine Seite: {list}."
+      "carried.other": "Diese kommen jetzt in den Pack, sie haben keine Seite: {list}.",
+      "pageNames": "Die Seite nennt, von wem die Mod ist.",
+      "typeCredit": "Autor angeben",
+      "lost.one": "{list} kann nicht mehr verlinkt werden und kommt jetzt in den Pack. Veröffentliche noch einmal, um weiterzumachen.",
+      "lost.other": "Diese können nicht mehr verlinkt werden und kommen jetzt in den Pack: {list}. Veröffentliche noch einmal, um weiterzumachen."
     },
     "refused": {
       "title": "kiln.nexus hat den Pack nicht angenommen",
       "cant": "Diese lassen sich nicht verlinken:",
       "choice": "Diese darf ein Pack nicht enthalten:",
       "off": "kiln.nexus nimmt gerade keine Links in Packs an.",
-      "putIn": "Dateien in den Pack legen",
+      "putIn.one": "Datei in den Pack legen",
+      "putIn.other": "Dateien in den Pack legen",
       "linkInstead.one": "Stattdessen verlinken",
       "linkInstead.other": "Stattdessen verlinken",
       "takeOut.one": "Nimm die Mod aus dem Pack und versuche es erneut.",
@@ -214,7 +219,9 @@
       "carry": "stattdessen die Seite verlinken",
       "linkOnly": "nur Packs per Link dürfen sie enthalten",
       "closed": "Packs dürfen sie nicht enthalten, und es gibt keine Seite zum Verlinken",
+      "neither": "Packs dürfen sie nicht enthalten, und verlinken lässt sie sich gerade auch nicht",
       "otherCopy": "auf der Seite gibt es genau diese Kopie nicht"
-    }
+    },
+    "down": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Mod nicht auf den Server. Nichts wurde geändert."
   }
 }

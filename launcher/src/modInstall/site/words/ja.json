@@ -167,16 +167,16 @@
     "why.otherFile": "ファイルがパックの指定と違います",
     "unavailable.one": "このパックに必要なモッドが入手できません: {list}。何も変更していません。",
     "unavailable.other": "このパックに必要なモッドが入手できません: {list}。何も変更していません。",
-    "offline.one": "このパックは {count} 個のモッドを kiln.nexus から入手します。インストールするにはオンラインにしてください。",
-    "offline.other": "このパックは {count} 個のモッドを kiln.nexus から入手します。インストールするにはオンラインにしてください。",
-    "updateKiln.one": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからインストールしてください。",
-    "updateKiln.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからインストールしてください。",
-    "unchecked.one": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
-    "unchecked.other": "このパックは {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
+    "offline.one": "あと {count} 個のモッドを kiln.nexus から入手します。このパックをインストールするにはオンラインにしてください。",
+    "offline.other": "あと {count} 個のモッドを kiln.nexus から入手します。このパックをインストールするにはオンラインにしてください。",
+    "updateKiln.one": "あと {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからこのパックをインストールしてください。",
+    "updateKiln.other": "あと {count} 個のモッドを kiln.nexus から入手しますが、新しい Kiln が必要です。Kiln を更新してからこのパックをインストールしてください。",
+    "unchecked.one": "あと {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
+    "unchecked.other": "あと {count} 個のモッドを kiln.nexus から入手しますが、今は確認できませんでした。もう一度お試しください。",
     "wrong": "kiln.nexus の {name} {version} のファイルは、パックの指定と中身が違います。何もインストールしていません。",
     "studio": {
       "column": "ファイル",
-      "inPack": "パックに入れる",
+      "inPack": "ファイルを同梱",
       "link": "ページへのリンク",
       "linkAll": "ページがあるものをすべてリンク",
       "choiceAria": "プレイヤーが {name} を入手する場所",
@@ -187,14 +187,19 @@
       "needsKiln.one": "プレイヤーには Kiln {version} 以降が必要です。このパックは {count} 個のモッドをリンクしています。",
       "needsKiln.other": "プレイヤーには Kiln {version} 以降が必要です。このパックは {count} 個のモッドをリンクしています。",
       "carried.one": "{list} は今はパックに入ります。このコピーにはリンク先のページがありません。",
-      "carried.other": "次はリンク先がないため、今はパックに入ります: {list}。"
+      "carried.other": "次はリンク先がないため、今はパックに入ります: {list}。",
+      "pageNames": "作者はページに載っています。",
+      "typeCredit": "クレジットを追加",
+      "lost.one": "{list} はもうリンクできないため、今はパックに入ります。続けるには、もう一度公開してください。",
+      "lost.other": "次はもうリンクできないため、今はパックに入ります: {list}。続けるには、もう一度公開してください。"
     },
     "refused": {
       "title": "kiln.nexus がパックを受け付けませんでした",
       "cant": "次はリンクできません:",
       "choice": "次はパックに入れられません:",
       "off": "現在 kiln.nexus はパック内のリンクを受け付けていません。",
-      "putIn": "ファイルをパックに入れる",
+      "putIn.one": "ファイルをパックに入れる",
+      "putIn.other": "ファイルをパックに入れる",
       "linkInstead.one": "代わりにリンクする",
       "linkInstead.other": "代わりにリンクする",
       "takeOut.one": "パックから外して、もう一度お試しください。",
@@ -210,7 +215,9 @@
       "carry": "代わりにページをリンクしてください",
       "linkOnly": "リンク限定のパックだけが同梱できます",
       "closed": "パックに入れられず、リンク先のページもありません",
+      "neither": "パックに入れられず、今はリンクもできません",
       "otherCopy": "そのページには、これとまったく同じファイルがありません"
-    }
+    },
+    "down": "{name} {version} は取り下げられたため、Kiln はサーバーに入れません。何も変更していません。"
   }
 }

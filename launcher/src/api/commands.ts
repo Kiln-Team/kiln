@@ -4621,7 +4621,7 @@ export interface PackUpdateRequest {
  *  packWaiting (a Get Kiln download whose name lost its code, at the first start) lets the start read the clipboard. */
 export interface CrucibleResume { firstStart: boolean; code: string | null; packWaiting: boolean }
 /** Same profile again = a new version of its pack. */
-export interface CrucibleShareRequest { profile: string; title?: string; /** Mods (kind/id) to link to instead of carrying. */ link?: string[] }
+export interface CrucibleShareRequest { profile: string; title?: string; /** Mods (kind/id) to link to instead of carrying; left out: those of the last share. */ link?: string[] }
 export interface CrucibleShareResult {
   pack: CruciblePack; version: CrucibleVersion; files: number;
   /** Bytes sent. */
@@ -4637,6 +4637,8 @@ export interface CrucibleShared {
   changed: { added: string[]; updated: string[]; removed: string[]; /** (0.2.0-dev.32.37) a server's pack: its settings files changed */ settings?: boolean } | null;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
+  /** The mods (kind/id) the next share links to instead of carrying, as the last one was asked to. */
+  link?: string[];
 }
 export interface CrucibleTrust { id: string; name: string; since: string }
 

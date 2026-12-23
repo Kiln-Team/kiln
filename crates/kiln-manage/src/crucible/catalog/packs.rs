@@ -75,12 +75,13 @@ fn cant_detail(mods: &[CantHave]) -> serde_json::Value {
 
 /// Nothing could be found out about the pack's linked mods.
 fn unchecked(reason: &str, n: usize) -> Error {
-    let what = if n == 1 { "1 mod".to_string() } else { format!("{n} mods") };
+    let what = if n == 1 { "1 mod still has to come from kiln.nexus".to_string() } else { format!("{n} mods still have to come from kiln.nexus") };
+    let them = if n == 1 { "it" } else { "them" };
     let (why, message) = match reason {
-        "offline" | "not-checked" | "no-catalog" => ("offline", format!("This pack gets {what} from kiln.nexus: go online to install it.")),
-        "update-kiln" => ("update-kiln", format!("This pack gets {what} from kiln.nexus, which needs a newer Kiln: update Kiln, then install it.")),
+        "offline" | "not-checked" | "no-catalog" => ("offline", format!("{what}: go online to install this pack.")),
+        "update-kiln" => ("update-kiln", format!("{what}, which needs a newer Kiln: update Kiln, then install this pack.")),
         "canceled" => return Error::new(ErrorCode::Canceled, "Canceled."),
-        _ => ("unchecked", format!("This pack gets {what} from kiln.nexus, and Kiln couldn't check them there just now. Try again.")),
+        _ => ("unchecked", format!("{what}, and Kiln couldn't check {them} there just now. Try again.")),
     };
     Error::new(ErrorCode::Network, message).with_detail(serde_json::json!({ "reason": "linked-offline", "why": why, "count": n }))
 }

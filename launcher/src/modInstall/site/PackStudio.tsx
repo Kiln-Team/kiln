@@ -1,6 +1,6 @@
-// Linked mods on the maker's side, kiln.nexus's part: Pack Studio's "In the pack" / "Link to its page", and what a
+// Linked mods on the maker's side, kiln.nexus's part: Pack Studio's "Carry the file" / "Link to its page", and what a
 // publish or a share says when the site does not take the pack. The Nexus Mods build has ../off.tsx's stand-ins.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../../api/commands";
 import type { KilnError, Studio, StudioMod } from "../../api/commands";
@@ -50,7 +50,7 @@ export function PackLinkColumn() {
   return <>{site("pack.studio.column")}</>;
 }
 
-/** One mod's choice; a mod with no page only says that it is in the pack. */
+/** One mod's choice; a mod with no page only says that the pack carries its file. */
 export function PackLinkCell({ studio: st, mod: m, links }: { studio: Studio; mod: StudioMod; links: PackLinks }) {
   const site = useSiteT();
   const qc = useQueryClient();
@@ -104,25 +104,61 @@ export function PackLinkPublish({ studio: st }: { studio: Studio }) {
   );
 }
 
+/** Where a mod comes from, in the Mods tab: a linked one's page, else what the tab says. */
+export function PackLinkSource({ mod: m, children }: { mod: StudioMod; children: ReactNode }) {
+  if (!m.linked) return <>{children}</>;
+  const page = "kiln.nexus/mods/" + m.linked.project;
+  const open = () => void api.appOpenUrl("https://" + page).catch((e) => toast.error(e));
+  return <button type="button" className="k-link" data-menu-link={"https://" + page} onClick={open} data-testid={"studio-page-" + m.id}>{page}</button>;
+}
+
+/** Whether a mod's page names its maker, so the pack needs no credit for it. */
+export const creditOnPage = (m: StudioMod) => !!m.linked;
+
 /** The Credits tab: a linked mod is credited by its page. */
 export function PackCreditByPage() {
   const site = useSiteT();
   return <span data-testid="studio-credit-by-page">{site("pack.studio.byPage")}</span>;
 }
 
+/** The Credits tab, instead of two empty fields: its page names the maker, and `onType` opens the fields. */
+export function PackCreditOnPage({ name, onType }: { name: string; onType: () => void }) {
+  const site = useSiteT();
+  return (
+    <span className="kst-row">
+      <span className="kst-dim">{site("pack.studio.pageNames")}</span>
+      <Button size="s" variant="ghost" onClick={onType} aria-label={site("pack.studio.typeCredit") + ": " + name} data-testid="studio-credit-type">{site("pack.studio.typeCredit")}</Button>
+    </span>
+  );
+}
+
 // ------------------------------------------------------------------------------- the site did not take the pack
 
-/** `choice`: the pack carries what it may not; `link`: a mod it links to can't be had; `off`: no links right now. */
-export interface PackRefusal { kind: "link" | "choice" | "off"; mods: { key: string; name: string; why: string; linkable: boolean }[] }
+/** `choice`: the pack carries what it may not; `link`: a mod it links to can't be had; `off`: no links right now.
+ *  `linkable`: it can be linked to instead; `carry`: its file can go in instead. */
+export interface PackRefusal { kind: "link" | "choice" | "off"; mods: { key: string; name: string; why: string; linkable: boolean; carry: boolean }[] }
+
+/** The one thing that puts a refusal right: the mods to link to, or the ones whose files go in instead (`all`: of every
+ *  linked mod). */
+export interface PackFix { label: string; to: "link" | "carry"; mods: string[]; all?: boolean }
+
+/** The links as they are after `fix`. */
+export const fixedLinks = (links: string[], fix: PackFix) =>
+  fix.to === "link" ? [...new Set([...links, ...fix.mods])] : fix.all ? [] : links.filter((k) => !fix.mods.includes(k));
+
+/** In `notLinks`: no mod at all. */
+const ANY = "*";
 
 interface Refused { where?: string; kind?: string; id: string; reason: string; page?: string }
 
 const WHY = ["missing", "unpublished", "withdrawn", "pulled", "none", "mismatch"];
+/** The reasons that are about the link only: the file itself may still go into the pack (the site has the word). */
+const CARRY = ["missing", "unpublished", "withdrawn", "mismatch"];
 
 /** A publish's or share's error as one of these; null: something else. `names`: the pack's mods by kind/id; `linked`:
- *  the pack links to something; `tried`: the mods already asked to be linked (one refused again has no page for this
- *  copy, so linking it is not offered a second time). */
-export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = []): PackRefusal | null {
+ *  the pack links to something; `tried`: the mods asked to be linked (one refused all the same has no page for this
+ *  copy); `no`: what `notLinks` said of the tries before. Linking either is not offered a second time. */
+export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = [], no: string[] = []): PackRefusal | null {
   const s = (k.detail as { service?: { error?: string; message?: string; mods?: Refused[] } } | undefined)?.service;
   if (!s) return null;
   if (s.error === "bad-index") return linked && s.message?.includes("links to mods") ? { kind: "off", mods: [] } : null;
@@ -134,29 +170,36 @@ export function packRefusal(k: KilnError, names: Record<string, string>, linked:
       const key = m.kind ? m.kind + "/" + m.id : m.id;
       // a mod with a page others can open may be linked to; a settings file or the layer's can't
       const could = !link && (m.where ?? "mod") === "mod" && ["reference", "unset", "public"].includes(m.reason) && !!m.page;
-      const linkable = could && !tried.includes(key);
+      const neither = could && (no.includes(key) || no.includes(ANY));
+      const linkable = could && !neither && !tried.includes(key);
       const why = link ? (WHY.includes(m.reason) ? m.reason : "missing")
-        : could ? (!linkable ? "otherCopy" : m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
-      return { key, name: names[key] ?? m.id, why, linkable };
+        : could ? (neither ? "neither" : !linkable ? "otherCopy" : m.reason === "public" ? "linkOnly" : "carry") : m.reason === "none" ? "none" : "closed";
+      return { key, name: names[key] ?? m.id, why, linkable, carry: link && CARRY.includes(why) };
     }),
   };
 }
 
-/** The one thing that puts it right: its words, and the mods to link (null: put the files in again). Null: nothing. */
-export function packRefusalFix(refusal: PackRefusal): { label: string; link: string[] | null } | null {
-  if (refusal.kind === "off") return { label: siteT("pack.refused.putIn"), link: null };
-  const link = refusal.mods.filter((m) => m.linkable).map((m) => m.key);
-  return link.length ? { label: siteT("pack.refused.linkInstead", { count: link.length }), link } : null;
+/** The one thing that puts it right. Null: nothing Kiln can do. */
+export function packRefusalFix(refusal: PackRefusal): PackFix | null {
+  if (refusal.kind === "off") return { label: siteT("pack.refused.putIn", { count: 2 }), to: "carry", mods: [], all: true };
+  const to = refusal.kind === "link" ? "carry" : "link";
+  const mods = refusal.mods.filter((m) => (to === "link" ? m.linkable : m.carry)).map((m) => m.key);
+  return mods.length ? { label: siteT(to === "link" ? "pack.refused.linkInstead" : "pack.refused.putIn", { count: mods.length }), to, mods } : null;
 }
 
+/** The mods the site did not take as a link. While a button puts one refusal after the other right, they are not offered
+ *  to be linked again; a try the player starts anew asks the site afresh. */
+export const notLinks = (refusal: PackRefusal | null) =>
+  (refusal?.kind === "link" ? refusal.mods.map((m) => m.key) : refusal?.kind === "off" ? [ANY] : []);
+
 /** What the site said, with that button; `bare`: the window has the button among its own (the Deck). */
-export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { refusal: PackRefusal; busy?: boolean; bare?: boolean; onLink?: (mods: string[]) => void; onPutIn?: () => void }) {
+export function PackRefusalBanner({ refusal, busy, bare, onFix }: { refusal: PackRefusal; busy?: boolean; bare?: boolean; onFix?: (fix: PackFix) => void }) {
   const site = useSiteT();
   const fix = bare ? null : packRefusalFix(refusal);
-  const rest = refusal.mods.filter((m) => !m.linkable).length;
+  const rest = refusal.mods.filter((m) => !m.linkable && !m.carry).length;
   const action = fix
-    ? <Button size="s" variant="primary" loading={busy} data-testid={fix.link ? "pack-link-instead" : "pack-put-in"}
-        onClick={() => fix.link ? onLink?.(fix.link) : onPutIn?.()}>{fix.label}</Button>
+    ? <Button size="s" variant="primary" loading={busy} data-testid={fix.to === "link" ? "pack-link-instead" : "pack-put-in"}
+        onClick={() => onFix?.(fix)}>{fix.label}</Button>
     : undefined;
   return (
     <Banner tone="warn" actions={action}>
@@ -167,7 +210,7 @@ export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { re
           <>
             <div>{site(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</div>
             <ul style={{ margin: 0, paddingLeft: 20 }}>{refusal.mods.map((m) => <li key={m.key}>{m.name}: {site("pack.reason." + m.why)}</li>)}</ul>
-            {refusal.kind === "choice" && rest > 0 && <div>{site("pack.refused.takeOut", { count: rest })}</div>}
+            {rest > 0 && <div>{site("pack.refused.takeOut", { count: rest })}</div>}
           </>
         )}
       </div>

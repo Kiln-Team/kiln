@@ -70,7 +70,7 @@ test("the pack window with a mod that can't be had says which and why", async ({
 
 test("the pack window offline says to go online and does not start", async ({ page }) => {
   await preview(page, "offline");
-  await says(page, "crucible-linked-stop", "go online to install it");
+  await says(page, "crucible-linked-stop", "go online to install this pack");
   await page.getByTestId("crucible-trust").check();
   await expect(page.getByTestId("crucible-install")).toBeDisabled();
   await shot(page, "pack-window-offline");
@@ -88,9 +88,15 @@ test("Pack Studio: the choice per mod, all at once, the Kiln it needs and the cr
   await expect(page.getByTestId("studio-link-new-items")).toHaveValue("link");
   await page.getByTestId("studio-link-all").click();
   await expect(page.getByTestId("studio-link-all")).toBeDisabled();
+  await says(page, "studio-page-new-items", "kiln.nexus/mods/new-items"); // where it comes from: its page
   await shot(page, "studio-mods");
   await tab(page, "credits");
   await expect(page.getByTestId("studio-credit-by-page").first()).toBeVisible();
+  // its page names the maker: no empty fields, unless the maker wants to type a credit
+  await expect(page.getByTestId("studio-author-new-items")).toHaveCount(0);
+  await shot(page, "studio-credits-by-page");
+  await page.getByTestId("studio-credit-new-items").getByTestId("studio-credit-type").click();
+  await expect(page.getByTestId("studio-author-new-items")).toBeFocused();
   await shot(page, "studio-credits");
   await tab(page, "publish");
   await says(page, "studio-needs-kiln", "Players need Kiln 1.0.0 or newer");
@@ -134,11 +140,34 @@ test("Share: what may not be carried is linked to with one button", async ({ pag
   await page.getByTestId("crucible-share").click();
   await page.getByTestId("crucible-share-confirm").click();
   await says(page, "pack-refused", "A pack may not carry these");
+  await expect(page.getByTestId("crucible-share-retry")).toHaveCount(0); // the same again would be refused again
   await shot(page, "share-refused");
   await page.getByTestId("pack-link-instead").click();
   await expect(page.getByTestId("crucible-share-done")).toBeVisible({ timeout: 15_000 });
   const asked = await sent(page, "__kilnCrucibleMock", "crucible_share");
   expect((asked.at(-1)!.request as { link?: string[] }).link).toEqual(["kiln/new-items"]);
+});
+
+test("Share: the links kept with the last share are used again, also when Kiln was closed in between", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&crucible=shared&packlinks=choice,kept#/");
+  await page.getByTestId("crucible-share").click();
+  await page.getByTestId("crucible-update-link").click();
+  await expect(page.getByTestId("crucible-share-done")).toBeVisible({ timeout: 15_000 });
+  const asked = await sent(page, "__kilnCrucibleMock", "crucible_share");
+  expect(asked.map((a) => (a.request as { link?: string[] }).link)).toEqual([["kiln/new-items"]]);
+});
+
+test("Share: a mod that may neither be carried nor linked just now is said so, with no button that can't help", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&packlinks=choice,off#/");
+  await page.getByTestId("crucible-share").click();
+  await page.getByTestId("crucible-share-confirm").click();
+  await page.getByTestId("pack-link-instead").click();
+  await says(page, "pack-refused", "doesn't take links in packs right now");
+  await page.getByTestId("pack-put-in").click();
+  await says(page, "pack-refused", "it can't be linked right now either");
+  await expect(page.getByTestId("pack-link-instead")).toHaveCount(0);
+  await expect(page.getByTestId("crucible-share-retry")).toBeVisible();
+  await shot(page, "share-neither");
 });
 
 test.describe("on the Deck", () => {
@@ -152,6 +181,19 @@ test.describe("on the Deck", () => {
     await shot(page, "deck-share-refused");
     await page.locator('[data-deck-id="crucible-share-fix"]').click();
     await expect(page.getByTestId("deck-crucible-code")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("Share again after a change: the button that puts it right comes before Update link, and no toast lies over it", async ({ page }) => {
+    await open(page, "/?deck=steamdeck&discord=in&crucible=shared&packlinks=choice#/");
+    await page.locator('[data-deck-id="crucible-share"]').click();
+    await page.locator('[data-deck-id="crucible-share-update"]').click();
+    await says(page, "pack-refused", "A pack may not carry these");
+    await expect(page.locator(".k-toast")).toHaveCount(0);
+    await shot(page, "deck-share-again-refused");
+    await page.locator('[data-deck-id="crucible-share-fix"]').click();
+    await expect(page.getByTestId("pack-refused")).toHaveCount(0);
+    const asked = await sent(page, "__kilnCrucibleMock", "crucible_share");
+    expect((asked.at(-1)!.request as { link?: string[] }).link).toEqual(["kiln/new-items"]);
   });
 
   test("the pack window with a mod that can't be had", async ({ page }) => {
