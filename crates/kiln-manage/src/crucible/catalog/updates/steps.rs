@@ -14,7 +14,7 @@ use crate::semver::VersionRange;
 use crate::task::Progress;
 use crate::updates::apply::server::server_of;
 use crate::updates::apply::{
-    Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, Refused, SiteRelease, SiteSteps, Source, Wanted, Why, change_notes,
+    Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, Refused, SiteRelease, SiteSteps, SiteVersion, Source, Wanted, Why, change_notes,
     in_library, name_of, newer, shown, version_of,
 };
 use crate::updates::choice::{self, Choice};
@@ -420,6 +420,16 @@ impl SiteSteps for Site<'_> {
 
     fn taken_back(&self, r: &LibraryRef) -> bool {
         self.kept().is_some_and(|feed| self.pulled(&feed, r).is_some())
+    }
+
+    fn gone(&self, v: &SiteVersion) -> bool {
+        // (as `check_again` judges; a list that cannot be read says nothing)
+        let Some(feed) = self.kept() else { return false };
+        match feed.revoked(&v.project, &v.version_id).ok().flatten().map(|r| r.why()) {
+            Some(RevokedWhy::Withdrawn) if v.named => false,
+            Some(_) => true,
+            None => feed.project(&v.project).is_ok_and(|p| p.is_none()),
+        }
     }
 
     fn local(&self, s: &ModUpdateStatus) -> std::result::Result<Option<Declared>, Refused> {

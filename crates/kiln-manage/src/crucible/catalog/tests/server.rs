@@ -153,6 +153,9 @@ impl Admin for Answers<'_> {
                 write(&s.at("kiln/staged/mods").join(folder).join("staged.json"), br#"{"remove": true, "version": ""}"#);
                 Ok(json!({}))
             }
+            // (every mod that is there loaded)
+            "mods" => Ok(on(&s.folder).iter().map(|m| m.split_once(' ').unwrap())
+                .map(|(id, version)| json!({"id": id, "version": version, "state": "Loaded"})).collect::<Vec<_>>().into()),
             "update_cancel" => {
                 let folder = args["unit"].as_str().unwrap().strip_prefix("mod.").unwrap();
                 std::fs::remove_dir_all(s.at("kiln/staged/mods").join(folder))?;
@@ -337,6 +340,13 @@ fn a_server_on_another_computer_gets_a_new_mod_the_updates_way_and_a_silent_one_
     assert_eq!(on(&host.folder), ["lamp 1.0.0"]);
     assert!(matches!(w.said(&host, "lamps").1.row, Row::Same { .. }));
 
+    // which Kiln it has is known; one Kiln has never seen is said to be that
+    let mut other = Staging::elsewhere(&w, &to);
+    other.kiln = "0.1.0-other".into();
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    assert!(!w.said(&host, "lamps").1.unknown_fit);
+    assert!(w.said(&other, "lamps").1.unknown_fit);
+
     // the Kiln there is too old for the next one
     w.publish(New { api: ">=0.3.0", ..new("lamps", "2.0.0", &["lamp"]) });
     let (_, view, plan) = w.said(&host, "lamps");
@@ -400,4 +410,187 @@ fn a_server_updates_itself_from_the_site_only_when_every_rule_allows() {
     let report = pass(&w, &host);
     assert!(waits(&report, Rule::OtherOwner), "{report:?}");
     assert_eq!(on(&folder), ["lamp 1.1.0", "oil 1.0.0"]);
+}
+
+/// Puts the newest version of `slug` on a server that runs and starts it. -> the entry's number.
+fn starts_with(w: &World, host: &Staging, slug: &str) -> u64 {
+    let (found, view, _) = w.said(host, slug);
+    let id = history(&w.onto_update(host, &found, &view, false).unwrap());
+    host.restart();
+    let done = w.with_ctx(false, |ctx, _| updates::check(ctx, host).unwrap());
+    assert!(done.iter().any(|e| e.id == id && e.state == updates::State::Done), "{done:?}");
+    id
+}
+
+#[test]
+fn a_version_pulled_while_it_waits_for_a_restart_is_taken_back() {
+    let mut w = world("server-recall");
+    let to = w.server();
+    let host = Staging::elsewhere(&w, &to);
+    w.publish(new("lamps", "1.0.0", &["lamp", "chair"]));
+    starts_with(&w, &host, "lamps");
+    let recall = |w: &World| w.with_ctx(false, |ctx, _| updates::recall(ctx, &host));
+    for (n, (version, why)) in [("1.1.0", "withdrawn"), ("1.2.0", "hidden"), ("1.3.0", "removed")].into_iter().enumerate() {
+        let mv = w.publish(new("lamps", version, &["lamp"]));
+        let (found, view, _) = w.said(&host, "lamps");
+        let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
+        assert_eq!(host.staged(), ["-chair", "lamp"]);
+        assert!(recall(&w).unwrap().is_empty(), "{version} is still offered");
+        assert_eq!(host.staged(), ["-chair", "lamp"]);
+
+        w.take_back("lamps", &mv, why);
+        // a server that doesn't answer keeps it until the next look, and that is known
+        host.silent.set(true);
+        assert!(recall(&w).is_err());
+        let entry = |id| updates::entries(&w.b.dirs, &host.instance).unwrap().into_iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry(id).state, updates::State::Waiting);
+        assert!(w.with_ctx(false, |ctx, _| updates::pulled(ctx, &entry(id))));
+        host.silent.set(false);
+        // (the page's look and the daily one do the same)
+        let gone = if n == 0 { w.with_ctx(false, |ctx, _| updates::check(ctx, &host).unwrap()) } else { recall(&w).unwrap() };
+        assert_eq!(gone.iter().map(|e| (e.id, e.state, e.pulled, e.told)).collect::<Vec<_>>(), [(id, updates::State::TakenBack, true, false)]);
+        assert!(host.staged().is_empty(), "{:?}", host.staged());
+        host.restart();
+        assert_eq!(on(&host.folder), ["chair 1.0.0", "lamp 1.0.0"]);
+    }
+    // one the server has started with stays: its row says what the site says
+    let mv = w.publish(new("lamps", "1.4.0", &["lamp", "chair"]));
+    let (found, view, _) = w.said(&host, "lamps");
+    history(&w.onto_update(&host, &found, &view, false).unwrap());
+    host.restart();
+    w.take_back("lamps", &mv, "removed");
+    assert!(recall(&w).unwrap().is_empty());
+    assert_eq!(on(&host.folder), ["chair 1.4.0", "lamp 1.4.0"]);
+}
+
+#[test]
+fn a_server_never_goes_back_to_a_version_pulled_since() {
+    let mut w = world("server-back-pulled");
+    let to = w.server();
+    let host = Staging::elsewhere(&w, &to);
+    let first = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    starts_with(&w, &host, "lamps");
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    let id = starts_with(&w, &host, "lamps");
+    let preview = |w: &World| w.with_ctx(false, |ctx, _| updates::preview(ctx, &host, id));
+    assert!(preview(&w).is_ok());
+    w.take_back("lamps", &first, "removed");
+    // (a rented server's page asks the same before it puts its backup back)
+    let no = preview(&w).unwrap_err();
+    assert_eq!(no.detail.unwrap(), json!({"reason": "pulled", "name": "LAMP", "version": "1.0.0"}));
+    let no = w.with_ctx(false, |ctx, _| updates::go_back(ctx, &host, id, updates::SettingsChoice::Keep, &mut NoProgress)).unwrap_err();
+    assert_eq!(no.detail.unwrap()["reason"], "pulled");
+    assert!(host.staged().is_empty());
+
+    // and one that was written into a stopped server's folder is not taken back to it either
+    let mut w = world("server-take-back-pulled");
+    let to = w.server();
+    let first = w.publish(new("lamps", "1.0.0", &["lamp"]));
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    let host = Live::new(to.clone());
+    let (found, view, _) = w.said(&host, "lamps");
+    let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
+    w.take_back("lamps", &first, "removed");
+    let no = w.with_ctx(false, |ctx, _| updates::take_back(ctx, &host, id, &mut NoProgress)).unwrap_err();
+    assert_eq!(no.detail.unwrap()["reason"], "pulled");
+    assert_eq!(on(&to.dir.unwrap()), ["lamp 1.1.0"]);
+}
+
+/// The update of `lamp` on a server, after a check.
+fn planned(w: &World, host: &dyn Host, id: &str) -> crate::updates::apply::Plan {
+    let wanted = w.wanted(&[id]);
+    w.with_ctx(false, |ctx, _| updates::plan(ctx, host, &wanted, &mut NoProgress).unwrap())
+}
+
+#[test]
+fn a_part_that_was_put_there_by_hand_keeps_its_download_as_it_is() {
+    let mut w = world("server-hand-part");
+    let to = w.server();
+    let folder = to.dir.clone().unwrap();
+    w.publish(new("lamps", "1.0.0", &["lamp", "chair"]));
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    std::fs::remove_file(folder.join("kiln/mods/chair/.kiln-source.json")).unwrap();
+    w.publish(new("lamps", "1.1.0", &["lamp", "chair"]));
+    let host = Live::new(to.clone());
+    let had = w.downloads();
+    let plan = planned(&w, &host, "lamp");
+    assert!(plan.groups.is_empty() && plan.download_bytes == 0, "{plan:?}");
+    let mut why: Vec<_> = plan.blocked.iter().map(|b| (b.id.as_str(), b.why)).collect();
+    why.sort_by_key(|(id, _)| *id);
+    assert_eq!(why, [("chair", crate::updates::apply::Why::ByHand), ("lamp", crate::updates::apply::Why::Unavailable)]);
+    assert_eq!(w.downloads(), had);
+    assert_eq!(on(&folder), ["chair 1.0.0", "lamp 1.0.0"]);
+}
+
+#[test]
+fn a_part_the_new_version_dropped_stays_while_a_mod_put_there_by_hand_needs_it() {
+    let mut w = world("server-hand-needs");
+    let to = w.server();
+    let folder = to.dir.clone().unwrap();
+    w.publish(new("lamps", "1.0.0", &["lamp", "chair"]));
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    write(&folder.join("kiln/mods/table/kiln.mod.json"), json!({"id": "table", "name": "Table", "version": "3.0.0", "apiVersion": "0.2",
+        "side": "both", "entryAssembly": "M.dll", "dependencies": {"chair": "*"}}).to_string().as_bytes());
+    write(&folder.join("kiln/mods/table/M.dll"), b"table");
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    let host = Live::new(to.clone());
+    let plan = planned(&w, &host, "lamp");
+    let fetched = w.with_ctx(false, |ctx, _| updates::fetch(ctx, &host, &plan, None, &mut NoProgress).unwrap());
+    assert!(fetched.ready.is_empty(), "{:?}", fetched.ready);
+    assert!(fetched.failed[0].error.message.contains("no longer has CHAIR"), "{:?}", fetched.failed[0].error);
+}
+
+#[test]
+fn a_dropped_part_can_come_back_or_nothing_changes() {
+    let mut w = world("server-dropped-back");
+    let to = w.server();
+    let folder = to.dir.clone().unwrap();
+    // (the launcher knows this server)
+    write(&w.b.dirs.root.join("servers/local.json"), &serde_json::to_vec(&to).unwrap());
+    w.publish(new("lamps", "1.0.0", &["lamp", "chair"]));
+    w.onto(&to, "lamps", AddOptions::default()).unwrap();
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    let host = Live::new(to.clone());
+    let (found, view, _) = w.said(&host, "lamps");
+    let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
+    assert_eq!(on(&folder), ["lamp 1.1.0"]);
+    // Clean up leaves it: the server's backup has only what was replaced
+    let unused = crate::library::unused(&w.b.dirs).unwrap();
+    assert!(unused.iter().all(|r| r.id != "chair"), "{unused:?}");
+    // gone all the same (the player removed it): nothing changes, not half of it
+    let chair = updates::entries(&w.b.dirs, &to).unwrap()[0].mods.iter().find(|m| m.removed).unwrap().to.clone();
+    let lost = w.b.dirs.root.join("lost");
+    let kept = crate::library::path_of(&w.b.dirs, &chair).unwrap().parent().unwrap().to_path_buf();
+    std::fs::rename(&kept, &lost).unwrap();
+    let take = || w.with_ctx(false, |ctx, _| updates::take_back(ctx, &host, id, &mut NoProgress));
+    assert_eq!(take().unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(on(&folder), ["lamp 1.1.0"]);
+    std::fs::rename(&lost, &kept).unwrap();
+    take().unwrap();
+    assert_eq!(on(&folder), ["chair 1.0.0", "lamp 1.0.0"]);
+}
+
+#[test]
+fn a_dropped_part_with_cheaper_skills_is_asked_about_on_a_server_elsewhere_too() {
+    let mut w = world("server-costs");
+    let to = w.server();
+    w.publish(new("lamps", "1.0.0", &["lamp", "chair"]));
+    let host = Staging::elsewhere(&w, &to);
+    starts_with(&w, &host, "lamps");
+    // (what the Library's copy of the part holds)
+    let chair = crate::library::list(&w.b.dirs, None).unwrap().into_iter().find(|e| e.id == "chair").unwrap();
+    let chair = crate::library::LibraryRef { kind: chair.kind, id: chair.id.clone(), version: chair.versions[0].version.clone(), hash: chair.versions[0].hash.clone() };
+    write(&crate::library::path_of(&w.b.dirs, &chair).unwrap().join("content/skills.json"), br#"{"skills": {"costs": {"all": 0}}}"#);
+    w.publish(new("lamps", "1.1.0", &["lamp"]));
+    let (found, view, _) = w.said(&host, "lamps");
+    w.with_ctx(false, |ctx, site| {
+        let plan = server::as_shown_on(ctx, site, &found, &host, &view, false).unwrap().update.unwrap();
+        let ready = updates::fetch(ctx, &host, &plan, None, &mut NoProgress).unwrap().ready.remove(0);
+        let asks = updates::consent(ctx, &host, &ready).unwrap();
+        assert!(asks.len() == 1 && asks[0]["id"] == "chair" && asks[0]["costs"] == true, "{asks:?}");
+        assert!(matches!(updates::put(ctx, &host, &ready, false, false, &mut NoProgress).unwrap(), Outcome::Failed(_)));
+        assert!(host.staged().is_empty());
+        assert!(matches!(updates::put(ctx, &host, &ready, false, true, &mut NoProgress).unwrap(), Outcome::Updated(_)));
+    });
 }

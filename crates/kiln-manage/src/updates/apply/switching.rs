@@ -168,6 +168,8 @@ pub(super) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     if crate::kept::keep_count(dirs) > 0 {
         out.extend(history::kept_out(dirs)?.into_iter().map(|(profile, r)| (format!("{profile} (undo)"), r)));
     }
+    // (a server keeps its ways back whatever Settings says of earlier versions)
+    out.extend(super::server::kept_out(dirs)?.into_iter().map(|(server, r)| (format!("{server} (undo)"), r)));
     Ok(out)
 }
 

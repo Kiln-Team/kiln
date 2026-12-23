@@ -3,7 +3,7 @@
 
 use super::back::{self, unit};
 use super::host::{files_in, lost, refused};
-use super::installed::{self, Here};
+use super::installed::{self, Here, Installed};
 use super::record::{self, Entry, Moved, State};
 use super::{fail, reach, settings, trouble, Host, Reach};
 use crate::library::{LibraryRef, TempDir};
@@ -101,16 +101,16 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod], 
         }
     }
     for other in here.mods.iter().filter(|o| o.enabled && !mods.iter().any(|m| m.kind == o.kind && m.id == o.id) && !goes(o.kind, &o.id)) {
-        for (id, range) in env::needs(dirs, &other.from) {
-            if let Some(gone) = leaving.iter().find(|g| g.kind == other.kind && g.id == id)
-                && !mods.iter().any(|m| m.kind == other.kind && m.id == id)
+        for (id, range) in &other.needs {
+            if let Some(gone) = leaving.iter().find(|g| g.kind == other.kind && g.id == *id)
+                && !mods.iter().any(|m| m.kind == other.kind && m.id == *id)
             {
                 let name = env::name_of(dirs, &other.from);
                 let message = format!("The new version no longer has {}, which {name} needs. It waits.", gone.name);
                 return Some((Error::new(ErrorCode::Refused, message).with_detail(json!({ "stops": name })), None));
             }
-            if let Some(m) = mods.iter().find(|m| m.kind == other.kind && m.id == id)
-                && !download::satisfies(&m.to.version, &range)
+            if let Some(m) = mods.iter().find(|m| m.kind == other.kind && m.id == *id)
+                && !download::satisfies(&m.to.version, range)
             {
                 let name = env::name_of(dirs, &other.from);
                 let message = format!("Updating {} would stop {name} from loading (it needs {id} {range}). It waits.", m.name);
@@ -174,7 +174,9 @@ pub(super) fn joins(dirs: &DataDirs, here: &Here, mods: &[ReadyMod], leaving: &[
             .or_else(|| here.find(m.kind, &m.id).map(|n| n.effects.clone()))
             .and_then(|fx| fx.ask_item(&m.id, &m.name))
     });
-    let costs = leaving.iter().filter(|gone| here.find(gone.kind, &gone.id).is_some_and(|n| !n.effects.skill_costs.is_empty()))
+    // (a server over SSH says nothing of a mod's effects: the Library's copy does)
+    let costly = |gone: &LeavingMod, n: &Installed| !n.effects.skill_costs.is_empty() || !effects::of_entry(dirs, &gone.from).skill_costs.is_empty();
+    let costs = leaving.iter().filter(|gone| here.find(gone.kind, &gone.id).is_some_and(|n| costly(gone, n)))
         .map(|gone| json!({ "id": gone.id, "name": gone.name, "what": manage::SKILL_COSTS_WARNING, "costs": true }));
     changing.chain(costs).collect()
 }
@@ -241,7 +243,7 @@ fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bo
     let gone: Vec<Moved> = leaving.iter().map(|g| removal(&here, g)).collect();
     let planned = ready.mods.iter().map(|m| moved(m, here.find(m.kind, &m.id).map_or_else(|| m.id.clone(), |n| n.folder.clone())))
         .chain(gone.iter().cloned()).collect();
-    let id = record::add(ctx.dirs, instance, Entry { automatic, notes: ready.notes.clone(), ..Entry::waiting(how, planned) })?;
+    let id = record::add(ctx.dirs, instance, Entry { automatic, notes: ready.notes.clone(), from_site: ready.from_site.clone(), ..Entry::waiting(how, planned) })?;
     let ids: Vec<String> = ready.mods.iter().map(|m| m.id.clone()).chain(gone.iter().map(|m| m.id.clone())).collect();
     let mut left = false;
     let done = settings::keep(ctx.dirs, host, id, &ids, &here.ids()).and_then(|()| match how {

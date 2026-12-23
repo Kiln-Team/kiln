@@ -150,9 +150,22 @@ pub(super) fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> 
 
 /// The mods a Library entry needs: (id, versions).
 pub(crate) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
-    manifest(dirs, r)
-        .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
-        .unwrap_or_default()
+    manifest(dirs, r).map(needs_of).unwrap_or_default()
+}
+
+fn needs_of(m: KilnManifest) -> Vec<(String, String)> {
+    m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect()
+}
+
+/// The same for a mod in a server's folder: its own files say it, whether the Library has that copy or not.
+pub(super) fn needs_there(kind: ModKind, path: &std::path::Path) -> Vec<(String, String)> {
+    let manifest = match kind {
+        ModKind::Kiln if path.is_file() => crate::mod_package::manifest(path).ok(),
+        ModKind::Kiln => crate::manifest::read_kiln(path).ok(),
+        ModKind::Native => crate::manifest::read_native(path).ok().map(|n| crate::profile::native_as_manifest(&n)),
+        _ => None,
+    };
+    manifest.map(needs_of).unwrap_or_default()
 }
 
 /// A server and its players need the same version of this mod.

@@ -2,7 +2,7 @@
 //! [`super::fetch`] and the switch call it for the statuses of that provider; everything else of an update is the same
 //! as from any other source.
 
-use super::{Ctx, Plan, Ready, Source, Wanted, Why};
+use super::{Ctx, Plan, Ready, SiteVersion, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::profile::Profile;
 use crate::task::Progress;
@@ -35,6 +35,8 @@ pub trait SiteSteps {
     fn brought(&self, s: &ModUpdateStatus, copies: &[&LibraryRef]) -> bool;
     /// The site took this copy's version back. No request.
     fn taken_back(&self, r: &LibraryRef) -> bool;
+    /// The site no longer has this version to give, by the last list that passed a check. No request.
+    fn gone(&self, v: &SiteVersion) -> bool;
     /// What the version `s` offers declares it needs, as far as known. No request.
     fn local(&self, s: &ModUpdateStatus) -> std::result::Result<Option<Declared>, Refused>;
     /// The version `s` offers is marked as working with these builds of the game, or with any. No request.

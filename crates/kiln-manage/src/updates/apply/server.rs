@@ -28,9 +28,10 @@ mod record;
 mod settings;
 
 pub use auto::{auto, waiting_automatic};
-pub use back::{check, go_back, preview, take_back, went_back_written, Preview, SettingsBack, SettingsChoice};
+pub use back::{check, go_back, preview, pulled, recall, take_back, went_back_written, Preview, SettingsBack, SettingsChoice};
 pub use host::{Admin, Host, Live};
 pub use put::{consent, fetch, put, record_written, still_offered};
+pub(super) use record::kept_out;
 pub use record::{entries, told, Entry, Moved, Problem, State};
 
 #[cfg(feature = "catalog")]
@@ -230,6 +231,25 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
         }
     }).cloned().collect();
     let mut plan = super::planning::plan_of(ctx, &here.profile, &games, &wanted, progress)?;
+    // (a download's other mods come into the plan by themselves: one of them may be there by hand)
+    let groups = plan.groups.len();
+    for group in std::mem::take(&mut plan.groups) {
+        let hand = |kind, id: &str| here.find(kind, id).is_some_and(|m| m.by_hand);
+        let kept = group.mods.iter().find(|m| hand(m.kind, &m.id)).map(|m| m.name.clone())
+            .or_else(|| group.leaves.iter().find(|l| hand(l.kind, &l.id)).map(|l| l.name.clone()));
+        let Some(kept) = kept else {
+            plan.groups.push(group);
+            continue;
+        };
+        blocked.extend(group.mods.into_iter().map(|m| {
+            let (why, message) = if hand(m.kind, &m.id) {
+                (Why::ByHand, by_hand(&m.name))
+            } else {
+                (Why::Unavailable, format!("It goes together with {kept}, which was put on this server by hand. Update both from the list below, which asks first."))
+            };
+            Blocked { kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message, api: None, page_url: m.page_url }
+        }));
+    }
     blocked.append(&mut plan.blocked);
     plan.blocked = blocked;
     // (a server keeps what a change replaced whatever Settings says of the Library's earlier versions, and the mods'
@@ -243,7 +263,6 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
     if how == Reach::Staged {
         // (asked only when something is to be taken off)
         let takes_off = plan.groups.iter().any(|g| !g.leaves.is_empty()) && host.admin()?.has("update_remove");
-        let before = plan.groups.len();
         for group in std::mem::take(&mut plan.groups) {
             let mut kinds = group.mods.iter().map(|m| m.kind).chain(group.brings.iter().map(|a| a.kind))
                 .chain(group.leaves.iter().map(|l| l.kind));
@@ -256,10 +275,10 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
                 kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why: Why::NeedsStop, api: None, page_url: m.page_url,
             }));
         }
-        if plan.groups.len() != before {
-            plan.download_bytes = plan.groups.iter().flat_map(|g| g.mods.iter().filter_map(|m| m.size)
-                .chain(g.brings.iter().filter_map(|a| a.source.size()))).sum();
-        }
+    }
+    if plan.groups.len() != groups {
+        plan.download_bytes = plan.groups.iter().flat_map(|g| g.mods.iter().filter_map(|m| m.size)
+            .chain(g.brings.iter().filter_map(|a| a.source.size()))).sum();
     }
     Ok(plan)
 }
