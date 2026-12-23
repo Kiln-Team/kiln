@@ -70,6 +70,7 @@ function request(method, port, urlPath, { headers = {}, body = null } = {}) {
       });
     });
     req.on('error', reject);
+    req.setTimeout(30_000, () => req.destroy(new Error(`no answer in 30 s: ${method} ${urlPath}`)));
     if (body != null) req.write(body);
     req.end();
   });
@@ -184,9 +185,12 @@ Date.now = () => (/[\\/]s3\\.mjs:/.test(new Error().stack ?? '') ? real() : real
 /** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed', `behind` hours. */
 async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
   if (service && service.exitCode === null) {
-    const gone = new Promise((r) => service.once('exit', r));
-    service.kill('SIGTERM');
+    const old = service;
+    const gone = new Promise((r) => old.once('exit', r));
+    old.kill('SIGTERM');
+    const stubborn = setTimeout(() => { say('the service did not stop by itself'); old.kill('SIGKILL'); }, 10_000);
     await gone;
+    clearTimeout(stubborn);
   }
   const site = { origin: modOrigin, publicBase: '', cookie: '__Host-kiln', indexing: 'noindex', signIn: '/signin', gate, mods: true };
   const env = { ...BASE, ...here.settings, PORT: String(servicePort), CRUCIBLE_SITES: JSON.stringify([site]), ...settings };
@@ -470,9 +474,10 @@ const run = (command, args, options) => new Promise((resolve) => {
   const c = spawn(command, args, options);
   let out = '';
   let stdout = '';
+  const limit = options.limitMs && setTimeout(() => { out += `\nkilled: still running after ${options.limitMs / 1000} s\n`; c.kill('SIGKILL'); }, options.limitMs);
   c.stdout?.on('data', (d) => { out += d; stdout += d; });
   c.stderr?.on('data', (d) => { out += d; });
-  c.on('close', (code) => resolve({ code: code ?? 1, out, stdout }));
+  c.on('close', (code) => { clearTimeout(limit); resolve({ code: code ?? 1, out, stdout }); });
   c.on('error', (e) => resolve({ code: 1, out: String(e), stdout }));
 });
 say('building the launcher\'s tests');
@@ -510,7 +515,8 @@ for (const test of tests) {
     HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };
   const at = Date.now();
   const from = asked.length;
-  const r = await run(binary, ['--exact', test.name, '--ignored', '--nocapture', '--test-threads=1'], { cwd: path.join(repo, 'launcher', 'src-tauri'), env });
+  say(`run  ${test.name.split('::').pop()}`);
+  const r = await run(binary, ['--exact', test.name, '--ignored', '--nocapture', '--test-threads=1'], { cwd: path.join(repo, 'launcher', 'src-tauri'), env, limitMs: 90_000 });
   const passed = r.code === 0 && /test result: ok\. 1 passed/.test(r.out);
   results.push({ name: test.name.split('::').pop(), passed, s: ((Date.now() - at) / 1000).toFixed(1) });
   say(`${passed ? 'ok  ' : 'FAIL'} ${test.name.split('::').pop()} (${results.at(-1).s}s)`);

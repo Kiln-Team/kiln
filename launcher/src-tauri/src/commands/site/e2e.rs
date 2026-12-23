@@ -376,6 +376,9 @@ fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
     h.install("oil-lamps");
     h.install("lantern");
     wait(mod_updates::mod_updates_set(json!({ "what": "automatic", "on": true }))).unwrap();
+    for id in ["oil-lamps", "lantern"] {
+        wait(mod_updates::mod_updates_set(json!({ "what": "mod", "kind": "kiln", "id": id, "choice": "automatic" }))).unwrap();
+    }
     let newer = |version: &str, api: &str| json!({ "slug": "oil-lamps", "version": version, "api": api, "mods": [{ "id": "oil-lamps" }] });
 
     // one has been out for a day, one came out just now
@@ -409,9 +412,11 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     publish("oil-lamps", "1.0.0");
     h.install("oil-lamps");
     let bad = publish("oil-lamps", "1.1.0");
+    note("s04: installed");
     later(11 * MINUTE);
     h.rows();
     h.update(&["kiln/oil-lamps"]);
+    note("s04: updated");
     assert_eq!(h.mods(), ["oil-lamps 1.1.0"]);
     // the same file from elsewhere, in another profile
     let other = profile::create(&h.d, "Other", None).unwrap().id;
@@ -423,7 +428,9 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     profile::save(&h.d, &p).unwrap();
 
     ctl("quarantine", json!({ "version": bad.mv, "sha256": bad.sha }));
+    note("s04: taken down");
     later(11 * MINUTE);
+    note("s04: asking for the rows");
     let rows = h.rows();
     let warning = note_of(&rows, "oil-lamps").cloned().unwrap_or_default();
     assert!(!warning["pulled"].is_null(), "a warning on the installed copy: {rows}");
@@ -434,9 +441,11 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
 
     // go back
     h.undo(h.latest()).unwrap();
+    note("s04: gone back");
     assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
     // by link
     let look = h.look(&format!("kiln://crucible/mod/oil-lamps/{}", bad.mv));
+    note("s04: looked");
     assert_eq!(look["state"], "pulled", "{look}");
     // by the list
     later(11 * MINUTE);
@@ -444,6 +453,7 @@ fn s04_taken_down_as_harmful_warns_and_never_comes_back() {
     assert!(!offers(&rows, "oil-lamps", "1.1.0"), "not offered: {rows}");
     // by undo of going back
     let entry = h.latest();
+    note("s04: offers checked");
     let preview = wait(mod_updates::mod_updates_undo_preview(entry));
     let again = h.undo(entry);
     note(format!("undo of going back: preview {:?}; undo {:?}", preview.map(|v| v.to_string()), again.as_ref().map(Value::to_string)));
