@@ -10,12 +10,20 @@
 // them must have been unpacked, so a check that could not read the program never passes. Rust's strings are stored as
 // they are and searched for: the site's address, its signed formats, API paths, link form, the sentences of the engine's
 // site code, and the catalog's key once keys.rs has one. Exit 0 as wanted, 1 not, 2 bad use.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { constants, brotliDecompressSync } from "node:zlib";
 import { join } from "node:path";
 import { decode, files, pageMarkers, siteWords, withoutMap } from "./site-markers";
 
-const catalog = new URL("../../crates/kiln-manage/src/crucible/catalog", import.meta.url).pathname;
+const repo = new URL("../../", import.meta.url).pathname;
+const catalog = join(repo, "crates/kiln-manage/src/crucible/catalog");
+
+/** Kiln's own Rust, without its test files. */
+function rust(): string[] {
+  const roots = [...["crates", "runner"].flatMap((group) => readdirSync(join(repo, group)).map((name) => join(repo, group, name, "src"))),
+    join(repo, "launcher/src-tauri/src")].filter((root) => existsSync(root));
+  return roots.flatMap((root) => files(root)).filter((f) => f.endsWith(".rs") && !/\/tests(\.rs|\/)|_tests\.rs$|\/e2e\.rs$/.test(f));
+}
 
 /** The catalog's public key as keys.rs has it (empty until the site's is written there). */
 export const catalogKey = () => {
@@ -24,18 +32,26 @@ export const catalogKey = () => {
   return found[1];
 };
 
-/** Every sentence of the engine's site code that names the site (the longest piece that does, between {placeholders}). */
+/**
+ * Every sentence of Kiln's Rust that names the site (the longest piece that does, between {placeholders}). The site code
+ * of the engine says it freely. Code that a Nexus Mods build or `kilnctl` carries says "the mod's own page" instead, so
+ * a sentence of theirs that names the site is found here and then in the program.
+ *
+ * The bare word `kiln.nexus` is allowed everywhere: it is the value of `source.type` in the pack format, which every
+ * build reads and writes. It is data, not a sentence (and it is the host of today's public "Install with Kiln" page).
+ */
 export function engineSentences(): string[] {
   const out = new Set<string>();
-  for (const f of files(catalog)) {
-    if (!f.endsWith(".rs") || /\/tests(\.rs|\/)/.test(f)) continue;
-    for (const line of readFileSync(f, "utf8").split("\n")) {
+  for (const f of rust()) {
+    const site = f.startsWith(catalog + "/");
+    // (a sentence written over several lines is one)
+    for (const line of readFileSync(f, "utf8").replace(/\\\r?\n\s*/g, "").split("\n")) {
       if (/^\s*\/\//.test(line)) continue;
       for (const [, literal] of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         const piece = literal.replace(/\\(["'\\])/g, "$1").split(/\{[^}]*\}/)
           .filter((p) => p.includes("kiln.nexus")).sort((a, b) => b.length - a.length)[0]?.trim();
-        // (the bare name is public: today's "Install with Kiln" page is on it)
-        if (piece && piece.length >= 14) out.add(piece);
+        // outside the site code an address of today's public pages may stand; a sentence has a space in it
+        if (piece && (site ? piece.length >= 14 : piece.includes(" "))) out.add(piece);
       }
     }
   }

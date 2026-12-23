@@ -46,6 +46,8 @@ const clean = pages("clean", `const map="https://assets.kiln.nexus";const x="${"
 test("there is something to look for", () => {
   expect(engineSentences().length).toBeGreaterThanOrEqual(10);
   expect(engineSentences()).toContain("https://kiln.nexus/mods/");
+  // the pack format's `source.type` is the site's name: data, never taken for a sentence
+  expect(engineSentences()).not.toContain("kiln.nexus");
   expect(siteWords().length).toBeGreaterThanOrEqual(100);
 });
 
