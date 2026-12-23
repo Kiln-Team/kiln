@@ -739,12 +739,12 @@ mod pack_links {
 // ---- 9 ------------------------------------------------------------------------------------------------------------------
 
 /// A server on this PC: a folder with Kiln in it, no game started.
-fn server(h: &Home) -> ServerInstance {
-    let dir = PathBuf::from(format!("{}-pc", h.d.root.display())).join("server");
+fn server(h: &Home, name: &str) -> ServerInstance {
+    let dir = PathBuf::from(format!("{}-pc", h.d.root.display())).join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(kiln_manage::game::SERVER_EXE), b"").unwrap();
     let at = GameInstall {
-        id: "g-server".into(), kind: GameKind::Server, path: dir.clone(), exe: kiln_manage::game::SERVER_EXE.into(), app_id: kiln_manage::SERVER_APP_ID,
+        id: format!("g-{name}"), kind: GameKind::Server, path: dir.clone(), exe: kiln_manage::game::SERVER_EXE.into(), app_id: kiln_manage::SERVER_APP_ID,
         library: None, platform: Platform::Wine, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None,
         path_mode: PathMode::Native, source: "manual".into(),
     };
@@ -752,7 +752,7 @@ fn server(h: &Home) -> ServerInstance {
     install::install(&h.d, &at, &zip, &install::InstallOptions::default(), &mut NoProgress).unwrap();
     std::fs::create_dir_all(dir.join("kiln/mods")).unwrap();
     let to = ServerInstance {
-        id: "local".into(), name: "Fake server".into(), kind: InstanceKind::Local, dir: Some(dir), port: 15637, query_port: 15637,
+        id: name.into(), name: "Fake server".into(), kind: InstanceKind::Local, dir: Some(dir), port: 15637, query_port: 15637,
         wine: None, policy: "any".into(), source: "launcher".into(), remote: None, runner: ServerRunner::Windows, prefix: None,
         backup_dir: None, kilnctl: None, stop_timeout_s: 90,
     };
@@ -785,7 +785,7 @@ fn onto(h: &Home, to: &ServerInstance, slug: &str) -> Value {
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
 fn s09_a_server_on_this_pc_installs_updates_and_refuses_what_was_taken_down() {
     let h = home();
-    let to = server(&h);
+    let to = server(&h, "server");
     publish("oil-lamps", "1.0.0");
     let since = mark();
     onto(&h, &to, "oil-lamps");
@@ -827,17 +827,27 @@ fn s09_a_server_on_this_pc_installs_updates_and_refuses_what_was_taken_down() {
     assert_eq!(look["state"], "pulled", "{look}");
 
     // a pack that links to a mod, onto the server
-    publish("lantern", "1.0.0");
+    let lantern = publish("lantern", "1.0.0");
     later(11 * MINUTE);
     h.install("lantern");
     let session = pack_links::session();
     let st = pack_links::pack(&h, "Server evening");
     let st = crate::commands::pack::with_sources(&h.d, false, || kiln_manage::modpack::studio::set_links(&h.d, &st.dir, &["kiln/lantern".to_string()], true)).unwrap();
     let published = pack_links::publish_pack(&h, &st, &session, "1.0.0").unwrap_or_else(|e| panic!("publish: {e:?}"));
-    pack_links::with_crucible(&session, |c| crate::commands::pack::with_sources(&h.d, false, || {
-        kiln_manage::crucible::put_on_server(&h.d, c, &to, &published.version.id, Default::default(), &mut NoProgress)
-    })).unwrap_or_else(|e| panic!("the pack onto the server: {e:?}"));
+    let put = |to: &_| pack_links::with_crucible(&session, |c| crate::commands::pack::with_sources(&h.d, false, || {
+        kiln_manage::crucible::put_on_server(&h.d, c, to, &published.version.id, Default::default(), &mut NoProgress)
+    }));
+    put(&to).unwrap_or_else(|e| panic!("the pack onto the server: {e:?}"));
     assert!(on_server(&to).contains(&"lantern 1.0.0".to_string()), "{:?}", on_server(&to));
+
+    // that mod taken down: the Library still has its file, but the pack takes it onto no other server
+    ctl("quarantine", json!({ "version": lantern.mv, "sha256": lantern.sha }));
+    later(11 * MINUTE);
+    let other = server(&h, "other");
+    let e = put(&other).map(|_| on_server(&other)).expect_err("a pack brought a harmful mod onto a server");
+    note(format!("the pack with a harmful mod, onto a server: {:?} {}", e.code, e.message));
+    assert!(kiln_manage::modpack::linked::is_about(&e) && e.message.contains("lantern"), "{e:?}");
+    assert!(on_server(&other).is_empty(), "{:?}", on_server(&other));
 }
 
 // ---- 10 -----------------------------------------------------------------------------------------------------------------
