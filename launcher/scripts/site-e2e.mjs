@@ -420,23 +420,25 @@ const run = (command, args, options) => new Promise((resolve) => {
   // spawn, never spawnSync: the relay, the proxy and the control server answer from this process's event loop
   const c = spawn(command, args, options);
   let out = '';
-  c.stdout?.on('data', (d) => { out += d; });
+  let stdout = '';
+  c.stdout?.on('data', (d) => { out += d; stdout += d; });
   c.stderr?.on('data', (d) => { out += d; });
-  c.on('exit', (code) => resolve({ code: code ?? 1, out }));
-  c.on('error', (e) => resolve({ code: 1, out: String(e) }));
+  c.on('close', (code) => resolve({ code: code ?? 1, out, stdout }));
+  c.on('error', (e) => resolve({ code: 1, out: String(e), stdout }));
 });
 say('building the launcher\'s tests');
 const built = await run('cargo', ['test', '-p', 'kiln-launcher', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
 let binary = null;
 const errors = [];
-for (const line of built.out.split('\n')) {
+for (const line of built.stdout.split('\n')) {
   if (!line.startsWith('{')) continue;
   const msg = JSON.parse(line);
-  if (msg.reason === 'compiler-artifact' && msg.executable && msg.profile?.test && msg.target.kind.includes('lib')) binary = msg.executable;
+  // (the library's crate type is rlib, so its kind is not "lib": found by its name)
+  if (msg.reason === 'compiler-artifact' && msg.executable && msg.profile?.test && msg.target.name === 'kiln_launcher_lib') binary = msg.executable;
   if (msg.reason === 'compiler-message' && msg.message.level === 'error') errors.push(msg.message.rendered);
 }
 if (built.code !== 0 || !binary) {
-  console.error(errors.slice(0, 12).join('\n') || built.out.slice(-4000));
+  console.error(errors.slice(0, 12).join('\n') || built.out.split('\n').filter((l) => !l.startsWith('{')).slice(-40).join('\n'));
   process.exit(1);
 }
 say('built');
