@@ -754,6 +754,7 @@ pub(super) fn read_filled(zip_file: &Path, extract_to: Option<&Path>, absent_ok:
 }
 
 /// [`read_partial`] for a way into an install: a pack with a pointed-to mod is refused, nothing written.
+#[cfg(feature = "zip")]
 fn read_to_install(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
     read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, Pointed::Refuse)
 }
