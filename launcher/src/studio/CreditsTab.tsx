@@ -24,19 +24,19 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   const [busy, setBusy] = useState(false);
   const edit = (id: string, c: PackCredit) => { setTouched((x) => ({ ...x, [id]: true })); setRows((x) => ({ ...x, [id]: c })); };
   const found = useMemo(() => new Map<string, PackCreditRow>((an.report?.credits ?? []).map((c) => [c.id, c])), [an.report]);
-  // the saved credit, else the analysis' prefill
+  // the saved credit, else the analysis' prefill (not where the mod's page names the maker, unless they want to type one)
   useEffect(() => {
     setRows((prev) => {
       const next: Record<string, PackCredit> = {};
       for (const m of st.mods) {
         if (touched[m.id] && prev[m.id]) { next[m.id] = prev[m.id]; continue; }
         const own = st.credits[m.id];
-        const c = found.get(m.id);
+        const c = creditOnPage(m) && !typing[m.id] ? undefined : found.get(m.id);
         next[m.id] = own ?? { author: c?.author ?? "", source: c?.source ?? "", ...(c?.match ? { match: c.match } : {}) };
       }
       return next;
     });
-  }, [st.mods, st.credits, found, touched]);
+  }, [st.mods, st.credits, found, touched, typing]);
   const missing = st.mods.filter((m) => !m.linked && !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? "")));
   const changed = st.mods.some((m) => JSON.stringify(rows[m.id] ?? null) !== JSON.stringify(st.credits[m.id] ?? null) && (rows[m.id]?.author || rows[m.id]?.source));
   const save = async () => {
@@ -68,7 +68,7 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
             const f = found.get(m.id);
             const bad = !!r.source && !https(r.source);
             const ok = r.author.trim() && https(r.source);
-            const onPage = creditOnPage(m) && !typing[m.id] && !touched[m.id] && !r.author && !r.source;
+            const onPage = creditOnPage(m) && !typing[m.id] && !touched[m.id] && !st.credits[m.id];
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
                 <td>{m.name} <span className="kst-dim kst-mono">{m.version}</span></td>
