@@ -31,8 +31,12 @@ export interface View {
   also: { name: string; version: string; neededBy: string }[];
   /** `have`: the version of the copy a part takes the place of. */
   parts: { name: string; version: string; side: "server" | "client" | "both"; have?: string | null }[];
-  /** Profiles: mods the new version no longer holds. */
+  /** Mods the new version no longer holds: they leave the profile, or come off the server. */
   leaves?: string[];
+  /** Servers: it goes the update's way (settings kept, a way back), as a profile's does; not through the add flow. */
+  update?: boolean;
+  /** Servers: why none of it can go there now, as the server's updates say it. */
+  trouble?: { kind: string; message: string; said?: string | null; name?: string } | null;
   /** `again`: it could not be found out just now. */
   stopped: { message: string; pageUrl: string | null; again?: boolean } | null;
   /** Kiln can't tell whether it fits the Kiln in the game. */

@@ -101,7 +101,7 @@
       "programs": "Contient des fichiers de programme"
     },
     "into": "Ira dans",
-    "servers": "Serveurs sur ce PC",
+    "servers": "Serveurs",
     "otherServers": "Les mods d’un serveur sur un autre ordinateur s’ajoutent sur sa propre page.",
     "row": {
       "same": "Vous avez déjà cette version.",
@@ -129,6 +129,7 @@
     "also": "Installe aussi :",
     "neededBy": "requis par {by}",
     "leaves": "N’en fait plus partie et quitte donc le profil : {names}",
+    "leavesServer": "N’en fait plus partie et quitte donc le serveur : {names}",
     "players": "Les joueurs qui rejoignent peuvent aussi en avoir besoin : {names}",
     "gameOnly": "Seul le jeu utilise ce mod : il ne peut pas aller sur un serveur.",
     "install": "Installer",
@@ -143,6 +144,7 @@
     "updateKiln": "Mettre Kiln à jour, puis installer",
     "comesBack": "Cette fenêtre reviendra une fois Kiln en place.",
     "running": "Le jeu est en cours. L’installation se fera quand vous le fermerez.",
+    "serverStaged": "Le serveur continue de tourner. Ce sera actif à son prochain redémarrage.",
     "working": "Installation…",
     "done": "{name} installé",
     "failed": "Rien n’a été installé"

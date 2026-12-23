@@ -98,7 +98,7 @@
       "programs": "包含程序文件"
     },
     "into": "安装到",
-    "servers": "本机上的服务器",
+    "servers": "服务器",
     "otherServers": "其他电脑上的服务端，请在它自己的页面添加模组。",
     "row": {
       "same": "你已经有这个版本了。",
@@ -125,6 +125,7 @@
     "also": "同时安装：",
     "neededBy": "{by} 需要",
     "leaves": "不再包含在内，因此会从配置中移除：{names}",
+    "leavesServer": "不再包含在内，因此会从服务器中移除：{names}",
     "players": "加入的玩家可能也需要：{names}",
     "gameOnly": "此模组只在游戏中运行，无法装到服务端。",
     "install": "安装",
@@ -139,6 +140,7 @@
     "updateKiln": "先更新 Kiln 再安装",
     "comesBack": "Kiln 装好后，此窗口会再次出现。",
     "running": "游戏正在运行。关闭游戏后即会安装。",
+    "serverStaged": "服务器会继续运行，下次重启后生效。",
     "working": "正在安装…",
     "done": "已安装 {name}",
     "failed": "没有安装任何内容"

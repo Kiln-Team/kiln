@@ -13,10 +13,11 @@ import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
 import { Badge, Button, Spinner, errorText, fmtBytes, runTask, toast } from "../../ui";
-import type { UpdateResult } from "../api";
+import { serverProfile, type UpdateResult } from "../api";
 import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../flows";
 import { Frame, useOnDeck } from "../Frame";
-import { failedSentence, isQuestion, plainNotes } from "../words";
+import { sayStaged } from "../onServer";
+import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
 import { useSiteT } from "./words";
@@ -62,10 +63,12 @@ const FACTS = ["network", "process", "registry", "native-code", "scripts", "file
 /** `>=0.9.0` -> `0.9.0`, and a build's `+...` is nothing to read. */
 const plainVersion = (v: string) => v.replace(/^[<>=^~\s]+/, "").split("+")[0];
 interface Server { kind: string; runner?: string; dir: string | null }
+/** A server only its own panel changes. */
+const panel = (s: Server) => s.runner === "control";
 /** A server on another computer. */
 const away = (s: Server) => s.kind !== "local" || ["remote", "rented", "control"].includes(s.runner ?? "");
-/** Servers whose folder is on this PC: the ones the add flow writes into. */
-const takes = (s: Server) => !away(s) && !!s.dir;
+/** Servers a mod can go to from here: this PC's, and those on other computers that Kiln reaches. */
+const takes = (s: Server) => !panel(s) && (away(s) || !!s.dir);
 /** The site's or the profile's answer is not the one the window showed: it asks for both again. */
 const STALE = ["changed", "revoked", "new-owner", "new-source"];
 const reasonOf = (e: unknown) => (e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason;
@@ -129,7 +132,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const { game, loading } = useGame();
   const gameId = game?.id ?? null;
   const profiles = useProfiles().data;
-  // (the Deck's screens have no servers, so nothing there could show what a server's add flow asks)
+  // (the Deck has no server page, so no server is offered there)
   const known = useServers().data;
   const allServers = deck ? undefined : known;
   const servers = allServers?.filter(takes);
@@ -219,10 +222,12 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     setChanged(false);
     useInstallStore.getState().setBusy(true);
     try {
-      if (target.kind === "profile") {
-        const at = { gameId: gameId ?? "", profile: target.id, flush: async () => true };
+      // a server's older copy, and a server on another computer, take it the update's way, as a profile does
+      if (target.kind === "profile" || view.update) {
+        const server = target.kind === "server" ? target.id : null;
+        const at = { gameId: gameId ?? "", profile: server ? serverProfile(server) : target.id, flush: async () => true };
         const result = await runTask<UpdateResult>(() => api.start(token, target, confirmed, gameId), { quiet: true });
-        await refresh(qc, target.id).catch(() => {});
+        await refresh(qc, at.profile).catch(() => {});
         const failed = result.outcomes.flatMap((o) => (o.state === "failed" ? [o] : []));
         if (failed.length && !result.asks.length) {
           const text = failed.map((o) => { const said = failedSentence(t, o); return [said.text, said.detail].filter(Boolean).join(" "); }).join(" ");
@@ -231,13 +236,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           else setFailure({ text, yes: failed.every(isQuestion) });
           return;
         }
-        if (result.asks.length) {
+        // (a rented server: what was downloaded is written by its own page, which plans it first)
+        const handed = !!server && !!result.handOver?.length;
+        if (result.asks.length || handed) {
           // (this window goes first: the one that asks does not open over another)
           leave();
+          if (handed) navigate(`/servers/${encodeURIComponent(server!)}/mods`);
           setTimeout(() => sayResult(qc, at, result, !!view.keepsNone), 0);
         } else {
-          sayUpdated(qc, at, result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : [])), !!view.keepsNone,
-            view.row === "older" ? undefined : s("install.done", { name: about.title }));
+          const done = result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : []));
+          if (result.live === "staged") sayStaged(qc, at, done);
+          else sayUpdated(qc, at, done, !!view.keepsNone, view.row === "older" ? undefined : s("install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
         }
       } else {
@@ -262,9 +271,10 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       }
       leave();
     } catch (e) {
-      if (!here()) toast.error(e, s("install.failed"));
+      const said = serverError(t, e);
+      if (!here()) toast.error(said, s("install.failed"));
       else if (STALE.includes(reasonOf(e) as string)) await anew();
-      else setFailure({ text: errorText(e) });
+      else setFailure({ text: errorText(said) });
     } finally {
       rest();
     }
@@ -322,6 +332,12 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   };
 
   const onServer = target?.kind === "server";
+  // the server's updates say why in their own words where they have them
+  const trouble = view?.trouble;
+  const stopped = !view?.stopped ? null
+    : trouble?.kind === "byHand" ? { text: t("modInstall.server.why.byHand", { name: trouble.name ?? "" }), detail: null }
+      : trouble?.kind === "ownPage" ? { text: s("install.otherServers"), detail: null }
+        : (trouble && serverSays(t, trouble)) || { text: view.stopped.message, detail: null };
   // while it installs they stay where they are, off: a second click there must not land on another button
   const button = (id: string, label: string, run: () => void, opts: { primary?: boolean; held?: boolean } = {}) =>
     opts.held && deck
@@ -452,7 +468,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 </div>
               </section>
             )}
-            {allServers?.some(away) && <p className="k-hint" data-testid="mi-away">{s("install.otherServers")}</p>}
+            {allServers?.some(panel) && <p className="k-hint" data-testid="mi-away">{s("install.otherServers")}</p>}
             {profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
             <div className="k-mi-row" aria-live="polite">
               {target && !view && !failure && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
@@ -483,15 +499,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                       {view.downloadBytes > 0 && <p className="k-hint">{t("modInstall.window.size", { size: fmtBytes(view.downloadBytes) })}</p>}
                     </section>
                   )}
-                  {(view.leaves?.length ?? 0) > 0 && <p className="k-mi-note warn">{s("install.leaves", { names: view.leaves!.join(", ") })}</p>}
+                  {(view.leaves?.length ?? 0) > 0 && <p className="k-mi-note warn">{s(onServer ? "install.leavesServer" : "install.leaves", { names: view.leaves!.join(", ") })}</p>}
                   {onServer && (view.players?.length ?? 0) > 0 && <p data-testid="mi-players">{s("install.players", { names: view.players!.join(", ") })}</p>}
                   {view.unknownFit && !view.stopped && <p className="k-mi-note warn">{t("modInstall.ask.unknownFit", { name: about.title, version: about.version })}</p>}
                   {view.running && !onServer && !["same", "pack"].includes(view.row) && <p className="k-mi-note">{s("install.running")}</p>}
+                  {view.running && view.update && !view.stopped && <p className="k-mi-note">{s("install.serverStaged")}</p>}
                   {view.serverBound && <p className="k-mi-note warn">{t("modInstall.ask.serverProfile")}</p>}
                   {view.keepsNone && <p className="k-mi-note warn">{t("modInstall.ask.keepsNone")}</p>}
-                  {view.stopped && (
+                  {view.stopped && stopped && (
                     <>
-                      <p className="k-mi-bad" role="alert" dir="auto">{view.stopped.message}</p>
+                      <p className="k-mi-bad" role="alert" dir="auto">{stopped.text}</p>
+                      {stopped.detail && <p className="k-hint" dir="auto">{stopped.detail}</p>}
                       {view.stopped.pageUrl && <button type="button" className="k-link" onClick={() => openPage(view.stopped!.pageUrl!)}>{t("modInstall.openPage")}</button>}
                     </>
                   )}
