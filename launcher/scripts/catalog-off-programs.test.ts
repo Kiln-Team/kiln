@@ -1,10 +1,10 @@
 // The check of finished programs (catalog-off-programs.ts), on made-up ones: clean, dirty, packed.
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
-import { dataRanges, engineMarkers, engineSentences, judge, look, unpacked } from "./catalog-off-programs";
+import { TEST_HOOK, dataRanges, engineMarkers, engineSentences, judge, look, unpacked } from "./catalog-off-programs";
 import { pageMarkers, siteWords } from "./site-markers";
 
 const dir = mkdtempSync(join(tmpdir(), "catalog-off-"));
@@ -107,6 +107,15 @@ test("a direct build holds one of each, and its words", () => {
   const found = look(b, markers, words);
   expect(judge(found, "present", direct.dist, markers)).toEqual([]);
   expect(judge(found, "absent", direct.dist, markers).length).toBeGreaterThan(5);
+});
+
+test("no program that ships holds the test hook, a direct launcher neither", () => {
+  // the sentence is the one of the hook's own code
+  expect(readFileSync(join(import.meta.dir, "../../crates/kiln-manage/src/crucible/catalog/dev.rs"), "utf8")).toContain(TEST_HOOK);
+  const direct = pages("hooked", `const words=${JSON.stringify(siteWords())};const a="https://kiln.nexus/mods/";`);
+  const b = program(...Object.values(markers).map((l) => l[0]), TEST_HOOK, ...direct.parts);
+  expect(judge(look(b, markers, words), "present", direct.dist, markers)).toEqual(["holds the test hook for a local site: not a build to ship"]);
+  expect(judge(look(program(...clean.parts, TEST_HOOK), markers, words), "absent", clean.dist, markers).join("\n")).toContain("test hook");
 });
 
 test("a program whose pages can't be read never passes", () => {

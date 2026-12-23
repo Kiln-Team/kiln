@@ -9,7 +9,7 @@
 // like built pages (site-markers.ts). `--dist` names the pages the program was built from: every script and style of
 // them must have been unpacked, so a check that could not read the program never passes. Rust's strings are stored as
 // they are and searched for: the site's address, its signed formats, API paths, link form, the sentences of the engine's
-// site code, and the catalog's key once keys.rs has one. Exit 0 as wanted, 1 not, 2 bad use.
+// site code, and the catalog's key once keys.rs has one. The test hook is in none of them. Exit 0 as wanted, 1 not, 2 bad use.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { constants, brotliDecompressSync } from "node:zlib";
 import { join } from "node:path";
@@ -70,6 +70,12 @@ export function engineMarkers(key = catalogKey()): Record<string, string[]> {
   };
 }
 
+/**
+ * A sentence of the test hook for a site on this machine (`KILN_CRUCIBLE_DEV`, catalog/dev.rs): it is compiled into debug
+ * and test builds only, so no program that ships holds it, not even a direct launcher.
+ */
+export const TEST_HOOK = "KILN_CRUCIBLE_DEV: catalog-api";
+
 /** Where a program keeps data (ELF and PE: every section that isn't code); any other file, all of it. */
 export function dataRanges(b: Buffer): [number, number][] {
   const out: [number, number][] = [];
@@ -126,7 +132,7 @@ export function unpacked(b: Buffer, keep: (stream: Buffer) => boolean = () => tr
   return out;
 }
 
-export interface Look { engine: Record<string, string[]>; pages: string[]; stored: string[]; streams: Buffer[] }
+export interface Look { engine: Record<string, string[]>; pages: string[]; stored: string[]; streams: Buffer[]; hook: boolean }
 
 /**
  * Whether a "stream" is only the program's data again: the four places looked at all stand in the data as they are.
@@ -178,6 +184,7 @@ export function look(b: Buffer, markers = engineMarkers(), pageWords = pageMarke
     pages: pageWords.filter((w) => texts.some((t, i) => t.includes(w) && (page[i] || !copied(data, streams[i], w)))),
     stored: words.filter((w) => data.indexOf(w, 0, "utf8") >= 0),
     streams,
+    hook: holds(TEST_HOOK),
   };
 }
 
@@ -194,6 +201,7 @@ export const WORDS_A_DIRECT_BUILD_HOLDS = 100;
 /** What is wrong with a program; nothing when it is as wanted. */
 export function judge(found: Look, want: "present" | "absent", dist: string | null, markers = engineMarkers()): string[] {
   const wrong: string[] = [];
+  if (found.hook) wrong.push("holds the test hook for a local site: not a build to ship");
   if (dist) wrong.push(...unread(dist, found.streams).map((f) => `could not read the program's pages: ${f}`));
   if (want === "absent") {
     for (const [kind, list] of Object.entries(found.engine)) wrong.push(...list.map((m) => `holds the site's ${kind}: ${JSON.stringify(m)}`));
