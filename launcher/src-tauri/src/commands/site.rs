@@ -7,7 +7,7 @@ use kiln_manage::crucible::site::updates::{Asked, Site, SiteNote, Together};
 use kiln_manage::crucible::site::{self, Client};
 use kiln_manage::library::LibraryRef;
 use kiln_manage::manifest::ModKind;
-use kiln_manage::net::UreqTransport;
+use kiln_manage::net::{Transport, UreqTransport};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::updates::apply::SiteSteps;
 use kiln_manage::Error;
@@ -17,24 +17,48 @@ use serde::Serialize;
 
 /// The connections one piece of work uses.
 pub(crate) struct Connections {
-    api: UreqTransport,
-    feed: UreqTransport,
-    files: UreqTransport,
+    api: Box<dyn Transport>,
+    feed: Box<dyn Transport>,
+    files: Box<dyn Transport>,
+    /// A debug build given a service on this machine (KILN_CRUCIBLE_DEV): it is asked instead of the real site.
+    elsewhere: Option<site::dev::Elsewhere>,
 }
 
 impl Connections {
     /// None: there is nothing to ask. `quick`: at Play and when a game closes, where the site's list gets no longer
     /// than any other answer.
     pub(crate) fn new(quick: bool) -> Option<Connections> {
+        #[cfg(any(debug_assertions, feature = "crucible-dev"))]
+        if let Some(spec) = std::env::var("KILN_CRUCIBLE_DEV").ok().filter(|s| !s.trim().is_empty()) {
+            // with a local service named, the real site is never asked, whether it names a mod site or not
+            return Connections::on_this_machine(&spec);
+        }
         site::configured().then(|| Connections {
-            api: site::api_transport(),
-            feed: if quick { site::api_transport() } else { site::feed_transport() },
-            files: site::file_transport(),
+            api: Box::new(site::api_transport()),
+            feed: Box::new(if quick { site::api_transport() } else { site::feed_transport() }),
+            files: Box::new(site::file_transport()),
+            elsewhere: None,
         })
     }
 
+    #[cfg(any(debug_assertions, feature = "crucible-dev"))]
+    fn on_this_machine(spec: &str) -> Option<Connections> {
+        let one = || site::dev::from_spec(spec).ok().flatten();
+        let ((elsewhere, api), (_, feed), (_, files)) = (one()?, one()?, one()?);
+        Some(Connections { api: Box::new(api), feed: Box::new(feed), files: Box::new(files), elsewhere: Some(elsewhere) })
+    }
+
+    /// The client of one piece of work.
+    pub(crate) fn client<'a>(&'a self, dirs: &'a DataDirs) -> Client<'a> {
+        let client = Client::new(dirs, &*self.api, &*self.feed, &*self.files);
+        match &self.elsewhere {
+            Some(at) => client.elsewhere(at),
+            None => client,
+        }
+    }
+
     pub(crate) fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
-        Site::new(Client::new(dirs, &self.api, &self.feed, &self.files))
+        Site::new(self.client(dirs))
     }
 }
 
@@ -44,7 +68,7 @@ impl Connect for Connections {
     }
 }
 
-/// Whether this program asks the site anything: it has the site's key.
+/// Whether this program asks the site anything: it has the site's key (a debug build: or was given a local site's).
 pub(crate) fn in_build() -> bool {
     Connections::new(true).is_some()
 }

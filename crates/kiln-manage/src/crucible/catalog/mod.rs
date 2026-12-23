@@ -28,6 +28,7 @@
 
 pub mod answers;
 mod cache;
+pub mod dev;
 mod download;
 mod envelope;
 mod failure;
@@ -66,6 +67,8 @@ const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
 const CDN_HOST: &str = "cdn.frostdev.io";
 /// The hosts an index may name.
 const INDEX_HOSTS: [&str; 3] = [CDN_HOST, "kiln.nexus", "frostdev.io"];
+/// What a picture's address starts with.
+const PICTURES: &str = "https://cdn.frostdev.io/im/";
 /// The longest one request may take, and the longest pause in one of the feed's.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest the feed, or one of its shards, may take from end to end.
@@ -180,6 +183,8 @@ pub struct Client<'a> {
     cache: Cache,
     version: String,
     clock: Box<dyn Fn() -> i64 + Send + Sync + 'a>,
+    /// Instead of the real hosts: the service on this machine ([`dev`]).
+    elsewhere: Option<dev::Elsewhere>,
 }
 
 impl<'a> Client<'a> {
@@ -194,7 +199,48 @@ impl<'a> Client<'a> {
             cache: Cache::new(dirs),
             version: crate::VERSION.to_string(),
             clock: Box::new(system_clock),
+            elsewhere: None,
         }
+    }
+
+    /// The service on this machine instead of the real hosts, and its keys ([`dev::from_spec`]).
+    pub fn elsewhere(mut self, at: &dev::Elsewhere) -> Client<'a> {
+        self.keys = at.keys.clone();
+        self.elsewhere = Some(at.clone());
+        self
+    }
+
+    /// The API's bases, in the order they are asked.
+    fn apis(&self) -> Vec<String> {
+        match &self.elsewhere {
+            Some(e) => vec![e.api.clone()],
+            None => APIS.map(str::to_string).to_vec(),
+        }
+    }
+
+    /// The one host files come from.
+    fn cdn_host(&self) -> &str {
+        self.elsewhere.as_ref().map_or(CDN_HOST, |e| &e.cdn_host)
+    }
+
+    /// The hosts that may be asked, and that an index may name.
+    fn hosts(&self) -> Vec<&str> {
+        match &self.elsewhere {
+            Some(e) => vec![&e.cdn_host, "api.crucible.test", "mods.crucible.test"],
+            None => INDEX_HOSTS.to_vec(),
+        }
+    }
+
+    /// A local service's own addresses in its index, as the made-up hosts (nothing to do with the real ones).
+    fn here(&self, mut ix: Index) -> Index {
+        if let Some(e) = &self.elsewhere {
+            for url in [&mut ix.cdn, &mut ix.feed, &mut ix.shard, &mut ix.record, &mut ix.file] {
+                if let Some((to, rest)) = e.rewrites.iter().find_map(|(from, to)| Some((to, url.strip_prefix(from.as_str())?))) {
+                    *url = format!("{to}{rest}");
+                }
+            }
+        }
+        ix
     }
 
     /// The fixtures' test key, or a test's own. Never in a shipped path.
@@ -265,7 +311,7 @@ impl<'a> Client<'a> {
         if let Some((secs, _)) = self.waiting(&url.host) {
             return Err(Failure::Unavailable(Unavailable::Wait(secs)));
         }
-        let allowed = INDEX_HOSTS.iter().fold(Policy::new("kiln.nexus"), |p, h| p.plain_host(h));
+        let allowed = self.hosts().iter().fold(Policy::new("kiln.nexus"), |p, h| p.plain_host(h));
         match net::Client::new(allowed, transport, &user_agent(&self.version)).send(req) {
             Ok(resp) => {
                 if matches!(resp.status, 429 | 503) {
@@ -300,12 +346,12 @@ impl<'a> Client<'a> {
 
     /// An index this client may use: version 1 of the API, every address a plain one on a host it allows (no `.` or `..`
     /// step, nothing percent-encoded that could hide one).
-    fn index_ok(ix: &Index) -> bool {
+    fn index_ok(&self, ix: &Index) -> bool {
         let address = |template: &str, placeholders: &[&str]| {
             let filled = placeholders.iter().fold(template.to_string(), |t, p| t.replace(p, "0"));
             !filled.contains(['{', '}', '%'])
                 && policy::parse_url(&filled).is_ok_and(|u| {
-                    INDEX_HOSTS.contains(&u.host.as_str()) && !u.path_and_query.split(['/', '?']).any(|step| matches!(step, "." | ".."))
+                    self.hosts().contains(&u.host.as_str()) && !u.path_and_query.split(['/', '?']).any(|step| matches!(step, "." | ".."))
                 })
         };
         ix.api == 1
@@ -337,7 +383,7 @@ impl<'a> Client<'a> {
             Some((_, status)) => return Err(Failure::Unavailable(Unavailable::Server(status))),
             None => {}
         }
-        let kept = self.state().index.remove(base).filter(|k| Self::index_ok(&k.index));
+        let kept = self.state().index.remove(base).filter(|k| self.index_ok(&k.index));
         let now = self.now();
         if let Some(k) = &kept
             && (0..INDEX_FRESH_MS).contains(&now.saturating_sub(k.fetched))
@@ -347,7 +393,7 @@ impl<'a> Client<'a> {
         let url = format!("{base}/");
         let failure = match self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_INDEX)) {
             Ok(resp) => match resp.status {
-                200 => match serde_json::from_slice::<Index>(&resp.body).ok().filter(Self::index_ok) {
+                200 => match serde_json::from_slice::<Index>(&resp.body).ok().map(|ix| self.here(ix)).filter(|ix| self.index_ok(ix)) {
                     Some(index) => {
                         let keep = KeptIndex { fetched: now, index: index.clone() };
                         self.change_state(|st| {
@@ -385,10 +431,10 @@ impl<'a> Client<'a> {
     }
 
     /// The first host whose index offers `feature`.
-    fn index_with(&self, feature: &str) -> Result<(&'static str, Index), Failure> {
+    fn index_with(&self, feature: &str) -> Result<(String, Index), Failure> {
         let mut failure = Failure::NO_CATALOG;
-        for base in APIS {
-            match self.index_of(base) {
+        for base in self.apis() {
+            match self.index_of(&base) {
                 Ok(ix) if ix.has(feature) => return Ok((base, ix)),
                 Ok(_) => {}
                 Err(f) if ends_the_search(&f) => return Err(f),
@@ -403,8 +449,8 @@ impl<'a> Client<'a> {
     /// `GET path` on the first host that serves the catalog; the next one after a network failure or a 5xx.
     fn api_get(&self, path: &str) -> Result<Response, Failure> {
         let mut failure = Failure::NO_CATALOG;
-        for base in APIS {
-            match self.index_of(base) {
+        for base in self.apis() {
+            match self.index_of(&base) {
                 Ok(_) => {}
                 Err(f) if ends_the_search(&f) => return Err(f),
                 Err(f) => {
@@ -478,7 +524,7 @@ impl<'a> Client<'a> {
     /// not fetched (the closed site's picture route needs a sign-in this client does not have).
     pub fn picture(&self, url: &str) -> Result<Vec<u8>, Failure> {
         let sha = url
-            .strip_prefix("https://cdn.frostdev.io/im/")
+            .strip_prefix(self.elsewhere.as_ref().map_or(PICTURES, |e| &e.pictures))
             .filter(|s| crate::release_binding::is_sha256_hex(s))
             .ok_or(Failure::BAD_ANSWER)?;
         let resp = self.send(Request::get(url).max_response(MAX_PICTURE))?;
@@ -497,8 +543,8 @@ impl<'a> Client<'a> {
         if !counting || !envelope::is_version_id(mv) {
             return;
         }
-        for base in APIS {
-            match self.index_of(base) {
+        for base in self.apis() {
+            match self.index_of(&base) {
                 Ok(_) => {}
                 Err(f) if ends_the_search(&f) => return,
                 Err(_) => continue,

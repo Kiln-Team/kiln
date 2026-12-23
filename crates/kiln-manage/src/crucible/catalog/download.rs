@@ -3,7 +3,7 @@
 //! `<data>/updates/download`.
 
 use super::record::Record;
-use super::{CDN_HOST, Client, user_agent};
+use super::{Client, user_agent};
 use crate::fetch::PinnedFile;
 use crate::net::{self, Policy, policy};
 use crate::task::Progress;
@@ -27,10 +27,10 @@ impl Client<'_> {
         let file = record.files.get(n).filter(|_| record.well_formed()).ok_or_else(|| Error::invalid("that version has no such file"))?;
         let (_, index) = self.index_with("mods")?;
         let url = index.file.replace("{id}", &record.id).replace("{n}", &n.to_string()).replace("{key}", &file.key);
-        if policy::parse_url(&url)?.host != CDN_HOST {
+        if policy::parse_url(&url)?.host != self.cdn_host() {
             return Err(Error::new(ErrorCode::Refused, "The file's address is not on kiln.nexus's file host. Nothing was downloaded."));
         }
-        let client = net::Client::new(Policy::new("kiln.nexus files").plain_host(CDN_HOST), self.files, &user_agent(&self.version));
+        let client = net::Client::new(Policy::new("kiln.nexus files").plain_host(self.cdn_host()), self.files, &user_agent(&self.version));
         let pinned = PinnedFile { name: &file.name, label: &file.name, url: &url, size: file.size, sha256: &file.sha256, redirects: &[] };
         pinned_file(self.dirs, &client, &pinned, "kiln.nexus", "kiln.nexus lists", progress)
     }
