@@ -93,10 +93,12 @@ test("Pack Studio: the choice per mod, all at once, the Kiln it needs and the cr
   await tab(page, "credits");
   await expect(page.getByTestId("studio-credit-by-page").first()).toBeVisible();
   // its page names the maker: no empty fields, unless the maker wants to type a credit
-  await expect(page.getByTestId("studio-author-new-items")).toHaveCount(0);
+  const row = page.locator("tr", { has: page.getByTestId("studio-credit-type") }).first();
+  const id = (await row.getAttribute("data-testid"))!.replace("studio-credit-", "");
+  await expect(page.getByTestId("studio-author-" + id)).toHaveCount(0);
   await shot(page, "studio-credits-by-page");
-  await page.getByTestId("studio-credit-new-items").getByTestId("studio-credit-type").click();
-  await expect(page.getByTestId("studio-author-new-items")).toBeFocused();
+  await row.getByTestId("studio-credit-type").click();
+  await expect(page.getByTestId("studio-author-" + id)).toBeFocused();
   await shot(page, "studio-credits");
   await tab(page, "publish");
   await says(page, "studio-needs-kiln", "Players need Kiln 1.0.0 or newer");
