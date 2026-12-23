@@ -40,6 +40,10 @@ const atLeast = (v: string, cjk: number, other: number) => v.length >= (CJK.test
 /** The site's words in every language (longest pieces). A short one that stands elsewhere in the launcher too proves
  *  nothing and is left out; a whole sentence never is: one that stands elsewhere was copied. */
 export function siteWords(): string[] {
+  return (cached ??= readSiteWords());
+}
+let cached: string[] | null = null;
+function readSiteWords(): string[] {
   const elsewhere = files(src)
     .filter((f) => !f.includes("/modInstall/site/") && /\.(tsx?|json|css|html)$/.test(f))
     .map((f) => readFileSync(f, "utf8"))
