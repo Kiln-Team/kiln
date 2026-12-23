@@ -164,6 +164,9 @@ const BASE = {
 
 // One scenario, one site: its own database and buckets, so nothing an earlier one published or took down is in it.
 let here = null; // { name, cdn, settings }
+// The newest Kiln the checker has: the site checks older versions again once it has seen a newer one, and refuses a
+// report from an older Kiln than that.
+let checker = null;
 async function freshSite(name) {
   if (here?.name === name) return; // (the two runs of a scenario share one)
   const bucket = `site-e2e-${name}`;
@@ -221,9 +224,6 @@ say('service up', servicePort);
 /** sha256 of an uploaded file -> what the mod check says of it. */
 const specs = new Map();
 const real = await loadJobs();
-// The newest Kiln the checker has: the site checks older versions again once it has seen a newer one, and refuses a
-// report from an older Kiln than that.
-let checker = null;
 const stand = {
   modcheck: (job) => jobAnswer(job, (f) => ({ ...(checker && { api: checker, kiln: checker }), ...specs.get(f.sha256) })),
   scan: () => ({ report: scanReport() }),
