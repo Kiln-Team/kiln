@@ -444,6 +444,7 @@ for (const lang of ["en", "de", "fr"]) {
 
   test(`pictures: Deck, ${lang}`, async ({ page }) => {
     test.skip(process.env.SHOTS === "0", "pictures are off");
+    test.slow(); // every step by D-pad: 25 s on a quiet machine
     await open(page, { seed: all, deck: true });
     await fromSite(page, "weather-plus", { state: "available", candidateVersion: "1.5.0" });
     await mods(page);

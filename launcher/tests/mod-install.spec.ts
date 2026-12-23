@@ -768,6 +768,7 @@ test("a window that shows all of it has no arrow", async ({ page }) => {
 
 for (const look of ["new", "classic"] as const) {
   test(`every language fits the smallest window (${look} look)`, async ({ page }) => {
+    test.slow(); // eleven languages in one test: 25 s on a quiet machine
     await page.setViewportSize({ width: 1024, height: 640 }); // (tauri.conf.json minWidth, minHeight)
     const languages = ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
     // links of their own for each: the same one again within 5 seconds opens nothing
