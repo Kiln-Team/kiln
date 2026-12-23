@@ -258,3 +258,15 @@ test("a server's players' pack: the same button on the Modpack page", async ({ p
   await page.getByTestId("pack-link-instead").click();
   await expect(page.getByTestId("players-pack-shared")).toBeVisible({ timeout: 30_000 });
 });
+
+// ---------------------------------------------------------------- Settings
+
+test("Settings: where the site of mods is in the build, installs are counted for packs and mods", async ({ page }) => {
+  // (the mock's site is there once a link's window is seeded)
+  await page.addInitScript(() => { (window as unknown as { __kilnInstallSeed: unknown }).__kilnInstallSeed = { links: { start: [], cases: {} } }; });
+  await open(page, "/?mock=1#/settings/online");
+  const row = page.getByText(english ? "Crucible counts installs per day for each pack and mod." : /Crucible/).first();
+  await expect(row).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, "settings-counted");
+});
