@@ -163,7 +163,7 @@ export function PackRefusalBanner({ refusal, busy, bare, onLink, onPutIn }: { re
       <div data-testid="pack-refused">
         {refusal.kind === "off" ? <p>{site("pack.refused.off")}</p> : (
           <>
-            <p>{t(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</p>
+            <p>{site(refusal.kind === "link" ? "pack.refused.cant" : "pack.refused.choice")}</p>
             <ul className="kst-needs">{refusal.mods.map((m) => <li key={m.key}>{m.name}: {site("pack.reason." + m.why)}</li>)}</ul>
             {refusal.kind === "choice" && rest > 0 && <p>{site("pack.refused.takeOut", { count: rest })}</p>}
           </>
