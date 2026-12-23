@@ -210,7 +210,8 @@ pub async fn rented_drop_plan(app: AppHandle, server_id: String, paths: Vec<Stri
     let secret = need_secret(&server_id, &spec)?;
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
     Ok(spawn_task(&app, "rented_drop_plan", format!("Reading the drop for {}", s.name), move |p| {
-        to_value(ops::plan_drop(&dirs()?, &server_id, &spec, &secret, &paths, p)?)
+        let d = dirs()?;
+        to_value(super::pack::with_sources(&d, false, || ops::plan_drop(&d, &server_id, &spec, &secret, &paths, p))?)
     }))
 }
 

@@ -278,7 +278,7 @@ pub async fn studio_server_pack(app: AppHandle, pack_id: String, version: String
         let mut req = server_pack_request(file.clone());
         req.modpack_out = Some(out);
         req.answers = answers.clone().unwrap_or_default();
-        to_value(pack::install_server(&d, &inst, &req, p)?)
+        to_value(super::pack::with_sources(&d, false, || pack::install_server(&d, &inst, &req, p))?)
     }))
 }
 
@@ -290,7 +290,7 @@ pub async fn studio_server_pack_plan(app: AppHandle, pack_id: String, version: S
     let (d, file) = blocking(move || Ok((dirs()?, studio::version_file(&dir(&pack_id)?, &version)?))).await?;
     Ok(spawn_task(&app, "studio_server_pack_plan", "Checking the server pack".into(), move |p| {
         let inst = kiln_manage::server::instance::get(&server_id)?;
-        to_value(pack::plan_server(&d, &inst, &server_pack_request(file.clone()), p)?)
+        to_value(super::pack::with_sources(&d, false, || pack::plan_server(&d, &inst, &server_pack_request(file.clone()), p))?)
     }))
 }
 

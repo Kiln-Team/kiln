@@ -101,7 +101,7 @@ pub async fn crucible_open(game_id: Option<String>, target: String) -> Result<cr
         let d = dirs()?;
         let g = game_id.as_deref().map(game).transpose().ok().flatten();
         let c = Crucible::new(&ep, t.as_ref(), &version());
-        let (p, _) = crucible::preview(&d, &c, &target, g.as_ref())?;
+        let (p, _) = super::pack::with_sources(&d, false, || crucible::preview(&d, &c, &target, g.as_ref()))?;
         SEEN.lock().unwrap().insert(p.version.id.clone(), p.pack.clone());
         Ok(p)
     })
@@ -125,7 +125,7 @@ pub async fn crucible_install(app: AppHandle, game_id: Option<String>, request: 
     Ok(spawn_task(&app, "crucible_install", title, move |p| {
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version());
-        let r = crucible::install(&d, &c, g.as_ref(), &request, owner.as_ref(), count, p)?;
+        let r = super::pack::with_sources(&d, false, || crucible::install(&d, &c, g.as_ref(), &request, owner.as_ref(), count, p))?;
         launcher_log("crucible", &format!("installed {} {} as profile {}", r.instance.name, r.instance.version, r.profile.id));
         UPDATES.lock().unwrap().clear();
         to_value(r)
@@ -157,10 +157,11 @@ pub async fn crucible_repair(app: AppHandle, game_id: Option<String>, request: R
         let r = if from_crucible && request.path.is_none() {
             let (ep, t) = enabled()?;
             let c = Crucible::new(&ep, t.as_ref(), &version());
-            crucible::repair(&d, &c, &request.profile, p)?
+            super::pack::with_sources(&d, false, || crucible::repair(&d, &c, &request.profile, p))?
         } else {
             let source = request.path.clone().map(|path| kiln_manage::modpack::ModpackSource::Path { path, sha256: None });
-            kiln_manage::modpack::pack::repair(&d, &kiln_manage::modpack::pack::RepairRequest { profile: request.profile.clone(), source, allow_http: false }, p)?
+            let repair = kiln_manage::modpack::pack::RepairRequest { profile: request.profile.clone(), source, allow_http: false };
+            super::pack::with_sources(&d, false, || kiln_manage::modpack::pack::repair(&d, &repair, p))?
         };
         launcher_log("crucible", &format!("repaired profile {}: {} back in the Library, {} still missing", r.profile, r.imported.len(), r.left.len()));
         to_value(r)
@@ -192,11 +193,11 @@ pub async fn crucible_own_update(app: AppHandle, game_id: Option<String>, reques
     let title = format!("Updating your profile from the pack {}", request.studio);
     Ok(spawn_task(&app, "crucible_own_update", title, move |p| {
         let r = match (&request.target, &request.path) {
-            (_, Some(path)) => kiln_manage::modpack::studio::update_own_from(&d, &request.studio, path, None, p)?,
+            (_, Some(path)) => super::pack::with_sources(&d, false, || kiln_manage::modpack::studio::update_own_from(&d, &request.studio, path, None, p))?,
             (Some(target), None) => {
                 let (ep, t) = enabled()?;
                 let c = Crucible::new(&ep, t.as_ref(), &version());
-                crucible::own_update(&d, &c, &request.studio, target, p)?
+                super::pack::with_sources(&d, false, || crucible::own_update(&d, &c, &request.studio, target, p))?
             }
             (None, None) => return Err(Error::new(ErrorCode::InvalidArgument, "name the version (target) or the pack file (path)")),
         };
@@ -234,7 +235,8 @@ pub async fn crucible_update_plan(profile_id: String) -> Result<crucible::Crucib
     blocking(move || {
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version());
-        crucible::update_plan(&dirs()?, &c, &profile_id, &mut kiln_manage::task::NoProgress)
+        let d = dirs()?;
+        super::pack::with_sources(&d, false, || crucible::update_plan(&d, &c, &profile_id, &mut kiln_manage::task::NoProgress))
     })
     .await
 }
@@ -253,7 +255,7 @@ pub async fn crucible_update(app: AppHandle, game_id: Option<String>, request: c
     Ok(spawn_task(&app, "crucible_update", title, move |p| {
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version());
-        let r = crucible::update_now(&d, &c, &request, &mut super::pack::game_runs, p)?;
+        let r = super::pack::with_sources(&d, false, || crucible::update_now(&d, &c, &request, &mut super::pack::game_runs, p))?;
         super::pack::log_outcome(&request.profile, &r);
         UPDATES.lock().unwrap().clear();
         to_value(r)
@@ -351,7 +353,7 @@ pub async fn crucible_server_preview(app: AppHandle, server_id: String, target: 
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version());
         let inst = kiln_manage::server::instance::get(&server_id)?;
-        let r = crucible::server_preview(&d, &c, &inst, &target, p)?;
+        let r = super::pack::with_sources(&d, false, || crucible::server_preview(&d, &c, &inst, &target, p))?;
         SEEN.lock().unwrap().insert(r.preview.version.id.clone(), r.preview.pack.clone());
         to_value(r)
     }))
@@ -376,7 +378,7 @@ pub async fn crucible_server_put(app: AppHandle, server_id: String, version_id: 
         let (ep, t) = enabled()?;
         let c = Crucible::new(&ep, t.as_ref(), &version());
         let inst = kiln_manage::server::instance::get(&server_id)?;
-        let r = crucible::put_on_server(&d, &c, &inst, &version_id, answers.clone().unwrap_or_default(), p)?;
+        let r = super::pack::with_sources(&d, false, || crucible::put_on_server(&d, &c, &inst, &version_id, answers.clone().unwrap_or_default(), p))?;
         launcher_log("crucible", &format!("put Crucible version {version_id} on server {}", inst.id));
         to_value(r)
     }))

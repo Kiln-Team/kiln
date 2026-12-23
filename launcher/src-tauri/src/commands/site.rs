@@ -11,6 +11,8 @@ use kiln_manage::net::UreqTransport;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::updates::apply::SiteSteps;
 use kiln_manage::Error;
+use kiln_manage::crucible::site::packs::{Connect, PackSource};
+use kiln_manage::modpack::linked;
 use serde::Serialize;
 
 /// The connections one piece of work uses.
@@ -34,6 +36,22 @@ impl Connections {
     pub(crate) fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
         Site::new(Client::new(dirs, &self.api, &self.feed, &self.files))
     }
+}
+
+impl Connect for Connections {
+    fn site<'a>(&'a self, dirs: &'a DataDirs) -> Site<'a> {
+        Connections::site(self, dirs)
+    }
+}
+
+/// Runs one piece of work on packs with the site as where their linked mods come from, then counts what went in. A build
+/// without the site's key asks it nothing: linked mods come from the Library.
+pub(crate) fn with_packs<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
+    let Some(connections) = Connections::new(quick) else { return f() };
+    let source = PackSource::new(dirs, connections);
+    let done = linked::with_linked(Some(source.clone()), f);
+    count(dirs, source.take_installed());
+    done
 }
 
 /// Runs `f` with what tells whether a copy's version was taken down since, by the last list that passed a check: no
