@@ -1009,7 +1009,7 @@ const JOIN_DIR = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", 
 const LINK = (slug: string) => `kiln://crucible/mod/${slug}`;
 const ON_SERVERS = {
   [LINK("night-lamp")]: { look: { changes: "Fixed the lamp.\nIt stays on in rain." },
-    views: { "server/lab": { row: "older", have: "0.9.0", update: true, running: true, leaves: ["Old Lamp"], players: ["Night Lamp"] } } },
+    views: { "server/ember-isles": { row: "older", have: "0.9.0", update: true, running: true, leaves: ["Old Lamp"], players: ["Night Lamp"] } } },
   [LINK("tall-pines")]: { look: { title: "Tall Pines" },
     views: { "server/frostwood": { update: true, stopped: { message: "no answer", pageUrl: null, again: true }, trouble: { kind: "silent", message: "no answer" } } } },
 };
@@ -1027,13 +1027,14 @@ for (const look of ["new", "classic"] as const) {
       await open(page, "/servers", `?look=${look}&servers=3`);
       await language(page, lang);
       await pulled(page);
-      await go(page, "/servers/lab/mods");
+      // (with three servers the mock has no "lab": Ember Isles is the running one here)
+      await go(page, "/servers/ember-isles/mods");
       await expect(page.getByRole("row").filter({ hasText: "isle-guard" }).first().getByTestId("site-row")).toBeVisible({ timeout: 15_000 });
       await expect.poll(() => spilling(page)).toEqual([]);
       await picture("server-taken-down");
       const window_ = page.getByRole("dialog").filter({ has: page.getByTestId("install-window") });
       const arrive = (l: string) => page.evaluate((x) => (window as unknown as { __kilnInstallMock: { link: (l: string) => void } }).__kilnInstallMock.link(x), l);
-      for (const [slug, server, name] of [["night-lamp", "lab", "link-older-running"], ["tall-pines", "frostwood", "link-no-answer"]]) {
+      for (const [slug, server, name] of [["night-lamp", "ember-isles", "link-older-running"], ["tall-pines", "frostwood", "link-no-answer"]]) {
         await arrive(LINK(slug));
         await window_.getByTestId(`mi-into-server-${server}`).click();
         await expect(window_.getByTestId("mi-row")).toBeVisible();
