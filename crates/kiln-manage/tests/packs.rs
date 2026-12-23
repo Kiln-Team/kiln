@@ -1270,7 +1270,7 @@ impl LinkedSource for Shelf {
         self.note("look", needs.iter().map(|n| n.m.id.clone()));
         Ok(needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect())
     }
-    fn fetch(&self, dirs: &DataDirs, _: &str, needs: &[linked::Need], _: &mut dyn Progress) -> kiln_manage::Result<()> {
+    fn fetch(&self, dirs: &DataDirs, _: &str, needs: &[linked::Need], _: u64, _: &mut dyn Progress) -> kiln_manage::Result<()> {
         self.note("fetch", needs.iter().map(|n| n.m.id.clone()));
         for n in needs {
             library::import(dirs, &[self.files[&n.m.id].clone()], &mut NoProgress)?;

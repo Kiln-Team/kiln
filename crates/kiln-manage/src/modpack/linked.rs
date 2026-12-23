@@ -36,8 +36,9 @@ pub trait LinkedSource {
     /// ([`plain`]). An error: nothing could be found out, so nothing is installed.
     fn look(&self, pack: &str, needs: &[Need]) -> Result<Vec<(ModKind, String, String)>>;
     /// Puts them all into the Library, each checked against what the pack says of it (after [`LinkedSource::look`] found
-    /// all of them). Nothing of a file that is not as said stays.
-    fn fetch(&self, dirs: &DataDirs, pack: &str, needs: &[Need], progress: &mut dyn Progress) -> Result<()>;
+    /// all of them). Nothing of a file that is not as said stays. What the files hold unpacks to at most `room` bytes
+    /// together, else nothing that came stays ([`unpacks_to_too_much`]).
+    fn fetch(&self, dirs: &DataDirs, pack: &str, needs: &[Need], room: u64, progress: &mut dyn Progress) -> Result<()>;
     /// Asked right before the profile or the server changes, of the linked mods that go into it: an error keeps them
     /// all out.
     fn check_again(&self, pack: &str, needs: &[Need]) -> Result<()>;
@@ -104,7 +105,7 @@ pub struct CantHave {
 impl CantHave {
     /// Of a pack's entry, for a source that says why itself.
     pub fn of(m: &PackMod, why: &str) -> CantHave {
-        CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: m.version.clone(), why: why.to_string(),
+        CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: said(&m.version), why: why.to_string(),
             optional: m.dep == Dep::Optional, have: Vec::new() }
     }
 }
@@ -141,8 +142,14 @@ pub fn plain(why: &str) -> &str {
     }
 }
 
-fn name_of(m: &PackMod) -> String {
-    m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone())
+/// What a pack or a page says, for a message or a window: one line, not too long, without marks that change the words
+/// around it. Whoever made the pack chose it.
+pub(crate) fn said(text: &str) -> String {
+    crate::util::one_line(text, 80)
+}
+
+pub(crate) fn name_of(m: &PackMod) -> String {
+    m.name.as_deref().map(said).filter(|n| !n.is_empty()).unwrap_or_else(|| said(&m.id))
 }
 
 /// The versions of this mod the Library has beside the wanted one.
@@ -158,7 +165,7 @@ fn others_in_library(dirs: &DataDirs, m: &PackMod) -> Vec<String> {
 }
 
 fn cant(dirs: &DataDirs, m: &PackMod, why: String) -> CantHave {
-    CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: m.version.clone(), why, optional: m.dep == Dep::Optional,
+    CantHave { kind: m.kind, id: m.id.clone(), name: name_of(m), version: said(&m.version), why, optional: m.dep == Dep::Optional,
         have: others_in_library(dirs, m) }
 }
 
@@ -193,7 +200,7 @@ fn not_carried(mods: Vec<CantHave>) -> Error {
 
 /// These can't be had at all, so nothing is installed.
 fn unavailable(pack: &str, mods: Vec<CantHave>) -> Error {
-    Error::new(ErrorCode::Refused, format!("{pack} needs mods that can't be had: {}. Nothing was changed.", listed(&mods)))
+    Error::new(ErrorCode::Refused, format!("{} needs mods that can't be had: {}. Nothing was changed.", said(pack), listed(&mods)))
         .with_detail(detail("linked-unavailable", &mods))
 }
 
@@ -263,31 +270,29 @@ fn get(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], missing: &[Need], progre
             .collect();
         return Err(unavailable(&ix.name, mods));
     }
+    // what of them the Library has already counts too, so a second try is measured as the first
+    let mut seen = BTreeSet::new();
+    let have = needs.iter().filter(|n| n.m.source.is_some() && !missing.iter().any(|x| x.m.kind == n.m.kind && x.m.id == n.m.id))
+        .map(|n| n.m.library_ref()).filter(|r| seen.insert((r.kind, r.id.clone())))
+        .map(|r| unpacked(dirs, &r)).fold(0u64, u64::saturating_add);
+    let Some(room) = MAX_EXPANDED.checked_sub(have).filter(|r| *r > 0) else { return Err(unpacks_to_too_much()) };
     progress.stage("download");
-    source.fetch(dirs, &ix.name, missing, progress)?;
+    source.fetch(dirs, &ix.name, missing, room, progress)?;
     if let Some(n) = missing.iter().find(|n| !library_has_mod(dirs, n.m)) {
         return Err(Error::new(ErrorCode::Refused, format!("{}: the file of {} {} doesn't hold what the pack names. Nothing was installed.",
-            ix.name, name_of(n.m), n.m.version)));
-    }
-    unpacked_fits(dirs, needs)
-}
-
-/// What the linked mods unpack to, together, is at most what a pack may unpack to.
-fn unpacked_fits(dirs: &DataDirs, needs: &[Need]) -> Result<()> {
-    let mut total = 0u64;
-    let mut seen = BTreeSet::new();
-    for n in needs {
-        let r = n.m.library_ref();
-        if !seen.insert((r.kind, r.id.clone())) {
-            continue;
-        }
-        let Ok(at) = crate::library::path_of(dirs, &r) else { continue };
-        total = total.saturating_add(size_of(&at));
-        if total > MAX_EXPANDED {
-            return Err(Error::new(ErrorCode::Refused, "The mods this pack links to unpack to more than Kiln allows (4 GB)."));
-        }
+            said(&ix.name), name_of(n.m), said(&n.m.version))));
     }
     Ok(())
+}
+
+/// What the linked mods unpack to, together, is more than a pack may unpack to.
+pub(crate) fn unpacks_to_too_much() -> Error {
+    Error::new(ErrorCode::Refused, "The mods this pack links to unpack to more than Kiln allows (4 GB). Nothing was installed.")
+}
+
+/// What a Library entry takes on the disk (0 for one that isn't there).
+pub(crate) fn unpacked(dirs: &DataDirs, r: &LibraryRef) -> u64 {
+    crate::library::path_of(dirs, r).map(|at| size_of(&at)).unwrap_or(0)
 }
 
 fn size_of(at: &std::path::Path) -> u64 {

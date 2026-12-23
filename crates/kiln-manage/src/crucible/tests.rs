@@ -1824,7 +1824,7 @@ impl crate::modpack::linked::LinkedSource for OneLink {
     fn look(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<Vec<(ModKind, String, String)>> {
         Ok(Vec::new())
     }
-    fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: &mut dyn crate::task::Progress) -> Result<()> {
+    fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: u64, _: &mut dyn crate::task::Progress) -> Result<()> {
         Ok(())
     }
     fn check_again(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<()> {

@@ -9,6 +9,7 @@ use crate::profile::{Profile, ProfileMod};
 use crate::resolver::ModState;
 use crate::semver::SemVersion;
 use crate::updates::status::Compatibility;
+use crate::util::{capped, unreadable};
 use crate::Result;
 
 /// The largest manifest read for its author names.
@@ -87,25 +88,9 @@ const MAX_SHOWN: usize = 100;
 /// The longest change notes a plan carries, in characters.
 const MAX_NOTES: usize = 20_000;
 
-/// A character that is not text to read: a control character, a mark that turns the direction of the words around it, or
-/// one that shows nothing. (Not the two joiners: words in some languages, and emoji, need them.)
-fn unreadable(c: char) -> bool {
-    crate::manifest::is_join_text_bad(c)
-        || matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'
-            | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2064}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
-}
-
-fn capped(text: String, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((at, _)) => format!("{}…", text[..at].trim_end()),
-        None => text,
-    }
-}
-
 /// A name somebody else chose, as one line that cannot change the words around it.
 pub(crate) fn shown(name: &str) -> String {
-    let line: String = name.chars().filter(|c| !unreadable(*c)).collect();
-    capped(line.split_whitespace().collect::<Vec<_>>().join(" "), MAX_SHOWN)
+    crate::util::one_line(name, MAX_SHOWN)
 }
 
 /// What an author wrote about a version, as plain text with its line breaks. None: nothing to read.

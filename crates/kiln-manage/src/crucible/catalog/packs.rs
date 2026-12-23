@@ -15,6 +15,7 @@ use crate::updates::apply::SiteSteps;
 use crate::{Error, ErrorCode, Result, manifest::ModKind};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::rc::Rc;
 
 use super::install::{self, Looked, Pulled};
@@ -59,8 +60,8 @@ fn by_version<'a, 'n>(needs: &'n [Need<'a>]) -> BTreeMap<&'a str, Vec<&'n Need<'
     out
 }
 
-fn name_of(m: &PackMod) -> &str {
-    m.name.as_deref().filter(|n| !n.trim().is_empty()).unwrap_or(&m.id)
+fn name_of(m: &PackMod) -> String {
+    linked::name_of(m)
 }
 
 fn names(needs: &[Need]) -> String {
@@ -97,6 +98,9 @@ impl LinkedSource for PackSource {
                     let record = &found.record;
                     let file = record.primary();
                     let parts = record.mods();
+                    if parts.iter().any(|(k, _)| super::mod_kind(k).is_none()) {
+                        return Err(unchecked("update-kiln", needs.len()));
+                    }
                     let holds = |m: &PackMod| parts.iter().any(|(k, id)| super::mod_kind(k) == Some(m.kind) && id.eq_ignore_ascii_case(&m.id));
                     if record.id != version || !file.sha256.eq_ignore_ascii_case(&source.sha256) || file.size != source.size
                         || !needs_of.iter().all(|n| holds(n.m))
@@ -105,7 +109,7 @@ impl LinkedSource for PackSource {
                     } else if record.withdrawn && !had {
                         Some("withdrawn")
                     } else {
-                        self.makers.borrow_mut().insert(version.to_string(), found.project.maker().map(str::to_string));
+                        self.makers.borrow_mut().insert(version.to_string(), found.project.maker().map(linked::said));
                         let owner = site.checked().ok().and_then(|f| f.project(&record.project).ok().flatten().and_then(|p| p.o.clone()));
                         self.records.borrow_mut().insert(version.to_string(), (record.clone(), owner));
                         None
@@ -126,46 +130,35 @@ impl LinkedSource for PackSource {
         Ok(cant)
     }
 
-    fn fetch(&self, dirs: &DataDirs, pack_name: &str, needs: &[Need], progress: &mut dyn Progress) -> Result<()> {
+    fn fetch(&self, dirs: &DataDirs, pack_name: &str, needs: &[Need], room: u64, progress: &mut dyn Progress) -> Result<()> {
         let site = self.connect.site(&self.dirs);
         let groups = by_version(needs);
         // one bar over all of them, each file its share by size (most of it the download)
         let size = |needs_of: &[&Need]| needs_of[0].m.source.as_ref().map_or(0, |s| s.size);
         let total = groups.values().map(|n| size(n)).fold(0u64, u64::saturating_add).max(1) as f32;
-        let mut done = 0u64;
+        let (mut done, mut left) = (0u64, room);
+        let mut came: Vec<LibraryRef> = Vec::new();
         for (version, needs_of) in groups {
             let Some((record, owner)) = self.records.borrow().get(version).cloned() else { return Err(unchecked("not-checked", needs.len())) };
             let from = done as f32 / total;
             done = done.saturating_add(size(&needs_of));
             let mut part = Share::new(progress, from, done as f32 / total);
             let file = site.client().download(&record, 0, &mut Share::new(&mut part, 0.0, 0.9))?;
-            let progress = &mut Share::new(&mut part, 0.9, 1.0);
-            crate::quick::validate_import_path(&file)?;
-            // the entries as hints, as the pack check does: an add-on's files name neither its id nor its version
-            let hints = pack::entry_hints(needs_of.iter().map(|n| n.m));
-            let report = crate::library::with_import_hints(hints, || crate::library::import(dirs, std::slice::from_ref(&file), progress))?;
-            let mut refs: Vec<LibraryRef> = Vec::new();
-            for r in report.imported.iter().chain(&report.existing) {
-                if !refs.contains(r) {
-                    refs.push(r.clone());
-                }
-            }
-            let found: Vec<(ModKind, &str)> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
-            let wrong = needs_of.iter().find(|n| !refs.iter().any(|r| is_entry(dirs, r, n.m))).map(|n| n.m)
-                .or_else(|| (!record.holds_exactly(&found)).then_some(needs_of[0].m));
-            if let Some(m) = wrong {
-                // nothing of this file stays
-                for r in &report.imported {
-                    let _ = crate::library::remove(dirs, r, false);
-                }
-                return Err(Error::new(ErrorCode::Refused, format!(
-                    "{pack_name}: the file of {} {} from kiln.nexus doesn't hold what the pack names. Nothing was installed.", name_of(m), m.version))
-                    .with_detail(serde_json::json!({ "reason": "linked-wrong", "id": m.id, "name": name_of(m), "version": m.version })));
-            }
-            record_install(dirs, &refs, &record, owner.as_deref(), How::Pack)?;
+            let new = take_in(dirs, pack_name, &record, owner.as_deref(), &needs_of, &file, left, &mut Share::new(&mut part, 0.9, 1.0));
             let _ = std::fs::remove_file(&file);
             if let Some(folder) = file.parent() {
                 let _ = std::fs::remove_dir(folder);
+            }
+            match new {
+                Ok((new, unpacked)) => {
+                    came.extend(new);
+                    left -= unpacked;
+                }
+                Err(Stop::TooMuch) => {
+                    drop_all(dirs, &came);
+                    return Err(linked::unpacks_to_too_much());
+                }
+                Err(Stop::Other(e)) => return Err(e),
             }
         }
         Ok(())
@@ -216,8 +209,6 @@ impl LinkedSource for PackSource {
         }
     }
 
-    /// The page of each, and its maker where the look or the site says; the site is left alone after one answer that
-    /// does not come, so a window opens without the network too.
     fn may_link(&self) -> Result<bool> {
         match self.connect.site(&self.dirs).client().index_with("pack-links") {
             Ok(_) => Ok(true),
@@ -266,6 +257,8 @@ impl LinkedSource for PackSource {
         }).collect()
     }
 
+    /// The page of each, and its maker where the look or the site says; the site is left alone after one answer that
+    /// does not come, so a window opens without the network too.
     fn about(&self, needs: &[Need]) -> Vec<LinkedPage> {
         let site = self.connect.site(&self.dirs);
         let mut asking = true;
@@ -276,7 +269,7 @@ impl LinkedSource for PackSource {
             let maker = match known {
                 Some(maker) => maker,
                 None if asking => match site.client().project(&source.project) {
-                    Ok(p) => p.maker().map(str::to_string),
+                    Ok(p) => p.maker().map(linked::said),
                     Err(super::Failure::NotFound | super::Failure::Gone) => None,
                     Err(_) => {
                         asking = false;
@@ -316,6 +309,125 @@ fn why_not(feed: &Feed, project: &str, version: &str, had: bool) -> Option<&'sta
         None if !had && feed.project(project).is_ok_and(|p| p.is_none()) => Some("gone"),
         None => None,
     }
+}
+
+/// The Library's entries that came out of this very file.
+fn out_of(dirs: &DataDirs, file: &Path) -> Vec<LibraryRef> {
+    let file = file.display().to_string();
+    let versions = |e: crate::library::LibraryEntry| {
+        let (kind, id) = (e.kind, e.id);
+        e.versions.into_iter().filter(|v| v.source.as_ref().is_some_and(|s| s.from == file))
+            .map(move |v| LibraryRef { kind, id: id.clone(), version: v.version, hash: v.hash }).collect::<Vec<_>>()
+    };
+    crate::library::list(dirs, None).unwrap_or_default().into_iter().flat_map(versions).collect()
+}
+
+/// Takes entries back out that this very install brought, with what was written down about them.
+fn drop_all(dirs: &DataDirs, refs: &[LibraryRef]) {
+    for r in refs {
+        let _ = crate::library::remove(dirs, r, false);
+    }
+    let _ = Ledger::change(dirs, |ledger| ledger.entries.retain(|e| !refs.contains(&e.library_ref)));
+}
+
+/// Why a file did not go in.
+enum Stop {
+    /// It unpacks to more than there is room for.
+    TooMuch,
+    Other(Error),
+}
+
+impl From<Error> for Stop {
+    fn from(e: Error) -> Stop {
+        Stop::Other(e)
+    }
+}
+
+/// One downloaded file into the Library, when it holds what the record and the pack both say and unpacks to at most
+/// `left`. -> what is new there, and what all of it unpacks to. An error (also a stop or a full disk halfway): nothing of
+/// the file stays, and what the player had is as it was.
+#[allow(clippy::too_many_arguments)]
+fn take_in(dirs: &DataDirs, pack_name: &str, record: &Record, owner: Option<&str>, needs_of: &[&Need], file: &Path, left: u64,
+    progress: &mut dyn Progress) -> std::result::Result<(Vec<LibraryRef>, u64), Stop> {
+    let before = out_of(dirs, file);
+    let receipts = crate::updates::receipt::load(dirs)?;
+    let taken = import_checked(dirs, pack_name, record, needs_of, file, progress).map_err(Stop::from).and_then(|(new, had)| {
+        // (what the file holds beside the pack's mods counts too: it is on the disk all the same)
+        let unpacked = new.iter().chain(&had).map(|r| linked::unpacked(dirs, r)).fold(0u64, u64::saturating_add);
+        if unpacked > left {
+            return Err(Stop::TooMuch);
+        }
+        note(dirs, &new, &had, record, owner)?;
+        // the import binds what it finds to this file; a copy the player has from elsewhere stays bound to its own
+        crate::updates::receipt::update(dirs, |f| {
+            let mut changed = false;
+            for r in &had {
+                let was = receipts.receipt(r).cloned();
+                if f.receipt(r).cloned() != was {
+                    f.receipts.retain(|x| x.library_ref != *r);
+                    f.receipts.extend(was);
+                    changed = true;
+                }
+            }
+            (changed, ())
+        })?;
+        Ok((new, unpacked))
+    });
+    if taken.is_err() {
+        drop_all(dirs, &out_of(dirs, file).into_iter().filter(|r| !before.contains(r)).collect::<Vec<_>>());
+    }
+    taken
+}
+
+/// Imports the file. -> its mods: the new ones, and the ones the Library had.
+fn import_checked(dirs: &DataDirs, pack_name: &str, record: &Record, needs_of: &[&Need], file: &Path, progress: &mut dyn Progress)
+    -> Result<(Vec<LibraryRef>, Vec<LibraryRef>)> {
+    crate::quick::validate_import_path(file)?;
+    // the pack's entries as hints, as the pack check does: an add-on's files name neither its id nor its version. A bare
+    // file of one mod gets the record's id, as it does when the site's own page installs it
+    let mut hints = pack::entry_hints(needs_of.iter().map(|n| n.m));
+    if record.parts.is_none() {
+        hints.unnamed_id = Some(record.mod_id.clone()).filter(|id| crate::manifest::is_mod_id(id));
+        hints.version = Some(record.version.clone());
+    }
+    let report = crate::library::with_import_hints(hints, || crate::library::import(dirs, &[file.to_path_buf()], progress))?;
+    let mut new: Vec<LibraryRef> = Vec::new();
+    for r in report.imported {
+        // (a mod that is in the archive twice is one entry)
+        if !new.contains(&r) {
+            new.push(r);
+        }
+    }
+    let mut had: Vec<LibraryRef> = Vec::new();
+    for r in report.existing {
+        if !new.contains(&r) && !had.contains(&r) {
+            had.push(r);
+        }
+    }
+    let refs = || new.iter().chain(&had);
+    let found: Vec<(ModKind, &str)> = refs().map(|r| (r.kind, r.id.as_str())).collect();
+    let wrong = needs_of.iter().find(|n| !refs().any(|r| is_entry(dirs, r, n.m))).map(|n| n.m)
+        .or_else(|| (!record.holds_exactly(&found)).then_some(needs_of[0].m));
+    if let Some(m) = wrong {
+        drop_all(dirs, &new);
+        return Err(Error::new(ErrorCode::Refused, format!(
+            "{}: the file of {} {} from kiln.nexus doesn't hold what the pack names. Nothing was installed.", linked::said(pack_name), name_of(m), linked::said(&m.version)))
+            .with_detail(serde_json::json!({ "reason": "linked-wrong", "id": m.id, "name": name_of(m), "version": linked::said(&m.version) })));
+    }
+    Ok((new, had))
+}
+
+/// Writes down where the new entries came from. One the Library had keeps what is known of it: a pack a stranger made
+/// must not decide where the player's own copy gets its updates. Of the same project, this is one more version it is in.
+fn note(dirs: &DataDirs, new: &[LibraryRef], had: &[LibraryRef], record: &Record, owner: Option<&str>) -> Result<()> {
+    record_install(dirs, new, record, owner, How::Pack)?;
+    let ledger = Ledger::read(dirs);
+    for r in had {
+        if let Some(copy) = ledger.of(r).filter(|c| c.project == record.project && !c.is(&record.id)) {
+            record_install(dirs, std::slice::from_ref(r), record, copy.owner.as_deref(), copy.how)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether the Library entry is exactly the pack's: kind, id, version, hash and, for a package, what it holds.

@@ -2,7 +2,7 @@
 //! the version the pack names, checked against the record and the pack, refused as a version taken back is.
 
 use super::site::ok;
-use super::updates_world::{World, new, world};
+use super::updates_world::{New, World, new, world};
 use super::*;
 use crate::crucible::catalog::Want;
 use crate::crucible::catalog::packs::{Connect, PackSource};
@@ -14,7 +14,8 @@ use crate::library::{self, LibraryRef};
 use crate::modpack::ModpackSource;
 use crate::modpack::linked;
 use crate::modpack::pack::{self, InstallRequest, PackIndex};
-use crate::task::NoProgress;
+use crate::manifest::ModKind;
+use crate::task::{NoProgress, Progress};
 use crate::{ErrorCode, profile};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -210,7 +211,7 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     let dirs = player(&w, "a");
     let s = source(&w, &dirs);
     linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
-    linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, &mut NoProgress).unwrap();
+    linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, u64::MAX, &mut NoProgress).unwrap();
     linked::LinkedSource::check_again(&*s, "Evening", &needs).unwrap();
     linked::LinkedSource::check_entries(&*s, &lamps.mods).unwrap();
 
@@ -241,6 +242,97 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     assert!(e.message.contains("AXE 2.0.0: it was taken down") && e.message.contains("LAMPS 1.9.0: its author withdrew it"), "all at once: {}", e.message);
     assert!(empty(&fresh));
     assert_eq!(profile::list(&fresh).unwrap().len(), 0);
+}
+
+#[test]
+fn a_pack_never_decides_where_a_copy_the_player_had_comes_from() {
+    let mut w = world("packs-theirs");
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe", "saw"]);
+    let old = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let dirs = player(&w, "a");
+    // the player's own axe, the very same files, from somewhere else; and lamps from its page on the site
+    let axe = downloaded(&w, &dirs, &kit, false).into_iter().find(|r| r.id == "axe").unwrap();
+    library::remove(&dirs, &kit.mods[1], false).unwrap();
+    let theirs = "7".repeat(64);
+    crate::updates::receipt::update(&dirs, |f| {
+        f.bind_archive(std::slice::from_ref(&axe), &theirs);
+        (true, ())
+    }).unwrap();
+    let lamps = downloaded(&w, &dirs, &old, true);
+    let file = pack_of(&w, "p", vec![entry(&kit, &kit.mods[0]), entry(&kit, &kit.mods[1]), entry(&old, &old.mods[0])]);
+    let done = install(&source(&w, &dirs), &dirs, &file).unwrap();
+    assert_eq!(done.profile.mods.kiln.len(), 3);
+    let ledger = Ledger::read(&dirs);
+    assert!(ledger.of(&axe).is_none(), "nobody said it is that project's: {:?}", ledger.of(&axe));
+    assert_eq!(ledger.of(&kit.mods[1]).unwrap().how, How::Pack);
+    assert_eq!(ledger.of(&lamps[0]).unwrap().how, How::Install, "from its page, as before");
+    let receipts = crate::updates::receipt::load(&dirs).unwrap();
+    assert_eq!(receipts.receipt(&axe).and_then(|r| r.artifact_sha256.clone()), Some(theirs), "its own file is still what updates compare");
+}
+
+#[test]
+fn a_file_that_names_no_id_comes_in_under_the_sites_id() {
+    let mut w = world("packs-bare");
+    let mv = w.publish(New { kind: "plugin", bare: Some("Lamp.dll"), ..new("lamps", "1.0.0", &["lamp-plugin"]) });
+    let client = w.b.client();
+    let record = client.record(&Want { id: &mv, project: None, exact: true }).unwrap();
+    let dll = crate::pe::build_test_dll(&["kiln_plugin_main"], b"1.0.0 Lamp.dll");
+    let at = w.b.dirs.root.parent().unwrap().join("maker/Lamp.dll");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(&at, dll).unwrap();
+    let maker = player(&w, "maker");
+    let made = library::import(&maker, &[at], &mut NoProgress).unwrap().imported[0].clone();
+    let e = json!({ "kind": "plugin", "id": "lamp-plugin", "version": made.version, "path": "mods/plugin/Lamp.dll", "hash": made.hash, "name": "Lamp",
+        "source": { "type": "kiln.nexus", "project": "lamps", "version": mv, "sha256": record.primary().sha256, "size": record.primary().size } });
+    let file = pack_of(&w, "p", vec![e]);
+    let dirs = player(&w, "a");
+    let done = install(&source(&w, &dirs), &dirs, &file).unwrap();
+    assert_eq!(done.profile.mods.plugin.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["lamp-plugin"]);
+}
+
+#[test]
+fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
+    let mut w = world("packs-halfway");
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe", "saw"]);
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let file = pack_of(&w, "p", vec![entry(&lamps, &lamps.mods[0]), entry(&kit, &kit.mods[0])]);
+    let ix = pack::read(&file, None, None).unwrap().index;
+    let needs: Vec<linked::Need> = ix.mods.iter().map(|m| linked::Need { m, had: false }).collect();
+    // cancelled when the first of the file's two mods is in
+    struct Stops(std::cell::Cell<bool>);
+    impl Progress for Stops {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message.contains("saw") {
+                self.0.set(true);
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.0.get()
+        }
+    }
+    let dirs = player(&w, "a");
+    let s = source(&w, &dirs);
+    linked::LinkedSource::look(&*s, "Evening", &needs[1..]).unwrap();
+    let e = linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs[1..], u64::MAX, &mut Stops(false.into()));
+    assert!(e.is_err() == empty(&dirs), "{e:?}: {:?}", library::list(&dirs, None).unwrap());
+
+    // the limit counts every mod of a file, also the one the pack doesn't name, and stops the second try as the first
+    let dirs = player(&w, "b");
+    let s = source(&w, &dirs);
+    linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
+    linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, u64::MAX, &mut NoProgress).unwrap();
+    let all: u64 = library::list(&dirs, None).unwrap().iter().flat_map(|e| &e.versions).map(|v| linked::unpacked(&dirs, &LibraryRef { kind: ModKind::Kiln,
+        id: v.manifest.as_ref().unwrap()["id"].as_str().unwrap().into(), version: v.version.clone(), hash: v.hash.clone() })).sum();
+    for (room, fits) in [(all - 1, false), (all, true)] {
+        let dirs = player(&w, &format!("room-{room}"));
+        for _ in 0..2 {
+            let s = source(&w, &dirs);
+            linked::LinkedSource::look(&*s, "Evening", &needs).unwrap();
+            let got = linked::LinkedSource::fetch(&*s, &dirs, "Evening", &needs, room, &mut NoProgress);
+            assert_eq!((got.is_ok(), empty(&dirs)), (fits, !fits), "{got:?}");
+            assert_eq!(Ledger::read(&dirs).entries.is_empty(), !fits);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------- Pack Studio's side
