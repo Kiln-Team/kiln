@@ -63,7 +63,7 @@ export function engineMarkers(key = catalogKey()): Record<string, string[]> {
   return {
     address: ["kiln.nexus/api", "kiln.nexus/mods"],
     format: ["crucible.mod-version", "crucible.feed", "signed-mod-version", "signed-feed"],
-    path: ["/mod-versions/", "/versions?limit=50"],
+    path: ["/mod-versions/"],
     link: ["crucible/mod/"],
     sentence: engineSentences(),
     ...(key ? { key: [key] } : {}),
