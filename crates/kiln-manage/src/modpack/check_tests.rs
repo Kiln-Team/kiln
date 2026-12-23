@@ -1567,6 +1567,8 @@ fn a_mod_on_kiln_nexus_is_taken_from_its_file_and_checked_like_a_carried_one() {
 
     let mut ix = index(&[&a, &b, &c, &wrapper, &plugin], None, json!({}));
     ix["mods"][3]["contentHash"] = json!(content_hash);
+    // the number Kiln's Library gives a mod whose file states none
+    ix["mods"][4]["version"] = json!("0.0.0");
     std::fs::create_dir_all(&files).unwrap();
     let (sha, size) = site_zip(&files, &a.files);
     ix["mods"][0]["file"] = json!({"sha256": sha, "size": size});
@@ -1586,6 +1588,15 @@ fn a_mod_on_kiln_nexus_is_taken_from_its_file_and_checked_like_a_carried_one() {
     let from_site: Vec<&str> = r.mods.iter().filter_map(|m| m.source.as_ref().map(|s| s.project.as_str())).collect();
     assert_eq!(from_site, ["kiln-auto-loot", "torches", "altars", "hello"]);
     assert_eq!(serde_json::to_value(&r).unwrap()["mods"][1]["source"]["type"], "kiln.nexus");
+    // a number the file does not state: the pack would install and not load the mod
+    for (i, id, there) in [(1, "kiln-auto-loot", "1.0.0"), (3, "altars", "1.0.0"), (4, "hello", "0.0.0")] {
+        let mut bad = ix.clone();
+        bad["mods"][i]["version"] = json!("1.2.0");
+        let r = check_stored(&d, &bad, &[]);
+        assert_eq!(codes(&r, Level::Error), ["version"], "{id}: {:#?}", r.findings);
+        let says = &r.findings.iter().find(|f| f.code == "version").unwrap().message;
+        assert!(says.starts_with(&format!("mod {id}: ")) && says.contains(&format!("is version {there} of it")) && says.contains("says 1.2.0"), "{says}");
+    }
     std::fs::remove_dir_all(&d).ok();
 }
 
@@ -1614,18 +1625,18 @@ fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error
         bad["mods"][0]["source"][key] = v;
         check_stored(&d, &bad, &[])
     };
-    says(&changed("sha256", json!("0".repeat(64))), "missing-file", "mod a");
+    says(&changed("sha256", json!("0".repeat(64))), "missing-file", "mod a (from kiln.nexus): kiln.nexus no longer gives out");
     says(&changed("size", json!(good.1 + 1)), "size", "mod a");
     // the index names another build of the mod than the file holds
     let mut bad = ix.clone();
     bad["mods"][0]["hash"] = json!(hash_of(&kiln("a", &[("x.txt", b"y")], json!({}))));
-    says(&check_stored(&d, &bad, &[]), "hash", "it hashes to");
+    says(&check_stored(&d, &bad, &[]), "hash", "mod a: the file on kiln.nexus holds another build of it");
     // and a mod the file does not hold
     let mut bad = ix.clone();
     bad["mods"][0]["id"] = json!("zed");
     bad["mods"][0]["path"] = json!("mods/kiln/zed");
     bad["order"]["kiln"] = json!(["zed"]);
-    says(&check_stored(&d, &bad, &[]), "source", "holds no kiln mod zed");
+    says(&check_stored(&d, &bad, &[]), "source", "mod zed: its file on kiln.nexus holds no kiln mod zed");
     // other bytes under the file's name
     let mut bytes = std::fs::read(files.join(&good.0)).unwrap();
     *bytes.last_mut().unwrap() ^= 1;
@@ -1647,5 +1658,36 @@ fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error
     let e = pack::peek_parts(&p).unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);
     assert!(e.message.contains("kiln.nexus"), "{}", e.message);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_pack_that_links_holds_to_the_limits_of_one_that_carries() {
+    let d = tmp("pointed-limits");
+    let files = d.join("files");
+    let mods: Vec<Mod> = (0..5).map(|n| kiln(&format!("m{n}"), &[("content/a.txt", &[b'a'; 4096])], json!({}))).collect();
+    let mut ix = index(&mods.iter().collect::<Vec<_>>(), None, json!({}));
+    for (i, m) in mods.iter().enumerate() {
+        let file = site_zip(&files, &m.files);
+        // five files of 512 MiB are more than a pack may be: said once, before one is read
+        point(&mut ix, i, char::from(b'a' + i as u8), &(file.0, MAX_FILE));
+    }
+    let r = check_stored(&d, &ix, &[]);
+    assert_eq!(codes(&r, Level::Error), ["size"], "{:#?}", r.findings);
+    assert!(r.findings[0].message.contains("at most 2 GiB"), "{:?}", r.findings[0]);
+
+    // what the files unpack to counts for all of them together, and nothing stays behind
+    let file = files.join(ix["mods"][0]["source"]["sha256"].as_str().unwrap());
+    let m: PackMod = serde_json::from_value(ix["mods"][0].clone()).unwrap();
+    let work = d.join("site");
+    let mut room = 1 << 20;
+    let mut out = Out { findings: Vec::new() };
+    assert!(site_parts(&file, &[&m], &work.join("0"), &mut room, &mut Vec::new(), &mut out).is_some());
+    let took = (1 << 20) - room;
+    assert!((4096..1 << 19).contains(&took), "{took}");
+    let mut room = 4096;
+    assert!(site_parts(&file, &[&m], &work.join("1"), &mut room, &mut Vec::new(), &mut out).is_none());
+    assert_eq!(room, 0);
+    assert!(work.join("0").exists() && !work.join("1").exists());
     std::fs::remove_dir_all(&d).ok();
 }

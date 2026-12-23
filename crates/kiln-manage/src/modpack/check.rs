@@ -626,23 +626,38 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         out.error("size", format!("the pack's files are {total} bytes: at most 2 GiB"));
         ok = false;
     }
+    // with the mods it links to, a pack holds to the same limits as if it carried them: the files' sizes before one is
+    // read, and what they unpack to while they are
+    let linked = pointed.keys().fold(0u64, |n, (_, size)| n.saturating_add(*size));
+    let fits = linked == 0 || total.saturating_add(linked) <= MAX_PACK;
+    if !fits && total <= MAX_PACK {
+        out.error("size", format!("the pack and the mods it links to on kiln.nexus are {} bytes together: at most 2 GiB", total.saturating_add(linked)));
+    }
+    ok &= fits;
     // the parts of each kiln.nexus file, for the zip: (path in it, file)
     let mut loose: Vec<(String, PathBuf)> = Vec::new();
-    let mut from_site = 0u64;
-    for (n, ((sha, size), mods)) in pointed.iter().enumerate() {
-        let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-        let what = format!("{} {} (from kiln.nexus)", if ids.len() == 1 { "mod" } else { "mods" }, ids.join(", "));
-        let taken = check_file(&what, sha, Some(*size), MAX_FILE, &mut from_site, out)
-            .filter(|_| from_site <= MAX_EXPANDED)
-            .and_then(|p| site_parts(&p, mods, &out_zip.with_file_name(format!("site-{n}")), shas, out));
+    let site = out_zip.with_file_name("site");
+    let mut room = MAX_EXPANDED;
+    for (n, ((sha, size), mods)) in pointed.iter().enumerate().take_while(|_| fits) {
+        let ids: Vec<&str> = mods.iter().take(5).map(|m| m.id.as_str()).collect();
+        let what = format!("{} {}{} (from kiln.nexus)", if mods.len() == 1 { "mod" } else { "mods" }, ids.join(", "), if mods.len() > ids.len() { "…" } else { "" });
+        // Crucible leaves out the file of a version nobody can get any more
+        if !files.join(sha).is_file() {
+            out.error("missing-file", format!("{what}: kiln.nexus no longer gives out the version this pack links to"));
+            ok = false;
+            continue;
+        }
+        let taken = check_file(&what, sha, Some(*size), MAX_FILE, &mut 0, out)
+            .and_then(|p| site_parts(&p, mods, &site.join(n.to_string()), &mut room, shas, out));
         match taken {
             Some(files) => loose.extend(files),
             None => ok = false,
         }
-    }
-    if from_site > MAX_EXPANDED {
-        out.error("size", format!("the files from kiln.nexus are {from_site} bytes: at most 4 GiB"));
-        ok = false;
+        if room == 0 {
+            out.error("size", format!("the mods this pack links to on kiln.nexus unpack to more than {} together", mib(MAX_EXPANDED)));
+            ok = false;
+            break;
+        }
     }
     if !ok {
         return Some(ix);
@@ -651,6 +666,8 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         let f = std::fs::File::create(out_zip).map_err(|e| e.to_string())?;
         let mut w = zip::ZipWriter::new(f);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        // the files a version's archive gave, unpacked by now: not at their full size a second time
+        let packed = opts.compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1));
         w.start_file(super::MANIFEST, opts).map_err(|e| e.to_string())?;
         w.write_all(&bytes).map_err(|e| e.to_string())?;
         let mut entries = 0usize;
@@ -687,8 +704,12 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             if entries > MAX_ENTRIES {
                 return Err(format!("the pack's mods hold more than {MAX_ENTRIES} files"));
             }
-            w.start_file(to.as_str(), opts).map_err(|e| e.to_string())?;
+            w.start_file(to.as_str(), packed).map_err(|e| e.to_string())?;
             std::io::copy(&mut std::fs::File::open(p).map_err(|e| e.to_string())?, &mut w).map_err(|e| e.to_string())?;
+            // Crucible's sandbox lets no file grow past 3 GiB, and one more mod's file is at most 512 MiB
+            if std::fs::metadata(out_zip).map_err(|e| e.to_string())?.len() > MAX_PACK + MAX_FILE {
+                return Err(format!("the pack and the mods it links to are more than {} packed", mib(MAX_PACK)));
+            }
         }
         for (to, p) in &blobs {
             w.start_file(to.as_str(), opts).map_err(|e| e.to_string())?;
@@ -697,17 +718,29 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         w.finish().map_err(|e| e.to_string())?;
         Ok(())
     })();
+    // in the zip now: gone before the zip is unpacked beside them
+    remove_tree(&site);
     if let Err(e) = r {
         out.error("zip", e);
     }
     Some(ix)
 }
 
+/// A folder of the check's own, gone with what an import left read-only in it (what stays goes with the work folder).
+fn remove_tree(dir: &Path) {
+    if dir.exists() {
+        let _ = crate::util::make_tree_writable(dir);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// The parts `mods` name of one version's file from kiln.nexus, taken the way the launcher takes a mod from there: its
 /// Library imports the whole file (here a new one below `work`), so the hash compared is the one an install would have.
 /// -> every file of those parts by its path in the pack's zip. `shas` gets the hashes of every mod the file holds, named
-/// or not (they all come with it): the blocklist is asked about each. None: the findings say why.
-fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(String, String)>, out: &mut Out) -> Option<Vec<(String, PathBuf)>> {
+/// or not (they all come with it): the blocklist is asked about each. room: the bytes such files may still unpack to, all
+/// of the pack's together; 0 afterwards when this one took more (one archive is held to the import's own limits before).
+/// None: the findings say why.
+fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, room: &mut u64, shas: &mut Vec<(String, String)>, out: &mut Out) -> Option<Vec<(String, PathBuf)>> {
     use std::io::Read;
     let first = mods.first()?;
     let cannot = |out: &mut Out, why: String| {
@@ -716,7 +749,7 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
         }
     };
     if claimed_entries(file).is_some_and(|n| n > MAX_ENTRIES as u64) {
-        cannot(out, format!("its file from kiln.nexus claims more than {MAX_ENTRIES} entries"));
+        cannot(out, format!("its file on kiln.nexus holds more than {MAX_ENTRIES} files"));
         return None;
     }
     let mut head = [0u8; 4];
@@ -744,10 +777,19 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
             .and_then(|()| crate::library::with_import_hints(pack::entry_hints(mods.iter().copied()),
                 || crate::library::import(&dirs, std::slice::from_ref(&copy), &mut crate::task::NoProgress)))
             .and_then(|report| Ok((report, crate::library::list(&dirs, None)?)));
+        let _ = std::fs::remove_dir_all(dir.join("in"));
+        let mut made = Vec::new();
+        walk(&dir, &mut made);
+        *room = room.saturating_sub(made.iter().filter_map(|(_, p)| std::fs::symlink_metadata(p).ok()).map(|m| m.len()).sum());
+        if *room == 0 {
+            remove_tree(work);
+            return None;
+        }
         let (report, listed) = match report {
             Ok(r) => r,
             Err(e) => {
-                unread = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file from kiln.nexus cannot be read: {}", e.message))).collect();
+                remove_tree(&dir);
+                unread = mods.iter().map(|m| ("source", m.id.as_str(), format!("its file on kiln.nexus cannot be read: {}", e.message))).collect();
                 continue;
             }
         };
@@ -759,16 +801,20 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
         let mut wrong: Vec<(&'static str, &str, String)> = Vec::new();
         for m in mods {
             let found = held.iter().find(|r| r.kind == m.kind && r.id == m.id && r.hash == m.hash)
-                .and_then(|r| Some((content(r), pack::library_part(&dirs, r)?)));
+                .and_then(|r| Some((content(r), r.version.as_str(), pack::library_part(&dirs, r)?)));
+            let another = |there: &str, here: &str| ("hash", m.id.as_str(),
+                format!("the file on kiln.nexus holds another build of it than this pack names. Add it again from kiln.nexus ({there} there, {here} in the pack)"));
             match found {
-                Some((c, _)) if c != m.content_hash && (c.is_some() || m.content_hash.is_some()) => wrong.push(("hash", &m.id,
-                    format!("in its file from kiln.nexus its contentHash is {}, the index says {}", c.as_deref().unwrap_or("none"), m.content_hash.as_deref().unwrap_or("none")))),
-                Some((_, part)) => files.extend(part.into_iter().map(|(rel, p)| {
+                Some((c, _, _)) if c != m.content_hash => wrong.push(another(c.as_deref().unwrap_or("no package"), m.content_hash.as_deref().unwrap_or("no package"))),
+                // a profile names a Library entry by its number too: with another one the pack installs and does not load it
+                Some((_, version, _)) if version != m.version => wrong.push(("version", &m.id,
+                    format!("its file on kiln.nexus is version {version} of it, and this pack says {}. Add it again from kiln.nexus", m.version))),
+                Some((_, _, part)) => files.extend(part.into_iter().map(|(rel, p)| {
                     (if m.kind == ModKind::Plugin { m.path.clone() } else { format!("{}/{rel}", m.path) }, p)
                 })),
                 None => wrong.push(match held.iter().find(|r| r.kind == m.kind && r.id == m.id) {
-                    Some(r) => ("hash", &m.id, format!("in its file from kiln.nexus it hashes to {}, the index says {}", r.hash, m.hash)),
-                    None => ("source", &m.id, format!("its file from kiln.nexus holds no {} mod {}{}", m.kind.as_str(), m.id,
+                    Some(r) => another(&r.hash, &m.hash),
+                    None => ("source", &m.id, format!("its file on kiln.nexus holds no {} mod {}{}", m.kind.as_str(), m.id,
                         report.skipped.first().map(|s| format!(" ({})", s.reason)).unwrap_or_default())),
                 }),
             }
@@ -780,6 +826,7 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, shas: &mut Vec<(Strin
             }
             return Some(files);
         }
+        remove_tree(&dir);
         if problems.is_empty() {
             problems = wrong;
         }
