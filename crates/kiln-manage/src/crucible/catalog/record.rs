@@ -48,7 +48,8 @@ pub struct RecordDep {
     pub name: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
-    /// It comes with Kiln. No record says so yet: for what a later Kiln brings, which this one does not know by name.
+    /// It comes with Kiln, also what a later Kiln brings and this one does not know by name. Records written before
+    /// December 23, 2026 do not say it.
     #[serde(default)]
     pub bundled: bool,
 }
