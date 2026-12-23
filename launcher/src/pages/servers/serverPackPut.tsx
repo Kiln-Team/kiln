@@ -12,6 +12,7 @@ import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
 import { runFlow } from "./serverActions";
 import { stepStart, stepStop } from "./serverFlows";
+import { linkedNames } from "../../crucible/linked";
 
 /** What goes on and comes off the server, the skill-cost warning and the running note (`testid` prefixes the parts). */
 export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPlan; testid: string }) {
@@ -37,6 +38,7 @@ export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPl
         </div>
       )}
       {warned.length > 0 && <Banner tone="warn" title={t("servers.mods.ask.costsTitle", { name: warned.map((m) => m.name || m.id).join(", ") })}>{t("servers.mods.ask.costsText")}</Banner>}
+      {p.gone && p.gone.length > 0 && <p className="k-hint" data-testid={testid + "-gone"}>{t("crucible.linked.serverLeftOut", { names: linkedNames(p.gone) })}</p>}
       {p.running && <Banner tone="info" title={t("studio.serverPack.runningTitle")}>{t("studio.serverPack.running")}</Banner>}
     </div>
   );

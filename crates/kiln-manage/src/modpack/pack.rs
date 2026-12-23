@@ -28,7 +28,7 @@ use crate::manifest::ModKind;
 use crate::manifest::Side;
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
-use crate::task::Progress;
+use crate::task::{Progress, Share};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -2561,8 +2561,8 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
         let mine = had.mods.list(m.kind).iter().find(|e| e.id == m.id);
         (!client_skips(m) && mine.map_or_else(|| m.on(&BTreeMap::new()), |e| e.enabled)).then(|| profile_loads(&had, m.kind, &m.id, &m.hash))
     };
-    bring_first(dirs, zip_file, &used, progress)?;
-    progress.report(Some(0.0), "backing up");
+    bring_first(dirs, zip_file, &used, &mut Share::new(progress, 0.0, 0.1))?;
+    progress.report(Some(0.1), "backing up");
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
     let backup = backup_profile(dirs, pid)?;
     progress.report(Some(0.1), "checking the pack");
@@ -3198,7 +3198,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     }
     // the linked mods the updated profile will load: brought before anything of the pack goes into the Library
     let needs = needs_of(&r.index, &|m| switched_on(&c.mods, m).then(|| profile_loads(&profile, m.kind, &m.id, &m.hash)));
-    let fetched = super::linked::bring(dirs, &r.index, &needs, progress)?;
+    let fetched = super::linked::bring(dirs, &r.index, &needs, &mut Share::new(progress, 0.5, 0.8))?;
     progress.stage("import");
     let mut imported = stage_import(dirs, &staged, progress)?;
     imported.extend(fetched);
@@ -3498,7 +3498,7 @@ pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<
     let profile = crate::profile::get(dirs, pid)?;
     let c = compute(dirs, &profile, &inst, &staged.read, zip_file, optional)?;
     let needs = needs_of(&staged.read.index, &|m| (switched_on(&c.mods, m) && !library_entry_there(dirs, &m.library_ref())).then_some(false));
-    let fetched = super::linked::bring(dirs, &staged.read.index, &needs, progress)?;
+    let fetched = super::linked::bring(dirs, &staged.read.index, &needs, &mut Share::new(progress, 0.5, 0.8))?;
     progress.stage("import");
     let mut imported = stage_import(dirs, &staged, progress)?;
     imported.extend(fetched);

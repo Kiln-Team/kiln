@@ -15,6 +15,7 @@ import { checksLine, codeInput, crucibleTarget } from "../../crucible/code";
 import { clipboardPrefill } from "../../crucible/prefill";
 import { crucibleError, readClipboard, useCrucibleOn } from "../../crucible/state";
 import { PackPlanPreview, putPack } from "./serverPackPut";
+import { packLinkedLine } from "../../modInstall";
 
 /** The header button: shown only while Crucible is on. */
 export function CrucibleCodeButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
@@ -74,6 +75,8 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
   const checksText = !line ? null : line.kind === "passed" ? t("crucible.checks.passed") : line.kind === "warnings" ? t("crucible.checks.lineWarnings", { count: line.count })
     : line.kind === "problems" ? t("crucible.checks.lineProblems", { count: line.count }) : line.kind === "pending" ? t("crucible.checks.pending") : t("crucible.checks.lineFailed");
   const owner = pv?.pack.owner?.name || null;
+  // the mods the server's part links to instead of carrying (said only where they can be got)
+  const linked = pv?.linked?.fetches ? pv.index.mods.filter((m) => m.source && m.env?.server !== "unsupported").length : 0;
   // (review) a pack that needs a newer Kiln than this one waits, as Got a code?'s Install does (crucible/Preview.tsx installBlock)
   const kilnOld = pv && !pv.kiln.ok ? t("crucible.preview.kilnOld", { version: (pv.kiln.needs ?? "").replace(/^[\s>=~^v]+/, "") }) : null;
   return (
@@ -103,6 +106,7 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
           </p>
           {checksText && <p className={"k-hint" + (problems ? " k-tone-err" : "")} data-testid="server-crucible-checks">{checksText}</p>}
           {kilnOld && <p className="k-hint k-tone-err" role="alert" data-testid="server-crucible-kiln-old">{kilnOld}</p>}
+          {linked > 0 && <p className="k-hint" data-testid="server-crucible-linked">{packLinkedLine(linked)}</p>}
           <p className="kst-p">{t("servers.crucibleCode.what")}</p>
           <PackPlanPreview plan={preview.plan} testid="server-crucible" />
           {(preview.settings.length > 0 || preview.gameSettings) && (

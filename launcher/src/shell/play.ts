@@ -26,6 +26,7 @@ import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
 import { featureRead } from "./partialMode";
 import { notifyActivation, notifyActivationOf, notifyInstall } from "./notices";
+import { heldWhy } from "../crucible/linked";
 import { blockedLine } from "./RuntimeFailure";
 import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
@@ -499,7 +500,10 @@ export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): P
   if (!waiting.length) return;
   try {
     const done = await runTask<api.PackUpdateOutcome[]>(() => api.packApplyQueued(gameId), { quiet: true });
-    for (const o of done) for (const a of o.activated) void notifyActivation(a);
+    for (const o of done) {
+      for (const a of o.activated) void notifyActivation(a);
+      if (o.held) toast.info(t("crucible.linked.heldTitle"), heldWhy(o.held));
+    }
   } catch (e) { toast.error(e, t("shell.play.queuedFailed")); }
   // the pack's banner, its line in Settings and the waiting note follow (crucible/state.ts refreshCrucible's keys)
   for (const k of [["pack_queued"], ["pack_instances"], ["crucible_updates"], ["crucible_update_plan"], ["pack_lacking"], qk.profiles]) void qc?.invalidateQueries({ queryKey: k });

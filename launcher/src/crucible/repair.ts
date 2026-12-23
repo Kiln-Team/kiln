@@ -10,7 +10,8 @@ export const missingCount = (m: { repair: PackLacking | null } | undefined) => m
 /** "Download missing mods (2, 13 MB)" (from Crucible), or "Add the 2 missing mods from this file". */
 export function repairLabel(l: PackLacking, from: "crucible" | "file" | null = "crucible"): string {
   const count = l.missing.length;
-  return from === "file" ? t("crucible.repair.fromFile", { count }) : t("crucible.repair.button", { count, size: fmtBytes(l.download) });
+  // (the file holds no linked mod: with any carried one missing it is the file's words still)
+  return from === "file" && (l.linked ?? 0) < count ? t("crucible.repair.fromFile", { count }) : t("crucible.repair.button", { count, size: fmtBytes(l.download) });
 }
 
 /** The line before Load it: which mods are missing, and that the game would start without them (with direct paths the

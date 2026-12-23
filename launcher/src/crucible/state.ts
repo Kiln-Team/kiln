@@ -8,6 +8,7 @@ import * as api from "../api/commands";
 import type { CrucibleShareResult, GameId, KilnError, ProfileId } from "../api/commands";
 import { invalidateGame, qk } from "../api/hooks";
 import { t } from "../i18n";
+import { linkedError } from "./linked";
 
 export const crk = {
   status: ["crucible_status"] as const,
@@ -131,6 +132,9 @@ export const shortLink = (url: string) => url.replace(/^https?:\/\//, "");
  *  connection, not a pack to ask a friend for). */
 export function crucibleError(e: unknown, share = false): string {
   const k = api.toKilnError(e);
+  // (a pack's linked mods: which, and why, rather than the code's general sentence)
+  const linked = linkedError(k);
+  if (linked) return linked;
   switch (k.code) {
     case "not_found": return t("crucible.err.notFound");
     case "network": return share ? t("crucible.err.offlineShare") : t("crucible.err.offline");

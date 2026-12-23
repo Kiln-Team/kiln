@@ -10,7 +10,7 @@ use crate::library::LibraryRef;
 use crate::modpack::linked::{self, CantHave, LinkedPage, LinkedSource, Need};
 use crate::modpack::pack::{self, PackMod};
 use crate::paths::DataDirs;
-use crate::task::Progress;
+use crate::task::{Progress, Share};
 use crate::updates::apply::SiteSteps;
 use crate::{Error, ErrorCode, Result, manifest::ModKind};
 use std::cell::RefCell;
@@ -128,10 +128,18 @@ impl LinkedSource for PackSource {
 
     fn fetch(&self, dirs: &DataDirs, pack_name: &str, needs: &[Need], progress: &mut dyn Progress) -> Result<()> {
         let site = self.connect.site(&self.dirs);
-        for (version, needs_of) in by_version(needs) {
+        let groups = by_version(needs);
+        // one bar over all of them, each file its share by size (most of it the download)
+        let size = |needs_of: &[&Need]| needs_of[0].m.source.as_ref().map_or(0, |s| s.size);
+        let total = groups.values().map(|n| size(n)).fold(0u64, u64::saturating_add).max(1) as f32;
+        let mut done = 0u64;
+        for (version, needs_of) in groups {
             let Some((record, owner)) = self.records.borrow().get(version).cloned() else { return Err(unchecked("not-checked", needs.len())) };
-            let file = site.client().download(&record, 0, progress)?;
-            progress.stage("import");
+            let from = done as f32 / total;
+            done = done.saturating_add(size(&needs_of));
+            let mut part = Share::new(progress, from, done as f32 / total);
+            let file = site.client().download(&record, 0, &mut Share::new(&mut part, 0.0, 0.9))?;
+            let progress = &mut Share::new(&mut part, 0.9, 1.0);
             crate::quick::validate_import_path(&file)?;
             // the entries as hints, as the pack check does: an add-on's files name neither its id nor its version
             let hints = pack::entry_hints(needs_of.iter().map(|n| n.m));

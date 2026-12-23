@@ -10,6 +10,7 @@ export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRo
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { packUndoError } from "./words";
+export { packLinkedError, packLinkedLine, packLinkedProblem, packLinkedWhy } from "./site/packWords";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { useAskedSite } from "./site/Notes";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
