@@ -517,11 +517,9 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     // format 3, none of the linked mods' files, and at least the first Kiln that installs it
     let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
     assert_eq!(built.index.format, 3);
-    assert_eq!(built.index.kiln.as_deref(), Some(">=1.0.0-beta"));
-    let range = crate::semver::VersionRange::parse(">=1.0.0-beta").unwrap();
-    for (v, ok) in [("1.0.0-beta.1", true), ("1.0.0", true), ("1.2.0", true), ("0.2.0-dev.33.26", false)] {
-        assert_eq!(range.satisfies(&crate::semver::SemVersion::parse(v).unwrap()), ok, "{v}");
-    }
+    let asks = built.index.kiln.clone().unwrap();
+    assert_eq!(asks, format!(">={}-beta", pack::links_floor()));
+    assert!(!pack::kiln_takes(&asks, "0.2.0-dev.33.26"));
     let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().filter_map(std::result::Result::ok).map(|n| n.into_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");
     assert!(!names.iter().any(|n| ["lamps", "axe", "saw"].iter().any(|id| n.starts_with(&format!("mods/kiln/{id}/")))), "{names:?}");
@@ -529,7 +527,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let dirs = player(&w, "b");
     let before = downloads(&w);
     let done = install(&source(&w, &dirs), &dirs, &built.file);
-    if range.satisfies(&crate::semver::SemVersion::parse(crate::VERSION).unwrap()) {
+    if pack::kiln_takes(&asks, crate::VERSION) {
         assert_eq!(done.unwrap().profile.mods.kiln.len(), 4);
         // "Test this pack" has the linked mods in the maker's Library: nothing is downloaded
         let before = downloads(&w);
@@ -537,7 +535,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
         assert_eq!((tried.profile.mods.kiln.len(), downloads(&w)), (4, before));
         studio::test_end(&maker, &st.dir, None).unwrap();
     } else {
-        assert_eq!(done.unwrap_err().message, "This pack needs Kiln >=1.0.0-beta. Update Kiln first.");
+        assert_eq!(done.unwrap_err().message, format!("This pack needs Kiln {asks}. Update Kiln first."));
         assert!(empty(&dirs) && downloads(&w) == before);
     }
 
