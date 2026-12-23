@@ -42,7 +42,8 @@ pub struct New<'a> {
     pub beta: bool,
     /// Published this long before the site's clock.
     pub age: i64,
-    /// (mod, the project that carries it). A mod of another kind, without an address of its own: `<kind>/<mod>`.
+    /// (mod, the project that carries it). A mod of another kind, without an address of its own: `<kind>/<mod>`; with
+    /// a `!` after it the record says that it comes with Kiln.
     pub needs: &'a [(&'a str, Option<&'a str>)],
     /// (mod, the versions of it that this one does not work with)
     pub clashes: &'a [(&'a str, &'a str)],
@@ -248,7 +249,11 @@ impl World {
             Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
             None if m.contains('/') => {
                 let (kind, m) = m.split_once('/').unwrap();
-                json!({"type": "required", "kind": kind, "mod": m, "range": "*", "project": null})
+                let mut dep = json!({"type": "required", "kind": kind, "mod": m.trim_end_matches('!'), "range": "*", "project": null});
+                if m.ends_with('!') {
+                    dep["bundled"] = true.into();
+                }
+                dep
             }
             None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),

@@ -48,6 +48,9 @@ pub struct RecordDep {
     pub name: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
+    /// It comes with Kiln. No record says so yet: for what a later Kiln brings, which this one does not know by name.
+    #[serde(default)]
+    pub bundled: bool,
 }
 
 impl RecordDep {
@@ -55,7 +58,7 @@ impl RecordDep {
     /// does not fit), and XHL-Core, which Kiln looks for in the game and not among a profile's mods. The site's checker
     /// finds these like any other need, and the record names them so, without a project.
     pub fn nothing_to_get(&self) -> bool {
-        self.of_kiln() || self.project.is_none() && self.url.is_none() && match mod_kind(&self.kind) {
+        self.of_kiln() || self.bundled || self.project.is_none() && self.url.is_none() && match mod_kind(&self.kind) {
             Some(ModKind::Kiln) => crate::library::KILN_BUNDLED_MOD_DIRS.contains(&self.mod_id.as_str()),
             Some(ModKind::Emf) => self.mod_id == "lua",
             Some(ModKind::Xhl) => self.mod_id == crate::library::XHL_CORE_ID,

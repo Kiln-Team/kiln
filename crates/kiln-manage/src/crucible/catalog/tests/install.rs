@@ -209,7 +209,7 @@ fn the_kiln_a_record_names_is_no_mod_to_get_and_a_newer_one_is_said_before_the_d
     assert!(plan.groups.is_empty(), "{plan:?}");
 
     // what else is no mod to get, and one that is
-    w.publish(New { needs: &[("kiln/hello", None), ("emf/lua", None), ("xhl/xhl-core", None)], ..new("torches", "1.0.0", &["torch"]) });
+    w.publish(New { needs: &[("kiln/hello", None), ("emf/lua", None), ("xhl/xhl-core", None), ("emf/later!", None)], ..new("torches", "1.0.0", &["torch"]) });
     let (view, plan) = w.view("torches", None);
     assert!(view.row == Row::New && view.stopped.is_none() && view.also.is_empty() && plan.groups.len() == 1, "{view:?}");
     w.publish(New { needs: &[("emf/minimap", None)], ..new("candles", "1.0.0", &["candle"]) });
