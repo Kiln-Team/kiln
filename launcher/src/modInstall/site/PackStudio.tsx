@@ -135,8 +135,8 @@ export function PackCreditOnPage({ name, onType }: { name: string; onType: () =>
 // ------------------------------------------------------------------------------- the site did not take the pack
 
 /** `choice`: the pack carries what it may not; `link`: a mod it links to can't be had; `off`: no links right now.
- *  `linkable`: it can be linked to instead; `carry`: its file can go in instead. */
-export interface PackRefusal { kind: "link" | "choice" | "off"; mods: { key: string; name: string; why: string; linkable: boolean; carry: boolean }[] }
+ *  `linkable`: it can be linked to instead; `carry`: its file can go in instead. `links` (off): how many it linked to. */
+export interface PackRefusal { kind: "link" | "choice" | "off"; links?: number; mods: { key: string; name: string; why: string; linkable: boolean; carry: boolean }[] }
 
 /** The one thing that puts a refusal right: the mods to link to, or the ones whose files go in instead (`all`: of every
  *  linked mod). */
@@ -161,7 +161,7 @@ const CARRY = ["missing", "unpublished", "withdrawn", "mismatch"];
 export function packRefusal(k: KilnError, names: Record<string, string>, linked: boolean, tried: string[] = [], no: string[] = []): PackRefusal | null {
   const s = (k.detail as { service?: { error?: string; message?: string; mods?: Refused[] } } | undefined)?.service;
   if (!s) return null;
-  if (s.error === "bad-index") return linked && s.message?.includes("links to mods") ? { kind: "off", mods: [] } : null;
+  if (s.error === "bad-index") return linked && s.message?.includes("links to mods") ? { kind: "off", links: tried.length, mods: [] } : null;
   if ((s.error !== "pack-link" && s.error !== "pack-choice") || !s.mods?.length) return null;
   const link = s.error === "pack-link";
   return {
@@ -181,7 +181,7 @@ export function packRefusal(k: KilnError, names: Record<string, string>, linked:
 
 /** The one thing that puts it right. Null: nothing Kiln can do. */
 export function packRefusalFix(refusal: PackRefusal): PackFix | null {
-  if (refusal.kind === "off") return { label: siteT("pack.refused.putIn", { count: 2 }), to: "carry", mods: [], all: true };
+  if (refusal.kind === "off") return { label: siteT("pack.refused.putIn", { count: refusal.links || 2 }), to: "carry", mods: [], all: true };
   const to = refusal.kind === "link" ? "carry" : "link";
   const mods = refusal.mods.filter((m) => (to === "link" ? m.linkable : m.carry)).map((m) => m.key);
   return mods.length ? { label: siteT(to === "link" ? "pack.refused.linkInstead" : "pack.refused.putIn", { count: mods.length }), to, mods } : null;

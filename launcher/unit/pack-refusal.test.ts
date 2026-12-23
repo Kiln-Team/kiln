@@ -62,8 +62,9 @@ test("one refusal after the other ends: what was refused as a link is not offere
 
 test("a site that takes no links just now: the files go back in", () => {
   const off = answer("bad-index", undefined, "This pack links to mods on kiln.nexus, which packs can't do here yet. Put the mods' files into the pack instead.");
-  const no = packRefusal(off, names, true)!;
-  expect(no).toEqual({ kind: "off", mods: [] });
+  const no = packRefusal(off, names, true, ["kiln/lamps", "kiln/bear"])!;
+  expect(no).toEqual({ kind: "off", links: 2, mods: [] });
+  expect(packRefusalFix(packRefusal(off, names, true, ["kiln/lamps"])!)!.label).toBe("Put its file in the pack");
   const fix = packRefusalFix(no)!;
   expect(fix).toEqual({ label: "Put their files in the pack", to: "carry", mods: [], all: true });
   expect(fixedLinks(["kiln/lamps", "kiln/bear"], fix)).toEqual([]);
