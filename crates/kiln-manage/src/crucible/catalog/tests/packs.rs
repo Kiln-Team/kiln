@@ -115,6 +115,9 @@ fn a_linked_pack_installs_from_the_site_one_download_for_each_version() {
     assert_eq!((seen.count, seen.missing, seen.download, seen.fetches), (3, 3, lamps.size + kit.size, true), "{seen:?}");
     assert!(seen.cant.is_empty() && seen.problem.is_none(), "{seen:?}");
     assert_eq!(downloads(&w), 0, "the window downloads nothing");
+    // each with its page, and who makes it
+    assert_eq!(seen.pages.len(), 3, "{seen:?}");
+    assert!(seen.pages.iter().all(|p| p.maker.is_some() && p.page.starts_with("https://kiln.nexus/mods/")), "{seen:?}");
 
     let done = install(&s, &dirs, &file).unwrap();
     assert_eq!(downloads(&w), 2, "one for each version");
@@ -142,6 +145,9 @@ fn a_linked_pack_installs_from_the_site_one_download_for_each_version() {
     assert_eq!(downloads(&w), 0);
     // and a PC that has none of them is told to go online, before anything is written
     let fresh = player(&w, "offline");
+    let s = source(&w, &fresh);
+    let seen = linked::with_linked(Some(s), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
+    assert_eq!((seen.problem.as_deref(), seen.cant.len(), seen.pages.len()), (Some("offline"), 0, 0), "{seen:?}");
     let e = install(&source(&w, &fresh), &fresh, &file).unwrap_err();
     assert_eq!(e.message, "This pack gets 3 mods from kiln.nexus: go online to install it.");
     assert!(linked::is_about(&e) && empty(&fresh), "{e:?}");
@@ -217,6 +223,11 @@ fn a_version_taken_back_is_not_installed_and_one_taken_back_meanwhile_stops_the_
     let fresh = player(&w, "withdrawn");
     let e = install(&source(&w, &fresh), &fresh, &file).unwrap_err();
     assert!(e.message.contains("LAMPS 1.9.0: its author withdrew it") && empty(&fresh), "{}", e.message);
+    // the window says so before: nothing of it would download
+    let s = source(&w, &fresh);
+    let seen = linked::with_linked(Some(s), || pack::inspect(&fresh, &file, None)).unwrap().linked.unwrap();
+    assert_eq!(seen.cant.iter().map(|c| (c.id.as_str(), c.why.as_str())).collect::<Vec<_>>(), [("lamps", "withdrawn")]);
+    assert_eq!(seen.download, kit.size);
 
     // taken down: refused for both, and kept off a server
     w.take_back("kit", &kit.mv, "removed");

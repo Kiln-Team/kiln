@@ -1474,7 +1474,8 @@ fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
     shelf.pulled.set(true);
     let r = with(&shelf, || pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress)).unwrap();
     assert!(r.updated.is_none());
-    assert_eq!(r.held.as_deref(), Some("alpha was taken down just now."));
+    assert_eq!(r.held.as_ref().map(|h| (h.message.as_str(), h.detail.as_ref().map(|d| d["reason"].clone()))),
+        Some(("alpha was taken down just now.", Some("linked-failed".into()))));
     assert_eq!(pack::queued_of(&dirs, &ip).unwrap().why, r.held);
     assert_eq!(version(&dirs), "1.0.0");
     shelf.asked();
@@ -1483,4 +1484,40 @@ fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
     assert_eq!(r.updated.unwrap().instance.version, "2.0.0");
     assert!(pack::queued_of(&dirs, &ip).is_none());
     assert_eq!(shelf.asked(), ["again alpha", "installed alpha"]);
+}
+
+#[test]
+fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
+    let l = linked_packs("linked-gone");
+    let gone = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
+    let mut req = server_ask(&l.both);
+    req.optional.insert("beta".into(), true);
+
+    // a server: planned and put on without it, and both say which
+    let dirs = l.friend("host");
+    let (_, inst) = server_at(&l.t.0, "srv");
+    let plan = with(&gone, || pack::plan_server(&dirs, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(plan.gone.iter().map(|m| (m.id.as_str(), m.why.as_str(), m.optional)).collect::<Vec<_>>(), [("beta", "taken-down", true)]);
+    let done = with(&gone, || pack::install_server(&dirs, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(done.gone, plan.gone);
+    assert!(done.mods.iter().any(|m| m.id == "alpha") && !done.mods.iter().any(|m| m.id == "beta"), "{:?}", done.mods);
+    // a needed one stops it
+    let needed = Rc::new(Shelf { gone: vec!["alpha"], ..l.shelf() });
+    let (_, other) = server_at(&l.t.0, "srv2");
+    assert!(with(&needed, || pack::install_server(&l.friend("host2"), &other, &req, &mut NoProgress)).is_err());
+
+    // a repair brings the others back and leaves it missing
+    let dirs = l.friend("friend");
+    let shelf = Rc::new(l.shelf());
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap();
+    for m in &done.profile.mods.kiln {
+        let r = LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+        if m.id == "alpha" || m.id == "beta" {
+            library::remove(&dirs, &r, true).unwrap();
+        }
+    }
+    let r = with(&gone, || pack::repair_linked(&dirs, &done.profile.id, &mut NoProgress)).unwrap();
+    assert_eq!(r.imported.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["alpha"]);
+    assert_eq!(r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["beta"]);
+    assert_eq!(pack::lacking_of(&dirs, &done.profile.id).unwrap().linked, 1);
 }
