@@ -286,7 +286,7 @@ pub(super) fn taken_back(dirs: &DataDirs, instance: &ServerInstance) -> Result<V
 
 /// The parts that updates took off servers and going back puts on again, with the server's id. Fails on a list it
 /// cannot read.
-pub(super) fn kept_out(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
+pub(in crate::updates::apply) fn kept_out(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     let root = crate::updates::root_of(dirs).join("servers");
     let mut out = Vec::new();
     for file in std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
