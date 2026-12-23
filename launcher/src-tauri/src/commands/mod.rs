@@ -498,6 +498,8 @@ pub const NAMES: &[&str] = &[
     "studio_publish_check",
     "studio_publish",
     "studio_set_visibility",
+    "studio_links",
+    "studio_link_set",
     "studio_server_pack",
     "studio_server_pack_plan",
     "launch_prepare",
