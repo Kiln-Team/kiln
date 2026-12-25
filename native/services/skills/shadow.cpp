@@ -1981,5 +1981,33 @@ KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t
     return KILN_OK;
 }
 
+bool client_list(const void* unlocked) {
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    return key && (key >> 32) == KILN_WORLD_CLIENT;
+}
+
+int stranded_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots) {
+    const repair::Graph* ng = g_native_graph.get();
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    if (!ng || !key || !g_any.load(std::memory_order_acquire)) return 0;
+    const NodesSnap* ns = g_nodes.get();
+    const LevelsSnap* ls = ns ? g_levels.get() : nullptr;
+    if (!ls) return 0;
+    const auto it = ls->m.find(key);
+    if (it == ls->m.end()) return 0;
+    const Levels& lv = it->second;
+    auto shadow_unlocked = [&](uint32_t sid) {
+        const auto s = lv.find(sid);
+        return s != lv.end() && s->second > 0;
+    };
+    const std::unordered_set<uint32_t> learned(ids, ids + slots);
+    std::unordered_set<uint32_t> reached_native, reached_shadow;
+    repair::walk_combined(*ng, &ns->sg, g_bridges_on.load(std::memory_order_acquire), [&](uint32_t id) { return learned.count(id) != 0; },
+                          shadow_unlocked, reached_native, reached_shadow);
+    int n = 0;
+    for (const auto& [sid, _] : ns->sg.nodes) n += shadow_unlocked(sid) && !reached_shadow.count(sid);
+    return n;
+}
+
 }  // namespace kiln::skills::shadow
 #endif  // KILN_SKILLS_SHADOW_ACTIVE_ONLY
