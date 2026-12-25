@@ -577,6 +577,15 @@ KilnResult teleport_cancel(uint64_t id) {
     return KILN_ERR_NOT_FOUND;
 }
 
+// A mod unloads: a teleport it asked for goes on (its answer may take 15 s), but its callback is gone.
+void teleport_owner_retiring(KilnOwner owner) {
+    std::lock_guard lock(g_mutex);
+    for (auto& q : g_incoming)
+        if (q->owner == owner) q->cb = nullptr;
+    for (auto& q : g_active)
+        if (q->owner == owner) q->cb = nullptr;
+}
+
 void teleport_pre(const KilnTickInfo* tick) {
     g_permit.revoke();
     g_step = tick->step;

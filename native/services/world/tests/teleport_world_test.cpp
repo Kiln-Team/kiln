@@ -243,4 +243,20 @@ int main(int argc, char**) {
         assert(callbacks == prior + 1 && !teleports_pending());
     }
     std::puts("PASS busy retry and valid watchdog removal with and without lifetime coverage");
+
+    // A mod unloads while its teleports wait, one of them not seen by a step yet: they go on, nobody calls it back.
+    covered = true;
+    prior = callbacks;
+    for (KilnOwner owner : {7, 1, 7}) {
+        assert(teleport(owner, &req, &id) == KILN_OK);
+        if (g_active.size() == 2) continue;
+        g_active.push_back(std::move(g_incoming.back()));
+        g_incoming.pop_back();
+    }
+    teleport_owner_retiring(7);
+    assert(teleports_pending() == 3);
+    rider_teleport_stop();
+    teleport_pre(&tick);
+    assert(callbacks == prior + 1 && !teleports_pending());
+    std::puts("PASS a mod that unloads while its teleports wait is not called back");
 }
