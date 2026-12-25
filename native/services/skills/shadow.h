@@ -82,8 +82,10 @@ KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree
 
 // The list is a client world's: the server's own check decides what a tree keeps.
 bool client_list(const void* unlocked);
-// How many of the player's learned shadow nodes have no way to a root with this native list (a native node one hangs on goes last).
-int stranded_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots);
+// The player's learned shadow nodes (id, level) that have no way to a root with this native list.
+std::vector<std::pair<uint32_t, uint8_t>> loose_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots);
+// The login guard took out the native node that held them: they leave the player's shadow table (KILN_SKILLS_SHADOW_LOGIN).
+void drop_loose_shadow(const void* unlocked, const std::vector<std::pair<uint32_t, uint8_t>>& nodes);
 
 // table
 KilnResult t_nodes(uint32_t* out, uint32_t cap, uint32_t* n);
