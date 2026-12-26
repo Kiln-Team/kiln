@@ -269,6 +269,7 @@ fn carried_bytes(ix: &PackIndex) -> u64 {
 /// see: every one is looked up before the first download, and one that can't be had stops everything, all of them named
 /// at once. Nothing missing: nothing is asked of anybody (so it works offline).
 pub(crate) fn bring(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
     let missing = lacking(dirs, needs);
     if missing.is_empty() {
         return Ok(Vec::new());

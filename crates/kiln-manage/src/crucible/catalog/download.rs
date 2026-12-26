@@ -23,6 +23,7 @@ impl Client<'_> {
     /// [`Client::download`] for a caller that holds the download lock already (`updates::apply`'s fetch): taking it
     /// again from the same process would wait for itself.
     pub(crate) fn download_locked(&self, record: &Record, n: usize, progress: &mut dyn Progress) -> Result<PathBuf> {
+        if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
         // its name becomes a path and its hash an address: a record that did not come from `Client::record` stops here
         let file = record.files.get(n).filter(|_| record.well_formed()).ok_or_else(|| Error::invalid("that version has no such file"))?;
         let (_, index) = self.index_with("mods")?;

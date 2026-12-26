@@ -48,7 +48,7 @@ impl Connections {
     fn on_this_machine(spec: &str) -> Option<Connections> {
         let one = || site::dev::from_spec(spec).ok().flatten();
         let ((elsewhere, api), (_, feed), (_, files)) = (one()?, one()?, one()?);
-        Some(Connections { api: Box::new(api), feed: Box::new(feed), files: Box::new(files), elsewhere: Some(elsewhere) })
+        Some(Connections { api: Box::new(api), feed: Box::new(feed), files: Box::new(kiln_manage::net::Cancelable::new(std::sync::Arc::new(files))), elsewhere: Some(elsewhere) })
     }
 
     /// The client of one piece of work.

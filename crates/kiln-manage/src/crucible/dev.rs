@@ -133,39 +133,49 @@ impl Transport for LocalTransport {
     }
 
     /// What arrives goes to `sink` at once, so a download a dying service breaks off leaves what it had (as with the
-    /// real transport). A chunked answer is put together first.
+    /// real transport). Even without a content length the body never has to fit in memory.
     fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
         let (url, max) = (req.url.clone(), req.max_response);
         let fail = || net::network_error(&url);
+        let tail = req.tail();
         let (mut c, answer, first) = self.start(req)?;
-        if !(200..300).contains(&answer.status) {
+        if !(200..300).contains(&answer.status) || tail.is_some_and(|(start, size)| !answer.is_tail(start, size)) {
             return Ok(answer);
         }
-        let Some(length) = header(&answer, "content-length").and_then(|v| v.parse::<u64>().ok()) else {
-            let mut body = first;
-            c.take(max + 64 * 1024).read_to_end(&mut body).map_err(|_| fail())?;
-            let chunked = header(&answer, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
-            let body = if chunked { dechunk(&body).ok_or_else(fail)? } else { body };
-            if body.len() as u64 > max {
-                return Err(net::too_large(&url));
+        use std::io::{BufRead, BufReader};
+        let mut input = BufReader::with_capacity(64 << 10, first.as_slice().chain(&mut c));
+        let chunked = header(&answer, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+        let mut left = max;
+        loop {
+            let length = if chunked {
+                let mut line = String::new();
+                input.by_ref().take(1024).read_line(&mut line).map_err(|_| fail())?;
+                let line = line.strip_suffix("\r\n").ok_or_else(fail)?;
+                let n = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16).map_err(|_| fail())?;
+                if n == 0 { break; }
+                Some(n)
+            } else {
+                header(&answer, "content-length").map(str::parse::<u64>).transpose().map_err(|_| fail())?
+            };
+            if length.is_some_and(|n| n > left) { return Err(net::too_large(&url)); }
+            let mut remaining = length.unwrap_or(u64::MAX);
+            while remaining > 0 {
+                let buf = input.fill_buf().map_err(|_| fail())?;
+                if buf.is_empty() {
+                    if length.is_some() { return Err(fail()); }
+                    break;
+                }
+                let n = remaining.min(buf.len() as u64);
+                if n > left { return Err(net::too_large(&url)); }
+                sink.write_all(&buf[..n as usize])?;
+                input.consume(n as usize);
+                left -= n;
+                remaining -= n;
             }
-            sink.write_all(&body)?;
-            return Ok(answer);
-        };
-        if length > max {
-            return Err(net::too_large(&url));
-        }
-        let mut got = (first.len() as u64).min(length);
-        sink.write_all(&first[..got as usize])?;
-        let mut buf = [0u8; 64 * 1024];
-        while got < length {
-            let n = c.read(&mut buf).map_err(|_| fail())?;
-            if n == 0 {
-                return Err(fail());
-            }
-            let n = (n as u64).min(length - got);
-            sink.write_all(&buf[..n as usize])?;
-            got += n;
+            if !chunked { break; }
+            let mut end = [0; 2];
+            input.read_exact(&mut end).map_err(|_| fail())?;
+            if end != *b"\r\n" { return Err(fail()); }
         }
         Ok(answer)
     }

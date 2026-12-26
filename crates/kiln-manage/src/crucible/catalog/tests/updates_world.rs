@@ -235,16 +235,22 @@ impl World {
 
     /// Publishes a version: its file, its record and the list that offers it. -> the version's id.
     pub fn publish(&mut self, v: New) -> String {
-        let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
-        let project = id_of("prj_", v.project);
         let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, "*")).chain(v.kiln.map(|range| ("kiln", range))).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
             None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side),
         };
+        let sha = crate::hash::sha256_hex(&zip);
+        let size = zip.len() as u64;
+        self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
+        self.publish_file(v, sha, size)
+    }
+
+    pub(super) fn publish_file(&mut self, v: New, sha: String, size: u64) -> String {
+        let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
+        let project = id_of("prj_", v.project);
         let named = |m: &str| if v.capitals { m.to_uppercase() } else { v.listed.unwrap_or(m).to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
-        let sha = crate::hash::sha256_hex(&zip);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {
             Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
             None if m.contains('/') => {
@@ -264,7 +270,7 @@ impl World {
         let kind = |i: usize| if i + 1 == v.mods.len() { v.kind } else { "kiln" };
         let mut record = json!({"format": "crucible.mod-version", "id": mv, "project": project, "slug": v.project, "kind": kind(0),
             "mod": named(v.mods[0]), "version": v.version, "channel": if v.beta { "beta" } else { "release" },
-            "files": [{"role": "primary", "name": format!("{}-{}.zip", v.project, v.version), "sha256": sha, "size": zip.len(),
+            "files": [{"role": "primary", "name": format!("{}-{}.zip", v.project, v.version), "sha256": sha, "size": size,
                 "key": format!("f/{sha}.zip")}],
             "deps": deps, "api": v.api, "builds": v.builds, "side": v.side, "published": at - v.age});
         if v.mods.len() > 1 {
@@ -272,7 +278,6 @@ impl World {
                 .collect::<Vec<_>>().into();
         }
         self.b.site.put(&record_url(&mv), ok(sign("signed-mod-version", record.to_string().as_bytes()).to_string().into_bytes()));
-        self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
         let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": v.builds, "sha": [sha]});
         self.files.insert(mv.clone(), sha);
         let listed = self.projects.entry(v.project.to_string()).or_insert_with(|| Listed { owner: "aaaaaaaaaaaa".into(), ..Listed::default() });

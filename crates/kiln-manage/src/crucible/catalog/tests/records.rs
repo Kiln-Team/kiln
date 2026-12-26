@@ -217,6 +217,13 @@ fn a_field_the_client_does_not_know_is_ignored() {
 }
 
 #[test]
+fn a_signed_record_can_name_a_ten_gib_file_but_no_larger() {
+    let at = |n: u64| checked(|p| p["files"][0]["size"] = n.into()).map(|r| r.primary().size);
+    assert_eq!(at(10_737_418_240), Ok(10_737_418_240));
+    assert_eq!(at(10_737_418_241), Err(Check::BadPayload));
+}
+
+#[test]
 fn a_signed_record_with_a_bad_value_is_a_bad_payload() {
     type Change = fn(&mut serde_json::Value);
     let changes: [(&str, Change); 19] = [

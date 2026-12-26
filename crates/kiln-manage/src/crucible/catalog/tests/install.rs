@@ -777,3 +777,41 @@ fn a_server_without_kiln_and_a_mod_only_the_game_runs() {
     assert_eq!(view.row, Row::NoKiln);
     assert!(plan.is_empty());
 }
+
+#[test]
+#[ignore = "needs room for a ZIP64 mod, its download and the installed files"]
+fn four_gib_plus_from_a_link() {
+    use std::io::{Read, Write};
+    use std::fs::File;
+    let mut w = world("zip64");
+    let path = w.b.dirs.root.parent().unwrap().join("large.zip");
+    let mut archive = zip::ZipWriter::new(File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    archive.start_file("lamp/kiln.mod.json", options).unwrap();
+    archive.write_all(br#"{"id":"lamp","name":"LAMP","version":"1.0.0","apiVersion":"0.2","side":"both","entryAssembly":"M.dll","authors":["Ember"]}"#).unwrap();
+    archive.start_file("lamp/M.dll", options).unwrap();
+    archive.write_all(&[7; 2048]).unwrap();
+    archive.start_file("lamp/content/large.bin", options.large_file(true)).unwrap();
+    std::io::copy(&mut std::io::repeat(0).take((4u64 << 30) + 1), &mut archive).unwrap();
+    drop(archive.finish().unwrap());
+    let (sha, size) = crate::hash::sha256_file(&path).unwrap();
+    w.publish_file(new("lamps", "1.0.0", &["lamp"]), sha, size);
+    let (view, plan) = w.view("lamps", None);
+    assert_eq!(view.download_bytes, size);
+    let (listener, files) = super::download::storage();
+    let server = std::thread::spawn(move || {
+        let (mut socket, range) = super::download::request(&listener);
+        assert_eq!(range, None);
+        write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n").unwrap();
+        assert_eq!(std::io::copy(&mut File::open(path).unwrap(), &mut socket).unwrap(), size);
+    });
+    let mut client = w.b.client();
+    client.files = &files;
+    let site = crate::crucible::catalog::updates::Site::new(client);
+    let done = w.with_site(site, false, |ctx, _| install::install(ctx, &plan, false, &mut NoProgress).unwrap());
+    server.join().unwrap();
+    updated(&done);
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+    assert!(matches!(w.row("lamps"), Row::Same { .. }));
+    eprintln!("verified and installed {size} bytes into the profile");
+}

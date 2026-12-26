@@ -22,6 +22,8 @@
 //!
 //! The older `nexus::api::Transport` (catalog and downloads) is separate and unchanged.
 
+mod cancelable;
+pub use cancelable::Cancelable;
 pub mod fake;
 pub mod policy;
 
@@ -154,6 +156,14 @@ pub struct Response {
 }
 
 impl Response {
+    /// Exactly the rest of a pinned file. Conflicting or repeated ranges cannot identify one response.
+    pub(crate) fn is_tail(&self, start: u64, size: u64) -> bool {
+        let mut ranges = self.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("content-range"));
+        self.status == 206 && start < size
+            && ranges.next().is_some_and(|(_, v)| v.trim() == format!("bytes {start}-{}/{size}", size - 1))
+            && ranges.next().is_none()
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
@@ -180,6 +190,16 @@ pub struct WireRequest {
     pub max_response: u64,
 }
 
+impl WireRequest {
+    /// An open-ended range in a pinned download asks for exactly the remaining bytes.
+    #[cfg(feature = "http")]
+    pub(crate) fn tail(&self) -> Option<(u64, u64)> {
+        let (_, range) = self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range"))?;
+        let start: u64 = range.strip_prefix("bytes=")?.strip_suffix('-')?.parse().ok()?;
+        Some((start, start.checked_add(self.max_response)?))
+    }
+}
+
 /// The wire. A transport must:
 /// - resolve `url.host`, pass every address through [`policy::vet_addresses`] and connect only to what it returns
 ///   (on every new connection);
@@ -196,7 +216,8 @@ pub trait Transport: Send + Sync {
     /// (what was written before stays written: the caller treats any error as "no download"). A body that ends
     /// before its stated length is an error, not a short download. The returned [`Response`] has an empty body. The
     /// body of any other status (a refusal, a redirect) is not read and never reaches `sink`: its status and headers
-    /// are what a caller needs. Every other rule of `exchange` holds.
+    /// are what a caller needs. For a pinned range request, return only the headers unless the answer
+    /// is a 206 for the exact tail. Every other rule of `exchange` holds.
     ///
     /// The default refuses before anything is sent: a transport that cannot stream does not download.
     fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
@@ -599,10 +620,14 @@ impl Transport for UreqTransport {
 
     fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
         let (url, max) = (req.url.clone(), req.max_response);
+        let tail = req.tail();
         let mut resp = self.start(req)?;
         let (status, headers) = Self::head(&resp);
-        if !(200..300).contains(&status) {
-            return Ok(Response { status, headers, body: Vec::new() });
+        let response = Response { status, headers, body: Vec::new() };
+        // Do not append even one byte of a mismatched reply. A disconnect or a cancel could otherwise
+        // leave a corrupt prefix to be resumed before the caller saw the response headers.
+        if !(200..300).contains(&status) || tail.is_some_and(|(start, size)| !response.is_tail(start, size)) {
+            return Ok(response);
         }
         // As in exchange, one byte over the bound is allowed through so that "over it" is seen, but never passed on.
         let mut reader = resp.body_mut().with_config().limit(max.saturating_add(1)).reader();
@@ -622,7 +647,7 @@ impl Transport for UreqTransport {
             }
             sink.write_all(&buf[..n]).map_err(|_| Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted())))?;
         }
-        Ok(Response { status, headers, body: Vec::new() })
+        Ok(response)
     }
 }
 

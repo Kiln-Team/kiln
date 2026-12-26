@@ -311,12 +311,14 @@ pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile,
     let folder = download_dir(dirs).join(&pinned.sha256[..16]);
     let file = folder.join(pinned.name);
     crate::mod_size::file_size(size)?;
-    if crate::hash::sha256_file_with(&file, progress).is_ok_and(|(sha, _)| sha == pinned.sha256) {
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() == size)
+        && crate::hash::sha256_file_with(&file, progress).is_ok_and(|(sha, n)| n == size && sha == pinned.sha256)
+    {
         return Ok(file);
     }
     if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "The update was canceled.")); }
     let held = std::fs::symlink_metadata(pinned.part(&folder)).ok()
-        .filter(|m| m.is_file() && m.len() < size).map_or(0, |m| m.len());
+        .filter(|m| m.is_file() && m.len() <= size).map_or(0, |m| m.len());
     crate::mod_size::room(&folder, size - held, 0, false, 1)?;
     std::fs::create_dir_all(&folder).map_err(crate::util::io_at(&folder, "creating"))?;
     crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {

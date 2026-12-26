@@ -149,9 +149,12 @@ impl LinkedSource for PackSource {
             let mut part = Share::new(progress, from, done as f32 / total);
             let file = site.client().download(&record, 0, &mut Share::new(&mut part, 0.0, 0.9))?;
             let new = take_in(dirs, pack_name, &record, owner.as_deref(), &needs_of, &file, left, &mut Share::new(&mut part, 0.9, 1.0));
-            let _ = std::fs::remove_file(&file);
-            if let Some(folder) = file.parent() {
-                let _ = std::fs::remove_dir(folder);
+            // Cancellation during import or a disk shortfall can be retried with the checked download.
+            if !matches!(&new, Err(Stop::Other(e)) if matches!(e.code, ErrorCode::Io | ErrorCode::Canceled)) {
+                let _ = std::fs::remove_file(&file);
+                if let Some(folder) = file.parent() {
+                    let _ = std::fs::remove_dir(folder);
+                }
             }
             match new {
                 Ok((new, unpacked)) => {
@@ -411,7 +414,7 @@ fn keep_receipts(dirs: &DataDirs, was: &crate::updates::receipt::ReceiptFile, re
 /// Imports the file. -> its mods: the new ones, and the ones the Library had.
 fn import_checked(dirs: &DataDirs, pack_name: &str, record: &Record, needs_of: &[&Need], file: &Path, progress: &mut dyn Progress)
     -> Result<(Vec<LibraryRef>, Vec<LibraryRef>)> {
-    crate::quick::validate_import_path(file)?;
+    crate::quick::preflight_import_path(file)?;
     // the pack's entries as hints, as the pack check does: an add-on's files name neither its id nor its version. A bare
     // file of one mod gets the record's id, as it does when the site's own page installs it
     let mut hints = pack::entry_hints(needs_of.iter().map(|n| n.m));

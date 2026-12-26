@@ -596,7 +596,7 @@ impl Site<'_> {
     fn bring(&self, ctx: &Ctx, name: &str, record: &Record, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
         let file = self.client.download_locked(record, 0, progress)?;
         progress.stage("import");
-        crate::quick::validate_import_path(&file)?;
+        crate::quick::preflight_import_path(&file)?;
         // a bare file says no name, version or id of its own; one of several mods takes none from the record
         let hints = if record.parts.is_none() {
             let unnamed_id = Some(record.mod_id.clone()).filter(|id| crate::manifest::is_mod_id(id));

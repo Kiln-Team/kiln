@@ -97,8 +97,8 @@ pub fn feed_transport() -> UreqTransport {
 }
 
 /// The transport for downloads: each read is bounded, a whole large file is not.
-pub fn file_transport() -> UreqTransport {
-    UreqTransport::new()
+pub fn file_transport() -> net::Cancelable {
+    net::Cancelable::new(std::sync::Arc::new(UreqTransport::new()))
 }
 
 /// Whether this build carries the server's key. Without it nothing from the site can be believed, so programs do not

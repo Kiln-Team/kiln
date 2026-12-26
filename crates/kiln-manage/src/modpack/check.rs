@@ -675,7 +675,9 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         return Some(ix);
     }
     let r = (|| -> std::result::Result<(), String> {
-        crate::mod_size::room(out_zip, total, 0, false, 1).map_err(|e| e.message)?;
+        let bytes = loose.iter().try_fold(total, |sum, (_, path)|
+            std::fs::metadata(path).map(|m| sum.saturating_add(m.len()))).map_err(|e| e.to_string())?;
+        crate::mod_size::room(out_zip, bytes, 0, false, 1).map_err(|e| e.message)?;
         let f = std::fs::File::create(out_zip).map_err(|e| e.to_string())?;
         let mut w = zip::ZipWriter::new(f);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -717,8 +719,10 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             if entries > MAX_ENTRIES {
                 return Err(format!("the pack's mods hold more than {MAX_ENTRIES} files"));
             }
-            w.start_file(to.as_str(), packed).map_err(|e| e.to_string())?;
-            std::io::copy(&mut std::fs::File::open(p).map_err(|e| e.to_string())?, &mut w).map_err(|e| e.to_string())?;
+            let mut src = std::fs::File::open(p).map_err(|e| e.to_string())?;
+            let len = src.metadata().map_err(|e| e.to_string())?.len();
+            w.start_file(to.as_str(), packed.large_file(len >= 0xFFFF_0000)).map_err(|e| e.to_string())?;
+            std::io::copy(&mut src, &mut w).map_err(|e| e.to_string())?;
             // Check between mods, allowing room for the last file written.
             if std::fs::metadata(out_zip).map_err(|e| e.to_string())?.len() > MAX_PACK + MAX_FILE {
                 return Err(format!("the pack and the mods it links to are more than {} packed", mib(MAX_PACK)));
@@ -785,8 +789,9 @@ fn site_parts(file: &Path, mods: &[&PackMod], work: &Path, room: &mut u64, shas:
         let dir = work.join(i.to_string());
         let dirs = crate::paths::DataDirs::at(dir.join("data"));
         let copy = dir.join("in").join(name);
-        let report = std::fs::create_dir_all(dir.join("in")).and_then(|()| std::fs::copy(file, &copy)).map_err(Error::from)
-            .and_then(|_| crate::quick::validate_import_path(&copy))
+        let report = crate::mod_size::room(&dir, first.source.as_ref()?.size, 0, false, 1)
+            .and_then(|()| std::fs::create_dir_all(dir.join("in")).and_then(|()| std::fs::copy(file, &copy)).map_err(Error::from))
+            .and_then(|_| crate::quick::preflight_import_path(&copy))
             .and_then(|()| crate::library::with_import_hints(pack::entry_hints(mods.iter().copied()),
                 || crate::library::import(&dirs, std::slice::from_ref(&copy), &mut crate::task::NoProgress)))
             .and_then(|report| Ok((report, crate::library::list(&dirs, None)?)));
