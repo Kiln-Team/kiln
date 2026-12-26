@@ -124,6 +124,7 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod], 
 /// it stays as it was, with why. `automatic`: nobody pressed a button for it. `agreed`: the player said yes to mods
 /// that change characters when players join; without it such a group fails with `consent_required`, as adding one does.
 pub fn put(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bool, progress: &mut dyn Progress) -> Result<Outcome> {
+    crate::server::run::check_local(host.instance())?;
     match put_in(ctx, host, ready, automatic, agreed, progress) {
         Ok(done) => {
             let outcome = Outcome::Updated(done);

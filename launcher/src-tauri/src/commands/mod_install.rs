@@ -9,7 +9,7 @@
 
 use super::TaskId;
 use super::app::{launcher_log, spawn_task, to_value};
-use super::mod_updates::{install_linked, running_or_starting, say_kiln, with_ctx};
+use super::mod_updates::{for_preview, install_linked, running_or_starting, say_kiln, with_ctx};
 use super::site::Connections;
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
@@ -168,7 +168,7 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
         let dirs = dirs()?;
         let connections = Connections::new(false);
         let site = site_of(&connections, &dirs)?;
-        with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+        with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
             let mut view = match &target {
                 Target::Profile { id } => {
                     let (view, _) = install::view(ctx, &site, &found, id)?;

@@ -26,7 +26,7 @@ import { activationBusy } from "../api/oneActivation";
 import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
 import { featureRead } from "./partialMode";
-import { notifyActivation, notifyActivationOf, notifyInstall } from "./notices";
+import { notifyActivation, notifyActivationOf, notifyInstall, notifyOnceWarnings } from "./notices";
 import { heldWhy } from "../crucible/linked";
 import { blockedLine } from "./RuntimeFailure";
 import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
@@ -292,6 +292,7 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
       toast.ok(r.mode === "vanilla" ? t("shell.play.startingVanilla") : r.mode === "no-mods" ? t("shell.play.startingNoMods") : t("shell.gameState.starting"),
         r.backup ? t("shell.play.savesBackedUp") : r.via === "direct" ? t("shell.play.directly") : t("shell.play.throughSteam"));
       notifyActivation(r.activation);
+      if (r.onceWarnings?.length) void notifyOnceWarnings(gameId, r.onceWarnings);
     },
     // the re-apply before the start may have kept copies even when the start then failed; a mod changed in its Library
     // folder is named, with "Use the changed files" and Play again
