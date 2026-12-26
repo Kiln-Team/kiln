@@ -65,6 +65,7 @@ fn versions() {
 fn mod_versions() {
     let names: Vec<String> = named("mod-version");
     assert!(names.len() >= 6, "{names:?}");
+    assert!(names.iter().any(|name| name == "mod-version-waiting.json"));
     for name in names {
         let v: ModVersion = check(
             &name,
