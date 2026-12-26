@@ -675,9 +675,9 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         return Some(ix);
     }
     let r = (|| -> std::result::Result<(), String> {
-        let bytes = loose.iter().try_fold(total, |sum, (_, path)|
+        let packed_bound = loose.iter().try_fold(total, |sum, (_, path)|
             std::fs::metadata(path).map(|m| sum.saturating_add(m.len()))).map_err(|e| e.to_string())?;
-        crate::mod_size::room(out_zip, bytes, 0, false, 1).map_err(|e| e.message)?;
+        crate::mod_size::room(out_zip, packed_bound, 0, false, 1).map_err(|e| e.message)?;
         let f = std::fs::File::create(out_zip).map_err(|e| e.to_string())?;
         let mut w = zip::ZipWriter::new(f);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
