@@ -247,7 +247,11 @@ const stand = {
   analyze: (job) => {
     const parts = job.files.map((f, i) => {
       const name = f.name ?? `file${i}`;
-      const rec = dataFile(`f${i + 1}`, name, { type: specs.get(f.sha256)?.type === 'pe' ? 'pe' : 'zip', size: f.size });
+      // Both uploads from build(), including the bare DLL, are ZIPs. The analyzer reports
+      // whether it opened an archive. An omitted result now correctly holds it as unreadable.
+      const spec = specs.get(f.sha256);
+      if (spec?.type !== 'zip' || !spec.files.length) throw new Error(`no fixture inventory for ${name}`);
+      const rec = dataFile(`f${i + 1}`, name, { type: 'zip', size: f.size, archive: { opened: true, entries: spec.files.length } });
       rec.sha256 = f.sha256;
       return rec;
     });
@@ -424,6 +428,10 @@ async function publish(spec) {
     const v = (await api('GET', `/mod-versions/${id}`, { token: project.token })).json;
     const state = v?.version?.state ?? v?.state;
     seen = `${state} ${v?.version?.stateReason ?? v?.stateReason ?? ''}`;
+    if (v?.version?.waitingForSpace || v?.waitingForSpace) {
+      seen = 'checking (waiting for disk space)';
+      return false;
+    }
     // a native mod waits for a person: here staff publishes the packed DLL, as they would
     if (state === 'held' && spec.raw && !approved) {
       approved = true;
@@ -534,7 +542,7 @@ const run = (command, args, options) => new Promise((resolve) => {
   c.on('error', (e) => resolve({ code: 1, out: String(e), stdout }));
 });
 say('building the launcher\'s tests');
-const built = await run('cargo', ['test', '-p', 'kiln-launcher-lib', '--features', 'mod-updates,runtime-fetch,sfi', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
+const built = await run('cargo', ['test', '--locked', '--no-fail-fast', '-p', 'kiln-launcher-lib', '--features', 'mod-updates,runtime-fetch,sfi', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
 let binary = null;
 const errors = [];
 for (const line of built.stdout.split('\n')) {
