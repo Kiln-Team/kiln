@@ -73,6 +73,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |
+| [nightlight.md](nightlight.md) | kiln.nightlight / NightLight, ClientNightLight (Kiln.Vfx): how dark the night is drawn, torches aside (since 0.2.0-dev.33.34, mod API 0.2.79) |
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |
 | [skills.md](skills.md) | kiln.skills: the game's skill tree for mods, and Kiln talent trees |
 | [spawn.md](spawn.md) | kiln.spawn: create and destroy entities from templates (creatures, item drops, props) |
@@ -87,6 +88,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [types.md](types.md) | kiln.types: the game's types, systems, events and components by name |
 | [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Kiln.Ui (0.2.0-dev.33.3): remembered window corners and the saved placement before showing, the hardened title state behind `UiWindow.Title` / `TitleNote`; the joined client's views and recipe-list marks (not in this version) |
 | [ui.md](ui.md) | kiln.ui, native side: window size constraints, the main menu's footer line, overlay images, looks and fonts, drag and drop, docking, popup panels and slot subscriptions (the managed guide is [../ui.md](../ui.md)) |
+| [ui-native.md](ui-native.md) | kiln.ui.native / `Ui.NativePanel` (Kiln.Ui, client, since Kiln 1.0): callbacks inside chosen parts of the game's own UI on `[ClientMainThread]`, native game widgets, automatic widget/key-hint/keyboard clean-up, draw order, and native recorded draw lists with zero C# calls per frame |
 | [vfx-cook.md](vfx-cook.md) | VFX blocks: the builder |
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
@@ -101,7 +103,7 @@ row above and grows its own page.
 |---|---|
 | [../ui.md](../ui.md#values-in-the-games-own-ui-dev28) | kiln.ui.values / `Ui.Values` (in-core, client): values in the game's own UI, tooltip lines in Kiln's Item details window, the slots of each UI frame; the player-UI stage for 09 |
 | [queries.md](queries.md) | `Kiln.Queries`: voxel rays, ground below a point, voxel line of sight, entity origins in a sphere or box; the shared ray budget |
-| [terrain.md](terrain.md) | `Kiln.Terrain`: bounded terrain overlays (a vein, a mound, a tunnel) applied once per world with a ledger of owned blocks; managed only, over kiln.build Guide: [modding/terrain-tiles.md](../modding/terrain-tiles.md). |
+| [terrain.md](terrain.md) | `Kiln.Terrain`: bounded terrain overlays (a vein, a mound, a tunnel) applied once per world with a ledger of owned blocks, terrain damage blasts, and biome reads (`Biomes`, `terrain.biome_map`); managed only, over kiln.build and kiln.assets. Guide: [modding/terrain-tiles.md](../modding/terrain-tiles.md). |
 | [boot.md](boot.md) | kiln.boot (in-core): `Mod.OnBoot`'s one generation per process; the table, the collector contract (bind, prepare, destroy), `activation_fault`, exit code 0x4B01, `state/boot.json` |
 | [creature-control.md](creature-control.md) | kiln.creature_control / CreatureControl: the one broker that owns a controlled creature body's AI-off layer and SteeringAgent; leases for pets, mounts, vehicles and NPC brains |
 | [systems.md](systems.md) | `Kiln.Systems` / kiln.world v4: Before, After and Replace on the game's own ECS programs, per slice or per entity; entity views, write events, attribute formulas |
@@ -135,7 +137,7 @@ row above and grows its own page.
 | [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted worlds only (a joined client is refused with reason `session`); the server checks and pays the Runes; one request at a time, confirmed by the hosted world (since mod API 0.2.37) |
 | [items.md](items.md#from-a-joined-client-since-020-dev3213) | kiln.items.client / `ClientItems` (Kiln.Items, since 0.2.0-dev.32.13): a game client's own view of inventories (read, find, container names, positions) and the local player's item moves sent through the game's own client request path, so they work on any server; the server checks and runs each move; paced one per 100 ms |
 | [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
-| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.world_image` (since 0.2.0-dev.32.14) |
+| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted) or, since 1.0, with a mod's own PNG or pixels (`SetPng`, `SetPixels`, `Render.CreateTextureFromPng`), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image` (since 0.2.0-dev.32.14) |
 | [world-faces.md](world-faces.md) | `Render.CreateFaces` / kiln.render v7 `faces_*` (Kiln.Ui, client): owner-scoped batches of translucent faces in the world (`WorldFace`, `WorldFace.CellSide` for voxel sides), drawn by Kiln's overlay at every frame and tested against the game's scene depth (read at its upscaler pass), with a per-frame face budget; `Render.CreateRings`: circles that lie on the ground, slopes and walls (since 0.2.0-dev.33.27); capabilities `ui.world_faces`, `ui.world_faces.depth` (since 0.2.0-dev.32.16) |
 | [client-build-cursor.md](client-build-cursor.md) | kiln.client.build_cursor / `BuildCursor` (Kiln.Ui, client, since 0.2.0-dev.32.16): a mod's session-scoped target (world position and surface normal) for the game's own building cursor: the hammer's shapes and held props are placed there instead of under the crosshair; the server judges the placement as always |
 | [gameplay-hammer.md](gameplay-hammer.md) | kiln.gameplay.hammer / `HammerMaterials` (Kiln.Gameplay, server, since 0.2.0-dev.32.16): a voxel material per player for the game's own hammer placements (any terrain or building material the game defines) |
@@ -154,7 +156,7 @@ row above and grows its own page.
 | [creature-attack-speed.md](creature-attack-speed.md) | `CreatureAttackSpeed.Set` / `Clear` (Kiln.Combat): an attack multiplier for one creature's arsenal attacks; players use [ActionSpeed](combat.md#action-speed). Guide: [modding/creature-attack-speed.md](../modding/creature-attack-speed.md). |
 | [creature-model.md](creature-model.md) | The model a living creature is drawn with: `CreatureRef.Model` (Kiln.Creatures, server), `CreatureModels.TryGet` and `CreatureModelChangedEvent` (Kiln.Visuals, every game that draws). |
 | [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a point, and the world's preferred respawn altar (`Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`: one per world, shared by every player); server tick. Guide: [modding/villager-walk-and-travel.md](../modding/villager-walk-and-travel.md). |
-| [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client support for mod files (`assets.disk_container`, the Windows 11 default since 0.2.0-dev.33.20) and the wired DualSense: `PadRumble` over USB and its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
+| [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client support for mod files (`assets.disk_container`, the Windows 11 default since 0.2.0-dev.33.20) and the wired DualSense: `PadRumble` over USB, its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`) and its adaptive triggers (`PadTriggers`; `ui.pad_triggers.usb`, `ui.pad_triggers.game`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
 
 ### Service pages added with the character editor (dev.33.17, experimental)
 
@@ -244,6 +246,11 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
+and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
+clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses
+`Client.TryGetCharacter`, `Client.TryGetOtherPlayers` or `ClientWeather`. Without such a mod, and until a native mod calls
+the read itself, the service hooks, follows and samples nothing for it.
 One more is the core's own, resolves through the services' `KilnApi` only, and nobody may publish it:
 `kiln.internal.tickstats` (`native/core/src/tickstats_internal.h`, since 0.2.0-dev.32.9): a service adds a section to the
 server world's tick-stats.jsonl line (`add_section(owner, key, fn, user, &handle)`; fn writes one JSON object once a

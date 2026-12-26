@@ -25,8 +25,8 @@ use std::path::{Path, PathBuf};
 
 pub const REPORT_KIND: &str = "kiln.pack-check";
 pub const REPORT_FORMAT: u32 = 1;
-/// A pack's files together (Crucible's limit; DESIGN.md 6.1).
-pub const MAX_PACK: u64 = 2 * 1024 * 1024 * 1024;
+/// The largest local pack the launcher can check.
+pub const MAX_PACK: u64 = crate::mod_size::PACK;
 /// A code file larger than this is listed, not parsed.
 const MAX_SCAN: u64 = 64 * 1024 * 1024;
 const MAX_FINDINGS: usize = 1000;
@@ -267,16 +267,15 @@ fn is_sha256(s: &str) -> bool {
 /// How many entries a zip reader may list, read before the zip crate builds its table of every entry: a few MB of
 /// central directory can claim millions of entries. The zip crate tries each end record in reach of the file's end (one
 /// that does not parse gives way to an earlier one), so this is the largest claim of them all, not the last one's. Where
-/// an end record has a field at its limit, the crate may count from a zip64 record instead (wherever its locator
-/// points), so then every central directory header in the file is counted: no reader lists more. None when no end
-/// record is found.
+/// the end record names ZIP64, take its counts too. An ambiguous locator needs the slower upper bound from
+/// counting all central directory headers. None when no end record is found.
 pub fn claimed_entries(path: &Path) -> Option<u64> {
     use std::io::{Read, Seek, SeekFrom};
     const END: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     // the zip crate looks back a 64 KiB comment and an end record from the end (a little more here)
-    let tail = len.min(65_536 + 22 + 64);
+    let tail = len.min(65_536 + 22 + 76);
     f.seek(SeekFrom::Start(len - tail)).ok()?;
     let mut b = vec![0u8; tail as usize];
     f.read_exact(&mut b).ok()?;
@@ -286,8 +285,21 @@ pub fn claimed_entries(path: &Path) -> Option<u64> {
     for at in (0..b.len().saturating_sub(21)).filter(|&i| b[i..i + 4] == END) {
         let (on_disk, n) = (word(at + 8), word(at + 10));
         found = true;
-        if on_disk == 0xffff || n == 0xffff || dword(at + 12) == u32::MAX || dword(at + 16) == u32::MAX {
-            zip64 = true; // its counts may be placeholders: the headers count below
+        if on_disk == 0xffff || n == 0xffff || dword(at + 12) == u32::MAX || dword(at + 16) == u32::MAX
+            || at >= 20 && b[at-20..at-16] == *b"PK\x06\x07" {
+            // The usual ZIP64 end record immediately precedes the locator. Only trust its count when the
+            // offsets agree. Ambiguous or older records still get the conservative signature scan below.
+            if at >= 76 && b[at-20..at-16] == *b"PK\x06\x07" && b[at-76..at-72] == *b"PK\x06\x06" {
+                let long = |i: usize| u64::from_le_bytes(b[i..i+8].try_into().unwrap());
+                let pos = len - tail + at as u64 - 76;
+                if long(at-12) == pos && long(at-72) == 44 && long(at-36).checked_add(long(at-28)) == Some(pos) {
+                    if on_disk != 0xffff { most = most.max(on_disk); }
+                    if n != 0xffff { most = most.max(n); }
+                    most = most.max(long(at-52)).max(long(at-44));
+                    continue;
+                }
+            }
+            zip64 = true;
         } else {
             most = most.max(on_disk).max(n);
         }
@@ -316,7 +328,7 @@ fn central_headers(f: &mut std::fs::File) -> Option<u64> {
             Err(_) => return None,
         };
         let end = kept + got;
-        n += buf[..end].windows(4).filter(|w| *w == HEADER).count() as u64;
+        n += memchr::memmem::find_iter(&buf[..end], &HEADER).count() as u64;
         // the last three bytes may begin a header the next read ends (counted then, never twice)
         kept = end.min(3);
         buf.copy_within(end - kept..end, 0);
@@ -336,7 +348,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         Input::Pack(p) => {
             match std::fs::metadata(p) {
                 Ok(m) if m.len() > MAX_PACK => {
-                    out.error("size", format!("the pack is {} bytes: at most 2 GiB", m.len()));
+                    out.error("size", format!("the pack is {} bytes: at most {} GiB", m.len(), MAX_PACK >> 30));
                     None
                 }
                 Ok(_) => Some(p.to_path_buf()),
@@ -369,7 +381,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         Input::Stored { .. } => None,
     });
     let mut report = CheckReport {
-        format: REPORT_FORMAT, kind: REPORT_KIND, tool: "kiln-manage", version: crate::VERSION, ok: false, complete: read.is_some(),
+        format: REPORT_FORMAT, kind: REPORT_KIND, tool: "kiln-manage", version: crate::version(), ok: false, complete: read.is_some(),
         pack: index.as_ref().map(|ix| PackInfo {
             id: ix.id.clone(), name: ix.name.clone(), version: ix.version.clone(),
             sha256: matches!(input, Input::Pack(_)).then(|| read.map(|r| r.sha256.clone())).flatten(),
@@ -623,7 +635,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         }
     }
     if total > MAX_PACK {
-        out.error("size", format!("the pack's files are {total} bytes: at most 2 GiB"));
+        out.error("size", format!("the pack's files are {total} bytes: at most {} GiB", MAX_PACK >> 30));
         ok = false;
     }
     // with the mods it links to, a pack holds to the same limits as if it carried them: the files' sizes before one is
@@ -631,7 +643,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     let linked = pointed.keys().fold(0u64, |n, (_, size)| n.saturating_add(*size));
     let fits = linked == 0 || total.saturating_add(linked) <= MAX_PACK;
     if !fits && total <= MAX_PACK {
-        out.error("size", format!("the pack and the mods it links to are {} bytes together: at most 2 GiB", total.saturating_add(linked)));
+        out.error("size", format!("the pack and the mods it links to are {} bytes together: at most {} GiB", total.saturating_add(linked), MAX_PACK >> 30));
     }
     ok &= fits;
     // the parts of each kiln.nexus file, for the zip: (path in it, file)
@@ -663,6 +675,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         return Some(ix);
     }
     let r = (|| -> std::result::Result<(), String> {
+        crate::mod_size::room(out_zip, total, 0, false, 1).map_err(|e| e.message)?;
         let f = std::fs::File::create(out_zip).map_err(|e| e.to_string())?;
         let mut w = zip::ZipWriter::new(f);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -706,7 +719,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             }
             w.start_file(to.as_str(), packed).map_err(|e| e.to_string())?;
             std::io::copy(&mut std::fs::File::open(p).map_err(|e| e.to_string())?, &mut w).map_err(|e| e.to_string())?;
-            // Crucible's sandbox lets no file grow past 3 GiB, and one more mod's file is at most 512 MiB
+            // Check between mods, allowing room for the last file written.
             if std::fs::metadata(out_zip).map_err(|e| e.to_string())?.len() > MAX_PACK + MAX_FILE {
                 return Err(format!("the pack and the mods it links to are more than {} packed", mib(MAX_PACK)));
             }
@@ -916,6 +929,7 @@ impl Nested {
             return Err(too_many());
         }
         let f = std::fs::File::open(pkg).map_err(|e| Shut::Unreadable(e.to_string()))?;
+        let allowance = crate::mod_size::expanded(f.metadata().map_err(|e| Shut::Unreadable(e.to_string()))?.len());
         let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
         // the count the table holds, whatever the end record said
         if self.entries.saturating_add(a.len() as u64) > entries {
@@ -928,6 +942,9 @@ impl Nested {
                 return Err(Shut::Limits(format!("an entry declares {size} bytes, more than {} a file", mib(file))));
             }
             total = total.saturating_add(size);
+        }
+        if total > allowance {
+            return Err(Shut::Limits(crate::mod_size::too_large(allowance).message));
         }
         if self.expanded.saturating_add(total) > expanded {
             return Err(Shut::Limits(format!("the pack's packages unpack to more than {} together", mib(expanded))));
@@ -1252,7 +1269,7 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out, serv
     use crate::manifest::RunSide;
     use crate::resolver::{Candidate, Environment, ModState, resolve};
     use pack::Need;
-    let kiln = opts.kiln.clone().unwrap_or_else(|| crate::VERSION.to_string());
+    let kiln = opts.kiln.clone().unwrap_or_else(|| crate::version().to_string());
     let api = opts.api.clone().unwrap_or_else(|| crate::profile::KILN_API.to_string());
     let mut seen = BTreeSet::new();
     let (admin, component) = crate::runtime_parts::bundled_admin()?;
@@ -1371,6 +1388,7 @@ fn data_conflicts(ix: &PackIndex, root: &Path, opts: &CheckOptions) -> (Vec<Data
 }
 
 /// kiln lint on the layer with the pack's Kiln mods as its profile (DESIGN.md 6.1). Errors block; warnings show.
+/// The errors about one broken block (KL314, KL327) warn: the game leaves that block out and loads the rest.
 fn lint_layer(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
     let Some(l) = &ix.layer else { return };
     let layer = root.join(&l.path);
@@ -1383,9 +1401,10 @@ fn lint_layer(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
     let rep = crate::lint::lint_paths(&[layer], &lo);
     let prefix = format!("{}/", root.display());
     for d in rep.diagnostics {
+        let left_out = d.code == crate::lint::codes::BLOCK_REF || d.code == crate::lint::codes::BLOCK_COOK;
         let level = match d.severity {
-            crate::lint::Severity::Error => Level::Error,
-            crate::lint::Severity::Warning => Level::Warning,
+            crate::lint::Severity::Error if !left_out => Level::Error,
+            crate::lint::Severity::Error | crate::lint::Severity::Warning => Level::Warning,
             _ => continue,
         };
         if d.code == crate::lint::codes::DATA_CONFLICT {

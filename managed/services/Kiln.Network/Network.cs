@@ -61,6 +61,7 @@ public interface INetMessage<TSelf> where TSelf : INetMessage<TSelf>
     /// <param name="r">The reader positioned at the start of the body.</param>
     /// <returns>The decoded message.</returns>
     /// <exception cref="NetFormatException">The body is truncated or has a bad value.</exception>
+    /// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
     static abstract TSelf Decode(ref NetReader r);
 }
 
@@ -68,12 +69,14 @@ public interface INetMessage<TSelf> where TSelf : INetMessage<TSelf>
 /// <typeparam name="T">The message type.</typeparam>
 /// <param name="reader">The reader positioned at the start of the body.</param>
 /// <returns>The decoded message.</returns>
+/// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
 public delegate T NetDecoder<T>(ref NetReader reader);
 
 /// <summary>Handles a message whose id has no registered type, with its body as raw bytes (see <see cref="NetChannel.OnRaw"/>).</summary>
 /// <param name="context">Who sent the message and how to answer.</param>
 /// <param name="messageId">The message id the sender used.</param>
 /// <param name="body">The message body. The span is only valid during the call; copy what you need to keep.</param>
+/// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
 public delegate void NetRawHandler(NetContext context, ushort messageId, ReadOnlySpan<byte> body);
 
 /// <summary>A connection: on the server, one client; on a client, the server (<see cref="IsServer"/>).</summary>
@@ -165,6 +168,7 @@ public sealed class NetPeer
     internal DateTime? InGameSince;
     internal DateTime? HeldSince;  // server role: its Gameplay Ready waits in the gate (docs/kiln/network.md)
     internal DateTime? DefinitionsSince;  // server role: Kiln-only entities wait for its content ack
+    internal DateTime? DefinitionsDeferred;  // ... when its game first answered "deferred" (still loading): the longer wait counts from it
     internal bool Cleared;                // server role: kiln.net sends it Kiln-only entities (withhold_set off)
     internal uint ClearedTemplates;       // ... of the Kiln-only templates there were at its last clear
     internal DateTime? KickAt;
@@ -216,10 +220,19 @@ public sealed class NetContext
     /// <see cref="NetDirection.ToClient"/> when it is handled on a client.</summary>
     public NetDirection Direction { get; }
 
-    /// <summary>The sending player's entity (server side).</summary>
-    public EntityId Player => Sender.Player;
+    /// <summary>The sending player's entity (server side; on a client only for a message that came over hidden lines,
+    /// <see cref="OverHiddenLines"/>, where it is <see cref="EntityId.None"/> when this game does not know it).</summary>
+    public EntityId Player => HiddenSender ?? Sender.Player;
 
-    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel.</summary>
+    /// <summary>True when the message came over hidden chat lines (<see cref="NetChannel.UseHiddenLines"/>): another
+    /// player's game sent it, not the server, and any program on their PC could have. Trust it as little as anything a
+    /// stranger sends. Since 1.0.</summary>
+    public bool OverHiddenLines => HiddenSender is not null;
+
+    internal EntityId? HiddenSender { get; init; }
+
+    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel. A reply to a message that came over
+    /// hidden lines (<see cref="OverHiddenLines"/>) goes to every player.</summary>
     public bool Reply<T>(T message) where T : notnull => Channel.SendTo(Sender, message);
 }
 
@@ -428,6 +441,17 @@ public sealed class NetChannel : IDisposable
     public bool ReachesServer => !Closed && NetEngine.ServerLink is { State: NetPeerState.Ready } link && link.HasChannel(Name);
 
     /// <summary>Receives every message of this channel whose id has no registered type (raw bytes).</summary>
+    /// <remarks>
+    /// A body can be longer than what was sent. The game's own transport pads every frame with zeros to a multiple of 4
+    /// bytes, and Kiln cuts that off only where a message went in several frames: a message that fits one frame can arrive
+    /// with up to 3 zero bytes after your content, in a world the player hosts too. Only the lab transport does not pad, so a
+    /// test there does not show it. The same holds for your own decoder (<c>Register</c> with a codec, or
+    /// <see cref="INetMessage{TSelf}"/>); <c>RegisterJson</c> cuts it itself.
+    /// <para>So: know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as
+    /// padding instead of refusing the body for being longer. For an optional last field, ask whether
+    /// <see cref="NetReader.Remaining"/> holds its size, not for <see cref="NetReader.End"/>; a field of 3 bytes or less can
+    /// still be read out of the padding, so let zero mean that it is not there.</para>
+    /// </remarks>
     public NetChannel OnRaw(NetRawHandler handler)
     {
         lock (NetEngine.Lock)
@@ -440,9 +464,48 @@ public sealed class NetChannel : IDisposable
         return this;
     }
 
+    // ---- without the mod on the server ----
+
+    private volatile bool _hiddenLines;
+
+    /// <summary>Asks that this channel reaches the other players' games when the server cannot carry it: a server without
+    /// Kiln, or one without this channel. Then <see cref="SendToServer{T}"/> sends to every other player who has the mod,
+    /// over hidden chat lines (<c>HiddenLines</c> in Kiln.Chat), and their handlers for messages to a client run
+    /// (<see cref="NetDirection.ToClient"/> or <see cref="NetDirection.Both"/>), with <see cref="NetContext.OverHiddenLines"/>
+    /// true. No handler written for the server runs anywhere. A <see cref="NetContext.Reply{T}"/> to such a message goes to
+    /// every player. On a server that has the channel nothing changes.
+    /// <para>Hidden is not secret: every player's game gets these lines and any program on those PCs can read them or send
+    /// their own. Send nothing private. A message and its header must fit 4096 bytes, and a game sends only a few lines a
+    /// second, so keep such messages small and rare.</para>
+    /// <para>Client side; harmless on a server. Since 1.0.</para></summary>
+    /// <returns>This channel.</returns>
+    /// <example><code>
+    /// var ch = Network.Channel("mymod:pings", "1", required: false).UseHiddenLines()
+    ///     .Register&lt;Ping&gt;((ping, ctx) => ShowPing(ping, ctx.Player), NetDirection.Both);
+    /// ch.SendToServer(new Ping());  // to the server, or to the other players when it has no such mod
+    /// </code></example>
+    public NetChannel UseHiddenLines()
+    {
+        _hiddenLines = true;
+        NetHiddenFallback.Ask();
+        return this;
+    }
+
+    /// <summary>Whether <see cref="UseHiddenLines"/> was called on this channel. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public bool UsesHiddenLines => _hiddenLines;
+
+    /// <summary>Client side: <see cref="SendToServer{T}"/> goes over hidden lines to the other players now, because the
+    /// server cannot carry this channel. False on a server that has it, during the handshake, and out of a game. Whether the
+    /// lines leave also depends on <c>HiddenLines.Status</c>. Any thread. Since 1.0.</summary>
+    [ClientOnly]
+    [AnyThread]
+    public bool SendsOverHiddenLines => NetHiddenFallback.Applies(this, NetEngine.ServerLink);
+
     // ---- sending ----
 
-    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel.</summary>
+    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel (with
+    /// <see cref="UseHiddenLines"/> it then goes to the other players, and false means it could not).</summary>
     [ClientOnly]
     [AnyThread]
     public bool SendToServer<T>(T message) where T : notnull => NetEngine.SendToServer(this, Encode(message));

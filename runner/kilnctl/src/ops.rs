@@ -256,7 +256,7 @@ fn unit_running(unit: &str) -> bool {
     matches!(unit_state(unit).as_deref(), Some("active" | "activating" | "reloading" | "deactivating"))
 }
 
-fn log_path(inst: &Instance) -> PathBuf {
+pub(crate) fn log_path(inst: &Instance) -> PathBuf {
     let cfg = server::read_config(&inst.server_json()).ok();
     let dir = cfg.map(|c| c.log_dir).unwrap_or_else(|| "./logs".into());
     server::host_path(&inst.dir, &inst.prefix, &dir).join(server::LOG)
@@ -319,7 +319,7 @@ pub fn start(_inst: &Instance, _systemd: bool, _timeout: Duration) -> Result<()>
 }
 
 #[cfg(not(unix))]
-pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<()> {
+pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Option<kiln_manage::server::save_proof::Saved>> {
     bail!("{}", util::UNIX_ONLY)
 }
 
@@ -379,8 +379,12 @@ fn report_save(inst: &Instance, before: Option<SystemTime>) {
     }
 }
 
+/// Ok(Some): the world was saved, then the game hung while shutting down and was ended (kiln_manage::server::save_proof).
 #[cfg(unix)]
-pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
+pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_manage::server::save_proof::Saved>> {
+    use kiln_manage::server::save_proof::{self, End, Watch};
+    // `kilnctl run` may have been the first to end it
+    let ended_by_run = || save_proof::read_note(&inst.run_log(), &log_path(inst)).map(|n| n.save);
     let timeout = timeout.unwrap_or(inst.stop_timeout);
     let unit = inst.unit();
     let before = server::newest_file(&save_dir(inst)).map(|(_, t, _)| t);
@@ -391,30 +395,55 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
         util::run_status(Command::new("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
         println!("{} stopped after {:.1} s ({unit}: {})", inst.name, t0.elapsed().as_secs_f64(),
             unit_state(&unit).unwrap_or_else(|| "?".into()));
+        if let Some(save) = ended_by_run() {
+            println!("{}: {}", inst.name, save.hung_text());
+            return Ok(Some(save));
+        }
         report_save(inst, before);
-        return Ok(());
+        return Ok(None);
     }
     let Some(pid) = procs::find_server(&inst.prefix) else {
         println!("{} is not running", inst.name);
-        return Ok(());
+        return Ok(None);
     };
+    let run_id = procs::env_value(pid, "KILN_RUN_ID");
     let runner = wine::resolve(&inst.wine, &util::home())?;
+    let mut watch = Watch::new(&inst.dir, save_dir(inst), log_path(inst));
     procs::signal(pid, libc::SIGINT).with_context(|| format!("SIGINT to pid {pid}"))?;
     println!("SIGINT -> pid {pid}; waiting up to {} s for the save", timeout.as_secs());
-    if !procs::wait_gone(pid, timeout) {
-        let _ = procs::signal(pid, libc::SIGKILL);
-        let _ = runner.wineserver(inst).arg("-k").status();
-        bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
-    }
+    let hung = match save_proof::wait_end(pid, &|| procs::alive(pid), &mut watch, timeout) {
+        End::Itself => ended_by_run(),
+        End::Hung(save) | End::Late(Some(save)) => {
+            save_proof::write_note(&inst.run_log(), &save);
+            let _ = procs::signal(pid, libc::SIGKILL);
+            Some(save)
+        }
+        End::Late(None) => {
+            let _ = procs::signal(pid, libc::SIGKILL);
+            let _ = runner.wineserver(inst).arg("-k").status();
+            bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
+        }
+    };
     let exited = t0.elapsed();
-    wineserver_wait(&runner, inst, Duration::from_secs(30))?;
+    let waited = wineserver_wait(&runner, inst, Duration::from_secs(30));
+    if let Some(save) = hung {
+        if let Some(id) = run_id {
+            procs::end_wine_leftovers(&inst.prefix, &id);
+        }
+        println!("{} stopped after {:.1} s: {}", inst.name, t0.elapsed().as_secs_f64(), save.hung_text());
+        return Ok(Some(save));
+    }
+    waited?;
     println!("{} stopped: server exited after {:.1} s, wineserver gone after {:.1} s", inst.name, exited.as_secs_f64(), t0.elapsed().as_secs_f64());
     report_save(inst, before);
-    Ok(())
+    Ok(None)
 }
 
 pub fn status(inst: &Instance) -> Result<i32> {
     let pid = procs::find_server(&inst.prefix);
+    if pid.is_none() && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &log_path(inst)) {
+        println!("Last stop: {}", n.text());
+    }
     if pid.is_none() && let Some(stop) = crate::run::last_stop(inst) {
         println!("Last start stopped by Kiln: {}\n{}", stop.reason, stop.advice);
     }
@@ -434,9 +463,8 @@ pub fn status(inst: &Instance) -> Result<i32> {
         Some(p) => {
             let up = procs::uptime(p).map(human_duration).unwrap_or_else(|| "?".into());
             let bound = if procs::udp_inodes(inst.query_port).is_empty() { "not bound yet" } else { "bound" };
-            let ntsync = if procs::uses_ntsync(p) { "ntsync in use" } else { "no ntsync fd" };
-            println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}, {ntsync}",
-                state.unwrap_or_else(|| "?".into()), inst.query_port);
+            println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}", state.unwrap_or_else(|| "?".into()), inst.query_port);
+            println!("sync      {}", kiln_manage::wine_sync::running(p).text());
         }
         None => println!("server    stopped (UDP {}){}", inst.query_port, state.map(|s| format!(", last world state {s}")).unwrap_or_default()),
     }
@@ -535,14 +563,36 @@ fn backups(inst: &Instance) -> Vec<PathBuf> {
 /// generations, so the sidecars read after the world file always contain the generation of the world file in the
 /// archive. Restore with the server stopped: `tar -xzf <backup> -C <dir>`.
 pub fn backup(inst: &Instance) -> Result<PathBuf> {
+    // one with another prefix too (a host's panel started it): a restore is never taken back under a running server
+    let stopped = || {
+        if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
+            return Err(kiln_manage::Error::new(
+                kiln_manage::ErrorCode::Conflict,
+                format!("{} is running (pid {p})", inst.name),
+            ));
+        }
+        Ok(())
+    };
+    let running = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next());
+    if running.is_none() {
+        match kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped) {
+            Ok(Some(line)) => println!("note: {line}"),
+            Ok(None) => {}
+            Err(e) if e.code == kiln_manage::ErrorCode::Conflict && stopped().is_err() => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
     let save = save_dir(inst);
     if !save.is_dir() {
         bail!("no savegame folder yet ({})", save.display());
     }
-    if let Some(p) = procs::find_server(&inst.prefix) {
+    let running_now = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next());
+    if let Some(p) = running_now {
         println!("note: {} is running (pid {p}); a save the game is writing right now is retried", inst.name);
     }
     std::fs::create_dir_all(&inst.backup_dir)?;
+    // no restore, reset or settling of a cut restore moves the world while it is read; a start is not refused
+    let _world = kiln_manage::saves::server_backup_lock(&inst.backup_dir, &inst.name)?;
     let stamp = util::stamp(SystemTime::now());
     let mut file = inst.backup_dir.join(format!("{}-savegame-{stamp}.tar.gz", inst.name));
     let mut n = 1;
@@ -553,9 +603,19 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
     let with_data = kiln::kiln_dir(inst).join(KILN_DATA).is_dir();
     let args = backup_args(&file, &save, &inst.dir, with_data)?;
     for attempt in 1..=3 {
+        let journal = kiln_manage::saves::transient_state(&inst.dir);
         let st = Command::new("tar").args(&args).status().context("running tar")?;
         match st.code() {
             Some(0) => {
+                if with_data && (journal.is_none() || kiln_manage::saves::transient_state(&inst.dir) != journal) {
+                    if attempt < 3 {
+                        println!("Kiln's journal of temporary blocks was rewritten during the backup; retrying");
+                        std::thread::sleep(Duration::from_secs(2));
+                        continue;
+                    }
+                    println!("note: {}", kiln_manage::saves::TRANSIENT_KEPT_CHANGING);
+                }
+                kiln_manage::saves::flush_backup(&file)?;
                 let len = file.metadata().map(|m| m.len()).unwrap_or(0);
                 let what = if with_data { "savegame + kiln/data" } else { "savegame" };
                 println!("backup {} ({}, {what})", file.display(), human_size(len));
@@ -584,10 +644,15 @@ const KILN_DATA: &str = "data";
 fn backup_args(file: &Path, save: &Path, inst_dir: &Path, with_data: bool) -> Result<Vec<std::ffi::OsString>> {
     let parent = save.parent().context("savegame folder has no parent")?;
     let base = save.file_name().context("savegame folder name")?;
-    let mut a: Vec<std::ffi::OsString> = vec!["-czf".into(), file.into(), "--exclude=*.tmp-*".into()];
+    let mut a: Vec<std::ffi::OsString> = vec![
+        "-czf".into(),
+        file.into(),
+        "--exclude=*.tmp-*".into(),
+        "--exclude=*.before-restore-*".into(),
+    ];
     // tar stores a link as the link, which would leave the world out: followed when one of the two folders is one (as
     // kiln-manage's server/backup.rs does)
-    if save.is_symlink() || inst_dir.join("kiln").join(KILN_DATA).is_symlink() {
+    if kiln_manage::util::is_link(save) || kiln_manage::util::is_link(&inst_dir.join("kiln").join(KILN_DATA)) {
         a.push("-h".into());
     }
     a.extend(["-C".into(), parent.into(), base.into()]);
@@ -647,6 +712,23 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         stop(inst, None)?;
     }
     println!("== backup");
+    // A restore cut short right after moving savegame aside leaves save_dir missing: settle it first so the update
+    // backs up the real world rather than skipping the backup.
+    let stopped = || {
+        if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
+            return Err(kiln_manage::Error::new(
+                kiln_manage::ErrorCode::Conflict,
+                format!("{} is running (pid {p})", inst.name),
+            ));
+        }
+        Ok(())
+    };
+    if stopped().is_ok() {
+        let _held = crate::lock::hold()?;
+        if let Some(line) = kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped)? {
+            println!("note: {line}");
+        }
+    }
     // the one step of an update that may use the launcher's data root (a backup_dir inside it): the lock for that step
     let backup = if save_dir(inst).is_dir() { Some({ let _held = crate::lock::hold()?; backup(inst)? }) } else {
         println!("no savegame yet; nothing to back up");
@@ -918,6 +1000,47 @@ pub fn list() -> Result<()> {
 mod tests {
     use super::*;
 
+    /// A host's panel starts the server's exe itself, with a prefix of its own, after a launcher's restore was cut short:
+    /// `kilnctl backup` (a cron job) must not exchange the save folder under it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_backup_takes_no_cut_restore_back_under_a_running_server() {
+        let root = std::env::temp_dir().join(format!("kilnctl-backup-running-{}", std::process::id()));
+        let (server, aside) = (root.join("server"), root.join("backups/before-restore-20261224T000000Z"));
+        let _ = std::fs::remove_dir_all(&root);
+        for (dir, world) in [(&server, "the running server's"), (&aside, "from before the restore")] {
+            std::fs::create_dir_all(dir.join("savegame")).unwrap();
+            std::fs::write(dir.join("savegame/3ad85aea"), world).unwrap();
+        }
+        let (staged_sha, staged_size) = kiln_manage::hash::sha256_file(&server.join("savegame/3ad85aea")).unwrap();
+        let (before_sha, before_size) = kiln_manage::hash::sha256_file(&aside.join("savegame/3ad85aea")).unwrap();
+        let marker = serde_json::json!({
+            "backup": "b.tar.gz", "save": "savegame", "aside": aside,
+            "began": kiln_manage::util::now_unix(),
+            "known_save_files": [
+                {"rel": "3ad85aea", "size": before_size, "sha256": before_sha, "origin": "before"},
+                {"rel": "3ad85aea", "size": staged_size, "sha256": staged_sha, "origin": "staged"},
+            ],
+            "paths": [{"at": "savegame", "was": true}],
+        });
+        std::fs::write(server.join(".kiln-restore.json"), marker.to_string()).unwrap();
+        let inst = config::parse("backup-running", &root.join("instance.toml"), &format!("dir = {:?}\nbackup_dir = {:?}\nwine = \"system\"\n",
+            server.to_str().unwrap(), root.join("backups").to_str().unwrap()), &root).unwrap();
+        // ends when its input closes
+        let mut running = Command::new("sh").arg0("enshrouded_server.exe").args(["-c", "read x"]).current_dir(&server)
+            .stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let world = || std::fs::read_to_string(server.join("savegame/3ad85aea")).unwrap();
+        let made = backup(&inst);
+        let while_running = world();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        made.unwrap();
+        assert_eq!(while_running, "the running server's");
+        backup(&inst).unwrap();
+        assert_eq!(world(), "from before the restore");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn sample_bundle_deploy_preserves_opt_outs_when_new_defaults_require_them() {
         // Isolate DataDirs::locate in a child test process instead of changing this process's environment.
@@ -984,10 +1107,10 @@ mod tests {
     fn backup_args_save_then_kiln_data() {
         let a = backup_args(Path::new("/b/x.tar.gz"), Path::new("/srv/x/savegame"), Path::new("/srv/x"), true).unwrap();
         let a: Vec<String> = a.iter().map(|s| s.to_string_lossy().into_owned()).collect();
-        assert_eq!(a, ["-czf", "/b/x.tar.gz", "--exclude=*.tmp-*", "-C", "/srv/x", "savegame", "-C", "/srv/x", "kiln/data"]);
+        assert_eq!(a, ["-czf", "/b/x.tar.gz", "--exclude=*.tmp-*", "--exclude=*.before-restore-*", "-C", "/srv/x", "savegame", "-C", "/srv/x", "kiln/data"]);
         let b = backup_args(Path::new("/b/x.tar.gz"), Path::new("/elsewhere/save"), Path::new("/srv/x"), false).unwrap();
-        assert_eq!(b.len(), 6);
-        assert_eq!(b[5], "save");
+        assert_eq!(b.len(), 7);
+        assert_eq!(b[6], "save");
     }
 
     /// The archive of a linked save folder holds the world, not the link.
@@ -1024,6 +1147,9 @@ mod tests {
         std::fs::write(world.join("manifests/0000003007-1793770110.json"), b"{}").unwrap();
         std::fs::write(world.join("blobs/ab/ab12.json"), b"{}").unwrap();
         std::fs::write(world.join("blobs/ab/ab12.json.tmp-7-1"), b"partial").unwrap();
+        std::fs::create_dir_all(inst.join("kiln/data/spawn")).unwrap();
+        std::fs::write(inst.join("kiln/data/spawn/3ad85aea.json"), b"{}").unwrap();
+        std::fs::write(inst.join("kiln/data/spawn/3ad85aea.json.before-restore-20261224T000000Z"), b"{}").unwrap();
         let file = root.join("b.tar.gz");
         let st = Command::new("tar").args(backup_args(&file, &inst.join("savegame"), &inst, true).unwrap()).status().unwrap();
         assert!(st.success());
@@ -1032,7 +1158,9 @@ mod tests {
         assert!(list.lines().any(|l| l == "savegame/world0.ksd"), "{list}");
         assert!(list.lines().any(|l| l.ends_with("manifests/0000003007-1793770110.json")), "{list}");
         assert!(list.lines().any(|l| l.ends_with("blobs/ab/ab12.json")), "{list}");
+        assert!(list.lines().any(|l| l.ends_with("spawn/3ad85aea.json")), "{list}");
         assert!(!list.contains(".tmp-"), "{list}");
+        assert!(!list.contains(".before-restore-"), "{list}");
         let restore = root.join("restore");
         std::fs::create_dir_all(&restore).unwrap();
         assert!(Command::new("tar").arg("-xzf").arg(&file).arg("-C").arg(&restore).status().unwrap().success());

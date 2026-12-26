@@ -105,6 +105,7 @@ bool rd(uintptr_t p, void* out, size_t n) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t n) { return std::calloc(1, n ? n : 1); }
+void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { return near_alloc(target, n); }
 void StoreMutex::lock() {
     if (fake::watch_reset_lock) fake::reset_lock_probe.store(1);
     m_.lock();
@@ -170,6 +171,8 @@ void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
 void Registry::add(Entry) {}
 const Entry* Registry::get(uint32_t) const { return nullptr; }
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
 bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
     return true;

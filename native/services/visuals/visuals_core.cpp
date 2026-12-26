@@ -67,12 +67,14 @@ KilnVisualOverride normalized(const KilnVisualOverride& e) {
 // This thread's record of the colours its last ResolveEquipmentVisuals drew (see apply_preview_colors). Plain data, no
 // destructor: a thread that never resolves a coloured slot pays nothing.
 struct PreviewColorSlot {
+    uint32_t    source;
     uint32_t    color[3];
     const void* item_info;
     const void* dye_item_info;
 };
 struct PreviewColorStash {
     const void*      array;      // the resolved span's data: null = nothing stashed
+    uint32_t         entity;
     uint32_t         used_mask;  // bit j: slot j holds colours
     uint32_t         body_mask;  // bit k: body colour k (skin, eyebrow, eye) is the entity's (char-1b-body)
     uint32_t         body_color[3];
@@ -187,16 +189,18 @@ uint32_t body_color_winners(const EntityEffective& e, uint32_t colors[3]) {
 // Leaves the entity's body tints for the preview's AppearancePrefix (char-1b-body): the stash's array is set by the caller.
 void stash_preview_body(const VisualLayout& layout, const EntityEffective& ov) {
     PreviewColorStash& st = t_preview_stash;
+    st.entity = ov.entity_id;
     st.body_mask = 0;
     if (!layout.preview_valid || layout.preview_body_count == 0) return;
     st.body_mask = body_color_winners(ov, st.body_color);
 }
 
 // Leaves the slot's colours for the preview's AppearancePrefix (only a slot the world now draws with the copy).
-void stash_preview_color(const VisualLayout& layout, uint32_t idx, const KilnVisualColors& colors, const GameVisualSlot& slot) {
+void stash_preview_color(const VisualLayout& layout, uint32_t source, uint32_t idx, const KilnVisualColors& colors, const GameVisualSlot& slot) {
     if (!layout.preview_valid || idx >= layout.preview_record_count || idx >= kMaxEngineVisualSlots) return;
     PreviewColorStash& st = t_preview_stash;
     PreviewColorSlot& d = st.slots[idx];
+    d.source = source;
     d.color[0] = colors.color0;
     d.color[1] = colors.color1;
     d.color[2] = colors.color2;
@@ -481,16 +485,19 @@ void Store::rebuild_and_publish_locked() {
                 } else if (is_body_style_slot(s)) {
                     // an item or a hide goes through ResolveEquipmentVisuals; a gradient through the worker's tap
                     if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
+                    if (s == KILN_VISUAL_HAIR && mode == KILN_VISUAL_ITEM) eff.has_body_mask_item = true;
                     if (colored && mode != KILN_VISUAL_HIDE && arr[s].colors.color1 != 0) eff.has_hair_colors = true;
                 } else if (is_body_color_slot(s)) {
                     if (colored && mode == KILN_VISUAL_KEEP) eff.has_body_colors = true;
                 } else if (is_body_part_slot(s)) {
                     if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
+                    if (mode == KILN_VISUAL_ITEM) eff.has_body_mask_item = true;
                 }
             }
         }
         if (eff.has_body_colors) ++next->body_color_entities;
         if (eff.has_hair_colors) ++next->hair_color_entities;
+        if (eff.has_body_mask_item) ++next->body_mask_entities;
         next->entities.push_back(eff);
     }
     std::sort(next->entities.begin(), next->entities.end(),
@@ -501,6 +508,7 @@ void Store::rebuild_and_publish_locked() {
     active_count_.store(next->active_entries, std::memory_order_release);
     body_color_entities_.store(next->body_color_entities, std::memory_order_release);
     hair_color_entities_.store(next->hair_color_entities, std::memory_order_release);
+    body_mask_entities_.store(next->body_mask_entities, std::memory_order_release);
     if (old) retired_.push_back(old);
     reclaim_retired_locked();
 }
@@ -755,7 +763,12 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
     if (!out_pending) return false;
     out_pending->active = false;
     out_pending->body_only = false;
-    if (!layout.equipment_valid || active_count() == 0 || !mem.copy_in || !mem.copy_out ||
+    out_pending->placed_only = false;
+    out_pending->placed_hides = 0;
+    out_pending->placed_fits = 0;
+    out_pending->placed_entity = 0;
+    const PlacedMasksFn placed_masks = placed_masks_.load(std::memory_order_acquire);
+    if (!layout.equipment_valid || (active_count() == 0 && !placed_masks) || !mem.copy_in || !mem.copy_out ||
         !mem.current_entity_id || !mem.item_registry_find || !out_slots_ptr || !in_out_hide_mask || !params) {
         return false;
     }
@@ -770,11 +783,17 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
         return false;
     }
 
-    if (!copy_entity_effective(entity_id, &out_pending->ov)) return false;
+    const bool placed = placed_masks && placed_masks(entity_id, &out_pending->placed_hides, &out_pending->placed_fits,
+                                                     placed_masks_user_);
+    bool overridden = active_count() != 0 && copy_entity_effective(entity_id, &out_pending->ov);
     // An entity with only body tints still takes this resolve, for the preview's body records (the slots stay the game's).
-    const bool body_tints = layout.preview_valid && layout.preview_body_count > 0 && out_pending->ov.has_body_colors;
-    if (!out_pending->ov.has_any_equipment && !body_tints) return false;
-    out_pending->body_only = !out_pending->ov.has_any_equipment;
+    const bool body_tints = overridden && layout.preview_valid && layout.preview_body_count > 0 &&
+                            out_pending->ov.has_body_colors;
+    if (overridden && !out_pending->ov.has_any_equipment && !body_tints) overridden = false;
+    if (!overridden && !placed) return false;
+    out_pending->placed_entity = entity_id;
+    out_pending->placed_only = !overridden;
+    out_pending->body_only = overridden && !out_pending->ov.has_any_equipment;
 
     uint32_t orig_hide_mask = 0;
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(in_out_hide_mask), &orig_hide_mask, sizeof(orig_hide_mask), mem.user)) {
@@ -799,6 +818,28 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
     if (!pending.active) return;
     const EntityEffective& ov = pending.ov;
 
+    // The parts' own masks go on top of whatever the slots (the game's or the overrides') come to.
+    const auto tell_added = [&](uint32_t worn) {
+        if (placed_added_) placed_added_(pending.placed_entity, pending.placed_hides & ~worn, placed_masks_user_);
+    };
+    const auto placed_only_masks = [&] {
+        uint32_t mask = 0;
+        if (pending.placed_hides && mem.copy_in(reinterpret_cast<uintptr_t>(in_out_hide_mask), &mask, sizeof(mask), mem.user)) {
+            tell_added(mask);
+            mask |= pending.placed_hides;
+            (void)mem.copy_out(reinterpret_cast<uintptr_t>(in_out_hide_mask), &mask, sizeof(mask), mem.user);
+        }
+        if (pending.placed_fits && opt_out_blend_mask &&
+            mem.copy_in(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &mask, sizeof(mask), mem.user)) {
+            mask |= pending.placed_fits;
+            (void)mem.copy_out(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &mask, sizeof(mask), mem.user);
+        }
+    };
+    if (pending.placed_only) {
+        placed_only_masks();
+        return;
+    }
+
     GameVisualSpan span{};
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(out_slots_ptr), &span, sizeof(span), mem.user)) return;
     if (!span.data || span.count < layout.slot_count || layout.slot_count == 0 || layout.slot_count > kMaxEngineVisualSlots) {
@@ -809,6 +850,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
             t_preview_stash.array = span.data;
             stash_preview_body(layout, ov);
         }
+        placed_only_masks();
         return;
     }
 
@@ -852,7 +894,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         }
         if (shows && (o.flags & KILN_VISUAL_FLAG_COLORS) != 0 &&
             apply_colors(layout, mem, colors_, ov.colors[s], item_registry, &entry, &touched_slots)) {
-            stash_preview_color(layout, idx, ov.colors[s], entry);
+            stash_preview_color(layout, s, idx, ov.colors[s], entry);
         }
     }
 
@@ -920,6 +962,9 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         hide |= (1u << layout.visual_slot_indices[KILN_VISUAL_MAIN_HAND]);
     }
 
+    if (pending.placed_hides) tell_added(hide);
+    hide |= pending.placed_hides;
+    blend |= pending.placed_fits;
     (void)mem.copy_out(reinterpret_cast<uintptr_t>(in_out_hide_mask), &hide, sizeof(hide), mem.user);
     if (opt_out_blend_mask) {
         (void)mem.copy_out(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &blend, sizeof(blend), mem.user);
@@ -1013,12 +1058,12 @@ void Store::apply_equipment_visuals(const VisualLayout& layout, const VisualMemO
     }
 }
 
-uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
-                              const void* selections) {
+uint32_t apply_preview_colors(const Store& store, const VisualLayout& layout, const VisualMemOps& mem,
+                              uintptr_t out_records, const void* selections) {
     PreviewColorStash& st = t_preview_stash;
     const void* const array = st.array;
     const uint32_t    mask = st.used_mask;
-    const uint32_t    body_mask = st.body_mask;
+    uint32_t          body_mask = st.body_mask;
     st.array = nullptr;  // used once
     st.used_mask = 0;
     st.body_mask = 0;
@@ -1027,10 +1072,24 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
         return 0;
     }
 
+    // The tick thread can clear an owner between the two hooks, even with the very same
+    // selections and dye pointers. Check only this entity and only when the stash has colours.
+    EntityEffective current{};
+    if (!store.copy_entity_effective(st.entity, &current)) return 0;
+    if (body_mask) {
+        uint32_t colors[3]{};
+        body_mask &= body_color_winners(current, colors);
+        for (uint32_t k = 0; k < 3; ++k)
+            if (st.body_color[k] != colors[k]) body_mask &= ~(1u << k);
+    }
     uint32_t patched = 0;
     for (uint32_t j = 0; j < layout.preview_record_count; ++j) {
         if ((mask & (1u << j)) == 0) continue;
         const PreviewColorSlot& want = st.slots[j];
+        const uint32_t s = want.source;
+        const auto& colors = current.colors[s];
+        if (!current.has_slot[s] || !(current.slots[s].flags & KILN_VISUAL_FLAG_COLORS) ||
+            colors.color0 != want.color[0] || colors.color1 != want.color[1] || colors.color2 != want.color[2]) continue;
 
         // Still the item and the dye pointer the resolve left? (Something between the two calls may have changed the array.)
         GameVisualSlot now{};

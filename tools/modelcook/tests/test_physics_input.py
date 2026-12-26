@@ -110,17 +110,18 @@ class Sidecar(unittest.TestCase):
             (full({cloth_path("pin"): [1, -0.1, 0]}), c + ".pin[1]", "outside [0, 1]"),
             (full({cloth_path("pin"): [1, "0", 0]}), c + ".pin[1]", "not a number"),
             (full({cloth_path("pin"): [1, 0]}), c + ".pin", "2 values for 3 particles"),
-            (full({cloth_path("massKg"): 0}), c + ".massKg", "outside [0.001, 100]"),
-            (full({cloth_path("massKg"): 100.5}), c + ".massKg", "outside [0.001, 100]"),
-            (full({cloth_path("gravity"): 51}), c + ".gravity", "outside [0, 50]"),
-            (full({cloth_path("damping"): 1}), c + ".damping", "outside [0, 0.99]"),
-            (full({cloth_path("stiffness"): 0}), c + ".stiffness", "outside (0, 1]"),
-            (full({cloth_path("stiffness"): 1.01}), c + ".stiffness", "outside (0, 1]"),
+            (full({cloth_path("massKg"): 0}), c + ".massKg", "must be above 0"),
+            (full({cloth_path("massKg"): -1}), c + ".massKg", "must be above 0"),
+            (full({cloth_path("massKg"): 10 ** 400}), c + ".massKg", "32-bit float"),
+            (full({cloth_path("colliders", 0, "x"): -10 ** 400}), c + ".colliders[0].x", "32-bit float"),
+            (full({cloth_path("pin"): [1, 10 ** 400, 0]}), c + ".pin[1]", "outside [0, 1]"),
+            (full({cloth_path("gravity"): "9.81"}), c + ".gravity", "not a number"),
+            (full({cloth_path("damping"): False}), c + ".damping", "not a number"),
+            (full({cloth_path("stiffness"): float("inf")}), c + ".stiffness", "32-bit float"),
             (full({cloth_path("colliders"): {}}), c + ".colliders", "a list"),
             (full({cloth_path("colliders", 0, "type"): "box"}), c + ".colliders[0].type", "\"sphere\" or \"capsule\""),
-            (full({cloth_path("colliders", 0, "radius"): 0}), c + ".colliders[0].radius", "outside (0, 8]"),
-            (full({cloth_path("colliders", 0, "radius"): 8.5}), c + ".colliders[0].radius", "outside (0, 8]"),
-            (full({cloth_path("colliders", 0, "x"): "1"}), c + ".colliders[0].x", "not a finite number"),
+            (full({cloth_path("colliders", 0, "radius"): 0}), c + ".colliders[0].radius", "must be above 0"),
+            (full({cloth_path("colliders", 0, "x"): "1"}), c + ".colliders[0].x", "not a number"),
             (full({cloth_path("colliders", 0, "joint"): ""}), c + ".colliders[0].joint", "not a joint name"),
             (full({cloth_path("colliders", 0, "z"): ...}), c + ".colliders[0].z", "missing"),
             (full({cloth_path("colliders", 1, "b", "joint"): "spine"}), c + ".colliders[1].b.joint", "one joint"),
@@ -128,11 +129,9 @@ class Sidecar(unittest.TestCase):
             (full({cloth_path("colliders", 1, "a", "type"): "sphere"}), c + ".colliders[1].a.type", "not a field here"),
             (full({("models", "models/cape.glb", "chains", 0, "rootJoint"): ""}), CAPE + ".chains[0].rootJoint", "not a joint name"),
             (full({("models", "models/cape.glb", "chains", 0, "tipJoint"): "tail_0"}), CAPE + ".chains[0].tipJoint", "the root too"),
-            (full({("models", "models/cape.glb", "chains", 0, "particleMassKg"): 0.0001}), CAPE + ".chains[0].particleMassKg", "outside"),
-            (full({("models", "models/cape.glb", "chains", 0, "damping"): 0.995}), CAPE + ".chains[0].damping", "outside"),
-            (full({("models", "models/cape.glb", "chains", 0, "stiffness"): 0.5}), CAPE + ".chains[0].stiffness", "outside [1, 1e+06]"),
-            (full({("models", "models/cape.glb", "chains", 0, "bendStiffness"): 2e6}), CAPE + ".chains[0].bendStiffness", "outside"),
-            (full({("models", "models/cape.glb", "chains", 0, "particleRadius"): 1.5}), CAPE + ".chains[0].particleRadius", "outside [0, 1]"),
+            (full({("models", "models/cape.glb", "chains", 0, "particleMassKg"): 0}), CAPE + ".chains[0].particleMassKg", "must be above 0"),
+            (full({("models", "models/cape.glb", "chains", 0, "particleRadius"): -0.1}), CAPE + ".chains[0].particleRadius", "must be 0 or more"),
+            (full({("models", "models/cape.glb", "chains", 0, "particleRadius"): 70.0}), CAPE + ".chains[0].particleRadius", "u16 millimetres"),
             (full({("models", "models/cape.glb", "chains", 0, "length"): 3}), CAPE + ".chains[0].length", "not a field here"),
             (full({("models", "models/cape.glb", "sleeves"): []}), CAPE + ".sleeves", "not a field here"),
             ({"format": 1, "models": {"x.glb": {"cloth": [], "chains": []}}}, 'assets/physics.json: models["x.glb"]', "no cloth and no chain"),
@@ -140,6 +139,29 @@ class Sidecar(unittest.TestCase):
         for doc, field, text in cases:
             with self.subTest(field=field):
                 self.refused(doc, field, text)
+
+    def test_tuning_outside_known_ranges_warns_and_parses(self):
+        c = CAPE + ".cloth[0]"
+        ch = CAPE + ".chains[0]"
+        cases = [
+            (full({cloth_path("massKg"): 100.5}), c + ".massKg"),
+            (full({cloth_path("gravity"): 51}), c + ".gravity"),
+            (full({cloth_path("gravity"): -9.81}), c + ".gravity"),
+            (full({cloth_path("damping"): 1}), c + ".damping"),
+            (full({cloth_path("stiffness"): 0}), c + ".stiffness"),
+            (full({cloth_path("stiffness"): 1.5}), c + ".stiffness"),
+            (full({cloth_path("colliders", 0, "radius"): 8.5}), c + ".colliders[0].radius"),
+            (full({("models", "models/cape.glb", "chains", 0, "particleMassKg"): 0.0001}), ch + ".particleMassKg"),
+            (full({("models", "models/cape.glb", "chains", 0, "damping"): 0.995}), ch + ".damping"),
+            (full({("models", "models/cape.glb", "chains", 0, "stiffness"): 0.5}), ch + ".stiffness"),
+            (full({("models", "models/cape.glb", "chains", 0, "bendStiffness"): 2e6}), ch + ".bendStiffness"),
+            (full({("models", "models/cape.glb", "chains", 0, "particleRadius"): 1.5}), ch + ".particleRadius"),
+        ]
+        for doc, field in cases:
+            with self.subTest(field=field):
+                mp = P.parse(doc).get("models/cape.glb")
+                ws = P.warnings(mp)
+                self.assertTrue(any(w.startswith(field + ":") for w in ws), f"no warning for {field} in {ws}")
 
     def test_model_keys_are_paths_in_the_mod(self):
         entry = FULL["models"]["models/cape.glb"]
@@ -175,14 +197,19 @@ class Sidecar(unittest.TestCase):
             return {"type": "capsule", "a": {"x": i, "y": 0, "z": 0, "radius": 0.1}, "b": {"x": i, "y": 1, "z": 0, "radius": 0.1}}
         c = {"mesh": 0, "primitive": 0, "pin": [1]}
         # 32 spheres fit, a capsule counting two
-        P.parse({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(30)] + [capsule(99)])]}}})
-        self.refused({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(31)] + [capsule(99)])]}}},
-                     'assets/physics.json: models["a.gltf"].cloth[0].colliders', "33 spheres")
+        def ignored(cloth):
+            return P.ignored(P.parse({"format": 1, "models": {"a.gltf": {"cloth": cloth}}}).get("a.gltf"))
+        self.assertEqual(ignored([dict(c, colliders=[sphere(i) for i in range(30)] + [capsule(99)])]), [])
+        said = ignored([dict(c, colliders=[sphere(i) for i in range(31)] + [capsule(99)])])
+        self.assertEqual(len(said), 1)
+        self.assertIn('assets/physics.json: models["a.gltf"].cloth: the model\'s colliders come to 33 spheres', said[0])
         # two cloth entries with the same 20 colliders: the model's list holds each once
         two = [dict(c, colliders=[sphere(i) for i in range(20)]), dict(c, mesh=1, colliders=[sphere(i) for i in range(20)])]
         self.assertEqual(len(P.parse({"format": 1, "models": {"a.gltf": {"cloth": two}}}).get("a.gltf").colliders()), 20)
         two[1]["colliders"] = [sphere(i) for i in range(20, 33)]
-        self.refused({"format": 1, "models": {"a.gltf": {"cloth": two}}}, 'assets/physics.json: models["a.gltf"].cloth', "come to 33 spheres")
+        self.assertIn("come to 33 spheres", ignored(two)[0])
+        self.refused({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(256)])]}}},
+                     'assets/physics.json: models["a.gltf"].cloth', "256 colliders: a model's are counted in 8 bits")
 
     def test_a_model_has_physics_from_one_place(self):
         entry = FULL["models"]["models/cape.glb"]

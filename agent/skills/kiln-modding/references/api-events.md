@@ -176,3 +176,10 @@ cubed) and `MineAnyMaterial` (tools break any material, unbreakable included; `a
 `Rules.ToolRadiusAvailable` / `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`, `rules.mine_any`);
 without them the rules are denied (`toolRadiusUnavailable`, `mineAnyMaterialUnavailable`). Per-group values are the
 mod's: apply a rule set to each player of the group. Not yet seen in a running game.
+1.0+ movement: `PlayerRules.AirJumps` (jumps in the air per fall), `AirJumpSpeed` (m/s, least upward speed of one),
+`UpdraftsPerFlight` (1 = the game's) and `NoLandingRoll`; guards `RulesStatus.AirJumps` / `Updrafts` / `NoLandingRoll`.
+Glider rules include `GlideBoostRule.MinSpeed`, `DiveThrust`, `DiveMaxSpeed` and `GlideSteerRule.PullUpFactor`. `PlayerRules.GlideTurn` works with or without `GlideSteer`. `GlideTurnRule.Factor` sets the turn rate, `FactorWhileBack` overrides it while Back is held if set, and `DiveOnHeldForward` lets a player dive on take-off. Players without Kiln keep the game's controls.
+
+The server decides fast travel in 1.0 and later.
+`TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater`, `TravelWaitForGround`. Not yet seen in
+a running game.

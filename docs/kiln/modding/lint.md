@@ -423,12 +423,16 @@ impact/natives.json:3:14: warning KL208: a Kiln native is named "<modid>.<Name>"
 Fix: rename the native after your mod's id.
 
 ### KL210 clients-quests
-A quest in the game's journal (the default), dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
+A quest in the game's journal (the default), a guide there, dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
 boot from the mod's own files, and no server sends them, so a player without those files sees nothing. Error with `"clients": "none"` (or nothing, on side `server`) and with `"clients": "kiln"`.
 ```text
 kiln.mod.json:7:14: error KL210: this mod has a quest in the game's journal (the default), dialogue in the game's NPC menu or an NPC clone but says "clients": "none": a client builds them at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it). For a mod vanilla clients join, every quest says "journal": "chat" and every dialogue "native": false
 ```
-Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`.
+A journal guide (a `guides` entry, since 1.0) is the same, with its own message:
+```text
+kiln.mod.json:7:14: error KL210: this mod has a guide in the game's journal but says "clients": "kiln": a client builds its pages at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it)
+```
+Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`. A guide has no such form.
 
 ### KL211 clients-vfx
 Error. A block in the `vfx` or `materials` section, or a `vfx` field that names one (anything but `"game:<name>"` or a GUID), in a mod that doesn't say `"clients": "mod"`. A client builds a new VFX or material at boot
@@ -448,6 +452,7 @@ English for it, so a gap is a warning. Three findings share the code:
 
 A regional file (`pt-BR.json`) beside its main language's (`pt.json`) only has to hold what differs, so keys of `pt.json` count as its own. Files in
 `en-*` are not compared. Nested objects count as dotted keys (`{ "shop": { "buy": "" } }` is `shop.buy`).
+Keys under `config.` ([settings in the player's language](../config.md#settings-in-the-players-language)) do not trigger the stray-key hint when omitted from `en.json`, and a `locales/` folder holding only `config.` keys does not warn about a missing `en.json`; `config.` keys listed in `en.json` are still checked for missing translations.
 ```text
 locales/de.json:1:1: warning KL212: de.json has no text for 5 key(s) that en.json has: shop.sell, shop.close, count, tip, extra; a player in this language reads English for them
 locales/de.json:5:3: hint KL212: "shop.sel": en.json has no such key (a typo, or the English text is missing); did you mean "shop.sell"?
@@ -459,7 +464,8 @@ Fix: add the texts (or leave them to English on purpose and turn the rule off wi
 Warning. A server-loaded, data-only pack containing only `registry` sections declares a `clients` requirement different from the
 fields it edits. The strictest known field wins: server-only `loot`/`drops` (and since dev.32 `creatures`/`arsenals`) need
 `none`; client-needed live item/recipe values (and `perks.value`, `perks.armor.*`) suggest `kiln`; boot balance values or client-only fields require `mod` and matching client-side
-files/settings. Entry operations need at least `kiln`. The diagnostic suggests a value, not an automatic policy
+files/settings. Entry operations need at least `kiln`, and so do new texts for a game entry (a `gameTexts` edit of `lore`,
+`items`, `perks` or `buffs`). The diagnostic suggests a value, not an automatic policy
 change: `none` can deliberately admit vanilla clients with their vanilla UI/prediction numbers for existing-item
 and recipe tweaks. See [registry client requirements](registries/README.md#registry-only-packs-choosing-clients).
 
@@ -613,7 +619,7 @@ quests/tobin.json:21:9: warning KL313: npc tobin: the Survivors list shows this 
 
 ### KL314 block-reference
 
-Warning. A field of a `blocks/*.json` file names a block that no `blocks/*.json` file of the mod defines and the mod's code does not mention, or one of the wrong kind
+Warning; since 0.2.0-dev.33.31 an error where the game is certain to leave the block out: a missing state, and, in a mod with no code of its own (no source file, no DLL, and no project that compiles or references code from elsewhere), a name nothing defines or one of the wrong kind. `kiln pack` does not pack a mod with one of those errors, unless you say `--allow-left-out`. A field of a `blocks/*.json` file names a block that no `blocks/*.json` file of the mod defines and the mod's code does not mention, or one of the wrong kind
 (a status where an effect goes, stats where a look goes, an effect where a VFX goes, an effect where a button's `openWindow` goes). Kiln.Blocks refuses that block at load. A premade's key is fine (`"class": "sword"`), and `other-mod:name` is not checked. Enum-valued fields are no block names, whatever their key: a dig's `"strength": "soft"` is a `DigStrength`, not a strength block, and an affix roll's `"onFail": "downgrade"` is its cost rule (an effect's `onFail` list names effects, and is checked).
 A `vfx` field's `"game:<name>"` and GUIDs are [KL323](#kl323-vfx-reference)'s.
 An animation's `"then"` names a state of the same graph, not a block: one the graph lacks is said as a missing state (a graph from a premade or the game's has states the file doesn't show, so none is
@@ -689,7 +695,7 @@ blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters:
 ```
 
 ### KL322 vfx-texture
-Error. A particle's or material's PNG that Kiln refuses: both sides must be powers of two, from 4 to 2048 for a particle and to 4096 for a material. A file that isn't a PNG at all is [KL503](#kl503-not-png).
+Error or warning. A particle's or material's PNG: both sides must be powers of two, from 4 to 16384 (error). Larger than 2048 for a particle warns, with what it takes of the [texture pool](vfx.md#effect-textures) all mods share; larger than 4096 for a material warns because of memory and cook time. A file that isn't a PNG at all is [KL503](#kl503-not-png).
 ```text
 blocks/fx.json:5:54: error KL322: vfx/odd_6x8.png: 6x8 is not a power of two on both sides (Kiln refuses this block)
 ```
@@ -727,6 +733,13 @@ those particles draw as Kiln's own sprite, without the hook.
 kiln.mod.json:6:29: warning KL326: shaders/build/swirl.spv has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: ...
 ```
 Fix: `"dependencies": { "kiln": ">=0.2.0-dev.33.28" }`, or take the new values out of the hook and build the module again.
+
+### KL327 block-cook
+Error for a clip the glTF has no animation by the name of (a state's, a layer's, a blend's); a warning for a `clips` or `model` file that is not there, since your build may make it. An animation or body block of a `blocks/*.json` names something its cook needs and the mod does not have. A player's game cooks everything else and goes on without that block and what needs it, and its kiln.log says why. `kiln pack` does not pack such a mod, unless you say `--allow-left-out`. It asks once the mod is built, about the files that go into the package, so what only your build makes counts, and a mod that ships its own `assets/cooked` is not asked.
+```text
+blocks/fox.json:4:72: error KL327: animation fox-moves: models/fox.gltf has no animation "Wlak", so it cannot be cooked and the game goes on without the block; did you mean "Walk"?
+```
+Fix: use the animation's name as the file has it, or add the animation or the file. A block written in code is not checked.
 
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
@@ -766,7 +779,7 @@ Fix: add the dependency, name the material or pool as its mod defines it, or mak
 
 ### KL333 surface-texture
 A building surface's PNG (`surfaces`, or `surface` in `buildingMaterials` and `materialTweaks`), as each client's kiln.surfaces will cook it. Error: a size it refuses, not a power of
-two on both sides or outside 4 to 4096; the material then looks like Rough Stone. Warning: a greyscale normal map (flat), and an albedo or emissive tagged linear, which is read as
+two on both sides or outside 4 to 16384; the material then looks like Rough Stone. Warning: a side larger than 4096 (high memory and cook time), a greyscale normal map (flat), and an albedo or emissive tagged linear, which is read as
 sRGB colour. Info: a data map in colour (only its red is read), one tagged sRGB (its values are read as they are), 16 bits a channel (read at 8). A file that isn't there or isn't
 a PNG is [KL501](#kl501-file-missing) or [KL503](#kl503-not-png).
 ```text
@@ -1086,9 +1099,16 @@ Fix: correct the name (quick fix when a close match exists), or declare the inpu
 ### KL512 cook-unlisted
 Warning. A model or Impact step writes a file `assets.json` does not list, so kiln.assets never serves it.
 ```text
-assets/cook.json:10:40: warning KL512: this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it (cook with --update-manifest)
+assets/cook.json:10:40: warning KL512: this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it, and a .kiln whose cook at install adds it is refused (cook with --update-manifest, then pack)
 ```
 Fix: cook with `--update-manifest`. soundcook writes its own entries, so sound steps are not checked.
+
+A `.kiln` is read-only: a player's cook may fill `assets/cooked` and nothing else. When it would change the package's own
+`assets/assets.json` or `assets/cook.json`, the launcher refuses the package at install. Since 1.0 `kiln pack` says so
+where it can tell from the files: this warning, and sound blocks whose steps `assets/cook.json` lacks (that second check
+needs the cook tools' Python). It still makes the package. It does not look at everything (the entries of sound and
+animation steps in `assets.json`, a `worn` step, a model step without a `stem`, `blocks/*.materials.json`), so `kiln cook`
+on the project before `kiln pack` is still the way to be sure.
 
 ### KL513 cook-stem
 Error. Two steps write the same output: a `stem` used twice (the outputs overwrite each other), or a sound, cue or
@@ -1101,8 +1121,8 @@ Fix: give each step its own name or stem.
 ### KL514 native-hash
 Kiln reports an error when a native's `hash` differs from the FNV-1a of its name or its `argc` differs from the number
 of entries in `args`. Kiln also refuses a mod's native if its name hashes to `kiln.AimPoint` or `kiln.Summon` (since 0.2.0-dev.32.37),
-`kiln.ZoneGround` (since 0.2.0-dev.32.38), `kiln.ZoneLine` or `kiln.MaxHealthShare` (since 0.2.0-dev.33.23), even when the declaration
-omits `hash`.
+`kiln.ZoneGround` (since 0.2.0-dev.32.38), `kiln.ZoneLine` or `kiln.MaxHealthShare` (since 0.2.0-dev.33.23), or `kiln.HasMovement`,
+`kiln.AreaProps` or `kiln.AreaPropNext` (since 1.0), even when the declaration omits `hash`.
 ```text
 impact/natives.json:4:15: error KL514: hash 0x12345678 is not FNV-1a("fixture-files.Ping") = 0x8807b1ea: the ECALLs would call nothing
 ```

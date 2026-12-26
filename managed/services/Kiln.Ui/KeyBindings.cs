@@ -51,8 +51,8 @@ public enum KeyMods
 /// L3, R3), "Pad:Start", "Pad:Back", "Pad:Up", "Pad:Down", "Pad:Left", "Pad:Right" (the d-pad), and combinations with the
 /// shoulder buttons, triggers and stick clicks held: "Pad:LB+A", "Pad:LT+RS", "Pad:LB+RB+Y" (<see cref="KeyMods.PadLB"/> ..
 /// <see cref="KeyMods.PadRS"/>). Their codes are 0x200 and up (kiln_ui.h KILN_UI_VK_PAD_*); a pad chord never mixes with
-/// Ctrl, Shift or Alt. The buttons work with the pad the game reads (XInput: an Xbox pad, or any pad Steam Input presents
-/// as one).</para></summary>
+/// Ctrl, Shift or Alt. The buttons work with the pad the game reads: an Xbox pad, any pad Steam Input presents as one and,
+/// since 1.0.0, a wired DualSense (Cross is A, Circle B, Square X, Triangle Y).</para></summary>
 /// <param name="VirtualKey">The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.</param>
 /// <param name="Mods">The modifiers held with it.</param>
 public readonly record struct KeyChord(uint VirtualKey, KeyMods Mods)
@@ -309,15 +309,15 @@ internal static class MouseKeys
 internal static class PadKeys
 {
     public const string Prefix = "Pad:";
-    // kiln-game-value: not a game value: Kiln stick-click key codes match KILN_UI_VK_PAD_LS and KILN_UI_VK_PAD_RS in kiln_ui.h.
-    public const uint LS = 0x206, RS = 0x207;
+    // kiln-game-value: not a game value: Kiln's Back and stick-click key codes, KILN_UI_VK_PAD_BACK, _LS and _RS in kiln_ui.h.
+    public const uint Back = 0x205, LS = 0x206, RS = 0x207;
     public const uint First = 0x200, LB = 0x208, RB = 0x209, A = 0x20C, B = 0x20D, LT = 0x210, RT = 0x211, Last = 0x211;
     public const KeyMods Mods = KeyMods.PadLB | KeyMods.PadRB | KeyMods.PadLT | KeyMods.PadRT | KeyMods.PadLS | KeyMods.PadRS;
 
     /// <summary>pad_keys.h / kiln_ui.h: the code and its name (after "Pad:").</summary>
     internal static readonly (uint Vk, string Name)[] Table =
     [
-        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (0x205, "Back"), (LS, "LS"),
+        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (Back, "Back"), (LS, "LS"),
         (RS, "RS"), (0x208, "LB"), (0x209, "RB"), (0x20C, "A"), (0x20D, "B"), (0x20E, "X"), (0x20F, "Y"), (0x210, "LT"),
         (0x211, "RT"),
     ];

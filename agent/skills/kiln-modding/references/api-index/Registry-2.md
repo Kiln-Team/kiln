@@ -1,64 +1,103 @@
 # Registry (Kiln.Registry): part 2 of 3
 
-## Registry.DropEntry `1.0.0` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended.
-- `Chance { get; set; } -> double` — The chance the entry drops.
-- `Count { get; } -> Registry.DropEntryCount` — How many of the item the entry gives: a number from min to max.
+## Registry.FishingEntryKind `1.0.0` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
+enum: Catch, Spot, Table
+
+## Registry.FishingOutbreak `1.0.0` — Duration range of each fish struggle outbreak during the minigame, in seconds.
+- `Max { get; set; } -> TimeSpan` — Maximum struggle outbreak duration, in seconds.
+- `Min { get; set; } -> TimeSpan` — Minimum struggle outbreak duration, in seconds.
+
+## Registry.FishingShoeEntry `1.0.0` — Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `Chance { get; set; } -> double` — Base roll percentage for this shoe entry.
 - `Index { get; } -> int` — The element's index in its list.
-- `Item { get; set; } -> Registry.RegistryId` — The item.
-- `Weight { get; set; } -> double` — The weight of the entry in a group that picks one.
+- `Item { get; set; } -> Registry.RegistryId` — The boot/shoe item rolled by this entry.
+- `TimeOfDay { get; set; } -> Registry.FishingTimeOfDay` — Time of day when this entry can roll (allDay, day or night).
 
-## Registry.DropEntryCount `1.0.0` — How many of the item the entry gives: a number from min to max.
-- `Max { get; set; } -> int` — The most the entry gives.
-- `Min { get; set; } -> int` — The fewest the entry gives.
+## Registry.FishingSpawnEntry `1.0.0` — Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The fish item rolled by this entry.
+- `TimeOfDay { get; set; } -> Registry.FishingTimeOfDay` — Time of day when this entry can roll (allDay, day or night).
+- `Weight { get; set; } -> double` — Relative roll weight for this fish entry.
 
-## Registry.DropTableEntry `1.0.0` — An entry of the drops registry.
-- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the template the table is...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `DropTableEntry.DisplayName` comes from.
-- `Entries { get; } -> Registry.RegistryEntryList<Registry.DropEntry>` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they...
-- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
-- `Registry { get; } -> string` — The registry's name.
+## Registry.FishingTimeOfDay `1.0.0` — Time of day when this entry can roll (allDay, day or night).
+enum: AllDay, Day, Night
+
+## Registry.FishingWait `1.0.0` — How long a catch waits before appearing and biting on each cast, in seconds.
+- `Max { get; set; } -> TimeSpan` — Maximum wait until the fish becomes visible on a cast, in seconds.
+- `Min { get; set; } -> TimeSpan` — Minimum wait until the fish becomes visible on a cast, in seconds.
 
 ## Registry.FogBarrier `1.0.0` — The walls of fog at the Shroud's borders: how thick each kind looks (its extinction).
 - `Dangerous { get; set; } -> double` — The extinction of the wall of dangerous Shroud fog (0.35 on this build).
 - `Deadly { get; set; } -> double` — The extinction of the wall of deadly Shroud fog (0.5 on this build).
 
+## Registry.FogCameraFade `1.0.0` — Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power.
+- `Offset { get; set; } -> double` — Near-camera offset of camera fade-out in the fog shader (about 0.05 on this build), derived from the fog resource's...
+- `Power { get; set; } -> double` — Exponent of camera fade-out applied to the clamped fade factor.
+- `Slope { get; set; } -> double` — Distance slope of camera fade-out in the fog shader (about 0.002655 on this build), derived from the fog resource's...
+
 ## Registry.FogCloud `1.0.0` — The fog material of clouds.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.5 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates cloud fog (1 on this build).
 
 ## Registry.FogDangerous `1.0.0` — The fog material of dangerous Shroud fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.35 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates dangerous Shroud fog (0 on this build).
 
 ## Registry.FogDeadly `1.0.0` — The fog material of deadly Shroud fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.4 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.5 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates deadly Shroud fog (0 on this build).
 
 ## Registry.FogDecorative `1.0.0` — The fog material of decorative fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.3 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.1 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates decorative fog (0.5 on this build).
 
 ## Registry.FogEntry `1.0.0` — An entry of the fog registry.
 - `Barrier { get; } -> Registry.FogBarrier` — The walls of fog at the Shroud's borders: how thick each kind looks (its extinction).
+- `CameraFade { get; } -> Registry.FogCameraFade` — Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power.
 - `Cloud { get; } -> Registry.FogCloud` — The fog material of clouds.
 - `Dangerous { get; } -> Registry.FogDangerous` — The fog material of dangerous Shroud fog.
 - `Deadly { get; } -> Registry.FogDeadly` — The fog material of deadly Shroud fog.
 - `Decorative { get; } -> Registry.FogDecorative` — The fog material of decorative fog.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the registry's name as words...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `FogEntry.DisplayName` comes from.
-- `Height { get; } -> Registry.FogHeight` — Controls height fog on clients qualified for live fog.
+- `Height { get; } -> Registry.FogHeight` — Controls height fog.
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `Noise { get; } -> Registry.FogNoise` — Volumetric fog noise scale, tiling and animation speed.
 - `Registry { get; } -> string` — The registry's name.
 - `Trees { get; } -> Registry.FogTrees` — The fog material of the fog around trees.
 - `Weather { get; } -> Registry.FogWeather` — How much the weather thickens the fog: the extinction each kind of weather adds.
 
-## Registry.FogHeight `1.0.0` — Controls height fog on clients qualified for live fog.
+## Registry.FogHeight `1.0.0` — Controls height fog.
 - `Density { get; set; } -> double` — Density scale for live height fog (0.0012 on this build).
 - `Extinction { get; set; } -> double` — Extinction for live height fog (0.15 on this build).
+
+## Registry.FogNoise `1.0.0` — Volumetric fog noise scale, tiling and animation speed.
+- `Barrier { get; } -> Registry.FogNoiseBarrier` — Shroud barrier detail noise scale and morph speed.
+- `Cloud { get; } -> Registry.FogNoiseCloud` — Cloud detail noise tiling and wind scale.
+- `Detail { get; } -> Registry.FogNoiseDetail` — World-space detail noise scale and morph speed.
+
+## Registry.FogNoiseBarrier `1.0.0` — Shroud barrier detail noise scale and morph speed.
+- `MorphSpeed { get; set; } -> double` — Shroud barrier detail noise animation speed.
+- `Scale { get; set; } -> double` — Shroud barrier detail noise scale.
+
+## Registry.FogNoiseCloud `1.0.0` — Cloud detail noise tiling and wind scale.
+- `Tiling { get; set; } -> double` — Cloud detail noise tiling scale (must be non-zero).
+- `WindScale { get; set; } -> double` — Cloud detail noise wind speed scale.
+
+## Registry.FogNoiseDetail `1.0.0` — World-space detail noise scale and morph speed.
+- `MorphSpeed { get; set; } -> double` — Animation speed of volumetric fog detail noise.
+- `ScaleX { get; set; } -> double` — X axis scale of volumetric fog detail noise.
+- `ScaleY { get; set; } -> double` — Y axis scale of volumetric fog detail noise.
+- `ScaleZ { get; set; } -> double` — Z axis scale of volumetric fog detail noise.
 
 ## Registry.FogTrees `1.0.0` — The fog material of the fog around trees.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.015 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates fog around trees (0 on this build).
 
 ## Registry.FogWeather `1.0.0` — How much the weather thickens the fog: the extinction each kind of weather adds.
 - `Blizzard { get; set; } -> double` — The fog's extinction in a blizzard (0.0018 on this build).
@@ -82,7 +121,7 @@
 - `Id { get; init; } -> string` — Canonical function ID.
 - `OverrideCount { get; init; } -> int` — Active override subscribers.
 - `Side { get; init; } -> string` — Process side (`"server"`, `"client"`, or `"both"`).
-- `Stability { get; init; } -> string` — Access tier.
+- `Stability { get; init; } -> string` — Informational stability tier.
 - `State { get; init; } -> string` — Runtime state (`"unresolved"`, `"resolved"`, `"hooked"`, `"faulted"`, or `"unavailable"`).
 - `SubscriberCount { get; init; } -> int` — Active hook registrations.
 
@@ -194,6 +233,8 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `DrawTime { get; set; } -> double` — How long a bow takes to draw an arrow fully, in seconds (the game's bows: 0.6 to 1.0), before the player's own draw...
 - `EquipSlot { get; } -> Registry.RegistryEquipSlot` — The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body...
 - `FireTime { get; set; } -> double` — How long the release of a shot or a cast takes after the draw or the charge, in seconds (bows 0.5, wands 0.416...
+- `FishingBait { get; } -> Registry.ItemFishingBait` — Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so...
+- `FishingRod { get; } -> Registry.ItemFishingRod` — How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores).
 - `Fuel { get; } -> Registry.ItemFuel` — What the item gives as fuel.
 - `Gem { get; } -> Registry.ItemGem` — A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's...
 - `Glider { get; } -> Registry.ItemGlider` — How a glider flies (the glider items; other items hold zeros the game never reads).
@@ -220,6 +261,18 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `StaminaCost { get; set; } -> double` — The stamina a use costs, at the next payment.
 - `ToolWear { get; set; } -> int` — What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool...
 - `VisualTemplate { get; } -> Registry.RegistryId?` — The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an...
+
+## Registry.ItemFishingBait `1.0.0` — Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).
+- `Boosts { get; } -> Registry.RegistryEntryList<Registry.ItemFishingBaitBoost>` — Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at...
+
+## Registry.ItemFishingBaitBoost `1.0.0` — Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The fish item boosted by this bait.
+- `WeightFactor { get; set; } -> double` — Weight multiplier applied to that fish while using this bait.
+
+## Registry.ItemFishingRod `1.0.0` — How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores).
+- `ShoeWeightFactor { get; set; } -> double` — Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal).
+- `TrashWeightFactor { get; set; } -> double` — Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal).
 
 ## Registry.ItemFuel `1.0.0` — What the item gives as fuel.
 - `BurnTime { get; set; } -> TimeSpan` — How long one item burns.
@@ -304,6 +357,36 @@ enum: ShroudRoot, ElixirWell
 - `Rare { get; set; } -> double` — The weight of rare drops.
 - `Uncommon { get; set; } -> double` — The weight of uncommon drops.
 
+## Registry.LoreEntry `1.0.0` — An entry of the lore registry.
+- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the title the note shows now (a mod's...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `LoreEntry.DisplayName` comes from.
+- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `Registry { get; } -> string` — The registry's name.
+
+## Registry.LoreNote `1.0.0` — One lore note of the game: what it shows now, what the game's own says, and which mod changed it.
+- `CategoryId { get; } -> uint` — The journal category the page is listed under, a tile of the Lore tab: what `GuideCategoryDefinition.FromGame`...
+- `Collection { get; } -> string` — The title of the journal collection the page is in; empty for a note only an object in the world holds.
+- `DisplayName { get; } -> string` — The title without markup, for a list or a log line: what the note shows now, else a name made from its id.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `LoreNote.DisplayName` comes from.
+- `Id { get; } -> Registry.RegistryId` — The note's id, what `stage.Lore.SetTexts` takes: `game:lore_<8 hex digits>` for a journal page...
+- `InJournal { get; } -> bool` — Whether the journal has a page of this note (false: only an object in the world holds it).
+- `IsChanged { get; } -> bool` — Whether a mod's title or text shows.
+- `Language { get; } -> string` — The language the texts are in (`"en-us"`, `"de-de"`).
+- `OriginalText { get; } -> string` — The game's own text; empty as `LoreNote.OriginalTitle` is.
+- `OriginalTitle { get; } -> string` — The game's own title, whatever mods did.
+- `Text { get; } -> string` — The text the note shows now, with the game's markup; empty as `LoreNote.Title` is.
+- `TextChangedBy { get; } -> string?` — The mod whose text shows, or null for the game's own.
+- `Title { get; } -> string` — The title the note shows now, with the game's markup.
+- `TitleChangedBy { get; } -> string?` — The mod whose title shows, or null for the game's own.
+
+## Registry.LoreNotes `1.0.0` — The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for.
+- `static All(string? language = null) -> IReadOnlyList<Registry.LoreNote>` — Every lore note, the journal's pages first, in the journal's order; empty where they cannot be read...
+- `static Find(string text, string? language = null) -> IReadOnlyList<Registry.LoreNote>` — The notes whose id, title, text or collection holds `text`, shown or original, case aside.
+- `static Get(Registry.RegistryId id, string? language = null) -> Registry.LoreNote` — One note by its id.
+- `static LoadAsync(string? language = null, CancellationToken cancellationToken = default(CancellationToken)) -> Task` — Completes once the game's texts of a language are read, so that titles and texts are there; at once where there are...
+- `static TryGet(Registry.RegistryId id, out Registry.LoreNote note, string? language = null) -> bool` — One note by its id; false when the game has none of that id or the notes cannot be read.
+- `static UnavailableReason { get; } -> string?` — Why the notes cannot be read here, or null.
+
 ## Registry.MapMarkerLookEntry `1.0.0` — An entry of the mapMarkerLooks registry.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the marker kind's name in the...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapMarkerLookEntry.DisplayName` comes from.
@@ -349,7 +432,7 @@ enum: ShroudRoot, ElixirWell
 - `FallDamage { get; set; } -> double` — Ground at least this steep is no floor at all: the character falls, and the fall counts toward fall damage (ground...
 - `Sliding { get; set; } -> double` — Ground at least this steep (and below fallDamage) makes the character slide.
 - `SlidingMaterial { get; set; } -> double` — On ground of a material the game makes slippery, the character slides from this angle.
-- `SteepFloor { get; set; } -> double` — With slope.sliding, sets how much the ground slows a moving character.
+- `SteepFloor { get; set; } -> double` — Steep-floor angle in degrees; the grounded movement step averages this angle with sliding.
 
 ## Registry.MovementStepHeight `1.0.0` — The character's step heights, in metres: one over the terrain and built blocks, one over placed objects.
 - `Props { get; set; } -> double` — On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it.
@@ -371,17 +454,17 @@ enum: ShroudRoot, ElixirWell
 - `Blunt { get; set; } -> double` — The share of blunt damage the perk adds.
 - `Cut { get; set; } -> double` — The share of cutting damage the perk adds.
 - `Enabled { get; set; } -> bool` — The perk adds damage (only the simple damage perks do in the game).
-- `Explosion { get; set; } -> int` — The share of explosion damage the perk adds.
+- `Explosion { get; set; } -> int` — The share of explosion damage the perk carries.
 - `Fire { get; set; } -> double` — The share of fire damage the perk adds.
-- `Healing { get; set; } -> double` — The share of healing damage the perk adds.
+- `Healing { get; set; } -> double` — The share of healing the perk adds (read by the client's perk tooltip; the hit damage writer adds the other eight...
 - `Ice { get; set; } -> double` — The share of ice damage the perk adds.
 - `Lightning { get; set; } -> double` — The share of lightning damage the perk adds.
-- `Metal { get; set; } -> int` — The share of metal damage the perk adds.
+- `Metal { get; set; } -> int` — The share of metal damage the perk carries.
 - `Pierce { get; set; } -> double` — The share of piercing damage the perk adds.
 - `Poison { get; set; } -> double` — The share of poison damage the perk adds.
 - `Shroud { get; set; } -> double` — The share of shroud damage the perk adds.
-- `Stone { get; set; } -> int` — The share of stone damage the perk adds.
-- `Wood { get; set; } -> int` — The share of wood damage the perk adds.
+- `Stone { get; set; } -> int` — The share of stone damage the perk carries.
+- `Wood { get; set; } -> int` — The share of wood damage the perk carries.
 
 ## Registry.PerkEntry `1.0.0` — An entry of the perks registry.
 - `Armor { get; } -> Registry.PerkArmor` — The armour the perk adds, as a share of the item's armour per kind.
@@ -514,42 +597,3 @@ enum: None, Stamina, Mana, Fuel, FuelCharges, SpecialAbility
 ## Registry.RegistryAbilityEffect `1.0.0` — The ability's visual effects (only clients show them) in the game's order: index i in a field path (effects[1].time) is the i-th visual effect, and effects[0] is the...
 - `Index { get; } -> int` — The element's index in its list.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityHit `1.0.0` — The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first.
-- `Duration { get; set; } -> TimeSpan` — How long the impact this hit spawns lives, in seconds (a swing's hit volume, a slam's area); 0: its impact's own...
-- `Index { get; } -> int` — The element's index in its list.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityImpulse `1.0.0` — The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path...
-- `Duration { get; set; } -> TimeSpan` — How long the push lasts, in seconds (at least 0.01 s, whatever is set): the game spreads the push over it as a speed.
-- `Index { get; } -> int` — The element's index in its list.
-- `Oriented { get; } -> Registry.RegistryAbilityPushOriented` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it...
-- `Time { get; set; } -> TimeSpan` — When this impulse starts, in seconds from the ability's start.
-- `Upright { get; } -> Registry.RegistryAbilityPushUpright` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character...
-
-## Registry.RegistryAbilityNoise `1.0.0` — The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first.
-- `Index { get; } -> int` — The element's index in its list.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityPushOriented `1.0.0` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres.
-- `X { get; set; } -> double` — Its x part, in metres (sideways).
-- `Y { get; set; } -> double` — Its y part, in metres (up).
-- `Z { get; set; } -> double` — Its z part, in metres (forward).
-
-## Registry.RegistryAbilityPushUpright `1.0.0` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres.
-- `X { get; set; } -> double` — Its x part, in metres (sideways).
-- `Y { get; set; } -> double` — Its y part, in metres (up).
-- `Z { get; set; } -> double` — Its z part, in metres (forward).
-
-## Registry.RegistryAbilityRelease `1.0.0` — The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release...
-- `Chance { get; set; } -> double` — The chance this release spawns at all, from 0 to 1, rolled once each time its moment comes (0.2: one time in five)...
-- `Consume { get; set; } -> bool` — Whether each thing this release spawns uses up one of the item the ability spends (the arrow a bow shot fires, the...
-- `Count { get; } -> Registry.RegistryAbilityReleaseCount` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max...
-- `ForbiddenSkill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) that stops this release: a character who has it unlocked never spawns it; null: no...
-- `Index { get; } -> int` — The element's index in its list.
-- `Skill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) the character must have unlocked for this release to spawn; null: no such condition.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityReleaseCount `1.0.0` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max, picked anew each time; a max at or below min always...
-- `Max { get; set; } -> int` — The most things this release spawns, 0 to 255; at or below min the count is always min.
-- `Min { get; set; } -> int` — The fewest things this release spawns, 0 to 255.

@@ -33,15 +33,16 @@ also holds the parts that run EMF, EML, ShroudForge and Enshwick mods (default p
 than those dev.17 numbers.
 
 **There are no .exe files in the pack**, so it uploads to rented hosts that block them (GTXGaming, G-Portal and
-others do). Three files of the full runtime are left out, and a server runs none of them:
+others do). Four files of the full runtime are left out, and a server runs none of them:
 
 | Left out | Why the server doesn't need it |
 |---|---|
 | `kiln/dotnet/dotnet.exe` | Kiln's core starts .NET itself, through `hostfxr.dll`; nothing starts `dotnet.exe` |
 | `kiln/dotnet/shared/Microsoft.NETCore.App/<version>/createdump.exe` | .NET's crash-dump helper. It only runs when you set `DOTNET_DbgEnableMiniDump`, which Kiln never does. If you do want .NET crash dumps on your own server, install the full runtime with `kilnctl` instead |
 | `kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe` | the Kiln Launcher's and `kilnctl`'s archive check; the server never runs it |
+| `kiln/plugins/shroudforge/kiln-prepass.exe` | the Kiln Launcher's pre-start ShroudForge asset pass helper; the server never runs it |
 
-The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all three.
+The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all four.
 
 Before you start, every route:
 - Stop the server.
@@ -108,7 +109,7 @@ You need:
 |---|---|
 | `steamcmd` | downloads the server |
 | GE-Proton (in a Steam `compatibilitytools.d` folder) or your distro's wine | runs the server |
-| Linux 6.14 or newer, for `/dev/ntsync` | fast Wine sync; set `require_ntsync = false` in the instance file to run without |
+| Linux 5.16 or newer with GE-Proton, or Linux 6.14 or newer with `/dev/ntsync` | full speed with players online ([why](linux-server.md#install-and-prefix)); the server also starts without, and `kilnctl` warns that it will be slow |
 | `python3`, GNU `tar`, `systemctl` | used by some commands |
 
 From the release, put `kilnctl` in `~/.local/bin` (the systemd units expect it there; on GitHub the file is called
@@ -194,6 +195,14 @@ The process then exits with a code that says so; restarting gives the same stop,
 - Kiln's own tools never restart on it: `kilnctl run` passes the status on and starts nothing again, `kilnctl start`
   waits for the world and reports the failed start, and the Kiln Launcher restarts a server only when you press Restart.
 
+### A stop that hangs after the save
+
+On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
+`kilnctl`, the server image and the Kiln Launcher look whether this stop's save is complete on disk (this needs Kiln in the
+server). If it is, they end the game once it has written nothing for 30 s, say "the world is saved", and report a clean stop
+(exit status 0). If it can't be proven they wait the full time and warn, as before. What counts as proof:
+[kilnctl.md](kilnctl.md#a-stop-that-hangs).
+
 ### Restarts from an admin tool
 
 Since 0.2.0-dev.30.9 an admin tool (Kilnwarden, through Kiln.Admin's `server_restart`) can restart the server: a
@@ -257,6 +266,26 @@ the machine's memory gets nearly full. To cap it anyway, start the server with t
 data fail. In a container with a memory limit, Wine shows .NET the whole machine's memory, not the container's limit, so
 the `memory:` line does not know about it: give the container room for the game and its mods, or set the cap.
 
+Since 0.2.0-dev.33.35 `kiln.log` also says what is in use: when the server starts, once its mods are loaded and then once
+a minute; on a client also in the menu and when a world starts (not yet seen in a real game):
+
+```
+memory use: process 10.0 GB (peak 10.4 GB, committed 14.1 GB), .NET 160 MB, Kiln 1.3 GB (packages 0 MB, cooked files 1.2 GB, effects 140 MB), RAM free 5.9 GB of 31.2 GB, commit free 20.1 GB
+```
+
+The process is its working set, now and at its highest; committed is what Windows has promised it in RAM and page file,
+and commit free what Windows can still promise. .NET is Kiln's managed code and every mod's, as of its last collection
+(left out before the first). Kiln's packages are mod packages it holds while it reads and unpacks them, close to 0 in
+play; cooked files and effects are the files it serves to the game, as far as it keeps them in memory. A client adds the card's memory the process uses and
+its budget, the game's own total from its log, and the models and textures the game had no room for. A value that cannot
+be read is left out: under Wine there is no commit, and a dedicated server has no video memory. Once per start, when the
+mods are loaded, `memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
+the file below.
+
+`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"commit":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
+(a value never read is left out; times are UTC).
+
 .NET also reserves 16 GB of address space, which takes no memory; the mods' memory can grow to that. On a server with a
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
 2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
@@ -298,12 +327,20 @@ only change at the next start, and the reload says so (since 0.2.0-dev.31.17):
 
 The full list, key by key: [architecture.md](architecture.md#what-reload-id-covers).
 
-**EML mods on a server that runs ShroudForge.** EML mods go into `mods/<mod>/` (the folder with the mod's `mod.json`).
-Without a profile, Kiln hosts ShroudForge on a server when `mods/` holds a switched-on ShroudForge mod, or when
-ShroudForge ran there before (its `shroudforge/state.json` records prepared asset mods). ShroudForge then runs the EML
-mods instead of Kiln, and it runs one only while the mod's `extended.mod.json` says `"enabled": true`. An EML mod you
-unzip yourself has no such file, so ShroudForge keeps it off, and a server has no in-game menu to switch it on. Put this
-file into each EML mod's folder as `extended.mod.json` (a mod that already has one: set its `"enabled"` to `true`):
+**EML mods on a server that runs ShroudForge.** EML mods go into `mods/<mod>/` (the folder with the mod's `mod.json`,
+or the mods folder configured in ShroudForge). Without a profile, Kiln hosts ShroudForge on a server when `mods/` holds
+a switched-on ShroudForge mod, or when ShroudForge ran there before (its `shroudforge/state.json` records prepared asset
+mods). ShroudForge then runs the EML mods instead of Kiln, and it runs one only while the mod's `extended.mod.json` says
+`"enabled": true`.
+
+When you manage the server with the Kiln launcher (local or rented), the launcher puts new EML mods straight into
+ShroudForge's mods folder with `"enabled": true` in `extended.mod.json`. Any launcher-synced EML copies already sitting
+in `kiln/eml/mods/` move there automatically when you sync or switch mods, when you start a local server, or at the next
+change on a rented server, without overwriting an existing folder or moving a copy you placed or changed by hand.
+
+An EML mod you unzip yourself has no `extended.mod.json`, so ShroudForge keeps it off, and a server has no in-game menu
+to switch it on. Put this file into each hand-placed EML mod's folder in `mods/` as `extended.mod.json` (a mod that
+already has one: set its `"enabled"` to `true`):
 
 ```json
 {"schemaVersion":1,"launcher":"EML","enabled":true,"targets":["client","server"],"settings":{}}
@@ -311,7 +348,7 @@ file into each EML mod's folder as `extended.mod.json` (a mod that already has o
 
 Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the start when ShroudForge has EML mods off
 (`kiln-eml: 2 EML package(s) in … are switched off in ShroudForge or refused by it, so nothing runs them (…)`), and
-`kiln/state/eml.json` lists each one as `off-in-shroudforge` with what to do. In such a start EML mods in
+`kiln/state/eml.json` lists each one as `off-in-shroudforge` with what to do. In such a start hand-placed EML mods in
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
@@ -431,6 +468,37 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
 - **Server build 27054986: keep it at 15 players.** A 16th player joining once a base exists can crash the server. This
   is the game's issue, not Kiln's.
 
+### A mod that was starting when the server stopped (since 1.0)
+
+Before a mod starts, Kiln writes down which one, and takes the note away when the start returns. If the server crashes in
+between and Kiln sees it, the next start leaves that mod out, and `kiln.log` says so:
+
+```
+crash guard: Night Raids (greeneye): skipped, the game crashed while it was starting (<time>). It is tried again when its file changes; ...
+```
+
+A power cut, a killed process or a crash that leaves no trace also ends a start. Then the next start tries the mod once more,
+with a line in the log. If that start is cut off too, the mod is left out from then on: "skipped, its start was cut off twice
+(the game crashed, was closed or was ended)".
+
+Kiln never leaves a mod out when a world would pay for it. If one of this server's worlds was last saved with things of the
+mod that the game drops without it (stations that work on their own, plants, water sources, pets, villagers), the mod is
+started all the same, and the log names the world and the things. Then update the mod, or switch it off yourself: Kiln copies
+the world before its next save. A world last saved before 1.0 does not say which things those are, so all of the mod's count
+until it was saved once with 1.0.
+
+To start a skipped mod again, do one of these:
+
+- replace its files (an update does this);
+- delete `kiln/state/start-guard/server/skipped.json`, or only that mod's entry in it, then restart the server;
+- in the launcher, open the server's Overview and press **Try again**.
+
+`kiln/state/native.json` names the skipped mods too, under `startSkipped`. Each server folder has its own list, so two
+servers on one machine never read each other's, and a player's client on the same PC has a list of its own. A world that
+opens without a skipped mod is a world that misses a mod (below); what the mod changed in it and saved waits for the mod. Two
+kinds of mod stop more than themselves: with a skipped mod for Enshrouded ModLoader no world starts, and a skipped mod with
+`"boot": "required"` stops the server's start (exit code `0x4B01`). Both say so, with the reason, in `kiln.log`.
+
 ### A start that misses one mod (since 1.0)
 
 Placed things of a mod that is missing at a start are kept as plain ones of the game where Kiln can hold them still (chests,
@@ -482,9 +550,12 @@ the backup marked "before mods off" (named `before-mods-off-<UTC time>`). The la
 what it is about to replace into the same folder (listed as `before-restore-<UTC time>`), then puts the files back all
 together or not at all. Files the backup does not have stay
 where they are. While a backup or a restore of that folder runs, a start of the server (a systemd restart too) is
-refused with a line that says so, and a restore that finds the server running again is refused. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
-`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
-`kiln/data/kiln.build/regions/` and `kiln/data/kiln.terrain/`, replacing the files there. Then start the server once
+refused with a line that says so, and a restore that finds the server running again is refused. Since 1.0 these backups
+also carry `kiln/data/kiln.build/transient` (`kiln-transient/`) and `kiln/data/spawn` (`kiln-spawn/`) under `worldFiles`
+in `backup.json`; restoring moves any replaced or extra live files aside as `<name>.before-restore-<stamp>` without
+deleting them, while an older backup without `worldFiles` leaves them as they are and says so. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
+`kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, `kiln-transient/` and `kiln-spawn/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
+`kiln/data/kiln.build/regions/`, `kiln/data/kiln.terrain/`, `kiln/data/kiln.build/transient/` and `kiln/data/spawn/`, replacing the files there (moving aside any extra live files in `transient/` or `spawn/` that the backup does not have). Then start the server once
 Kiln's mods load again (a Kiln update that verifies the build, or the policy back to `ask`), or the world loses them
 again.
 
@@ -498,7 +569,8 @@ field that moved in the update), so this copy is from before the first such sess
 
 - **What:** the savegame folder (`saveDirectory` in `enshrouded_server.json`, all of it) and Kiln's records of the
   server's worlds (`kiln/data/worlds`, `kiln/data/worldtables/worlds`, `kiln/data/kiln.build/regions`,
-  `kiln/data/kiln.terrain`), each file with its checksum. The originals are only read: nothing is moved, changed or deleted.
+  `kiln/data/kiln.terrain`, plus since 1.0 `kiln/data/kiln.build/transient` and `kiln/data/spawn` under `worldFiles` in
+  `backup.json`), each file with its checksum. The originals are only read: nothing is moved, changed or deleted.
 - **Where:** in the server folder, `kiln/backups/new-build/<UTC time>-<build>/` (the format of the backups above). The
   server's log (`kiln/logs/kiln.log`) says where, in a line starting `save backup:`:
 
@@ -523,7 +595,7 @@ save backup: the first start of game build 1a2b3c4d5e6f (Kiln has no verified re
 game version" (named `new-build-<UTC time>-<build>`); Restore checks every file, backs up what it is about to replace into
 the same folder (listed as `new-build-before-restore-<UTC time>`), then puts the files back all together or not at all.
 By hand: stop the server and copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
-`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into the four `kiln/data` folders, replacing the files there.
+`kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, `kiln-transient/` and `kiln-spawn/` into the matching `kiln/data` folders, replacing the files there.
 
 ### A world that misses a mod is copied first (0.2.0-dev.33.23)
 
@@ -541,7 +613,10 @@ first, before that save, whoever started the server:
 - `kiln.log` names the missing things by mod, says whether that mod is loaded, and names the folder. If the copy could not be
   made, it says so and why, as an error, and the server goes on.
 - A world whose Kiln records are not there is not checked: move `kiln/data` with the savegame folder when you move a server.
-  `kiln.log` says so when it loads such a world.
+  `kiln.log` says so when it loads such a world. If you move only a world and its per-world records onto another machine
+  instead of the whole server folder, see [Moving a hosted world to another PC](client.md#moving-a-hosted-world-to-another-pc)
+  for which `kiln/data/kiln-bases/` and `kiln/data/kiln-admin/` files to bring by hand and which host-only files
+  (`endpoint.json`, `admin-token`, `config.json`, `supervisor*.json`, `restart.json`) to leave behind.
 
 The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
 like those above. Install the mod again first, then restore: a start

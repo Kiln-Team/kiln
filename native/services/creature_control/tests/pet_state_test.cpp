@@ -100,14 +100,13 @@ struct Fixture {
         if (g->read_json(svc, ks(ref), buf, sizeof buf, &len) != KILN_OK) return "?";
         return std::string(buf, len);
     }
-    // since 1.0: petState's actions as Gate requests, served (the five mapped: the test's stand-in for a lab's proof)
+    // since 1.0: petState's actions as Gate requests, served (the schema itself says they are proven)
     KilnGateInternalApi table{};
     void serve() {
         g_gate = g.get();
         g_epoch = 7;
         table = internal_table();
         b.serve(&table, &epoch_now);
-        for (const char* a : {"summon", "dismiss", "command", "revive", "release"}) g->set_mapping(field(a), KILN_REGISTRY_MAPPED, ks(""));
     }
     uint64_t ask(KilnOwner o, const char* action, KilnGateKey k, const std::string& args) {
         KilnGateWrite w = wr(field(action), k, KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
@@ -181,6 +180,14 @@ void test_publish_and_read() {
     check(f.read("summoned", kPet).i == 1 && f.read("order", kPet).i == 1 && f.read("level", kPet).i == 7 &&
               f.read("health", kPet).i == 90 && f.read("healthMax", kPet).i == 120,
           "petState reads what Kiln.Pets published (summoned, stay, level 7, health 90/120)");
+    {
+        char jbuf[64] = {};
+        size_t jlen = 0;
+        const KilnResult jrc = f.g->read_json(f.core.make("mod:reader"), ks(std::string("petState[pet:") + kPet + "].order"),
+                                              jbuf, sizeof jbuf, &jlen);
+        check(jrc == KILN_OK && std::string(jbuf, jlen) == "\"stay\"",
+              "petState.order read_json returns quoted schema name (got rc=" + std::to_string(jrc) + " " + std::string(jbuf, jlen) + ")");
+    }
     check(f.read("taming.progress", kAttempt).i == 1 && f.read("taming.steps", kAttempt).i == 3, "an attempt's progress and steps (1 of 3)");
     check(f.read("summoned", kAttempt).type == 99, "an attempt has no pet fields (not found)");
     KilnGateField fd{};
@@ -833,7 +840,8 @@ void test_noted_requests() {
     uint64_t t = 0;
     f.g->write(m, &w, &t);
     f.turn();
-    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"), "a Gate call of summon: unproven");
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unavailable"),
+          "a Gate call of summon while Kiln.Pets serves nothing: unavailable");
 }
 
 // ---- since 1.0: petState's five actions as Gate requests ----
@@ -1016,7 +1024,6 @@ void test_gate_request_checks() {
 void test_gate_request_lifecycle() {
     {
         Fixture f;
-        f.g->set_mapping(f.field("summon"), KILN_REGISTRY_MAPPED, ks(""));
         f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
         const uint64_t t = f.ask(f.core.make("mod:kennel"), "summon", Fixture::key(kPet), "{}");
         f.turn();

@@ -1,31 +1,5 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
-## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
-- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
-
-## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
-enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
-
-## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
-- `Health { get; init; } -> float` — Share given back as health.
-- `Mana { get; init; } -> float` — Share given back as mana.
-- `Stamina { get; init; } -> float` — Share given back as stamina.
-
-## MaxHealthPart `0.2.71` — An elite's or a boss's own share of maximum health and cap (`DamageBlock.Elite`, `DamageBlock.Boss`)...
-- `MaxHealthCap { get; init; } -> float?` — The cap, instead of the next one down's.
-- `MaxHealthShare { get; init; } -> DamageShares?` — The share of the target's maximum health per kind, instead of the next one down's.
-
-## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
-- `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
-- `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
-
-## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
-enum: Here, Aim
-
-## PlayerReviveBlock `0.2.71` — A revive of a downed player (`EffectBlock.Revives`, since 0.2.0-dev.33.23).
-- `DisplayName { get; } -> string` — In words, never null or empty: "Revive at 50% health".
-- `Health { get; init; } -> double` — The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).
-
 ## ProjectileBlock — A projectile: it flies, and where it stops `ProjectileBlock.OnImpact` happens.
 - `Count { get; init; } -> int` `0.2.56` — How many fly at each shot, fanned out by `ProjectileBlock.Spread` around the aim: a staff spell's, a wand attack's...
 - `Gravity { get; init; } -> float` — 0 flies straight, 1 falls like a thrown stone.
@@ -49,6 +23,12 @@ enum: Here, Aim
 - `Key { get; init; } -> string` — The name JSON gives this look (`"ice-bolt"`, `"fireball"`).
 - `Projectile { get; init; } -> string` — The game's own projectile template it flies as, by name.
 
+## PropTargetNames `1.0.0` — Plain-English display names for `PropTargets`.
+- `static DisplayName(this PropTargets targets) -> string` — Plain-English label for `targets` (never null or empty).
+
+## PropTargets `1.0.0` — Which destructible props an area effect also hits in addition to creatures (since 1.0).
+enum: None, Props, PropsAndPlants
+
 ## `ResolvedBlock<T>` `0.2.3` — What a `BlockRef` stands for: the identity of the block, copied.
 - `GameName { get; init; } -> string` — The debug name the block has in the game: what `Content.Items.Get`, `Items.Give` and data packs take.
 - `Guid { get; init; } -> Guid` — The GUID of what the block became in the game.
@@ -56,6 +36,52 @@ enum: Here, Aim
 - `KindId { get; init; } -> string` — The block's kind: `kiln:item` for a built-in, `provider-mod:kind` for an external one.
 - `ModId { get; init; } -> string` — The id of the mod that defined the block.
 - `Name { get; init; } -> string` — The block's name in that mod.
+
+## ResourceCopies `1.0.0` — Read-back and identity helpers for boot resource copies (`ResourceCopyBlock` and `"resourceCopies"` in `blocks/*.json`).
+- `static All() -> IReadOnlyList<ResourceCopyInfo>` — Every boot resource copy recorded in this process: whose, of what, its GUID, whether it was served, and whether...
+- `static Available { get; } -> bool` — True when `kiln.resource_copies` v1 is available in this process.
+- `static DeriveGuid(string modId, string name, string type) -> Guid` — The deterministic GUID Kiln assigns to a copy when `ResourceCopyBlock.Guid` is omitted: UUIDv5 under Kiln's block...
+- `static Find(Guid guid) -> ResourceCopyInfo?` — Finds one boot resource copy by its served GUID, or null when none matches.
+- `static Find(string name, string? mod = null) -> ResourceCopyInfo?` — Finds one boot resource copy by name (`"soft-dragon-fire"` in `mod` or the calling mod, or `"mod:name"`), or null...
+- `static VfxIdOf(ModContext mod, string name) -> VfxId` — The `VfxId` of a copied game VFX (`ResourceCopies.VfxType`): uses the copy's configured GUID if recorded in this...
+- `static VfxIdOf(string modId, string name) -> VfxId` — The `VfxId` of a copied game VFX (`ResourceCopies.VfxType`): uses the copy's configured GUID if recorded in this...
+- `const VfxType = "keen::VfxResource" -> string` — Qualified type name of game VFX resources (`keen::VfxResource`).
+
+## ResourceCopyBlock `1.0.0` — A mod's own changed copy of a game resource, made before the game reads its resources and served under a new GUID while leaving the original untouched.
+- `AddComponents { get; init; } -> List<string>?` — Components of the game's types a template copy gets, zeroed.
+- `Append { get; init; } -> Dictionary<string, ResourceListAppend>?` — List path to values added at its end.
+- `Clear { get; init; } -> List<string>?` — List paths made empty, any element type.
+- `CopyComponents { get; init; } -> Dictionary<string, Guid>?` — Component type name to the GUID of another template it is copied from, whole.
+- `Guid { get; init; } -> Guid?` — Optional GUID for the copy.
+- `OmitVfxLayers { get; init; } -> List<int>?` — Zero-based particle indices to leave out of a VFX copy after other edits.
+- `Part { get; init; } -> int` — The part index; 0 for nearly every type.
+- `Personal { get; init; } -> bool` — Declares every effect of this copy client-local.
+- `Remove { get; init; } -> Dictionary<string, ResourceListRemove>?` — List path to the elements taken out of it, by member values or plain values.
+- `RemoveComponents { get; init; } -> List<string>?` — A template's components to take out, by type name.
+- `Replace { get; init; } -> Dictionary<string, ResourceListReplace>?` — List path to the values it holds afterwards, exactly.
+- `Resource { get; init; } -> Guid` — The base game resource's GUID to copy from (read before any `resourcePatches` of this start run).
+- `Set { get; init; } -> Dictionary<string, ResourceValue>` — Member path to value, using the same syntax and operations as `ResourcePatchBlock.Set`.
+- `Type { get; init; } -> string` — The resource's qualified type name, such as `keen::VfxResource`.
+
+## ResourceCopyInfo `1.0.0` — Read-back of one boot resource copy in this process (from `kiln.resource_copies` v1).
+- `ResourceCopyInfo(string Mod, string Name, Guid Guid, Guid BaseResource, string Type, int Part, bool Personal, bool Served, bool AllFieldsFit, bool UsedFallback, bool ClientOnly, int Changes, int DataBytes, string? Warning = null, string? Error = null)`
+- `AllFieldsFit { get; init; } -> bool` — True when every requested edit fit this game build (false when a field moved and the plain unmodified base was...
+- `BaseResource { get; init; } -> Guid` — The base game resource GUID the copy was made from.
+- `Changes { get; init; } -> int` — How many field writes or structural edits were applied to the copy (0 on plain copy or fallback).
+- `ClientOnly { get; init; } -> bool` — True on a dedicated server for a client-only resource type (such as `keen::VfxResource`): recorded for read-back and...
+- `DataBytes { get; init; } -> int` — For `keen::VfxResource`, the copy's `gpuResourceData` size in bytes counted in `kiln.vfx`'s effect data store; 0 for...
+- `DisplayName { get; } -> string` — What players or logs call this copy, never null or empty.
+- `Error { get; init; } -> string?` — Why serving failed (e.g. missing base or existing GUID collision), or null.
+- `Guid { get; init; } -> Guid` — The GUID under which the copy is served.
+- `Mod { get; init; } -> string` — The mod that defined the copy.
+- `Name { get; init; } -> string` — The copy's name inside its mod.
+- `Part { get; init; } -> int` — The part index (usually 0).
+- `Personal { get; init; } -> bool` — Whether the copy was declared client-local.
+- `QualifiedName { get; } -> string` — `mod:name`, as blocks and other mods name it.
+- `Served { get; init; } -> bool` — True when the copy was served into `kiln.assets` in this process.
+- `Type { get; init; } -> string` — The resource's qualified type name (e.g. `keen::VfxResource`).
+- `UsedFallback { get; init; } -> bool` — True when a field moved or did not fit in this game build and Kiln served the plain unmodified base resource under...
+- `Warning { get; init; } -> string?` — Why Kiln fell back to the unmodified base, or null.
 
 ## ResourceListAppend `0.2.7` — Values a resource patch adds to the end of a list (`ResourcePatchBlock.Append`).
 - `AboveLast { get; init; } -> bool` — Only a value greater than the list's last (the last one added counts) is added: a sorted list stays sorted, and...
@@ -91,7 +117,7 @@ enum: Here, Aim
 - `static implicit operator ResourceValue(double value) -> ResourceValue` — The member is set to `value`.
 - `static implicit operator ResourceValue(int value) -> ResourceValue` — The member is set to `value`.
 - `static implicit operator ResourceValue(long value) -> ResourceValue` — The member is set to `value`.
-- `static implicit operator ResourceValue(string name) -> ResourceValue` — The member, an enum, is set to the member named `name`.
+- `static implicit operator ResourceValue(string name) -> ResourceValue` — The member is set to `name`: an enum member by its name or, since 0.2.0-dev.33.33, a reference by its GUID, a name...
 - `LowerOnly { get; init; } -> bool` — The result is never above the game's value.
 - `Max { get; init; } -> double?` — The result is at most this.
 - `Min { get; init; } -> double?` — The result is at least this.
@@ -101,7 +127,7 @@ enum: Here, Aim
 - `static Plus(double amount) -> ResourceValue` — The game's value plus `amount`.
 - `RaiseOnly { get; init; } -> bool` — The result is never below the game's value.
 - `static Times(double factor) -> ResourceValue` — The game's value times `factor`.
-- `Value { get; init; } -> object?` — The plain value: a number, a bool, or an enum member's name.
+- `Value { get; init; } -> object?` — The plain value: a number, a bool, or a string (an enum member's name, or a reference's GUID, name or `"none"`).
 
 ## Restore — Shorthands for `RestoreBlock`.
 - `static Health(int n) -> RestoreBlock` — A `RestoreBlock` of `n` health.
@@ -118,10 +144,10 @@ enum: Here, Aim
 - `Clips { get; init; } -> IReadOnlyList<string>` — Audio files in the mod's folder (WAV, FLAC, Ogg Vorbis, MP3): `["audio/frost_hum.wav"]`.
 - `Loop { get; init; } -> bool?` — It plays until stopped, as a station's running sound or an ambience.
 - `Normalize { get; init; } -> double?` — Its sources' level, as the cook sets it: the active RMS in dBFS (the game's effects sit near -23).
-- `PitchRandomness { get; init; } -> double?` — 0..1: how much each play's pitch varies.
+- `PitchRandomness { get; init; } -> double?` — How much each play's pitch varies (0..1 is known to work; higher values warn and are passed through).
 - `Range { get; init; } -> double[]?` — Metres `[min, max]`: full volume within min, silent beyond max.
 - `Scene { get; init; } -> string?` — The player's volume slider it follows: `Sfx`, `Music`, `Ui` or `Voice`.
-- `Volume { get; init; } -> double?` — 0..1, the cue's volume.
+- `Volume { get; init; } -> double?` — The cue's volume (0..1 is known to work; higher values warn and are passed through).
 
 ## SoundRef — A sound: a `SoundBlock` or a cue of this mod's cook recipe by name, `"other-mod:name"`, or a cue's GUID (`GameSounds.Guids`).
 - `SoundRef()`
@@ -279,6 +305,7 @@ enum: Points, Share, Resist
 - `Description { get; init; } -> string?` — What the status does, as players read it.
 - `Icon { get; init; } -> string?` — The icon, when it is not the look's: a `GameBuffs` constant, whose icon it takes, or a PNG in the mod's folder...
 - `Invisible { get; init; } -> bool` `0.2.56` — A player who has it is invisible while it lasts: the game's own invisibility (`Players.SetInvisible`), so every...
+- `InvisibleOutline { get; init; } -> string?` `1.0.0` — With `StatusBlock.Invisible`, outline the player on their own screen only.
 - `Kind { get; init; } -> StatusKind` — Whether it is a buff or a debuff: the slot it takes in the buff bar, and the look it gets when `StatusBlock.Look`...
 - `Look { get; init; } -> StatusLook?` — What it looks like: its icon and body effect.
 - `Modifies { get; init; } -> IDictionary<Stat, double>` — Stats changed on whoever has it, for as long as they have it: `Modifies = { [Stat.MoveSpeed] = -0.5 }` is half speed.
@@ -293,6 +320,7 @@ enum: Points, Share, Resist
 - `Shelter { get; init; } -> bool` `0.2.56` — A player who has it is no one's target while it lasts: `Combat.Shelter` (enemies lose track of them and pick another...
 - `StunDiminish { get; init; } -> StunDiminish?` `0.2.56` — With `StatusBlock.Controls` = stun: each stun a creature gets within `StunDiminish.Window` seconds of its earlier...
 - `StunImmune { get; init; } -> StunImmunity` `0.2.56` — With `StatusBlock.Controls` = stun: who shrugs it off.
+- `StunPlayers { get; init; } -> bool?` `1.0.0` — With `StatusBlock.Controls` = stun: whether the stun also holds a player's actions.
 - `Tags { get; init; } -> IReadOnlyList<BuffTag>?` `0.2.56` — What kind of status it is (`BuffTag`: `"poison"`, `"frost"`, a mod's own): what `BuffTags.Of` answers for it, and...
 - `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language, shown in the buff bar in each player's game language...
 - `TickEvery { get; init; } -> double` — Seconds between runs of `StatusBlock.OnTick`.

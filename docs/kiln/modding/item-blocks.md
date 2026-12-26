@@ -250,7 +250,7 @@ A bonus applies at the next equip or hotbar switch; a revert, the mod's unload o
 
 Kiln checks the numbers these formulas use against the game's `keen::BalancingTable` when content is ready, and warns if an update changed them.
 
-`Loot.Rolled` opts out of the crafted-item rule, for loot gear that scales with its area. It refuses a recipe, whose tooltip would then be wrong.
+`item.Loot.Rolled` opts out of the crafted-item rule, for loot gear that scales with its area. It refuses a recipe, whose tooltip would then be wrong.
 
 ## Loot tables
 A loot table is a list of what can drop. A creature names it in `Drops`, and code can roll it.
@@ -288,7 +288,7 @@ Blocks.Define("ember-scavenger", new CreatureBlock { Body = Bodies.Vukah, Drops 
 - **For code**, the handle rolls it: `cache.Roll(random)` gives the stacks and touches nothing; `await cache.Drop(position)` drops them as pickups; `await cache.Give(chest)` puts them into an inventory through `Items.Give`. A seeded `Random` makes a roll repeat.
 - **The world's Loot Amount** setting does not scale it.
 - **Pickups** are the game's generic pickup (`Spawn.Item`), and the game does not save them. The lab reads them back on the server; how they look and fall in a player's game is not checked yet.
-- **The game's own tables.** To put an item into a table the game already has, use `Loot.Tables` on the item (`DropPlace`: a table GUID or glob, or `DropsLike`, every table that drops that item). Up to 0.2.0-dev.19 `DropPlace` was called `LootTableBlock`: C# that still writes `new LootTableBlock { DropsLike = ... }` there stops at build with error CS0619 saying so. The JSON (`loot.tables`) did not change.
+- **The game's own tables.** To put an item into a table the game already has, use `item.Loot.Tables` on the item (`DropPlace`: a table GUID or glob, or `DropsLike`, every table that drops that item). Up to 0.2.0-dev.19 `DropPlace` was called `LootTableBlock`: C# that still writes `new LootTableBlock { DropsLike = ... }` there stops at build with error CS0619 saying so. The JSON (`loot.tables`) did not change.
 - **Mistakes.** An empty table, `Pick = One` with every weight 0 (or weights too large to add up), a chance outside 0 to 1, a `countMax` under `countMin`, a block that is no item or no table: refused at load, by block and field. An item name that is nobody's is said once content is ready: `block loottable x, entries[1].item: this game build's data has no item named "No_Such_Item" (game build 26430625; a newer or older game build may have it)` (`drops.entries[1].item` in a table written in a creature). The rest of the table still rolls.
 - **`clients`.** A table asks nothing of players' games. The items in it ask what they ask.
 
@@ -401,7 +401,7 @@ Blocks.Define("ember-charcoal", new RecipeBlock
   "recipes": { "ember-charcoal": { "output": "Material_T1_Charcoal", "makes": 2, "station": "0x4da88f73",
       "needs": { "ember-shard": 2, "Material_T1_Wood_Logs": 1 } } } }
 ```
-The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), or a station block of this mod, by name or handle. A workshop of a station of your own needs `Seconds`, as for any recipe. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
+The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
 
 - A game recipe for the same item stays. This is another one, registered beside it (read back from the game's recipe registry; the workbench screen in a player's game is not checked yet).
 - `clients` is `kiln`: Kiln clients get the recipe from the server.
@@ -430,7 +430,17 @@ Blocks.Define("make-staff", new RecipeBlock
   warnings (`NewContent.Definitions`) and in kiln.log.
 
 ### A recipe players unlock (since 0.2.0-dev.33.28)
-A recipe is in every player's menu. With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
+By default (`Unlock = "always"`) a recipe follows the game's rule for recipes without a requirement: a player's menu lists it once their game
+counts one of its ingredients as known, which for most raw materials means having picked one up. Other choices:
+
+| `"unlock"` | The player's menu lists it |
+|---|---|
+| `"always"` (the default) | once their game knows one of the ingredients (see above) |
+| `"start"` (since 1.0) | from the start, whatever they have picked up |
+| `"knowledge:<name>"` | once they have that knowledge |
+| `"pickup:<item>"`, `"pickup:a,b"` (since 1.0) | once they have picked up that item, or any of them |
+
+With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
 the game's own recipes have, so the menu follows it the way it follows theirs. The knowledge is one the mod's `quests/*.json` declares under
 `"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
 
@@ -455,6 +465,12 @@ Blocks.Define("make-war-saddle", new RecipeBlock
   it opens the recipe for everyone.
 - `clients` is `mod` for a knowledge of the mod's own: every player's game builds the knowledge from the mod.
 - A name that no quests file declares is reported when content is ready: nobody gets that recipe.
+
+**Pickups (since 1.0).** `Unlock = "pickup:Material_T1_Stone"` (or `"pickup:Material_T1_Stone,Material_T1_Twigs"`; your own items by their
+block names too) lists the recipe for a player who has picked up one of those items at least once. It is the game's own record of what a
+character has found, so it counts items found before the mod was installed, and it stays after the item is gone from the bag. With several
+items the player's game looks for the one they have, a moment after the first pickup of it. An item of your own counts from the start of the
+game after the one that first registered it (Kiln writes the game's record for it at start).
 
 ### Ids of another loader (since 0.2.0-dev.30.5, mod API 0.2.14)
 An item or recipe takes its GUID from the mod id and the block's name. A mod that takes over items another loader made keeps that loader's GUID
@@ -586,7 +602,7 @@ A bow's and a staff's primary slot holds only the motion of having no ammo: thei
 ### What Kiln does for a move
 1. **Clone.** A move with `Like` is a clone of that sequence, made at load; one without is a clone of the slot's own sequence, made when content is ready. Name `<mod>.<weapon>.<slot>`, in a chain `<mod>.<weapon>.<slot>.<n>` (n from 1); GUID `derive(mod, "sequence", "<key>.<slot>[.<n>]")` with `key` = `Was` or the block's name. A sequence with two sub-sequences (the greataxe special has one for the ground and one for the air) is cloned whole, and the move applies to each sub-sequence.
 2. **State.** The move's states go into the clone's state events in order (below).
-3. **Retime.** When content is ready, from the clone's own events (no game timing is written into a mod or into Kiln): one map over the sequence's clock, with `h0` its first damage event (`SpawnImpact`) and `len0` its length: up to `h0`, `f(t) = t × hitAt / h0`; after it a shift, `f(t) = hitAt + (t − h0)`, or with `Length`, `f(t) = hitAt + (t − h0) × (length − hitAt) / (len0 − h0)`. `Length` alone keeps the blow where it is and scales what follows; a move with no damage event (a block) and a `Length` scales as a whole. Through the map go every event's `time`, the end of every window (`time + duration`; a damage window keeps its own duration), the end of the spans an event carries (`lerpDuration`, `hitStopDuration`), every `SetActionOportunity.followUpTime`, and the length. The map keeps the events' order, and the rules are written so that no event overtakes another on the way (later ones from the last to the first, then earlier ones from the first to the last): kiln.gamedata keeps events sorted and `[Type#k]` counts in the current order ([gamedata.md](../services/gamedata.md), "Event order").
+3. **Retime.** When content is ready, from the clone's own events (no game timing is written into a mod or into Kiln): one map over the sequence's clock, with `h0` its first damage event (`SpawnImpact`) and `len0` its length: up to `h0`, `f(t) = t × hitAt / h0`; after it a shift, `f(t) = hitAt + (t − h0)`, or with `Length`, `f(t) = hitAt + (t − h0) × (length − hitAt) / (len0 − h0)`. `Length` alone keeps the blow where it is and scales what follows; a move with no damage event (a block) and a `Length` scales as a whole. Through the map go every event's `time`, the end of every window (`time + duration`; a damage window keeps its own duration), the end of the spans an event carries (`lerpDuration`, `hitStopDuration`), every `SetActionOportunity.followUpTime`, and the length. The map keeps the events' order, and the rules are written so that no event overtakes another on the way (later ones from the last to the first, then earlier ones from the first to the last): kiln.gamedata keeps events sorted and `[Type#k]` counts in the current order ([gamedata.md](../services/gamedata.md), "Event order"). At run time, `ComboHandover` ([services/combat.md](../services/combat.md#combo-hand-over-since-kiln-10)) multiplies each `SetActionOportunity.followUpTime`, so it composes on top of retimed moves.
 4. **Chain.** In each clone of a `Primary` chain, every `SetActionOportunity` for `Primary` with a follow-up names the next link (the last the first), and every one for `Heavy` names the first `Heavy` clone when the weapon has a `Heavy` move. In `Heavy` clones, `Heavy` follow-ups name the next heavy link (a single heavy names itself where the game's heavy names itself, and keeps the game's follow-up otherwise), and `Primary` follow-ups the first primary link. An opening with no follow-up (an evade) stays.
 5. **Slots.** The item's matching `sequences[i].sequence` name the clones.
 
@@ -690,7 +706,7 @@ blocks/gear.json: block item bad, visual: no visual "gone-look"; there are: embe
 
 ## How many fit
 
-One server holds about 730 new templates (a wand attack or a spell uses two, a station one), about 3,900 new items, about 1,500 new recipes, 512 recipes at one workshop and 1,024 new statuses, across all its mods. Past that, the block's item, recipe or template is refused with a line in `kiln.log` that names it: nothing crashes, and the rest of the mod still loads. Numbers come from the game's own tables, so a game update can change them.
+One server holds about 730 new templates (a wand attack or a spell uses two, a station one), about 3,900 new items, about 1,500 new recipes, 512 recipes at one workshop (more where another mod has made the game's lists longer) and 1,024 new statuses, across all its mods. Past that, the block's item, recipe or template is refused with a line in `kiln.log` that names it: nothing crashes, and the rest of the mod still loads. Numbers come from the game's own tables, so a game update can change them.
 
 Each block costs about the same to load however many there are: a lab server with 1,250 blocks was ready in about 6 seconds, with 5,000 in under half a minute. `kiln.log` says where the time went at each start (`load timing, ...`).
 

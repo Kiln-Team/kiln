@@ -176,7 +176,7 @@ pub async fn nexus_sign_in(app: AppHandle) -> Result<TaskId, Error> {
         let _mutation = AUTH_MUTATION.lock().unwrap();
         AUTH_EPOCH.fetch_add(1, Ordering::AcqRel) + 1
     };
-    Ok(spawn_task(&app, "nexus-sign-in", "Sign in to Nexus Mods".into(), move |progress| {
+    Ok(spawn_task(&app, "nexus-sign-in", "Signing in to Nexus Mods".into(), move |progress| {
         progress.report(None, "Complete sign-in in your browser.");
         let url = login.authorize_url();
         crate::state::open_external(std::ffi::OsStr::new(&url))
@@ -279,7 +279,7 @@ pub async fn nexus_download(app: AppHandle, game_id: String, mod_id: String, fil
                 .with_detail(serde_json::json!({"url": catalog::files_url(&mod_id, Some(&file_id))})));
         }
         let g = game_with_kiln(&game_id)?;
-        Ok(((g, InstallRequest { mod_id, file_id, key: None, expires: None, source: "catalog".into() }), "Add from Nexus Mods".to_string()))
+        Ok(((g, InstallRequest { mod_id, file_id, key: None, expires: None, source: "catalog".into() }), "Adding from Nexus Mods".to_string()))
     })
     .await?;
     Ok(run_install(&app, g.0, g.1, title))
@@ -332,7 +332,7 @@ pub async fn nexus_link_install(app: AppHandle, game_id: String, link_id: String
         l.remove(i);
     }
     let req = InstallRequest { mod_id: link.mod_id.clone(), file_id: link.file_id.clone(), key: link.key.clone(), expires: link.expires, source: "nxm".into() };
-    Ok(run_install(&app, g, req, "Add from Nexus Mods".into()))
+    Ok(run_install(&app, g, req, "Adding from Nexus Mods".into()))
 }
 
 #[tauri::command]
@@ -717,6 +717,12 @@ mod capability_tests {
         std::fs::write(root.join("handler.json"), serde_json::to_vec_pretty(&state).unwrap()).unwrap();
     }
     fn env(root: &Path, os: FakeOs) -> LinkEnv { LinkEnv { root: Some(root.to_path_buf()), platform: Box::new(os) } }
+
+    /// As in kiln-manage: in a build with Nexus on the others return at once, so this one says that they looked.
+    #[test]
+    fn disabled_nexus_is_off_in_the_launcher_build() {
+        if std::env::var("KILN_NEXUS_ENABLED").as_deref() == Ok("0") { assert!(!kiln_manage::nexus::enabled(), "KILN_NEXUS_ENABLED=0, but this build has Nexus on"); }
+    }
 
     #[test]
     fn disabled_nexus_commands_and_direct_links_do_not_initialize_auth_or_inbox() {

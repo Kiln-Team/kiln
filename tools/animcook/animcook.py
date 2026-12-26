@@ -21,6 +21,7 @@ Common options: --game DIR (default Steam's Enshrouded), --exe EXE (read only), 
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,10 +33,12 @@ sys.path.insert(0, str(HERE.parent / "modelcook"))
 
 from cook.gltf import GltfError  # noqa: E402
 from kfc import anim  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import Kfc  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 from anicook import blocks as B, clips as C, graphgen as G, playergraph as PG, playerstates as PS, recipe, skeleton as K  # noqa: E402
+from anicook import graphfrom as FR  # noqa: E402
 from anicook.gltfdoc import Doc  # noqa: E402
 
 DEFAULT_GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
@@ -158,11 +161,13 @@ def _recipe_player_states(a, doc):
     out.mkdir(parents=True, exist_ok=True)
     (out / PS.FILE_NAME).write_text(json.dumps(side, indent=1) + "\n")
     bad = rep["errors"] or rep["graph"] == "off" or any(e["status"] == "refused" for e in rep["states"])
-    return 1 if bad else 0
+    # a player's cook (B.LEAVE_OUT) keeps everything else it made: the game judges each player state itself at start, and takes none that is refused
+    return 1 if bad and not os.environ.get(B.LEAVE_OUT) else 0
 
 
 def cmd_recipe(a):
-    doc = recipe.load(a.recipe)
+    mod = B.mod_dir_of(a.recipe)
+    doc = B.leaving_out(mod, lambda: recipe.load(a.recipe))
     recipe.out_dir(a.recipe, doc)  # before anything is read or written: a cook writes into the mod's assets/cooked only
     others = [] if a.no_dispatch else recipe.other_tools(doc)
     if a.check:
@@ -174,7 +179,9 @@ def cmd_recipe(a):
         rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
         return _recipe_player_states(a, doc) or rc
     t, k, tinfo = _types(a)
-    r = recipe.Run(a.recipe, t, k).run(update_manifest=a.update_manifest, game_info={"version": k.version} if k else None, types_info=tinfo)
+    r = B.leaving_out(mod, lambda: recipe.Run(a.recipe, t, k).run(update_manifest=a.update_manifest,
+                                                                  game_info={"version": k.version} if k else None, types_info=tinfo))
+    B.whole(mod)
     _say_run(r)
     rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     # An NPC body's sources include its model's material blocks, which modelcook (dispatched above) makes from the glTF on a mod's first
@@ -193,8 +200,7 @@ def _say_run(r):
         if s["op"] == "clips":
             for c in s["clips"]:
                 e = c["errors"]
-                print(f"clip {c['name']}: {c['frames']} frames, {c['bytes']} B, {c['keys']} keys, max error {e['rotationDeg']:.3f} deg {e['position'] * 1000:.2f} mm"
-                      + ("" if c["ok"] else " TOO LARGE"))
+                print(f"clip {c['name']}: {c['frames']} frames, {c['bytes']} B, {c['keys']} keys, max error {e['rotationDeg']:.3f} deg {e['position'] * 1000:.2f} mm")
                 for w in c["warnings"]:
                     print(f"  warning: {w}")
         else:
@@ -282,6 +288,25 @@ def cmd_player_states(a):
     return 1 if bad else 0
 
 
+def cmd_graph_states(a):
+    """What a graph step's "like" may name in one of the game's animation graphs, and why not the other states."""
+    t, k, _ = _types(a)
+    if k is None:
+        raise recipe.RecipeError("graph-states reads the installed game, and none was found (--game)")
+    value, warnings = FR.read_source(k, t, a.guid)
+    usable, unusable = FR.states_of(value)
+    for w in warnings:
+        print(f"warning: {w}")
+    print(f"{len(usable)} states a \"like\" may name:")
+    for name in usable:
+        print(f"  {name}")
+    if unusable:
+        print(f"{len(unusable)} it may not:")
+        for name, why in unusable:
+            print(f"  {name}: {why}")
+    return 0
+
+
 def cmd_info(a):
     doc = Doc(a.file)
     try:
@@ -338,6 +363,9 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("--graph")
     p.add_argument("--game", default=argparse.SUPPRESS)
+    p = sub.add_parser("graph-states")
+    p.add_argument("guid")
+    p.add_argument("--game", default=argparse.SUPPRESS)
     p = sub.add_parser("info")
     p.add_argument("file")
     p = sub.add_parser("clip")
@@ -346,7 +374,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         return {"recipe": cmd_recipe, "info": cmd_info, "clip": cmd_clip, "gen-types": cmd_gen_types, "player-graph": cmd_player_graph,
-                "player-states": cmd_player_states}[a.cmd](a)
+                "player-states": cmd_player_states, "graph-states": cmd_graph_states}[a.cmd](a)
     except (recipe.RecipeError, K.SkeletonError, C.ClipError, G.GraphError, GltfError, PS.DefinitionError) as e:
         print(f"animcook: {e}", file=sys.stderr)
         return 2

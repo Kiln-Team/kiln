@@ -9,7 +9,7 @@ namespace Kiln;
 /// getters read what the entity has now. Tick thread. A handle on an entity that despawned reads as missing
 /// (<see cref="Exists"/> false) and its setters throw <see cref="KeyNotFoundException"/>.
 /// </summary>
-public readonly unsafe struct CreatureRef
+public readonly unsafe partial struct CreatureRef
 {
     private readonly Creatures.OwnerKey _owner;
 
@@ -48,6 +48,36 @@ public readonly unsafe struct CreatureRef
 
     /// <summary>Its catalog template (null for non-creatures).</summary>
     public CreatureTemplate? Template => Spawn.Inspect(Entity)?.Template is { } g ? Creatures.Template(g) : null;
+
+    /// <summary>The live horizontal replication visibility range of this creature on the server, in metres: 100 for a
+    /// normal template, 200 with <c>farCulling</c>, a custom range set via <c>creatures.visibilityRange</c> or
+    /// <c>CreatureBlock.VisibilityRange</c>, or <see cref="float.PositiveInfinity"/> for <c>alwaysRelevant</c>. Server
+    /// tick thread. Since 1.0.</summary>
+    /// <exception cref="KeyNotFoundException">The creature does not exist in the active server world.</exception>
+    /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("world.relevance_range")]
+    public float VisibilityRange => World.GetEntityVisibilityRange(Entity)?.EffectiveMeters
+        ?? throw new KeyNotFoundException($"entity {Entity}: visibility range: no such creature");
+
+    /// <summary>Full live visibility-range details for this creature (effective metres, custom setting, source, template
+    /// GUID, and whether the relevance hooks are active), or <c>null</c> when the creature does not exist, no server
+    /// world runs here, or the calling mod already unloaded. Server tick thread. Since 1.0.</summary>
+    /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("world.relevance_range")]
+    public CreatureVisibilityRange? VisibilityRangeInfo
+    {
+        get
+        {
+            if (!ModContext.TryCaller("CreatureRef.VisibilityRangeInfo", out _)) return null;
+            return World.GetEntityVisibilityRange(Entity);
+        }
+    }
 
     /// <summary>The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's
     /// own (<see cref="GameModelRef.None"/> when the template has none). Setting it changes what every player with Kiln
@@ -207,6 +237,10 @@ public readonly unsafe struct CreatureRef
         return f;
     }
 
+    /// <summary>What carries this creature right now: <see cref="Creatures.FootingOf"/> of it. Since 1.0.</summary>
+    [TickThreadOnly]
+    public BodyFooting Footing => Creatures.FootingOf(Entity);
+
     /// <summary>The enemy AI state (Invalid without enemy AI).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
@@ -277,6 +311,53 @@ public readonly unsafe struct CreatureRef
         }
     }
 
+    /// <summary>The last noise this creature heard (<c>DynamicEnemy01BehaviorState</c>), or null when it has heard none,
+    /// does not run enemy01 AI (wildlife, villagers, players), does not exist, or no server world runs here. Host only;
+    /// tick thread. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>Pairs with <see cref="Creatures.MakeNoise"/>: when an enemy hears a noise (from <see cref="Creatures.MakeNoise"/>
+    /// or from the game), <c>enemy01</c> updates <see cref="CreatureNoiseInfo.Position"/> and raises awareness; when the
+    /// enemy also turns to react, it records <see cref="CreatureNoiseInfo.Source"/> and transitions via
+    /// <see cref="StateCondition.NoiseHeard"/> (observable through <see cref="CreatureStateEvent"/>). Wildlife does not
+    /// keep a separate heard-noise record in the engine and reads null here.</para>
+    /// </remarks>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0, or this game build's
+    /// reflection lacks the <c>DynamicEnemy01BehaviorState</c> noise fields.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="Creatures.MakeNoise"/>
+    [TickThreadOnly]
+    [ServerOnly]
+    [RequiresCapability("kiln.creatures")]
+    public CreatureNoiseInfo? LastNoise
+    {
+        get
+        {
+            if (!ModContext.TryCaller("CreatureRef.LastNoise", out _)) return null;
+            _ = Creatures.Tick("CreatureRef.LastNoise");
+            var f = NoiseNative.T;
+            if (f == null) throw CreaturesCaps.Older("CreatureRef.LastNoise: this kiln.creatures is older than 1.0");
+            var o = new NoiseNative.LastNoiseOut { Size = (uint)sizeof(NoiseNative.LastNoiseOut) };
+            var rc = f->LastNoise(Entity.Value, &o);
+            if (rc == CreaturesNative.NotFound) return null;
+            if (rc == CreaturesNative.Unavailable)
+                throw CreaturesCaps.Off(CreaturesCaps.Service, "CreatureRef.LastNoise: this game build's reflection has no DynamicEnemy01BehaviorState noise fields (kiln.log says why)");
+            Creatures.Check(rc, $"entity {Entity}: last noise");
+            if ((o.Flags & NoiseNative.OutHeard) == 0) return null;
+            var pos = new WorldPosition(o.PosX, o.PosY, o.PosZ);
+            var react = (o.Flags & NoiseNative.OutHasReactPos) != 0 ? new WorldPosition(o.ReactX, o.ReactY, o.ReactZ) : (WorldPosition?)null;
+            var src = new EntityId(o.Source);
+            return new CreatureNoiseInfo
+            {
+                Creature = Entity,
+                Position = pos,
+                ReactPosition = react,
+                Source = src,
+                IsLatestSuspicion = (o.Flags & NoiseNative.OutLatestSuspicion) != 0,
+                DisplayName = CreatureNoiseInfo.FormatName(src, pos),
+            };
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- values ----
 
     internal CreaturesNative.Value GetRaw(uint field, uint index = 0)
@@ -323,6 +404,7 @@ public readonly unsafe struct CreatureRef
         CreaturesNative.FeaturesOff => "Features.Disabled",
         CreaturesNative.Home => "Home",
         CreaturesNative.Leash => "Leash",
+        CreaturesNative.TopSpeed => "TopSpeed",
         _ => $"field {field}",
     };
 
@@ -388,6 +470,65 @@ public readonly unsafe struct CreatureRef
         get => (float)GetRaw(CreaturesNative.Speed).Number;
         set => SetNumber(CreaturesNative.Speed, value, "SpeedFactor");
     }
+
+    /// <summary>The fastest this creature goes over the ground, in metres a second; null when no mod has set one. Set, its
+    /// sprint is this speed and none of its other speeds is above it (<see cref="SpeedFactor"/> multiplies the result), and a
+    /// jump keeps the speed it was started with instead of dropping to the game's own. It can be above the creature's own
+    /// sprint, and 0 holds it in place.
+    /// <para>It is the calling mod's: null takes it back, and it ends when the mod unloads, when the creature dies or goes, and
+    /// on <see cref="Reset"/>. It is not saved: set it again after a restart. With two mods the newest counts, then the one
+    /// before. The read is the one that counts, whoever set it. Since 1.0.</para>
+    /// <para>A speed beyond 30 m/s is used, with one warning. The server's flight is left as it is: a take-off without limits
+    /// of its own flies at the creature's own run speed. Not yet seen in the game: how a jump looks at speed.</para></summary>
+    /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number (also once a speed factor multiplied it).</exception>
+    /// <exception cref="NotSupportedException">The entity has no speeds of its own (a prop, a part). A
+    /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than 1.0. Nothing is changed then.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("kiln.creatures")]
+    public float? TopSpeed
+    {
+        get
+        {
+            var t = Creatures.Tick("CreatureRef");
+            var v = new CreaturesNative.Value();
+            var rc = t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &v);
+            if (rc == CreaturesNative.InvalidArgument) throw OlderTopSpeed();
+            Creatures.Check(rc, rc == CreaturesNative.Unavailable ? Unreadable(CreaturesNative.TopSpeed, 0) : $"entity {Entity}: read TopSpeed");
+            return v.Number < 0 ? null : (float)v.Number;
+        }
+        set
+        {
+            if (value is { } speed && !(speed >= 0 && speed <= float.MaxValue))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "a top speed is 0 m/s or more");
+            if (Creatures.IsLate(_owner, "CreatureRef.TopSpeed", static () => Creatures.Tick("CreatureRef"))) return;
+            var t = Creatures.Tick("CreatureRef");
+            var o = Creatures.RequireOwner(_owner, "TopSpeed");
+            if (value is not { } top)
+            {
+                uint taken = 0;
+                var reset = t->Reset(o.Native, Entity.Value, CreaturesNative.TopSpeed, 0, &taken);
+                Creatures.Check(reset, $"entity {Entity}: TopSpeed");
+                if (taken > 0) Creatures.Changed(Entity, "TopSpeed");
+                return;
+            }
+            var v = new CreaturesNative.Value { Number = top };
+            var rc = t->Set(o.Native, Entity.Value, CreaturesNative.TopSpeed, 0, &v);
+            if (rc == CreaturesNative.InvalidArgument)
+            {
+                // The speed itself was checked above. A core that reads top speeds refuses only what a speed factor makes of it.
+                var read = new CreaturesNative.Value();
+                if (t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &read) == CreaturesNative.InvalidArgument) throw OlderTopSpeed();
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"entity {Entity}: with its speed factor this top speed is no number a body can have");
+            }
+            if (rc == CreaturesNative.Unavailable)
+                throw new NotSupportedException($"entity {Entity}: no top speed: it has no speeds of its own (a prop or a part), or this game build keeps them in another shape");
+            Creatures.Check(rc, $"entity {Entity}: TopSpeed");
+            Creatures.Changed(Entity, "TopSpeed");
+        }
+    }
+
+    private KilnUnavailableException OlderTopSpeed() =>
+        CreaturesCaps.Older($"entity {Entity}: a top speed needs a newer kiln.creatures than this server's; update Kiln there. Nothing was changed");
 
     /// <summary>Damage multiplier (DamageMod_Multiplier; DamageMod = base * multiplier + adder).</summary>
     [TickThreadOnly]
@@ -463,7 +604,8 @@ public readonly unsafe struct CreatureRef
     }
 
     /// <summary>Drops everything the calling mod changed on this creature (values, AI overrides, its attack override, AI
-    /// switch and held target, its <see cref="LootAccess.Level"/>, <see cref="LootAccess.Node"/> and <see cref="LootAccess.Tier"/>).
+    /// switch and held target, its circle order, its <see cref="LootAccess.Level"/>, <see cref="LootAccess.Node"/> and
+    /// <see cref="LootAccess.Tier"/>).
     /// Returns how many values and AI overrides were dropped. Posts
     /// <see cref="CreatureChangedEvent"/> (<c>Reset</c>) when it dropped anything of the mod's (a value, an AI override,
     /// a held target, an attack override, a readiness hold, the mod's AI switch) or the AI came back on; nothing for a
@@ -488,13 +630,15 @@ public readonly unsafe struct CreatureRef
         t->AiSwitch(o.Native, Entity.Value, 1);
         if (switchRead && t->AiSwitchGet(Entity.Value, &aiAfter) != CreaturesNative.Ok) aiAfter = aiBefore;
         t->TargetPrefer(o.Native, Entity.Value, 0, 0);
+        var circle = CircleNative.T;
+        var circled = circle != null && circle->Stop(o.Native, Entity.Value) == CreaturesNative.Ok;
         var loot = (uint)DeathLoot.Drop(o.Native, Entity);  // Loot.Level and Loot.Node (managed layers)
         loot += (uint)CreatureModelLayers.Drop(o.Native, Entity);  // Model (managed layer)
         // native drops the target, attack, readiness and switch holds without a count: the managed record has them
         var held = Creatures.DropHolds(o, Entity) != 0 && switchRc != CreaturesNative.NotFound;
         // an event only for a change: values or AI overrides dropped, a hold of the mod's dropped, or the AI back on
         // (nothing for a creature that is gone, or one the mod had not changed)
-        if (a + b + loot > 0 || held || (switchRead && aiBefore == 0 && aiAfter != 0)) Creatures.Changed(Entity, "Reset");
+        if (a + b + loot > 0 || held || circled || (switchRead && aiBefore == 0 && aiAfter != 0)) Creatures.Changed(Entity, "Reset");
         return (int)(a + b + loot);
     }
 
@@ -580,7 +724,8 @@ public readonly unsafe struct CreatureRef
             set => _c.SetRaw(CreaturesNative.LootSlots, 0, new CreaturesNative.Value { Vec = new() { X = value.Min, Y = value.Max } }, "Loot.Slots");
         }
 
-        /// <summary>No random loot at all.</summary>
+        /// <summary>No random loot (the game's own switch, <c>RandomLoot.disableRandomLoot</c>). It stops the random part only:
+        /// what the creature's own drop table gives still comes. For an empty body cancel its <see cref="EntityDropsEvent"/>.</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.creatures")]
         public bool Disabled
@@ -717,7 +862,11 @@ public readonly unsafe struct CreatureRef
 /// ("aggroSetup.viewRange", "combatSetup.cooldownGroups[0].cooldown", "guardSetup.canGuardPlayer",
 /// "fleeSetup.maxFleeDuration"). The first <see cref="Set(string, string)"/> gives the entity its own copy of that component; other
 /// creatures of the template keep the shared data. Paths may name the component first
-/// ("Aggro.applyEnemyValue", "EnemyScaling.enemyLevelScaling.health"); without one it is Enemy01BehaviorState.</summary>
+/// ("Aggro.applyEnemyValue", "EnemyScaling.enemyLevelScaling.health"); without one it is Enemy01BehaviorState.
+/// <para>Only components whose values a template gives have such settings: Enemy01BehaviorState, EnemyArsenalReference,
+/// Aggro, EnemyScaling, EnemyAiming, FleeSensor, EnemyPhases, HitReactionBehavior, Locomotion, PathWalker, SubEntities and
+/// the like. One that exists only per creature (Health, Movement, FriendSensor) has none: <see cref="Get(string)"/> and
+/// <see cref="Set(string, string)"/> throw <see cref="NotSupportedException"/>, as for a component this creature lacks.</para></summary>
 public readonly unsafe struct AiAccess
 {
     private readonly EntityId _e;
@@ -730,7 +879,7 @@ public readonly unsafe struct AiAccess
 
     private static readonly string[] KnownComponents =
         ["Enemy01BehaviorState", "EnemyArsenalReference", "Aggro", "EnemyScaling", "EnemyAiming", "FleeSensor",
-         "FriendSensor", "EnemyPhases", "HitReactionBehavior", "Locomotion", "PathWalker", "SubEntities"];
+         "EnemyPhases", "HitReactionBehavior", "Locomotion", "PathWalker", "SubEntities"];
 
     internal static (string component, string path) Split(string path)
     {

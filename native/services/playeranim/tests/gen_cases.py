@@ -11,6 +11,7 @@ merged copies stay in DIR). --game: the installed game, for the real clips' fact
 facts come from the graph's own clip nodes, as game_playergraph_check.py does.
 """
 import argparse
+import hashlib
 import json
 import random
 import struct
@@ -445,6 +446,81 @@ def timed(out):
     m("rule14 renamed parameterHash", dict(both, throw=dict(SWAY, loop=False), sway=SWAY), types=tdb, types_name=out.types("renamed-parameter", tdb))
 
 
+def synced(out):
+    """Rule 15: poses that begin in the stride. Synth(main_fill=19)'s SM_Main has 6 free global transitions, main_fill=24's has 1."""
+    s = TP.Synth(main_fill=19, number=True)
+    raw = s.raw()
+    F = base_facts(s)
+    seat = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+
+    def poses(n, prefix="p", **kw):
+        return {f"{prefix}{i:03d}": dict(seat, **kw) for i in range(n)}
+
+    def case(name, mods, raw=raw, graph="synth19main", **kw):
+        merge_case(out, f"rule15 {name}", graph, raw, mods, F, **kw)
+    few = {"walk": dict(seat, sync=True), "sit": seat, "off": dict(seat, sync=False), "sway": dict(SWAY, sync=True),
+           "slash": {"clip": "x", "like": "Parry_FullBody"}}
+    case("straight in", [mod_input(few)])
+    case("a long fade is said", [mod_input({"long": dict(seat, sync=True, blendIn=0.3), "short": dict(seat, sync=True, blendIn=0.125),
+                                             "off": dict(seat, sync=False, blendIn=1)})])
+    case("nested, a machine for each kind", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))])
+    case("nested, the shortest fade of the stride ones", [mod_input(dict(poses(30, "plain", blendIn=0.5), **poses(5, "step", sync=True, blendIn=0.0625),
+                                                                           last=dict(seat, sync=True, blendIn=0.03125)))])
+    case("two levels, the shortest fade of an outer machine's", [mod_input(dict(poses(170, "plain"), **poses(34, "slow", sync=True, blendIn=0.0625),
+                                                                                  walk=dict(seat, sync=True)))])
+    case("only the stride ones nest", [mod_input(poses(40, sync=True))])
+    case("two levels, an outer machine for each kind", [mod_input(dict(poses(170, "plain"), **poses(35, "step", sync=True)))])
+    a = dict(poses(30, "a"), walk=dict(seat, sync=True), trot=dict(seat, sync=True))
+    b = dict(poses(5, "b", sync=True), idle=seat)
+    case("two mods", [mod_input(a, "alpha"), mod_input(b, "beta")])
+    case("two mods, the other order", [mod_input(dict(reversed(list(b.items()))), "beta"), mod_input(dict(reversed(list(a.items()))), "alpha")])
+    case("8 bits for one kind only", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))], raw=TP.padded(raw, counted=254),
+         graph="synth19main-counted254")
+    narrow = TP.Synth(main_fill=24)
+    case("no free transition for its own machine", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))], raw=narrow.raw(), graph="synth24main")
+    case("one kind in the last free one", [mod_input(poses(5, "step", sync=True))], raw=narrow.raw(), graph="synth24main")
+    dump = json.loads(json.dumps(TYPES.dump))
+    for f in next(x for x in dump["types"] if x["name"] == PG.full_type("StateMachineState"))["fields"]:
+        if f["name"] == "syncStartTime":
+            f["name"] = "syncStart"
+    case("a game without the field", [mod_input({"walk": dict(seat, sync=True), "sit": seat})], types=TypeDb(dump),
+         types_name=out.types("renamed-syncStartTime", TypeDb(dump)))
+
+
+def room(out):
+    """Rule 8 past one level of nested machines, and what a graph can hold. Synth(26)'s hammer machine has 6 free global transitions."""
+    s = TP.Synth(26)
+    raw = s.raw()
+    out.cases["codec"].append({"name": "synthetic, 26 hammer states", "graph": out.graph("synth26", raw)})
+    F = base_facts(s)
+
+    def fill(n, prefix="s"):
+        return {f"{prefix}{i:04d}": {"clip": "x", "like": f"Attack_Hammer_{i % 26:02d}"} for i in range(n)}
+
+    def case(name, mods, raw=raw, graph="synth26"):
+        merge_case(out, name, graph, raw, mods, F)
+    case("rule8 second level: 204 fit one level", [mod_input(fill(204))])
+    case("rule8 second level: 205", [mod_input(fill(205))])
+    a, b = fill(269, "a"), fill(211, "b")
+    case("rule8 second level: 480 of two mods", [mod_input(a, "alpha"), mod_input(b, "beta")])
+    case("rule8 second level: the other order", [mod_input(dict(reversed(list(b.items()))), "beta"), mod_input(dict(reversed(list(a.items()))), "alpha")])
+    case("rule8 second level: full", [mod_input(fill(6 * 34 * 34 + 2))])
+    for name, counted, n in (("7 nested and their outer", 247, 480), ("one level holds more", 249, 480), ("no machine left, straight in", 255, 7)):
+        case(f"rule8 counted: {name}", [mod_input(fill(n))], TP.padded(raw, counted=counted), f"synth26-counted{counted}")
+    case("rule8 numbered: 30 nodes left", [mod_input(fill(40))], TP.padded(raw, total=PG.MAX_NODES - 30), "synth26-numbered")
+
+
+def unchanged(out):
+    """A graph that fits one level of nested machines is byte for byte what 0.2.0-dev.33.30 made of it. bytes_33_30.json: per merge case that
+    version had, sha256 (16 hex digits) of the graph it wrote, null for none. Its one case that did not fit ("rule8 full") is not in it."""
+    want = json.loads((HERE / "bytes_33_30.json").read_text())
+    got = {c["name"]: None if c["bin"] is None else hashlib.sha256((out.dir / c["bin"]).read_bytes()).hexdigest()[:16] for c in out.cases["merge"]}
+    bad = sorted(n for n, h in want.items() if got.get(n, "gone") != h)
+    if bad:
+        raise SystemExit("FAIL bytes of 0.2.0-dev.33.30 changed: " + ", ".join(bad))
+    print(f"PASS {len(want)} merge cases byte for byte as 0.2.0-dev.33.30 wrote them")
+
+
 def timed_definitions(p):
     seat = {"kind": "pose", "like": "Parry_FullBody", "clip": "x"}
     p("timed", json.dumps({"format": 1, "states": {
@@ -455,14 +531,33 @@ def timed_definitions(p):
         "kind": dict(seat, kind="seat", timed=True), "all": {"timed": 1, "kind": "pose", "loop": False, "speed": -1, "blend": {}, "clip": "x"}}}))
 
 
+def sync_definitions(p):
+    seat = {"kind": "pose", "like": "Parry_FullBody", "clip": "x"}
+    p("sync", json.dumps({"format": 1, "states": {
+        "walk": dict(seat, sync=True), "off": dict(seat, sync=False), "word": dict(seat, sync="yes"), "null": dict(seat, sync=None), "one": dict(seat, sync=1),
+        "once": dict(seat, loop=False, sync=True), "once-off": dict(seat, loop=False, sync=False), "timed": dict(seat, timed=True, sync=True),
+        "timed-off": dict(seat, timed=False, sync=True), "no-pose": {"like": "Parry_FullBody", "clip": "x", "sync": True},
+        "no-pose-off": {"like": "Parry_FullBody", "clip": "x", "sync": False}, "blend": dict(SWAY, sync=True), "fast": dict(seat, sync=True, speed=1.5),
+        "all": {"sync": 1, "kind": "pose", "loop": False, "timed": 1, "clip": "x"}}}))
+
+
+def villager_definitions(p):
+    move = {"like": "Parry_FullBody", "clip": "x"}
+    p("villagers", json.dumps({"format": 1, "states": {
+        "yes": dict(move, villagers=True), "no": dict(move, villagers=False), "word": dict(move, villagers="yes"), "null": dict(move, villagers=None),
+        "one": dict(move, villagers=1), "pose": dict(move, kind="pose", villagers=True), "all": {"villagers": 1, "speed": 0, "extra": 1}}}))
+
+
 def blend_definitions(p):
     two = {"-1": "x", "1": "z"}
 
     def b(**kw):
         return dict(SWAY, blend=dict({"input": "side", "clips": two}, **kw))
-    deep = {"input": "side", "clips": two}
-    for _ in range(4):
-        deep = {"input": "side", "clips": {"0": {"blend": deep}, "1": "x"}}
+    def nested(levels):
+        blend = {"input": "side", "clips": two}
+        for _ in range(levels - 1):
+            blend = {"input": "side", "clips": {"0": {"blend": blend}, "1": "x"}}
+        return dict(SWAY, blend=blend)
     three = {"input": "a", "clips": {"0": {"blend": {"input": "b", "clips": {"0": {"blend": {"input": "c", "clips": two}}, "1": "x"}}}, "1": "x"}}
     states = {
         "ok": SWAY, "smooth": b(smoothing=-1, circular=True), "game": b(input="leanYaw"), "guid": b(clips={"0": "6DD6A543-1111-2222-3333-444455556666", "1": "z"}),
@@ -471,8 +566,7 @@ def blend_definitions(p):
         "smooth-low": b(smoothing=-1.5), "smooth-huge": b(smoothing=1e300), "smooth-int": b(smoothing=10 ** 400), "smooth-bool": b(smoothing=True), "smooth-text": b(smoothing="1"),
         "round": b(circular=1), "list": b(clips=["x", "z"]), "none": b(clips={}), "one": b(clips={"0": "x"}), "same": b(clips={"1": "x", "+1.0": "z"}),
         "zero": b(clips={"0": "x", "-0": "z"}), "near": b(clips={"0.1": "x", "0.10000000001": "z"}), "item": b(clips={"0": 3, "1": "z"}), "no-clip": b(clips={"0": "", "1": "z"}),
-        "inner": b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "inner-key": b(clips={"0": {"blend": {}, "clip": "x"}, "1": "z"}), "deep": dict(SWAY, blend=deep),
-        "deep-ok": dict(SWAY, blend=deep["clips"]["0"]["blend"]), "three": dict(SWAY, blend=three), "no-pose": {"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}},
+        "inner": b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "inner-key": b(clips={"0": {"blend": {}, "clip": "x"}, "1": "z"}), **{f"deep {n}": nested(n) for n in (4, 5, 8, 9)}, "three": dict(SWAY, blend=three), "no-pose": {"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}},
         "all": {"blend": {}, "clip": "", "kind": "x", "loop": 1}}
     for i, text in enumerate(["", " ", "x", "1 2", "+-1", "--1", "+1", " 1\t", "\u00a01", "\u0661", "1.", ".5", ".", "-.5e1", "1e", "1e+", "1e5", "1E-5", "1e60", "-1e400", "1e-400", "-1e-400",
                               "3.4028235677973366e38", "3.4028235e38", "0x10", "inf", "nan", "1_0", "00012", "1" * 400, "1,5", "\n-0.25\r\f\v", "1e99999999999999999999", "0e99999999999999999999"]):
@@ -521,7 +615,8 @@ def definitions(out):
                                "clips": None if s.blend is None else [[wtf(ref), guid] for ref, guid in s.clips()],
                                "blends": None if s.blend is None else
                                [[wtf(b.name), b.number, b.own, b.smoothing, b.circular, [x[0] for x in b.items]] for b in s.blend.blends()],
-                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed}
+                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed, "sync": s.sync,
+                               "villagers": s.villagers}
                               for s in ms.states]
         except PS.DefinitionError as e:
             case["error"] = wtf(definition_error(e))
@@ -544,7 +639,7 @@ def definitions(out):
                                                                       "c": {"clip": "6dd6a543-1111-2222-3333-444455556666\n", "like": "X"},
                                                                       "d": {"clip": "{6dd6a543-1111-2222-3333-444455556666}", "like": "X"}}}))
     good = {"clip": "x", "like": "Block_FullBody"}
-    bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-low": dict(good, blendIn=-0.1),
+    bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-huge": dict(good, blendIn=1e300), "blend-low": dict(good, blendIn=-0.1),
            "blend-text": dict(good, blendIn="0.1"), "blend-bool": dict(good, blendIn=True), "loop-text": dict(good, loop="yes"),
            "speed-zero": dict(good, speed=0), "speed-low": dict(good, speed=-1), "speed-huge": dict(good, speed=1e300), "speed-tiny": dict(good, speed=1e-60),
            "no-clip": {"like": "Block_FullBody"}, "empty-clip": dict(good, clip=""), "no-like": {"clip": "x"}, "like-3": dict(good, like="a/b/c"),
@@ -553,6 +648,8 @@ def definitions(out):
     p("wrong states are refused and named", json.dumps({"format": 1, "states": states}))
     blend_definitions(p)
     timed_definitions(p)
+    sync_definitions(p)
+    villager_definitions(p)
     p("a state twice", '{"format": 1, "states": {"a": {"clip": "x", "like": "L"}, "b": {"clip": "x", "like": "L"}, "a": {"clip": "y", "like": "L"}}}')
     p("a key twice in a state", '{"format": 1, "states": {"a": {"clip": "x", "clip": "y", "like": "L"}}}')
     for i, text in enumerate(["{", '{"format": 1, "states": {},}', '// c\n{"format": 1, "states": {}}', '{"format": 1, "states": {"a": {"clip": "x", "like": "L", "speed": NaN}}}',
@@ -885,6 +982,10 @@ def game(out, graph_path, game_dir):
             ("groups 1 and 2, two mods, the other order", [mod_input({n: both[n] for n in names[1::2]}, "pa-right"), mod_input({n: both[n] for n in names[::2]}, "pa-left")]),
             ("thirty beside a hammer state", [mod_input({f"h{i:02d}": {"clip": hn.clip["animation"], "like": hammer} for i in range(30)}, "pa-thirty")]),
             ("refusals", [mod_input(bad, "pa-bad")])]
+    main = [(name, nb) for name, _, m, nb in nbs if m["debugName"] == "SM_Main" and not nb.error]
+    for n in (480, 2000):  # rule 8's second level on the game's own SM_Main
+        many = {f"m{i:04d}": {"clip": main[i % len(main)][1].clip["animation"], "like": main[i % len(main)][0]} for i in range(n)}
+        scen.append((f"{n} states in SM_Main", [mod_input(many, "pa-many")]))
     for _, mods in scen:  # every GUID the merges ask about, so both sides see the same facts
         PG.merge(raw, types, [parse(m) for m in mods], lambda gd: seen[gd] if gd in seen else facts(gd))
     cases = []
@@ -905,6 +1006,7 @@ def main():
     _, raw, facts = rules(out)
     blended(out)
     timed(out)
+    synced(out)
     definitions(out)
     texts(out)
     graphgen_graphs(out)
@@ -912,6 +1014,8 @@ def main():
     clip_facts_cases(out)
     out.cases["lookup"] = {"graph": out.graph("synth4", raw), "names": lookup_cases(raw)}
     fuzz(out, raw, facts)
+    room(out)
+    unchanged(out)
     if a.graph and Path(a.graph).is_file():
         game(out, a.graph, a.game)
         print(f"cases: the game's graph {a.graph}, facts from {out.cases['game']['facts_from']}")

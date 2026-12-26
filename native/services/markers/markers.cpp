@@ -19,12 +19,15 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "game_functions/common.g.h"
@@ -39,6 +42,7 @@
 #include "../../core/src/services/client_gate.h"
 #include "arena.h"
 #include "catalog.h"
+#include "compass_control.h"
 #include "events.h"
 #include "gate_spec.h"
 #include "glue.h"
@@ -292,10 +296,17 @@ void KILN_CALL on_server_post(const KilnTickInfo*, void*) {
 
 // ---- kiln.markers v1 ----------------------------------------------------------------------------------------------------
 
+void warn_scale_once(KilnOwner owner, uint32_t kind, const char* what, double given, double applied) {
+    if (!kmk::compass_control().note_scale_warn(owner, kind)) return;
+    logf(KILN_LOG_WARN, "markers: %s %.6g is outside the supported range [%.2f, %.2f]; using %.2f (further warnings for this owner suppressed)",
+         what, given, static_cast<double>(kmk::kMinMarkerScale), static_cast<double>(kmk::kMaxMarkerScale), applied);
+}
+
 KilnResult KILN_CALL t_bind_owner(KilnOwner owner, KilnStr ns) { return g_store.bind(owner, ns); }
 KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     g_subs.remove_owner(owner);  // its callbacks first: what follows is for the others
+    kmk::compass_control().drop_owner(owner, false);
     const KilnResult rc = kmk::link_release_owner(owner, false);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
     return rc;
@@ -309,6 +320,7 @@ KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     g_subs.close_owner(owner);  // its callbacks first: what follows is for the others
+    kmk::compass_control().drop_owner(owner, true);
     kmk::link_release_owner(owner, true);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
 }
@@ -630,12 +642,39 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, K
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) { return g_subs.unsubscribe(handle); }
 
+// MapScale (kiln#330): a value that is no size is drawn at the game's, any other as given. Said once per owner and in its
+// name, here for every way in (Kiln.Markers leaves the untried sizes to this line).
+void check_map_scale(KilnOwner owner, const KilnMarkerSpecEx& spec) {
+    if (!(spec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) || spec.base.size < sizeof spec) return;
+    const float v = spec.map_scale;
+    const bool size = std::isfinite(v) && v > 0.0f;
+    if (size && v >= kmk::kMinMarkerScale && v <= kmk::kMaxMarkerScale) return;
+    if (!kmk::compass_control().note_scale_warn(owner, kmk::kWarnMapScale)) return;
+    char text[192];
+    std::snprintf(text, sizeof text, "markers: map scale %.6g %s (further ones of this mod are not reported)", static_cast<double>(v),
+                  size ? "is far from the game's sizes and has not been tried: drawn as asked" : "is no size: the game's size is used");
+    if (g.api) g.api->log(owner, KILN_LOG_WARN, KilnStr{text, std::strlen(text)});
+}
+// The appearance tail is 128 bytes up to scale and 136 with map_scale.
+constexpr size_t kSpecExMin = offsetof(KilnMarkerSpecEx, scale) + sizeof(float);
 KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
+    if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
+        bool adjusted = false;
+        const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnMarkerScale, "marker scale", spec->scale, applied);
+    }
     return t_set_local(owner, &spec->base, r);
 }
 KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
+    if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
+        bool adjusted = false;
+        const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnSentScale, "sent marker scale", spec->scale, applied);
+    }
     return t_send(owner, to, &spec->base, r);
 }
 
@@ -649,8 +688,11 @@ void copy_text(char (&to)[N], const std::string& from) {
     std::memcpy(to, from.data(), std::min(from.size(), N - 1));  // the record was zeroed: NUL-terminated
 }
 
-// One read row as the caller's record, copied to `to` (size: what the caller set; the caller's tail past
-// sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
+// The record before map_scale (kiln#330): still taken, and gets the fields up to there.
+constexpr uint32_t kRecordMin = offsetof(KilnMarkerRecord, map_scale);
+
+// One read row as the caller's record, copied to `to` (size: what the caller set, at least kRecordMin; the caller's tail
+// past sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
 void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
     KilnMarkerRecord r{};
     r.size = size;
@@ -679,14 +721,16 @@ void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
     r.bar = row.rec.bar;
     r.image = row.rec.image;
     r.shape = row.rec.shape;
+    r.scale = row.rec.scale;
+    r.map_scale = row.rec.map_scale;
     copy_text(r.ns, row.ns);
     copy_text(r.key, row.key);
     copy_text(r.text, row.text);
-    std::memcpy(to, &r, sizeof r);
+    std::memcpy(to, &r, std::min<size_t>(size, sizeof r));
 }
 
 bool list_args_ok(const KilnMarkerRecord* out, uint32_t capacity, const uint32_t* count) {
-    return count && (!capacity || (out && out[0].size >= sizeof(KilnMarkerRecord)));
+    return count && (!capacity || (out && out[0].size >= kRecordMin));
 }
 
 // The rows of owners that are not being revoked, at the caller's stride: *count all of them, min(capacity, *count) written.
@@ -703,7 +747,7 @@ KilnResult copy_rows(std::vector<kmk::ReadRow>& rows, KilnMarkerRecord* out, uin
 }
 
 KilnResult KILN_CALL t_get_local(KilnOwner owner, KilnStr key, KilnMarkerRecord* out) {
-    if (!owner || !out || out->size < sizeof(KilnMarkerRecord) || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !out || out->size < kRecordMin || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
     kmk::ReadRow row;
     if (kiln::retire::gone(owner) || !g_store.read_local(owner, std::string_view(key.ptr, key.len), &row)) return KILN_ERR_NOT_FOUND;
     fill_record(row, out->size, out);
@@ -722,12 +766,45 @@ KilnResult KILN_CALL t_list_sent(KilnOwner owner, KilnEntity recipient, KilnMark
     return copy_rows(rows, out, capacity, count);
 }
 
+// ---- since 1.0 (kiln#427): compass strip scale and limit ----
+
+KilnResult KILN_CALL t_set_compass_scale(KilnOwner owner, double scale) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
+    if (scale != 0.0 && !g_switches.compass.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    bool adjusted = false;
+    double applied = 0.0;
+    const KilnResult rc = kmk::compass_control().set_scale(owner, scale, &adjusted, &applied);
+    if (rc == KILN_OK && adjusted) warn_scale_once(owner, kmk::kWarnStripScale, "compass strip scale", scale, applied);
+    return rc;
+}
+
+KilnResult KILN_CALL t_get_compass_scale(double* scale, KilnOwner* holder) {
+    if (!scale) return KILN_ERR_INVALID_ARGUMENT;
+    kmk::compass_control().get_scale(scale, holder);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_set_compass_limit(KilnOwner owner, const KilnMarkerCompassLimit* limit) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
+    if (limit && !g_switches.compass.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    return kmk::compass_control().set_limit(owner, limit);
+}
+
+KilnResult KILN_CALL t_get_compass_limit(KilnMarkerCompassLimit* out, KilnOwner* holder, uint32_t* hidden_count) {
+    return kmk::compass_control().get_limit(out, holder, hidden_count);
+}
+
 const KilnMarkersApi kTable = {{sizeof(KilnMarkersApi), KILN_MARKERS_VERSION},
                                &t_bind_owner, &t_release_owner, &t_catalog_count, &t_catalog_at, &t_catalog_resolve,
                                &t_world_epoch, &t_capture_anchor, &t_release_anchor, &t_set_local, &t_remove_local,
                                &t_clear_local, &t_send, &t_unsend, &t_clear_sent, &t_suppress_sent, &t_subscribe,
                                &t_unsubscribe, &t_set_local_ex, &t_send_ex,
-                               &t_get_local, &t_list_client, &t_list_sent};  // since 1.0: the reads, appended
+                               &t_get_local, &t_list_client, &t_list_sent,
+                               &t_set_compass_scale, &t_get_compass_scale, &t_set_compass_limit, &t_get_compass_limit};
 
 
 void KILN_CALL on_ready(void*) {
@@ -814,8 +891,17 @@ KilnResult KILN_CALL t_game_rows_detail(KilnMarkerGameRowDetail* rows, uint32_t 
     try { return kmk::game_rows_detail_copy(rows, capacity, count, step); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
+// v4 (pin_size.cpp): the size of the player's own map pins
+KilnResult KILN_CALL t_set_pin_scale(KilnOwner owner, double scale) {
+    try {
+        return kmk::pin_scale_set(owner, scale);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_pin_scale(double* scale) { return kmk::pin_scale_get(scale); }
 const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
-                                     &t_game_rows, &t_game_rows_detail};
+                                     &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

@@ -260,11 +260,15 @@ export function ProfileIsolationModal({
       } else {
         qc.invalidateQueries({ queryKey: ["saves_profile_status"] });
       }
+      const details = [
+        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
       toast.ok(
         isolated
           ? tr("profileSaves.enabledToast", { name: profileName })
           : tr("profileSaves.disabledToast", { name: profileName }),
-        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onApplied?.(res);
       onClose();
@@ -533,8 +537,10 @@ export function RestoreArchiveModalView({
   if (!archive) return null;
 
   const { freshSlots, options, effectiveSelected, currentOpt } = deriveRestoreSlots(slots, selected);
-  const allOccupied = freshSlots && options.length > 0 && options.every((o) => o.occupied);
-  const needsOverwriteConfirm = !!currentOpt?.occupied && !confirmOverwrite;
+  // an old copy has one place to go back to, its `migrated` folder: no slot to pick, and nothing there is replaced
+  const oldCopy = !!archive.fromOldCopies;
+  const allOccupied = !oldCopy && freshSlots && options.length > 0 && options.every((o) => o.occupied);
+  const needsOverwriteConfirm = !!currentOpt?.occupied && (oldCopy || !confirmOverwrite);
   const blocked = running || !freshSlots || !effectiveSelected || needsOverwriteConfirm;
 
   return (
@@ -565,6 +571,14 @@ export function RestoreArchiveModalView({
         {running && <Banner tone="warn">{tr("saves.runningSaves")}</Banner>}
         {slots.error ? (
           <EmptyState title={tr("saveArchives.unavailable")} hint={errorText(slots.error)} />
+        ) : oldCopy ? (
+          currentOpt?.occupied ? (
+            <Banner tone="warn">
+              {tr("saveArchives.oldCopyExists", { folder: archive.sourceSubdir ?? "", file: currentOpt.existingFile ?? currentOpt.file })}
+            </Banner>
+          ) : (
+            <Banner tone="info">{tr("saveArchives.oldCopyRestoreNote", { folder: archive.sourceSubdir ?? "" })}</Banner>
+          )
         ) : (
           <Field label={tr("saveArchives.restoreSlot")} htmlFor="restore-slot">
             <Select
@@ -589,7 +603,7 @@ export function RestoreArchiveModalView({
           </Field>
         )}
         {allOccupied && <Banner tone="warn">{tr("saveArchives.restoreAllFull")}</Banner>}
-        {currentOpt?.occupied && (
+        {!oldCopy && currentOpt?.occupied && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Banner tone="warn">
               {tr("saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
@@ -663,9 +677,18 @@ export function RestoreArchiveModal({
     onSuccess: (res) => {
       const idx = options.find((o) => o.slotKey === res.restoredSlot)?.slotIndex ?? null;
       const lbl = formatSlotLabel(archive!.kind, archive!.slotFormat, res.restoredSlot, idx);
+      const aside = res.worldFilesAside;
+      const folder = aside && aside.length > 0
+        ? Array.from(new Set(aside.map((p) => p.replace(/[\\/][^\\/]+$/, "")))).join(", ")
+        : null;
+      const details = [
+        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : null,
+        folder ? tr("saveBackups.worldFilesAside", { folder }) : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
       toast.ok(
-        tr("saveArchives.restoredToast", { name: archive!.name, slot: lbl }),
-        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
+        tr("saveArchives.restoredToast", { name: archive!.name, slot: archive!.fromOldCopies ? archive!.sourceSubdir ?? lbl : lbl }),
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onDone();
       onClose();
@@ -741,7 +764,8 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       header: tr("saveArchives.col.originalSlot"),
       width: "minmax(0, 1fr)",
       render: (a) => {
-        const slotLbl = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const live = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const slotLbl = a.fromOldCopies ? tr("saveArchives.oldCopySlot", { slot: live }) : live;
         return (
           <span className="k-mono k-muted k-ellipsis" title={slotLbl}>
             {slotLbl}

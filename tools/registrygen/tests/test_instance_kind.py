@@ -493,7 +493,7 @@ class InstanceKind(unittest.TestCase):
                           f"        return global::Kiln.GateActions.Of(Name, key, \"{action}\", a);\n    }}\n", cs)
             self.assertIn(f"    public static global::Kiln.GateAction {new_name}(global::Kiln.GateKey key, ", cs)
             spec = real.registries[cls[0].lower() + cls[1:]].doc["actions"][action]
-            self.assertEqual(spec.get("state"), "unproven")
+            self.assertNotEqual(spec.get("state"), "unproven", action)  # on since 1.0: nothing ships switched off
             self.assertTrue(all(a.get("required") is False for a in spec["arguments"].values()), action)
 
     def test_play_input_stands_beside_the_published_input(self):
@@ -573,6 +573,29 @@ class InstanceKind(unittest.TestCase):
             r = subprocess.run([cxx, "-std=c++20", "-fsyntax-only", "-Wall", "-Werror", f"-I{core / 'src'}", f"-I{core / 'abi'}",
                                 f"-I{REPO / 'native' / 'third_party'}", f"-I{d}", str(tu)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+
+    def test_gate_field_schema_and_enum_values(self):
+        """GateFieldSchema.gen.cs and gate_schema.g.h emit enum names and exact unsigned-32-bit int ranges deterministically."""
+        s = copy.deepcopy(CREATURE)
+        s["fields"]["gem"] = {"type": "int", "min": 0, "max": 4294967295, "readOnly": True}
+        s["fields"]["bigCounter"] = {"type": "int", "min": 0, "max": 1000000000000, "readOnly": True}
+        s["fields"]["signedId"] = {"type": "int", "min": -1, "max": 4294967295, "readOnly": True}
+        t = self.tree(s)
+        try:
+            rg.update_lock(t.root)
+            out1 = rg.render(rg.load(t.root), t.lock())
+            out2 = rg.render(rg.load(t.root), t.lock())
+        finally:
+            t.close()
+        self.assertEqual(out1, out2)
+        native = out1[rg.GATE_NATIVE]
+        self.assertIn('{"wild,friendly", 13}', native)
+        meta = out1[f"{rg.GATE_CS_DIR}/GateFieldSchema.gen.cs"]
+        self.assertIn('("creatureState", "faction") => Values0', meta)
+        self.assertIn('("creatureState", "gem") => true', meta)
+        self.assertNotIn('"bigCounter"', meta)
+        self.assertNotIn('"signedId"', meta)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

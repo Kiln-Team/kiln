@@ -6,6 +6,9 @@
 //! copy, as the release exe is). Nothing here starts a game or a server, downloads anything or runs an .exe path on
 //! Linux; the scratch folder goes when the process ends.
 
+#[path = "../src/this_program.rs"]
+mod this_program;
+
 use kiln_launcher_lib::mcp::{self, Host};
 use kiln_manage::paths::DataDirs;
 use serde_json::{Value, json};
@@ -87,7 +90,8 @@ fn fx() -> &'static Fx {
                 std::env::set_var(k, USER);
             }
         }
-        // the start's gate, as a launcher start opens it
+        // what a launcher's main says first, then the start's gate, as a launcher start opens it
+        kiln_launcher_lib::program::set(this_program::this_program());
         kiln_launcher_lib::snapshot::startup::start(&data.root, "0.2.0-dev", "dev", None).unwrap();
         // a dedicated server folder known as a game, with Kiln's logs and a crash report
         let game = home.join("Games").join(GAME_ID_HINT);
@@ -119,6 +123,9 @@ fn fx() -> &'static Fx {
         put(&save, "save-1");
         // the game's own rotating copy of it (saves_list counts it, include_backups lists it)
         put(&save.with_file_name("character0.ksd.backup-1"), "save-0");
+        // two old-format files of one world, where the game puts them once it has converted them (saves_list: oldCopies)
+        put(&save.with_file_name("migrated").join("3ad85aea-1"), "old-1");
+        put(&save.with_file_name("migrated").join("3ad85aea-index"), "{}");
         let c = kiln_manage::game::add_with(&data, &client, &[]).unwrap();
         // local servers (the Windows runner's records): lab, bare (no enshrouded_server.exe: a start stops there), doomed
         // (server_remove deletes it); steamy (Steam updates it itself); and rented and remote servers
@@ -664,6 +671,12 @@ fn every_read_tool_answers_with_the_real_data() {
     assert!(files.contains(&"character0.ksd") && !files.iter().any(|n| n.contains(".backup-")), "{steam}");
     assert_eq!((steam["rotatingBackups"].as_u64(), steam.get("rotatingBackupFiles")), (Some(1), None), "{steam}");
     assert!(steam["slots"][0]["path"].as_str().is_some_and(|p| p.contains("userdata")), "{steam}");
+    // the old copies are no slots: where they are and how many, and nothing for a location without any
+    assert!(!files.iter().any(|n| n.starts_with("3ad85aea")), "{steam}");
+    assert_eq!(steam["oldCopies"].as_array().map(Vec::len), Some(1), "{steam}");
+    assert_eq!(steam["oldCopies"][0]["count"], 1, "{steam}");
+    assert!(steam["oldCopies"][0]["folder"].as_str().is_some_and(|p| p.replace('\\', "/").ends_with("/1203620/remote/migrated")), "{steam}");
+    assert!(slots.as_array().unwrap().iter().all(|l| l["location"] == "steam-12345678" || l.get("oldCopies").is_none()), "{slots}");
     let all: Value = serde_json::from_str(&ok("saves_list", json!({"game_id": f.client_id, "include_backups": true}))).unwrap();
     let steam = all.as_array().unwrap().iter().find(|l| l["location"] == "steam-12345678").unwrap();
     assert_eq!(steam["rotatingBackupFiles"][0]["file"], "character0.ksd.backup-1", "{steam}");

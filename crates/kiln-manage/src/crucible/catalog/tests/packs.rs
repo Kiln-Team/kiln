@@ -527,7 +527,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let dirs = player(&w, "b");
     let before = downloads(&w);
     let done = install(&source(&w, &dirs), &dirs, &built.file);
-    if pack::kiln_takes(&asks, crate::VERSION) {
+    if pack::kiln_takes(&asks, crate::version()) {
         assert_eq!(done.unwrap().profile.mods.kiln.len(), 4);
         // "Test this pack" has the linked mods in the maker's Library: nothing is downloaded
         let before = downloads(&w);

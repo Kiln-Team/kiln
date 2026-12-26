@@ -15,22 +15,23 @@ sys.path.insert(0, str(HERE.parent.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent.parent / "animcook"))
 
 from kfc import mesh as kmesh  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 
 from . import gltf  # noqa: E402
 
 MAX_INFLUENCES = 4
 WEIGHT_SUM = 255
 MAX_MODEL_JOINTS = 256  # the stream's indices are u8
-MAX_LODS = 8  # the most any of the game's 10,470 models has; nothing in the loader limits it
-MAX_MATERIALS = 12  # the same; the loader keeps a growing array
-# Since 0.2.0-dev.33.28 a skinned model takes more: the number was this cook's own. The next walls are far off (4,096 materials
-# in the whole game); no game model has more than 12 and nobody has seen more drawn.
-MAX_SKINNED_MATERIALS = 32
-# All the meshes of all LODs of a model without a skin. The game's path for things that don't move keeps them in a list of 64
-# and ends the game on the 65th (client 27410447, 0xe0460); skinned models do not go that way (nine of the game's have more).
+# What is known to work, never a limit: above these numbers the cook says so and writes the model all the same. A refusal is for what
+# the format cannot hold or the file does not say.
+SEEN_LODS = 8  # the most any of the game's 10,470 models has; nothing in the loader limits it
+SEEN_MATERIALS = 12  # the same; the loader keeps a growing array, and the whole game has room for 4,096
+# All the meshes of all LODs of a model without a skin. The game's path for fixed scenery keeps them in a list of 64 and ends
+# the game on the 65th (client 27410447, 0xe0460). Skinned models do not go that way (nine of the game's have more), and not
+# every model without a skin does: Flamebound Ledger, a placed block, has 122 and works. So this is said, never refused.
 MAX_STATIC_MESHES = 64
 BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that many radians for a rotation
-DROPPED_WEIGHT_ERROR = 0.10  # a vertex that loses more than this to the 4-influence limit would visibly change shape
+DROPPED_WEIGHT_SEEN = 0.10  # a vertex that loses more than this to the 4-influence limit visibly changes shape
 DROPPED_WEIGHT_WARN = 0.01
 ACTIVE_BLEND_SHAPES = 4  # the client applies at most this many at once to an instance, and none with more raised (client 0xf6de0)
 
@@ -75,6 +76,17 @@ class Target:
         self.guid, self.names, self.bind, self.source = guid, list(names), bind, source
         self.parents = list(parents) if parents is not None else None
         self.index = {n: i for i, n in enumerate(self.names)}
+        self.joint_count = len(self.names)  # what a model cooked on it says its skeleton has
+        # these four are a bone set's (with_own): the joints that are the game's, the rest being the mod's own; the game's skeleton it starts
+        # with; and what <stem>.model.json says of the set
+        self.game_joints = self.game_guid = self.bone_set = None
+        self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
+
+    def with_own(self, names, bind, parents, guid, joint_count, source):
+        """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""
+        t = Target(guid, self.names + list(names), list(self.bind) + list(bind), source, self.parents + list(parents))
+        t.joint_count, t.game_joints, t.game_guid = joint_count, len(self.names), self.guid
+        return t
 
     def __len__(self):
         return len(self.names)
@@ -83,11 +95,17 @@ class Target:
         """The skeleton joint a glTF node stands for: by name, or by the joint index tools/kfc's export keeps in the node's extras."""
         name = doc["node_names"][node]
         j = self.index.get(name)
-        if j is None:
-            j = doc["node_extras"][node].get("keen_joint")
+        if j is not None:
+            return j
+        limit = len(self.names)
+        if self.game_joints is not None:  # a bone set's: only a name of the player's stands for another, never a bone of the mod's own
+            if not re.match(r"j\d", name):
+                return None
+            limit = self.game_joints
+        j = doc["node_extras"][node].get("keen_joint")
         if j is None and (m := re.match(r"j(\d+)_", name)):  # `kiln skeleton player` names the joints it knows: j17_Head
             j = int(m[1])
-        return j if isinstance(j, int) and 0 <= j < len(self.names) else None
+        return j if isinstance(j, int) and 0 <= j < limit else None
 
     @classmethod
     def from_skeleton(cls, sk, guid):
@@ -185,6 +203,7 @@ def _bind_matrix(doc, prim, where):
     worst = max(slots, key=lambda s: _diff(ms[s], first))
     d = _diff(ms[worst], first)
     if d > BIND_TOLERANCE:
+        # keen::RenderModel has no inverse bind matrix per joint, so conflicting world[j] * ibm[j] does not say which single mesh transform to bake.
         raise SkinError(f"{where}: joints {doc['node_names'][skin['joints'][slots[0]]]!r} and {doc['node_names'][skin['joints'][worst]]!r} don't agree on the bind pose, by {d:.3f}: "
                         "the armature isn't at its rest pose in this file. Apply the pose as rest pose, or export at rest")
     return first
@@ -223,6 +242,10 @@ def bind(doc, target):
             for s in _used_slots(p):
                 node = skin["joints"][s]
                 j = target.joint_of(doc, node)
+                if j is None and target.game_joints is not None:
+                    own = target.names[target.game_joints:]
+                    raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is neither a bone of the player's nor one of the set's "
+                                    f"({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}): add the bone to the set's file, or take its weight off this mesh")
                 if j is None:
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is not in the skeleton ({target.source}, {len(target)} joints: "
                                     f"{', '.join(target.names[:6])}{' ...' if len(target) > 6 else ''})")
@@ -255,13 +278,13 @@ def bind(doc, target):
             out.append(reduced)
         if bad is not None:
             raise SkinError(f"{where}: vertex {bad} has no weight, so it would collapse to the origin. Weight every vertex")
-        if worst > DROPPED_WEIGHT_ERROR:
-            raise SkinError(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences, and keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.0%} of a vertex's weight. "
-                            f"Limit them to {MAX_INFLUENCES} in your tool (in Blender: Weights > Limit Total)")
-        if worst > DROPPED_WEIGHT_WARN:
+        if worst > DROPPED_WEIGHT_SEEN:
+            warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences, and keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.0%} of a vertex's weight: "
+                            f"they will move differently than in your tool. Limit them to {MAX_INFLUENCES} there (in Blender: Weights > Limit Total)")
+        elif worst > DROPPED_WEIGHT_WARN:
             warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences; keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.1%} of a vertex's weight")
         p["influences"] = out
-    _check_rest(doc, target, rest)
+    warnings += _check_rest(doc, target, rest)
     return warnings
 
 
@@ -308,23 +331,29 @@ def morph_names(lods):
 
 
 def _check_rest(doc, target, rest):
-    """The file's rest pose has to be the skeleton's bind pose: the game poses the mesh from there, so a difference moves every vertex by it."""
+    """The game poses a skinned mesh from the skeleton's bind pose, so a difference moves every vertex by it: warn, do not refuse."""
     off = []
     for j, node in rest.items():
         d = _diff(_mirror(doc["world"][node]), target.bind[j])
         if d > BIND_TOLERANCE:
             off.append((d, j, node))
-    if off:
-        off.sort(reverse=True)
-        names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
-        raise SkinError(f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them. Largest difference first: {names}. "
-                        "The mesh has to be bound to that skeleton's pose. On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)")
+    if not off:
+        return []
+    off.sort(reverse=True)
+    names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
+    if target.game_joints is not None:
+        return [f"{doc['file']}: {len(off)} bones are not where {target.source} has them (largest difference first: {names}): cooked as given, but the game "
+                "poses the mesh from the bones as they are there, so vertices shift by the difference. Weight the mesh on the bones of the set's file, unmoved"]
+    return [f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them (largest difference first: {names}): "
+            "cooked as given, but the game poses the mesh from that skeleton's bind pose, so vertices shift by the difference "
+            f"(known to work within {BIND_TOLERANCE:g}). On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)"]
 
 
 def check_limits(lods, pixel_sizes, materials, skinned=False):
-    """Model-level limits, for a clear error here instead of a model that fails to load or draws wrong."""
-    if len(lods) > MAX_LODS:
-        raise SkinError(f"{len(lods)} LODs: no game model has more than {MAX_LODS}")
+    """What a model has to say to be written at all is an error. What is only more than anybody has seen work is a warning. Returns the warnings."""
+    said = []
+    if len(lods) > SEEN_LODS:
+        said.append(f"{len(lods)} LODs: cooked, but not known to work, no game model has more than {SEEN_LODS}")
     if pixel_sizes:
         if len(pixel_sizes) != len(lods):
             raise SkinError(f"{len(lods)} LODs and {len(pixel_sizes)} pixel sizes: give one per LOD, or none")
@@ -334,11 +363,10 @@ def check_limits(lods, pixel_sizes, materials, skinned=False):
             raise SkinError(f"pixel sizes {pixel_sizes}: each LOD's has to be larger than the one before")
     if not materials:
         raise SkinError("the model has no material: give \"material\" or \"materialMap\"")
-    most = MAX_SKINNED_MATERIALS if skinned else MAX_MATERIALS
-    if len(materials) > most:
-        kind = "with" if skinned else "without"
-        raise SkinError(f"{len(materials)} materials: a model {kind} a skin takes {most}. Merge them, or split the model")
+    if len(materials) > SEEN_MATERIALS:
+        said.append(f"{len(materials)} materials: cooked, but not known to work, no game model has more than {SEEN_MATERIALS}")
     meshes = sum(len(lod) for lod in lods)
     if not skinned and meshes > MAX_STATIC_MESHES:
-        raise SkinError(f"{meshes} meshes in {len(lods)} LODs: a model without a skin takes {MAX_STATIC_MESHES} in all its LODs "
-                        "together, the game ends on more. Merge primitives that share a material, use fewer LODs, or split the model")
+        said.append(f"{meshes} meshes in {len(lods)} LODs: fine for a placed block, but as fixed scenery the game takes "
+                    f"{MAX_STATIC_MESHES} in all LODs together and ends on more. Merging primitives that share a material also draws faster")
+    return said

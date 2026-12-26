@@ -42,6 +42,8 @@
 #include "native_images.h"
 #include "overlay_store.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_bone_layer.h"
+#include "self_invisible_logic.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
@@ -56,6 +58,11 @@ const KilnClientApi* g_preview_client = nullptr;
 const KilnApi* g_preview_api = nullptr;
 KilnOwner g_preview_owner = 0;
 std::atomic<uint32_t> g_preview_live{0};
+// A pose request only needs a fresh prefix. It does not schedule a preview or change the inventory picture.
+std::atomic<uint32_t> g_producer_demand{0};
+uint32_t g_pose_player = 0;
+uint64_t g_pose_floor = 0;
+const KilnBoneLayerApi* g_bones = nullptr;
 std::atomic<uint32_t> g_preview_local_live{0}; // live local-player previews only (drives LocalProducer force)
 std::atomic<bool> g_preview_work{false};       // live handles or queued retirement: the recording hooks do anything
 std::atomic<uint64_t> g_preview_refreshes{0};  // forced producer refreshes (2b's result site)
@@ -69,6 +76,19 @@ std::atomic<uint64_t> g_diag_entry_hits{0};
 std::atomic<uint64_t> g_diag_hook_hits{0};
 std::atomic<bool> g_diag_r14_ok{false};
 std::atomic<bool> g_diag_ctx_ok{false};
+// Kiln's preview's 3D scene as the last Render left it, for the waiting line: its size (width | height << 32, 0: never
+// sized) and its scene resource handle (0: not loaded). g_diag_recorder is what Render did: its status byte, which the
+// game writes 0 or 1 to (1: the picture is drawn and every readiness bit is set), or one of Kiln's own marks:
+// kRecorderNotReached (still there after the call: Render left before the inner recorder), kRecorderDrawn (a picture was
+// drawn while the game still had something to load, which it shows all the same); 0 is then a recorder that drew
+// nothing and cleared the target. kRecorderNone before the first Render.
+constexpr uint8_t kRecorderNotReached = 2, kRecorderDrawn = 3, kRecorderNone = 0xff;  // kiln-game-value: not a game value: Kiln's own marks; the game writes 0 or 1 there
+std::atomic<uint64_t> g_diag_scene_size{0};
+std::atomic<uint32_t> g_diag_scene_resource{0};
+std::atomic<uint8_t> g_diag_recorder{kRecorderNone};
+// The engine format (= VkFormat) of the last picture handed to the overlay, 0 before the first: the game picks it from the
+// screen's surface, so a picture that is ready and looks wrong or see-through is read together with it.
+std::atomic<uint32_t> g_diag_format{0};
 
 // The draw table (step 3): each live preview image's newest published texture, for kiln.ui's image draws on the
 // overlay's present thread. g_draw_mu is a leaf; the overlay's lookup and its mark of that texture's last use are one
@@ -100,6 +120,7 @@ void update_preview_demand() {
         g_preview_refresh_floor = g_preview_refreshes.load(std::memory_order_acquire);  // older UI play data is not fresh
     g_preview_live.store(live, std::memory_order_release);
     g_preview_local_live.store(local_live, std::memory_order_release);
+    g_producer_demand.store(local_live || g_pose_player, std::memory_order_release);
     g_preview_work.store(g_previews.busy(), std::memory_order_release);
     sync_draw_locked();
 }
@@ -146,7 +167,7 @@ const KilnGateFunctionsApi* preview_gf_api() noexcept {
 // patch the shared predicate, any other caller, HUD-screen selection or stock options/target. With zero demand this
 // is one atomic load and no register write. The game's following test instruction sets flags as it always did.
 void on_preview_predicate(kiln::gate::functions::preview::localProducer::tap_predicateResult::ModifyEvent& ev) {
-    const uint32_t demand = g_preview_local_live.load(std::memory_order_acquire);
+    const uint32_t demand = g_producer_demand.load(std::memory_order_acquire);
     if (demand) {
         ev.active = static_cast<uint8_t>(kpreview::force_result(demand, ev.active));
         g_preview_refreshes.fetch_add(1, std::memory_order_release);  // the producer refreshes UI play data next
@@ -568,6 +589,8 @@ struct PreviewSites {
              client_shared = 0, client_color_helper = 0, app_target_renderer = 0, ui_bundle = 0, slot_bundle = 0,
              bundle_full = 0, ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0,
              target_flags = 0, target_usage = 0, instance_recorded = 0,
+             instance_scene = 0, instance_resource = 0, scene_flags = 0, scene_auto_size = 0, scene_size = 0,
+             scene_view = 0, view_picture = 0,
              renderer_max_scenes = 0, renderer_max_views = 0;
     // step 3: reference -> texture -> VkImage (sigdb preview/owner.*, device.backend, backend.vulkan, vulkan.device,
     // texture.*)
@@ -616,6 +639,15 @@ bool seh_write_u8(uintptr_t at, uint8_t value) {
 bool seh_read_u8(uintptr_t at, uint8_t* out) {
     __try {
         *out = *reinterpret_cast<const uint8_t*>(at);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// Sets bits in a 32-bit word of game memory.
+bool seh_set_u32(uintptr_t at, uint32_t bits) {
+    __try {
+        *reinterpret_cast<uint32_t*>(at) |= bits;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -703,6 +735,14 @@ struct GameEngine final : kpreview::Engine {
         uintptr_t made = 0;
         std::memcpy(&made, result + l.made, sizeof made);
         if (result[l.status] != 0 || !made) return Call::failed;  // status 0x4f etc.: the factory's own refusal
+        // The factory leaves the preview's 3D scene without a size: it takes the stock FactorySize, (0, 0), and the game
+        // sizes ITS preview from its window-resize handlers, which never see this one. Without a size the scene has no
+        // picture targets and the inner recorder returns without drawing, every frame (kiln#430). With the auto-size flag
+        // the recorder sizes the scene to the target it is handed, at the first frame and after every resize (and a
+        // scene of another size is no longer a fatal error).
+        uintptr_t scene = 0;
+        if (!seh_ptr(made + s.instance_scene, &scene) || !scene || !seh_set_u32(scene + s.scene_flags, s.scene_auto_size))
+            return Call::faulted;
         *preview = made;
         return Call::ok;
     }
@@ -763,7 +803,10 @@ struct GameEngine final : kpreview::Engine {
         // Render's resource/revision early exits leave this byte unchanged. It is only an output (Factory clears it;
         // Render+0x6f0..+0x6f9 sets it iff the inner recorder returned 0x7ff). Reset Kiln's OWN instance so a previous
         // success cannot certify a skipped render, then inspect this call's result. ImagePending is allocation only.
-        if (!seh_write_u8(preview + g_sites.instance_recorded, 0)) return Call::faulted;
+        // The mark tells a Render that left early from one whose recorder ran; the game never reads the byte.
+        if (!seh_write_u8(preview + g_sites.instance_recorded, kRecorderNotReached)) return Call::faulted;
+        uint32_t before = 0, after = 0;
+        const bool counted = picture_index(preview, &before);
         if (!kiln::gate::functions::preview::render::call(
                  preview_gf_api(), g_preview_owner, reinterpret_cast<void*>(preview), &copy, 0,
                  reinterpret_cast<void*>(context), options.data())
@@ -771,7 +814,27 @@ struct GameEngine final : kpreview::Engine {
             return Call::faulted;
         uint8_t done = 0;
         if (!seh_read_u8(preview + g_sites.instance_recorded, &done)) return Call::faulted;
-        return done == 1 ? Call::ok : Call::failed;
+        // 0x7ff is eleven bits, and only the first says "the picture is drawn". The others say that nothing is left to
+        // load or warm up, partly for the whole renderer: they can stay clear for as long as the world streams. The game
+        // reads the byte nowhere and shows its own preview from the first frame, so Kiln shows a picture once it is
+        // drawn (kiln#430). The drawing sign is the view's picture index: SceneRender flips it (0/1) after its last
+        // early exit and always draws from there; before it, the target is only cleared.
+        if (done == 0 && counted && picture_index(preview, &after) && after != before) done = kRecorderDrawn;
+        uintptr_t scene = 0;
+        uint64_t size = 0;
+        uint32_t resource = 0;
+        if (seh_ptr(preview + g_sites.instance_scene, &scene) && scene) seh_copy(&size, scene + g_sites.scene_size, 8);
+        seh_copy(&resource, preview + g_sites.instance_resource, 4);
+        g_diag_scene_size.store(size, std::memory_order_relaxed);
+        g_diag_scene_resource.store(resource, std::memory_order_relaxed);
+        g_diag_recorder.store(done, std::memory_order_relaxed);
+        return done == 1 || done == kRecorderDrawn ? Call::ok : Call::failed;
+    }
+    // The view of the preview's own scene and the index of the picture it draws next (read only).
+    static bool picture_index(uintptr_t preview, uint32_t* out) {
+        uintptr_t scene = 0, view = 0;
+        return seh_ptr(preview + g_sites.instance_scene, &scene) && scene && seh_ptr(scene + g_sites.scene_view, &view) &&
+               view && seh_copy(out, view + g_sites.view_picture, 4);
     }
     Call published(const kpreview::ImageRef& target, kpreview::PublishedTarget* out) override {
         namespace gf = kiln::gate::functions;
@@ -786,6 +849,7 @@ struct GameEngine final : kpreview::Engine {
         out->width = static_cast<uint32_t>(sz_res.value);
         out->height = static_cast<uint32_t>(sz_res.value >> 32);
         out->format = fmt_res.value;
+        g_diag_format.store(out->format, std::memory_order_relaxed);
         return Call::ok;
     }
     Call texture(const kpreview::ImageRef& target, kpreview::TextureFacts* out, const char** why) override {
@@ -1069,6 +1133,10 @@ struct DiagSnap {
     const char* backend_stage = "none";
     uintptr_t ui_ctx = 0;
     uintptr_t ui_slot = 0;
+    uint64_t scene_size = 0;
+    uint32_t scene_resource = 0;
+    uint8_t recorder = kRecorderNone;
+    uint32_t format = 0;
 };
 struct DiagState {
     uint64_t wait_frames = 0;
@@ -1125,7 +1193,7 @@ void diag_format(DiagLogOut* out, int32_t level, const char* event, const char* 
                   "record_entry_hits=%llu record_hook_hits=%llu r14_ok=%d ctx_ok=%d "
                   "client_ptr=0x%llx client_ready=%d stock_preview=0x%llx predicate_hits=%llu fresh=%d "
                   "on_world_thread=%d snapshot_ok=%d camera_ok=%d scene_refs_ok=%d overlay_state=%u "
-                  "backend_stage=%s ui_ctx=0x%llx ui_slot=0x%llx",
+                  "backend_stage=%s ui_ctx=0x%llx ui_slot=0x%llx scene=%ux%u scene_resource=0x%x recorder=%s format=%u",
                   event, gate, static_cast<unsigned long long>(frames), waiting, ready,
                   static_cast<unsigned long long>(d.record_entry_hits),
                   static_cast<unsigned long long>(d.record_hook_hits), d.r14_ok ? 1 : 0, d.ctx_ok ? 1 : 0,
@@ -1133,7 +1201,11 @@ void diag_format(DiagLogOut* out, int32_t level, const char* event, const char* 
                   static_cast<unsigned long long>(d.stock_preview), static_cast<unsigned long long>(d.predicate_hits),
                   d.fresh ? 1 : 0, d.on_world_thread ? 1 : 0, d.snapshot_ok ? 1 : 0, d.camera_ok ? 1 : 0,
                   d.scene_refs_ok ? 1 : 0, d.overlay_state, d.backend_stage ? d.backend_stage : "none",
-                  static_cast<unsigned long long>(d.ui_ctx), static_cast<unsigned long long>(d.ui_slot));
+                  static_cast<unsigned long long>(d.ui_ctx), static_cast<unsigned long long>(d.ui_slot),
+                  static_cast<uint32_t>(d.scene_size), static_cast<uint32_t>(d.scene_size >> 32), d.scene_resource,
+                  d.recorder == kRecorderNone ? "none" : d.recorder == kRecorderNotReached ? "not_reached"
+                  : d.recorder == 1 ? "ready" : d.recorder == kRecorderDrawn ? "drawn" : "nothing_drawn",
+                  d.format);
 }
 
 void diag_flush(const DiagLogOut& msg) {
@@ -1148,6 +1220,10 @@ void diag_reset_episode_locked() {
     g_diag_hook_hits.store(0, std::memory_order_relaxed);
     g_diag_r14_ok.store(false, std::memory_order_relaxed);
     g_diag_ctx_ok.store(false, std::memory_order_relaxed);
+    g_diag_scene_size.store(0, std::memory_order_relaxed);
+    g_diag_scene_resource.store(0, std::memory_order_relaxed);
+    g_diag_recorder.store(kRecorderNone, std::memory_order_relaxed);
+    g_diag_format.store(0, std::memory_order_relaxed);
 }
 void diag_reset_if_idle_locked() {
     uint32_t waiting = 0, ready = 0;
@@ -1170,6 +1246,10 @@ void diag_update_locked(bool count_frame, const DiagSnap* snap, DiagLogOut* out)
     d.fresh = d.predicate_hits > g_preview_refresh_floor;
     d.r14_ok = g_diag_r14_ok.load(std::memory_order_relaxed);
     d.ctx_ok = g_diag_ctx_ok.load(std::memory_order_relaxed);
+    d.scene_size = g_diag_scene_size.load(std::memory_order_relaxed);
+    d.scene_resource = g_diag_scene_resource.load(std::memory_order_relaxed);
+    d.recorder = g_diag_recorder.load(std::memory_order_relaxed);
+    d.format = g_diag_format.load(std::memory_order_relaxed);
     if (!snap) {
         char why[160] = "";
         d.overlay_state = kui::vk::overlay_vk_state(&why);
@@ -1452,6 +1532,10 @@ bool preview_backend_resolve(const KilnApi* api, const KilnGateFunctionsApi* gf_
         !cst("preview/resources.scene", &s.resources_scene) || !cst("preview/resources.post", &s.resources_post) ||
         !cst("preview/target.desc_flags", &s.target_flags) || !cst("preview/target.usage", &s.target_usage) || s.target_usage > 0xffff ||
         !cst("preview/instance.recorded", &s.instance_recorded) || s.instance_recorded != 0x508 ||
+        !cst("preview/instance.scene", &s.instance_scene) || !cst("preview/instance.resource", &s.instance_resource) ||
+        !cst("preview/scene.flags", &s.scene_flags) || !cst("preview/scene.size", &s.scene_size) ||
+        !cst("preview/scene.auto_size", &s.scene_auto_size) || s.scene_auto_size != 0x100 ||
+        !cst("preview/scene.view", &s.scene_view) || !cst("preview/view.picture", &s.view_picture) ||
         !cst("preview/renderer_config.max_scenes", &s.renderer_max_scenes) ||
         !cst("preview/renderer_config.max_views", &s.renderer_max_views) ||
         !cst("preview/options.valid", &valid) || !cst("preview/options.snapshot_bytes", &snapshot) ||
@@ -1701,16 +1785,74 @@ void KILN_CALL preview_owner_retiring(KilnOwner owner, void*) {
     update_preview_demand();
     diag_reset_if_idle_locked();
 }
+// g_preview_mu held. This watch is independent of CharacterBones.Drawn's time-limited one.
+void stop_silhouette() {
+    if (!g_pose_player) return;
+    g_bones->silhouette(g_pose_player, nullptr, nullptr, nullptr, nullptr, 0);
+    g_pose_player = 0;
+    g_producer_demand.store(g_preview_local_live.load(), std::memory_order_release);
+}
+
+KilnResult KILN_CALL local_silhouette(KilnPreviewSilhouette* out) {
+    std::lock_guard lock(g_preview_mu);
+    if (!out) {
+        stop_silhouette();
+        return KILN_OK;
+    }
+    if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    out->player = out->model_count = out->joint_count = 0;
+    const auto* api = g_preview_api;
+    if (!g_preview_inputs_ready || !api || api->size < offsetof(KilnApi, on_world_thread) + sizeof(api->on_world_thread) ||
+        !api->service || !api->on_world_thread ||
+        !api->on_world_thread(KILN_WORLD_CLIENT) || !api->world || !api->singleton || !g_preview_client) return KILN_ERR_UNAVAILABLE;
+    KilnClientState current{};
+    current.size = sizeof current;
+    const auto local = kui::invisible::hidden_local.load();
+    if (!local || g_preview_client->state(&current) != KILN_OK || current.local_player != local ||
+        (current.session != KILN_SESSION_HOST && current.session != KILN_SESSION_REMOTE)) {
+        stop_silhouette();
+        return KILN_ERR_NOT_FOUND;
+    }
+    out->player = local;
+    if (local != g_pose_player) {
+        stop_silhouette();
+        const auto* bones = static_cast<const KilnBoneLayerApi*>(api->service({KILN_BONE_LAYER_SERVICE, sizeof(KILN_BONE_LAYER_SERVICE) - 1},
+                                                                             KILN_BONE_LAYER_VERSION));
+        if (!bones || bones->header.size < sizeof *bones || !bones->silhouette) return KILN_ERR_UNAVAILABLE;
+        g_bones = bones;
+        g_pose_player = local;
+        g_pose_floor = g_preview_refreshes.load(std::memory_order_acquire);
+        g_producer_demand.store(1, std::memory_order_release);
+    }
+    out->joint_count = g_bones->silhouette(local, out->position, out->rotation, out->scale, out->matrices, 256);
+    kpreview::Inputs in;
+    const auto& layout = subject::layout;
+    const auto seq = g_preview_refreshes.load(std::memory_order_acquire);
+    if (!layout.count || layout.count > 32 || layout.stride < 32 || uint64_t{layout.count} * layout.stride != in.prefix.size() ||
+        !out->joint_count || seq == g_pose_floor || !guarded_preview_inputs(api, g_preview_inputs, seq, &in) ||
+        !kpreview::prefix_has_model(in.prefix, layout.count, layout.stride, in.selection_mask)) return KILN_ERR_NOT_FOUND;
+    for (uint32_t i = 0; i < layout.count; ++i) {
+        if (in.selection_mask & (1u << i)) continue;
+        const auto* guid = in.prefix.data() + i * layout.stride;
+        for (unsigned n = 0; n < 2; ++n, guid += 16) {
+            if (std::none_of(guid, guid + 16, [](uint8_t b) { return b != 0; })) break;
+            std::memcpy(out->models[out->model_count++], guid, 16);
+        }
+    }
+    return KILN_OK;
+}
+
 void KILN_CALL preview_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     std::lock_guard lock(g_preview_mu);
+    stop_silhouette();
     if (g_previews.demand()) g_previews.bind(e->event == KILN_WORLD_STOPPING ? 0 : e->session, 0, e->session);
     update_preview_demand();
     diag_reset_if_idle_locked();
 }
 const KilnPreviewApi kPreviewTable = {{sizeof(KilnPreviewApi), KILN_PREVIEW_VERSION}, &preview_create, &preview_resize,
                                     &preview_info, &preview_release, &preview_image, &preview_status,
-                                    &preview_set_rotation, &preview_create_entity};
+                                    &preview_set_rotation, &preview_create_entity, &local_silhouette};
 }
 
 namespace kui {
@@ -1804,6 +1946,11 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, gf_api, owner));
         g_subjects_installed = backend && subject::install(api, gf_api, owner);
+        if (backend && !g_subjects_installed && g_cap_subject_reason == KILN_CAP_REASON_FAULTED && api->log) {
+            const std::string line = std::string("ui: mods can't show a character with its equipment from the world until the game "
+                                                 "starts again: ") + g_cap_subject_why + " (the hooks lines above say why)";
+            api->log(owner, KILN_LOG_WARN, KilnStr{line.data(), line.size()});
+        }
         update_preview_demand();
     }
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));

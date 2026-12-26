@@ -20,6 +20,7 @@
 #include "../content.h"
 #include "../../players/progression_internal.h"
 #include "../../items/items_internal.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
@@ -31,6 +32,7 @@
 #include "../store.cpp"
 #include "../registry_live.cpp"
 #include "moved_lists.h"  // the lists the layers move into near memory, noted for their headers
+#include "near_real.h"
 
 namespace kc {
 const KilnApi* g_api = nullptr;
@@ -84,10 +86,15 @@ size_t write_batch(std::vector<Write>& writes, uintptr_t* failed) {
     for (const Write& w : writes) done -= g_fail_addrs.count(w.addr);
     return done;
 }
-void* near_alloc(uintptr_t, size_t n) {
+fake::RealNear* g_near_real = nullptr;  // set where a test is about where memory lands: the real allocator
+void* near_alloc(uintptr_t target, size_t n) {
+    if (g_near_real) return g_near_real->alloc(target, n);
     void* p = g_arena + g_near;
     g_near += (n + 15) & ~size_t(15);
     return p;
+}
+void* near_alloc_between(uintptr_t target, uintptr_t lo, uintptr_t hi, size_t n) {
+    return g_near_real ? g_near_real->between(target, lo, hi, n) : near_alloc(target, n);
 }
 // a gamedata slot's kind (GD_KIND_BASE + section, registry_gd_live_test) is no kiln.content registry: kiln.gamedata names it in
 // the real build (KC_GAMEDATA); here an empty registry
@@ -692,7 +699,7 @@ void stage(const std::vector<PackFile>& files, const std::vector<registry::Batch
     // only at the next start
     for (const auto& [ref, field] : in.result.fields) {
         const registry::RegistrySpec* rs = sc.registry(ref.registry);
-        const registry::FieldSpec* sp = rs ? rs->field(ref.field) : nullptr;
+        const registry::FieldSpec* sp = registry::is_raw_field(ref.field) ? field.raw_spec.get() : rs ? rs->field(ref.field) : nullptr;
         if (sp && sp->applies == registry::Applies::Restart) in.boot_fields[ref] = field;
     }
     in.rollback = rollback, in.left_out = left_out;  // a rolled-back start (stage.h LiveHandoff::rollback, left_out)
@@ -1589,6 +1596,177 @@ void restart_required_on_reload() {
     check(restart_rows().empty(), "restart: the start's edits again, nothing waits for a restart");
     check(registry::report_json(registry_schema(), g_last_report, {})["counts"].value("restartRequired", -1) == 0,
           "restart: counts.restartRequired is 0");
+}
+
+// A raw path of a registry read at the start: a reload changes it at the next start only, says so by the path, and reads keep
+// what the start wrote.
+void raw_restart_on_reload() {
+    world();
+    g_stage_extra = [](RegistryLive& in) {
+        in.base.raw = [](const std::string&, const std::string&, const std::string& key, std::string* why) -> std::optional<registry::RawMember> {
+            if (key != "genericweaponseed") return *why = "no such member", std::nullopt;
+            registry::RawMember m;
+            m.spec.name = key, m.spec.type = registry::FieldType::Float, m.spec.applies = registry::Applies::Restart;
+            m.value = registry::Value::number(10);
+            return m;
+        };
+    };
+    auto edit = [](int seed) {
+        return R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "raw": {"genericWeaponSeed": )" +
+               std::to_string(seed) + "}}]}}";
+    };
+    g_files = {{"m/content/a.json", edit(12)}};
+    const auto only_m = files_of({{"m", "m/content/a.json"}});
+    stage(only_m);
+    apply_registry_files(only_m);
+    const registry::FieldRef ref{"balance", "game:balance", "raw:genericweaponseed"};
+    auto read = [&] {
+        const auto r = registry_live_result();
+        return r && r->fields.count(ref) ? r->fields.at(ref).result.as_double() : -1.0;
+    };
+    check(restart_rows().empty() && read() == 12, "raw reload: the start's value, nothing waits: " + std::to_string(read()));
+    g_files["m/content/a.json"] = edit(14);
+    apply_registry_files(only_m);
+    const registry::Refusal* row = restart_row("m", "genericWeaponSeed");
+    check(row && row->raw && row->registry == "balance" && row->id == "game:balance" &&
+              row->reason.find("balance[game:balance]: raw path \"genericWeaponSeed\"") != std::string::npos &&
+              row->reason.find("next start") != std::string::npos,
+          "raw reload: a changed raw value waits for a restart, named by its path: " + (row ? row->reason : "no row"));
+    check(read() == 12, "raw reload: and reads keep what the start wrote: " + std::to_string(read()));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12, "raw reload: the start's edit again, nothing waits");
+    // Removing the start's raw edit queues RestartRequired; restoring it clears RestartRequired.
+    g_files["m/content/a.json"] = R"({"registry": {"alter": []}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* dropped = restart_row("m", "genericWeaponSeed");
+    check(dropped && dropped->raw && dropped->registry == "balance" && dropped->id == "game:balance" &&
+              dropped->reason.find("next start") != std::string::npos && read() == 12,
+          "raw reload: removing the start's raw edit queues RestartRequired and keeps the written value: " +
+              (dropped ? dropped->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12,
+          "raw reload: putting the start's raw edit back after removing it clears RestartRequired");
+    // Switching to another raw path never read at start is refused as RestartRequired naming that path.
+    g_files["m/content/a.json"] =
+        R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "raw": {"otherSeed": 5}}]}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* unread = restart_row("m", "otherSeed");
+    check(unread && unread->raw && unread->registry == "balance" && unread->id == "game:balance" &&
+              unread->reason.find("otherSeed") != std::string::npos &&
+              unread->reason.find("read at start") != std::string::npos && read() == 12,
+          "raw reload: an unread raw path in the same registry is refused as RestartRequired naming that path: " +
+              (unread ? unread->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12, "raw reload: restoring start's raw edit after unread path clears all RestartRequired");
+}
+
+// A failed typed restart write (and a boot-adjusted succeeded one) must not come back when
+// rebuild_entry_stage or install_live_base (deferred full base) recomposes the start's inputs,
+// and installing the deferred full base after a pack reload must keep the reloaded edits (including
+// a live field that went back to the game's value) and restart refusals instead of reviving start's.
+void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
+    world();
+    const std::string pack = R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 50},
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 4}]}})";
+    g_files = {{"m/content/a.json", pack}};
+    const auto only_m = files_of({{"m", "m/content/a.json"}});
+    g_stage_extra = [](RegistryLive& in) {
+        in.base.registries["balance"].front().fields["skillPointsPerLevel"] = registry::Value::integer(2);
+        in.decoded.insert({"items.maxStack", "balance.levelCap", "balance.skillPointsPerLevel"});
+        in.partial_base = true;
+    };
+    stage(only_m);
+    const registry::FieldRef cap{"balance", "game:balance", "levelCap"};
+    const registry::FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    const registry::FieldRef stack{"items", "game:material_t1_wood_logs", "maxStack"};
+    std::vector<registry::ModInput> start_mods;
+    RegistryLive in;
+    {
+        std::lock_guard lock(store_mutex());
+        in = *g.in;
+        start_mods = in.mods;
+        in.result.fields.erase(cap);
+        in.boot_fields.erase(cap);
+        in.result.fields[sp].result = registry::Value::integer(7);
+        in.boot_fields[sp] = in.result.fields[sp];
+    }
+    registry_live_install(std::move(in));
+    registry_live_world_begin();
+    apply_registry_files(only_m);
+    auto read_field = [](const char* reg, const char* id, const char* field) {
+        std::string out;
+        const KilnResult rc = registry_live_read(reg, id, field, &out);
+        return rc == KILN_OK ? out : std::string("rc=") + std::to_string(rc);
+    };
+    check(read_field("balance", "game:balance", "levelCap") == "25" &&
+              read_field("balance", "game:balance", "skillPointsPerLevel") == "7" && at<uint32_t>(WOOD_AT) == 50,
+          "initial handoff: failed levelCap reads base 25, written skillPointsPerLevel reads 7, maxStack is 50 (got " +
+              read_field("balance", "game:balance", "levelCap") + ", " +
+              read_field("balance", "game:balance", "skillPointsPerLevel") + ", " + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
+    // Reload on the partial base: drop maxStack (reverts to game's 10) and raise skillPointsPerLevel (RestartRequired).
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 9}]}})";
+    apply_registry_files(only_m);
+    check(at<uint32_t>(WOOD_AT) == 10 && restart_row("m", "skillPointsPerLevel") != nullptr,
+          "after reload: removed maxStack reverted to 10 and changed skillPointsPerLevel queued RestartRequired");
+    std::string errs;
+    // Call rebuild_entry_stage twice in a row.
+    for (int pass = 0; pass < 2; ++pass) {
+        {
+            std::lock_guard lock(store_mutex());
+            g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
+            rebuild_entry_stage();
+            compose_changes();
+            report(false);
+        }
+        const auto r = registry_live_result();
+        if (!r) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " missing report; ";
+        else {
+            if (r->fields.count(cap)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived removed maxStack; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "rebuild_entry_stage pass " + std::to_string(pass) + " lost written skillPointsPerLevel; ";
+        }
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "rebuild_entry_stage pass " + std::to_string(pass) + " reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
+    }
+    // Now install the deferred full base whose data.result was composed from start_mods (before the reload).
+    {
+        registry::stage::LiveData data;
+        data.base = g.in->base;
+        data.ids = g.in->ids;
+        data.nums = g.in->nums;
+        data.decoded = g.in->decoded;
+        data.result = registry::compose(*g.in->schema, data.base, {}, start_mods);
+        std::lock_guard lock(store_mutex());
+        install_live_base(std::move(data));
+        report(false);
+    }
+    {
+        const auto r = registry_live_result();
+        if (!r) errs += "install_live_base missing report; ";
+        else {
+            if (r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "install_live_base revived removed maxStack from start inputs; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "install_live_base lost written skillPointsPerLevel; ";
+        }
+        if (!restart_row("m", "skillPointsPerLevel")) errs += "install_live_base dropped reload RestartRequired refusal; ";
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "install_live_base reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
+    }
+    check(errs.empty(), errs);
 }
 
 // compare-before-write in the report: another writer's value stays
@@ -2674,6 +2852,103 @@ void live_transactions() {
     check(registry_live_revert(77, h, &reply) == KILN_ERR_NOT_FOUND, "revert does not reuse stale handles");
 }
 
+// Lore note texts (registry "lore") changed while the game runs: the text lookup gets the accepted changes' rows in commit
+// order, and the whole set again after a revert, an unload and the world's end. A client that cannot show them refuses the change.
+std::vector<GameTextRow> g_lore_rows;
+void lore_note_texts_live() {
+    const auto before = nc_live_lore_texts_hook;
+    nc_live_lore_texts_hook = [](const std::vector<GameTextRow>& rows) { g_lore_rows = rows; };
+    std::string cannot;
+    bool client = false;
+    const auto notes = [&](RegistryLive& in) {
+        registry::BaseModel::Entry one, two;
+        one.id = "game:lore_1a2b3c4d", two.id = "game:lore_1a2b3c4e";
+        in.base.registries["lore"] = {one, two};
+        in.server_mods = {"first"};
+        if (client) {
+            auto rm = std::make_shared<registry::map::RegMap>(*g_regmap);
+            rm->side = "client";
+            in.regmap = rm;
+        }
+        in.text_support = [&](const std::string& registry, std::string* why) -> uint32_t {
+            if (cannot.empty() || registry != "lore") return KILN_CAP_REASON_NONE;
+            return *why = cannot, KILN_CAP_REASON_SYMBOL_MISSING;
+        };
+    };
+    const auto start = [&] {
+        world();
+        g_stage_extra = notes;
+        g_files.clear(), g_lore_rows.clear();
+        stage({});
+        registry_live_world_begin();
+        apply_registry_files({});
+    };
+    const auto change = [&](KilnOwner owner, const std::string& mod, const std::string& id, const std::string& texts, RegistryLiveReply* reply) {
+        uint64_t h = 0;
+        check(registry_live_begin(owner, mod, 4, &h) == KILN_OK && h, "begin");
+        registry_live_submit(owner, h, R"({"ir":1,"mod":")" + mod + R"(","stage":"alter","edits":[{"registry":"lore","select":")" + id +
+                                           R"(","gameTexts":true,)" + texts + "}]}", reply, nullptr);
+        check(registry_live_commit(owner, h, reply) == KILN_OK, "commit");
+        return h;
+    };
+    const auto rows = [] {
+        std::string s;
+        for (const auto& r : g_lore_rows) {
+            s += r.mods + (r.broadcast ? "+" : "") + " " + r.id.substr(r.id.size() - 2) + " " + r.slot;
+            for (const auto& [language, text] : r.texts) s += " " + language + "=" + text;
+            s += ";";
+        }
+        return s;
+    };
+    start();
+    RegistryLiveReply reply;
+    const auto one = change(77, "first", "game:lore_1a2b3c4d", R"("name":{"en":"A","de":"B"},"description":"C")", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4d description *=C;first+ 4d name de=B en=A;", "a live change: " + rows());
+    const auto two = change(78, "second", "game:lore_1a2b3c4d", R"("name":{"en":"D"})", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4d description *=C;first+ 4d name de=B en=A;second 4d name en=D;",
+          "a second mod's comes after it, and only a server-side mod's is sent on: " + rows());
+    check(registry_live_revert(77, one, &reply) == KILN_OK && rows() == "second 4d name en=D;", "the first taken back leaves the second's: " + rows());
+    change(77, "first", "game:lore_1a2b3c4d", R"("name":{"en":"E"})", &reply);
+    check(rows() == "second 4d name en=D;first+ 4d name en=E;", "changed again: now the later one: " + rows());
+    registry_live_owner_gone(78);
+    registry_live_publish();
+    apply_registry_files({});
+    check(rows() == "first+ 4d name en=E;", "the second mod unloaded: its text goes, the other's stays: " + rows());
+    check(registry_live_revert(78, two, &reply) != KILN_OK, "an unloaded mod's handle is dead");
+    change(77, "first", "game:lore_00000000", R"("name":"X")", &reply);
+    check(reply.outcome != RegistryLiveOutcome::Applied && rows() == "first+ 4d name en=E;", "an unknown note is refused: " + reply.reason);
+    registry_live_world_stop();
+    check(rows().empty(), "the world's end takes a world's changes back: " + rows());
+
+    // A ModLoad live lore change survives world_stop; retiring its owner while no world is loaded still clears its lore texts.
+    start();
+    {
+        uint64_t mh = 0;
+        check(registry_live_begin(79, "first", KILN_REGISTRY_LIVE_MOD_LOAD, &mh) == KILN_OK && mh, "begin ModLoad lore");
+        registry_live_submit(79, mh, R"({"ir":1,"mod":"first","stage":"alter","edits":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"Across"}]})",
+                             &reply, nullptr);
+        check(registry_live_commit(79, mh, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit ModLoad lore");
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore active: " + rows());
+        registry_live_world_stop();
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore survives world_stop: " + rows());
+        registry_live_owner_gone(79);
+        registry_live_publish();
+        check(rows().empty(), "retiring a ModLoad owner outside a world clears its lore texts: " + rows());
+    }
+    client = true;
+    start();
+    change(77, "first", "game:lore_1a2b3c4e", R"("description":"F")", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4e description *=F;", "a client that shows texts takes the change");
+    registry_live_world_stop();
+    cannot = "the hook on the game's text lookup is not in";
+    start();
+    change(77, "first", "game:lore_1a2b3c4e", R"("description":"F")", &reply);
+    check(reply.outcome != RegistryLiveOutcome::Applied && rows().empty(), "one that cannot refuses it");
+    registry_live_world_stop();
+    g_stage_extra = nullptr;
+    nc_live_lore_texts_hook = before;
+}
+
 // review2 S5 remainder: kiln.registry.live's C table (registry/live_table.cpp: the wrappers kiln-content.dll registers),
 // bound to a fake owner table and generation: argument and owner checks, the result struct, the copies out.
 std::string fake_bound_mod(KilnOwner owner, bool* revoked) {
@@ -3699,6 +3974,43 @@ void drop_stacks_appended() {
     apply_registry_files(clear);
     check(reported("a drop table keeps its stacks (their items and their order)"), "a cleared table is refused: it keeps its stacks");
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
+
+    // In a running world, registry_live_read reads appended drop stacks via bound live slots (including defaulted count.min = 1)
+    // and says the element count for an index past the end.
+    g_files = {{"boar/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": {"append": [{"item": "game:sword_t2", "chance": 0.25}]}},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[2].count.max", "op": 5},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[3].weight", "op": 4}
+    ]}})"}};
+    const auto live_files = files_of({{"boar", "boar/content/a.json"}});
+    stage(live_files);
+    registry_live_world_begin();
+    apply_registry_files(live_files);
+    {
+        std::string v;
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].item", &v) == KILN_OK && v == "\"game:sword_t2\"",
+              "live read reaches the appended drop entry's item: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].count.min", &v) == KILN_OK && v == "1",
+              "live read reaches the appended drop entry's count.min: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].chance", &v) == KILN_OK && std::fabs(std::stod(v) - 0.25) < 1e-6,
+              "live read reaches the appended drop entry's chance: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].weight", &v) == KILN_OK && std::fabs(std::stod(v) - 4.0) < 1e-6,
+              "live read reaches the appended drop entry's edited weight: " + v);
+        v.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[99].item", &v) == KILN_ERR_NOT_FOUND &&
+                  v.find("entries has 4 elements, no element 99") != std::string::npos,
+              "a drop index past the end is NOT_FOUND, with the element count: " + v);
+        // the appended stack could not be made (kiln.content said why): the table's own stacks still read
+        auto& made = g_nc_drops.at(BOAR);
+        const auto kept = made;
+        made.ok = false, made.why = "no room for it", made.stacks.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[0].item", &v) == KILN_OK && v == "\"game:material_t1_wood_logs\"",
+              "a table whose appended stack could not be made reads its own stacks: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries", &v) == KILN_OK && registry::json::parse(v).size() == 3,
+              "and its list is the game's three: " + v);
+        made = kept;
+    }
+    registry_live_world_stop();
 }
 
 void drop_table_cleared_table_live() {
@@ -5279,6 +5591,139 @@ void live_report_trigger_logging_and_coalescing() {
           "new world resets tables_changed throttling back to INFO: " + (logs.empty() ? "<none>" : logs[0]));
 }
 
+// Kiln's pieces can lie 3.5 GB apart (near_real.h: the real near allocator): the configs list the registry makes goes where it
+// reaches the item's header and every config, not where it is merely near the header.
+void cfg_list_reaches_every_config() {
+    fake::RealNear real;
+    const uintptr_t t = fake::kGameData, above = t + fake::kAbove, below = t - fake::kBelow;
+    if (!(real.map(above, 1 << 17) && real.map_piece(below, 1 << 16))) return;
+    real.piece(above + 0x10000, 1 << 16);  // the config Kiln made lies in the first 64 KB
+    const uintptr_t header = t + 8, config = above + 64;
+    const auto owner = std::make_shared<Binding>();
+    owner->rows.emplace_back();  // what a refusal names
+    const uint8_t empty[8] = {};
+    uint8_t out[16] = {};
+    std::string why;
+    std::lock_guard lock(store_mutex());
+    g.cfg_adds[{header, 0}] = {LiveState::CfgAdd{"a", config, 11, 8, {}}};
+    g_near_real = &real;
+    const bool made = cfg_list_eval(header, 0, owner)(empty, 0, out, &why);
+    g_near_real = nullptr;
+    g.cfg_adds.clear(), g.list_copies.clear(), g.refused_keys.clear();
+    int32_t list = 0, element = 0;
+    std::memcpy(&list, out, 4);
+    if (made) std::memcpy(&element, reinterpret_cast<const void*>(header + list + 4), 4);
+    check(made && header + static_cast<intptr_t>(list) + 4 + element == config, "a config far from the item's header is listed: " + why);
+}
+
+void unread_field_logged_once_live() {
+    world();
+    add_field(g_regs[KILN_CONTENT_ITEMS].schema, fld("fuelSetup.burnTime", 0xA0, 8, KILN_CV_TIME));
+    mem<int64_t>(WOOD_AT + 0xA0, 30'000'000'000ll);
+    mem<int64_t>(STONE_AT + 0xA0, 10'000'000'000ll);
+    auto rm_copy = std::make_shared<registry::map::RegMap>(*g_regmap);
+    auto& row = rm_copy->registries.at("items").rows.at("fuel.burnTime");
+    row.state = registry::map::RowState::Mapped;
+    row.read = registry::map::Read::Never;
+    row.reason.clear();
+    rm_copy->build.rows["items.fuel.burnTime"] = registry::map::BuildRow::Ok;
+    rm_copy->build.reasons.erase("items.fuel.burnTime");
+    auto saved_rm = g_regmap;
+    g_regmap = rm_copy;
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    g_files.clear();
+    g_files["fuelmod/content/fuel.json"] = R"({"registry":{"alter":[
+        {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":120},
+        {"registry":"items","select":"game:material_stone","field":"fuel.burnTime","op":45}]}})";
+    const auto files = files_of({{"fuelmod", "fuelmod/content/fuel.json"}});
+    stage(files);
+    g_log_lines.clear();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    check(at<int64_t>(WOOD_AT + 0xA0) == 120'000'000'000ll && at<int64_t>(STONE_AT + 0xA0) == 45'000'000'000ll,
+          "live writes land on both items' fuelSetup.burnTime");
+    // Second application via hot reload must not repeat the once-per-field notice.
+    g_files["fuelmod/content/fuel.json"] = R"({"registry":{"alter":[
+        {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":180}]}})";
+    apply_registry_files(files);
+    check(at<int64_t>(WOOD_AT + 0xA0) == 180'000'000'000ll, "hot reload updates fuelSetup.burnTime");
+    size_t notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "live backend logs items.fuel.burnTime exactly once across multiple items and reloads, got " + std::to_string(notices));
+    // When stage already logged the field and handed it off in in.not_read_logged, live logs zero duplicates.
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        in.not_read_logged.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    stage(files);
+    g_log_lines.clear();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 0, "handoff suppresses duplicate live log for already-logged field, got " + std::to_string(notices));
+    // Direct live turn() and prepared off-tick turn both log once when first touched and zero on subsequent turns.
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_log_lines.clear();
+    uint64_t h1 = 0, h2 = 0;
+    RegistryLiveReply r1{}, r2{};
+    const std::string ir1 = R"({"ir":1,"mod":"fuelmod","stage":"alter","source":"code","edits":[{"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"fuel.burnTime","op":240}]})";
+    const std::string ir2 = R"({"ir":1,"mod":"fuelmod","stage":"alter","source":"code","edits":[{"registry":"items","select":{"id":"game:material_stone"},"field":"fuel.burnTime","op":75}]})";
+    check(registry_live_begin(77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, &h1) == KILN_OK &&
+          registry_live_submit(77, h1, ir1, &r1, nullptr) == KILN_OK &&
+          registry_live_commit(77, h1, &r1) == KILN_OK && r1.outcome == RegistryLiveOutcome::Applied,
+          "direct live turn accepts read-never field");
+    check(registry_live_begin(77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, &h2) == KILN_OK &&
+          registry_live_submit(77, h2, ir2, &r2, nullptr) == KILN_OK &&
+          registry_live_commit(77, h2, &r2) == KILN_OK && r2.outcome == RegistryLiveOutcome::Applied,
+          "second direct live turn accepts read-never field");
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "direct live turns log items.fuel.burnTime once across two commits, got " + std::to_string(notices));
+    // Prepared off-tick turn logs once on install_turn, and zero on a second prepared turn.
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_log_lines.clear();
+    uint64_t ticket = 0;
+    uint32_t stale = 0;
+    std::vector<RegistryLiveReply> preps;
+    std::vector<uint64_t> handles;
+    check(registry_live_prepare({{77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, ir1}}, {}, 0, &ticket, &stale) == KILN_OK &&
+          registry_live_install_turn(ticket, 0, &preps, &handles, &stale) == KILN_OK &&
+          preps.size() == 1 && preps[0].outcome == RegistryLiveOutcome::Applied,
+          "prepared turn accepts read-never field");
+    ticket = 0;
+    preps.clear();
+    handles.clear();
+    check(registry_live_prepare({{77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, ir2}}, {}, 0, &ticket, &stale) == KILN_OK &&
+          registry_live_install_turn(ticket, 0, &preps, &handles, &stale) == KILN_OK &&
+          preps.size() == 1 && preps[0].outcome == RegistryLiveOutcome::Applied,
+          "second prepared turn accepts read-never field");
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "prepared turns log items.fuel.burnTime once across two installs, got " + std::to_string(notices));
+    g_regmap = saved_rm;
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -5305,6 +5750,7 @@ int main() {
         {"gate-writes-loops gate_writes_reads_see", gate_writes_reads_see},
         {"gate-writes-loops gate_writes_level_bound_dependency", gate_writes_level_bound_dependency},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
+        {"lore_note_texts_live", lore_note_texts_live},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
         {"report_caps_lists", report_caps_lists},
@@ -5320,6 +5766,8 @@ int main() {
         {"refusals_and_restart_fields", refusals_and_restart_fields},
         {"hot_reload", hot_reload},
         {"restart_required_on_reload", restart_required_on_reload},
+        {"raw_restart_on_reload", raw_restart_on_reload},
+        {"failed_typed_restart_stays_out_of_rebuild_and_deferred_base", failed_typed_restart_stays_out_of_rebuild_and_deferred_base},
         {"another_writer_in_the_report", another_writer_in_the_report},
         {"runtime_writer_after_kilns_layer", runtime_writer_after_kilns_layer},
         {"runtime_writer_skipped_revert", runtime_writer_skipped_revert},
@@ -5364,6 +5812,8 @@ int main() {
         {"P2-3 row_list_eval_index_and_bounded_list_copies", row_list_eval_index_and_bounded_list_copies},
         {"P2-1 live_row_added_parity_and_async_change_report", live_row_added_parity_and_async_change_report},
         {"KR-4VGP live_report_trigger_logging_and_coalescing", live_report_trigger_logging_and_coalescing},
+        {"nearpair cfg_list_reaches_every_config", cfg_list_reaches_every_config},
+        {"unread_field_logged_once_live", unread_field_logged_once_live},
     };
     int failed = 0;
     const char* only = std::getenv("KILN_TEST_ONLY");  // one case by name (gate_writes_cost_test.sh)

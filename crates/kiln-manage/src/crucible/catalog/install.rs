@@ -687,7 +687,7 @@ pub(super) fn wrong_kiln(dirs: &DataDirs, games: &[Runtime], found: &Found, mods
                 || copy.is_some_and(|r| is_for_older_kiln(dirs, r, on))
                 || found.record.kiln_ranges().any(|range| asks_older_kiln(range, on))
             {
-                let has = if newer(crate::VERSION, version) { crate::VERSION } else { version.as_str() };
+                let has = if newer(crate::version(), version) { crate::version() } else { version.as_str() };
                 return Some(Row::OlderKiln { has: has.to_string() });
             }
             let api = declared.as_ref().filter(|d| github_select::asks_newer_kiln(d, has, *kind)).map(|d| d.api_version.clone());

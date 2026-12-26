@@ -48,6 +48,10 @@ or an existing pin's `Type`.
   outside [-2^31, 2^31) m, a colour outside White to Black and a name over 128 bytes of UTF-8 (or with a lone
   surrogate) come back `Invalid` at once, before anything is queued; a type the game does not have comes back `Invalid`
   from the service's own check.
+- **Notes (kiln#330).** The game's personal pin record in the character save has **only one text field** (`Name`, up
+  to 128 UTF-8 bytes) and no separate note field (verified on client build `27410447`, `0x3b0430` / `0xe8f470`;
+  [docs/re/map.md](../../re/map.md)). Pass your note text in `PinSpec.Name`. For longer notes (up to 256 UTF-8 bytes)
+  or custom PNG pin kinds, use `MapCustomPins` (`Kiln.Map`, experimental `KILNX002`).
 - **Results.** Kiln's error rule: every refusal is a completed `PinResult` with `Ok` false and a `Reason` that starts
   with its `Status`: `NotFound`, `Full`, `NotReady`, `Cancelled` and `GameRefused` from the service's answer, and
   `QueueFull`, `Unavailable` and `Invalid` before anything was queued. `NativeResult` is the game's create byte;
@@ -174,13 +178,13 @@ use structured-exception guards on Windows. No game executable is launched by th
 
 Host tests check the walker and diff, the queue and drain, safe slot resolution and the service on fake lists and
 owners; Kiln.Markers.Tests check `Markers.Pins` on a fake table; the markers host runner checks the `personalPins` kind
-on a fake Gate. Cross-building proves compilation. No real client has shown yet:
+on a fake Gate. Cross-building proves compilation. **Seen in a real game** (0.2.0-dev.33.28, a hosting client, 2026-12-23): a pin
+made with `Markers.Pins.CreateAsync` is on the map with its type, colour and name. A mod that filters the map's pins can hide it.
+No real client has shown yet:
 
 - that `Snapshot` and `count` match the pins the map shows, with the map closed and open;
-- that a created pin appears on the map with its type, colour and name, and that a removed one goes, also while the map
-  is open (the UI's borrowed name views are rebuilt);
+- that a removed pin goes, and that both also work while the map is open (the UI's borrowed name views are rebuilt);
 - that created and removed pins survive the game's save, quit and reload (and what a crash before the next save loses);
 - that the player's own edits on the map arrive as events (an edit as `Removed` then `Added`);
 - that another character or another world starts a new epoch (`Reset`) and cancels waiting requests;
-- that a `personalPins` remove through the Gate removes the pin in the game;
-- a hosting client's own pins.
+- that a `personalPins` remove through the Gate removes the pin in the game.

@@ -54,7 +54,11 @@ internal interface IWorldData
     Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
         var d = new Dictionary<Guid, TemplateData?>();
-        foreach (var g in guids) d[g] = Template(g);
+        foreach (var g in guids)
+        {
+            GameReads.ThrowIfEnded();
+            d[g] = Template(g);
+        }
         return d;
     }
     (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot);
@@ -160,6 +164,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         var list = new List<QueryRecord>(queries.Count);
         for (var i = 0; i < queries.Count; i++)
         {
+            GameReads.ThrowIfEnded();
             var q = queries[i] as JsonObject ?? throw new InvalidDataException($"{QueryView}[{id}].queries[{i}] is not an object");
             var acts = q["actions"] as JsonArray ?? Read(QueryView, id, $"queries[{i}].actions") as JsonArray ?? [];
             var actions = new QueryAction[acts.Count];
@@ -210,6 +215,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             var size = Math.Clamp(mapPage, 1, RegistryReads.MaxManyIds);
             for (var at = 0; at < parts.Count; at += size)
             {
+                GameReads.ThrowIfEnded();
                 var page = parts.GetRange(at, Math.Min(size, parts.Count - at));
                 var named = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => "guid:" + g.ToString("D")), [], out why)
                             ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why}{every})");
@@ -255,11 +261,12 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
     [
         "name", "components[bossHealthBar].displayName", "components[mapMarker].markerId", "components[triggerSpawner].entityTemplate",
         "components[randomSpawner].spawnEntries", "components[knowledgeTriggerOnKill]", "components[randomLootContainer]",
-        "components[inventoryEmptyState]", "components[].$kind",
+        "components[inventoryEmptyState]", "components[loreReading].entryName", "components[locaTagComponent].locaTag",
+        "components[].$kind",
     ];
 
-    /// <summary>The component kinds tell map-location presence without confusing an unread value with an absent component.</summary>
-    private const int ComponentKindsField = 8;
+    /// <summary>The component kinds tell map-location and general-component presence without confusing an unread value with an absent component.</summary>
+    private const int ComponentKindsField = 10;
 
     public Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
@@ -271,6 +278,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             else if (result.TryAdd(g, null)) asked.Add(g);
         for (var at = 0; at < asked.Count; at += Page)
         {
+            GameReads.ThrowIfEnded();
             var page = asked.GetRange(at, Math.Min(Page, asked.Count - at));
             var batch = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => ids[g]), TemplateFields, out var why)
                         ?? throw new InvalidDataException($"the {TemplateView} view's templates did not read ({why})");
@@ -286,7 +294,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         var id = row.Id;
         var comps = new HashSet<uint>();
         var spawns = new List<Guid>();
-        uint bar = 0, marker = 0;
+        uint bar = 0, marker = 0, lore = 0, loca = 0;
         TriggerOp? kill = null;
         var killScene = false;
         bool Has(int k, out JsonNode? v)
@@ -327,21 +335,40 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         }
         if (row.Node(6) is not null) comps.Add(Fnv.Component("RandomLootContainer"));
         if (row.Node(7) is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
-        // Presence, not the components' contents, is the Discovery rule. An individual component read can fail for the
+        if (Has(8, out var ln))
+        {
+            comps.Add(GameLayout.LoreReading);
+            lore = Tag(ln);
+        }
+        if (Has(9, out var ltn))
+        {
+            comps.Add(GameLayout.LocaTagComponent);
+            loca = Tag(ltn);
+        }
+        // Presence, not the components' contents, is the Discovery and WorldFinds rule. An individual component read can fail for the
         // same reason as an absent component; the complete kind list distinguishes a known absence from an unread template.
         string? mapUnread = null;
+        List<string>? kindNames = null;
         if (row.Node(ComponentKindsField) is not JsonArray kinds || kinds.Any(k => k is not null && ViewJson.Text(k) is not { Length: > 0 }))
             mapUnread = $"the {TemplateView} view does not read a template's map location components ({row.Reason(ComponentKindsField) ?? "component kinds did not read"})";
         else
         {
+            kindNames = [];
             foreach (var k in kinds)
             {
-                var kind = ViewJson.Text(k);
+                if (ViewJson.Text(k) is not { Length: > 0 } kind) continue;
                 if (string.Equals(kind, "location", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.Location);
                 if (string.Equals(kind, "knowledgeTriggerRange", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.KnowledgeTriggerRange);
+                kindNames.Add(string.Intern(kind));   // a few hundred names over some 6,000 templates
             }
         }
-        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene) { MapLocationUnread = mapUnread };
+        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene)
+        {
+            LoreTag = lore,
+            LocaTag = loca,
+            ComponentKinds = kindNames?.ToArray(),
+            MapLocationUnread = mapUnread,
+        };
     }
 
     // a chunk part's id: "<part 0's id>.p<part>" (a clash suffix "~<hex>" last), part 0 its resource's id
@@ -428,6 +455,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         var comps = new Dictionary<int, JsonObject>();
         for (var at = 0; at < read.Count; at += RegistryReads.MaxManyFields)
         {
+            GameReads.ThrowIfEnded();
             var page = read.GetRange(at, Math.Min(RegistryReads.MaxManyFields, read.Count - at));
             var c = RegistryReads.AdvancedMany(ChunkView, [id], page.ConvertAll(k => $"spawnData.components[{k}]"), out why)
                     ?? throw new InvalidDataException($"chunk {part} of the world scene: its spawn components did not read ({id}: {why})");

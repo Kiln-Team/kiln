@@ -137,7 +137,8 @@ EMF flags for the relevant components:
   ```
   This is the same kind of allocation as the item/recipe data kiln.content writes (docs/re/content.md §3).
 - **Per-entity template slot [dis] [rt].** `GetTemplateComponent` `0x64fae0` → `0x64fa00`:
-  - type index t from the template map (`registry+0x30`, `0x64dc40`);
+  - type index t from the map of all components (`registry+0x30`, `0x64dc40`; it says nothing about a template part:
+    [world.md](world.md#template-values-020-dev3333-server-27410843-client-27410447));
   - entity record from the entity map (`storage+0x148`, `0x650c50`);
   - pointer = `*(record+0x20 chunk + archetype(record+0x18)[0x584 + 2t] + record+0x30 index × 8)`.
   That 8-byte slot is per entity. Pointing it at a private copy changes the template data for that entity only:
@@ -550,8 +551,13 @@ behind every unlock are in `docs/re/quests.md` (cited as **Q§n**).
   inspect sequences, decision weights), `ActiveNpcStateSaved` (saved: spawn position, roaming range override,
   happiness), `NpcState` (greeting sequences, turn setup, idle, `hapinessMask`, `minDistanceToPlayer`), `NpcCommon`
   (runtime: `bedId` +0x48, targets), `NpcActionSequences`, `CharacterSetup` + `NewCharacterSetup`, `Crafting {workshop,
-  workshopId}` (vendors are NPC workshops), `CraftingInteraction`, `Inventory` + `RenderEquipment`, `LocaTagComponent`,
-  `MapMarker` (18), `Shelter`/`Comfort`, `InteractionOfferRuntime` (`defaultVerbId`), `Faction Player`, `ForceSave`.
+  workshopId}`, `CraftingInteraction` (32 B: `workshop` +0x0c, `workshopId` +0x1c; copied by server `crafting_data` to
+  `ClientCraftingInteraction.workshopId` +0x0c and read by `npc_recipe_comfort_requirements`), `Inventory` + `RenderEquipment`,
+  `LocaTagComponent`, `MapMarker` (18), `Shelter`/`Comfort`, `InteractionOfferRuntime` (`defaultVerbId`), `Faction Player`, `ForceSave`.
+- `NpcResource.workshopLabel` (+0x20, `LocaTagId`) is read by three client UI paths (verified on client `27410447`):
+  crafting target label (`0xd62ca5`, via `FindNpcByNpcId`, falling back to `WorkshopResource.name` +0x18 for non-NPC stations),
+  Summoning Staff tooltip (`0xc12749`, via `FindNpcByItemId`), and Survivors list subtitle (`0xc5659e`, appending Assistant when
+  `isCraftingAssistant` +0x08 is set). **[dis client 27410447]**
 
 ### 7.2 Dialogue data **[refl] [data]**
 `ecs::NpcDialog` (template-only, 120 B): `isFlame` +0 (the Flame altar's dialogue), `dialog:
@@ -786,9 +792,11 @@ All entities were spawned 60 m from the base and destroyed; template bytes were 
   kiln.assets serves as **new** at boot (would make clones nearly free), and TemplateInfo array growth after init.
 - Health formula (attribute commands, `htkStart/End`, `BalancingTable`) for exact level → stat curves.
 - Actor `+0xBF8` bits 23, 24 and 32 (set while spawning), and which checks `0x176670`/`0x1765d0` perform.
-- Villager recruiting (`player_assign_npc`, NpcResource `itemId`), vendor stock (workshop recipes = trade lists?), and
-  whether new NPC workshops need `WorkshopRegistryResource` and UI config entries (cf. the crafting-menu config,
-  docs/re/content.md §7).
+- Villager recruiting (`player_assign_npc`, NpcResource `itemId`) and vendor stock: confirmed on client `27410447` / server
+  `27410843` that server `WorkshopRegistry::Find` (`0x942750`) has zero callers (server crafting only reads `Crafting`,
+  `CraftingInteraction`, and `RecipeRegistry`), while client UI reads `WorkshopResource` (`isNpc` +0x00, `ignoreInJournalUi` +0x01,
+  `name` +0x18, `item` +0x1c, `itemRef` +0x20) and `NpcResource.workshopLabel` (+0x20) alongside the crafting menu config
+  (docs/re/content.md §7).
 - Animation compatibility rules between sequences and graphs (state id hashes), for mixing attacks across creatures:
   abilities-research and models.
 
@@ -809,9 +817,10 @@ the old server 1273043 and the client exe 26404966) and checked by `mods/tests/c
   `+0x10` bits / `+0x18` cap / `+0x30` keys / `+0x5c` count) right before the behaviour update and passes the result in
   the context. A private `EnemyArsenalReference` copy therefore swaps one creature's arsenal live: `enemy01 looks up
   A's new arsenal 50x in 2 s (and B's own 50x)`.
-- **Template slot layout [dis] [cap].** `GetTemplateComponent` `0x64fae0`: type index from the template component map
+- **Template slot layout [dis] [cap].** `GetTemplateComponent` `0x64fae0`: type index from the map of all components
   (`registry+0x30`, `0x64dc40`), then `0x64fa00`: entity map `storage+0x148` (`0x650c50`, cap `+0x10`, values `+0x40`),
-  record `+0x18` archetype (template-component bitset at `+0`, column offsets `+0x584 + 2·type`), `+0x20` chunk,
+  record `+0x18` archetype (one bitset at `+0` for both parts of a component, column offsets `+0x584 + 2·type`, 0 without
+  a template part: [world.md](world.md#template-values-020-dev3333-server-27410843-client-27410447)), `+0x20` chunk,
   `+0x30` index; slot = `chunk + column + index·8`. Chunk moves (teleport adds/removes the `Teleport` component) carry
   the slot value: the copy was read `125x` across them, while the DynamicEnemy01BehaviorState pointer changed twice.
 - **Readiness bit [cap].** `actor_is_ready_for_gameplay` `0x7d1a0`: `mov rcx,[rbx+0xbf8]; shr rcx,0x32; and cl,1`
@@ -1691,3 +1700,41 @@ The server archive (game 1326332) has nine feeder templates with an explicit ite
 `itemId = 0` and `collectionCategoryId = 1608474576`. Only `Material_T2_Piglet_Feeding_CozyWinter_DLC`
 (1140666474) lists that category in `ItemInfo.collectionInfo.categories` on this build. The six beds and 62
 other non-feeder `AnimalTarget` templates in this archive have no collection.
+
+## 15. Circling (1.0; server 27410843) [dis] [data] [refl]
+
+The enemy state machine's state 26 (`Circling`) is what kiln.creatures' circle orders steer.
+
+- **Data.** `DynamicEnemy01BehaviorState.circlingData` (offset 496): `state` (`CirclingState`: MoveIntoRange 0,
+  MoveToTargetAngle 1, MoveContinuously 2), `targetAngle`, `centerPosition` (WorldPosition), `radius`, `direction` (Left 0,
+  Right 1), `nextDirectionChangeTime`, `centerHeightOffset`. The template's `Enemy01BehaviorState.circlingSetup`:
+  `initialRadius`, `initialHeightOffset`, `useOuterCircleAsCombatPosition`, `initialDirection`, `changeDirection`. Field
+  paths and enum values read from the reflection of server 27410843 and client 27410447 (same offsets).
+- **Young Dragon** (`Enemy_Boss_Fog_Dragon`, `2a96cb70-4c58-42d9-82b1-2b3163ca0502`): radius 50 m, 75 m up, Right,
+  `useOuterCircleAsCombatPosition`; features Move, Combat, Circling. Its arsenal phases set radius 5 or 70 and height 0.
+- **Who writes what.** The Start state (`0x125610`) is the only writer of `centerPosition`. Entering Circling
+  (`0x13d22c`) writes `direction`, `targetAngle` and `state` and only reads centre, radius and height. The Circling step
+  (`0x134ba0`) returns for a flyer without the `Flying` actor flag; in states 1 and 2 it takes centre + radius at the
+  current angle each step (no division by the radius, so a radius of 0 is a point).
+- **Take-off.** Entering Circling also calls `0x12d7e0`, which sends the creature `keen::ecs::StartFlyingEvent` (16 bytes:
+  `timeStamp`, `targetId` at 8) when it is a flyer that doesn't fly; the flying step takes it in `FlyingState` NotFlying
+  ([flight-water.md](flight-water.md)). Nothing sends it again: a flyer put into Circling on the ground without it stays there.
+- **Who enters it.** The behaviour update (`0x137450`, every step in every state) raises `IsReadyForCircling` when the
+  Circling feature is on (and, for a flyer, when it is in the air); Idle + IsReadyForCircling leads to Circling. The ways
+  out of Circling in the table: death, TargetSelected (Combat), IsFinished (Idle), a noise, an interaction, WantsToFlee,
+  falling, a hit, landing, a marker, a stun. No leash, guard or roaming. `HandleCondition` (`0x12e490`) lets a
+  transition into Combat pass only with the Combat feature (bit 12), ReturnHome with 0x400, FleeHome with 0x800,
+  Investigate with 0x4000000, Stunned with 0x1000000.
+- **SetState** (`0x12ced0`) does more than write `state`: the old state's exit, `stateChangeTime` = now, `targetCounter`
+  = 0, the path walker's reset, the new state's enter, the new state's bit in `executedStates`. `targetCounter` matters:
+  `0x136bb0` raises TargetSelected or TargetLost only when SelectedTargets' change counter (+0x80) differs from it, so once
+  per change of the target. A creature whose TargetSelected was refused never gets it again until its target or its state
+  changes.
+- **Combat's exit** sets `combatData.state` None, `selectedAttackIndex` 0xff and `isTargetReachable` 1; of the combat states
+  only Block (4) has an exit of its own (it stops its clip). Circling's exit does nothing.
+- **So a circle order** writes centre (and radius, height, direction when given) each Pre, sets state Circling and
+  `MoveContinuously` from a calm state (MoveIntoRange keeps a target it computed once), and holds fire by switching the
+  creature's Combat feature off. With each state it writes, it also writes what SetState and Combat's exit leave (above),
+  and it sends the take-off itself. The path walker's request needs no reset: the behaviour update clears it every step.
+  Not run in a game.
+

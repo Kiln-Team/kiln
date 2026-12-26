@@ -3,8 +3,8 @@
 // kiln.ui.input's wired DualSense backend (ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271): the HID
 // transport under dualsense.h's Manager (what is opened, written and read, and why, is there).
 //
-// One thread ("the scan", started by the first rumble or touch call on a game client with its window) looks at the HID
-// devices every second and on WM_DEVICECHANGE. Only a matching USB parent permits a zero-access query.
+// One thread ("the scan", started by the first rumble, trigger or touch call on a game client with its window) looks at the
+// HID devices every second and on WM_DEVICECHANGE. Only a matching USB parent permits a zero-access query.
 // The controller's attributes, gamepad usage and report sizes must also agree on the actual handle. A qualified wired
 // DualSense then for reading and writing, sharing both (the game's DirectInput keeps reading it). Each open DualSense has
 // a reader thread with one overlapped read pending; stopping it cancels that read (CancelIoEx) and waits for the thread.
@@ -29,6 +29,8 @@
 
 namespace kui {
 namespace {
+
+constexpr const char* kBluetoothHid = "{00001124-0000-1000-8000-00805f9b34fb}";  // in the path of a Bluetooth HID device
 
 constexpr DWORD kScanMs = 1000;
 constexpr DWORD kWriteWaitMs = 100;
@@ -241,7 +243,7 @@ public:
             d.page = ds::kPageDesktop;
             d.usage = ds::kUsageGamepad;
             // Bluetooth and other Sony pads are diagnostics only. No handle, even for a query.
-            if (path.find("{00001124-0000-1000-8000-00805f9b34fb}") != std::string::npos &&
+            if (path.find(kBluetoothHid) != std::string::npos &&
                 path.find("_vid&0002054c_pid&") != std::string::npos) {
                 if (path.find("_pid&0ce6") != std::string::npos) d.pid = ds::kDualSense;
                 else if (path.find("_pid&0df2") != std::string::npos) d.pid = ds::kDualSenseEdge;
@@ -320,6 +322,7 @@ WinTransport* g_transport = nullptr;
 HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<int> g_state{0};  // 0 not started, 1 running, 2 failed to start, 3 exited
 std::string g_why;            // why it did not start (g_state 2)
+std::atomic<bool> g_wanted{false};  // the game reads a DualSense: start the scan (dualsense_after_frame)
 std::atomic<bool> g_exit{false};
 std::mutex g_focus_mu;
 bool g_foreground = true;  // last window focus, including changes before discovery starts
@@ -332,7 +335,12 @@ void report_row(const char* name, uint32_t state, uint32_t reason, const std::st
     caps->report(g_owner, KilnStr{name, std::strlen(name)}, state, reason, KilnStr{text.data(), text.size()});
 }
 
-// ui.pad_rumble.usb and ui.pad_touch from what the slots hold (said when that changes)
+// Reports the same state for every capability of this backend.
+void report_backend(uint32_t state, uint32_t reason, const std::string& text) {
+    for (const char* name : {"ui.pad_rumble.usb", "ui.pad_triggers.usb", "ui.pad_touch"}) report_row(name, state, reason, text);
+}
+
+// ui.pad_rumble.usb, ui.pad_triggers.usb and ui.pad_touch from what the slots hold (said when that changes)
 void report_rows() {
     uint32_t ready = 0, bt = 0, steam = 0, other = 0, failed = 0;
     for (int c = 0; c < ds::kSlots; ++c) {
@@ -368,6 +376,7 @@ void report_rows() {
         text = "no wired DualSense connected";
     }
     report_row("ui.pad_rumble.usb", state, reason, text);
+    report_row("ui.pad_triggers.usb", state, reason, text);
     report_row("ui.pad_touch", state, reason, ready ? text + " (the click and X; Y and a second finger are not read)" : text);
 }
 
@@ -402,12 +411,10 @@ void dualsense_attached() {
     // caps.report can synchronously call a subscriber that queries this backend.
     if (g_state.load(std::memory_order_acquire) != 0) return;
     if (under_wine()) {
-        report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kWineWhy);
-        report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kWineWhy);
+        report_backend(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, kWineWhy);
         return;
     }
-    report_row("ui.pad_rumble.usb", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
-    report_row("ui.pad_touch", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble or touch call");
+    report_backend(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Kiln looks for a wired DualSense at the first rumble, trigger or touch call, or when the game reads one");
 }
 
 bool dualsense_start() {
@@ -425,9 +432,8 @@ bool dualsense_start() {
         g_state.store(2, std::memory_order_release);
         lk.unlock();
         g_hid.release_failed_start();
-        logf(wine ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble or touch", why.c_str());
-        report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
-        report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
+        logf(wine ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: DualSense: %s: no wired DualSense rumble, triggers or touch", why.c_str());
+        report_backend(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
         return false;
     }
     g_transport = new WinTransport(g_hid);
@@ -458,8 +464,7 @@ bool dualsense_start() {
         g_state.store(2, std::memory_order_release);
         lk.unlock();
         g_hid.release_failed_start();
-        report_row("ui.pad_rumble.usb", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
-        report_row("ui.pad_touch", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
+        report_backend(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why);
         return false;
     }
     {
@@ -472,16 +477,41 @@ bool dualsense_start() {
     return true;
 }
 
+// The game's input thread asks for the scan (dualsense_place); it starts here, on the UI thread: starting loads libraries.
+void dualsense_after_frame() {
+    if (g_wanted.load(std::memory_order_relaxed) && g_state.load(std::memory_order_relaxed) == 0) dualsense_start();
+}
+
+int dualsense_place(const std::string& path, int mine, uint32_t taken) {
+    if (path.find(kBluetoothHid) != std::string::npos) return ds::Manager::kNotServed;
+    const int st = g_state.load(std::memory_order_acquire);
+    if (st == 1) {
+        const int c = g_mgr->place(path);
+        // the scan's answer is up to a second old, and Steam's pad may be this one
+        const bool steam = c >= 0 && ds::Precedence{input_xinput_connected_mask(), steam_overlay()}.steam();
+        return steam ? ds::Manager::kNoPlace : c;
+    }
+    if (st == 0) g_wanted.store(true, std::memory_order_relaxed);
+    if (st != 2) return ds::Manager::kNoPlace;
+    // no scan here (Wine/Proton, or no HID library): the slot it has, else the lowest one without another controller
+    const uint32_t xinput = input_xinput_connected_mask();
+    if (ds::Precedence{xinput, steam_overlay()}.steam()) return ds::Manager::kNoPlace;
+    if (mine >= 0 && !(xinput & (1u << mine))) return mine;
+    for (int c = 0; c < ds::kSlots; ++c)
+        if (!((xinput | taken) & (1u << c))) return c;
+    return ds::Manager::kNoPlace;
+}
+
 bool dualsense_running() { return g_state.load(std::memory_order_acquire) == 1; }
 
 void dualsense_devices_changed() {
     if (dualsense_running() && g_wake) SetEvent(g_wake);
 }
 
-bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result) {
+bool dualsense_output(uint32_t controller, float low, float high, const trigger::Triggers& triggers, uint32_t* result) {
     if (!dualsense_running()) return false;
     if (controller >= ds::kSlots) return false;
-    return g_mgr->rumble(static_cast<int>(controller), low, high, result);
+    return g_mgr->output(static_cast<int>(controller), low, high, triggers, result);
 }
 
 uint32_t dualsense_slot(uint32_t controller) {
@@ -516,8 +546,10 @@ void dualsense_focus(bool foreground) {
     if (dualsense_running()) g_mgr->focus(foreground, GetTickCount64());
 }
 
-void dualsense_world_changed() {
-    if (dualsense_running()) g_mgr->world(GetTickCount64());
+void dualsense_world_changed(uint32_t generation) {
+    if (!dualsense_running()) return;
+    g_mgr->world(GetTickCount64());
+    trigger_world_changed(generation);
 }
 
 void dualsense_crash_zero() {

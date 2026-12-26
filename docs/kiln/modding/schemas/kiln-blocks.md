@@ -29,7 +29,11 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `behaviours` | object |  | Behaviours: attacks, rules, a brain. |
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
-| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs "clients": "mod". |
+| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs "clients": "mod". |
+| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34). |
+| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
+| `boneClips` | object |  | Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs "clients": "mod". |
+| `boneSets` | object |  | Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
@@ -44,6 +48,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
 | `interactions` | object |  | Parts: what happens when a player uses a placed thing. Use one by name in onInteract. |
@@ -67,6 +72,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `rarityRolls` | object |  | Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names. |
 | `rarityUpgrades` | object |  | Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, "name") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games. |
 | `recipes` | object |  | Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench. |
+| `resourceCopies` | object |  | A mod's own changed copies of game resources, served under new GUIDs before the game reads its resources while leaving the originals untouched (a mod with "boot": true; docs/kiln/modding/resource-patches.md, Resource copies). Not blocks: kiln.content makes and serves them. |
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
 | `routines` | object |  | A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server. |
 | `rules` | object |  | Rules, for behaviours to name. |
@@ -180,7 +186,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `aggro` | number |  | Metres. min 0 max 1000 |
+| `aggro` | number |  | Metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `callsForHelp` | boolean |  |  |
 | `disable` | string |  | The game's AI features to turn off, comma separated. |
 | `enable` | string |  | The game's AI features to turn on, comma separated (EnemyFeatures names). |
@@ -188,24 +194,24 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
 | `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
-| `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
+| `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
-| `helpRadius` | number |  | Metres. min 0 max 200 |
-| `leash` | number |  | How far from its home it chases a target, metres; a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none. min 0 max 1000 |
+| `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
+| `leash` | number |  | How far from its home it chases a target, metres (tested 0 to 1000 m; larger values warn); a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none. min 0 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` \| `"companion"` |  |  |
 | `moves` | boolean |  |  |
-| `nightSight` | number |  | Share of its sight at night. min 0 max 4 |
+| `nightSight` | number |  | Share of its sight at night (known to work up to 4; more warns). min 0 |
 | `pickEvery` | number |  | Seconds. max 60 |
 | `pickTarget` | string |  | A picker registered with Blocks.Target. |
 | `relations` | object |  | Faction name -> how this creature treats it. |
 | `returnsHome` | boolean |  | False: it never walks home after a fight. |
 | `roam` | object |  | How it wanders (turns the game's Roaming on). |
-| `senseEvery` | number |  | Seconds. min 0.05 max 60 |
+| `senseEvery` | number |  | Seconds, a day at most (known to work from 0.05 to 60; outside warns). min 0 max 86400 |
 | `senseFilter` | string |  | A sense filter registered with Blocks.SenseFilter. |
-| `sight` | number |  | Metres. min 0 max 1000 |
+| `sight` | number |  | Metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `sightAngle` | number |  | Half its view, degrees. min 0 max 180 |
 | `template` | string |  |  |
-| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it. min 0 max 100 |
+| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it (known to work up to 100; more warns). min 0 |
 | `tune` | object |  | Any field of the game's AI by path. |
 
 ## ammo
@@ -317,7 +323,7 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
-| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together. min items 1 max items 255 |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
@@ -329,6 +335,10 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | `enterAt` | number | yes | Enter at this speed or above, in metres per second. |
 | `leaveBelow` | number | yes | Leave below this speed, in metres per second. Each threshold increases with gait speed. |
 | `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 Pattern `\S`. |
+
+## anyFit
+
+Type: `"female"` \| `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"` \| `"jaw01"` \| `"jaw02"` \| `"jaw03"` \| `"jaw04"` \| `"jaw05"` \| `"jaw06"` \| `"jaw07"` \| `"jaw08"` \| `"jaw09"` \| `"jaw10"` \| `"jaw11"` \| `"jaw12"` \| `"jaw13"` \| `"jaw14"` \| `"jaw15"` \| `"jaw16"`
 
 ## applies
 
@@ -344,6 +354,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 |---|---|---|---|
 | `affects` | `"enemies"` \| `"friends"` |  | Default enemies. |
 | `effects` | [effects](#effects) | yes |  |
+| `hitProps` | `"none"` \| `"props"` \| `"propsAndPlants"` |  | Whether breakable props in the area also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Hits run through the game's damage path credited to the caster, so Flame Altar base permissions apply. Since 1.0. |
 | `radius` | number | yes | Metres. |
 | `vfx` | [vfx](#vfx) |  | A VFX where the area is, once. Its size is the VFX's own. |
 
@@ -503,9 +514,10 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `chains` | array of [modelChain](#modelchain) |  | Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1. |
 | `cloth` | array of [modelCloth](#modelcloth) |  | Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1. max items 255 |
 | `colliders` | array of [collider](#collider) |  | max items 2 |
+| `hitShapes` | array of [bodyHitShape](#bodyhitshape) |  | Joint-attached combat hit shapes (boxes, capsules, spheres) on an authored body's skeleton, without using attachment slots. |
 | `like` | `"vukah"` \| `"scavenger"` \| `"fisher"` \| `"villager"` |  |  |
 | `model` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
-| `scale` | number |  | 1 as modelled. max 20 |
+| `scale` | number |  | 1 as modelled (known to work up to 20; more warns). |
 | `size` | object |  |  |
 | `skeleton` | string |  |  |
 | `slots` | object |  | The game's attachment slots on joints: { "HandR": "hand_r" }. |
@@ -513,6 +525,23 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `tool` | string |  |  |
 | `visualBounds` | [bodyVisualBounds](#bodyvisualbounds) |  |  |
 | `workshop` | string |  | Pattern `^0x[0-9a-fA-F]+$`. |
+
+## bodyHitShape
+
+One combat hit shape attached to a skeleton joint in unscaled joint-local game axes.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `center` | array of number |  | Shape centre [x, y, z] in unscaled joint-local game axes, default [0, 0, 0]. min items 3 max items 3 |
+| `damageFactor` | number |  | Damage multiplier applied before combat hooks (default 1; any finite value >= 0). min 0 |
+| `enabled` | boolean |  | Whether the shape starts enabled when the creature spawns (default true). |
+| `halfLength` | number |  | Half of the capsule cylinder length in metres (default 0; total length is 2 * halfLength + 2 * radius). min 0 |
+| `halfSize` | array of number |  | Box half-extents [hx, hy, hz] in metres (required for box). min items 3 max items 3 |
+| `joint` | string | yes | Skeleton joint name. min length 1 Pattern `\S`. |
+| `name` | string |  | Optional free shape name reported in combat events and used by runtime enable/disable toggles. Multiple shapes may share a name. min length 1 max length 63 Pattern `\S`. |
+| `orientation` | array of number |  | Optional joint-local rotation quaternion [x, y, z, w], default [0, 0, 0, 1]. min items 4 max items 4 |
+| `radius` | number |  | Capsule or sphere radius in metres (required for capsule and sphere). |
+| `shape` | `"box"` \| `"capsule"` \| `"sphere"` |  | Shape kind: box (default), capsule (along joint X), or sphere. |
 
 ## bodyPart
 
@@ -522,20 +551,37 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 
 ## bodyPartBlock
 
-A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.
+A custom humanoid body part on the existing player rig: a worn look in one of the 15 BodyPartSlot slots (part), or in a place of a mod's (place).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
+| `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
+| `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
+| `hideInFirstPerson` | boolean |  | A part in a place: not drawn on the player's own character in first person. |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `part` | [bodyPartSlot](#bodypartslot) | yes |  |
+| `part` | [bodyPartSlot](#bodypartslot) |  |  |
+| `place` | string |  | The place it goes in (bodyPlaces): a block of this mod by name, or "mod-id:name". Since 0.2.0-dev.33.34. min length 1 Pattern `\S`. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
 ## bodyPartSlot
 
 Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"`
+
+## bodyPlace
+
+A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `description` | string |  |  |
+| `name` | string | yes | The place's name on pickers. min length 1 |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
+| `was` | [name](#name) |  |  |
 
 ## bodyPoint
 
@@ -546,6 +592,19 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 | `seat` | object |  | Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps and must be at least twice the radius. |
 | `slot` | string | yes | The engine slot declared on a named joint in this body's slots object. |
 
+## bodyRegion
+
+A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bone` | string |  | A joint of the player's skeleton: everything weighted at least half to it. min length 1 |
+| `model` | string |  | A closed mesh of the mod's own that holds the region, in the same space. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. A file that must exist. |
+| `name` | string | yes | The region's name. min length 1 |
+| `of` | [bodyPartSlot](#bodypartslot) | yes | Which of the game's body parts it is on: every model of that slot gets it. |
+| `volumes` | array of [regionVolume](#regionvolume) |  | Ellipsoids that hold the region. |
+| `was` | [name](#name) |  |  |
+
 ## bodyVisualBounds
 
 Visual extents relative to the body's root in unscaled game-space metres. Independent of navigation size and colliders.
@@ -554,6 +613,41 @@ Visual extents relative to the body's root in unscaled game-space metres. Indepe
 |---|---|---|---|
 | `max` | array of number | yes | Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes. min items 3 max items 3 |
 | `min` | array of number | yes | Minimum [x, y, z] on the body's local axes. min items 3 max items 3 |
+
+## boneClipBlock
+
+A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `animation` | string |  | The animation's name in the file; left out when the file has one. |
+| `bones` | [boneNames](#bonenames) or object |  | The bones the clip moves: a list, or each with a weight from 0 to 1. Left out: all the file moves. |
+| `fade` | number |  | Seconds it blends in and out. Default `0.2`. min 0 |
+| `gltf` | string | yes | The glTF file that holds the animation. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `keepsDirection` | [boneNames](#bonenames) |  | Bones that keep the direction the game gave them. |
+| `loop` | boolean |  | Default `true`. |
+| `name` | string |  | The clip's name as players read it. |
+| `order` | integer |  | A higher order lies over a lower one. |
+| `set` | string |  | The bone set whose own bones the clip may move, by block name. |
+| `speed` | number |  | Default `1`. min 0 |
+| `was` | [name](#name) |  |  |
+| `weight` | number |  | Default `1`. min 0 max 1 |
+| `while` | string |  | "always", or a player state or action: Kiln plays the clip while the player is in it. |
+
+## boneNames
+
+Type: array of string
+
+## boneSetBlock
+
+Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `name` | string |  | The set's name as players read it. |
+| `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
+| `was` | [name](#name) |  |  |
 
 ## buffTag
 
@@ -592,17 +686,17 @@ How a building material looks. On a new material a layer left out repeats side (
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `bevel` | number |  | Metres the edges are rounded by. Default 0.01. min 0 max 1 |
+| `bevel` | number |  | Metres the edges are rounded by. Default 0.01 (0..1 is the tested range; higher warns). min 0 |
 | `bottom` | [surfaceLayer](#surfacelayer) |  |  |
 | `comment` | string |  |  |
 | `decoration` | string |  | A game material whose edge decoration it shows, or "none". |
 | `edge` | [surfaceLayer](#surfacelayer) |  |  |
-| `edgeCurve` | number |  | How the edge layer blends in, as the game keeps it: 1 a hard edge, 0.5 softer. max 1 |
+| `edgeCurve` | number |  | How the edge layer blends in, as the game keeps it: 1 a hard edge, 0.5 softer (0..1 is the tested range; higher warns). |
 | `edgeOnlySide` | boolean |  | The edge layer only on the sides of a block. Default true. |
 | `edgeTop` | [surfaceLayer](#surfacelayer) |  |  |
 | `mapping` | `"default"` \| `"wood"` |  | How the maps lie on a block. A roof material always maps as a roof. |
 | `noise` | [surfaceLayer](#surfacelayer) |  |  |
-| `noiseRange` | array of number |  | [start, full]: where the noise layer starts to show and where it covers all. Default [0.33, 0.75]. min items 2 max items 2 |
+| `noiseRange` | array of number |  | [start, full]: where the noise layer starts to show and where it covers all. Default [0.33, 0.75] (-4..4 is the tested range; outside warns). min items 2 max items 2 |
 | `side` | [surfaceLayer](#surfacelayer) |  |  |
 | `top` | [surfaceLayer](#surfacelayer) |  |  |
 
@@ -649,7 +743,7 @@ How a spell or an ability is cast: animation, timing, costs.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string | yes | The joint it follows (name or j<index>). min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `type` | `"sphere"` | yes |  |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
@@ -687,6 +781,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
 | `parts` | object |  | Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or "none" to hide the part. Use "mod:name" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic. |
+| `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
 | `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
@@ -704,7 +799,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string \| null |  | The joint it follows (name or j<index>); null: rigid, on a model without a skeleton. min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
 | `z` | number | yes |  |
@@ -792,6 +887,7 @@ A creature: its body, animation, AI and behaviour.
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
+| `visibilityRange` | number |  | Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked. min 0 |
 | `was` | string |  |  |
 
 ## creatureAttack
@@ -830,7 +926,7 @@ An attack: the state it plays, its reach, what its blow does.
 | `damage` | number |  | 1 as the game has it. min 0 max 100 |
 | `experience` | number |  | 1 as the game has it. min 0 max 100 |
 | `level` | integer |  | min 1 max 60 |
-| `takes` | object |  |  |
+| `takes` | object |  | Damage it takes by kind: 1 as normal, 0 immune (known to work up to 10; more warns. The game itself stops at 100 for physical, cut, pierce and blunt). |
 
 ## damage
 
@@ -1039,6 +1135,39 @@ Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"bos
 ## guid
 
 Type: string
+
+## guide
+
+A tutorial-style or lore-style journal guide in the game's native journal (since 1.0). Players need the mod (clients "mod").
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `category` | [guideCategory](#guidecategory) |  |  |
+| `kind` | `"tutorial"` \| `"lore"` |  |  |
+| `knowledge` | string |  | min length 1 |
+| `pages` | array of [guidePage](#guidepage) | yes | min items 1 |
+| `priority` | integer |  | min 0 |
+| `scope` | `"player"` \| `"world"` |  |  |
+| `title` | `kiln-quests.schema.json text` | yes |  |
+| `unlock` | `"start"` \| `"code"` \| `"knowledge"` |  |  |
+
+## guideCategory
+
+Lore category for a lore guide: a string id ("0x...", a GUID, a local custom category id, or "mod:id") or a custom category object {"id", "title", ...}. An object without a title names a category, like the string.
+
+Type: string or object
+
+## guidePage
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | `kiln-quests.schema.json id` | yes |  |
+| `itemIcon` | string |  | Optional item thumbnail in the Document Reader's item box (an item block of this mod by name, another's as "mod:name", a "0x..." item id, or a GUID; not a game item's name). min length 1 |
+| `knowledge` | string |  | min length 1 |
+| `text` | `kiln-quests.schema.json text` | yes |  |
+| `title` | `kiln-quests.schema.json text` |  |  |
+| `unlock` | `"inherit"` \| `"start"` \| `"code"` \| `"knowledge"` |  |  |
+| `voice` | string |  | min length 1 |
 
 ## hair
 
@@ -1291,8 +1420,9 @@ The crafting menu a station opens: an existing station's, which lists the statio
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind. With tabs: the menu whose tabs lend theirs their icons. |
+| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind (or, on a villager, workshop or the body's workshop). With tabs: the menu whose tabs lend theirs their icons. Not together with workshop. |
 | `tabs` | array of [stationMenuTab](#stationmenutab) |  | The menu in tabs of its own (since 0.2.0-dev.31; capability stationmenus.store). Only for a station with a workshop of its own: the game's stations keep the game's tabs. Recipes are named by their menuKey; one that no tab lists is still made, but not shown. max items 15 |
+| `workshop` | string |  | A game workshop's 0x id (including NPC workshops such as Fisher 0xc4acc104) whose menu tabs and icons this workshop borrows. Not together with like. Since 1.0. Pattern `^0[xX][0-9a-fA-F]{1,8}$`. |
 
 ## menuKey
 
@@ -1306,13 +1436,17 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
-| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28. max items 4 |
-| `damping` | number |  | Default `0.01`. min 0 max 0.99 |
-| `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
-| `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
+| `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
+| `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `gravityScale` | number |  | How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game. Default `1`. min 0 max 2.55 |
+| `inertia` | number |  | How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game. Default `0.2`. min 0 max 2 |
+| `particleMassKg` | number |  | One moving joint's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
+| `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
+| `reach` | number or array of number |  | Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game. |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
-| `stiffness` | number |  | Default `10000`. min 1 max 1000000 |
+| `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
 
 ## modelCloth
@@ -1321,15 +1455,15 @@ One glTF primitive simulated as cloth (Kiln.Blocks ModelClothBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: at most 32 spheres, a capsule counting two. |
-| `damping` | number |  | Default `0.4`. min 0 max 0.99 |
-| `gravity` | number |  | m/s², downwards. Default `9.81`. min 0 max 50 |
-| `massKg` | number |  | The whole cloth's mass. Default `1`. min 0.001 max 100 |
+| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns). |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.4`. |
+| `gravity` | number |  | m/s², downwards. Known to work in [0, 50]; values outside warn. Default `9.81`. |
+| `massKg` | number |  | The whole cloth's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `mesh` | integer | yes | The glTF mesh, by its index in the file. min 0 |
 | `particleIds` | array \| null |  | One id per POSITION element; equal ids weld seam copies (within 1e-6 m, same skin). Absent: every vertex its own particle. min items 1 max items 65535 |
 | `pin` | array of number | yes | One value per particle: 1 held on the model, 0 hangs. Every connected piece needs a 1. min items 1 max items 65535 |
 | `primitive` | integer | yes | The primitive of that mesh, by its index. min 0 |
-| `stiffness` | number |  | Default `0.8`. max 1 |
+| `stiffness` | number |  | Known to work in (0, 1]; values outside warn. Default `0.8`. |
 
 ## move
 
@@ -1412,17 +1546,18 @@ What an item does to what its wearer hits.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `effects` | [effects](#effects) | yes |  |
+| `targets` | `"all"` \| `"creatures"` \| `"objects"` |  | Which targets count: all (default: creatures, players and objects), creatures (creatures and players only, via Movement), or objects (objects without Movement). Since 1.0. |
 | `vfx` | [vfx](#vfx) |  | A VFX where each hit lands. |
 
 ## perceptionOffset
 
-Metres along the world's axes (y up), added to the entity's position. Default 0, 1.5, 0.
+Metres along the world's axes (y up), added to the entity's position. Default 0, 1.5, 0 (tested -32 to 32 m; values outside warn).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `x` | number |  | min -32 max 32 |
-| `y` | number |  | min -32 max 32 |
-| `z` | number |  | min -32 max 32 |
+| `x` | number |  |  |
+| `y` | number |  |  |
+| `z` | number |  |  |
 
 ## perk
 
@@ -1854,13 +1989,23 @@ How something is crafted.
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
 | `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
-| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), or "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28). |
+| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), "start" (also before anything was picked up, since 1.0), "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28), or "pickup:<item>" / "pickup:a,b", a player who has picked up one of those items (since 1.0). |
 
 ## ref
 
 A block of this mod by name, or "other-mod:name". min length 1
 
 Type: string
+
+## regionVolume
+
+One ellipsoid of a body region.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `center` | array of number | yes | The middle, in metres: x, y (up), z (forward). min items 3 max items 3 |
+| `mirror` | boolean |  | Also the same volume on the other side of the body (x mirrored). |
+| `radii` | array of number | yes | The half widths along x, y and z, in metres. min items 3 max items 3 |
 
 ## requires
 
@@ -1874,6 +2019,28 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 | `unless` | [states](#states) |  | Not while the player is in any of these. |
 | `uses` | boolean |  | The use takes item from the bag, as a lockpick goes. |
 | `when` | [states](#states) |  | Only while the player is in one of these. |
+
+## resourceCopy
+
+A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `addComponents` | [addComponents](#resourcepatch) |  |  |
+| `append` | [append](#resourcepatch) |  |  |
+| `clear` | [clear](#resourcepatch) |  |  |
+| `copyComponents` | [copyComponents](#resourcepatch) |  |  |
+| `format` | `1` |  |  |
+| `guid` | string |  | Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named). |
+| `omitVfxLayers` | array of integer |  | For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer. |
+| `part` | integer |  | The part index; 0 when left out. min 0 max 2147483647 |
+| `personal` | boolean |  | Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally. Default `false`. |
+| `remove` | [remove](#resourcepatch) |  |  |
+| `removeComponents` | [removeComponents](#resourcepatch) |  |  |
+| `replace` | [replace](#resourcepatch) |  |  |
+| `resource` | string | yes | The base game resource's GUID to copy from. |
+| `set` | [set](#resourcepatch) |  |  |
+| `type` | string | yes | The resource's qualified type name, such as keen::VfxResource. min length 1 |
 
 ## resourcePatch
 
@@ -1892,7 +2059,7 @@ One resource and what to change in it: fields to set, a template's components, l
 | `removeComponents` | array of string |  | A template's (keen::ecs::TemplateResource) components to take out, by type name ("SpawnTime"); one it has not got is skipped. Made first. CurrentTransform, and what an actor needs to live, are refused. min items 1 |
 | `replace` | object |  | List path to the values it holds afterwards, exactly: a list of numbers, bools or enum members. Made after clear, before append. |
 | `resource` | string | yes | The resource's GUID. |
-| `set` | object |  | Member path to value. A path: members by name, [i] an element of a list, [*] every element. |
+| `set` | object |  | Member path to value. A path: members by name, [i] an element of a list, [*] every element. A value: a number, a bool, an enum member's name, or, for a reference (since 0.2.0-dev.33.33), a GUID, a name or "none". |
 | `type` | string | yes | The resource's qualified type name, as keen::BalancingTable. min length 1 |
 
 ## routine
@@ -2037,11 +2204,11 @@ A sound of the mod's own: one or more clips (each play picks one), how loud and 
 | `clips` | array of string | yes | Audio files in the mod's folder: WAV, FLAC, Ogg Vorbis, MP3. Mono for a sound with a range. min items 1 |
 | `comment` | string |  |  |
 | `loop` | boolean |  | It plays until stopped: a station's running sound, an ambience. |
-| `normalize` | number |  | The sources' active RMS in dBFS, as the cook sets it (the game's effects: about -23). max 0 |
-| `pitchRandomness` | number |  | How much each play's pitch varies. min 0 max 1 |
+| `normalize` | number |  | The sources' active RMS in dBFS, as the cook sets it (the game's effects: about -23; outside -96..48 dB warns). |
+| `pitchRandomness` | number |  | How much each play's pitch varies (0..1 is known to work; above 1 warns). min 0 |
 | `range` | array of number |  | [min, max] metres: full volume within min, silent beyond max. Without: heard alike everywhere (UI, music). min items 2 max items 2 |
 | `scene` | `"Sfx"` \| `"Music"` \| `"Ui"` \| `"Voice"` |  | The player's volume slider it follows. |
-| `volume` | number |  | The cue's volume. Default 1. min 0 max 1 |
+| `volume` | number |  | The cue's volume (0..1 is known to work; above 1 warns). Default 1. min 0 |
 
 ## spell
 
@@ -2140,10 +2307,11 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 |---|---|---|---|
 | `absorbs` | object |  | A shield (since 0.2.0-dev.32.37): damage whoever has it takes comes out of this pool first, until it is used up or the status ends. |
 | `breakOnAction` | boolean |  | Since 0.2.0-dev.32.37: the status ends when whoever has it attacks, casts, uses an item or their special ability, or deals a hit (not the action that applied it). |
-| `controls` | `"none"` \| `"root"` \| `"stun"` |  | Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; a player is rooted). |
+| `controls` | `"none"` \| `"root"` \| `"stun"` |  | Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; since 1.0.0 a player's actions are also held and cut unless stunPlayers is false). |
 | `description` | string |  |  |
 | `icon` | string |  | The icon, when it is not the look's: a game status by its id, whose icon it takes, or a PNG in the mod's folder (square, 256x256 as the game's; then clients "mod"). |
 | `invisible` | boolean |  | Since 0.2.0-dev.32.37. Hides the player on every client, including their own, for the duration of the status. Add shelter to prevent enemies from targeting them. |
+| `invisibleOutline` | string |  | Since 1.0. With invisible enabled, outline the player on their own screen. Use #rrggbbaa, where alpha controls strength, for example #92c9ff40. |
 | `kind` | `"debuff"` \| `"buff"` |  |  |
 | `look` | `"frost"` \| `"poison"` \| `"fire"` |  | Its icon and body effect. Default: a timer's icon for a debuff, a blessing's for a buff, and no body effect. |
 | `modifies` | object |  | Stats changed for as long as it runs. Whole-number stats take whole numbers; the rest are shares, 0.1 being 10%. A premade's key, any of the game's attributes by its GameAttributes name ("CritChance_Adder_Melee"; ":points", ":share" or ":resist" picks the kind) or id ("0xaca624c1"), a mod attribute by its key ("mymod:spell-echo", "mymod:spell-echo:base", ":multiplier" or ":adder"), or a GUID (as a share). |
@@ -2158,6 +2326,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `shelter` | boolean |  | Since 0.2.0-dev.32.37: a player who has it is no one's target while it lasts (Combat.Shelter: enemies lose track of them, and no creature's hit or debuff lands). |
 | `stunDiminish` | object |  | With controls: stun, diminishing returns: each stun within window seconds of a creature's earlier ones lasts factor times the one before. Since 0.2.0-dev.32.37. |
 | `stunImmune` | `"none"` \| `"boss"` \| `"elite"` |  | With controls: stun, who shrugs it off: bosses, or elites and bosses; the status ends as it starts on them. Since 0.2.0-dev.32.37. |
+| `stunPlayers` | boolean |  | With controls: stun, whether the stun also holds a player's actions until it ends (moving, gliding, dodging, building, attacking, casting, blocking and using items; what is running is cut), after the game's trap stagger (about 1.1 s) as it starts. Default: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (the player is only rooted). Since 1.0.0. |
 | `tags` | array of [buffTag](#bufftag) |  | What kind of status it is (since 0.2.0-dev.32.37): what cleanses and Abilities.RemoveBuffsTagged take off. |
 | `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in the buff bar in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tickEvery` | number |  | Seconds between onTick (default 1). |
@@ -2212,7 +2381,7 @@ Type: `"side"` \| `"top"` \| `"bottom"` \| `"edge"` \| `"edgeTop"` \| `"noise"`
 
 ## surfacePng
 
-A PNG in the mod's folder, a power of two on both sides, 4 to 4096. Pattern `^[^/\\].*\.[pP][nN][gG]$`. A file that must exist.
+A PNG in the mod's folder, a power of two on both sides, 4 to 16384 (above 4096 warns). Pattern `^[^/\\].*\.[pP][nN][gG]$`. A file that must exist.
 
 Type: string
 
@@ -2886,10 +3055,12 @@ What something looks like on the body: a model of your own or a game item's, wha
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint. |
+| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>; with bones, also one of the bone set's bones by name. Its origin is the joint. min length 1 |
+| `bones` | string |  | The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34. |
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
 | `fits` | [fits](#fits) |  |  |
 | `hides` | array of [bodyPart](#bodypart) |  | What is not drawn while this is worn. Nothing else is hidden. |
+| `hidesRegions` | array of string |  | Regions of the body (bodyRegions) not drawn while this is worn on a body part, hair or a beard: a block of the mod that wrote the look by name, or "mod-id:name". Armor and cosmetics hide none. Since 0.2.0-dev.33.34. |
 | `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: like's icon, or the starter's, which is also what a player without the mod sees in place of a PNG (clients "kiln"). |
 | `like` | [itemRef](#itemref) |  | A game item, or an item of this mod, whose whole look this takes. What else the look says wins. |
 | `lods` | array of string |  | Coarser files of model, from the next level on. |

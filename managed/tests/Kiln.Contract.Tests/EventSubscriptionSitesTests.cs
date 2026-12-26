@@ -48,8 +48,10 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Abilities LiveGemBackend"] = "GemRegistry's start clears it",
         ["Kiln.Audio AudioRelay"] = "Start clears it",
         ["Kiln.Blocks AbilityRuntime"] = Tick,
+        ["Kiln.Blocks AreaPropRuntime"] = Tick,
         ["Kiln.Blocks BlockRuntime"] = Tick,
         ["Kiln.Blocks BlocksStartup"] = Tick,
+        ["Kiln.Blocks BoneClipStates"] = Tick,
         ["Kiln.Blocks ConfigTooltip"] = "GearKeep's start clears it",
         ["Kiln.Blocks ContainerRuntime"] = Tick,
         ["Kiln.Blocks EffectActions"] = Tick,
@@ -83,6 +85,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Saves ServerCharacters"] = Start,
         ["Kiln.Terrain BuildTerrainBackend"] = "the mod's on purpose: a follow-up to the next save that holds the mod's plans and goes with it",
         ["Kiln.Vfx VfxRelay"] = "Start clears it",
+        ["Kiln.Visuals BoneSync"] = Tick,
         ["Kiln.Visuals VisualsRuntime"] = "EnsureStarted clears it",
     };
 

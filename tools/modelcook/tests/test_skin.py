@@ -313,7 +313,7 @@ class GameSkeletonTests(FigureBase):
         p = self.dir / "turned.gltf"
         mesh.write_gltf(tri, p, skeleton=sk)
         back = gltf.read(p)
-        S.bind(back, S.Target.from_game(v, SKELETON))  # raises if the export's rest pose isn't the bind pose
+        self.assertEqual(S.bind(back, S.Target.from_game(v, SKELETON)), [])  # warns if the export's rest pose differs from the bind pose
         self.assertEqual(back["primitives"][0]["influences"][0], [(hand, 255)])
         self.assertLess(D.max_distance([back["primitives"][0]["positions"]], [club["positions"]]), 1e-5)
 
@@ -379,8 +379,9 @@ class LimitTests(FigureBase):
 
     def test_too_many_influences_changes_the_shape(self):
         p = self.with_second_set("eight.glb", [(j, 0.125) for j in (1, 2, 3, 4)], [(j, 0.125) for j in (9, 10, 11, 12)])
-        with self.assertRaisesRegex(S.SkinError, "more than 4 influences.*Limit Total"):
-            self.bind(p)
+        w = self.bind(p)  # said, not refused: the author may want it so
+        self.assertEqual(len(w), 1)
+        self.assertRegex(w[0], "more than 4 influences.*50% .*move differently.*Limit Total")
 
     def test_a_small_loss_only_warns(self):
         p = self.with_second_set("five.glb", [(1, 0.45), (2, 0.3), (3, 0.1), (4, 0.1)], [(9, 0.05), (0, 0.0), (0, 0.0), (0, 0.0)])
@@ -396,8 +397,8 @@ class LimitTests(FigureBase):
         with self.assertRaisesRegex(S.SkinError, "don't agree on the bind pose.*Apply the pose as rest"):
             self.bind(self.variant(edit))
 
-    def test_rest_pose_must_match_the_skeleton(self):
-        """The mesh is fine by itself, its armature isn't the skeleton's: the leg is 5 cm off."""
+    def test_rest_pose_mismatch_warns_and_binds(self):
+        """The mesh is fine by itself, its armature isn't the skeleton's: the leg is 5 cm off; bind warns and still writes."""
         target = self.target()
         def edit(doc, blob):
             for n in doc["nodes"]:
@@ -409,8 +410,11 @@ class LimitTests(FigureBase):
             v = list(struct.unpack_from("<16f", blob, o + 64 * i))
             v[13] += 0.05
             struct.pack_into("<16f", blob, o + 64 * i, *v)
-        with self.assertRaisesRegex(S.SkinError, "1 joints are not where skeleton.*shin_r"):
-            S.bind(gltf.read(self.variant(edit)), target)
+        d = gltf.read(self.variant(edit))
+        w = S.bind(d, target)
+        self.assertEqual(len(w), 1)
+        self.assertRegex(w[0], "1 joints are not where skeleton.*shin_r")
+        self.assertTrue(d["primitives"][0]["influences"])
 
     def test_rigid_mesh_with_no_joint_above(self):
         def edit(doc, blob):
@@ -423,31 +427,31 @@ class LimitTests(FigureBase):
 
     def test_lod_rules(self):
         one = [[{}]]
-        with self.assertRaisesRegex(S.SkinError, "no game model has more than 8"):
-            S.check_limits(one * 9, None, [MATERIAL])
+        self.assertRegex(S.check_limits(one * 9, None, [MATERIAL])[0], "9 LODs: cooked, but not known to work, no game model has more than 8")
         with self.assertRaisesRegex(S.SkinError, "give one per LOD"):
             S.check_limits(one * 2, [0.0], [MATERIAL])
         with self.assertRaisesRegex(S.SkinError, "LOD 0's pixel size"):
             S.check_limits(one, [0.1], [MATERIAL])
         with self.assertRaisesRegex(S.SkinError, "larger than the one before"):
             S.check_limits(one * 3, [0.0, 0.2, 0.1], [MATERIAL])
-        S.check_limits(one * 8, None, [MATERIAL])
+        self.assertEqual(S.check_limits(one * 8, None, [MATERIAL]), [])
 
     def test_material_rules(self):
         with self.assertRaisesRegex(S.SkinError, "no material"):
             S.check_limits([[{}]], None, [])
-        with self.assertRaisesRegex(S.SkinError, "13 materials: a model without a skin takes 12"):
-            S.check_limits([[{}]], None, [MATERIAL] * 13)
-        S.check_limits([[{}]], None, [MATERIAL] * 32, skinned=True)
-        with self.assertRaisesRegex(S.SkinError, "33 materials: a model with a skin takes 32"):
-            S.check_limits([[{}]], None, [MATERIAL] * 33, skinned=True)
+        for skinned in (False, True):
+            self.assertEqual(S.check_limits([[{}]], None, [MATERIAL] * 12, skinned=skinned), [])
+            self.assertRegex(S.check_limits([[{}]], None, [MATERIAL] * 40, skinned=skinned)[0],
+                             "40 materials: cooked, but not known to work, no game model has more than 12")
 
-    def test_more_meshes_than_the_static_path_holds(self):
-        four_lods = [[{}] * 17] * 4
-        with self.assertRaisesRegex(S.SkinError, "68 meshes in 4 LODs.*takes 64"):
-            S.check_limits(four_lods, None, [MATERIAL])
-        S.check_limits([[{}] * 16] * 4, None, [MATERIAL])
-        S.check_limits(four_lods, None, [MATERIAL], skinned=True)
+    def test_more_meshes_than_fixed_scenery_holds_is_said_not_refused(self):
+        """0.2.0-dev.33.28 refused it, and Flamebound Ledger (a placed block, 122 meshes) no longer cooked."""
+        ledger = S.check_limits([[{}] * 122], None, [MATERIAL] * 9)
+        self.assertEqual(len(ledger), 1)
+        self.assertIn("122 meshes in 1 LODs", ledger[0])
+        self.assertIn("68 meshes in 4 LODs", S.check_limits([[{}] * 17] * 4, None, [MATERIAL])[0])
+        self.assertEqual(S.check_limits([[{}] * 16] * 4, None, [MATERIAL]), [])
+        self.assertEqual(S.check_limits([[{}] * 17] * 4, None, [MATERIAL], skinned=True), [])
 
     def test_more_joints_than_the_stream_addresses(self):
         p = RM.prepare({"positions": [(0.0, 0.0, 0.0)] * 300, "indices": [0, 1, 2], "normals": None, "tangents": None, "uvs": None, "colors": None,

@@ -14,7 +14,7 @@ public static class CharacterState
     public static readonly global::Kiln.GateField<int> Experience = new("playerState", "experience");
     /// <summary>What the current level needs for the next one (0 until the game has set it). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> ExperienceNeeded = new("playerState", "experienceNeeded");
-    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login). (read-only)</summary>
+    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back the levels that are not paid for). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPoints = new("playerState", "skillPoints");
     /// <summary>Skill points from the level and from skill-point knowledge. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPointsTotal = new("playerState", "skillPointsTotal");
@@ -77,15 +77,45 @@ public static class CharacterState
     /// <summary>The <c>attributes</c> fields.</summary>
     public static class Attributes
     {
-        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Stamina = new("playerState", "attributes.stamina");
-        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Mana = new("playerState", "attributes.mana");
         /// <summary>The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> BodyHeat = new("playerState", "attributes.bodyHeat");
         /// <summary>The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Oxygen = new("playerState", "attributes.oxygen");
     }
+    /// <summary>The <c>velocity</c> fields.</summary>
+    public static class Velocity
+    {
+        /// <summary>The character's velocity along x (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> X = new("playerState", "velocity.x");
+        /// <summary>The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. Gravity is added after that, so a falling character moves a little faster than a held value. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Y = new("playerState", "velocity.y");
+        /// <summary>The character's velocity along z (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Z = new("playerState", "velocity.z");
+    }
+    /// <summary>Seconds left before the game takes a character who is outside the world's bounds back. A hold changes it only while the character is outside, inside the game's step; it takes holds only. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+    public static readonly global::Kiln.GateField<double> OutsideCountdown = new("playerState", "outsideCountdown");
+    /// <summary>What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+    public static readonly global::Kiln.GateField<double> PendingFallDamage = new("playerState", "pendingFallDamage");
+    /// <summary>The <c>rootMotionScale</c> fields.</summary>
+    public static class RootMotionScale
+    {
+        /// <summary>How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. Read without a hold: 1, or what the running animation asks for. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> X = new("playerState", "rootMotionScale.x");
+        /// <summary>How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at all. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Y = new("playerState", "rootMotionScale.y");
+        /// <summary>How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Z = new("playerState", "rootMotionScale.z");
+    }
+    /// <summary>How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<int> AirJumpsUsed = new("playerState", "airJumpsUsed");
+    /// <summary>Whether the glider's updraft is used up until the character stands on the ground again. Read any time. A write sets it: false gives the updraft back, true takes it away. Under rules.updraftsPerFlight the game keeps it set from the first updraft of the flight, and the number of updrafts given is Kiln's count: false starts that count again. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<bool> UpdraftUsed = new("playerState", "updraftUsed");
+    /// <summary>Whether the game does not let the character's glider open right now. The game works it out again on every step, so it is read only: true on the ground, with no glider equipped, or while something keeps the glider closed. To close it for a while, use rules.noGlider (PlayerRules.NoGlider) or a glider action hold, and end that to give it back. New in 1.0, not yet seen in a running game. (read-only)</summary>
+    public static readonly global::Kiln.GateField<bool> GliderBlocked = new("playerState", "gliderBlocked");
     /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
     {

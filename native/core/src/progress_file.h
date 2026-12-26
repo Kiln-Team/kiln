@@ -34,7 +34,8 @@ namespace kiln::progress_file {
 
 using progress::clip;
 
-inline constexpr uint64_t kDetailEveryMs = 250;  // a change of label, detail or count: at most this often
+inline constexpr uint64_t kDetailEveryMs = 250;     // a change of label, detail or count: at most this often
+inline constexpr uint64_t kHeartbeatEveryMs = 15000; // unchanged non-empty step report: refresh atMs/mtime at most this often
 inline constexpr uint64_t kPartMinMs = 500;      // a part shorter than this is not kept
 inline constexpr size_t kMaxParts = 16;          // per step
 
@@ -169,6 +170,19 @@ public:
         steps_.push_back(std::move(s));
         *change = Change::now;
         try_ready(now);
+        return Result::ok;
+    }
+
+    // The running step's label and detail, both as given (empty ones too), written at once. Before something that may end the process
+    // (a foreign DLL's start), so that the file names it. `was` gets the texts it had.
+    Result say(std::string_view label, std::string_view detail, std::pair<std::string, std::string>* was, Change* change) {
+        *change = Change::none;
+        if (final() || steps_.empty()) return Result::over;
+        Step& s = steps_.back();
+        if (was) *was = {s.label, s.detail};
+        s.label = clip(label);
+        s.detail = clip(detail);
+        *change = Change::now;
         return Result::ok;
     }
 
@@ -357,23 +371,53 @@ public:
     Writer& operator=(const Writer&) = delete;
 
     Result step(std::string_view id, std::string_view label = {}, std::string_view detail = {}, uint64_t done = 0,
-                uint64_t total = 0) {
-        return apply([&](uint64_t now, Model::Change* c) { return model_.step(id, label, detail, done, total, now, c); });
+                uint64_t total = 0, bool claim_detail = false) {
+        return apply([&](uint64_t now, Model::Change* c) {
+            const std::string prev = model_.running();
+            const Result r = model_.step(id, label, detail, done, total, now, c);
+            if (r == Result::ok) {
+                if (prev != id || total > 0 || !claim_detail) detail_claimed_ = false;
+                if (claim_detail && !detail.empty()) detail_claimed_ = true;
+            }
+            // A slow living step (such as a post-update game-data decode moving within the same 1 %) repeats its
+            // non-empty label/detail as a heartbeat: allow refreshing atMs/mtime at most once per kHeartbeatEveryMs so
+            // the launcher's quiet check does not mistake live progress for a hang.
+            if (r == Result::ok && *c == Model::Change::none && (!label.empty() || !detail.empty()) &&
+                writes_ > 0 && now >= last_write_ && now - last_write_ >= kHeartbeatEveryMs) {
+                *c = Model::Change::later;
+            }
+            return r;
+        });
     }
     Result skip_to(std::string_view id, std::string_view label, std::string_view detail, std::vector<std::string>* dropped) {
-        return apply([&](uint64_t now, Model::Change* c) { return model_.skip_to(id, label, detail, now, c, dropped); });
+        return apply([&](uint64_t now, Model::Change* c) {
+            const Result r = model_.skip_to(id, label, detail, now, c, dropped);
+            if (r == Result::ok) detail_claimed_ = false;
+            return r;
+        });
     }
     // The first step, which began before the writer existed (boot's start: at 0).
     Result first(std::string_view id, uint64_t at) {
         return apply([&](uint64_t, Model::Change* c) { return model_.step(id, {}, {}, 0, 0, at, c); });
     }
-    // The detail of `id` when it is the running step; nothing otherwise (refused).
+    // The detail of `id` when it is the running step; nothing otherwise (refused). Also refused once a v2 caller
+    // claimed the step's canonical detail via api_step (so localized Win32 window lines never overwrite or race with
+    // canonical English progress.json text).
     Result detail_if_running(std::string_view id, std::string_view detail) {
         return apply([&](uint64_t now, Model::Change* c) {
             const Model& m = model_;
-            if (m.running() != id) return Result::refused;
+            if (m.running() != id || detail_claimed_) return Result::refused;
             return model_.step(id, {}, detail, 0, 0, now, c);
         });
+    }
+    Result say(std::string_view label, std::string_view detail, std::pair<std::string, std::string>* was = nullptr) {
+        return apply([&](uint64_t, Model::Change* c) { return model_.say(label, detail, was, c); });
+    }
+    // Waits until the file says what the model says, at most `ms`. Only for a caller that may not come back from its next call; needs the
+    // writer's thread.
+    bool settle(unsigned ms) {
+        std::unique_lock lk(mu_);
+        return cv_written_.wait_for(lk, std::chrono::milliseconds(ms), [this] { return written_final_ || (!pending_ && !writing_); });
     }
     Result part(std::string_view label, uint64_t took) {
         return apply([&](uint64_t, Model::Change* c) { return model_.part(label, took, c); });
@@ -440,14 +484,17 @@ private:
         const bool final = model_.final();
         pending_ = false;
         now_ = false;
+        writing_ = true;
         // the disk is reached without the lock: a caller never waits for it (only this writer writes)
         lk.unlock();
         const bool ok = sink_ ? sink_(text) : false;
         lk.lock();
+        writing_ = false;
         ++writes_;
         last_write_ = now;
         if (!ok && failures_++ == 0 && on_fail_) on_fail_();
         if (final) written_final_ = true;
+        cv_written_.notify_all();
         return true;
     }
 
@@ -469,13 +516,13 @@ private:
     }
 
     mutable std::mutex mu_;
-    std::condition_variable cv_;
+    std::condition_variable cv_, cv_written_;
     Model model_;
     Sink sink_;
     Clock clock_;
     std::function<void()> on_fail_;
     std::function<void(const std::string&)> on_note_;
-    bool pending_ = false, now_ = false, written_final_ = false, stop_ = false;
+    bool pending_ = false, now_ = false, writing_ = false, written_final_ = false, stop_ = false, detail_claimed_ = false;
     std::thread thread_;  // last: it starts once everything above is there
     uint64_t writes_ = 0, failures_ = 0, last_write_ = 0;
 };

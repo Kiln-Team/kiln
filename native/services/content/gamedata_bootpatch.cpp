@@ -15,6 +15,9 @@
 // path: members by name, "[i]" an element of an existing array, "[*]" every element (gamedata_walk.cpp's forms).
 // value: a plain value (set), or {"mul","add","min","max","raiseOnly","lowerOnly"} on the game's own value (parse_leaf);
 // bool and enum members take a plain value only.
+// A "set" may end in a reference too: a GUID, a name or "none", as kiln.gamedata's data rules spell it. There is no world yet,
+// so its check of the target is gamedata_walk.cpp's boot_reference over the resources served now, which warns where the data
+// rules would refuse what is not loaded; the id the game keeps beside some references follows (gamedata_beside.h).
 //
 // Two steps, as kiln.knowledge's collector:
 //   prepare (kiln.boot's commit, before the game's entry point): the documents are read and checked against the exe's
@@ -50,6 +53,7 @@
 // start keeps vanilla villagers (fail closed; a body that can die is deleted by the game) and row villagers.combat.body
 // says why.
 // Nothing here waits, and no lock is held across a call into kiln.boot or kiln.assets.
+#include "../assets/kiln_assets_internal.h"
 #include "../players/progression_internal.h"
 #include <algorithm>
 #include <atomic>
@@ -66,8 +70,11 @@
 #include <vector>
 
 #include "gamedata.h"
+#include "gamedata_beside.h"
 #include "baserules.hpp"
 #include "bootpack_internal.h"
+#include "resource_copy.hpp"
+#include "resource_copy_vfx.hpp"
 #include "villagercombat.hpp"
 #include "gamedata_bootview.h"
 #include "gear.h"
@@ -77,11 +84,17 @@
 #include "registry/boot_hooks.h"
 #include "registry/claims.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_assets_vfx.h"
 #include "services/kiln_base_rules.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_resource_copies.h"
 
 namespace kc {
 namespace {
+namespace beside = gd::beside;
+using beside::folded;
+using beside::is_id;
+using beside::last_member;
 
 constexpr char kRow[] = "mods.boot.resource_patches";
 constexpr char kBaseRulesRow[] = "build.base_rules";  // Kiln's base rules can be staged and are applied here (baserules.hpp)
@@ -97,6 +110,8 @@ constexpr uint32_t kLayoutOverride = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GA
 struct Set {
     std::string path;
     nlohmann::json value;
+    bool ref = false;    // the path ends in a reference (the types say)
+    bool maybe = false;  // a string through a variant or an optional: whether it names a reference, the bytes say
 };
 struct StructOp {
     char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'm' $mergeColliders, 'x' clear, 'd' remove, 'r' replace, 'a' append
@@ -126,8 +141,20 @@ struct ResPatch {
     bool tmpl = false;              // keen::ecs::TemplateResource: "set" paths start with a component's name
     std::vector<DocPatch> docs;     // envelope order
 };
+// One mod's boot copy of a game resource (blocks/*.json "resourceCopies", ResourceCopyBlock in Mod.OnBoot):
+// read base before resourcePatches, apply edits (or fall back to the unmodified base if a field moved), serve under dest.
+struct CopyPatch {
+    std::string mod, name, dest_guid;
+    KilnAssetKey dest{};
+    ResPatch base;                  // base.res = source resource; base.docs holds 0 or 1 DocPatch
+    bool personal = false;
+    bool client_only = false;       // dedicated server skips type/byte work for client-only types (e.g. keen::VfxResource)
+    std::string ops_warning;        // non-empty: a field moved/changed in prepare or check_base; serve plain unmodified base
+    std::vector<uint32_t> omit_vfx_layers;
+};
 struct BootPlan {
     std::vector<ResPatch> resources;
+    std::vector<CopyPatch> copies;
     // Owned by the quest pack. Never handed to the registry or written over their source templates.
     std::map<std::string, ResPatch> clones;
     size_t sets = 0;  // changes, against kMaxSets
@@ -152,6 +179,21 @@ const KilnAssetsApi* assets() {
                    a->resource_put
                ? a
                : nullptr;
+}
+
+// Whose changes the copy this thread puts next holds: kiln.assets' log lines about it name these mods.
+void name_changes(const KilnAssetKey& key, const std::set<std::string>& mods) {
+    const auto* t = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!t || t->header.size < offsetof(KilnAssetsInternalApi, composed_by) + sizeof(void*) || !t->composed_by) return;
+    std::string all;
+    for (const std::string& m : mods)
+        if (!m.empty()) all += (all.empty() ? "" : ", ") + m;
+    t->composed_by(&key, KilnStr{all.data(), all.size()}, KILN_ASSETS_AGAIN_NEXT_START);
+}
+void row_mods(const registry::stage::BootResource& rb, std::set<std::string>* mods) {
+    for (const registry::stage::BootField& f : rb.fields)
+        for (const registry::ChainRow& r : f.rows) mods->insert(r.mod);
 }
 
 void row(uint32_t state, uint32_t reason, const std::string& text) {
@@ -231,12 +273,6 @@ bool segments(const std::string& path, std::vector<Seg>* out, std::string* err) 
     flush();
     if (out->empty()) return *err = "an empty path", false;
     return true;
-}
-
-std::string folded(std::string s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return s;
 }
 
 // The path's segments as one text for the conflict keys: member names lower-case (the game's names match ignoring
@@ -326,11 +362,28 @@ bool type_root(const gd::TType* type, bool tmpl, const std::vector<Seg>& segs, c
     return true;
 }
 
+// A reference's text as the conflict check compares it: one spelling per GUID, "none" and "" the zero GUID.
+std::string ref_text(const std::string& s) {
+    uint8_t g[16] = {};
+    if (s.empty() || s == "none") return guid_text(g);
+    return s.size() == 36 && guid_parse(s, g) ? guid_text(g) : s;
+}
+// A string that says it names a reference, for a path the types cannot follow.
+bool names_reference(const std::string& s) {
+    uint8_t g[16] = {};
+    return s.empty() || s == "none" || s.rfind("item:", 0) == 0 || (s.size() == 36 && guid_parse(s, g));
+}
+// The same, sure of it: "none" and "" may also be an enum's member there (a released patch's), which stays what it was.
+template <class S> bool surely_reference(const S& s) {
+    return s.ref || (s.maybe && names_reference(s.value.template get<std::string>()) && s.value != "none" && s.value != "");
+}
+
 // The path against the types alone. true: it ends in `leaf` (checked), or *unknown (a variant or optional on the way:
 // only the bytes can say). false + *err: no such member, not a list, not a scalar. list: it has to end in a list of scalars
-// instead (an append or a replace), and `leaf` is the list's element; any_list: a list of anything (a clear).
+// instead (an append or a replace), and `leaf` is the list's element; any_list: a list of anything (a clear); refs: it may
+// end in a reference too (a set, where the walker is there to check one).
 bool check_types(const gd::TType* root, const std::vector<Seg>& segs, Field* leaf, bool* unknown, std::string* err, bool list = false,
-                 bool any_list = false) {
+                 bool any_list = false, bool refs = false) {
     *unknown = false;
     const gd::TType* t = root->resolved();
     std::string at = root->brief;
@@ -363,8 +416,11 @@ bool check_types(const gd::TType* root, const std::vector<Seg>& segs, Field* lea
             return *err = "NotScalar: " + at + " is a list of " + el->name + ", not of numbers, bools or enum members", false;
         return true;
     }
-    if (!gd::leaf_of(t, leaf) || leaf->ref || leaf->vt == KILN_CV_GUID)
-        return *err = "NotScalar: " + at + " is " + t->name + ", not a number, a bool or an enum (resource patches set scalar members)", false;
+    if (!gd::leaf_of(t, leaf) || (!refs && (leaf->ref || leaf->vt == KILN_CV_GUID)))
+        return *err = "NotScalar: " + at + " is " + t->name +
+                      (refs ? ", not a number, a bool, an enum or a reference (resource patches set these)"
+                            : ", not a number, a bool or an enum (resource patches set scalar members)"),
+               false;
     return true;
 }
 
@@ -467,9 +523,11 @@ void gear_rule_docs(const std::filesystem::path& dir, const std::string& id, con
 }
 
 // rules (when given): the files' "baseRules" sections, one document per rule, keyed "baseRules@<name>" as a staged rule is;
-// bodies (when given): their "villagerCombat" sections, keyed "villagerCombat@<name>" as a staged block is.
+// bodies (when given): their "villagerCombat" sections, keyed "villagerCombat@<name>" as a staged block is;
+// copies (when given): their "resourceCopies" sections, keyed "resourceCopies@<name>" as a staged copy is.
 std::vector<kiln::boot::Doc> file_docs(const kiln::boot::Input* boot, std::vector<kiln::boot::Doc>* rules = nullptr,
-                                       std::vector<kiln::boot::Doc>* bodies = nullptr) {
+                                       std::vector<kiln::boot::Doc>* bodies = nullptr,
+                                       std::vector<kiln::boot::Doc>* copies = nullptr) {
     namespace fs = std::filesystem;
     std::vector<kiln::boot::Doc> out;
     for (const fs::path& dir : mod_folder_list()) {
@@ -493,13 +551,19 @@ std::vector<kiln::boot::Doc> file_docs(const kiln::boot::Input* boot, std::vecto
             }
             const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             const bool patches = text.find(kKind) != std::string::npos, base = rules && text.find(baserules::kKind) != std::string::npos,
-                       combat = bodies && text.find(villagercombat::kKind) != std::string::npos;
-            if (!patches && !base && !combat) continue;
-            const char* named = patches ? kKind : base ? baserules::kKind : villagercombat::kKind;
+                       combat = bodies && text.find(villagercombat::kKind) != std::string::npos,
+                       copy_sec = copies && text.find(rescopy::kKind) != std::string::npos;
+            if (!patches && !base && !combat && !copy_sec) continue;
+            const char* named = patches ? kKind : base ? baserules::kKind : combat ? villagercombat::kKind : rescopy::kKind;
             const nlohmann::json j = kiln::blocks_json::parse_relaxed(text);
             if (!j.is_object() && boot)
                 kiln::boot::entry_error(*boot, id, named, label, "kiln.content: " + label + ": not valid JSON (it names " + named + ")");
             if (!j.is_object()) continue;
+            if (copy_sec && j.contains(rescopy::kKind)) {
+                if (!j[rescopy::kKind].is_object()) copies->push_back({id, rescopy::kPrefix, nlohmann::json()});  // refused by its shape
+                else
+                    for (const auto& [key, doc] : j[rescopy::kKind].items()) copies->push_back({id, std::string(rescopy::kPrefix) + key, doc});
+            }
             if (combat && j.contains(villagercombat::kKind)) {
                 if (!j[villagercombat::kKind].is_object()) bodies->push_back({id, villagercombat::kPrefix, nlohmann::json()});  // refused by its shape
                 else
@@ -540,6 +604,7 @@ constexpr size_t kBaseReadsMax = 128u << 20;  // bytes of decoded values one pre
 
 struct BaseRefusal {
     std::string mod, key, path, why;
+    std::string kind = kKind;
 };
 enum class Seen { Ok, Unknown, Refused };
 
@@ -635,10 +700,12 @@ bool one_scalar_variant(const nlohmann::json& n) {
 // A set: refused when a place it names is no scalar (no number, for an operation), or when it names no place at all
 // ([*] over an empty list names none and changes nothing: resource-patches.md). [*] keeps the elements that have the
 // path, as gd::resolve does.
-Seen set_verdict(const Walk& w, const nlohmann::json& value, std::string* why) {
+Seen set_verdict(const Walk& w, const nlohmann::json& value, std::string* why, bool reference = false) {
     bool unknown = w.unknown;
     for (const auto& [at, n] : w.leaves) {
-        if (one_scalar_variant(*n)) {
+        // how the view shows a reference says nothing about writing one; a list as the value is a flags member's
+        // (check_value), so a view that shows those flags as a list too says nothing against it
+        if (reference || one_scalar_variant(*n) || (value.is_array() && n->is_array())) {
             unknown = true;
             continue;
         }
@@ -766,7 +833,8 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
         Walk w;
         w.tmpl = rp.tmpl;
         walk(res.value, segs, 0, "", &w);
-        if (set_verdict(w, s.value, &why) == Seen::Refused) return refuse_if_final(rp.res, what, s.path, why);
+        const bool reference = s.ref || (s.maybe && names_reference(s.value.get<std::string>()));
+        if (set_verdict(w, s.value, &why, reference) == Seen::Refused) return refuse_if_final(rp.res, what, s.path, why);
     }
     return true;
 }
@@ -774,7 +842,7 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
 // The plan against the base view of this start's game data, every document in load order; the plan keeps the view's
 // digest. false + *r: the first document the data refuses. true: none refused, or no view (nothing is checked).
 bool check_base(BootPlan* plan, BaseRefusal* r) {
-    if ((plan->resources.empty() && plan->clones.empty()) || !bootview::has_source()) return true;
+    if ((plan->resources.empty() && plan->clones.empty() && plan->copies.empty()) || !bootview::has_source()) return true;
     std::string why;
     bootview::BaseView* view = bootview::current(&why);
     if (!view) {
@@ -829,6 +897,41 @@ bool check_base(BootPlan* plan, BaseRefusal* r) {
             break;
         }
     }
+    // Resource copies against the base view: an ExistingGuid or missing base refuses; a field/index mismatch falls back to
+    // the unmodified base (game-update safety), matching what apply() does when no base view is present.
+    struct CopyFallback {
+        size_t idx;
+        std::string warning;
+    };
+    std::vector<CopyFallback> copy_fallbacks;
+    for (size_t ci = 0; !refused && ci < plan->copies.size(); ++ci) {
+        const CopyPatch& cp = plan->copies[ci];
+        if (cp.client_only) continue;
+        const bootview::Read& dest_res = read(bootview::query_of(guid_text(cp.dest.guid), cp.dest.type, cp.dest.part));
+        if (dest_res.found == bootview::Found::Yes && final_of(cp.dest)) {
+            first = {cp.mod, cp.name, "", "ExistingGuid: the game already has " + cp.base.type + " " + cp.dest_guid +
+                                              "; a resource copy never overwrites a game resource (use resourcePatches instead)",
+                     rescopy::kKind};
+            refused = true;
+            break;
+        }
+        const std::string what = cp.base.type + " " + rescopy::format_guid(cp.base.res.guid);
+        const bootview::Read& base_res = read(bootview::query_of(guid_text(cp.base.res.guid), cp.base.res.type, cp.base.res.part));
+        if (base_res.found == bootview::Found::Missing && final_of(cp.base.res)) {
+            first = {cp.mod, cp.name, "", "MissingResource: the game data this start reads has no " + what +
+                                              " (nothing in this start creates or overrides " + what + ")",
+                     rescopy::kKind};
+            refused = true;
+            break;
+        }
+        if (!cp.ops_warning.empty() || cp.base.docs.empty()) continue;
+        BaseRefusal cf;
+        const Shape sh = shape_of(cp.base);
+        if (!check_doc(cp.base, cp.base.docs[0], read, final_of, sh, &cf)) {
+            const std::string warn = (cf.path.empty() ? std::string() : "\"" + cf.path + "\": ") + cf.why;
+            copy_fallbacks.push_back({ci, warn});
+        }
+    }
     // one generation from the first read to the last; otherwise nothing is refused and the bytes decide
     const std::string after = view->digest();
     if (after != digest) {
@@ -837,12 +940,19 @@ bool check_base(BootPlan* plan, BaseRefusal* r) {
              view->source(), digest.c_str(), after.empty() ? "none" : after.c_str());
         return true;
     }
+    for (const CopyFallback& cf : copy_fallbacks) {
+        CopyPatch& cp = plan->copies[cf.idx];
+        cp.ops_warning = cf.warning;
+        cp.base.docs.clear();
+        LOGW("boot: resource copy %s/%s: %s (checked before the start against the %s base view %.16s); serving the unmodified %s under %s",
+             cp.mod.c_str(), cp.name.c_str(), cp.ops_warning.c_str(), view->source(), digest.c_str(), cp.base.type.c_str(), cp.dest_guid.c_str());
+    }
     plan->base_source = view->source();
     plan->base_digest = digest;
     if (refused) {
-        LOGW("boot: resource patch %s/%s: %s%s (checked before the start against the %s base view %.16s of this start's game data)",
-             first.mod.c_str(), first.key.c_str(), first.path.empty() ? "" : ("\"" + first.path + "\": ").c_str(), first.why.c_str(),
-             view->source(), digest.c_str());
+        LOGW("boot: %s %s/%s: %s%s (checked before the start against the %s base view %.16s of this start's game data)",
+             first.kind == rescopy::kKind ? "resource copy" : "resource patch", first.mod.c_str(), first.key.c_str(),
+             first.path.empty() ? "" : ("\"" + first.path + "\": ").c_str(), first.why.c_str(), view->source(), digest.c_str());
         *r = std::move(first);
         return false;
     }
@@ -913,27 +1023,30 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // where each resource's patch is in plan->resources (the vector keeps the envelope's order)
     std::unordered_map<std::string, size_t> res_at;
     // each mod's files first, then what its OnBoot staged; a key both have stays the file's
-    std::vector<kiln::boot::Doc> docs, rule_docs, body_docs;
+    std::vector<kiln::boot::Doc> docs, rule_docs, body_docs, copy_docs;
     try {
-        docs = file_docs(&input, &rule_docs, &body_docs);
+        docs = file_docs(&input, &rule_docs, &body_docs, &copy_docs);
     } catch (const kiln::boot::Refusal& r) {
         return kiln::boot::refuse(out, issue, r.mod, r.kind, r.key, r.what());
     }
     {
-        std::set<std::string> have, have_rules, have_bodies;
+        std::set<std::string> have, have_rules, have_bodies, have_copies;
         for (const auto& d : docs) have.insert(d.owner + "/" + d.key);
         for (const auto& d : rule_docs) have_rules.insert(d.owner + "/" + d.key);
         for (const auto& d : body_docs) have_bodies.insert(d.owner + "/" + d.key);
+        for (const auto& d : copy_docs) have_copies.insert(d.owner + "/" + d.key);
         for (auto& d : input.docs("patches")) {
-            // a staged BaseRulesBlock (Kiln.Blocks' lowering keys it "baseRules@<name>"), a staged VillagerCombatBlock
-            // ("villagerCombat@<name>"); a resource patch's name has no "@"
-            const bool rule = d.key.rfind(baserules::kPrefix, 0) == 0, body = d.key.rfind(villagercombat::kPrefix, 0) == 0;
-            if (!(rule ? have_rules : body ? have_bodies : have).insert(d.owner + "/" + d.key).second) {
+            // a staged BaseRulesBlock ("baseRules@<name>"), VillagerCombatBlock ("villagerCombat@<name>"),
+            // ResourceCopyBlock ("resourceCopies@<name>"); a resource patch's name has no "@"
+            const bool rule = d.key.rfind(baserules::kPrefix, 0) == 0, body = d.key.rfind(villagercombat::kPrefix, 0) == 0,
+                       copy_doc = d.key.rfind(rescopy::kPrefix, 0) == 0;
+            if (!(rule ? have_rules : body ? have_bodies : copy_doc ? have_copies : have).insert(d.owner + "/" + d.key).second) {
                 LOGI("boot: %s %s/%s: the mod's blocks file has this key too: the file's stays",
-                     rule ? "base rule" : body ? "villager combat block" : "resource patch", d.owner.c_str(), d.key.c_str());
+                     rule ? "base rule" : body ? "villager combat block" : copy_doc ? "resource copy" : "resource patch", d.owner.c_str(),
+                     d.key.c_str());
                 continue;
             }
-            (rule ? rule_docs : body ? body_docs : docs).push_back(std::move(d));
+            (rule ? rule_docs : body ? body_docs : copy_doc ? copy_docs : docs).push_back(std::move(d));
         }
     }
     // Kiln's base rules (baserules.hpp): checked here, composed into one raise-only pass over the balancing table after
@@ -1010,7 +1123,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 }
                 const auto key = "npcs." + id.substr(colon + 1) + ".combat";
                 if (!supported)
-                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a game villager on the player's skeleton, side: both and clients: mod");
+                    return kiln::boot::refuse(out, issue, mod, villagercombat::kKind, key, "combat needs a supported game villager, side: both and clients: mod");
                 const auto& setup = row["combat"];
                 if (!setup.is_object() || std::any_of(setup.begin(), setup.end(), [](const auto& value) { return value.is_null(); }) ||
                     setup.size() != setup.count("styles") + setup.count("brain"))
@@ -1476,9 +1589,21 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 dp.ops.push_back(std::move(op));
             }
         }
-        const nlohmann::json no_sets = nlohmann::json::object();
-        for (const auto& [path, value] : (doc.contains("set") ? doc["set"] : no_sets).items()) {
-            if (!count()) return refused(path, too_many);
+        // "set", and after each reference with an id beside it (gamedata_beside.h) that id's path: the game's value of it follows the
+        // reference, so it is this mod's change too and claimed as one (build() writes it)
+        struct Change {
+            std::string path;
+            nlohmann::json value;
+            bool follows;
+        };
+        std::vector<Change> changes;
+        if (doc.contains("set"))
+            for (const auto& [path, value] : doc["set"].items()) changes.push_back({path, value, false});
+        for (size_t k = 0; k < changes.size(); ++k) {
+            const std::string path = changes[k].path;  // copies: the list grows below
+            nlohmann::json value = changes[k].value;
+            const bool follows = changes[k].follows;
+            if (!follows && !count()) return refused(path, too_many);
             std::string err;
             std::vector<Seg> segs;
             if (!segments(path, &segs, &err)) return refused(path, err);
@@ -1487,18 +1612,28 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 return refused(path, err);
             // a template's path starts at a component (by its type) or at a member of the template
             Field leaf;
-            bool unknown = !types;
+            bool unknown = !types || follows;
             const gd::TType* root = nullptr;
             std::vector<Seg> rest;
-            if (types && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) || !check_types(root, rest, &leaf, &unknown, &err)))
+            if (types && !follows && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) ||
+                                      !check_types(root, rest, &leaf, &unknown, &err, false, false, gd::boot_ref_hooks != nullptr)))
                 return refused(path, err);
-            if (!unknown && !check_value(leaf, value, &err)) return refused(path, err);
+            const bool ref = !unknown && leaf.vt == KILN_CV_GUID;
+            if (ref) {
+                if (value.is_object() && value.size() == 1 && value.contains("set")) value = nlohmann::json(value["set"]);
+                if (!value.is_string()) return refused(path, "a reference takes a GUID, a name or \"none\"");
+                if (gd::boot_ref_hooks->identity(last_member(path))) return refused(path, "read-only (an identity field)");
+                if (const std::string why = gd::drop_table_refusal(leaf, rp.tmpl ? KILN_GD_TEMPLATES : 0, false, gjson()); !why.empty())
+                    return refused(path, why);
+            }
+            if (!unknown && !ref && !check_value(leaf, value, &err)) return refused(path, err);
             if (unknown && is_op(value) && value.empty()) return refused(path, "an empty operation object");
             const std::vector<Seg> place = normalised(segs, rp.tmpl);
             const std::string norm = text_of(place);
             // two mods, one field: the earliest earlier claim on the same members whose indices meet this one's
             FieldClaims& fc = fields[res_key + "|" + base_of(norm)];
-            const std::string ix = index_of(norm), dump = value.dump();
+            const std::string ix = index_of(norm);
+            const std::string dump = ref ? nlohmann::json(ref_text(value.get<std::string>())).dump() : value.dump();
             auto meets = [&](const Claim& c) { return c.mod != d.owner && overlap(c.index, ix) && (c.value != dump || c.index != ix || is_op(value)); };
             const Claim* hit = nullptr;
             uint64_t hit_at = 0;
@@ -1561,8 +1696,24 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 starred.push_back({res_key, d.owner, path, listp, "", ""});
                 claim(res_key, listp, RKind::Starred, d.owner, path, "");
             }
-            dp.sets.push_back({path, value});
+            if (follows) continue;
+            dp.sets.push_back({path, value, ref, unknown && value.is_string()});
+            if (!ref) continue;
+            for (const std::string& beside : beside::of(path)) {
+                std::vector<Seg> at, below;
+                const gd::TType* from = nullptr;
+                Field id;
+                bool variant = false;
+                std::string none;
+                if (segments(beside, &at, &none) && type_root(type, rp.tmpl, at, &from, &below, &none) &&
+                    check_types(from, below, &id, &variant, &none) && !variant && is_id(id)) {
+                    changes.push_back({beside, "the id of " + ref_text(value.get<std::string>()), true});
+                    break;
+                }
+            }
         }
+        // the references first: an id beside one that this patch sets itself is then written last, and stays
+        std::stable_partition(dp.sets.begin(), dp.sets.end(), &surely_reference<Set>);
         if (clone != clone_docs.end()) {
             rp.docs.push_back(std::move(dp));
             plan->clones.emplace(clone->second, std::move(rp));
@@ -1577,14 +1728,320 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             plan->resources.push_back(std::move(rp));
         }
     }
+    // Boot resource copies (blocks/*.json "resourceCopies", ResourceCopyBlock in Mod.OnBoot): a mod's own changed copy of
+    // a game resource served under a new GUID. Authoring/shape/GUID/registry-type errors refuse; field/type mismatches from
+    // a game update warn and fall back to serving the plain unmodified base resource (never a broken one).
+    {
+        std::set<std::string> copy_not_boot;
+        std::map<std::string, std::string> copy_targets;
+        std::set<std::pair<std::string, std::string>> copy_names;
+        const std::string too_many =
+            "more than " + std::to_string(kMaxSets) + " changes (field writes, lists cleared, replaced or appended to, components) in one boot generation";
+        auto count = [&]() { return plan->sets < kMaxSets ? (++plan->sets, true) : false; };
+        for (const auto& d : copy_docs) {
+            const std::string name = d.key.size() >= sizeof(rescopy::kPrefix) - 1 ? d.key.substr(sizeof(rescopy::kPrefix) - 1) : std::string();
+            if (!input.owner.count(d.owner)) {
+                if (copy_not_boot.insert(d.owner).second)
+                    LOGW("mod %s has \"resourceCopies\" in a blocks file and takes no part in the boot generation: they are not applied. Add \"boot\": true "
+                         "to its kiln.mod.json",
+                         d.owner.c_str());
+                continue;
+            }
+            auto refused = [&](const std::string& path, const std::string& why) {
+                return kiln::boot::refuse(out, issue, d.owner, rescopy::kKind, name, (path.empty() ? std::string() : "\"" + path + "\": ") + why);
+            };
+            const nlohmann::json& doc = d.document;
+            if (name.empty() || !doc.is_object())
+                return refused("", "a resource copy is {\"resource\": \"<base GUID>\", \"type\": \"<type name>\", \"set\": {\"<path>\": <value>}} "
+                                   "(and optional \"guid\", \"part\", \"personal\", structural edits)");
+            if (doc.contains("personal")) {
+                if (!doc["personal"].is_boolean()) return refused("", "\"personal\": a boolean (true or false)");
+                if (dedicated && doc["personal"].get<bool>()) {
+                    LOGI("boot: personal resource copy %s/%s: skipped on a dedicated server", d.owner.c_str(), name.c_str());
+                    continue;
+                }
+            }
+            if (g_off) return refused("", std::string("resource copies are not applied here: ") + g_off);
+            if (missed_deadline) {
+                row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, std::string("resource patch writes were not applied: ") + kMissedDeadline);
+                return refused("", kMissedDeadline);
+            }
+            if (!doc.contains("resource") || !doc["resource"].is_string() || !doc.contains("type") || !doc["type"].is_string() ||
+                (doc.contains("set") && !doc["set"].is_object()))
+                return refused("", "a resource copy is {\"resource\": \"<base GUID>\", \"type\": \"<type name>\", \"set\": {\"<path>\": <value>}} "
+                                   "(and optional \"guid\", \"part\", \"personal\", structural edits)");
+            for (const auto& [k, x] : doc.items())
+                if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "guid" && k != "personal" && k != "set" &&
+                    k != "removeComponents" && k != "addComponents" && k != "copyComponents" && k != "clear" && k != "remove" && k != "replace" &&
+                    k != "append" && k != "omitVfxLayers")
+                    return refused("", "unknown member \"" + k +
+                                           "\" (resource, type, guid, part, personal, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append, omitVfxLayers)");
+            CopyPatch cp;
+            cp.mod = d.owner;
+            cp.name = name;
+            cp.personal = doc.contains("personal") && doc["personal"].get<bool>();
+            cp.base.guid = doc["resource"].get<std::string>();
+            cp.base.type = doc["type"].get<std::string>();
+            if (!guid_parse(cp.base.guid, cp.base.res.guid)) return refused("", "\"resource\": \"" + cp.base.guid + "\" is not a GUID");
+            const auto empty_guid = [](const uint8_t* g) { return std::all_of(g, g + 16, [](uint8_t b) { return b == 0; }); };
+            if (empty_guid(cp.base.res.guid)) return refused("resource", "the base GUID is empty");
+            if (doc.contains("part") && (!doc["part"].is_number_unsigned() || doc["part"] > INT32_MAX))
+                return refused("part", "expected an integer from 0 to 2147483647");
+            const uint32_t part = doc.value("part", 0u);
+            const uint32_t type_hash = fnv1a(cp.base.type);
+            cp.base.res.part = part;
+            cp.base.res.type = type_hash;
+            cp.base.tmpl = cp.base.type == "keen::ecs::TemplateResource";
+            if (const char* reg_why = rescopy::registry_listed_reason(cp.base.type))
+                return refused("", "UnsupportedCopyType: " + cp.base.type + " is " + reg_why);
+            if (doc.contains("guid") && !doc["guid"].is_null()) {
+                if (!doc["guid"].is_string() || !guid_parse(doc["guid"].get<std::string>(), cp.dest.guid))
+                    return refused("", "\"guid\": must be a GUID");
+            } else {
+                rescopy::derive_guid(d.owner, name, cp.base.type, cp.dest.guid);
+            }
+            cp.dest.part = part;
+            cp.dest.type = type_hash;
+            cp.dest_guid = rescopy::format_guid(cp.dest.guid);
+            if (std::memcmp(cp.dest.guid, cp.base.res.guid, sizeof cp.dest.guid) == 0)
+                return refused("", "\"guid\": a resource copy cannot use the base resource's own GUID (omit \"guid\" for a derived GUID, or use resourcePatches)");
+            if (empty_guid(cp.dest.guid)) return refused("guid", "the copy GUID is empty");
+            if (!copy_names.emplace(d.owner, name).second) return refused("", "Conflict: two files name the same resource copy");
+            if (const auto it = copy_targets.find(cp.dest_guid); it != copy_targets.end())
+                return refused("", "Conflict: " + it->second + " already defines a resource copy with GUID " + cp.dest_guid + " (" + cp.base.type +
+                                       "); two copies cannot share one GUID");
+            copy_targets.emplace(cp.dest_guid, d.owner + "/" + name);
+            cp.client_only = dedicated && rescopy::is_client_only_type(cp.base.type);
+            if (doc.contains("omitVfxLayers")) {
+                if (cp.base.type != rescopy::kVfxType || !doc["omitVfxLayers"].is_array())
+                    return refused("omitVfxLayers", "expected a list of particle indices on keen::VfxResource");
+                for (const auto& layer : doc["omitVfxLayers"]) {
+                    if (!layer.is_number_unsigned() || layer > INT32_MAX)
+                        return refused("omitVfxLayers", "each particle index must be an integer from 0");
+                    if (!cp.client_only && !count()) return refused("omitVfxLayers", too_many);
+                    cp.omit_vfx_layers.push_back(layer.get<uint32_t>());
+                }
+            }
+            const bool check_types_here = types && !cp.client_only;
+            const gd::TType* type = check_types_here ? gd::type_named(cp.base.type) : nullptr;
+            if (check_types_here && (!type || !type->resolved() || type->resolved()->kind != gd::K_STRUCT))
+                return refused("", "UnknownType: this game build has no struct type \"" + cp.base.type + "\" (the qualified name, as keen::VfxResource)");
+            DocPatch dp{d.owner, name, {}, {}};
+            dp.personal = cp.personal;
+            dp.seq = seq++;
+            auto note_fallback = [&](const std::string& path, const std::string& why) {
+                if (!cp.ops_warning.empty()) return;
+                cp.ops_warning = (path.empty() ? std::string() : "\"" + path + "\": ") + why;
+                LOGW("boot: resource copy %s/%s: %s; serving the unmodified %s under %s", d.owner.c_str(), name.c_str(), cp.ops_warning.c_str(),
+                     cp.base.type.c_str(), cp.dest_guid.c_str());
+            };
+            // Component edits (templates only)
+            for (const char* which : {"removeComponents", "addComponents"}) {
+                if (!doc.contains(which) || (doc[which].is_array() && doc[which].empty())) continue;
+                const bool add = which[0] == 'a';
+                const std::string label = std::string("\"") + which + "\"";
+                if (!doc[which].is_array()) return refused("", label + " is a list of component type names");
+                if (!cp.base.tmpl) return refused("", label + ": only a template (keen::ecs::TemplateResource) has components");
+                StructOp op;
+                op.op = add ? '+' : '-';
+                for (const auto& n : doc[which]) {
+                    if (!n.is_string() || n.get<std::string>().empty()) return refused("", label + " is a list of component type names");
+                    const std::string brief = n.get<std::string>();
+                    if (!cp.client_only && !count()) return refused("", too_many);
+                    if (!add && folded(brief) == "currenttransform")
+                        return refused("", label + ": CurrentTransform is what any entity needs to live");
+                    std::string why;
+                    if (check_types_here && cp.ops_warning.empty() && !gd::component_type(brief, &why)) note_fallback("", label + ": " + why);
+                    op.names.push_back(brief);
+                }
+                dp.ops.push_back(std::move(op));
+            }
+            if (doc.contains("copyComponents") && !(doc["copyComponents"].is_object() && doc["copyComponents"].empty())) {
+                const std::string label = "\"copyComponents\"";
+                if (!doc["copyComponents"].is_object()) return refused("", label + " is {\"<component type>\": \"<template GUID>\"}");
+                if (!cp.base.tmpl) return refused("", label + ": only a template (keen::ecs::TemplateResource) has components");
+                StructOp op;
+                op.op = 'c';
+                for (const auto& [brief, from] : doc["copyComponents"].items()) {
+                    KilnAssetKey src{};
+                    if (brief.empty() || !from.is_string() || !guid_parse(from.get<std::string>(), src.guid))
+                        return refused("", label + ": \"" + brief + "\" takes the GUID of the template it is copied from");
+                    if (std::memcmp(src.guid, cp.base.res.guid, sizeof src.guid) == 0)
+                        return refused("", label + ": " + brief + " is copied from the template it copies");
+                    src.type = cp.base.res.type;
+                    src.part = 0;
+                    if (!cp.client_only && !count()) return refused("", too_many);
+                    if (folded(brief) == "currenttransform")
+                        return refused("", label + ": CurrentTransform is what any entity needs to live: it is not copied over");
+                    std::string why;
+                    if (check_types_here && cp.ops_warning.empty() && !gd::component_type(brief, &why)) note_fallback("", label + ": " + why);
+                    op.names.push_back(brief);
+                    op.sources.push_back(src);
+                }
+                dp.ops.push_back(std::move(op));
+            }
+            // List edits
+            for (const char* which : {"clear", "remove", "replace", "append"}) {
+                if (!doc.contains(which) || ((doc[which].is_object() || doc[which].is_array()) && doc[which].empty())) continue;
+                const std::string w = which;
+                const bool clear = w == "clear", append = w == "append", remove = w == "remove";
+                if (clear ? !doc[which].is_array() : !doc[which].is_object())
+                    return refused("", clear ? "\"clear\" is a list of list paths ([\"noBuildZones\"])"
+                                             : "\"" + w + "\" is {\"<list path>\": {\"values\": [...]" + (append ? ", \"aboveLast\": true" : "") + "}}");
+                std::vector<std::pair<std::string, nlohmann::json>> items;
+                if (clear) {
+                    for (const auto& p : doc[which]) {
+                        if (!p.is_string() || p.get<std::string>().empty()) return refused("", "\"clear\" is a list of list paths ([\"noBuildZones\"])");
+                        items.emplace_back(p.get<std::string>(), nlohmann::json());
+                    }
+                } else {
+                    for (const auto& [path, spec] : doc[which].items()) items.emplace_back(path, spec);
+                }
+                for (const auto& [path, spec] : items) {
+                    std::string err;
+                    std::vector<Seg> segs;
+                    if (!segments(path, &segs, &err)) return refused(path, err);
+                    if (std::any_of(segs.begin(), segs.end(), [](const Seg& s) { return s.index && s.s == "*"; }))
+                        return refused(path, "\"" + w + "\": the path names one list ([i], not [*])");
+                    if (remove) {
+                        const bool where = spec.is_object() && spec.contains("where"), vals = spec.is_object() && spec.contains("values");
+                        if (!spec.is_object() || where == vals || (where && (!spec["where"].is_object() || spec["where"].empty())) ||
+                            (vals && (!spec["values"].is_array() || spec["values"].empty())))
+                            return refused(path, "\"remove\": a list path takes {\"where\": {\"<member>\": <value>, ...}} (a list of structs) or {\"values\": [...]} "
+                                                 "(a list of numbers, bools or enum members)");
+                        for (const auto& [k, x] : spec.items())
+                            if (k != "where" && k != "values") return refused(path, "\"remove\": unknown member \"" + k + "\" (where, values)");
+                        for (const auto& x : where ? spec["where"] : spec["values"])
+                            if (!(x.is_number() || x.is_boolean() || x.is_string()))
+                                return refused(path, "\"remove\": a value is a number, a bool, an enum member's name or a reference");
+                    } else if (!clear) {
+                        if (!spec.is_object() || !spec.contains("values") || !spec["values"].is_array() || spec["values"].empty() ||
+                            (append && spec.contains("aboveLast") && !spec["aboveLast"].is_boolean()))
+                            return refused(path, append ? "\"append\": a list path takes {\"values\": [<numbers, bools or enum names>], \"aboveLast\": true|false}"
+                                                        : "\"replace\": a list path takes {\"values\": [<numbers, bools or enum names>]} (\"clear\" empties a list)");
+                        for (const auto& [k, x] : spec.items())
+                            if (k != "values" && !(append && k == "aboveLast"))
+                                return refused(path, "\"" + w + "\": unknown member \"" + k + "\" (" + (append ? "values, aboveLast" : "values") + ")");
+                        for (const auto& v : spec["values"])
+                            if (!(v.is_number() || v.is_boolean() || v.is_string()))
+                                return refused(path, "\"" + w + "\": a value is a number, a bool or an enum member's name");
+                    }
+                    if (!cp.client_only && !count()) return refused(path, too_many);
+                    Field el;
+                    bool unknown = !check_types_here;
+                    const gd::TType* root = nullptr;
+                    std::vector<Seg> rest;
+                    if (check_types_here && cp.ops_warning.empty() &&
+                        (!type_root(type, cp.base.tmpl, segs, &root, &rest, &err) ||
+                         !check_types(root, rest, &el, &unknown, &err, !clear && !remove, clear || remove)))
+                        note_fallback(path, "\"" + w + "\": " + err);
+                    StructOp op;
+                    op.op = clear ? 'x' : append ? 'a' : remove ? 'd' : 'r';
+                    op.path = path;
+                    op.above_last = append && spec.value("aboveLast", false);
+                    if (remove) {
+                        if (spec.contains("where")) op.where = gjson::parse(spec["where"].dump());
+                        else
+                            for (const auto& v : spec["values"]) op.values.push_back(gjson::parse(v.dump()));
+                    } else if (!clear) {
+                        for (const auto& v : spec["values"]) {
+                            op.values.push_back(gjson::parse(v.dump()));
+                            uint8_t bytes[16] = {}, zero[16] = {};
+                            bool reset = false;
+                            if (check_types_here && cp.ops_warning.empty() && !unknown && !gd::parse_leaf(el, op.values.back(), zero, bytes, &reset, &err))
+                                note_fallback(path, "\"" + w + "\": " + err);
+                        }
+                    }
+                    dp.ops.push_back(std::move(op));
+                }
+            }
+            // Scalar / reference sets
+            if (doc.contains("set")) {
+                for (const auto& [path, orig_value] : doc["set"].items()) {
+                    nlohmann::json value = orig_value;
+                    std::string err;
+                    std::vector<Seg> segs;
+                    if (!segments(path, &segs, &err)) return refused(path, err);
+                    if (!cp.client_only && !count()) return refused(path, too_many);
+                    // Validate operation-object syntax unconditionally before schema checks.
+                    if (is_op(value)) {
+                        if (value.empty()) return refused(path, "an empty operation object");
+                        static const char* const known[] = {"mul", "add", "min", "max", "raiseOnly", "lowerOnly", "set"};
+                        for (const auto& [k, x] : value.items()) {
+                            if (std::none_of(std::begin(known), std::end(known), [&](const char* n) { return k == n; }))
+                                return refused(path, "unknown operation \"" + k + "\" (mul, add, min, max, raiseOnly, lowerOnly, set)");
+                            if ((k == "raiseOnly" || k == "lowerOnly") ? !x.is_boolean() : !(x.is_number() || (k == "set" && x.is_string())))
+                                return refused(path, "\"" + k + "\" has the wrong kind of value");
+                        }
+                        if (value.contains("min") && value.contains("max") && value["min"].get<double>() > value["max"].get<double>())
+                            return refused(path, "min must not be greater than max");
+                    } else if (!(value.is_boolean() || value.is_number() || value.is_string() || value.is_array())) {
+                        return refused(path, "unsupported value " + value.dump());
+                    }
+                    Field leaf;
+                    bool unknown = !check_types_here;
+                    const gd::TType* root = nullptr;
+                    std::vector<Seg> rest;
+                    bool field_ok = true;
+                    if (check_types_here && cp.ops_warning.empty()) {
+                        if (!type_root(type, cp.base.tmpl, segs, &root, &rest, &err) ||
+                            !check_types(root, rest, &leaf, &unknown, &err, false, false, gd::boot_ref_hooks != nullptr)) {
+                            note_fallback(path, err);
+                            field_ok = false;
+                        }
+                    }
+                    const bool ref = field_ok && check_types_here && !unknown && leaf.vt == KILN_CV_GUID;
+                    if (ref) {
+                        if (value.is_object() && value.size() == 1 && value.contains("set")) value = nlohmann::json(value["set"]);
+                        if (!value.is_string()) {
+                            note_fallback(path, "a reference takes a GUID, a name or \"none\"");
+                        } else if (gd::boot_ref_hooks->identity(last_member(path))) {
+                            return refused(path, "read-only (an identity field)");
+                        } else if (const std::string why = gd::drop_table_refusal(leaf, cp.base.tmpl ? KILN_GD_TEMPLATES : 0, false, gjson()); !why.empty()) {
+                            return refused(path, why);
+                        }
+                    } else if (field_ok && check_types_here && !unknown) {
+                        if (!check_value(leaf, value, &err)) {
+                            if (err.rfind("OperationOnNonNumber:", 0) == 0) note_fallback(path, err);
+                            else return refused(path, err);
+                        }
+                    }
+                    dp.sets.push_back({path, value, ref, unknown && value.is_string()});
+                }
+            }
+            if (!cp.ops_warning.empty()) {
+                dp.ops.clear();
+                dp.sets.clear();
+            } else {
+                std::stable_partition(dp.sets.begin(), dp.sets.end(), &surely_reference<Set>);
+                cp.base.docs.push_back(std::move(dp));
+            }
+            plan->copies.push_back(std::move(cp));
+        }
+    }
     // what only the game's data can say, against the base view of this start's data when it has one (none: the bytes say it)
     {
         BaseRefusal r;
-        if (!check_base(plan.get(), &r)) return kiln::boot::refuse(out, issue, r.mod, kKind, r.key, (r.path.empty() ? std::string() : "\"" + r.path + "\": ") + r.why);
+        if (!check_base(plan.get(), &r))
+            return kiln::boot::refuse(out, issue, r.mod, r.kind, r.key, (r.path.empty() ? std::string() : "\"" + r.path + "\": ") + r.why);
+    }
+    // Reserve VFX table room before resources-ready starts (expand_runtime can only grow 2048 -> 4096 before S exists).
+    if (!dedicated) {
+        uint32_t vfx_copies = 0;
+        for (const CopyPatch& cp : plan->copies)
+            if (!cp.client_only && cp.base.type == rescopy::kVfxType) ++vfx_copies;
+        if (vfx_copies) {
+            const auto* ia = static_cast<const KilnAssetsInternalApi*>(
+                g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+            if (ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_need_room) + sizeof(void*) && ia->vfx_need_room)
+                ia->vfx_need_room(vfx_copies);
+        }
     }
     if (report_body_row) body_row(body_state, body_reason, body_outcome);
-    LOGI("boot generation %llu prepared: %zu resource patch change(s) on %zu resource(s), %zu base rule(s)%s", static_cast<unsigned long long>(input.generation),
-         plan->sets, plan->resources.size(), plan->rules.size(), types || !plan->sets ? "" : " (types are checked when they are applied)");
+    const std::string copies_note = plan->copies.empty() ? std::string() : ", " + std::to_string(plan->copies.size()) + " resource copy(s)";
+    LOGI("boot generation %llu prepared: %zu resource patch change(s) on %zu resource(s), %zu base rule(s)%s%s", static_cast<unsigned long long>(input.generation),
+         plan->sets, plan->resources.size(), plan->rules.size(), copies_note.c_str(),
+         types || !plan->sets ? "" : " (types are checked when they are applied)");
     return kiln::boot::prepared(out, plan.release(), &destroy_plan);
 }
 
@@ -1599,12 +2056,55 @@ using Sources = std::map<std::string, Source>;
 // and the subsequent quest compiler reads them while building each clone's own private snapshot.
 std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
+// One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
+// target's type, before any world), and the id beside it (gamedata_beside.h), as bytes to write into the copy at [lo, hi). false +
+// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check. `game`: the copy before any
+// "set", whose reference and id say what the new one's is, as for a data rule.
+bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
+                      const gd::Node& top, uintptr_t lo, uintptr_t hi, const std::vector<uint8_t>& game, gd::BootNames* names,
+                      std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>* writes, std::string* why) {
+    nlohmann::json v = s.value;
+    if (v.is_object() && v.size() == 1 && v.contains("set")) v = nlohmann::json(v["set"]);
+    if (!v.is_string()) return *why = r.path + ": a reference takes a GUID, a name or \"none\"", false;
+    // a path through a variant gets here unchecked by prepare
+    const std::string member = last_member(r.path);
+    if (gd::boot_ref_hooks->identity(member)) return *why = r.path + " is read-only (an identity field)", false;
+    if (const std::string refusal = gd::drop_table_refusal(f, rp.tmpl ? KILN_GD_TEMPLATES : 0, false, gjson()); !refusal.empty())
+        return *why = refusal, false;
+    const gd::EarlyReads reads(assets());
+    const gd::BootRef ref = gd::boot_ref_hooks->reference(f, v.get<std::string>(), names);
+    if (!ref.error.empty()) return *why = ref.error, false;
+    const std::string& say = ref.warning.empty() ? ref.note : ref.warning;
+    if (!say.empty() && names->said.insert(d.mod + "/" + d.key + "/" + guid_text(rp.res.guid) + "/" + r.path).second)
+        logf(ref.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(),
+             guid_text(rp.res.guid).c_str(), r.path.c_str(), say.c_str());
+    writes->emplace_back(r.node.addr, std::vector<uint8_t>(ref.guid, ref.guid + 16));
+    for (const std::string& beside : beside::of(r.path)) {
+        std::vector<gd::Resolved> found;
+        std::string err;
+        Field id;
+        if (!gd::resolve(root_kind, top, beside, &found, &err) || found.size() != 1 || !found[0].node.t || !gd::leaf_of(found[0].node.t, &id) || !is_id(id))
+            continue;
+        const uintptr_t at = found[0].node.addr;
+        if (at < lo || at + 4 > hi) continue;
+        uint32_t was = 0, now = 0;
+        std::memcpy(&was, game.data() + (at - lo), 4), std::memcpy(&now, reinterpret_cast<const void*>(at), 4);
+        const uint32_t hash = gd::beside::value(ref.guid, game.data() + (r.node.addr - lo), was);
+        if (hash == now && std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; })) break;  // none, and its id is as it should be
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&hash);
+        writes->emplace_back(at, std::vector<uint8_t>(bytes, bytes + 4));
+        break;
+    }
+    return true;
+}
+
 // One build of a resource's copy from the game's bytes, with every document that is not left out: every document's
 // removeComponents, then addComponents, copyComponents, clear, replace and append (kPhases; each on the copy as the one
 // before left it), then every document's "set", with the game's values as the originals. false: document *bad failed
 // (*why says how) and this build is worth nothing. *notes: what each change did, logged for the build that is served.
 bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_t len, const std::vector<char>& left_out, const Sources& sources,
-           const baserules::Composed* rules, std::vector<uint8_t>* copy, size_t* here, std::vector<std::string>* notes, size_t* bad, std::string* why) {
+           const baserules::Composed* rules, std::vector<uint8_t>* copy, size_t* here, std::vector<std::string>* notes, size_t* bad, std::string* why,
+           gd::BootNames* names) {
     const std::string what = rp.type + " " + guid_text(rp.res.guid);
     copy->assign(data, data + len);
     *here = 0;
@@ -1675,6 +2175,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
         }
     }
     const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
+    const std::vector<uint8_t> game(*copy);  // before any "set"
     for (size_t i = 0; i < rp.docs.size(); ++i) {
         if (left_out[i]) continue;
         const DocPatch& d = rp.docs[i];
@@ -1710,9 +2211,17 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
             std::string bad_value;
             for (const gd::Resolved& r : found) {
                 Field f;
-                if (!r.node.t || !gd::leaf_of(r.node.t, &f) || f.ref || f.vt == KILN_CV_GUID) {
-                    bad_value = "NotScalar: " + r.path + " is not a number, a bool or an enum";
+                if (!r.node.t || !gd::leaf_of(r.node.t, &f) || (!gd::boot_ref_hooks && (f.ref || f.vt == KILN_CV_GUID))) {
+                    bad_value = "NotScalar: " + r.path + " is not a number, a bool, an enum or a reference";
                     break;
+                }
+                if (f.vt == KILN_CV_GUID) {
+                    if (r.node.addr < lo || r.node.addr + f.bytes > hi) {
+                        bad_value = r.path + " lies outside the resource's own bytes";
+                        break;
+                    }
+                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, game, names, &writes, &bad_value)) break;
+                    continue;
                 }
                 if (!check_value(f, s.value, &bad_value)) break;
                 if (r.node.addr < lo || r.node.addr + f.bytes > hi) {
@@ -1760,6 +2269,21 @@ struct BaseRecord {
 };
 std::mutex g_base_mutex;
 BaseRecord g_base;
+std::mutex g_copies_mutex;
+rescopy::State g_copies;
+
+const KilnAssetsVfxApi* vfx_assets() {
+    const auto* v = static_cast<const KilnAssetsVfxApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, KILN_ASSETS_VFX_VERSION));
+    return v && v->header.size >= offsetof(KilnAssetsVfxApi, resource_put) + sizeof(void*) && v->resource_put ? v : nullptr;
+}
+
+void notify_vfx_copy_data(const std::string& mod, const std::string& id, uint32_t bytes) {
+    const auto* ia = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_data_notify) + sizeof(void*) && ia->vfx_data_notify)
+        ia->vfx_data_notify(KilnStr{mod.data(), mod.size()}, KilnStr{id.data(), id.size()}, bytes);
+}
 
 // The balancing table's key: the plan's patch of it, else the one resource of its type kiln.assets lists.
 bool table_key(const KilnAssetsApi* A, KilnAssetKey* key, std::string* why) {
@@ -1786,7 +2310,10 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
             registry::boothook::OldDoc o;
             o.mod = d.mod, o.key = d.key, o.res = rp.res, o.type = rp.type;
             o.personal = d.personal;
-            for (const Set& s : d.sets) o.sets.emplace_back(s.path, s.value);
+            for (const Set& s : d.sets) {
+                o.sets.emplace_back(s.path, s.value);
+                if (surely_reference(s)) o.refs.insert(s.path);
+            }
             for (const StructOp& op : d.ops) {
                 if (op.op == '+' || op.op == 'c' || op.op == '-')
                     for (const std::string& n : op.names) o.components.emplace_back(op.op, n);
@@ -1838,6 +2365,178 @@ void KILN_CALL apply(void*) {
     if (!plan || plan->clones.empty()) g_clone_sources.store(nullptr);
     bootview::finished();  // the generation is published (or none comes) and the resources are up: no check reads the base view any more
     const KilnAssetsApi* A = assets();
+    // Read base resources for boot resource copies BEFORE any resourcePatches of this start write over them (same
+    // isolation as copyComponents): another mod's patch on the base resource does not bleed into the copy, and any
+    // resourcePatch or registry edit referencing the copy's GUID sees it served.
+    rescopy::State copy_state;
+    copy_state.applied = true;
+    if (plan && !plan->copies.empty()) {
+        const KilnAssetsVfxApi* VA = vfx_assets();
+        Sources copy_sources;
+        for (const CopyPatch& cp : plan->copies) {
+            if (cp.client_only) continue;
+            for (const DocPatch& d : cp.base.docs)
+                for (const StructOp& o : d.ops)
+                    for (size_t k = 0; copies_from(o.op) && k < o.sources.size(); ++k) {
+                        const std::string g = guid_text(o.sources[k].guid);
+                        const void* p = nullptr;
+                        size_t n = 0;
+                        if (copy_sources.count(g) || !A || A->resource_data(&o.sources[k], &p, &n) != KILN_OK || !p) continue;
+                        if (n > kMaxResource) {
+                            copy_sources[g].why = "the template " + g + " is " + std::to_string(n) + " bytes, over the " +
+                                                  std::to_string(kMaxResource >> 20) + " MiB a copy is read from";
+                            continue;
+                        }
+                        copy_sources[g].bytes.assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n);
+                    }
+        }
+        gd::BootNames copy_names;
+        size_t served_copies = 0, fallback_copies = 0, failed_copies = 0;
+        for (const CopyPatch& cp : plan->copies) {
+            rescopy::Record rec;
+            rec.mod = cp.mod;
+            rec.name = cp.name;
+            rec.guid = cp.dest_guid;
+            rec.base = rescopy::format_guid(cp.base.res.guid);
+            rec.type = cp.base.type;
+            rec.part = cp.dest.part;
+            rec.personal = cp.personal;
+            rec.client_only = cp.client_only;
+            if (cp.client_only) {
+                rec.served = false;
+                rec.all_fields_fit = true;
+                copy_state.copies.push_back(std::move(rec));
+                continue;
+            }
+            const std::string what = cp.base.type + " " + rec.base;
+            auto copy_fault = [&](const std::string& why) {
+                ++failed_copies;
+                rec.served = false;
+                rec.all_fields_fit = false;
+                rec.error = why;
+                LOGE("boot: resource copy %s/%s: %s; nothing of this copy was served", cp.mod.c_str(), cp.name.c_str(), why.c_str());
+                kiln::boot::activation_fault(g_api, g_owner, cp.mod, rescopy::kKind, cp.name, why + "; nothing of this copy was served");
+                copy_state.copies.push_back(std::move(rec));
+            };
+            const gd::TType* type = gd::type_named(cp.base.type);
+            if (!A) {
+                copy_fault("kiln.assets' resources are not available");
+                continue;
+            }
+            if (!type || !type->resolved() || type->resolved()->kind != gd::K_STRUCT) {
+                copy_fault("UnknownType: this game build has no struct type \"" + cp.base.type + "\"");
+                continue;
+            }
+            // Never overwrite an existing game or served resource under cp.dest.
+            const void* existing = nullptr;
+            size_t existing_len = 0;
+            if (A->resource_data(&cp.dest, &existing, &existing_len) == KILN_OK && existing) {
+                copy_fault("ExistingGuid: " + cp.base.type + " " + rec.guid +
+                           " already exists; a resource copy never overwrites an existing resource (use resourcePatches instead)");
+                continue;
+            }
+            const void* data = nullptr;
+            size_t len = 0;
+            if (A->resource_data(&cp.base.res, &data, &len) != KILN_OK || !data) {
+                copy_fault("MissingResource: this game build has no " + what);
+                continue;
+            }
+            if (len < type->resolved()->size || len > kMaxResource) {
+                copy_fault("the resource " + what + " is " + std::to_string(len) + " bytes, which is not a " + cp.base.type);
+                continue;
+            }
+            const uint8_t* raw = static_cast<const uint8_t*>(data);
+            std::vector<uint8_t> copy;
+            std::vector<std::string> notes;
+            size_t here = 0;
+            if (!cp.ops_warning.empty()) {
+                LOGW("boot: resource copy %s/%s: %s; serving the unmodified %s under %s", cp.mod.c_str(), cp.name.c_str(),
+                     cp.ops_warning.c_str(), what.c_str(), rec.guid.c_str());
+                copy.assign(raw, raw + len);
+                rec.all_fields_fit = false;
+                rec.fallback = true;
+                rec.warning = cp.ops_warning;
+                ++fallback_copies;
+            } else if (cp.omit_vfx_layers.empty() && (cp.base.docs.empty() || (cp.base.docs[0].ops.empty() && cp.base.docs[0].sets.empty()))) {
+                copy.assign(raw, raw + len);
+                rec.all_fields_fit = true;
+            } else {
+                size_t bad = 0;
+                std::string why;
+                bool fits = build(cp.base, type, raw, len, std::vector<char>(cp.base.docs.size(), 0), copy_sources, nullptr,
+                                  &copy, &here, &notes, &bad, &why, &copy_names);
+                if (fits && cp.base.type == rescopy::kVfxType) {
+                    const auto* vfx = type->resolved();
+                    auto field_at = [](const gd::TType* owner, const char* name, uint32_t offset) {
+                        const auto* f = owner ? owner->field(name) : nullptr;
+                        return f && f->offset == offset;
+                    };
+                    auto element = [&](const char* name, uint32_t offset) -> const gd::TType* {
+                        const auto* f = vfx->field(name);
+                        if (!f || f->offset != offset || !f->type()) return nullptr;
+                        const auto* t = f->type()->resolved();
+                        return t && t->kind == gd::K_BLOBARRAY && t->inner() ? t->inner()->resolved() : nullptr;
+                    };
+                    const auto* particle = element("particles", 0x14);
+                    const auto* state = element("stateInfos", 0x1c);
+                    const auto* gpu = element("gpuResourceData", 0x2c);
+                    // Serialized particle/state records have self-relative fields. Never move a different layout.
+                    if (vfx->size != 216 || !field_at(vfx, "emitterCount", 12) || !field_at(vfx, "parameters", 0x6c) ||
+                        !particle || particle->size != 104 || !field_at(particle, "debugName", 0) ||
+                        !field_at(particle, "depth", 8) || !field_at(particle, "stateSizeInBytes", 10) ||
+                        !field_at(particle, "parent", 12) || !field_at(particle, "child", 16) ||
+                        !field_at(particle, "maxCount", 20) || !field_at(particle, "initialState", 88) ||
+                        !state || state->size != 12 || !field_at(state, "members", 0) || !field_at(state, "sizeInBytes", 8) ||
+                        !gpu || gpu->size != 1) {
+                        fits = false;
+                        why = "the VfxResource layout changed";
+                    } else {
+                        fits = rescopy::finish_vfx(raw, len, copy, cp.omit_vfx_layers, here, why);
+                    }
+                }
+                if (!fits) {
+                    LOGW("boot: resource copy %s/%s: %s; serving the unmodified %s under %s", cp.mod.c_str(), cp.name.c_str(), why.c_str(),
+                         what.c_str(), rec.guid.c_str());
+                    copy.assign(raw, raw + len);
+                    notes.clear();
+                    here = 0;
+                    rec.all_fields_fit = false;
+                    rec.fallback = true;
+                    rec.warning = why;
+                    ++fallback_copies;
+                } else {
+                    rec.all_fields_fit = true;
+                    rec.changes = here;
+                }
+            }
+            KilnResult rc = KILN_ERR_UNAVAILABLE;
+            if (cp.base.type == rescopy::kVfxType && VA)
+                rc = VA->resource_put(g_owner, KilnStr{cp.mod.data(), cp.mod.size()}, &cp.dest, copy.data(), copy.size(), KILN_ASSET_PUT_NEW);
+            else
+                rc = A->resource_put(g_owner, &cp.dest, copy.data(), copy.size(), KILN_ASSET_PUT_NEW);
+            if (rc != KILN_OK) {
+                copy_fault("kiln.assets refused the copied " + cp.base.type + " " + rec.guid + " (" + std::to_string(rc) + ")");
+                continue;
+            }
+            for (const std::string& n : notes) LOGI("%s", n.c_str());
+            rec.served = true;
+            ++served_copies;
+            if (cp.base.type == rescopy::kVfxType) {
+                rec.data_bytes = rescopy::vfx_data_bytes(copy.data(), copy.size());
+                notify_vfx_copy_data(rec.mod, rec.guid, rec.data_bytes);
+            }
+            LOGI("boot: resource copy %s/%s: served %s %s from %s (%zu change(s)%s)", cp.mod.c_str(), cp.name.c_str(), cp.base.type.c_str(),
+                 rec.guid.c_str(), rec.base.c_str(), rec.changes, rec.fallback ? ", plain fallback" : "");
+            copy_state.copies.push_back(std::move(rec));
+        }
+        LOGI("boot: resource copies applied before the game read its resources: %zu served%s%s", served_copies,
+             fallback_copies ? (", " + std::to_string(fallback_copies) + " plain fallback(s)").c_str() : "",
+             failed_copies ? (", " + std::to_string(failed_copies) + " failed (boot.json)").c_str() : "");
+    }
+    {
+        std::lock_guard lock(g_copies_mutex);
+        g_copies = std::move(copy_state);
+    }
     // Kiln's base rules: one composed pass over the balancing table, after every patch of it and before the registry's writes
     BaseRecord record;
     std::string table_why;
@@ -1964,6 +2663,7 @@ void KILN_CALL apply(void*) {
         for (const auto& [id, rp] : plan->clones) donors(*clone_sources, rp);
         g_clone_sources.store(std::move(clone_sources));
     }
+    gd::BootNames names;  // of the resources as they are now, for references given by name
     auto one = [&](const ResPatch& rp) {
         const std::string what = rp.type + " " + guid_text(rp.res.guid);
         const bool is_table = &rp == table;
@@ -2030,7 +2730,7 @@ void KILN_CALL apply(void*) {
         for (;;) {
             size_t bad = 0;
             std::string why;
-            if (build(rp, type, static_cast<const uint8_t*>(data), len, left_out, sources, rules, &copy, &here, &notes, &bad, &why)) break;
+            if (build(rp, type, static_cast<const uint8_t*>(data), len, left_out, sources, rules, &copy, &here, &notes, &bad, &why, &names)) break;
             if (bad == rp.docs.size()) {
                 fault_rules(why);
                 rules = nullptr;
@@ -2068,7 +2768,7 @@ void KILN_CALL apply(void*) {
                 size_t bad = 0;
                 std::string e;
                 if (!build(rp, type, static_cast<const uint8_t*>(data), len, without, sources, rules_front ? nullptr : rules, &copy_front, &here_front,
-                           &notes_front, &bad, &e))
+                           &notes_front, &bad, &e, &names))
                     why = "the resource could not be built without it (" + e + ")";
                 else
                     here_front += H->write(rp.res, rp.type, &copy_front, *rb, &out_front, &notes_front);
@@ -2111,6 +2811,13 @@ void KILN_CALL apply(void*) {
         }
         std::string why = reward_refusal(rp.type, data, len, copy);
         if (why.empty()) {
+            std::set<std::string> mods;
+            for (size_t i = 0; i < rp.docs.size(); ++i)
+                if (!left_out[i]) mods.insert(rp.docs[i].mod);
+            if (rules)
+                for (const baserules::Rule& r : record.rules) mods.insert(r.mod);
+            if (rb) row_mods(*rb, &mods);
+            name_changes(rp.res, mods);
             const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
             if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
         }
@@ -2181,6 +2888,9 @@ void KILN_CALL apply(void*) {
         if (here) {
             std::string why = reward_refusal(rp.type, data, len, copy);
             if (why.empty()) {
+                std::set<std::string> mods;
+                row_mods(rb, &mods);
+                name_changes(rp.res, mods);
                 const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
                 if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
             }
@@ -2271,6 +2981,24 @@ KilnResult KILN_CALL base_state(char* buf, size_t cap, size_t* out_len) {
 
 const KilnBaseRulesApi kBaseRulesTable = {{sizeof(KilnBaseRulesApi), KILN_BASE_RULES_VERSION}, &base_state};
 
+// kiln.resource_copies v1 (kiln_resource_copies.h): this process's boot resource copies. Any thread.
+KilnResult KILN_CALL copies_state(char* buf, size_t cap, size_t* out_len) {
+    if (out_len) *out_len = 0;
+    rescopy::State st;
+    {
+        std::lock_guard lock(g_copies_mutex);
+        st = g_copies;
+    }
+    const std::string text = rescopy::state_json(st).dump();
+    if (out_len) *out_len = text.size();
+    if (!buf || cap <= text.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, text.data(), text.size());
+    buf[text.size()] = 0;
+    return KILN_OK;
+}
+
+const KilnResourceCopiesApi kCopiesTable = {{sizeof(KilnResourceCopiesApi), KILN_RESOURCE_COPIES_VERSION}, &copies_state};
+
 }  // namespace
 
 // Private to the quest compiler. No resource_put here: only the quest pack can publish or withdraw the clone.
@@ -2303,7 +3031,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kc_npc_combat_v1(KilnStr block, cons
             return refused("the game villager template layout or size is unavailable");
         size_t changed = 0, bad = 0;
         std::vector<std::string> notes;
-        if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err))
+        gd::BootNames names;
+        if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err, &names))
             return refused(err);
         for (const std::string& n : notes) LOGI("%s", n.c_str());
         *result = copy.data();
@@ -2340,15 +3069,17 @@ void gd_boot_patches_ready() {
         // no boot phase: a blocks file's patches would be read by nobody, so say it once per mod
         std::set<std::string> said;
         try {
-            std::vector<kiln::boot::Doc> rules;
-            auto docs = file_docs(nullptr, &rules);
+            std::vector<kiln::boot::Doc> rules, copies;
+            auto docs = file_docs(nullptr, &rules, nullptr, &copies);
             for (auto& d : rules) docs.push_back(std::move(d));
+            for (auto& d : copies) docs.push_back(std::move(d));
             for (const auto& d : docs)
                 if (said.insert(d.owner).second)
                     LOGW("mod %s has %s, and this start has no boot phase: they are not applied. Add \"boot\": true to its kiln.mod.json",
                          d.owner.c_str(), d.key.rfind(kGearRules, 0) == 0 ? "\"gearRules\" in a data pack"
                                           : d.key.rfind(baserules::kPrefix, 0) == 0 ? "\"baseRules\" in a blocks file"
-                                                                                    : "\"resourcePatches\" in a blocks file");
+                                          : d.key.rfind(rescopy::kPrefix, 0) == 0  ? "\"resourceCopies\" in a blocks file"
+                                                                                   : "\"resourcePatches\" in a blocks file");
         } catch (const std::exception&) {
         }
     }
@@ -2367,6 +3098,9 @@ void gd_boot_patches_ready() {
     // the read side (kiln_base_rules.h): with or without a boot phase (then the served table is the game's own)
     if (g_api->register_service(g_owner, KilnStr{KILN_BASE_RULES_SERVICE, sizeof(KILN_BASE_RULES_SERVICE) - 1}, &kBaseRulesTable) != KILN_OK)
         LOGW("kiln.base_rules could not be registered: Build.BaseLimits is unavailable");
+    // the read side of boot resource copies (kiln_resource_copies.h)
+    if (g_api->register_service(g_owner, KilnStr{KILN_RESOURCE_COPIES_SERVICE, sizeof(KILN_RESOURCE_COPIES_SERVICE) - 1}, &kCopiesTable) != KILN_OK)
+        LOGW("kiln.resource_copies could not be registered: ResourceCopies read-back is unavailable");
 }
 
 }  // namespace kc

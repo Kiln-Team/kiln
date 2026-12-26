@@ -26,6 +26,7 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   explicit `Register<T>(id, encode, decode, handler)`, `RegisterJson<T>(JsonTypeInfo<T>)` (source-generated) or
   `RegisterJson<T>()` (reflection: keeps an unloaded mod in memory for a second or two after a hot reload, see the
   remark on that method), `OnRaw((ctx, id, bytes) => …)` for unregistered ids.
+- **A body can end in zeros your game never sent**, and your own format has to allow for it ("Padding" below).
 - `required: true` (default): a client without the channel (or with another version) counts as missing it in mod
   sync. A peer that lacks a channel never receives its messages; sends to it return false.
 - Keep the name within 128 bytes and the version within 64 (UTF-8): a longer one works only inside this game ("Limits").
@@ -48,6 +49,29 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   Kiln.Client; the server's record of the host's own game, machine slot 0). Before, a channel opened after the WELCOME
   reached the hosted server only once the server's channel table came back over the game's own connection, a frame
   the game's receive loop could free (EMBER: `SendToServer` false for 16 to 20 s after entering a hosted world).
+
+### Padding
+The game's transport pads every frame with zeros to a multiple of 4 bytes, and Kiln cuts that only from a message sent in
+several frames. A message of one frame reaches your `OnRaw` handler, your codec or your `INetMessage<T>` with up to 3 zero
+bytes after your content, on a server and in a world the player hosts. Only the lab transport does not pad, so a lab peer
+never shows it. `RegisterJson` cuts it itself.
+
+- Know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as padding. Do
+  not ask for `r.End`, `r.Remaining == n` or `body.Length == n`: ask `r.Remaining >= n`, and after your content that
+  what is left is at most 3 bytes, all zero.
+- An optional last field (one added in a later version of your format): ask whether `r.Remaining` holds its size, not for
+  `!r.End`. A field of 3 bytes or less can still be read out of the padding, so let zero mean that it is not there, or
+  send a flag or a length before it.
+
+```csharp
+public static Move Decode(ref NetReader r)
+{
+    var move = new Move(r.Int32(), r.Single());
+    var rest = r.Rest();   // the transport's padding, if any
+    if (rest.Length > 3 || rest.IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("trailing bytes");
+    return move;
+}
+```
 
 ## Peers and events
 - `Network.Peers` (server): every connected machine, Kiln or not. `NetPeer`: `Name`, `Player` (entity), `AccountId`,
@@ -451,8 +475,19 @@ works and it's treated like the Kiln client below. Not run on a real older clien
 
 **A Kiln client that lacks a template.** The same crash would hit it, in two ways. Both are covered:
 1. *A `clients: "kiln"` clone already live when it joins.* Its definition comes over the content sync, after replication
-   has started. So Kiln-only entities are held back from every Kiln client too, until it acknowledges its content state
-   (or `definitionsWaitSeconds`, default 5, runs out). Then what was held goes out, and the entity arrives after its template.
+   has started. So Kiln-only entities are held back from every Kiln client too, until it has applied its content state. Then
+   what was held goes out, and the entity arrives after its template. The wait is limited:
+   - A client that answers nothing, or that failed or refused the state and stays connected, gets them after
+     `definitionsWaitSeconds` (default 5).
+   - A client whose world doesn't run yet answers "deferred": it has the state and applies it once its world runs. From that
+     answer it has 120 s, so a slow load doesn't build the entity with the client's own template values, which it would
+     keep. A newer state deferred too doesn't restart the 120 s. If it then fails or refuses the state, the 5 s count again
+     (from the join, so they are usually over). A "deferred" that only comes after the 5 s changes nothing.
+
+   Nothing on the client waits for what is held: kiln.net queues nothing for a held entity, it only keeps the entity's id and
+   sends it whole later, so the loading screen ends as usual. Entities of the game's own templates are not held back, even
+   when the server changed a template's values. A held entity lives on the server all the same: a hostile one could reach the
+   player before they see it. While the game loads there is nothing to see anyway, and it answers right after its world starts.
    Why this and not asking again afterwards: nothing reaches the client early, so there's nothing to undo. Asking again would need
    the server to forget, for one entity, that it had already sent it, and the game has no such step.
 
@@ -461,7 +496,8 @@ works and it's treated like the Kiln client below. Not run on a real older clien
    spawned in the first step the template exists. Entities of the templates it already had keep going out. The server builds a content state with the
    new template within a second. Only an ack of the state it serves now clears the client again; an ack of an older state, from
    before the template, doesn't. Then the kept entities go out. Without the content channel (an older Kiln) there's nothing to
-   wait for, and they go out at Kiln.Network's next tick. A client that doesn't ack gets them after `definitionsWaitSeconds`.
+   wait for, and they go out at Kiln.Network's next tick. A client that doesn't ack gets them after `definitionsWaitSeconds`
+   (120 s after a "deferred" answer).
    kiln.log: `net: peer 0x.. (slot N): entity E of the Kiln template <guid>, added after its last content ack, waits for its next
    one`, then `net: peer 0x.. cleared again: ... 1 kept-back entity goes out`.
 2. *A template it won't ever have*: a `clients: "mod"` mod it lacks, let in by a `modSync` set to `warn` or `off`. The client's guard drops the create
@@ -470,6 +506,10 @@ works and it's treated like the Kiln client below. Not run on a real older clien
    **What the player sees:** that NPC, marker or creature isn't there, with no message at that moment. An entity of a Kiln-only template the client does have
    is logged once per template: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`. The Kiln menu's Network tab already
    lists `server mod not on this client: <mod>`. Later updates of the entity are discarded without a log line.
+3. *A block of a mod both sides have, left out on the client only* (since 0.2.0-dev.33.31, [modding/blocks.md](modding/blocks.md#a-broken-block-is-left-out-the-mod-goes-on)):
+   the join doesn't compare `assets/cooked`, so nothing is said at it; the client's own kiln.log has the line about the block. The server's templates reach the client as
+   content, so most often it has the template and lacks the model or the animation graph: it draws no body, or one that doesn't move, and doesn't crash (read in the
+   client's code, docs/re/models.md "A model or graph that isn't there"; not seen in a running game). Without the template it is case 2.
 
 If the guard's hook doesn't resolve on a build, the client behaves as before (this crash) and kiln.log says
 `net: no guard on the game's create path on this build`.
@@ -604,6 +644,27 @@ peer and its holder (`admission: proved peer lab-5 (0x80000005) held by …`). T
 Kiln-only entities until a client's content ack) is not admission: the page lists the peers that wait for it, and it
 works as described above.
 
+## Without the mod on the server (since 1.0)
+A channel can ask to reach the other players when the server cannot take it: `channel.UseHiddenLines()`. It applies on a
+server **without Kiln**, and on a Kiln server **without this channel**. Then:
+- `SendToServer` sends the message to every other player who has the mod, over [hidden chat
+  lines](services/chat.md#hidden-lines-since-10); the server only passes the lines on. It answers false when it could
+  not queue it: not in a world, too big, too many waiting, or a game build without hidden lines.
+- On the other games the message's handler runs if it is registered for a client (`ToClient` or `Both`), with
+  `NetContext.OverHiddenLines` true and `NetContext.Player` the sending player (`EntityId.None` when that game does not
+  know it). Handlers written for the server run nowhere, and `Network.ServerReady` is not raised: react to
+  `Network.ServerVanilla` for the mod's own "no server half" state.
+- `ctx.Reply` to such a message goes to every player.
+- On a server that has the channel nothing changes, and **messages from hidden lines are ignored**, so no player can send
+  what the server would.
+
+Read `channel.UsesHiddenLines` (asked), `channel.SendsOverHiddenLines` (in use now) and `HiddenLines.Status`.
+
+**Trust nothing that comes this way.** Another player's game sent it, and any program on their PC can send its own;
+every player's computer gets every line. Send nothing private. A message and its header (the channel's name and version)
+fit 4096 bytes, and a game sends only a few lines a second (about 150 bytes each), so this suits a ping or a small state,
+not bulk data. A player without the mod sees what the [hidden lines page](services/chat.md#hidden-lines-since-10) says.
+
 ## The contract (dev.27)
 
 Kiln.Network follows [the API contract](modding/contract.md).
@@ -615,7 +676,7 @@ Kiln.Network follows [the API contract](modding/contract.md).
   `Network.Kick` throws `KilnUnavailableException` naming `players.kick` (dev.27).
 - **Sides and threads.** `[ServerOnly]`: `Peers`, `PeerOf`, `Kick`, `ServerId`, `ServerName`, `Advertised`,
   `RefreshRequired`, `NetChannel.SendTo(EntityId, ...)`, `SendToAll`, `SendNear`. `[ClientOnly]`: `Server`,
-  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendToServer` (also `[AnyThread]`, as the
+  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendsOverHiddenLines`, `NetChannel.SendToServer` (also `[AnyThread]`, as the
   remarks say). `[TickThreadOnly]` where the code checks it: `NetChannel.SendNear`, `ConfigSync.CheckRoundTrip`.
   **Not marked:** the server's other sends, which the remarks ask for on the tick thread but which do not check it: a
   mark would give code that works today a new analyzer warning.
@@ -668,7 +729,8 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
   `SteamMessages.Available` says whether it works now; `SteamMessages.Status` never throws. `Open` throws
   `KilnUnavailableException` only when the row is unavailable (safe idle, kiln-net.dll not started, steam_api64.dll or an
   export missing) or this Kiln has no Steam messages; while it is pending a lease opens and answers `SteamNotReady`.
-- **Threads.** Every member: any thread, never waits.
+- **Threads.** Every member: any thread, never waits. After the game begins to close Steam, calls answer as when Steam is
+  not there (`ClosedForExit`) without calling Steam.
 - Tested: `managed/tests/Kiln.Network.Tests/SteamMessagesTests.cs` over a fake kiln.net; the native side's host tests and
   a two-process test over a stand-in Steam library. Not run with real Steam yet.
 
@@ -684,7 +746,7 @@ applies nothing by itself: **a request is written only when a server-side mod ca
 `Refuse(reason)` vetoes it. An accepted request runs under the accepting mod's owner at the next Gate turn, exactly like
 that mod's own write, and reports name it `client:<account id> via <mod>`. The client's ticket gets the outcome:
 `APPLIED`, `CLAMPED` (a hold changed it), `REFUSED` with the reason (`gate:server_owned` when no mod accepted it,
-`gate:refused_by:<mod>: ...`, the Gate's own refusals), or `UNCERTAIN` when the server's Gate gave none within 10 s.
+`gate:refused_by:<mod>: ...`, the Gate's own refusals), or `UNCERTAIN` when the server's Gate gave none within 12 s.
 
 ```csharp
 [Subscribe]
@@ -764,7 +826,10 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   for a 33.x client says it once per player. Between two 1.0 sides the same pack goes in parts.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
-- Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
+- Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary
+  channels allow up to 3 zero bytes after their content, and a mod's own format has to ("Padding" above). Since
+  0.2.0-dev.33.34 a one-frame message of exactly a size limit is no longer dropped for its padding, and the handler gets
+  it cut to the limit.
 - Frames up to kiln.net's `max_frame` (8000 bytes, under the game's 8192 per message on channel 12). Bigger messages
   are split into FRAGMENT frames and reassembled.
 - `maxMessageBytes` (default 256 KiB) is the largest message in either direction. A channel can set a smaller limit.
@@ -817,13 +882,15 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   "kickReason": 1,            // the game's login error shown to refused players (1 Version, 5 Generic)
   "handshakeTimeoutSeconds": 20,  // in game without a HELLO, only on a build without the gate
   "vanillaHoldSeconds": 5,        // finished loading without proof of Kiln: how long it waits to be judged (1..20)
-  "definitionsWaitSeconds": 5,    // Kiln-only entities wait this long for a Kiln client's content ack (1..30)
+  "definitionsWaitSeconds": 5,    // Kiln-only entities wait this long for a Kiln client's content answer (1..30);
+                                  // 120 s, fixed, for one that answered "deferred" (its world doesn't run yet)
   "maxMessageBytes": 262144,
   "messagesPerSecond": 200,
   "bytesPerSecond": 524288,
   "floodKickDrops": 2000,
   "labPort": 0,               // LAB ONLY: UDP 127.0.0.1:<port> for tools/nettest's fake clients
   "receiveBudget": true,      // dedicated server: end the game's receive step after 512 packets or 25 ms (below)
+  "receiveStore": true,       // a player's game: 8 MiB for received messages instead of the game's 1 MiB (below)
   "serverId": null,           // default: kiln/data/kiln-network/server-id (generated once, "srv-" + 12 hex)
   "serverName": null,         // default: enshrouded_server.json name
   "modpack": null,            // {url, sha256, name?, version?, size?}: where players get the mods (launcher publish)
@@ -832,6 +899,23 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 ```
 The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/config`, or the active profile's
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
+
+## The store for received messages on a player's game
+Since 0.2.0-dev.33.35 (docs/re/network.md "The store for received messages"; not yet seen in a real game):
+- The game keeps messages it received and has not read yet in **1 MiB** on a player's game (a dedicated server: 50 MiB)
+  and reads them on its main thread. When a join keeps that thread busy for a few seconds the server's first messages
+  fill it, and the game drops the rest until it reads again (`[session] Drop received message! Out of Memory`).
+- kiln.net makes it **8 MiB** (sigdb feature `net.receive_store`), when it finds exactly the game's 1 MiB. Another size,
+  set by somebody else, stays. It is 7 MiB more of the game's 210 MiB permanent heap. By players' logs 6 to 9 MiB of that
+  heap stay free with it; where less than 4 MiB would, the store stays 1 MiB. kiln.log says once which it was.
+- In a world of your own the same store holds what the players who joined you send. Your own game's messages to that world
+  don't go through it.
+- `"receiveStore": false` in network.json (or `KILN_NET_RECEIVE_STORE=0`) leaves the game's 1 MiB; read when kiln.net
+  loads.
+- When the game refuses a message all the same, kiln.log warns once per world, with how long the game's main thread had
+  stood still and the longest Kiln step in that time (which need not be the cause): `net: the game refused messages: its
+  store for received messages (8 MiB) was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per
+  channel, 64 ticks of world updates) still drop world updates.
 
 ## The game's session watch and the receive budget
 Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):

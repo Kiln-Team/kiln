@@ -19,8 +19,10 @@ public sealed record PlayerAnimPose(string Name)
     /// <summary>The clips it mixes, instead of one <see cref="Clip"/>.</summary>
     public PlayerAnimBlend? Blend { get; init; }
 
-    /// <summary>Seconds it blends in over, 0 to 5.</summary>
-    public float BlendIn { get; init; } = 0.15f;
+    /// <summary>Seconds it blends in over, 0 or more (known to work up to 5). Without it 0.15; a pose with <see cref="Sync"/>
+    /// has no fade without it.</summary>
+    public float BlendIn { get => _blendIn ?? (Sync ? 0f : 0.15f); init => _blendIn = value; }
+    private readonly float? _blendIn;
 
     /// <summary>Repeats the clip, as every pose did before. False: it plays once and stays at its last frame until the mod
     /// releases it (its lease stays <see cref="AnimationPlaybackStatus.Playing"/>). Such a pose is always
@@ -34,6 +36,21 @@ public sealed record PlayerAnimPose(string Name)
     /// that repeats for more than a day and a half without a new start begins to move in steps of 8 ms. Needs capability
     /// <c>anim.pose_numbers</c>; without it the clip stands at its first frame, or plays by itself where Kiln knew it at boot.</summary>
     public bool Timed { get; init; }
+
+    /// <summary>Takes over the place in the stride: the pose begins as far through its clip as the pose before it was through
+    /// its own. While the two are being faded, neither moves on: such a pose has no fade unless you give it a
+    /// <see cref="BlendIn"/>, and one over 0.1 s is said in the log. For gaits that change while the body keeps running, put
+    /// them into one pose and blend them by a number (<see cref="Blend"/>). The code form of <c>"sync": true</c>; false, as
+    /// without it, the clip begins at its start. It is the pose that begins that says so, whatever it comes from: out of a game
+    /// state or a pose that plays once it begins anywhere in its clip. Only for a clip that repeats at each screen's own time:
+    /// with <see cref="Timed"/>, or with <see cref="Loop"/> false, the pose is refused. Since 0.2.0-dev.33.31.</summary>
+    public bool Sync { get; init; }
+
+    /// <summary>The pose is for the villagers too (<see cref="PlayerAnimState.Villagers"/>): Kiln adds it to the villagers'
+    /// graph beside <c>Hit_FullBody</c>, which stands there for the player's <c>Parry_FullBody</c>. A villager plays it with
+    /// a sequence: <see cref="ActorAnimations.DefineSequence"/> with the pose's GUID, then
+    /// <see cref="ActorAnimations.Play"/>. The code form of <c>"villagers": true</c>. Since 0.2.0-dev.33.33.</summary>
+    public bool Villagers { get; init; }
 
     internal bool Clocked => Timed || !Loop;
 }
@@ -51,7 +68,7 @@ public sealed record PlayerAnimBlend
     /// <summary>Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.</summary>
     public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. Four deep at most.</summary>
+    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own (known to work up to 4 deep; 8 at most).</summary>
     public IDictionary<string, PlayerAnimBlend> Nested { get; init; } = new Dictionary<string, PlayerAnimBlend>();
 
     /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
@@ -138,7 +155,7 @@ public static unsafe partial class PlayerAnimStates
     /// <param name="pose">The pose.</param>
     /// <exception cref="ArgumentNullException">An argument or one of its texts is null.</exception>
     /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>, or
-    /// <see cref="PlayerAnimPose.BlendIn"/> is outside 0 to 5.</exception>
+    /// <see cref="PlayerAnimPose.BlendIn"/> is negative or not finite.</exception>
     [BootThreadOnly]
     public static PlayerAnimDefineResult DefinePlayerPose(BootContext boot, PlayerAnimPose pose)
     {
@@ -163,12 +180,13 @@ public static unsafe partial class PlayerAnimStates
 
     private const string PoseLike = "SM_Main/Parry_FullBody";
 
-    private const int BlendDepth = 4; // playerstates.BLEND_DEPTH
+    private const int BlendDepth = 8; // kBlendDepthMost of the native side: the game's pose stack has a fixed end
 
     // What the JSON for the native side cannot carry; the native side checks the rest. The depth also ends a blend that holds itself.
     private static string? Wrong(PlayerAnimBlend? blend, string at, int depth)
     {
-        if (depth > BlendDepth) return $"{at}: blends go {BlendDepth} deep at most";
+        if (depth > BlendDepth)
+            return $"{at}: blends go {BlendDepth} deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end";
         if (blend is not { Clips: { } clips, Nested: { } nested }) return $"{at}: a blend, its Clips or its Nested is null";
         if (blend.Smoothing is { } smoothing && !double.IsFinite(smoothing)) return $"{at}: smoothing: -1 (none) or more, and finite at game precision";
         foreach (var (value, inner) in nested)
@@ -195,6 +213,8 @@ public static unsafe partial class PlayerAnimStates
             w.WriteNumber("blendIn", pose.BlendIn);
             if (!pose.Loop) w.WriteBoolean("loop", false);
             if (pose.Timed) w.WriteBoolean("timed", true);
+            if (pose.Sync) w.WriteBoolean("sync", true);
+            if (pose.Villagers) w.WriteBoolean("villagers", true);
             w.WriteEndObject();
             w.WriteEndObject();
         }

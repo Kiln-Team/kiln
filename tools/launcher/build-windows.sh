@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Cross-builds the Kiln Launcher for Windows from Linux: NSIS installer via cargo-xwin.
 #   tools/launcher/build-windows.sh [--debug] [--selftest] [--webview bootstrapper|skip] [--runtime ZIP|none] [--version V]
-#                                   [--python DIR|none] [--config JSON|FILE]... [--nexus]
+#                                   [--python DIR|none] [--config JSON|FILE]... [--nexus] [--bundle-only PROGRAM]
 # --nexus: the Nexus Mods build: no self-update at all (cargo --no-default-features drops the self-update feature and
 #   tauri-plugin-updater, and every other default feature is turned back on; src-tauri/tauri.nexus.conf.json drops the
 #   updater key from the config). Output in bundles/windows-nexus/. docs/kiln/launcher/releasing.md, "The two builds".
+# --bundle-only: compiles nothing: packs PROGRAM, a kiln-launcher.exe as it was compiled with the same options (as build-linux.sh).
 # --version: the launcher's version (a release: tools/release/version.sh). --config: more Tauri config to merge, in order
 #   (a release passes bundle.windows.signCommand when it signs with Authenticode).
 # --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree; --selftest ships none. A
@@ -20,6 +21,8 @@
 #   and current Windows 10 ship WebView2). --selftest builds with skip, so the Wine run downloads nothing.
 # Needs: cargo-xwin (MSVC CRT/SDK cache in ~/.cache/cargo-xwin), clang/lld, makensis + Tauri's NSIS bundle
 # (~/.cache/tauri/NSIS; Tauri downloads it on first use).
+# KILN_SETUP_STORE_RUNTIME=0: the setup compresses the runtime zip again, as before. Otherwise it is stored as it is
+#   (nsis-store-runtime/makensis): about 100 s less packing, a setup about 2.5 % larger.
 # --selftest: afterwards installs the setup into a scratch Wine prefix ($KILN_OUT/wine-pfx) on a private Xvfb display
 #   (nothing appears on the desktop), runs `kiln-launcher.exe --selftest --out` there and prints the result. The
 #   WebView2 UI does not run under Wine; the selftest covers the Rust side.
@@ -36,6 +39,7 @@ runtime=
 python=
 extra=()
 nexus=0
+program=
 source "$here/shipped-runtime.sh"
 while (($#)); do
   case $1 in
@@ -47,10 +51,18 @@ while (($#)); do
     --runtime) runtime=$2; shift 2 ;;
     --python) python=$2; shift 2 ;;
     --nexus) nexus=1; shift ;;
+    --bundle-only) program=$2; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 ((selftest)) && runtime=${runtime:-none} python=${python:-none}
+if [[ -n $program ]]; then
+  [[ -f $program ]] || { echo "--bundle-only: no program at $program" >&2; exit 2; }
+  # (Tauri writes the kind of package over this mark: build-linux.sh)
+  grep -aq __TAURI_BUNDLE_TYPE_VAR_UNK "$program" || {
+    echo "--bundle-only: $program is not a launcher as it was compiled (no free mark for the kind of package): build without --bundle-only" >&2; exit 2; }
+  program=$(realpath "$program")
+fi
 [[ $python == none && ${KILN_RELEASE_BUILD:-} == 1 ]] && { echo "--python none: a release build ships the pinned Python" >&2; exit 2; }
 # the Nexus Mods build: no self-update feature and no updater key in the config (its config goes last)
 runner_args=()
@@ -89,7 +101,15 @@ if [[ -z ${NSIS_PATH:-} && ! -d /usr/share/nsis/Plugins/x86-unicode ]] && makens
     if [[ -d $d/Plugins/x86-unicode ]]; then export NSIS_PATH=$d; echo "NSIS plugins: $d"; break; fi
   done
 fi
-bun x tauri build "${profile[@]}" --runner cargo-xwin --target "$target" --bundles nsis --config "$config" "${extra[@]}" "${runner_args[@]}"
+if [[ $runtime != none && ${KILN_SETUP_STORE_RUNTIME:-} != 0 ]] && KILN_MAKENSIS=$(command -v makensis); then
+  export KILN_MAKENSIS PATH="$here/nsis-store-runtime:$PATH"
+fi
+if [[ -n $program ]]; then
+  install -D -m 755 "$program" "$CARGO_TARGET_DIR/$target/$kind/kiln-launcher.exe"
+  bun x tauri bundle "${profile[@]}" --target "$target" --bundles nsis --config "$config" "${extra[@]}"
+else
+  bun x tauri build "${profile[@]}" --runner cargo-xwin --target "$target" --bundles nsis --config "$config" "${extra[@]}" "${runner_args[@]}"
+fi
 out=$KILN_OUT/bundles/$variant
 mkdir -p "$out"
 rm -f "$out/"*.sig

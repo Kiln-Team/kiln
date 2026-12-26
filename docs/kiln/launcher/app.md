@@ -1,7 +1,8 @@
 # Kiln Launcher app
 
-The desktop app in `launcher/`: React 18 + TypeScript + Vite (bun) in a Tauri 2 shell (`launcher/src-tauri`, crate
-`kiln-launcher`) on `crates/kiln-manage`. Contracts: [contracts.md](contracts.md) (formats, section 9 commands, section 10
+The desktop app in `launcher/`: React 18 + TypeScript + Vite (bun) in a Tauri 2 shell (`launcher/src-tauri`: the program
+`kiln-launcher`, a few lines, and its library `kiln-launcher-lib` in `src/`, the same for every build:
+[releasing.md](releasing.md), "The two builds") on `crates/kiln-manage`. Contracts: [contracts.md](contracts.md) (formats, section 9 commands, section 10
 events). Design system: [design-system.md](design-system.md).
 
 **A build with Nexus off** (`KILN_NEXUS_ENABLED=0`, `app_info.nexusEnabled` false): Catalog, Nexus account/settings and
@@ -239,7 +240,10 @@ text is about Kiln's own kind it says "Kiln mods".
   (`library_remove` past exactly the users `library_users` named; another profile that lists it is named in the
   confirmation and shows it as missing). One click with a plain confirmation; Settings "Type a mod's name to remove it"
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
-  typed confirmations. Refused while the game runs. **"Remove its settings too"** (0.2.0-dev.30): a
+  typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
+  `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at
+  once and names them, where the dialog asks first; `--settings` is the checkbox below; [../kilnctl.md](../kilnctl.md)).
+  **"Remove its settings too"** (0.2.0-dev.30): a
   checkbox in the dialog, unchecked each time it opens, with a warning that some mods store progress in their settings
   files. Kiln backs up the files before removing them. Unchecked, the settings stay where Kiln keeps them, and adding the
   mod again brings them back (a removed mod's kept config files show in the Configs window as "Not installed", read-only, where they can be cleared: below). Checked, `library_remove` gets `settings: true`, and with the mod's last Library version
@@ -434,26 +438,35 @@ the game loads only the ones a cook on this PC made ([../modding/cooking.md](../
 them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in the background since 0.2.0-dev.33.29,
 `kiln_manage::cook_ahead`, `commands/cook_ahead.rs`):
 
-- **When a mod is installed, in the background** (0.2.0-dev.33.29). One worker for each game cooks what is due, one mod
-  after the other, at low priority (Linux: nice 19 and idle I/O, Windows: below-normal priority class, the tools and all
-  they start), whatever page is open. It reads the plan again after each mod, so a mod added meanwhile joins, and one
-  removed, switched off or replaced drops out. It is woken by the watcher when the game's profile or its Kiln changed
-  (whoever wrote it), when the game's exe changed (a game update), when a game ended and at the launcher's start, and
-  by the window coming to the front, at most every three minutes (mods copied in from outside). Nothing due: nothing
-  is shown, and an unchanged game (names, sizes and write times of what the plan reads) is not even locked. It shows one
-  task, "Cook mods in the background" (kind `cook_ahead`, stage `<game>/<mod>`), and the mod's row shows "Cooking"
-  with the task's small progress; nothing comes in front. While Steam updates the game nothing is cooked, and a cook
-  that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well while
-  another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod folder.
-- **It gives way.** It holds the game's lock only for the mod it cooks, and nobody waits for it or is refused because of
-  it. Whoever wants the game's lock (a start without mods, a Kiln install, update, rollback or uninstall, a repair), a
-  mod's folder, the data folder's quick lock (an add), a mod's removal or the data folder itself (a move) asks it off
-  first (`kiln_manage::give_way`, lock files in the system's temp folder, so `kilnctl` and `kiln cook` ask it too): the
-  tool stops, the mod keeps the cooked files, receipts and record it had, and the round runs again a moment later. A
-  game that starts stops it the same way, and it goes on after the game ended. Its task's Cancel stops it; that game's
-  cook then waits for the next Play or the next change. While it waits the task says so (its stage is then `<game>/`,
-  so no row says "Cooking"). Closing the launcher, or its restart into an update, ends the tools first, and nothing
-  half done counts.
+- **When a mod is installed, in the background** (0.2.0-dev.33.29). One worker for each game cooks what is due side by
+  side (`kiln_manage::cook_pool`), smallest mods first so a small mod never waits behind a large one, while keeping the
+  result in profile order. Every cook running on the PC (mod cooks, model helpers, and the compiled clip helper) shares
+  one pool of places: half the machine's threads at lowest priority (Linux: nice 19 and idle I/O; macOS: nice 19 and
+  throttled disk I/O; Windows: below-normal priority class, the tools and all they start), capped at two places when
+  another game keeps the PC more than half busy. 8 GB PCs and the Steam Deck cook one or two mods at a time in the
+  background, and a second concurrent mod starts only when its estimated peak fits in available memory above reserve. It
+  reads the plan again after each batch, so a mod added meanwhile joins, and one removed, switched off or replaced drops
+  out. It is woken by the watcher when the game's profile or its Kiln changed (whoever wrote it), when the game's exe
+  changed (a game update), when a game ended and at the launcher's start, and by the window coming to the front, at most
+  every three minutes (mods copied in from outside). Nothing due: nothing is shown, and an unchanged game (names, sizes
+  and write times of what the plan reads) is not even locked. It shows one task, "Cook mods in the background" (kind
+  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Cooking" with the task's
+  small progress; while several mods cook at once the task shows a steady count ("Cooking N mods (done of total done)")
+  whose percentage never moves backwards; nothing comes in front. While Steam updates the game nothing is cooked, and a
+  cook that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well
+  while another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod
+  folder.
+- **It gives way.** It holds the game's lock for the round while its mods cook, and nobody waits for it or is refused
+  because of it. Whoever wants the game's lock (a start without mods, a Kiln install, update, rollback or uninstall, a
+  repair), the data folder's quick lock (an add, a mod's removal, a pack/sync/upload reading the Library) or the data
+  folder itself (a move) asks all running background cooks there off first (`kiln_manage::give_way`, per-user lock files
+  in the system's temp folder, so `kilnctl` and `kiln cook` ask them too). Asking for one mod's folder alone (for
+  example opening a mod's folder or file, or `kiln cook` on that folder) stops only that mod while the other mods in the
+  batch keep cooking: the stopped tool exits, the mod keeps the cooked files, receipts and record it had, and the next
+  round cooks it again a moment later. A game that starts stops it the same way, and it goes on after the game ended.
+  Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
+  waits the task says so (its stage is then `<game>/`, so no row says "Cooking"). Closing the launcher, or its restart
+  into an update, ends the tools first, and nothing half done counts.
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
   then ended in an error (its record could not be written: a full disk, a folder that cannot be written) is not
@@ -464,8 +477,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   "Updating a pack without the game" below); so does Launch in a server's modpack offer (`ModpackOffer.tsx`), which starts the
   modpack's profile the install made active (0.2.0-dev.32.25: installed while the game ran, the offer takes the mods and
   the profile without loading it, `activate: false`, and says so; Launch loads it after a save backup, then starts). Where
-  the background cook runs, Play joins it: it waits for the rest of it with the progress it has, cooks nothing a second
-  time, and says what could not be cooked itself (`cook::cook_due_after`). The cook first writes the active profile again when it changed since its activation
+  the background cook runs, Play joins it and locks `play` beside the shared places so running cooks open up to all
+  threads but one at normal priority (8 GB PCs cap Play at 3 mods at once and Steam Deck at 4 so Play does not swap):
+  it waits for the rest of the running round with its progress, cooks whatever remains side by side without cooking
+  anything a second time, and says what could not be cooked itself (`cook::cook_due_after`). The cook first writes the active profile again when it changed since its activation
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
@@ -476,6 +491,19 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   that cook made (its receipt in `kiln/state/cook-receipts` says). That rule is one function, `cook::needs_cook`; the
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
+- **One cook of a game at a time** (0.2.0-dev.33.31, `kiln_manage::cook_turn`). A `cook_run` asked for while another one
+  of the same game runs (Play during a "Cook again", "Cook again" during Play's cook) does not fail on the game's lock: it
+  waits, shows the running cook's progress, gets its result and cooks only what is left (a mod that failed there is not
+  tried again at once; "Cook again" answers with its own mod only, with the running cook's result when that just made
+  it). A waiting Play goes before a waiting "Cook again", which also waits from a Play being pressed until Steam was
+  asked. `boot_snapshot_run` (play once) and the Kiln install a start needs first (a part a mod asks for, the launcher's
+  own Kiln after a test build: `runtime_install` with `forStart`) wait the same way; an install the player asks for by
+  itself is refused after ten seconds, as before. While another program holds the lock (kilnctl, `kiln cook`, a second
+  launcher) the task says "Waiting for the launcher's other work" at once and tries again until the lock is free or the
+  task is canceled. A Cancel while Play waits cancels that start, and the cook that runs goes on; once Play's own cook
+  runs, a Cancel stops that cook and the start goes on, as before. A game updated during the wait is cooked for the build
+  it has then. "Cook again" on a mod whose cook is current cooks nothing
+  on that press: the notice says so, and its "Cook anyway" cooks it.
 - **The game data for OnBoot mods** (dev.28, `kiln_manage::boot_snapshot`, `shell/bootSnapshot.ts`): Play's
   `cook_run` then makes the snapshot of the game's data that `Mod.OnBoot` reads, when an enabled Kiln mod of the start
   has `"boot": true` or `"required"` in its kiln.mod.json (a server leaves out client-only mods). Once per game build:
@@ -496,8 +524,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose
   cooked files no receipt lists (an older Kiln's cook) is due too.
-- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then the task with "Cooking <mod> (i of n)" and each
-  line the tools print, then "Starting" as before. Nothing is said when nothing needs a cook.
+- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then one task showing "Cooking <mod> (i of n)" and
+  each line the tools print when one mod cooks, or a steady count ("Cooking N mods (done of total done)") whose
+  percentage never moves backwards while several cook at once, then "Starting" as before. Nothing is said when nothing
+  needs a cook.
 - **Never stuck.** Each tool runs within limits: 30 minutes for one recipe, 10 minutes without a line, 2 minutes for a
   check. One that passes a limit is stopped with every process it started (its process group; on Windows its job), its
   mod is reported as not cooked, and the next mod and the start go on. The task's Cancel stops the tool that runs the
@@ -543,8 +573,8 @@ local server's mods (a server sync copies a mod without `assets/cooked`; `kiln c
 From Play to the game's main menu the launcher shows one bar for the whole start, the step it is on, and how long it
 still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin` and `launch_progress`).
 
-- **The steps.** First the launcher's own: `cook` (the mods that need a cook, one after the other: the mod's name and
-  the tool's current line), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
+- **The steps.** First the launcher's own: `cook` (the mods that need a cook, side by side when several are due: the
+  mod's name and the tool's current line for one mod, or the steady parallel count for several), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
   start where the boot game-data tool builds a snapshot, from its line that a build begins to its end, with the
   tool's current line; a start whose snapshot is there, or that needs none, never shows it; with no earlier start
   that had it, its usual time is its known cost, 60 s), `profile` (the active profile checked or written again, the
@@ -809,8 +839,9 @@ bun run test:schema                 # schema/tests/*.mjs (profile, closed-DLL an
 bun run test:smoke                  # Playwright, mock mode; screenshots to .out/launcher/shots/ (KILN_DEV_PORT: another port)
 bun run build:admin-ui              # the admin pages' package @kiln/admin-ui into packages/admin-ui/dist (admin-pages.md)
 bun x playwright test tests/catalog.spec.ts   # the catalog, desktop and Deck (?nexus=free|premium|nokey)
-CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher
-CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher --no-default-features   # the Nexus Mods build (no self-update)
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher-lib -p kiln-launcher-update   # the backend, the self-update
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher        # the direct program (its config, --selftest, --mcp)
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher --no-default-features --features sfi   # the Nexus Mods program
 tools/launcher/fetch-editor-assets.sh   # dev: local editor game assets for the vite dev server (gitignored)
 ```
 Test runs against game copies: `KILN_DATA_DIR=<scratch>` and `KILN_STEAM_ROOTS=<fake Steam root>` keep the app away
@@ -861,7 +892,7 @@ manually. Sources, channels, versions, keys and the release steps: [releasing.md
 `src/components/UpdateSettings.tsx`.
 
 The Nexus Mods build has none of it ([releasing.md](releasing.md), "The two builds"): built without the cargo feature
-`self-update` (no updater plugin, no `selfupdate/`, no feeds) and with `src-tauri/tauri.nexus.conf.json` (no updater
+`self-update` (it links no updater plugin, no `selfupdate/`, no feeds) and with `src-tauri/tauri.nexus.conf.json` (no updater
 key); `app_info.distribution` is "nexus" and the `update_*` commands answer `disabled`. The UI reads the distribution
 (`useDistribution()`, `src/api/distribution.ts`): no header word or notice, no update feed, no Settings > Updates
 controls, no Check now; Settings > Updates and About show "New versions: Nexus Mods", Deck Settings a "New versions"
@@ -1228,7 +1259,7 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   once and into `launcher.log` when it opens (`flush_early_log`; a start that restarts or quits before that leaves them
   on stderr only; a start waiting for another launcher writes them at once, see "Kiln Launcher is already running"). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
   why, the sticky marker's sentence); `app_info.render.dmabuf` has the same for the UI.
-- **Tests**: `cargo test -p kiln-launcher render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
+- **Tests**: `cargo test -p kiln-launcher-lib render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
   only: `KILN_LAUNCHER_TEST_WITHHOLD_READY=gpu|software|all` ignores `app_started` in that mode, so the fallback can be
   watched on a machine that renders (on a private Xvfb display); `KILN_LAUNCHER_TEST_EXIT_AFTER_WINDOW=dmabuf|all` ends
   the process 2 s after the window was made without exit handlers (`dmabuf`: only a start that uses the DMA-BUF
@@ -1300,10 +1331,10 @@ only SIGTERM ended it).
   (no bar), now for the same 5 minutes as a Kiln start (it was 2), so Play is not offered while the backend would
   refuse it. The update's restart waits for a Vanilla start too, as the window's notice already did (the browser
   mock's too: `mockStartTracked`).
-- **Tests**: `cargo test -p kiln-launcher --lib webproc` (the retry window, the close decisions, the line, `/proc`
+- **Tests**: `cargo test -p kiln-launcher-lib --lib webproc` (the retry window, the close decisions, the line, `/proc`
   parsing); `bun test unit/close-guard.test.ts unit/startProgress.test.ts unit/update-apply.test.ts` (the answer before
   any question, the unsaved report, the seeded wait and its mode, the refusal told apart, Later);
-  `cargo test -p kiln-launcher --lib guard_tests` (the hold of either kind and when it ends, launch_begin's second
+  `cargo test -p kiln-launcher-lib --lib guard_tests` (the hold of either kind and when it ends, launch_begin's second
   check, `game_running` first); `bun test unit/vanilla-guard-mock.test.ts` (the mock's restart waits for a Vanilla
   start); Playwright
   `tests/vanilla-guard.spec.ts` (a reload during a Vanilla start's wait for Steam shows the wait, not Play; a refused
@@ -1374,7 +1405,7 @@ helps there, and up to 31.13 the watchdog's restarts (and their sticky markers) 
   stack, the verdict and the next step), and one per choice (what was seen, the player's choice and, for the fix, what
   was moved where and how `fc-cache -r` went). The hint's text goes to stderr and `message:` lines as every message's.
 - **Not on Windows or macOS**: `fonthang` is Linux only; the watchdog and the messages already were.
-- **Tests**: `cargo test -p kiln-launcher --lib fonthang` (the decision table on fake `/proc` trees, the parsers, the
+- **Tests**: `cargo test -p kiln-launcher-lib --lib fonthang` (the decision table on fake `/proc` trees, the parsers, the
   XDG folder as fontconfig reads it, the hint once per chain of starts, what each answer leads to, the fix against a
   temp HOME with a stand-in for `fc-cache` (also through a symlink), fc-cache failing or hanging, the hint's words); `--
   --ignored live_processes_follow_the_rules` runs the rules on real processes of the test's own (python3 spinning in
@@ -1520,7 +1551,7 @@ later), so Ubuntu 22.04 needs another file or none; it lets the launcher and the
 their own (Wine, Proton, the game) create user namespaces again, as they could before 24.04; it covers only
 `/usr/bin/kiln-launcher`, never the AppImage.
 
-**Tests**: `cargo test -p kiln-launcher sandbox::` (the decision with flags, the variable and the marker, nothing set
+**Tests**: `cargo test -p kiln-launcher-lib sandbox::` (the decision with flags, the variable and the marker, nothing set
 without a choice, the player's own variable, WebKit's rules by version, the bwrap path in a real libwebkit2gtk and in
 `KILN_TEST_WEBKIT_LIB`, the probe against fake bwraps (works, fails, missing, silent, hangs), the marker, the messages'
 words, the report's finding, the restart's arguments), `render::` (the restart a click asks for),
@@ -1569,7 +1600,7 @@ quarantine. If Kiln cannot verify the matching bundle, check the installed versi
 without `settingsFor` — the Mods list, details panel, load order, kept-version list in Settings, Deck screen and removal confirmations show
 each entry's real engine and ID (`Engine · id`) and state only what is known, without grouping, switching,
 removing, or inferring a settings/gameplay role from the name. Kiln never pairs by name
-or by archive. `kilnctl profile add` also uses installed pairs, respects persisted opt-outs and reports missing gameplay without prompting.
+or by archive. The Mods page in the game shows a pair as one row too (from Kiln 1.0): the gameplay mod's name and version, both engines, **Settings** for the Kiln package's settings, and the worse of the two states, naming the part that failed; either engine's filter and search find it. A settings package that is switched off leaves the row on with a note. `kilnctl profile add` also uses installed pairs, respects persisted opt-outs and reports missing gameplay without prompting.
 Activation warns about missing support and leaves your runtime choices alone.
 That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by
 default).
@@ -1697,7 +1728,7 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   the NSIS setup's and uninstaller's icon, and the Start menu and desktop shortcuts' (they point at the exe). The
   shortcuts carry the AppUserModelID `io.frostdev.kiln.launcher` (Tauri's NSIS template); main.rs gives the process
   the same one, so a pinned shortcut and the running window are one taskbar button.
-- **Tests**: `cargo test -p kiln-launcher --lib desktop::` (a temporary home: the entry, moving, someone else's entry,
+- **Tests**: `cargo test -p kiln-launcher-lib --lib desktop::` (a temporary home: the entry, moving, someone else's entry,
   removal, system folders refused; integrators: `DESKTOPINTEGRATION`, Gear Lever's entry through a linked home,
   another AppImage's entry, someone else's file kept, the XDG folders; the bundle's icon sizes; icon.ico's sizes).
   `bun test unit/settings-model.test.ts` covers the Settings line.
@@ -1761,7 +1792,7 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without
   notify-send and gdbus has no notifications, macOS neither. Then the row says why and its switch is off; closing quits as
   before and nothing is shown.
-- **Tests**: `cargo test -p kiln-launcher --lib tray:: notify::` (which systems have a tray, when a close hides, each event
+- **Tests**: `cargo test -p kiln-launcher-lib --lib tray:: notify::` (which systems have a tray, when a close hides, each event
   once, out of sight, the burst limit, the toast's constant script and escaped XML, the markup escaping, the waiting
   processes' limit, room and exit, the menu's words against en.json), `cargo test -p kiln-manage
   --lib launcher_peers` (the tray mark, a crashed launcher's mark), `bun test unit/tray-notify.test.ts
@@ -1788,6 +1819,7 @@ JSONC edits (comments kept, range refused); zstd round trip; where the runtime c
 and is this launcher's; nothing is downloaded); play-once render/decide/expiry; Z: path translation
 (not on Windows); on Windows profile activation with native paths in folders with spaces and non-ASCII names
 (profile.json, chain.ini [profile], UTF-8) and the process lookup by image path (+ the registry's Steam roots, listed).
+`versions`: the launcher's own version (what the self-update compares) and Kiln's; a release build fails when they differ.
 Exit 0 when every check passes; the JSON report lists each check with its detail. Release builds are GUI programs on
 Windows: `--selftest` attaches to the console it was started from, so `kiln-launcher.exe --selftest --out r.json` prints
 there too (cmd does not wait for GUI programs; `start /wait` does).

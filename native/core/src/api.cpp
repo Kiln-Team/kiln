@@ -21,6 +21,7 @@
 #include "image.h"
 #include "launch.h"
 #include "log.h"
+#include "native_mods.h"
 #include "packs.h"
 #include "profile.h"
 #include "progress.h"
@@ -28,12 +29,15 @@
 #include "progress_state.h"
 #include "registry.h"
 #include "sigdb.h"
+#include "start_guard.h"
 #include "config.h"
 #include "compat.h"
+#include "core_version.h"
 #include "tick.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_start_guard.h"
 #include "services/service.h"
 #include "tasks_host.h"
 #include "boot_internal.h"
@@ -325,6 +329,8 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // kiln.launch too (launch.h): the loaders read the frozen ShroudForge backend in their early phase, and in safe idle
     // it says why there is none. Only the core's own table: nobody publishes the name (register_published).
     if (sv(name) == KILN_LAUNCH_SERVICE) return min_version <= KILN_LAUNCH_VERSION ? launch::table() : nullptr;
+    // kiln.start_guard too: early native mods and plugins write their mods' starts down, before hooks are decided.
+    if (sv(name) == KILN_START_GUARD_SERVICE) return min_version <= KILN_START_GUARD_VERSION ? start_guard::table() : nullptr;
     // kiln.hooks is the one service early plugins may use before hooks are decided (hooks::serve_early; its `available`
     // flag says whether it is on, and boot clears it again in safe idle).
     // Only the core's own table, never a published one of the same name.
@@ -366,7 +372,7 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
-        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
+        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
         sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {
@@ -441,6 +447,11 @@ constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-ui takes Kiln.Host's word that an installed mod uses character overlays (GameplayBuildDemand.DemandOverlays), before
 // the game makes its shaders (since 1.0). Without it here the host gets null and no overlay is ever drawn.
 constexpr std::string_view kOverlayHostService = "kiln.internal.ui.overlay";
+// kiln-characters and kiln-time take Kiln.Host's word which reads of the game client an installed mod uses
+// (services/client_reads_internal.h, GameplayBuildDemand.DemandClientReads, since 1.0): without them those reads start with
+// a mod's first call, too late for the character picked in the main menu.
+constexpr std::string_view kClientReadsCharactersService = "kiln.internal.client_reads.characters";
+constexpr std::string_view kClientReadsTimeService = "kiln.internal.client_reads.time";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 // kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
@@ -467,6 +478,24 @@ constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
 // kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
+// kiln-rules' unified layered player-rules store, shared by Kiln.Rules and kiln-players' playerState Gate binder
+// (services/rules/kiln_rules_internal.h, since 1.0).
+constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
+// kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
+// (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
+constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model";
+// kiln-visuals takes what Kiln.Visuals says of the player character's own bones: clips, turns and sizes
+// (abi/services/kiln_bone_layer.h, since 0.2.0-dev.33.34).
+constexpr std::string_view kBoneLayerService = "kiln.internal.bone_layer";
+// kiln-visuals makes, fills and draws the extra poses of mods' own bones (abi/services/kiln_own_bones.h, since 0.2.0-dev.33.34).
+constexpr std::string_view kOwnBonesService = "kiln.internal.own_bones";
+// kiln-players tells Kiln.Network what the server holds in a player's step, for that player's own game
+// (services/players/step_holds_link.h, since 1.0): without it a joined player's game never hears of those holds.
+constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_link";
+// kiln-world takes Kiln.Host's word that a mod boards riders (services/world/kiln_world_rides_internal.h).
+constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
+// kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
+constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -479,9 +508,12 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kOverlayHostService || sv(name) == kPlayerHoldsLinkService ||
+        sv(name) == kClientReadsCharactersService || sv(name) == kClientReadsTimeService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
-        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService)
+        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
+        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
+        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;
@@ -567,6 +599,10 @@ KilnResult KILN_CALL api_run_idle(KilnOwner owner, KilnTaskFn fn, void* user) {
     return tick::run_idle(owner, fn, user);
 }
 
+KilnResult KILN_CALL api_engine_host(KilnStr engine, KilnEngineHostInfo* out) {
+    return native_mods::engine_host(sv(engine), out);
+}
+
 KilnResult KILN_CALL api_subscribe_world(KilnOwner owner, KilnWorldEventFn fn, void* user, KilnHandle* out) {
     if (!g_hooks) return KILN_ERR_UNAVAILABLE;
     return tick::subscribe_world(owner, fn, user, out);
@@ -611,6 +647,7 @@ const KilnApi g_api = {
     &api_subscribe_world,
     &api_session,
     &api_run_idle,  // since 0.2.0-dev.32.24
+    &api_engine_host,  // since 1.0.0
 };
 
 const KilnApi g_service_api = services_api_from(g_api);
@@ -954,7 +991,7 @@ void load_plugins() {
 // caught (crash report) and one that blocks is given up after its limit, and the next one runs either way. Nothing
 // else is torn down (no FreeLibrary, no owner revoke, no hook removed): the process is ending.
 //
-// Kiln's own exit steps come first, on every platform (on native Windows they are all the link does by default):
+// Kiln's own exit steps come first, on every platform:
 // kiln.tasks refuses new tasks and seals its owners, Kiln's own services' handlers run (kiln.engine closes its write
 // gate for good), then the task pool parks (no body or done starts any more; a bounded wait for the running ones), and
 // only then the plugins' handlers, last loaded first.
@@ -975,10 +1012,14 @@ struct UnloadJob {
     bool own_service;        // Kiln's own service: called with Kiln's exit steps, before the pool parks
     void(KILN_CALL* fn)(void*);
     void* user;
+    const char*(KILN_CALL* step)(void);  // optional own-service export "kiln_unload_step": last step reached
     HANDLE done;             // manual-reset: the handler returned, faulted, or called the exit itself
     volatile DWORD thread;   // the handler thread's id, written by that thread before the call
     volatile LONG state;
+    volatile LONG entered;   // 1 once unload_thread started running
     unsigned long code;      // the exception code when it faulted
+    double create_ms;        // now_ms() right before CreateThread
+    double enter_ms;         // elapsed ms from CreateThread to unload_thread entry
     double ms;
 };
 UnloadJob* g_unload_jobs = nullptr;  // reverse load order
@@ -1014,11 +1055,23 @@ bool call_unload_guarded(void(KILN_CALL* fn)(void*), void* user, unsigned long* 
     }
 }
 
+const char* call_unload_step_guarded(const char*(KILN_CALL* step)(void)) {
+    if (!step) return nullptr;
+    __try {
+        const char* s = step();
+        return s && *s ? s : nullptr;
+    } __except (1) {
+        return nullptr;
+    }
+}
+
 DWORD WINAPI unload_thread(void* p) {
     auto* j = static_cast<UnloadJob*>(p);
     j->thread = GetCurrentThreadId();
-    unsigned long code = 0;
     const double t0 = now_ms();
+    j->enter_ms = std::max(0.0, t0 - j->create_ms);
+    InterlockedExchange(&j->entered, 1);
+    unsigned long code = 0;
     const bool ok = call_unload_guarded(j->fn, j->user, &code);
     j->ms = now_ms() - t0;
     j->code = code;
@@ -1084,6 +1137,16 @@ namespace {
 bool has_unload(const LoadedModule& m) {
     return m.info.size >= offsetof(KilnPluginInfo, on_unload) + sizeof(void*) && m.info.on_unload;
 }
+template <class M>
+auto unload_step_of(const M& m) -> const char*(KILN_CALL*)(void) {
+    (void)m;
+    if constexpr (requires { m.module; }) {
+        if (m.own_service && m.module)
+            return reinterpret_cast<const char*(KILN_CALL*)(void)>(
+                GetProcAddress(m.module, "kiln_unload_step"));
+    }
+    return nullptr;
+}
 }  // namespace
 
 // The modules with an on_unload: Kiln's own services (`own_services`) or the others.
@@ -1112,6 +1175,7 @@ size_t unload_prepare(bool plugins) {
         j.own_service = m.own_service;
         j.fn = m.info.on_unload;
         j.user = m.info.user;
+        j.step = unload_step_of(m);
         j.done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (j.done) ++g_unload_count;
     }
@@ -1164,6 +1228,9 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             break;
         }
         const DWORD wait = std::min<DWORD>(g_unload_handler_ms, static_cast<DWORD>(g_unload_total_ms - used));
+        InterlockedExchange(&j.entered, 0);
+        j.create_ms = c.t0 + used;
+        j.enter_ms = 0;
         InterlockedExchange(&j.state, kJobRunning);
         HANDLE th = CreateThread(nullptr, 0, &unload_thread, &j, 0, nullptr);
         if (!th) {
@@ -1172,6 +1239,7 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             ++c.skipped;
             continue;
         }
+        const double created_ms = std::max(0.0, now_ms() - j.create_ms);
         const DWORD w = WaitForSingleObject(j.done, wait);
         CloseHandle(th);
         const LONG state = j.state;
@@ -1186,9 +1254,19 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             KLOG_W("unload: %s: its on_unload ended the process itself; the sequence goes on first", j.name);
             std::snprintf(part, sizeof part, "%s%s exited", c.calls.empty() ? "" : ", ", j.name);
         } else {
-            KLOG_E("unload: %s: on_unload has not returned after %lu ms; given up (its thread ends with the process), "
-                   "the next one runs",
-                   j.name, wait);
+            if (InterlockedCompareExchange(&j.entered, 0, 0) == 0) {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (thread never entered on_unload; CreateThread %.0f ms); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, created_ms);
+            } else if (const char* step = call_unload_step_guarded(j.step)) {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (entered after %.0f ms, last step: %s); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, j.enter_ms, step);
+            } else {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (entered after %.0f ms); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, j.enter_ms);
+            }
             ++c.given_up;
             std::snprintf(part, sizeof part, "%s%s given up", c.calls.empty() ? "" : ", ", j.name);
         }

@@ -17,6 +17,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_creatures.h"
+#include "services/kiln_world.h"
 
 namespace kcr {
 
@@ -88,7 +89,8 @@ extern Features F;
 bool seh_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out, uint32_t* size);
 bool seh_template_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out);
 bool seh_transform(uintptr_t w, uint32_t entity, int64_t** out);
-// The address of the entity's per-entity template slot of template component `hash` (0 if it has none).
+// The address of the entity's per-entity template slot of template component `hash` (0 if it has none, and for a
+// component that exists per entity only: the game gives it no slot).
 bool seh_template_slot(uintptr_t w, uint32_t hash, uint32_t entity, void*** out);
 // The entity record's TemplateInfo* (identity check for despawn detection).
 bool seh_record_template(uintptr_t w, uint32_t entity, uintptr_t* out);
@@ -103,6 +105,9 @@ bool seh_listener(KilnCreatureListenerFn f, const KilnCreatureEvent* ev, uint32_
 
 // Convenience on the tick thread (world() resolved).
 void* component(KilnEntity e, uint32_t hash, uint32_t* size = nullptr);
+// The entity's template value through kiln.world's checked template_component: its own template's, never another
+// component's slot; null when its template gives none. The pointer is the game's: read it with seh_read.
+const void* template_value(KilnEntity e, uint32_t hash);
 bool entity_exists(KilnEntity e);
 bool template_guid(KilnEntity e, uint8_t out[16]);
 
@@ -182,6 +187,8 @@ KilnResult copy_refresh(KilnEntity e, uint32_t* out_count);
 uint32_t release_owner_now(KilnOwner owner);
 void layers_pre();  // tick: despawn checks, deferred frees, deferred owner releases, marks
 void layers_info(KilnEntity e, KilnCreatureInfo* io);
+// The run speed (m/s) from before the first speed change held on the creature; false: none is held.
+bool layers_own_run(KilnEntity e, float* out);
 void layers_stats(uint32_t* entities, uint32_t* layers, uint32_t* copies, uint32_t* pending_free);
 void request_release(KilnOwner owner);  // any thread
 // Components the marks program should mark for an entity this step (bit per MarkComp); consumes the request.
@@ -229,6 +236,13 @@ uint64_t program_marks_written();
 // control_target (since 1.0): the target a creature holds through KILN_CREATURE_CMD_CONTROL, the game's
 // ControlCombatTarget.targetId, or a command program_command queued that the game has not read yet (tick).
 KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTarget* out);
+// make_noise & last_noise (since 1.0, kiln#425): emit keen::ecs::NoiseEvent and read enemy01's last heard noise (tick).
+KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req);
+KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out);
+// A flyer's take-off (since 1.0, circle orders): keen::ecs::StartFlyingEvent, as enemy01 sends it when it enters Circling on
+// the ground. Tick. Off (active false) where this build has no such event as expected.
+bool program_take_off_active();
+void program_take_off(KilnEntity e);
 
 // ---------------------------------------------------------------------------------------------- arsenals ----
 uint32_t arsenal_count();
@@ -343,9 +357,26 @@ void brains_world_event(const KilnWorldEvent* ev);
 // The AI switch to write when an owner's AI switch layer goes (rules.cpp): a villager with a body gets his brain's value,
 // any other creature "on" (tick)
 bool brains_switch_for(KilnEntity e);
+// Zeroes DynamicPathWalker.targetPosition and lookAtTarget when enemy01 turns off (rules.cpp ai_switch_write, tick), so
+// path_walking's zero-target branch stops an in-progress walk instead of carrying it on while enemy01 is skipped.
+void brains_stop_walker(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
+int64_t world_now_ns();  // the server world's ECS time now (tick); 0: not known
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
+
+// ---------------------------------------------------------------------------------------------- circling.cpp ----
+// Circle orders (since 1.0; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
+void circling_pre();  // also without a server world: the orders of a stopped world go
+void circling_release_owner(KilnOwner owner);
+// A feature mask (`enabled`: enabledFeatures, else disabledFeatures) another writer of the service reads and writes while an
+// order holds fire: _own gives it back with the Combat bit the creature has without the order, _put keeps that bit of the new
+// mask for the order's end and returns the mask to write. Both give the mask back as it is without an order. Tick.
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask);
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask);
+KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
+KilnResult KILN_CALL circle_stop_api(KilnOwner owner, KilnEntity e);
+KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out);
 
 // ---------------------------------------------------------------------------------------------- anim_state.cpp ----
 // Per-owner animation state holds applied in an After stage on locomotion_animation (ServerAnimationGraphInput).
@@ -366,6 +397,13 @@ KilnResult KILN_CALL graph_input_get_api(KilnEntity e, uint32_t input, float* ou
 KilnResult KILN_CALL graph_state_get_api(KilnEntity e, uint32_t* out_state_id);
 KilnResult KILN_CALL graph_of_api(KilnEntity e, KilnGuid* out);
 
+// ---------------------------------------------------------------------------------------------- anim_time.cpp ----
+// Where in its clip a creature is (since 1.0; kiln_creatures.h "where in its clip", anim_time.h): reads only, on the asked
+// world's own thread. Nothing is subscribed, hooked or kept: there is no init and no Pre.
+KilnResult KILN_CALL graph_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+KilnResult KILN_CALL graph_screen_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+void anim_time_reset_for_test();
+
 // ---------------------------------------------------------------------------------------------- anim_screen.cpp ----
 // This screen's own creature graphs: one Before stage on client_update_animation_graph_2 (a game client only).
 void anim_screen_init(const KilnApi* api);
@@ -383,6 +421,18 @@ KilnResult KILN_CALL calm_ready_api(KilnStr*);
 void motion_pre();
 void motion_ready();
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);
+
+// ---------------------------------------------------------------------------------------------- top_speed.cpp ----
+// A body with a top speed (KILN_CF_TOP_SPEED) keeps in a jump the speed over the ground it left it with: the game's jump
+// takes most of a run away. Nothing of the game is wrapped until a creature of a server world has a top speed.
+struct TopSpeed {
+    KilnEntity entity;
+    float cap;  // metres a second: the top speed times the speed factor
+};
+void layers_top_speeds(std::vector<TopSpeed>* out);  // layers.cpp: every creature that has one now
+void top_speed_init(const KilnWorldApi* world);
+void top_speed_pre();  // after layers_pre
+void top_speed_reset_for_test();
 
 // ---------------------------------------------------------------------------------------------- stats.cpp ----
 // creatures.stats (since 0.2.0-dev.32.17): the two numbers of the game's creature formulas that are in its code, read from
@@ -402,7 +452,8 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
                    ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState"), Settings = ecs_hash("EnemySettings"),
-                   ControlTarget = ecs_hash("ControlCombatTarget");
+                   ControlTarget = ecs_hash("ControlCombatTarget"), EntityTagContainer = ecs_hash("EntityTagContainer"),
+                   Velocity = ecs_hash("Velocity");
 }  // namespace H
 
 }  // namespace kcr

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 
 def to_game(t, q, s):
@@ -168,9 +169,9 @@ class _Animation(Mapping):
 
 
 class Doc:
-    def __init__(self, path):
+    def __init__(self, path, sources=None):
         self.path = Path(path)
-        self.doc, self.buffers = _load(path)
+        self.doc, self.buffers = _load(path, sources=sources)
         self.nodes = self.doc.get("nodes", [])
         self.names = [n.get("name") or f"node{i}" for i, n in enumerate(self.nodes)]
         self.parent = [None] * len(self.nodes)

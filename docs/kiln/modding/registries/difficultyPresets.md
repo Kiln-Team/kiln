@@ -64,7 +64,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.
 - Remove: no. The game must be able to find each named preset when a server starts or a world session is established.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
@@ -166,5 +166,7 @@ joining, non-hosting client cannot change the host's settings.
   active settings. It cannot create a fifth preset or change `presetId`.
 - Full storage-type ranges are not a guarantee that every value makes sense in gameplay; no extra gameplay caps are imposed
   by this registry.
+- `fishingDifficulty` was removed from the game's settings block in game build 1313305 (27054986/27054636) and later; edits
+  of it are refused as unmapped on those builds.
 - Native byte-backed tests cover reordered preset identities, float/enum/time writes and read-only refusal. A real host
   using the edited preset after a restart, and a joined player receiving its settings, have not yet been checked in game.

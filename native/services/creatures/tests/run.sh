@@ -29,10 +29,21 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/copy_relative_test.cpp" -o "$KILN_OUT/creatures-tests/copy-relative-test"
 "$KILN_OUT/creatures-tests/copy-relative-test"
+# where an entity's template slot is, and that a component without a template part has none (Ai.Set, Ai.Get)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
+    -I"$here/../../../core/src" -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
+    "$here/template_slot_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
+    -o "$KILN_OUT/creatures-tests/template-slot-test"
+"$KILN_OUT/creatures-tests/template-slot-test"
 # villager brains (since 0.2.0-dev.31.33): the enemy brain of a villager with a combat body is off from his first step
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/brains_test.cpp" -o "$KILN_OUT/creatures-tests/brains-test"
 "$KILN_OUT/creatures-tests/brains-test"
+# circle orders (since 1.0): the game's own circling values written and put back, over a fake world
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/circling_test.cpp" -o "$KILN_OUT/creatures-tests/circling-test"
+"$KILN_OUT/creatures-tests/circling-test"
 # PreferTarget (since 0.2.0-dev.32.2): the API, timer and expiry here, every byte through kiln.world's ai.target binder (a fake)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
@@ -48,6 +59,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/../../../core/abi" \
     "$here/stats_values_test.cpp" -o "$KILN_OUT/creatures-tests/stats-values-test"
 "$KILN_OUT/creatures-tests/stats-values-test"
+# a creature's XP factor (since 0.2.0-dev.33.31): unchanged up to what one kill's experience can hold, held past it
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/xp_factor_test.cpp" -o "$KILN_OUT/creatures-tests/xp-factor-test"
+"$KILN_OUT/creatures-tests/xp-factor-test"
 
 # Typed NPC snapshots/replace-drop commands and synchronous calm over shifted reflected records.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -71,6 +86,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
     -o "$KILN_OUT/creatures-tests/scaling-test"
 "$KILN_OUT/creatures-tests/scaling-test"
 
+# A top speed kept in a jump (since 1.0): the tick's look at each body and the stage after the game's mover
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/top_speed_test.cpp" "$here/../top_speed.cpp" -o "$KILN_OUT/creatures-tests/top-speed-test"
+"$KILN_OUT/creatures-tests/top-speed-test"
+
 # Animation state holds (After stage on locomotion_animation for downed villager poses)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_state_test.cpp" -o "$KILN_OUT/creatures-tests/anim-state-test"
@@ -80,6 +100,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/../../../core/abi" "$here/anim_screen_test.cpp" -o "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
+
+# Where in its clip a creature is (since 1.0): the walk and both calls over made-up graphs, instances and worlds
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"
+"$KILN_OUT/creatures-tests/anim-time-test"
 
 # The same stage beside kiln.playeranim's on one player's numbers. GC drops what the pose's stages need of their own service.
 g++ -std=c++20 -O1 -Wall -Wextra -ffunction-sections -fdata-sections -I"$here/../../playeranim" -I"$here/../../../third_party" \
@@ -106,9 +131,30 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/control_target_test.cpp" \
     -o "$KILN_OUT/creatures-tests/control-target-test"
 "$KILN_OUT/creatures-tests/control-target-test"
+# make_noise & last_noise (since 1.0, kiln#425): reflected NoiseEvent emission, EntityTagContainer copy, and last heard noise readback
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/noise_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/noise-test"
+"$KILN_OUT/creatures-tests/noise-test"
 # The commands' queues across server worlds (since 0.2.0-dev.33.24): a command queued as a world stops is not sent in the next.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/program_queue_test.cpp" "$here/../layers.cpp" \
     -o "$KILN_OUT/creatures-tests/program-queue-test"
 "$KILN_OUT/creatures-tests/program-queue-test"
+
+# Joint-attached creature hit shapes (since 1.0): pose extraction, scale-following transform composition,
+# live scale-change collider toggle pulse, >= 24 shapes / multiple shapes per joint, toggles and TSan concurrency.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test"
+"$KILN_OUT/creatures-tests/hit-shapes-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; then
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" setarch "$(uname -m)" -R "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+else
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+fi

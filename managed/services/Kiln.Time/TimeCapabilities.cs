@@ -3,7 +3,8 @@
 // (TimeStartup, the first service tick); what kiln.time can do is fixed once it is loaded, and time.speed follows the
 // session (the speed is held on the server world's clock), refreshed on the service tick, never in a getter. time.client
 // (since 0.2.0-dev.32.12, ClientTime) follows the game client's own clock: pending until a client world's clock has a
-// day phase, off for good on a dedicated server.
+// day phase, off for good on a dedicated server. time.client_weather (since 1.0, ClientWeather) likewise follows the
+// local player's weather.
 namespace Kiln;
 
 internal static unsafe class TimeCaps
@@ -19,17 +20,22 @@ internal static unsafe class TimeCaps
     public static readonly string[] Features =
         ["time.read", "time.scale", "time.set", "time.sync_probe", "time.weather", "time.weather_choose"];
 
+    /// <summary>The service of its own behind <c>time.wind</c> (<see cref="Time.WindAvailable"/>).</summary>
+    public const string WindService = "kiln.wind";
+
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 25, refreshOnlyWithService: true);
 
     private static void Report()
     {
         if (!Time.Available) ServiceCaps.LowerFeatures(Service, Features);
+        ServiceCaps.LowerFeatures(WindService, Time.WindCapability);  // nothing while its table is there
         if (Time.CanSetSpeed)
             ServiceCaps.Session(Speed, Time.ServerClock,
                 "the speed is held on the server world's clock, there once a server world runs", Service, "time.scale");
         else
             ServiceCaps.Static(Speed, false, Time.SpeedOffReason(out var text), text, Service, "time.scale");
         ClientTime.Report();  // time.client (since 0.2.0-dev.32.12): the game client's own clock
+        ClientWeather.Report();  // time.client_weather (since 1.0): the weather at the local player
     }
 
     /// <summary>The exception a member throws when <paramref name="capability"/> is off; the rows are reported first.</summary>

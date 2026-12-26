@@ -93,6 +93,7 @@ KilnResult KILN_CALL t_write(KilnOwner o, const KilnGateWrite* w, uint64_t* t) {
 KilnResult KILN_CALL t_hold(KilnOwner o, const KilnGateHold* h, KilnHandle* out, uint64_t* t) { return G(g_gate->hold(o, h, out, t)); }
 KilnResult KILN_CALL t_release(KilnOwner o, KilnHandle h, uint32_t r) { return G(g_gate->release(o, h, r)); }
 KilnResult KILN_CALL t_hold_status(KilnOwner o, KilnHandle h) { return G(g_gate->hold_status(o, h)); }
+KilnResult KILN_CALL t_declare_in_place(KilnOwner o, KilnStr ref) { return G(g_gate->declare_in_place(o, ref)); }
 KilnResult KILN_CALL t_set_removal(KilnOwner o, uint32_t f, const KilnGateKey* k, uint32_t r) { return G(g_gate->set_removal(o, f, k, r)); }
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return G(g_gate->result(t, out)); }
 KilnResult KILN_CALL t_txn_begin(KilnOwner o, uint64_t* t) { return G(g_gate->txn_begin(o, t)); }
@@ -124,7 +125,7 @@ const KilnGateApi kTable = {
     &t_status, &t_resolve, &t_read, &t_read_json, &t_write, &t_hold, &t_release, &t_set_removal, &t_result,
     &t_txn_begin, &t_txn_commit, &t_txn_abort, &t_frame_open, &t_frame_component, &t_frame_close, &t_raw_read,
     &t_event_write, &t_journal_json, &t_report_json, &t_subscribe, &t_unsubscribe, &t_request,
-    &t_declare_generation, &t_bind_foreign, &t_hold_status,
+    &t_declare_generation, &t_bind_foreign, &t_hold_status, &t_declare_in_place,
 };
 
 // ---- kiln.internal.gate v1 ----
@@ -213,6 +214,7 @@ KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return 
 int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate ? g_gate->key_alive(f, k) : 0; }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate ? g_gate->field_by_name(r, f) : 0; }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate ? g_gate->field_by_lock_id(r, id) : 0; }
+uint32_t field_flags(uint32_t field) { return g_gate ? g_gate->field_flags(field) : 0; }
 ModState mod_state(std::string_view mod) { return g_gate ? g_gate->mod_state(mod) : ModState::Absent; }
 std::optional<ModState> hosted_state(std::string_view mod) { return g_gate ? g_gate->hosted_state(mod) : std::nullopt; }
 KilnResult restore(const Record& r, std::string* why) { return g_gate ? g_gate->restore(r, why) : KILN_ERR_UNAVAILABLE; }

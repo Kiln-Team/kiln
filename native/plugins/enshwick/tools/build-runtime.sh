@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Builds Enshwick's loader (enshwick.dll, MIT) from source at a pinned tag and commit, for kiln-enshwick to host.
 #
-#   native/plugins/enshwick/tools/build-runtime.sh [--tag TAG --commit SHA] [--out DIR] [--examples]
+#   native/plugins/enshwick/tools/build-runtime.sh [--tag TAG --commit SHA] [--source FILE.tar] [--out DIR] [--examples]
 #
 # Needs: git, Python 3, network (clone/fetch; rustup fetches the tag's rust-toolchain.toml toolchain), Rust,
 # cargo-xwin off Windows. The default pin is TAG/COMMIT below; another tag needs its full commit id too. The checkout
@@ -13,22 +13,26 @@
 # CARGO_TARGET_DIR (default $KILN_OUT/cargo). The result goes to DIR (default $KILN_OUT/enshwick-runtime/):
 # enshwick.dll, Enshwick's LICENSE, enshwick.tag (tag, then commit; kiln-enshwick logs the first line).
 # tools/package/stage.sh runs this for the runtime bundle's "enshwick" component (kiln/plugins/enshwick/).
+# --source FILE.tar: the files of that commit instead of a clone, so no network and no git repository is needed: what
+# pipeline/run/fetch.py git brought and hashed, with the commit in the tar (git get-tar-commit-id).
 # --examples also builds the example mods the plugin's lab test runs (hello-c).
 set -euo pipefail
 
-TAG="v1.0.0-alpha.14"
-COMMIT="8fa382949551f0256a6505ed161cb28e5a0ea8f5"
+TAG="v1.0.0"
+COMMIT="196831b65ac046db0590011dccdc8a0c1eca3fc8"
 REPO="https://github.com/enshwick/enshwick.git"
 OUT=""
+SOURCE=""
 EXAMPLES=0
 tag_set=0 commit_set=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --tag) TAG="$2"; tag_set=1; shift 2 ;;
         --commit) COMMIT="$2"; commit_set=1; shift 2 ;;
+        --source) SOURCE="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
         --examples) EXAMPLES=1; shift ;;
-        *) echo "usage: $0 [--tag TAG --commit SHA] [--out DIR] [--examples]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--tag TAG --commit SHA] [--source FILE.tar] [--out DIR] [--examples]" >&2; exit 2 ;;
     esac
 done
 die() { echo "enshwick build-runtime: $*" >&2; exit 1; }
@@ -50,11 +54,20 @@ mkdir -p "$KILN_OUT/runtime-src"
 # Concurrent invocations must not share a checkout while fetching. Never remove someone else's lock.
 mkdir "$SRC.lock" 2>/dev/null || die "checkout is locked: $SRC.lock"
 build_src=""
-cleanup() { [[ -z $build_src ]] || rm -rf -- "$build_src"; rmdir -- "$SRC.lock"; }
+lock=$SRC.lock
+cleanup() { [[ -z $build_src ]] || rm -rf -- "$build_src"; rmdir -- "$lock"; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+if [[ -n $SOURCE ]]; then
+    head=$(git get-tar-commit-id <"$SOURCE") || die "$SOURCE names no commit (pipeline/run/fetch.py git makes such a tar)"
+    [[ $head == "$COMMIT" ]] || die "$SOURCE holds $head, not the pinned $TAG = $COMMIT (its commit is in pipeline/steps.toml too)"
+    build_src=$(mktemp -d "$KILN_OUT/runtime-src/.enshwick-build.XXXXXX")
+    tar -xf "$SOURCE" -C "$build_src"
+    [[ -f $build_src/Cargo.lock ]] || die "pinned source has no Cargo.lock"
+    SRC=$SOURCE
+else
 if [[ -e $SRC || -L $SRC ]]; then
     [[ -d $SRC/.git && ! -L $SRC/.git ]] || die "not a standalone checkout: $SRC"
 else
@@ -110,6 +123,7 @@ for row in subprocess.check_output(["git", "ls-tree", "-rz", commit]).split(b"\0
 if "Cargo.lock" not in seen:
     sys.exit("enshwick build-runtime: pinned source has no Cargo.lock")
 PY
+fi
 echo "enshwick source: $SRC ($TAG, $head)"
 
 CARGO=(cargo)
@@ -128,7 +142,9 @@ print("\x1f".join(flags))
 PY
 )"
 export CARGO_ENCODED_RUSTFLAGS
-(cd "$build_src" && nice -n 10 "${CARGO[@]}" build --release --locked --target "$TARGET" "${PKGS[@]}")
+# The pinned source's rust-toolchain.toml names the compiler. RUSTUP_TOOLCHAIN would override that file, and the release
+# build and the rented runners export it for Kiln's own code; it is dropped here only, for this one build.
+(cd "$build_src" && unset RUSTUP_TOOLCHAIN && nice -n 10 "${CARGO[@]}" build --release --locked --target "$TARGET" "${PKGS[@]}")
 
 mkdir -p "$OUT"
 install -m 644 "$CARGO_TARGET_DIR/$TARGET/release/enshwick_loader.dll" "$OUT/enshwick.dll"

@@ -674,6 +674,11 @@ public static unsafe partial class Gameplay
         uint n;
         int rc;
         fixed (uint* p = buf) rc = t->WorkshopRecipes(workshop, p, (uint)buf.Length, &n);
+        if (rc == 5 && n > (uint)buf.Length)  // a mod can make the game's list longer: n is how many there are
+        {
+            buf = new uint[n];
+            fixed (uint* p = buf) rc = t->WorkshopRecipes(workshop, p, (uint)buf.Length, &n);
+        }
         if (rc == 2) return [];
         if (rc != Ok && rc != 5) Check(rc, "Gameplay.WorkshopRecipes", Caps.Recipes);
         return buf.Take((int)Math.Min(n, (uint)buf.Length)).ToArray();
@@ -849,7 +854,7 @@ public static unsafe partial class Gameplay
         var v2 = e->Size >= GameplayNative.EventSizeV2;
         var kind = v2 ? (InteractionKinds)e->HostKind : InteractionKinds.None;
         var obj = v2 ? e->Object : 0u;
-        if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target);
+        if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target, e->Id);
         switch (e->Kind)
         {
             case GameplayNative.Craft when Events.HasSubscribers<CraftEvent>():
@@ -926,6 +931,8 @@ public static unsafe partial class Gameplay
                     Outcome = e->Result > 0 ? BuildOutcome.Done : e->Result == 0 ? BuildOutcome.RefusedByGame
                         : obj != 0 ? BuildOutcome.DeniedByObject : BuildOutcome.DeniedByZone,
                     DeniedByZone = e->Zone,
+                    NativeBox = e->Size >= GameplayNative.EventSizeV3 && e->BoxKind == GameplayNative.BoxContains
+                        ? new BuildChangeBox(e->BoxMin.ToPosition(), e->BoxMax.ToPosition(), false) : null,
                 });
                 return GameplayNative.Keep;
             case GameplayNative.Teleport when Events.HasSubscribers<TeleportEvent>():

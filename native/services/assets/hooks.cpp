@@ -151,8 +151,9 @@ void on_by_key_before(gf::assets::resourceByKey::BeforeEvent& ev) {
 void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
     if (tl_bypass_data) return;
     // Fast-path vanilla handles (< kSynthBase): when 0 vanilla overrides are served, return with 1 atomic load
-    // and zero ReadGuard or hash-table probes. Synthetic handles (>= kSynthBase) always enter ReadGuard so a
-    // stale synthetic handle whose resource was removed still answers "not available" instead of hitting the game.
+    // and zero ReadGuard or hash-table probes. Higher handles always enter ReadGuard: a stale synthetic handle whose
+    // resource was removed still answers "not available" instead of hitting the game, and another loader's handle that
+    // Kiln serves nothing for goes on to that loader.
     if (ev.handle < kSynthBase) {
         if (g_res_vanilla_overrides.load(std::memory_order_acquire) == 0) return;
     }
@@ -166,7 +167,7 @@ void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
             ev.cancel(ev.out);
             return;
         }
-        if (ev.handle >= kSynthBase) {  // a synthetic handle whose resource was taken off: "not available", like the game
+        if (own_synth(ev.handle)) {  // a synthetic handle whose resource was taken off: "not available", like the game
             out->data = nullptr, out->size = 0, out->flags = 0;
             ev.cancel(ev.out);
             return;
@@ -175,7 +176,7 @@ void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
 }
 
 void on_key_of_before(gf::assets::resourceKeyOf::BeforeEvent& ev) {
-    if (tl_bypass_key_of || ev.handle < kSynthBase || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookEverNew) == 0) return;
+    if (tl_bypass_key_of || !own_synth(ev.handle) || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookEverNew) == 0) return;
     ReadGuard g;
     if (const ResView* v = g_res.load(kEbrLoad)) {
         auto* out = static_cast<KeyOfResult*>(ev.out);
@@ -764,7 +765,8 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
 }
 
 // The parts of Kiln's container a read covers. Worked out under a ReadGuard, copied after it: the copy into the game's buffer runs under
-// hk_ReadFile's __try, and a fault there must not leave a reader counted (the blob bytes themselves are never freed).
+// hk_ReadFile's __try, and a fault there must not leave a reader counted. The bytes outlive the guard: only admission to
+// Kiln's content file frees a blob's copy, and then the game reads that file, not this container.
 struct ReadPart {
     uint64_t at;
     const uint8_t* src;
@@ -781,7 +783,8 @@ bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     if (it != cs->extents.begin()) --it;
     for (; it != cs->extents.end() && it->offset < end; ++it) {
         const uint64_t a = std::max(off, it->offset), b = std::min(end, it->offset + it->size);
-        if (a < b) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
+        // no copy in memory: the content file has it, and then the game reads that file itself, not Kiln's container
+        if (a < b && it->data) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
     }
     return true;
 }

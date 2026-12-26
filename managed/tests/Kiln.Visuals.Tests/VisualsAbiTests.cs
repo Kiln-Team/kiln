@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Pins Kiln.Visuals managed ABI structs and constants to native/core/abi/services/kiln_visuals.h.
+// Pins Kiln.Visuals managed ABI structs and constants to native/core/abi/services/kiln_visuals.h (and the internal
+// kiln_creature_model.h).
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -10,12 +11,12 @@ namespace VisualsTests;
 
 public sealed unsafe class VisualsAbiTests
 {
-    private static string HeaderText()
+    private static string HeaderText(string name = "kiln_visuals.h")
     {
         var repo = typeof(VisualsAbiTests).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == "KilnRepository").Value!;
-        var path = Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h");
+        var path = Path.Combine(repo, "native", "core", "abi", "services", name);
         Assert.True(File.Exists(path), $"missing header {path}");
         return File.ReadAllText(path);
     }
@@ -30,13 +31,19 @@ public sealed unsafe class VisualsAbiTests
         Assert.Contains("offsetof(KilnVisualsApi, status) == 56", header);
         Assert.Contains("offsetof(KilnVisualsApi, set_ex) == 64", header);
         Assert.Contains("offsetof(KilnVisualsApi, body_shapes) == 128", header);  // after the portable model bounds tail
-        Assert.Contains("sizeof(KilnVisualsApi) == 160", header);  // the creature models tail
+        Assert.Contains("sizeof(KilnVisualsApi) == 184", header);  // the parts in mods' places tail
+        Assert.Contains("offsetof(KilnVisualsApi, placed_part_defs) == 160", header);
+        Assert.Contains("offsetof(KilnVisualsApi, placed_parts) == 168", header);
+        Assert.Contains("offsetof(KilnVisualsApi, placed_part_state) == 176", header);
         Assert.Contains("offsetof(KilnVisualsApi, creature_models) == 136", header);
         Assert.Contains("offsetof(KilnVisualsApi, creature_model_state) == 144", header);
         Assert.Contains("offsetof(KilnVisualsApi, model_guid) == 152", header);
         Assert.Contains("sizeof(KilnVisualsCreatureModel) == 36", header);
         Assert.Contains("sizeof(KilnVisualsCreatureModelState) == 48", header);
         Assert.Equal(160, sizeof(VisualsNative.TableCreatures));
+        Assert.Equal(184, sizeof(VisualsNative.TablePlaced));
+        Assert.Equal(160, (int)Marshal.OffsetOf<VisualsNative.TablePlaced>(nameof(VisualsNative.TablePlaced.PlacedPartDefs)));
+        Assert.Equal(176, (int)Marshal.OffsetOf<VisualsNative.TablePlaced>(nameof(VisualsNative.TablePlaced.PlacedPartState)));
         Assert.Equal(136, (int)Marshal.OffsetOf<VisualsNative.TableCreatures>(nameof(VisualsNative.TableCreatures.CreatureModels)));
         Assert.Equal(152, (int)Marshal.OffsetOf<VisualsNative.TableCreatures>(nameof(VisualsNative.TableCreatures.ModelGuid)));
         Assert.Equal(36, sizeof(VisualsNative.CreatureModelRowData));
@@ -54,6 +61,17 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal(64, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.SetEx)));
         Assert.Equal(72, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.SetBatchEx)));
         Assert.Equal(80, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.GetEffectiveEx)));
+    }
+
+    [Fact]
+    public void The_creature_model_reason_table_matches_its_header()
+    {
+        var header = HeaderText("kiln_creature_model.h");
+        Assert.Contains($"#define KILN_CREATURE_MODEL_SERVICE \"{CreatureModelNative.Service}\"", header);
+        Assert.Contains($"#define KILN_CREATURE_MODEL_VERSION {CreatureModelNative.Version}u", header);
+        Assert.Contains("offsetof(KilnCreatureModelApi, why) == 8 && sizeof(KilnCreatureModelApi) == 16", header);
+        Assert.Equal(16, sizeof(CreatureModelNative.Table));
+        Assert.Equal(8, (int)Marshal.OffsetOf<CreatureModelNative.Table>(nameof(CreatureModelNative.Table.Why)));
     }
 
     [Fact]

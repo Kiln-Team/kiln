@@ -86,6 +86,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `materials` | the game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back (restart; a MaterialTweakBlock lies below) | fields | [materials.md](materials.md) |
 | `terrainMaterials` | the game's terrain materials (soil, stone, ores, sand): the same, per terrain material | fields | [terrainMaterials.md](terrainMaterials.md) |
 | `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
+| `fishing` | the catch templates (bite waits and tries, the minigame, fish per catch), the fishing spot templates (radius, spawn table) and the spawn tables (fish, weights, times of day, boots; restart) | fields; table lists | [fishing.md](fishing.md) |
 | `movement` | the player characters' movement (since 0.2.0-dev.32.1): the step they walk up, the falls that hurt and kill, how much of the map their game reveals (now); the slopes they slide down or fall from (restart: every player needs the mod) | fields | [movement.md](movement.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
 | `abilities` | every timed action: first moments and length; since abilities 0.1.2, later events by kind and index, impulse pushes and durations, hit lifetimes, event costs and buff durations | fields, fixed-membership event lists | [abilities.md](abilities.md) |
@@ -98,6 +99,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `mapZoom` | the map's zoom levels on each player's own game (since 0.2.0-dev.32.2): each level's scale, written in place (restart; client-authored) | list of levels | [mapZoom.md](mapZoom.md) |
 | `intro` | the start-up logos' and the main menu's timing on each player's own game (since 0.2.0-dev.32.2), in seconds (restart; client-authored) | fields | [intro.md](intro.md) |
 | `mapMarkerLooks` | how the map treats each kind of map marker on each player's own game (since 0.2.0-dev.32.2), by the kind's own id: its fast-travel action (presentation, not permission; restart; client-authored) | fields | [mapMarkerLooks.md](mapMarkerLooks.md) |
+| `lore` | the game's lore notes (since 0.2.0-dev.33.30): the title and text of every journal page and of the notes that are only objects in the world | texts only (`SetTexts`), at GameStart or live | [lore.md](lore.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
@@ -573,8 +575,9 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   "Frost Lance"): never empty. registry.json's rows name an added entry the same way from the start on (`displayName`: its
   own name, `en` first, source `mod`; else its like entry's name), before a world has the entry.
 - **Changing them.** An `alter` or `final` edit with `select` and `name` / `description` (no `field`; C#: `SetTexts`) changes the
-  texts of the entries it selects that a mod added through the registry, this mod's or another's. A language it gives replaces
-  that language; the others stay (give `*` to replace the every-language text; the languages others gave stay theirs).
+  texts of the entries it selects that a mod added through the registry, this mod's or another's. An object replaces only the
+  languages it names and leaves the others as they are; a plain string (or `*`, every language) replaces what earlier mods gave in
+  any language.
 - **Order.** Deterministic, the stage's own: the add, then every `alter`, then every `final`; within a pass, the mods in load
   order (the mods built before the Gate first, then those built for it, each in load order), and a mod's edits in the order it
   made them. The last writer of a language wins. A copy of another added entry (`like` naming it) starts from that entry's
@@ -586,7 +589,8 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   `stage.Buffs.SetTexts(buffId, texts)`. In pack JSON choose the matching registry, give the exact selector
   (for this item, `"select": "game:ammo_t1_spell_ice_bolt_lvl5"`) and set `"gameTexts": true`. Each changed
   slot receives a private tag. Other entries that shared the original text and clones that inherit it keep their
-  names and descriptions. Pattern edits still refuse stock entries. Change a block's texts on its definition.
+  names and descriptions. As with lore notes and added entries, a plain string replaces what earlier mods gave in any language,
+  while an object changes only the languages it names. Pattern edits still refuse stock entries. Change a block's texts on its definition.
 - **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its translations
   on the content channel. A joining client with content sync enabled resolves the stable ID against its own verified
   map. Locally installed edits take priority for the same slot and language. Shared mods still declare their edits
@@ -603,6 +607,8 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   `Texts.Of(tag, language)` / `Texts.Own(tag, language)` (Kiln.Content) for a loca tag: `Own` is Kiln's own text of the tag
   alone; `Of` is what a client shows: Kiln's own text, else the tag it stands in for (above), else the game's. Native code:
   kiln.content's `own_text` (its `stands_for` names the stand-in tag).
+- **Lore notes** are a registry of texts alone: their titles and texts change on the game's own entries, also while the game
+  runs ([lore.md](lore.md)).
 - **Creatures** and the other registries take no texts (an add with `name` or `description` there is refused, naming the ones
   that take them). A creature copy shows its like creature's name: the game reads a creature's name from its template's
   components, which the `creatures` registry does not map (kiln.gamedata's template clones can name such a component's text by
@@ -812,6 +818,18 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `now` | at the next use (the next craft, roll, hit, payment) | gear numbers, recipe inputs, loot stack sizes, drop chances |
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
 | `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
+
+Raw game member paths (`raw` in an edit, the Advanced tier) follow their registry: in a registry whose rows are written at
+game start (`balance`, `difficulty`, `difficultyPresets`, `difficultyUi`, `fog`, `intro`, `mapMarkerLooks`, `mapZoom`,
+`movement`, `world`), raw paths are written at **game start** (`restart`, from `GameStart` only) alongside the registry's own
+fields and a change takes effect after a restart; in a registry with live rows only, they apply `now`. A raw path the
+start-time writer cannot write, or in a registry whose schema refuses raw paths (such as `limits`), is refused naming the
+registry, entry and path, never dropped.
+
+In `balance`, `difficulty`, `movement` and `world`, a written start-time raw edit that no mapped Kiln field covers is allowed
+and gets a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) plus one
+startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed,
+so back up saves first.
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
 unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fields in that state on the current build:
@@ -1048,7 +1066,8 @@ Every field row in `kiln/state/registry.json` (and the launcher's **Conflicts** 
 with a certainty (below). A mod reads the same for its own edits from C# with `Registries.Outcomes()` (since 0.2.0-dev.32.1):
 one `RegistryFieldOutcome` per field it wrote, with the mod whose value is in force (`Winner`, null when the game's or an older
 path's stands; `Won` when it is this mod), its own value (`Mine`), the value in force (`Applied`), the entry's name
-(`DisplayName`) and when the field applies; and one per edit the stage refused, with the reason (`Refused`). So a mod whose
+(`DisplayName`), when the field applies, and any save note from `registry.json`'s `saves` section (`SaveNote`, since 1.0.0,
+for both mapped and raw fields); and one per edit the stage refused, with the reason (`Refused`). So a mod whose
 player set a value can say why another one is in force. Read it after `Registries.Ready`, not per frame (it reads
 registry.json's body); a field past the report's row cap is not listed.
 
@@ -1430,7 +1449,7 @@ edit of them against the value without it (the game's, or what an older path wro
 | `baseLimits` | `balance.altarsPerFlameLevel`, `waterSourcesPerFlameLevel`, `buildzoneSizesPerAltarLevel` values lower; `limits.maxAltars` lower (dev.32) | saved bases keep what they hold above the new limit; what the game does with it is not traced | **warning**, applied |
 | `durability` | `balance.durability.*`, `balance.rarityDurability.*` | each saved copy keeps its share of durability; max and current follow the new value at load | **reported**, applied |
 | `creatureLevel` | `creatures.levelMax` lower (dev.32) | a creature's level is clamped to its highest, so a saved creature of that kind (a villager, a farm animal) above the new value may load lower; whether a save keeps a creature's level is not traced | **warning**, applied |
-| `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes have to be unlocked again) | **warning**, applied |
+| `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gives back levels at their next join until the rest is paid for (the points come back; before Kiln 1.0.0 the game reset the whole skill tree) | **warning**, applied |
 | `settingsRange` | `difficulty.<setting>.max` lower, `difficulty.<setting>.min` higher (dev.32) | a world's own (Custom) setting outside the new bounds is clamped into them when the game reads the settings at start; whether the game then saves the clamped value is not traced | **warning**, applied |
 | (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); a skill node's amount and growth (`skills.amount`, `amountPerLevel`: a save keeps unlocked nodes, never what they give); a container's crafting stock and area deposits (`storage`: template data, no copy in a save; what a container holds stays in it); a player character's movement (`movement`: template data; a character file keeps none of it); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
 
@@ -1529,6 +1548,9 @@ the game runs takes effect at the next start, and is safe either way (the same b
 | Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
 | Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
+
+Raw paths (`raw`) in a start-time registry are written at game start (`restart`) and compared on joins as `<registry>.raw`
+whenever that registry's fields are compared (never for `localOnly` client registries such as `mapMarkerLooks`).
 
 Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The
 analyzers point old paths at the registry field that covers them (KILN124, with a fix for one-to-one data pack values) and mark

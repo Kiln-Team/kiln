@@ -42,9 +42,12 @@
 #include "boot_author_internal.h"
 #include "kiln_manifest_json.hpp"
 #include "boot_gamedata.h"
+#include "boot_snapshot_check.h"
 #include "service.h"
 // the kiln backend's base, kiln-eml's committed archive generation
 #include "boot_archive_eml.h"
+// the base when there is no boot snapshot, kiln-eml's reader of the game's own files
+#include "boot_files_eml.h"
 #ifdef _WIN32
 #include "../api.h"
 #endif
@@ -70,7 +73,8 @@ constexpr const char* kKinds[] = {"statuses",     "effects",          "items",  
                                   "animations",   "ais",              "behaviours",       "perks",      "abilities",
                                   "looks",        "strengths",        "surfaces",         "resourcePatches",
                                   "baseRules",   // baseRules (since 0.2.0-dev.31): Kiln's base rules, kiln.content's patches collector
-                                  "villagerCombat"};  // since 0.2.0-dev.31.33: villager combat bodies, kiln.content's patches collector
+                                  "villagerCombat",  // since 0.2.0-dev.31.33: villager combat bodies, kiln.content's patches collector
+                                  "gameTree"};       // since 1.0 (kiln#389): game-tree nodes/edits/labels, kiln.skills collector
 constexpr uint64_t kGeneration = 1;  // one generation per process
 constexpr uint32_t kRoleBits = KILN_BOOT_ROLE_DEDICATED | KILN_BOOT_ROLE_HOSTED | KILN_BOOT_ROLE_CLIENT;
 constexpr size_t kManifestMax = 1u << 20;
@@ -87,6 +91,7 @@ struct Owner {
     std::vector<std::string> needs;            // the envelope's "requires"
     KilnOwner process = 0;                     // "boot:<id>", from the commit on
     uint64_t read_bytes = 0;                   // game-data values read_resource gave it (KILN_BOOT_AUTHOR_READ_MAX)
+    uint32_t unread = 0;                       // its reads that answered Unavailable (kUnavailableLines)
     std::string refusal;                       // why its frame fails, as its host said (stage "ir"/"refusal")
 };
 
@@ -123,13 +128,17 @@ std::mutex& g_mutex = *new std::mutex;  // never destroyed: a late reader at pro
 // The offline game-data view: the base view OnBoot's reads go through (boot_archive_view.h), chosen once in decide() by
 // one internal policy (g_base_policy):
 //   Snapshot  the boot snapshot's reader (boot_gamedata.h), opened in decide(): the default
+//   Files     the game's own files through kiln-eml (boot_files_eml.h): taken in place of Snapshot when there is no
+//             snapshot of this game build, or it does not match its checksums (take_files); read at the first query
 //   Live      kiln.assets' bytes, which exist only after the game's entry point: an OnBoot read answers unavailable
 // Each view has a lock of its own, and g_mutex is never held across a view's IO.
 boot_gd::Reader& g_gamedata = *new boot_gd::Reader;
+boot_gd::SnapshotCheck& g_snapshot_check = *new boot_gd::SnapshotCheck;  // decide() starts it, bound() waits for it
 enum class Base : uint32_t {
     Snapshot,
     Live,
     Committed,  // the kiln backend: the archive generation kiln-eml's startup pass committed (boot_archive_eml.h)
+    Files,      // no boot snapshot: the game's own files (boot_files_eml.h)
 };
 // A kiln-backend start (kiln.launch KILN) reads the generation its startup pass committed, never the snapshot made
 // before the start: boot_archive_eml.cpp hands the sources when kiln-core.dll loads (the host tests their own).
@@ -159,7 +168,20 @@ const KilnAssetsApi* (*g_live_assets)() = &assets_service;  // kiln.assets for t
 const KilnAssetsApi* live_assets() { return g_live_assets ? g_live_assets() : nullptr; }
 boot_view::SnapshotView& g_snapshot_view = *new boot_view::SnapshotView(g_gamedata);
 boot_view::LiveView& g_live_view = *new boot_view::LiveView(&live_assets);
+// kiln-eml's reader of the game's own files: boot_archive_eml.cpp hands the getter when kiln-core.dll loads (the host
+// test its own); kiln-eml itself is loaded before decide() (an early plugin).
+boot_view::FilesView::Getter g_files_getter = nullptr;
+boot_view::FilesView& g_files_view = *new boot_view::FilesView;
+// What OnBoot's reads came to, for the one line at the generation's end (g_mutex). The start waits for them, so a long
+// wait is said while it lasts: a start that ends in the middle (a host that takes it for a hang) shows what it was at.
+constexpr double kSlowReadsMs = 10000;      // the first such line; the next ones at twice the time
+constexpr uint32_t kUnavailableLines = 20;  // a mod's unavailable reads written one by one; more are only counted
+struct Reads {
+    uint32_t answered = 0, refused = 0;
+    double ms = 0, say_at = kSlowReadsMs;
+} g_reads;
 boot_view::BaseView& base_view() {
+    if (g_base.load() == Base::Files) return g_files_view;
     if (g_base.load() == Base::Live) return g_live_view;
     if (g_base.load() == Base::Committed) return g_committed_view;
     return g_snapshot_view;
@@ -696,15 +718,35 @@ KilnResult KILN_CALL b_read_resource(KilnOwner owner, KilnStr query, char* out, 
     }
     boot_view::BaseView& view = base_view();
     std::string json, why;
+    const auto before = std::chrono::steady_clock::now();
     if (!view.ready(&why)) return KILN_ERR_UNAVAILABLE;  // row mods.boot.game_data says why
     size_t need = 0, value = 0;
     const KilnResult rc = view.tree(sv(query), capacity, KILN_BOOT_RESULT_MAX, left, &json, &need, &value, &why);
+    const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+    // files that could not be opened were said once, with what every read answers then: not again for each read
+    const bool say_why = rc == KILN_ERR_UNAVAILABLE && !(g_base.load() == Base::Files && g_files_view.failed());
+    uint32_t line = 0;
+    Reads slow;
+    {
+        std::lock_guard lk(g_mutex);
+        g_reads.ms += took;
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL) ++(rc == KILN_OK ? g_reads.answered : g_reads.refused);
+        if (const auto author = g_by_author.find(owner); say_why && author != g_by_author.end()) line = ++g_owners[author->second].unread;
+        if (g_reads.ms >= g_reads.say_at) {
+            slow = g_reads;
+            while (g_reads.say_at <= g_reads.ms) g_reads.say_at *= 2;
+        }
+    }
+    if (slow.ms > 0)
+        KLOG_I("boot: OnBoot's reads of the game's data took %.0f s so far (%u read(s), the last one of %s); the start goes on after them",
+               slow.ms / 1000, slow.answered + slow.refused, id.c_str());
     if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
         *required = need;
         return rc;
     }
-    if (rc == KILN_ERR_UNAVAILABLE)
-        KLOG_W("boot: %s: game data %.*s: %s", id.c_str(), static_cast<int>(std::min<size_t>(query.len, 200)), query.ptr, why.c_str());
+    if (line && line <= kUnavailableLines)
+        KLOG_W("boot: %s: game data %.*s: %s%s", id.c_str(), static_cast<int>(std::min<size_t>(query.len, 200)), query.ptr, why.c_str(),
+               line == kUnavailableLines ? " (more such reads are only counted)" : "");
     if (rc != KILN_OK) return rc;
     {
         std::lock_guard lk(g_mutex);
@@ -885,6 +927,91 @@ void abort_locked(const std::set<std::string>& culprits, const std::string& why)
     KLOG_E("boot: generation 1 aborted, nothing is published: %s", why.c_str());
 }
 
+// Which source answered OnBoot's reads and how long they took, once, when the generation is over; nothing when no mod
+// read anything.
+void log_reads() {
+    Reads r;
+    {
+        std::lock_guard lk(g_mutex);
+        r = g_reads;
+        g_reads = {};
+    }
+    if (!r.answered && !r.refused) return;
+    std::string from = "the live game data";
+    if (g_base.load() == Base::Snapshot) from = "the boot snapshot " + g_gamedata.key();
+    if (g_base.load() == Base::Committed) from = "the archive generation this start's startup pass committed";
+    if (g_base.load() == Base::Files)
+        from = g_files_view.failed() ? "the game's own files, which could not be read"
+                                     : "the game's own files (" + g_files_view.which() + "; " +
+                                           std::to_string((g_files_view.held_bytes() + (1u << 20) - 1) >> 20) + " MiB held)";
+    KLOG_I("boot: OnBoot's game data came from %s: %u read(s) answered, %u not found or unavailable, %.0f ms in all", from.c_str(),
+           r.answered, r.refused, r.ms);
+}
+
+constexpr const char* kFilesRow = "no boot snapshot for this game build: OnBoot reads the game's own files, from its first query on";
+
+// What the game's own files' opening said.
+void files_said(bool opened, const std::string& message, long long ms) {
+    if (opened)
+        KLOG_I("boot: reading the game's data from its own files: %s (opened in %lld ms)", message.c_str(), ms);
+    else
+        KLOG_W("boot: the game's own files could not be read: %s. There is no boot snapshot to use either, so every OnBoot read of the "
+               "game's data in this start answers Unavailable, and a mod does what it does then",
+               message.c_str());
+}
+
+// The game's own files as this start's base: kiln-eml offers its reader and the game's index is there. Nothing is read.
+// False: *why says what is missing (empty when no reader was handed at all).
+bool take_files(std::string* why) {
+    why->clear();
+    g_files_view.release();
+    if (!g_files_getter) return false;
+    const std::filesystem::path exe = paths().exe;
+    std::filesystem::path kfc = exe;
+    kfc.replace_extension(L".kfc");
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(kfc, ec)) {
+        *why = "the game's own files cannot be read either: there is no .kfc beside the executable";
+        return false;
+    }
+    g_files_view.set(g_files_getter, &files_said, to_utf8(exe.parent_path().wstring()), to_utf8(exe.stem().wstring()));
+    std::string no;
+    if (!g_files_view.offered(&no)) {
+        *why = "Kiln cannot read the game's own files either: " + no + " (kiln.json \"plugins\" is off, or the file is missing)";
+        return false;
+    }
+    g_base.store(Base::Files);
+    return true;
+}
+
+// The check decide() started: a damaged snapshot is not ready (its row says so) and nothing of it is served; a good one
+// moves mods.boot.game_data from pending to available. A damaged one gives way to the game's own files.
+void finish_snapshot_check(std::vector<Row>* rows) {
+    const boot_gd::SnapshotCheck::Result r = g_snapshot_check.finish();
+    if (!r.ran) return;
+    std::string files_why;
+    if (!r.ok && take_files(&files_why)) {
+        KLOG_W("boot: %s; OnBoot reads the game's own files instead", r.why.c_str());
+        rows->push_back({"mods.boot.game_data", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                         std::string(kFilesRow) + " (" + r.why + ")"});
+    } else if (!r.ok) {
+        KLOG_W("boot: %s; OnBoot cannot read the game's data%s%s", r.why.c_str(), files_why.empty() ? "" : ": ", files_why.c_str());
+        rows->push_back({"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                         std::string(boot_gd::kHint) + " (" + r.why + (files_why.empty() ? "" : "; " + files_why) + ")"});
+    } else {
+        rows->push_back({"mods.boot.game_data", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                         "the boot game-data snapshot " + g_gamedata.key() + " matches this game build"});
+        if (g_gamedata.has_checksums()) {
+            if (r.threaded)
+                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, beside the start, which waited %lld ms for it)",
+                       g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms, r.waited_ms);
+            else
+                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms, on the start thread)",
+                       g_gamedata.key().c_str(), g_gamedata.checksum_count(), r.took_ms);
+        }
+    }
+}
+
 KilnResult KILN_CALL b_commit(KilnOwner host, uint64_t generation, KilnBootCommitResultV1* out) {
     std::vector<Row> rows;
     {
@@ -926,6 +1053,7 @@ KilnResult KILN_CALL b_commit(KilnOwner host, uint64_t generation, KilnBootCommi
         KLOG_I("boot: preparing generation 1: %zu participant(s), envelope %zu bytes", g_owners.size(), g_envelope_bytes);
         rows.push_back(phase_row_locked());
     }
+    finish_snapshot_check(&rows);
     send(rows);
     rows.clear();
 
@@ -1020,6 +1148,7 @@ KilnResult KILN_CALL b_commit(KilnOwner host, uint64_t generation, KilnBootCommi
         out->generation = kGeneration;
         rows.push_back(phase_row_locked());
     }
+    log_reads();
     base_view().release();  // OnBoot is over: no read of the game's data follows in this process (read_resource: REVOKED)
     send(rows);
     return KILN_OK;
@@ -1251,8 +1380,10 @@ const AuthorApi* author_table() {
 }
 
 // The row mods.boot.game_data: available with a snapshot of exactly this game build (docs/kiln/modding/
-// boot-gamedata.md), which is looked for here, once; otherwise unavailable with what to run and the test that failed.
-// One read of at most 64 KiB of the game's .kfc, index.json and eight file checks: no index is loaded before a mod asks.
+// boot-gamedata.md), which is looked for here, once; without one, available when kiln-eml can read the game's own files
+// (take_files); otherwise unavailable with what to run and the test that failed.
+// One read of at most 64 KiB of the game's .kfc, index.json and eight file checks: no index is loaded, and none of the
+// game's data read, before a mod asks.
 static Row game_data_row(bool hooks, const std::string& idle) {
     if (!hooks) return {"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, idle};
     if (g_base.load() == Base::Live) {
@@ -1273,6 +1404,12 @@ static Row game_data_row(bool hooks, const std::string& idle) {
         return {"mods.boot.game_data", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
                 "the boot game-data snapshot " + g_gamedata.key() + " matches this game build"};
     }
+    std::string files_why;
+    if (take_files(&files_why)) {
+        KLOG_I("boot: no game-data snapshot for this game build (%s): OnBoot reads the game's own files, when a mod asks", why.c_str());
+        return {"mods.boot.game_data", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kFilesRow};
+    }
+    if (!files_why.empty()) why += "; " + files_why;
     KLOG_I("boot: %s (%s)", boot_gd::kHint, why.c_str());
     return {"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, std::string(boot_gd::kHint) + " (" + why + ")"};
 }
@@ -1281,14 +1418,15 @@ static Row game_data_row(bool hooks, const std::string& idle) {
 // the rows mods.boot.phase, mods.boot.game_data, mods.boot.client and mods.boot.vfx (mods.boot itself is the sigdb
 // feature row; bound() adds to it).
 void decide(bool hooks, const std::string& safe_idle) {
+    g_snapshot_check.finish();  // join any prior check before reopening g_gamedata (host tests)
     if (!g_self) g_self = reg::owner_create("kiln.boot");
     g_base.store(g_base_policy ? g_base_policy() : Base::Snapshot);  // the base OnBoot reads, before its row
     const bool client = image().side == KILN_SIDE_CLIENT;
     const std::string idle = "safe idle: " + safe_idle;
     // The decision reads mods.boot.client, so publish it first. Staged VFX/materials
     // are absent in this release; that informational row must not gate ordinary boot mods.
-    std::vector<Row> rows = {{"mods.boot.phase", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "no boot-author frame is open"},
-                             game_data_row(hooks, idle)};
+    const Row gd_row = game_data_row(hooks, idle);
+    std::vector<Row> rows = {{"mods.boot.phase", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "no boot-author frame is open"}};
     if (client) {
         rows.push_back({"mods.boot.client", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
                         "boot mods on a game client, for the hosted world and the client"});
@@ -1369,32 +1507,29 @@ void decide(bool hooks, const std::string& safe_idle) {
     if (deferred) {
         KLOG_I("boot: deferred generation on for %s: the collectors prepare after OnBoot, before the game's entry point",
                list.c_str());
-        // the game-data snapshot's files against their checksums, before any OnBoot reads them: a damaged snapshot is not
-        // ready (its row says so) and nothing of it is served
-        if (g_base.load() == Base::Snapshot && g_gamedata.is_open()) {
-            const auto t0 = std::chrono::steady_clock::now();
-            std::string bad;
-            if (!g_gamedata.verify(&bad)) {
-                KLOG_W("boot: %s; OnBoot cannot read the game's data", bad.c_str());
-                send({{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                       std::string(boot_gd::kHint) + " (" + bad + ")"}});
-            } else if (g_gamedata.has_checksums()) {
-                KLOG_I("boot: game-data snapshot %s: its %zu files match their checksums (%lld ms)", g_gamedata.key().c_str(), g_gamedata.checksum_count(),
-                       static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-            }
+        // the game-data snapshot's files against their checksums, beside the services and plugins that load next: keep
+        // mods.boot.game_data pending until bound() finishes the check, before any OnBoot reads them
+        if (g_base.load() == Base::Snapshot && g_gamedata.is_open() && g_gamedata.has_checksums()) {
+            send({{"mods.boot.game_data", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION,
+                   "checking the boot game-data snapshot " + g_gamedata.key() + "'s checksums"}});
+            g_snapshot_check.start(g_gamedata);
+        } else {
+            send({gd_row});
         }
         return;
     }
     KLOG_I("boot: no deferred generation (%s); the collectors keep their on_ready paths%s%s", why.c_str(),
            list.empty() ? "" : "; boot mods found: ", list.c_str());
-    send({{"mods.boot.phase", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
     // a kiln-backend start binds its generation in bound() in deferred mode only; without a boot phase
     // its row does not stay pending
-    if (hooks && g_base.load() == Base::Committed)
-        send({{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
+    const Row final_gd = (hooks && g_base.load() == Base::Committed)
+                             ? Row{"mods.boot.game_data", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}
+                             : gd_row;
+    send({final_gd, {"mods.boot.phase", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "no boot phase in this process: " + why}});
 }
 
 void use_committed_generation(const boot_view::CommittedSource* source) { g_committed_source = source; }
+void use_files_reader(boot_view::FilesView::Getter get) { g_files_getter = get; }
 
 // bound() in a kiln-backend start: every on_ready ran, kiln-eml's startup barrier among them, so its generation is
 // committed (or refused); kiln.boot's owner binds a view of it. Its row: available, or unavailable with the reason
@@ -1442,6 +1577,7 @@ void bound() {
             rows.push_back({"mods.boot", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                             "boot collector(s) not running: " + missing + "; boot mods are refused"});
     }
+    finish_snapshot_check(&rows);
     if (g_base.load() == Base::Committed) rows.push_back(bind_committed());  // with g_mutex released: it calls kiln-eml
     send(rows);
 }

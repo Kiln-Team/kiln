@@ -221,6 +221,17 @@ enum {
 typedef KilnResult(KILN_CALL* KilnRegistryNameFn)(KilnStr registry, KilnStr id, char* buf, size_t cap, size_t* out_len,
                                                   uint32_t* source, void* user);
 
+/* Live snapshot of the registry stage's base game-data decode progress (decode_progress, since 1.0). Wait-free,
+ * any thread: reads base_progress::decode_progress() without locking. */
+typedef struct KilnRegistryDecodeProgress {
+    uint32_t size;       /* in: sizeof(KilnRegistryDecodeProgress) (24); out: bytes Kiln filled */
+    uint32_t active;     /* 1 while a base decode is running, 0 otherwise */
+    uint32_t done;       /* units completed so far (always <= total) */
+    uint32_t total;      /* total units for this decode (0 before the first decode) */
+    uint32_t percent;    /* whole percent 0..100 */
+    uint32_t generation; /* increments on each decode begin (0 before the first decode) */
+} KilnRegistryDecodeProgress;
+
 typedef struct KilnRegistryApi {
     KilnServiceHeader header; /* { sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION } */
 
@@ -306,6 +317,20 @@ typedef struct KilnRegistryApi {
      * themselves). No fn, or a report written before one is set: no names, and the file is as before. Any thread. */
     KilnResult(KILN_CALL* set_names)(KilnOwner owner, KilnRegistryNameFn fn, void* user);
 
+    /* The game's lore notes and what mods show in them, since 0.2.0-dev.33.30 (appended after set_names: check header.size).
+     * A copy as for report_json of {"available": bool, "reason": string, "notes": [{"id": "game:lore_<name>",
+     * "journal": bool, "collectionId": u32, "categoryId": u32, "pageIndex": u32, "collectionTag": u32, "titleTag": u32,
+     * "textTag": u32, "title": {language: text}, "titleBy": {language: mod}, "text": {...}, "textBy": {...}}]}; the last
+     * four only where a mod's text shows. The game's own titles and texts are not in it: the caller reads those by their
+     * tags. id: that note alone (KILN_ERR_NOT_FOUND when the game has none of that id), empty: every note. Any thread,
+     * either side. */
+    KilnResult(KILN_CALL* lore_notes)(KilnStr id, char* buf, size_t cap, size_t* out_len);
+
+    /* Wait-free snapshot of the registry stage's base game-data decode progress, since 1.0 (appended after
+     * lore_notes: check header.size >= offsetof(KilnRegistryApi, decode_progress) + sizeof(void*)). Any thread,
+     * either side; never blocks. KILN_ERR_INVALID_ARGUMENT: out NULL or out->size smaller than this struct. */
+    KilnResult(KILN_CALL* decode_progress)(KilnRegistryDecodeProgress* out);
+
 } KilnRegistryApi;
 
 #ifdef __cplusplus
@@ -339,13 +364,18 @@ KILN_REGISTRY_ASSERT(sizeof(KilnRegistryReady) == 24 && offsetof(KilnRegistryRea
                          offsetof(KilnRegistryReady, generation) == 8 && offsetof(KilnRegistryReady, world) == 16 &&
                          offsetof(KilnRegistryReady, reserved) == 20,
                      "KilnRegistryReady v1 layout");
-KILN_REGISTRY_ASSERT(sizeof(KilnRegistryApi) == 96 && offsetof(KilnRegistryApi, status) == 8 &&
+KILN_REGISTRY_ASSERT(sizeof(KilnRegistryDecodeProgress) == 24 && offsetof(KilnRegistryDecodeProgress, active) == 4 &&
+                         offsetof(KilnRegistryDecodeProgress, done) == 8 && offsetof(KilnRegistryDecodeProgress, total) == 12 &&
+                         offsetof(KilnRegistryDecodeProgress, percent) == 16 && offsetof(KilnRegistryDecodeProgress, generation) == 20,
+                     "KilnRegistryDecodeProgress v1 layout");
+KILN_REGISTRY_ASSERT(sizeof(KilnRegistryApi) == 112 && offsetof(KilnRegistryApi, status) == 8 &&
                          offsetof(KilnRegistryApi, schema_json) == 16 && offsetof(KilnRegistryApi, field_info) == 24 &&
                          offsetof(KilnRegistryApi, subscribe_stage) == 32 && offsetof(KilnRegistryApi, submit) == 40 &&
                          offsetof(KilnRegistryApi, read) == 48 && offsetof(KilnRegistryApi, select) == 56 &&
                          offsetof(KilnRegistryApi, report_json) == 64 && offsetof(KilnRegistryApi, subscribe_ready) == 72 &&
-                         offsetof(KilnRegistryApi, unsubscribe) == 80 && offsetof(KilnRegistryApi, set_names) == 88,
-                     "KilnRegistryApi v1 layout (88 bytes, x64) + set_names (dev.32)");
+                         offsetof(KilnRegistryApi, unsubscribe) == 80 && offsetof(KilnRegistryApi, set_names) == 88 &&
+                         offsetof(KilnRegistryApi, lore_notes) == 96 && offsetof(KilnRegistryApi, decode_progress) == 104,
+                     "KilnRegistryApi v1 layout (88 bytes, x64) + set_names (dev.32) + lore_notes (dev.33.30) + decode_progress (1.0)");
 #undef KILN_REGISTRY_ASSERT
 
 #endif /* KILN_REGISTRY_H */

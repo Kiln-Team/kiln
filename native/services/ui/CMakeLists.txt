@@ -19,20 +19,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/upscale_xess.cpp")
 else()
     list(APPEND KILN_UI_UPSCALE upscale_xess_none.cpp)
 endif()
-kiln_service(ui ui.cpp overlay_guard.cpp fog_patch.cpp fog_shader.cpp mesh_glow_patch.cpp overlay_patch.cpp overlay_store.cpp overlay_store_core.cpp overlay.cpp mesh_glow_shader.cpp mesh_glow.cpp model_colors.cpp surface_shader.cpp vk.cpp graphics.cpp input.cpp input_own.cpp rumble.cpp dualsense.cpp keys.cpp game.cpp menu_page.cpp popups.cpp menu_scroll.cpp backpack_scroll.cpp menu_footer.cpp style.cpp theme.cpp game_art.cpp ui_scale.cpp window_skin.cpp widgets_core.cpp widgets_list.cpp render.cpp render_texture.cpp faces.cpp faces_depth.cpp scene_surface.cpp gpu_frames.cpp native_images.cpp native_images_core.cpp character_preview.cpp outline.cpp self_invisible.cpp gate_kind.cpp wheel.cpp chat_input_probe.cpp chat_offline.cpp chat_rich.cpp chat_click.cpp chat_log.cpp chat_colors.cpp owner_retire.cpp ${KILN_UI_UPSCALE})
+kiln_service(ui ui.cpp activity.cpp native_pass.cpp overlay_guard.cpp fog_patch.cpp fog_shader.cpp mesh_glow_patch.cpp overlay_patch.cpp overlay_store.cpp overlay_store_core.cpp overlay.cpp mesh_glow_shader.cpp mesh_glow.cpp model_colors.cpp surface_shader.cpp vk.cpp graphics.cpp input.cpp input_own.cpp input_share.cpp rumble.cpp dualsense.cpp dinput_pad.cpp game_triggers.cpp keys.cpp game.cpp menu_page.cpp popups.cpp menu_scroll.cpp backpack_scroll.cpp menu_footer.cpp style.cpp theme.cpp game_art.cpp ui_scale.cpp window_skin.cpp widgets_core.cpp widgets_list.cpp render.cpp render_texture.cpp faces.cpp faces_depth.cpp scene_surface.cpp gpu_frames.cpp native_images.cpp native_images_core.cpp character_preview.cpp outline.cpp self_invisible.cpp gate_kind.cpp wheel.cpp chat_input_probe.cpp chat_offline.cpp chat_rich.cpp chat_click.cpp chat_log.cpp chat_colors.cpp owner_retire.cpp ${KILN_UI_UPSCALE})
 target_link_libraries(kiln-ui PRIVATE kiln-imgui user32 imm32 dwmapi gdi32)
 target_include_directories(kiln-ui PRIVATE ${CMAKE_SOURCE_DIR}/third_party/ffx)  # AMD's FSR API headers (MIT)
 
 
 # Opt-in build target, never packaged: real third-party addon against Kiln's production input and startup gate.
-add_executable(ui-addon-harness EXCLUDE_FROM_ALL tests/addon_harness/harness.cpp input.cpp input_own.cpp rumble.cpp dualsense.cpp keys.cpp
+add_executable(ui-addon-harness EXCLUDE_FROM_ALL tests/addon_harness/harness.cpp input.cpp input_own.cpp input_share.cpp rumble.cpp dualsense.cpp dinput_pad.cpp game_triggers.cpp keys.cpp
     ${CMAKE_SOURCE_DIR}/core/src/foreign_scan.cpp)
 target_include_directories(ui-addon-harness PRIVATE . ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/core/abi
     ${KILN_GENERATED_DIR} ${CMAKE_SOURCE_DIR}/third_party)
 target_link_libraries(ui-addon-harness PRIVATE kiln-safetyhook kiln-imgui user32 imm32 dwmapi gdi32)
 # Opt-in build target, never packaged: the window procedure's input records for native subscribers (kiln_ui.h v5) on a
 # message-only window under Wine (tests/test-window-input-wine.sh).
-add_executable(ui-window-input-test EXCLUDE_FROM_ALL tests/window_input/harness.cpp input.cpp input_own.cpp rumble.cpp dualsense.cpp keys.cpp
+add_executable(ui-window-input-test EXCLUDE_FROM_ALL tests/window_input/harness.cpp input.cpp input_own.cpp input_share.cpp rumble.cpp dualsense.cpp dinput_pad.cpp game_triggers.cpp keys.cpp
     owner_retire.cpp)
 target_include_directories(ui-window-input-test PRIVATE . ${CMAKE_SOURCE_DIR}/core/abi ${CMAKE_SOURCE_DIR}/third_party
     ${CMAKE_SOURCE_DIR}/plugins/greeneye/include)
@@ -46,9 +46,9 @@ add_executable(ui-outline-abi-test EXCLUDE_FROM_ALL tests/outline_abi_test.cpp)
 target_include_directories(ui-outline-abi-test PRIVATE . ${CMAKE_SOURCE_DIR}/core/abi ${CMAKE_SOURCE_DIR}/third_party)
 target_link_libraries(ui-outline-abi-test PRIVATE kiln-safetyhook)
 # Opt-in build targets, never packaged: the LoadLibraryExW hook (load_hook.h) in a Windows process under Wine, with the
-# five libraries it loads (tests/test-load-hook-wine.sh).
+# six libraries it loads (tests/test-load-hook-wine.sh).
 add_executable(ui-load-hook-test EXCLUDE_FROM_ALL tests/load_hook/harness.cpp)
-target_include_directories(ui-load-hook-test PRIVATE .)
+target_include_directories(ui-load-hook-test PRIVATE . ${KILN_IMGUI}/vulkan-headers/include)
 target_link_libraries(ui-load-hook-test PRIVATE kiln-safetyhook)
 add_library(ui-load-hook-plain SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
 add_library(ui-load-hook-blocker SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
@@ -59,6 +59,8 @@ add_library(ui-load-hook-code SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cp
 target_compile_definitions(ui-load-hook-code PRIVATE FIXTURE_CODE)
 add_library(ui-load-hook-forwarder SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
 target_compile_definitions(ui-load-hook-forwarder PRIVATE FIXTURE_FORWARDER)
+add_library(ui-load-hook-loader SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
+target_compile_definitions(ui-load-hook-loader PRIVATE FIXTURE_LOADER)
 add_library(ui-addon-inert SHARED EXCLUDE_FROM_ALL tests/addon_harness/fixture.cpp)
 add_library(ui-addon-forwarded SHARED EXCLUDE_FROM_ALL tests/addon_harness/fixture.cpp)
 target_compile_definitions(ui-addon-forwarded PRIVATE FORWARDED_SHUTDOWN)

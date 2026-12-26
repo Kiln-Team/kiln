@@ -157,17 +157,16 @@ pub fn shutdown() {
 }
 
 /// [`shutdown`] for an end without the exit event: the AppImage's restart (exec: crate::render) and the update's Windows
-/// installer, which ends this process and replaces the Python a tool may be running on (crate::selfupdate::restart).
+/// installer, which ends this process and replaces the Python a tool may be running on (kiln-launcher-update's restart).
 /// Dropped when the launcher stayed after all: cooks may run again.
 #[must_use]
-#[cfg_attr(not(any(target_os = "linux", feature = "self-update")), allow(dead_code))]
-pub(crate) fn leaving() -> Leaving {
+pub fn leaving() -> Leaving {
     shutdown();
     Leaving(())
 }
 
 /// [`leaving`]'s guard.
-pub(crate) struct Leaving(#[allow(dead_code)] ());
+pub struct Leaving(#[allow(dead_code)] ());
 
 impl Drop for Leaving {
     fn drop(&mut self) {
@@ -181,7 +180,11 @@ struct Open {
     task: TaskProgress,
     cancel: Arc<AtomicBool>,
     cooked: Vec<ModCook>,
+    prepass_ran: bool,
     joined: bool,
+    max_progress: f32,
+    last_stage: String,
+    last_report: Option<(Option<u32>, String)>,
 }
 
 struct Game {
@@ -265,7 +268,7 @@ impl Game {
             return Some(AGAIN_STARTING);
         }
         let Some((dirs, install)) = look(&self.id) else {
-            self.close(Ok(()));
+            self.close(Ok(()), false);
             return None;
         };
         // Steam changes the game's files: nothing is made from half an update, and Steam finds no file of the game open
@@ -289,23 +292,101 @@ impl Game {
         }
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
-        let (open, game) = (&mut self.open, &self.id);
-        let round = self.ahead.pass(&dirs, &install, &locate, &mut |i, n, job, line| {
+        let ahead = self.ahead.clone();
+        // borrowed, not taken: after a panic in the round the task is still here to be closed
+        let open = std::cell::RefCell::new(&mut self.open);
+        let game = &self.id;
+        let round = self.ahead.pass_with_prepass(&dirs, &install, &locate, &mut |i, n, job, line| {
+            let mut open = open.borrow_mut();
+            let open: &mut Option<Open> = &mut open;
             if open.is_none() {
                 let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
                 let flag = task.cancel_flag();
                 *cancel.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
-                *open = Some(Open { task, cancel: flag, cooked: Vec::new(), joined: false });
+                *open = Some(Open {
+                    task,
+                    cancel: flag,
+                    cooked: Vec::new(),
+                    prepass_ran: false,
+                    joined: false,
+                    max_progress: 0.0,
+                    last_stage: String::new(),
+                    last_report: None,
+                });
             }
             let Some(o) = open.as_mut() else { return };
-            o.task.stage(&format!("{game}/{}", job.id));
-            let done = o.cooked.len() + i;
-            let n = o.cooked.len() + n;
-            let said = match line {
-                None => format!("Cooking {} ({} of {n})", job.name, done + 1),
-                Some(l) => format!("{}: {l}", job.name),
+            let (running, batch_done, batch_total, batch_failed) = ahead.progress_detail();
+            let stage_mods = if running.is_empty() { job.id.clone() } else { running.join(",") };
+            let stage = format!("{game}/{stage_mods}");
+            let done = o.cooked.len() + batch_done;
+            let failed = o.cooked.iter().filter(|m| !m.ok).count() + batch_failed;
+            let total = (o.cooked.len() + batch_total.max(n)).max(done).max(i + 1);
+            let raw_pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999);
+            let pct = raw_pct.max(o.max_progress);
+            o.max_progress = pct;
+            let said = if running.len() > 1 {
+                if failed > 0 {
+                    format!("Cooking {} mods ({done} of {total} done, {failed} failed)", running.len())
+                } else {
+                    format!("Cooking {} mods ({done} of {total} done)", running.len())
+                }
+            } else {
+                match line {
+                    None => format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total)),
+                    Some(l) => format!("{}: {l}", job.name),
+                }
             };
-            o.task.report(Some(done as f32 / n.max(1) as f32), &said);
+            let pct_key = Some((pct * 10_000.0).round() as u32);
+            if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
+                o.last_stage = stage.clone();
+                o.last_report = Some((pct_key, said.clone()));
+                o.task.stage(&stage);
+                o.task.report(Some(pct), &said);
+            }
+        }, &mut |ev| {
+            let mut open = open.borrow_mut();
+            let open: &mut Option<Open> = &mut open;
+            if open.is_none() {
+                let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
+                let flag = task.cancel_flag();
+                *cancel.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
+                *open = Some(Open {
+                    task,
+                    cancel: flag,
+                    cooked: Vec::new(),
+                    prepass_ran: false,
+                    joined: false,
+                    max_progress: 0.0,
+                    last_stage: String::new(),
+                    last_report: None,
+                });
+            }
+            let Some(o) = open.as_mut() else { return };
+            o.prepass_ran = true;
+            let stage = format!("{game}/prepass");
+            let cooked = (o.cooked.len() + ahead.progress_detail().1) as u32;
+            let (frac, said) = if ev.stage == "mod" && ev.total > 0 {
+                let done = cooked.saturating_add(ev.current.min(ev.total));
+                let total = cooked.saturating_add(ev.total);
+                let pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999).max(o.max_progress);
+                o.max_progress = pct;
+                (
+                    Some(pct),
+                    kiln_manage::start_progress::format_detail(&kiln_manage::start_progress::DetailKind::PrepNextStart { done, total }),
+                )
+            } else {
+                (
+                    (o.max_progress > 0.0).then_some(o.max_progress),
+                    kiln_manage::start_progress::PREP_NEXT_START_PREFIX.to_string(),
+                )
+            };
+            let pct_key = frac.map(|f| (f * 10_000.0).round() as u32);
+            if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
+                o.last_stage = stage.clone();
+                o.last_report = Some((pct_key, said.clone()));
+                o.task.stage(&stage);
+                o.task.report(frac, &said);
+            }
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
@@ -326,18 +407,21 @@ impl Game {
         match round.stop {
             Stop::Done => {
                 self.failed = 0;
-                self.close(Ok(()));
+                self.close(Ok(()), true);
                 None
             }
             // Play cooks (no round runs meanwhile), and the player wants this task gone
             Stop::Asked if self.canceled() => {
-                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
+                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")), false);
                 None
             }
             Stop::Asked => {
                 if let Some(o) = self.open.as_mut() {
                     // no mod is being cooked now: its row says so
-                    o.task.stage(&format!("{}/", self.id));
+                    let stage = format!("{}/", self.id);
+                    o.last_stage = stage.clone();
+                    o.last_report = None;
+                    o.task.stage(&stage);
                     o.task.report(None, "Waiting for the launcher's other work");
                 }
                 self.asked += 1;
@@ -356,7 +440,7 @@ impl Game {
                 Some(AGAIN_RUNNING)
             }
             Stop::Canceled => {
-                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
+                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")), false);
                 None
             }
             Stop::NoTools(why) => {
@@ -367,7 +451,7 @@ impl Game {
                     task.report(Some(1.0), &why);
                     close_task(task, to_value(Said { game_id: &self.id, mods: &round.run.mods, joined: round.joined }));
                 }
-                self.close(Ok(()));
+                self.close(Ok(()), false);
                 None
             }
             Stop::Failed(e) => {
@@ -385,18 +469,19 @@ impl Game {
             self.failed += 1;
             self.rest = Some(Instant::now() + failed_rest(self.failed));
         }
-        self.close(Err(e));
+        self.close(Err(e), false);
     }
 
     fn pause(&mut self, why: &str) {
         if let Some(o) = self.open.as_mut() {
             o.task.report(None, why);
         }
-        self.close(Ok(()));
+        self.close(Ok(()), false);
     }
 
     /// Ends the open task, if any: done with what was cooked, or with `out`'s error.
-    fn close(&mut self, out: Result<(), Error>) {
+    /// `finished_clean`: true only when the round finished (`Stop::Done`), never when paused or missing tools.
+    fn close(&mut self, out: Result<(), Error>, finished_clean: bool) {
         let Some(mut o) = self.open.take() else { return };
         let failed: Vec<&str> = o.cooked.iter().filter(|m| !m.ok).take(5).map(|m| m.id.as_str()).collect();
         if out.is_ok() {
@@ -404,6 +489,9 @@ impl Game {
             let said = if bad > 0 {
                 format!("{} cooked, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
             } else if o.cooked.is_empty() {
+                if finished_clean && o.prepass_ran {
+                    o.task.report(Some(1.0), "Mods prepared for the next start");
+                }
                 // paused before the first mod was done, or it went away meanwhile: the reason said last stays
                 return close_task(o.task, to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined }));
             } else {
@@ -591,7 +679,7 @@ print('ok: 1 file(s)')
         let serial = crate::folder::test_serial();
         let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cook-world").unwrap();
         let repo = root.path().join("repo");
-        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::version()));
         put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
         for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py", "tools/kfc/kfc/__init__.py"] {
             put(repo.join(script), "");
@@ -795,6 +883,92 @@ print('ok: 1 file(s)')
     }
 
     #[test]
+    fn several_mods_cooking_at_once_list_all_in_stage_and_report_done_count() {
+        let Some(w) = world("multi", &["horse", "cow"]) else { return };
+        ahead_of(&w.game.id).set_budget(Some(kiln_manage::cook_pool::Budget {
+            threads: 8,
+            free_memory: Some(16 << 30),
+            total_memory: Some(32 << 30),
+            steam_deck: false,
+            other_game_busy: Some(false),
+            places_dir: Some(w.root.path().join("places")),
+        }));
+        w.hold("horse");
+        w.hold("cow");
+        w.wake();
+        eventually("both mods start cooking side by side", || {
+            w.tasks.lock().unwrap().iter().any(|t| {
+                t.kind == TASK_KIND
+                    && t.state == TaskState::Running
+                    && t.stage.as_deref() == Some("cook-multi/horse,cow")
+                    && t.message.as_deref() == Some("Cooking 2 mods (0 of 2 done)")
+            })
+        });
+        w.release("cow");
+        eventually("stage drops finished mod while first keeps cooking", || {
+            w.blob("cow") == "cooked"
+                && w.tasks.lock().unwrap().last().is_some_and(|t| {
+                    t.state == TaskState::Running && t.stage.as_deref() == Some("cook-multi/horse")
+                })
+        });
+        w.release("horse");
+        let ended = w.ended(TaskState::Done);
+        assert_eq!(ended.kind, TASK_KIND);
+        let result = ended.result.unwrap();
+        assert_eq!(result["mods"][0]["id"], "horse");
+        assert_eq!(result["mods"][1]["id"], "cow");
+        assert_eq!((w.blob("horse").as_str(), w.blob("cow").as_str()), ("cooked", "cooked"));
+    }
+
+    #[test]
+    fn parallel_progress_never_goes_back_and_stays_steady_without_flicker() {
+        let Some(w) = world("steady", &["alpha", "beta", "gamma"]) else { return };
+        ahead_of(&w.game.id).set_budget(Some(kiln_manage::cook_pool::Budget {
+            threads: 8,
+            free_memory: Some(16 << 30),
+            total_memory: Some(32 << 30),
+            steam_deck: false,
+            other_game_busy: Some(false),
+            places_dir: Some(w.root.path().join("places")),
+        }));
+        w.hold("alpha");
+        w.hold("beta");
+        w.hold("gamma");
+        w.wake();
+        eventually("all three cook side by side", || {
+            w.tasks.lock().unwrap().iter().any(|t| {
+                t.kind == TASK_KIND
+                    && t.state == TaskState::Running
+                    && t.stage.as_deref() == Some("cook-steady/alpha,beta,gamma")
+            })
+        });
+        // While multiple mods cook at once, message must use the steady summary ("Cooking 3 mods (0 of 3 done)"),
+        // NOT flicker with per-mod tool lines.
+        let multi_msgs: Vec<String> = w.tasks.lock().unwrap().iter()
+            .filter(|t| t.state == TaskState::Running && t.stage.as_deref() == Some("cook-steady/alpha,beta,gamma"))
+            .filter_map(|t| t.message.clone())
+            .collect();
+        assert!(multi_msgs.iter().any(|m| m.starts_with("Cooking 3 mods (0 of 3 done)")), "expected steady multi-mod summary, got: {multi_msgs:?}");
+        assert!(multi_msgs.iter().all(|m| !m.contains(" · ")), "multi-mod message must not flicker per-mod tool lines: {multi_msgs:?}");
+
+        // Finish alpha so progress moves to 33%, then add 3 new mods mid-round and verify progress NEVER goes backwards!
+        w.release("alpha");
+        eventually("alpha done", || w.blob("alpha") == "cooked");
+        w.profile(&["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]);
+        w.release("beta");
+        w.release("gamma");
+        w.ended(TaskState::Done);
+        let pcts: Vec<f32> = w.tasks.lock().unwrap().iter()
+            .filter(|t| t.kind == TASK_KIND)
+            .filter_map(|t| t.progress)
+            .collect();
+        assert!(pcts.len() >= 2, "expected progress updates: {pcts:?}");
+        for pair in pcts.windows(2) {
+            assert!(pair[1] + 1e-6 >= pair[0], "progress went backwards: {pcts:?}");
+        }
+    }
+
+    #[test]
     fn the_launchers_end_stops_the_tool_and_puts_the_mod_back_at_once() {
         let Some(w) = world("end", &["horse"]) else { return };
         w.hold("horse");
@@ -863,6 +1037,195 @@ print('ok: 1 file(s)')
         assert!(!ahead_of(&w.game.id).running());
     }
 
+    // ---- cook_run itself (commands::cook::run), beside other cooks
+
+    /// A task's progress a test can read, and its Cancel.
+    #[derive(Clone, Default)]
+    struct Shown {
+        said: Arc<Mutex<Vec<String>>>,
+        cancel: Arc<AtomicBool>,
+    }
+
+    impl Progress for Shown {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            self.said.lock().unwrap().push(message.to_owned());
+        }
+        fn canceled(&self) -> bool {
+            self.cancel.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Work asked for, in a thread of its own.
+    struct Asked<T> {
+        shown: Shown,
+        thread: std::thread::JoinHandle<Result<T, Error>>,
+    }
+
+    const WAITS: &str = "Waiting for the launcher's other work";
+
+    impl<T> Asked<T> {
+        fn says(&self, what: &str) {
+            eventually(what, || self.shown.said.lock().unwrap().iter().any(|l| l.contains(what)));
+        }
+
+        fn cancel(&self) {
+            self.shown.cancel.store(true, Ordering::SeqCst);
+        }
+
+        fn answer(self) -> Result<T, Error> {
+            self.thread.join().unwrap()
+        }
+
+        /// It was canceled: whether while it waited for somebody else's cook.
+        fn canceled_waiting(self) -> bool {
+            let e = self.answer().err().expect("canceled");
+            assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+            e.detail.is_some_and(|d| d["kind"] == kiln_manage::cook_turn::WAITING_KIND)
+        }
+    }
+
+    impl World {
+        /// Play's cook, or with `id` "Cook again" of that mod.
+        fn cook(&self, id: Option<&'static str>) -> Asked<serde_json::Value> {
+            let (dirs, game, shown) = (self.dirs.clone(), self.game.clone(), Shown::default());
+            let mut p = shown.clone();
+            let thread = std::thread::spawn(move || {
+                let locate = Locate::from_process(checkout(), None, None);
+                super::super::cook::run(&dirs, &game, id, &locate, &mut p)
+            });
+            Asked { shown, thread }
+        }
+
+        /// The step of a start that comes before its cook.
+        fn step_of_a_start(&self) -> Asked<()> {
+            let (game, shown) = (self.game.clone(), Shown::default());
+            let mut p = shown.clone();
+            Asked { shown, thread: std::thread::spawn(move || super::super::cook::turn_of(&game, &mut p).map(drop)) }
+        }
+
+        /// Another program's hold of the game (kilnctl, a second launcher).
+        fn held_by_another_program(&self) -> kiln_manage::state::HeldLock {
+            kiln_manage::state::lock_game(&self.game.path, Duration::from_secs(5), &|| false).unwrap().expect("a game with Kiln")
+        }
+    }
+
+    /// (mod, whether it is cooked), in the order of their names.
+    fn mods_of(answer: &serde_json::Value) -> Vec<(String, bool)> {
+        let mut m: Vec<_> = answer["mods"].as_array().unwrap().iter()
+            .map(|m| (m["id"].as_str().unwrap().to_owned(), m["ok"].as_bool().unwrap())).collect();
+        m.sort();
+        m
+    }
+
+    #[test]
+    fn play_waits_for_a_cook_again_shows_it_and_cooks_only_what_is_left() {
+        let Some(w) = world("turns", &["horse", "cow"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let play = w.cook(None);
+        play.says(WAITS);
+        play.says("horse name");
+        assert!(!play.thread.is_finished() && w.runs() == ["horse"]);
+        w.release("horse");
+        assert_eq!(mods_of(&again.answer().unwrap()), [("horse".to_string(), true)]);
+        assert_eq!(mods_of(&play.answer().unwrap()), [("cow".to_string(), true), ("horse".to_string(), true)]);
+        assert_eq!(w.runs(), ["horse", "cow"]);
+    }
+
+    /// Play says what its own cook did: "Cook again" of another mod, which waited for it, does not say it once more.
+    #[test]
+    fn a_cook_again_that_waited_answers_with_its_own_mod_only() {
+        let Some(w) = world("own", &["cow"]) else { return };
+        assert_eq!(mods_of(&w.cook(None).answer().unwrap()), [("cow".to_string(), true)]);
+        w.profile(&["cow", "horse"]);
+        w.hold("horse");
+        let play = w.cook(None);
+        eventually("Play cooks", || w.blob("horse") == "half");
+        let again = w.cook(Some("cow"));
+        again.says("horse name");
+        w.release("horse");
+        assert_eq!(mods_of(&play.answer().unwrap()), [("horse".to_string(), true)]);
+        again.says("cow name");
+        assert_eq!(mods_of(&again.answer().unwrap()), [("cow".to_string(), true)]);
+        assert_eq!(w.runs(), ["cow", "horse", "cow"]);
+    }
+
+    /// The game was updated while Play waited: what the other cook made of the old build is not started with.
+    #[test]
+    fn a_game_updated_during_the_wait_is_cooked_for_its_new_build() {
+        let Some(w) = world("updated", &["horse"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let play = w.cook(None);
+        play.says(WAITS);
+        let manifest = w.game.library.as_ref().unwrap().join(format!("steamapps/appmanifest_{}.acf", w.game.app_id));
+        put(manifest.clone(), &std::fs::read_to_string(&manifest).unwrap().replace("\"100\"", "\"200\""));
+        w.release("horse");
+        again.answer().unwrap();
+        assert_eq!(mods_of(&play.answer().unwrap()), [("horse".to_string(), true)]);
+        assert_eq!(w.runs(), ["horse", "horse"]);
+    }
+
+    /// Said at once, not after the lock's own ten seconds; a Cancel then ends the start, it does not go on without the
+    /// cook into a game that another program holds.
+    #[test]
+    fn another_programs_hold_is_said_at_once_and_a_cancel_of_it_is_one_of_the_wait() {
+        let Some(w) = world("another", &["horse"]) else { return };
+        let held = w.held_by_another_program();
+        let asked = Instant::now();
+        let (play, step) = (w.cook(None), w.step_of_a_start());
+        play.says(WAITS);
+        // one of the two has the turn and finds the lock; the other waits for that turn
+        step.says(WAITS);
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        assert!(!play.thread.is_finished() && !step.thread.is_finished());
+        play.cancel();
+        step.cancel();
+        assert!(play.canceled_waiting() && step.canceled_waiting());
+        // a step alone, with nobody's turn to wait for: the lock is waited for all the same
+        let step = w.step_of_a_start();
+        step.says(WAITS);
+        assert!(!step.thread.is_finished());
+        drop(held);
+        step.answer().unwrap();
+        assert!(w.runs().is_empty());
+    }
+
+    /// The player cancels Play's own cook, which had waited before: the start goes on without it, as it always did.
+    #[test]
+    fn a_cancel_of_plays_own_cook_after_a_wait_is_no_canceled_wait() {
+        let Some(w) = world("ownstop", &["horse"]) else { return };
+        let held = w.held_by_another_program();
+        w.hold("horse");
+        let play = w.cook(None);
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+        eventually("Play cooks", || w.blob("horse") == "half");
+        play.cancel();
+        assert!(!play.canceled_waiting());
+        assert_eq!(w.blob("horse"), "old");
+    }
+
+    /// A Kiln part that a start has to add first: the install comes after the cook, and no other cook gets between.
+    #[test]
+    fn a_start_with_a_step_before_its_cook_waits_for_the_cook_that_runs() {
+        let Some(w) = world("step", &["horse"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let (step, stopped) = (w.step_of_a_start(), w.step_of_a_start());
+        step.says("horse name");
+        stopped.says(WAITS);
+        stopped.cancel();
+        assert!(stopped.canceled_waiting());
+        assert!(!step.thread.is_finished());
+        w.release("horse");
+        again.answer().unwrap();
+        step.answer().unwrap();
+    }
+
     // ---- the worker's decisions, without a cook
 
     fn round(stop: Stop, cooked: usize) -> Round {
@@ -873,7 +1236,16 @@ print('ok: 1 file(s)')
     fn with_open_task(sink: &Sink) -> Game {
         let mut g = Game::new("cook-decide", Arc::default());
         let task = open_task(sink, TASK_KIND, "Cook mods in the background").unwrap();
-        g.open = Some(Open { cancel: task.cancel_flag(), task, cooked: Vec::new(), joined: false });
+        g.open = Some(Open {
+            cancel: task.cancel_flag(),
+            task,
+            cooked: Vec::new(),
+            prepass_ran: false,
+            joined: false,
+            max_progress: 0.0,
+            last_stage: String::new(),
+            last_report: None,
+        });
         g
     }
 
@@ -928,6 +1300,26 @@ print('ok: 1 file(s)')
         assert_eq!(last().0, TaskState::Canceled);
         assert_eq!(end(Stop::Done, false), None);
         assert_eq!(last().0, TaskState::Done);
+    }
+
+    #[test]
+    fn a_paused_prepass_keeps_its_pause_message_and_does_not_claim_prepared() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let last = || tasks.lock().unwrap().last().map(|t| (t.state, t.message.clone().unwrap_or_default())).unwrap();
+        let end_prepass = |stop, steam| {
+            let mut g = with_open_task(&sink);
+            g.open.as_mut().unwrap().prepass_ran = true;
+            g.after(&sink, round(stop, 0), steam)
+        };
+        assert_eq!(end_prepass(Stop::Running, false), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game runs".into()));
+        assert_eq!(end_prepass(Stop::Starting, false), Some(AGAIN_STARTING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game starts".into()));
+        assert_eq!(end_prepass(Stop::Canceled, true), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while Steam updates the game".into()));
+        assert_eq!(end_prepass(Stop::Done, false), None);
+        assert_eq!(last(), (TaskState::Done, "Mods prepared for the next start".into()));
     }
 
     #[test]

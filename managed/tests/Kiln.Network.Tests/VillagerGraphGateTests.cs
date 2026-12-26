@@ -38,6 +38,43 @@ public sealed class VillagerGraphGateTests
     }
 
     [Fact]
+    public void OnlyTheMatchingOlderGraphIsAcceptedInEitherDirection()
+    {
+        const string old = "123456780000abcd", current = "123456780000abce", other = "9876543210abcdef";
+        var outgoing = VillagerGraphGate.Properties(current, old);
+        // The previous server compares only the original HELLO key.
+        Assert.Null(VillagerGraphGate.Describe(old, outgoing[VillagerGraphGate.KeyHash]));
+        Assert.NotNull(VillagerGraphGate.Describe(other, outgoing[VillagerGraphGate.KeyHash]));
+        var previous = new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = old };
+        foreach (var version in new[] { "0.2.0-dev.33.33", "0.2.0-dev.33.34", "0.2.0-dev.33.35", "0.2.0-dev.33.36" })
+        {
+            Assert.Null(VillagerGraphGate.Compare(current, old, previous, version));
+            Assert.NotNull(VillagerGraphGate.Compare(current, other, previous, version));
+            Assert.NotNull(VillagerGraphGate.Compare(current, Game, previous, version));
+        }
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, previous, "1.0.0"));
+        Assert.Null(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        outgoing[VillagerGraphGate.FullHash] = other;
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "0.2.0-dev.33.36"));
+        outgoing[VillagerGraphGate.FullHash] = "broken";
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        Assert.Single(VillagerGraphGate.Properties(Game, Game));
+    }
+
+    [Fact]
+    public void CombatCraftersNeedTheSameConvertedResources()
+    {
+        const string full = "0000000000000001", prior = "0000000000000002", rigs = "0000000000000003";
+        var peer = VillagerGraphGate.Properties(full, prior, rigs);
+        Assert.Null(VillagerGraphGate.Compare(full, prior, peer, "1.0.0", rigs));
+        Assert.Contains("crafter", VillagerGraphGate.Compare(full, prior, peer, "1.0.0", prior));
+        peer.Remove(VillagerGraphGate.Crafters);
+        Assert.Contains("crafter", VillagerGraphGate.Compare(full, prior, peer, "1.0.0", rigs));
+        Assert.Null(VillagerGraphGate.Compare(full, prior, peer, "1.0.0"));
+    }
+
+    [Fact]
     public void TwoMergesThatDifferAreRefused() =>
         Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe("879f3c947c7cb635", "1111111111111111"));
 
@@ -53,5 +90,17 @@ public sealed class VillagerGraphGateTests
         Assert.NotNull(VillagerGraphGate.Note(new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = "879f3c947c7cb635" }));
         Assert.Null(VillagerGraphGate.Note(new Dictionary<string, string>()));
         Assert.Equal(Game, VillagerGraphGate.Properties()[VillagerGraphGate.KeyHash]);
+    }
+
+    [Fact]
+    public void Mods_villager_states_change_the_hash_and_the_join_is_refused()
+    {
+        // the merge without and with a mod's state for villagers (native/services/playeranim/tests): two different graphs
+        const string combatOnly = "5df66bcf97328fa8", withStates = "d1b2b3b5eec641e1";
+        Assert.Null(VillagerGraphGate.Describe(withStates, withStates));
+        foreach (var client in new[] { Game, combatOnly })
+            Assert.Contains("or villager animations", VillagerGraphGate.Describe(withStates, client));
+        Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe(combatOnly, withStates));
+        Assert.Contains("a mod's villager animations", VillagerGraphGate.Note(Game, withStates));
     }
 }

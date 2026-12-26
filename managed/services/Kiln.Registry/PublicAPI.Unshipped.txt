@@ -575,6 +575,8 @@ Kiln.Registry.CreatureEntry.TamingSteps.get -> int
 Kiln.Registry.CreatureEntry.TamingSteps.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
 Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+Kiln.Registry.CreatureEntry.VisibilityRange.get -> double
+Kiln.Registry.CreatureEntry.VisibilityRange.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.Xp.get -> double
 Kiln.Registry.CreatureEntry.Xp.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.Xp.set -> void
@@ -1520,6 +1522,79 @@ Kiln.Registry.DropTableEntry.Id.get -> Kiln.Registry.RegistryId
 *REMOVED*[KILNX031]Kiln.Registry.DropTableEntry.Registry.get -> string!
 Kiln.Registry.DropTableEntry.Registry.get -> string!
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier
+Kiln.Registry.FishingBiteAttempts
+Kiln.Registry.FishingBiteAttempts.Max.get -> int
+Kiln.Registry.FishingBiteAttempts.Max.set -> void
+Kiln.Registry.FishingBiteAttempts.Min.get -> int
+Kiln.Registry.FishingBiteAttempts.Min.set -> void
+Kiln.Registry.FishingEntry
+Kiln.Registry.FishingEntry.AdvancedMinigame.get -> bool
+Kiln.Registry.FishingEntry.AdvancedMinigame.set -> void
+Kiln.Registry.FishingEntry.BiteAttempts.get -> Kiln.Registry.FishingBiteAttempts!
+Kiln.Registry.FishingEntry.CanSpawnTrash.get -> bool
+Kiln.Registry.FishingEntry.CanSpawnTrash.set -> void
+Kiln.Registry.FishingEntry.CatchCountFactor.get -> double
+Kiln.Registry.FishingEntry.CatchCountFactor.set -> void
+Kiln.Registry.FishingEntry.DisplayName.get -> string!
+Kiln.Registry.FishingEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Registry.FishingEntry.Endurance.get -> double
+Kiln.Registry.FishingEntry.Endurance.set -> void
+Kiln.Registry.FishingEntry.Fights.get -> int
+Kiln.Registry.FishingEntry.Fights.set -> void
+Kiln.Registry.FishingEntry.Fish.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.FishingSpawnEntry!>!
+Kiln.Registry.FishingEntry.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingEntry.IsFish.get -> bool
+Kiln.Registry.FishingEntry.Kind.get -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntry.Outbreak.get -> Kiln.Registry.FishingOutbreak!
+Kiln.Registry.FishingEntry.Power.get -> double
+Kiln.Registry.FishingEntry.Power.set -> void
+Kiln.Registry.FishingEntry.QteWindow.get -> System.TimeSpan
+Kiln.Registry.FishingEntry.QteWindow.set -> void
+Kiln.Registry.FishingEntry.Registry.get -> string!
+Kiln.Registry.FishingEntry.Shoes.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.FishingShoeEntry!>!
+Kiln.Registry.FishingEntry.SpawnTable.get -> Kiln.Registry.RegistryId?
+Kiln.Registry.FishingEntry.SpawnTable.set -> void
+Kiln.Registry.FishingEntry.Speed.get -> double
+Kiln.Registry.FishingEntry.Speed.set -> void
+Kiln.Registry.FishingEntry.SpotRadius.get -> double
+Kiln.Registry.FishingEntry.SpotRadius.set -> void
+Kiln.Registry.FishingEntry.TrashChance.get -> double
+Kiln.Registry.FishingEntry.TrashChance.set -> void
+Kiln.Registry.FishingEntry.Wait.get -> Kiln.Registry.FishingWait!
+Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Catch = 0 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Spot = 1 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Table = 2 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingOutbreak
+Kiln.Registry.FishingOutbreak.Max.get -> System.TimeSpan
+Kiln.Registry.FishingOutbreak.Max.set -> void
+Kiln.Registry.FishingOutbreak.Min.get -> System.TimeSpan
+Kiln.Registry.FishingOutbreak.Min.set -> void
+Kiln.Registry.FishingShoeEntry
+Kiln.Registry.FishingShoeEntry.Chance.get -> double
+Kiln.Registry.FishingShoeEntry.Chance.set -> void
+Kiln.Registry.FishingShoeEntry.Index.get -> int
+Kiln.Registry.FishingShoeEntry.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingShoeEntry.Item.set -> void
+Kiln.Registry.FishingShoeEntry.TimeOfDay.get -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingShoeEntry.TimeOfDay.set -> void
+Kiln.Registry.FishingSpawnEntry
+Kiln.Registry.FishingSpawnEntry.Index.get -> int
+Kiln.Registry.FishingSpawnEntry.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingSpawnEntry.Item.set -> void
+Kiln.Registry.FishingSpawnEntry.TimeOfDay.get -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingSpawnEntry.TimeOfDay.set -> void
+Kiln.Registry.FishingSpawnEntry.Weight.get -> double
+Kiln.Registry.FishingSpawnEntry.Weight.set -> void
+Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.AllDay = 0 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.Day = 1 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.Night = 2 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingWait
+Kiln.Registry.FishingWait.Max.get -> System.TimeSpan
+Kiln.Registry.FishingWait.Max.set -> void
+Kiln.Registry.FishingWait.Min.get -> System.TimeSpan
+Kiln.Registry.FishingWait.Min.set -> void
 Kiln.Registry.FogBarrier
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier.Dangerous.get -> double
 Kiln.Registry.FogBarrier.Dangerous.get -> double
@@ -1529,6 +1604,13 @@ Kiln.Registry.FogBarrier.Dangerous.set -> void
 Kiln.Registry.FogBarrier.Deadly.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier.Deadly.set -> void
 Kiln.Registry.FogBarrier.Deadly.set -> void
+Kiln.Registry.FogCameraFade
+Kiln.Registry.FogCameraFade.Offset.get -> double
+Kiln.Registry.FogCameraFade.Offset.set -> void
+Kiln.Registry.FogCameraFade.Power.get -> double
+Kiln.Registry.FogCameraFade.Power.set -> void
+Kiln.Registry.FogCameraFade.Slope.get -> double
+Kiln.Registry.FogCameraFade.Slope.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud
 Kiln.Registry.FogCloud
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud.Density.get -> double
@@ -1539,6 +1621,8 @@ Kiln.Registry.FogCloud.Density.set -> void
 Kiln.Registry.FogCloud.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud.Extinction.set -> void
 Kiln.Registry.FogCloud.Extinction.set -> void
+Kiln.Registry.FogCloud.NoiseBlend.get -> double
+Kiln.Registry.FogCloud.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous
 Kiln.Registry.FogDangerous
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous.Density.get -> double
@@ -1549,6 +1633,8 @@ Kiln.Registry.FogDangerous.Density.set -> void
 Kiln.Registry.FogDangerous.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous.Extinction.set -> void
 Kiln.Registry.FogDangerous.Extinction.set -> void
+Kiln.Registry.FogDangerous.NoiseBlend.get -> double
+Kiln.Registry.FogDangerous.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly
 Kiln.Registry.FogDeadly
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly.Density.get -> double
@@ -1559,6 +1645,8 @@ Kiln.Registry.FogDeadly.Density.set -> void
 Kiln.Registry.FogDeadly.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly.Extinction.set -> void
 Kiln.Registry.FogDeadly.Extinction.set -> void
+Kiln.Registry.FogDeadly.NoiseBlend.get -> double
+Kiln.Registry.FogDeadly.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative
 Kiln.Registry.FogDecorative
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative.Density.get -> double
@@ -1569,10 +1657,13 @@ Kiln.Registry.FogDecorative.Density.set -> void
 Kiln.Registry.FogDecorative.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative.Extinction.set -> void
 Kiln.Registry.FogDecorative.Extinction.set -> void
+Kiln.Registry.FogDecorative.NoiseBlend.get -> double
+Kiln.Registry.FogDecorative.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry
 Kiln.Registry.FogEntry
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Barrier.get -> Kiln.Registry.FogBarrier!
 Kiln.Registry.FogEntry.Barrier.get -> Kiln.Registry.FogBarrier!
+Kiln.Registry.FogEntry.CameraFade.get -> Kiln.Registry.FogCameraFade!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Cloud.get -> Kiln.Registry.FogCloud!
 Kiln.Registry.FogEntry.Cloud.get -> Kiln.Registry.FogCloud!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Dangerous.get -> Kiln.Registry.FogDangerous!
@@ -1589,6 +1680,7 @@ Kiln.Registry.FogEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Registry.FogEntry.Height.get -> Kiln.Registry.FogHeight!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Id.get -> Kiln.Registry.RegistryId
 Kiln.Registry.FogEntry.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FogEntry.Noise.get -> Kiln.Registry.FogNoise!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Registry.get -> string!
 Kiln.Registry.FogEntry.Registry.get -> string!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Trees.get -> Kiln.Registry.FogTrees!
@@ -1605,6 +1697,29 @@ Kiln.Registry.FogHeight.Density.set -> void
 Kiln.Registry.FogHeight.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogHeight.Extinction.set -> void
 Kiln.Registry.FogHeight.Extinction.set -> void
+Kiln.Registry.FogNoise
+Kiln.Registry.FogNoise.Barrier.get -> Kiln.Registry.FogNoiseBarrier!
+Kiln.Registry.FogNoise.Cloud.get -> Kiln.Registry.FogNoiseCloud!
+Kiln.Registry.FogNoise.Detail.get -> Kiln.Registry.FogNoiseDetail!
+Kiln.Registry.FogNoiseBarrier
+Kiln.Registry.FogNoiseBarrier.MorphSpeed.get -> double
+Kiln.Registry.FogNoiseBarrier.MorphSpeed.set -> void
+Kiln.Registry.FogNoiseBarrier.Scale.get -> double
+Kiln.Registry.FogNoiseBarrier.Scale.set -> void
+Kiln.Registry.FogNoiseCloud
+Kiln.Registry.FogNoiseCloud.Tiling.get -> double
+Kiln.Registry.FogNoiseCloud.Tiling.set -> void
+Kiln.Registry.FogNoiseCloud.WindScale.get -> double
+Kiln.Registry.FogNoiseCloud.WindScale.set -> void
+Kiln.Registry.FogNoiseDetail
+Kiln.Registry.FogNoiseDetail.MorphSpeed.get -> double
+Kiln.Registry.FogNoiseDetail.MorphSpeed.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleX.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleX.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleY.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleY.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleZ.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleZ.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees
 Kiln.Registry.FogTrees
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees.Density.get -> double
@@ -1615,6 +1730,8 @@ Kiln.Registry.FogTrees.Density.set -> void
 Kiln.Registry.FogTrees.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees.Extinction.set -> void
 Kiln.Registry.FogTrees.Extinction.set -> void
+Kiln.Registry.FogTrees.NoiseBlend.get -> double
+Kiln.Registry.FogTrees.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogWeather
 Kiln.Registry.FogWeather
 *REMOVED*[KILNX031]Kiln.Registry.FogWeather.Blizzard.get -> double
@@ -1942,6 +2059,8 @@ Kiln.Registry.ItemEntry.FireTime.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.FireTime.set -> void
 Kiln.Registry.ItemEntry.FireTime.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.Fuel.get -> Kiln.Registry.ItemFuel!
+Kiln.Registry.ItemEntry.FishingBait.get -> Kiln.Registry.ItemFishingBait!
+Kiln.Registry.ItemEntry.FishingRod.get -> Kiln.Registry.ItemFishingRod!
 Kiln.Registry.ItemEntry.Fuel.get -> Kiln.Registry.ItemFuel!
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.Gem.get -> Kiln.Registry.ItemGem!
 Kiln.Registry.ItemEntry.Gem.get -> Kiln.Registry.ItemGem!
@@ -2018,6 +2137,19 @@ Kiln.Registry.ItemEntry.ToolWear.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 *REMOVED*[KILNX031]Kiln.Registry.ItemFuel
+Kiln.Registry.ItemFishingBait
+Kiln.Registry.ItemFishingBait.Boosts.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.ItemFishingBaitBoost!>!
+Kiln.Registry.ItemFishingBaitBoost
+Kiln.Registry.ItemFishingBaitBoost.Index.get -> int
+Kiln.Registry.ItemFishingBaitBoost.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.ItemFishingBaitBoost.Item.set -> void
+Kiln.Registry.ItemFishingBaitBoost.WeightFactor.get -> double
+Kiln.Registry.ItemFishingBaitBoost.WeightFactor.set -> void
+Kiln.Registry.ItemFishingRod
+Kiln.Registry.ItemFishingRod.ShoeWeightFactor.get -> double
+Kiln.Registry.ItemFishingRod.ShoeWeightFactor.set -> void
+Kiln.Registry.ItemFishingRod.TrashWeightFactor.get -> double
+Kiln.Registry.ItemFishingRod.TrashWeightFactor.set -> void
 Kiln.Registry.ItemFuel
 *REMOVED*[KILNX031]Kiln.Registry.ItemFuel.BurnTime.get -> System.TimeSpan
 Kiln.Registry.ItemFuel.BurnTime.get -> System.TimeSpan
@@ -3117,6 +3249,7 @@ Kiln.Registry.RegistryFieldOutcome.Mine.get -> System.Text.Json.Nodes.JsonNode?
 Kiln.Registry.RegistryFieldOutcome.Refused.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
 Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
+Kiln.Registry.RegistryFieldOutcome.SaveNote.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
 Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool
@@ -3452,6 +3585,7 @@ Kiln.Registry.RegistryStage.Entries(string! registry) -> Kiln.Registry.RegistryE
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Final(System.Action<Kiln.Registry.RegistryStage!>! edits) -> void
 Kiln.Registry.RegistryStage.Final(System.Action<Kiln.Registry.RegistryStage!>! edits) -> void
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!
+Kiln.Registry.RegistryStage.Fishing.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.FishingEntry!>!
 Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!
 Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!
@@ -4325,3 +4459,74 @@ static Kiln.Registry.RegistryViews.Find(string! name) -> Kiln.Registry.RegistryV
 ~override Kiln.Registry.RegistryId.Equals(object obj) -> bool
 *REMOVED*~[KILNX031]override Kiln.Registry.RegistryRawValue.Equals(object obj) -> bool
 ~override Kiln.Registry.RegistryRawValue.Equals(object obj) -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry
+Kiln.Registry.LoreEntry
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.DisplayName.get -> string!
+Kiln.Registry.LoreEntry.DisplayName.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.Registry.get -> string!
+Kiln.Registry.LoreEntry.Registry.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote
+Kiln.Registry.LoreNote
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!
+Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Collection.get -> string!
+Kiln.Registry.LoreNote.Collection.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.DisplayName.get -> string!
+Kiln.Registry.LoreNote.DisplayName.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.InJournal.get -> bool
+Kiln.Registry.LoreNote.CategoryId.get -> uint
+Kiln.Registry.LoreNote.InJournal.get -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.IsChanged.get -> bool
+Kiln.Registry.LoreNote.IsChanged.get -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Language.get -> string!
+Kiln.Registry.LoreNote.Language.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.OriginalText.get -> string!
+Kiln.Registry.LoreNote.OriginalText.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.OriginalTitle.get -> string!
+Kiln.Registry.LoreNote.OriginalTitle.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Text.get -> string!
+Kiln.Registry.LoreNote.Text.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.TextChangedBy.get -> string?
+Kiln.Registry.LoreNote.TextChangedBy.get -> string?
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Title.get -> string!
+Kiln.Registry.LoreNote.Title.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.TitleChangedBy.get -> string?
+Kiln.Registry.LoreNote.TitleChangedBy.get -> string?
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool
+Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.Equals(object? obj) -> bool
+override Kiln.Registry.LoreNote.Equals(object? obj) -> bool
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.GetHashCode() -> int
+override Kiln.Registry.LoreNote.GetHashCode() -> int
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.ToString() -> string!
+override Kiln.Registry.LoreNote.ToString() -> string!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNotes
+Kiln.Registry.LoreNotes
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!
+static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool
+static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
+static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
+*REMOVED*[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
+static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
+*REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
+Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!

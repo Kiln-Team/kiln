@@ -81,6 +81,14 @@ public abstract class Mod
     [RegistryThreadOnly]
     public virtual void OnRegistry(RegistryContext context) { }
 
+    /// <summary>Called once per process right after the game's base <c>SkillTreeResource</c> (including changes from
+    /// ShroudForge, EML, or other loaders) is readable and before Kiln builds the first world's skill tree, on both
+    /// dedicated servers and clients across every start mode. Use <c>GameTree.For(context)</c> in <c>Kiln.Skills</c> to
+    /// inspect the tree and set node positions and SKILLS page labels from code for nodes this mod's own
+    /// <c>skills/*.json</c> does not edit. Runs on a transient instance; the context expires when this call returns.
+    /// Since 1.0.</summary>
+    public virtual void OnGameTree(GameTreeContext context) { }
+
     /// <summary>Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).</summary>
     public virtual void OnUnload() { }
 }
@@ -135,6 +143,11 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// none Kiln can read (kiln.log says why). Kiln's main menu shows the new entries once after the mod updates, and the Mods page
     /// lists them all. Since 0.2.0-dev.32.28.</summary>
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
+
+    /// <summary>The mod this one holds the settings of (<c>"settingsFor"</c> in its <c>kiln.mod.json</c>), as Kiln.Host read
+    /// it; the engine is empty for a declaration Kiln cannot read; null when the manifest has none. For Kiln's Mods page,
+    /// which shows the two as one mod.</summary>
+    internal (string Engine, string Id)? SettingsFor { get; init; }
 }
 
 /// <summary>One version's notes from the mod's <c>kiln.mod.json</c> <c>"changelog"</c>. Since 0.2.0-dev.32.28.</summary>
@@ -150,7 +163,7 @@ public sealed class ModContext
     {
         Info = info;
         Log = log;
-        DataDirectory = dataDirectory;
+        DataDirectoryPath = dataDirectory;
         Files = new ModFiles(info.Directory, info.Name);
         Tick = new TickEvents();
         GameLog = new GameLogEvents();
@@ -164,7 +177,7 @@ public sealed class ModContext
     /// <summary>The mod's logger: lines go to <c>kiln.log</c> tagged with the mod's id.</summary>
     public Logger Log { get; }
 
-    /// <summary>Server-world tick events (24.5 Hz on a dedicated server).</summary>
+    /// <summary>Server-world tick events (up to 60 a second; about 24.5 on an empty dedicated server).</summary>
     public TickEvents Tick { get; }
 
     /// <summary>Lines of the game's own log, delivered on the tick thread.</summary>
@@ -194,8 +207,48 @@ public sealed class ModContext
     /// <summary>Read-only mod-relative files, for folder and package installs alike.</summary>
     public ModFiles Files { get; internal set; }
 
-    /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use.</summary>
-    public string DataDirectory { get; }
+    /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use: since 0.2.0-dev.33.35 the first
+    /// read of this property makes the folder, and later reads only return the path. A folder that can't be made (a read-only
+    /// disk) is one warning in the log and the path is still returned; writing there then fails. A read inside
+    /// <see cref="Mod.OnBoot"/> makes nothing (create the folder there yourself). A mod that also runs on an older Kiln calls
+    /// <c>Directory.CreateDirectory</c> before it writes.</summary>
+    public string DataDirectory
+    {
+        get
+        {
+            if (!_dataDirectoryMade) MakeDataDirectory();
+            return DataDirectoryPath;
+        }
+    }
+
+    /// <summary><see cref="DataDirectory"/> without making the folder: what Kiln's own code reads, so a mod that keeps no
+    /// files gets no empty folder.</summary>
+    internal string DataDirectoryPath { get; }
+
+    /// <summary>False in a boot author's context (Kiln.Host's RunBootAuthor): a read before the game is entered writes nothing
+    /// into the game folder.</summary>
+    internal bool MakesDataDirectory { get; set; } = true;
+
+    private volatile bool _dataDirectoryMade;
+    private readonly object _dataDirectoryGate = new();
+
+    private void MakeDataDirectory()
+    {
+        if (!MakesDataDirectory) return;
+        lock (_dataDirectoryGate)
+        {
+            if (_dataDirectoryMade) return;
+            try
+            {
+                if (DataDirectoryPath.Length > 0) System.IO.Directory.CreateDirectory(DataDirectoryPath);
+            }
+            catch (Exception e)
+            {
+                Log.Warn($"{Info.Id}: its data folder {DataDirectoryPath} can't be made, writing there will fail: {e.Message}");
+            }
+            _dataDirectoryMade = true;  // after the folder is there: another thread's first read waits on the lock for it
+        }
+    }
 
     private ModLocale? _locale;
 
@@ -204,6 +257,15 @@ public sealed class ModContext
 
     private volatile bool _alive = true;
     internal bool Alive => _alive;
+
+    // Cleanup for a failed callback, including render and client handlers. The host's fault
+    // counters and disable policy belong to its own tick thread.
+    internal event Action<ModContext>? CallbackFaulted;
+    internal void NotifyCallbackFault()
+    {
+        try { CallbackFaulted?.Invoke(this); }
+        catch { /* Cleanup must not interrupt fault handling. */ }
+    }
 
     /// <summary>The instance is no mod's runtime any more: it retired (<see cref="Retire"/> began, so <see cref="Alive"/> is
     /// false) or it is a boot author's context whose OnBoot returned (<see cref="BootEnded"/>). Code of such an instance that

@@ -25,6 +25,11 @@ is unavailable, the teleport guard is starting or recovery has paused new rides.
 boarding distance. Root carry requires explicit scale inheritance. Call `RideSeats.Board` on the server tick,
 usually from the owning mod's verified offer callback.
 
+A ride needs a few code hooks, and each holds every thread for a moment (about 1 ms on Windows, 20 to 45 ms under Wine).
+When an installed mod calls `RideSeats.Board`, Kiln puts them in while the server starts, so the first ride after a start
+should not hold a server step (not yet seen in a real game). There is nothing to declare. A mod that reaches `Board` only
+by reflection, or seats a player with `Attachments.Attach`, gets them when its first rider sits.
+
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
@@ -34,11 +39,61 @@ told of a point seat, so it draws the rider behind a moving creature, in the ser
 seat with a [`Slot`](#going-with-the-creatures-back-since-020-dev3328).
 Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
 
+## The rider's size
+
+A root seat hands the body's scale to the rider: the game copies the body's whole transform onto them in every step. Since
+0.2.0-dev.33.31 Kiln gives them their own size back after every ride, however it ends: getting off, death, a lost body, the
+mod unloading. It waits until nothing carries them any more, so a mod that reads the size right after `RideSeats.End`
+still sees the mount's. A size a mod set before the ride comes back as that size, and `World.SetTransformScale` on a rider
+while they ride sets the size they have afterwards. A player who leaves in the middle joins as the game makes them: the
+game keeps no size in a character. A mod that writes the size back itself can stop doing so.
+
+## Splashes
+
+Since 0.2.0-dev.33.31 somebody in one of Kiln's seats makes no splashes: not their own player, and not anybody else's on
+a player's screen. The game splashes for whoever falls at the water's surface and goes down after going up, and a seated
+rider counts as falling for the whole ride, so a mount wading or bobbing splashed with its rider at every step. Kiln keeps
+the game's water effects from the rider only: the creature splashes as before, and so does the rider once they are off. It
+takes a player's game with Kiln 0.2.0-dev.33.31 and a server with it, which says who is seated; with an older one on either
+side the splashes stay. There is no call to turn splashes on or off for an entity.
+
+## Blows
+
+A seated player counts as falling, and the game allows little in the air: one blow or skill with a blade, then none until they
+stand, and a held attack key gives the move for the air instead of the heavy blow. A seat can have its rider strike as on the
+ground:
+
+```csharp
+var seat = new RideSeat(horse, saddle, BoardingRange: 3, InheritScale: true) { GroundBlows = true };
+```
+
+Since 0.2.0-dev.33.31. Off by default, and `RideSnapshot.GroundBlows` reads it back. While a rider of such a seat holds or
+taps the attack key they count as standing for the game's choice of a move and for nothing else: they don't land, take steps
+or leave the seat. What it does by weapon:
+
+- **Blades and blunt weapons:** one blow after another, and the heavy blow for a held key.
+- **Their own skills** (the special ability key): the rider still counts as in the air, so a skill the game has for the ground
+  alone, a leap for one, stays out. The others work each time, not only once a ride.
+- **Wands:** a held key gives the wand's heavy spell instead of its jump attack.
+- **Bows and staves:** no change. Another part of the game fires them, and it asks for no ground.
+
+The player's own game has to have Kiln 0.2.0-dev.33.31 or later, as it works out their blows ahead of the server. For a
+player with an older one, or none, the seat changes nothing about blows.
+
+## When it does nothing
+
+The splashes and the blows need a stage of Kiln's on one of the game's programs, put in the first time somebody sits. If it
+can't go in, is switched off, or meets nobody seated in ten seconds of a ride, `kiln.log` has one line that starts with
+`kiln rides:` and names the program and the reason: on the player's own game for splashes, on the server and on the
+player's own game for blows.
+
 ## Who may ride
 
 The host can use the locally loaded mod. A joined player needs a ready Kiln connection with the same
 mod ID and version. This applies to root and point seats. Pass the player from the server's accepted
-offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding.
+offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding
+(above 32 m warns once and checks the requested distance; more than 256 concurrent rides also warn once and grow,
+[limits](../modding/limits.md#known-to-work-and-above-it)).
 
 The server binds the ride to the in-game player record, connection, machine and join step. If the
 player dies, leaves or is replaced, the ride ends. A respawn or reconnect inherits neither protection
@@ -140,7 +195,9 @@ of `TakeOff` on. `Lift` needs the creature on the ground or in deep water and an
 
 **Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 0.2.0-dev.33.28 the game pushed a
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
-up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
+up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it. Since 0.2.0-dev.33.34 Kiln
+also counts how deep a mount stands in soft ground before it lets the mount collide with its rider: before, a mount
+could run backwards in deep tar although its seat was high enough on firm ground (not yet seen in a real game).
 
 **Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll, and the rider turns with it. They follow a clip that
 leans only on a [seat with a `Slot`](#going-with-the-creatures-back-since-020-dev3328). The creature turns about its feet, or
@@ -363,6 +420,8 @@ private static string LeadNow()
   ends, and for a third of a second after each contact; after a teleport it starts from nothing. If a flight doesn't follow
   the keys, the lean is gone after about one answer.
 - **Changing it.** At any time, in the air too, and as often as you like. It always eases over `Ease` (0.3 s) and never jumps.
+  An `Ease` below 0.1 s counts as 0.1 s. Values outside the tested lead ranges warn once and run as asked (non-finite,
+  negative or `ViewForFullBank <= 0` stay refused, [limits](../modding/limits.md#known-to-work-and-above-it)).
 - **`Turn` is 0, and is best left there.** In some of its states the game's own camera goes after the way the rider faces,
   and the rider's view steers. A turn shown early can then steer the flight by itself. With a camera of the mod's own
   that doesn't happen.

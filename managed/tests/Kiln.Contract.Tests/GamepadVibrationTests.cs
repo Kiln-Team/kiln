@@ -153,14 +153,15 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
 
     /// <summary>kiln.audio reports one vibration sound, as audio.cpp does.</summary>
     private static void Send(float intensity = 1, string name = "", long durationNs = 0, bool positional = false, WorldPosition at = default,
-        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null)
+        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null,
+        delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> late = null, void* lateUser = null)
     {
         delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> fn;
         void* user;
         lock (FlightGate)
         {
-            fn = _fn;
-            user = _user;
+            fn = late != null ? late : _fn;
+            user = late != null ? lateUser : _user;
             Assert.True(fn != null, "no vibration subscription");
             _inFlight++;
         }
@@ -306,10 +307,13 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         }
         Send();
         Assert.Equal(["worker"], ran);
+        var fn = _fn;  // a report kiln.audio began before the unload: the unsubscribe runs on its own thread
+        var user = _user;
         other.Retire();
-        Send();
+        Send(late: fn, lateUser: user);
         Assert.Equal(["worker"], ran);
         Assert.Equal(0, GamepadVibrations.Count);
+        Assert.True(GamepadVibrations.WaitUnsubscribeIdleForTests());
     }
 
     [Fact]
@@ -366,6 +370,23 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Equal(1f, GameRumble.Attenuation(Event(at: new WorldPosition(20, 0, 0), min: 3, max: 13), at));  // not positional
         Assert.Equal(0f, GameRumble.Attenuation(Event(positional: true, at: new WorldPosition(5, 0, 0), min: 3, max: 3), at));  // no range
         Assert.Null(GameRumble.Map(Event(positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13), 1, at));
+    }
+
+    // kiln#271: "a menu click rumbles as hard as a heavy attack". The volumes are those heard in play (about 0.9 to 3) and
+    // the ones most of the game's heavier vibration sounds have (docs/re/pad-rumble.md).
+    [Theory]
+    [InlineData(1.8f)]
+    [InlineData(2.04f)]
+    [InlineData(3f)]
+    public void A_heavy_hit_is_clearly_stronger_than_a_menu_click(float heavy)
+    {
+        var click = GameRumble.Map(Event(0.92f), 1, null)!.Value;
+        var hit = GameRumble.Map(Event(heavy), 1, null)!.Value;
+        Assert.True(hit.Low >= click.Low + 0.4f, $"low motor: click {click.Low}, hit {hit.Low}");
+        Assert.True(hit.High >= click.High * 1.9f, $"high motor: click {click.High}, hit {hit.High}");
+        // and a lower strength keeps the same order
+        var quiet = GameRumble.Map(Event(heavy), 0.5f, null)!.Value;
+        Assert.True(quiet.Low > GameRumble.Map(Event(0.92f), 0.5f, null)!.Value.Low * 1.8f);
     }
 
     private void InstallPad()

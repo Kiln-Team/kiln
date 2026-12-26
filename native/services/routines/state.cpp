@@ -242,6 +242,14 @@ Book::PlaceEntry Book::current_place(uint32_t npc, const Assignment& a, const Wi
     return p;
 }
 
+// Since 1.0: why a walk that ended with him at `at` did not reach the place. Within reach of it, only the way is missing.
+static Reason short_of(const float at[3], const float place[3], const Window& w) {
+    if (at_place(at, place, w.radius_mm, w.height_mm)) return Reason::Unreachable;
+    const double dx = static_cast<double>(at[0]) - place[0], dz = static_cast<double>(at[2]) - place[2];
+    const double r = w.radius_mm / 1000.0;
+    return dx * dx + dz * dz <= r * r ? Reason::OtherFloor : Reason::ShortOfPlace;
+}
+
 std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const {
     std::vector<Place> out;
     const auto& windows = a.plan->windows;
@@ -269,6 +277,7 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
         p.set = true;
         std::memcpy(p.pos, point.pos, sizeof p.pos);
         p.at = fix && at_place(fix->pos, p.pos, w.radius_mm, w.height_mm);
+        p.failed = short_of(fix->pos, p.pos, w);
     }
     return out;
 }
@@ -372,14 +381,7 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         if (rt.walking) return;  // still going around an obstacle
     } else if (walk == Walk::None) return;
     rt.walk = static_cast<uint8_t>(Walk::None);
-    Reason why = Reason::ShortOfPlace;
-    if (there || walk == Walk::Dropped) why = Reason::Unreachable;
-    else {
-        const double dx = static_cast<double>(fix->pos[0]) - place.pos[0], dz = static_cast<double>(fix->pos[2]) - place.pos[2];
-        const double r = w.radius_mm / 1000.0;
-        if (dx * dx + dz * dz <= r * r) why = Reason::OtherFloor;
-    }
-    rt.push(TaskState::Refused, why);
+    rt.push(TaskState::Refused, walk == Walk::Dropped ? Reason::Unreachable : short_of(fix->pos, place.pos, w));
     rt.skip_window = rt.window;
 }
 
@@ -699,6 +701,7 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
     for (auto& [npc, a] : assignments_) {
         const uintptr_t dynamic = where ? where(npc) : 0;
         a.present = dynamic != 0;
+        if (!a.present) a.runtime->native_state = 0;
         if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE) &&
             // since 1.0: a hold that rests the worker yields to a routine that decides for him, and stands him while one is
             // suspended
@@ -726,21 +729,25 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         if (!rests) h.runtime->quiet = 0, h.rested = false;  // this step's worker runs, whatever a call in the host's Pre asks
         if (resting(h.flags) && slot_of.count(npc)) {
             // since 1.0: his routine decides, and the worker runs for it; the hold only keeps his home meanwhile
+            h.runtime->native_state = 0;
             if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds[slot_of[npc]], h.runtime.get(), false);
             continue;
         }
         if (h.flags & KILN_ROUTINES_HOLD_PASSIVE) {
             // since 0.2.0-dev.32.3: decides nothing (the game, or his routine, does); keeps his home
             if (auto s = slot_of.find(npc); s != slot_of.end()) {
+                h.runtime->native_state = 0;
                 keeps(binds[s->second], h.runtime.get(), false);
                 continue;
             }
             Bind b{npc, where ? where(npc) : 0, hold_plan(), false, h.runtime.get()};
+            if (!b.dynamic) h.runtime->native_state = 0;
             keeps(b, h.runtime.get(), false);
             binds.push_back(std::move(b));
             continue;
         }
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
+        if (!b.dynamic) h.runtime->native_state = 0;
         b.hold = true;
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
         b.rest_worker = rests;  // since 1.0
@@ -937,6 +944,12 @@ void Book::post(const std::vector<Command>& sent) {
     }
     for (auto& [npc, a] : assignments_) {
         Runtime& rt = *a.runtime;
+        if (a.present) {
+            if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE) &&
+                (!resting(h->second.flags) || a.suspended) && h->second.runtime->native_state) {
+                rt.native_state = h->second.runtime->native_state;
+            }
+        }
         const bool manual = rt.manual;
         rt.manual = false;
         if (manual && !a.suspended) {

@@ -12,6 +12,7 @@ enum: Enemies, Friends
 ## AreaBlock — An area: who is in it is found when it happens.
 - `Affects { get; init; } -> AreaAffects` — Whom the area reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one in the area gets.
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props in the area also take its damage: `PropTargets.None` (default, creatures only)...
 - `Radius { get; init; } -> float` — Metres.
 - `Vfx { get; init; } -> VfxRef?` — A VFX where the area is, once.
 
@@ -71,6 +72,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `GameName { get; } -> string` — The debug name it has in the game: what `Content.Items.Get`, `Items.Give` and data packs take.
 - `Guid { get; } -> Guid` — The GUID of what it became in the game (an item, a buff).
 - `Id { get; } -> uint` — The game's id of it (FNV-1a of the GUID).
+- `LeftOut { get; } -> string?` `0.2.77` — Why Kiln left this block out: it needs a block that is broken, or cooked files that aren't there.
 - `Mod { get; } -> string` — The mod that defined it.
 - `Name { get; } -> string` — The block's name in that mod.
 
@@ -134,6 +136,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `static Define(string name, BuildingMaterialPoolBlock block, DefinitionRegistrationOptions options) -> DefinitionRegistrationResult` `0.2.4` — Returns whether a pool is in the served boot table, durably accepted for the next start, or refused.
 - `static Define(string name, CreatureVisualBlock block) -> CreatureVisualHandle` `0.2.58` — Defines one reusable visual template.
 - `static Define(string name, DialogueBlock block) -> DialogueHandle` — Defines a dialogue as the calling mod's.
+- `static Define(string name, GuideBlock block) -> GuideHandle` `1.0.0` — Defines a journal guide as the calling mod's: `Guides.Define` gets what it lowers to.
 - `static Define(string name, LootTableBlock block) -> LootTableHandle` — Defines a loot table as the calling mod's.
 - `static Define(string name, MaterialBlock block) -> MaterialBlockHandle` — Defines a material as the calling mod's.
 - `static Define(string name, MaterialTweakBlock block) -> TableBlockHandle<MaterialTweakBlock>` — Changes a game material in place, as the calling mod's.
@@ -189,7 +192,7 @@ enum: PendingContent, Applied, Refused, Removed
 
 ## BootDefinitions `0.2.3` — Stages a mod's block definitions in its `Mod.OnBoot`: `BootDefinitions.For(boot).Define("cold", new StatusBlock { ... })`.
 - `Define<T>(string name, T definition) -> BootDefinitionResult<T>` — Stages `definition` as the mod's block `name`.
-- `DefineJson(string kind, string name, string json) -> BootJsonDefinitionResult` — Stages one block given as JSON (the value of `blocks/*.json`'s `<kind>.<name>`).
+- `DefineJson(string kind, string name, string json) -> BootJsonDefinitionResult` — Stages one block given as JSON (the value of `blocks/*.json`'s `<kind>.<name>`, or for `"gameTree"` a...
 - `static For(BootContext context) -> BootDefinitions` — The staging of `context`'s frame.
 
 ## BootDefinitionsCommittedEvent `0.2.3` — A mod's boot definitions are in the published generation: once per runtime activation of the mod (a hosted world's new instance gets it again, with the same...
@@ -409,6 +412,14 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 ## GameDelivery `0.2.56` — A spell's delivery that is the game's own: the projectile, beam or meteor of the game spell the spell is `SpellBlock.Like`, with its own hit (its damage kinds from...
 - `static readonly Keep -> GameDelivery` — The one value: keep the game spell's delivery.
 
+## GameTreeBlock `1.0.0` — Game-tree definitions (`nodes`, `edits`, `labels`) staged in `Mod.OnBoot` in the same format as `skills/*.json`'s `"gameTree"` section.
+- `Comment { get; init; } -> string?` — Optional human note ignored by Kiln.
+- `Edits { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — In-place edits of existing game nodes (same shape as `skills/*.json gameTree.edits`).
+- `static From(IEnumerable<GameNodeDefinition>? nodes = null, IEnumerable<GameNodeEdit>? edits = null, IEnumerable<GameTreeLabelEdit>? labels = null) -> GameTreeBlock` — Builds a `GameTreeBlock` from typed `GameNodeDefinition`, `GameNodeEdit` and `GameTreeLabelEdit` values.
+- `static FromJson(string json) -> GameTreeBlock` — Parses a `skills/*.json "gameTree"` JSON object (or a full `skills/*.json` document containing `"gameTree"`) into a...
+- `Labels { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — SKILLS page spec label edits and additions (same shape as `skills/*.json gameTree.labels`).
+- `Nodes { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — Game-tree node definitions (same shape as `skills/*.json gameTree.nodes`).
+
 ## GiveBlock `0.2.56` — Items an effect gives (`EffectBlock.Gives`): to the target, or with `EffectBlock.On` = caster to the caster.
 - `Count { get; init; } -> int` — How many, 1 to 65535.
 - `Item { get; init; } -> string` — The item: an item block of this mod by name, `"other-mod:name"`, or one of the game's items by its name...
@@ -419,6 +430,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 - `CountKilnHits { get; init; } -> bool` — True: Kiln's own hits count too (`Combat.Damage` hits, and the hits of building-block triggered effects, statuses...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What happens to what was hit.
 - `Hits { get; init; } -> int?` — How many hits each application gives (at least 1).
+- `Targets { get; init; } -> TriggerTargets` `1.0.0` — Which targets count: everything (`TriggerTargets.All`, the default), creatures and players only...
 
 ## IBlock — Something `Blocks.Define` takes: a spell, a weapon, a status, an effect.
 
@@ -441,3 +453,29 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 - `static implicit operator ItemRef(BlockHandle handle) -> ItemRef` — The item that `Blocks.Define` returned, as the game's debug name (`BlockHandle.GameName`).
 - `static implicit operator ItemRef(string value) -> ItemRef` — An item by name: a `GameItems` constant, or the block name of an item this mod defines.
 - `Value { get; init; } -> string` — The item as written: a `GameItems` constant, an item of this mod by its block name, or (made from a handle) the...
+
+## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
+- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
+
+## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
+enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
+
+## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
+- `Health { get; init; } -> float` — Share given back as health.
+- `Mana { get; init; } -> float` — Share given back as mana.
+- `Stamina { get; init; } -> float` — Share given back as stamina.
+
+## MaxHealthPart `0.2.71` — An elite's or a boss's own share of maximum health and cap (`DamageBlock.Elite`, `DamageBlock.Boss`)...
+- `MaxHealthCap { get; init; } -> float?` — The cap, instead of the next one down's.
+- `MaxHealthShare { get; init; } -> DamageShares?` — The share of the target's maximum health per kind, instead of the next one down's.
+
+## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
+- `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
+- `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
+
+## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
+enum: Here, Aim
+
+## PlayerReviveBlock `0.2.71` — A revive of a downed player (`EffectBlock.Revives`, since 0.2.0-dev.33.23).
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revive at 50% health".
+- `Health { get; init; } -> double` — The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).

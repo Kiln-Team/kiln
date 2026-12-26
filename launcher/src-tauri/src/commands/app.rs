@@ -547,14 +547,14 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
 }
 
 /// Whether a task runs, other than one of `kind`. The background cook is left out, as in [`begin_alone`].
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
 pub(crate) fn busy_besides(kind: &str) -> bool {
     let beside = |k: &str| k == kind || k == kiln_manage::cook_ahead::TASK_KIND;
     TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && !beside(&e.task.kind))
 }
 
 /// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
 pub(crate) fn cancel_tasks(kind: &str) {
     for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
         e.cancel.store(true, Ordering::Relaxed);
@@ -576,15 +576,15 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, Error> {
         nexus_enabled: kiln_manage::nexus::enabled(),
         // the release version (tools/release sets it at build time; a plain build is VERSION)
         version: app.package_info().version.to_string(),
-        kiln: kiln_manage::VERSION.into(),
+        kiln: kiln_manage::version().into(),
         platform: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         data_dir,
-        commit: option_env!("KILN_GIT_COMMIT").filter(|c| !c.is_empty()).map(String::from),
+        commit: Some(crate::program::get().commit).filter(|c| !c.is_empty()).map(String::from),
         mock: false,
         no_webgl: no_webgl() || crate::render::choice().is_some_and(|c| c.mode == crate::render::Mode::Software),
         deck: crate::deck::detect::current(),
-        distribution: crate::distribution::CURRENT,
+        distribution: crate::distribution::current(),
         render: crate::render::info(),
         desktop: crate::desktop::info(),
         sandbox: crate::sandbox::info(),
@@ -1487,7 +1487,7 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
     if need_art {
         refuse_steam_updating(game.as_ref().unwrap())?;
     }
-    Ok(spawn_task(app, "app_assets_import", "Prepare game art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Preparing game art".into(), move |p| {
         let r = (|| {
             if need_art {
                 let g = game.as_ref().unwrap();
@@ -1523,7 +1523,7 @@ fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall)
         return Err(Error::new(ErrorCode::GameRunning, "The game is starting. Character art is made after the game."));
     }
     let dest = crate::state::dirs()?.root.join("character-assets");
-    Ok(spawn_task(app, "app_assets_import", "Prepare character art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Preparing character art".into(), move |p| {
         let pending = || super::launch::refuse_pending(&game.id, super::launch::now_ms()).is_err();
         // a scan error here is no news (the check above read the process list), not a start
         let running = || matches!(kiln_manage::proc::find_game(&game), Ok(Some(_)));
@@ -1617,7 +1617,7 @@ pub(crate) fn refuse_steam_updating(game: &kiln_manage::game::GameInstall) -> Re
 fn extract_map_task(app: &AppHandle, game: kiln_manage::game::GameInstall, extras: Option<std::path::PathBuf>) -> Result<super::TaskId, Error> {
     refuse_steam_updating(&game)?;
     let dest = crate::state::dirs()?.root.join("admin-assets");
-    Ok(spawn_task(app, "app_assets_import", "Extract map art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Extracting map art".into(), move |p| {
         if let Some(ew) = &extras {
             p.report(Some(0.0), "Copying marker data");
             let map = ew.join("web/ext/map");
@@ -1661,7 +1661,7 @@ fn copy_assets_task(app: &AppHandle, kind: &str, from: std::path::PathBuf) -> Re
         return Err(Error::not_found(format!("{} is not a folder", from.display())));
     }
     let kind = kind.to_string();
-    let title = if kind == "editor" { "Import editor art" } else { "Import map assets" };
+    let title = if kind == "editor" { "Importing editor art" } else { "Importing map assets" };
     Ok(spawn_task(app, "app_assets_import", title.into(), move |p| {
         let d = crate::state::dirs()?;
         let (dest, parts): (std::path::PathBuf, Vec<(std::path::PathBuf, std::path::PathBuf)>) = if kind == "editor" {

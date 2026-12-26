@@ -107,7 +107,7 @@ Kiln.Chat/Commands.cs	1	0	0
 Kiln.Chat/ModCalls.cs	0	2	0
 Kiln.Client/BuildingInput.cs	1	0	0
 Kiln.Client/Client.cs	1	3	0
-Kiln.Client/GameInput.cs	1	5	0
+Kiln.Client/GameInput.cs	1	9	0
 Kiln.Combat/ActionSpeedRelay.cs	1	0	0
 Kiln.Combat/ActionSpeedState.cs	1	2	0
 Kiln.Combat/Combat.cs	2	0	0
@@ -169,6 +169,7 @@ Kiln.Items/GiveEquip.cs	1	0	0
 Kiln.Items/ItemCosts.cs	1	0	1
 Kiln.Items/ItemSockets.cs	0	0	1
 Kiln.Items/Items.cs	1	0	0
+Kiln.Items/Loot.cs	1	0	0
 Kiln.Items/Moves.cs	1	0	1
 Kiln.Items/PlayerStorage.cs	1	1	0
 Kiln.Items/PlayerStorageAmmo.cs	1	0	1
@@ -182,7 +183,7 @@ Kiln.Map/MapRuntime.cs	1	0	0
 Kiln.Markers/Anchors.cs	0	1	0
 Kiln.Markers/Bridge.cs	1	0	0
 Kiln.Markers/Events.cs	0	2	0
-Kiln.Markers/Json.cs	1	0	0
+Kiln.Markers/Json.cs	2	0	0
 Kiln.ModValues/ModValues.cs	1	0	0
 Kiln.ModValues/NativeBackend.cs	1	0	0
 Kiln.ModValues/Service.cs	1	0	0
@@ -195,6 +196,7 @@ Kiln.Network/GateRequestEvent.cs	2	0	0
 Kiln.Network/ModCalls.cs	1	2	0
 Kiln.Network/Network.cs	1	0	0
 Kiln.Network/PlayerHoldProjection.cs	1	0	0
+Kiln.Network/PlayerStepProjection.cs	1	0	0
 Kiln.Network/PlayerSettingsSync.cs	1	0	0
 Kiln.Network/SteamGuardRelay.cs	1	0	0
 Kiln.Network/SteamMessages.cs	1	0	1
@@ -258,7 +260,9 @@ Kiln.Time/Weather.cs	1	0	1
 Kiln.Ui/BuildCursor.cs	1	0	0
 Kiln.Ui/EmfCanvases.cs	1	0	0
 Kiln.Ui/EmfHudLines.cs	1	0	0
+Kiln.Ui/EmfWindows.cs	1	0	0
 Kiln.Ui/GameHud.cs	1	0	0
+Kiln.Ui/GameInputShare.cs	1	0	0
 Kiln.Ui/GameMenuEntries.cs	1	0	0
 Kiln.Ui/HudArrange.cs	2	0	0
 Kiln.Ui/ModChangelogScreen.cs	1	0	0
@@ -285,6 +289,7 @@ Kiln.Ui/UiTooltipDetails.cs	2	2	0
 Kiln.Ui/UiValues.cs	0	2	0
 Kiln.Ui/UiWindowChrome.cs	1	0	0
 Kiln.Ui/UrlPromptDialog.cs	1	0	0
+Kiln.Vfx/NightLightRelay.cs	1	0	0
 Kiln.Vfx/ScreenRelay.cs	1	0	0
 Kiln.Vfx/Vfx.cs	1	0	0
 Kiln.Vfx/VfxRelay.cs	1	0	0

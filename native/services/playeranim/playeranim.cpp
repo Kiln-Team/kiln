@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -38,7 +39,9 @@
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/boot_author_internal.h"
 #include "../../core/src/services/client_gate.h"
+#include "../assets/kiln_assets_internal.h"
 #include "../types/scan.h"
+#include "../villager_templates.h"
 #include "kiln_api.h"
 #include "merge.h"
 #include "numbers.h"
@@ -100,7 +103,8 @@ std::vector<uint32_t> g_creature_timed;  // the states of the served ones that a
 // What came of it.
 ojson g_report;
 std::vector<State> g_states;  // by mod id, then name
-std::string g_hash = kZeroHash;
+std::string g_hash = kZeroHash;  // of the merge, the same on both sides (graph_hash)
+std::string g_served, g_vserved;  // of the bytes kiln.assets was given: another one where this side cannot count a timed pose's clock
 const char* g_hash_kept = kZeroHash;
 struct Times {
     double types = 0, facts = 0, merge = 0, put = 0, total = 0;
@@ -119,8 +123,14 @@ uint32_t g_voff_code = KILN_CAP_REASON_FAULTED;
 ojson g_vreport;
 std::string g_vhash = kZeroHash;
 const char* g_vhash_kept = kZeroHash;
+const char* g_vlegacy = "";
+const char* g_vcrafters = "";
 std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
 double g_vms = 0, g_vput = 0;
+std::string g_vover;    // the mod whose own copy of the villagers' graph Kiln's moves went into ("": the game's, or no mod's name)
+bool g_vother = false;  // another copy than the game's is served for the villagers' graph
+// The states that ask for the villagers' graph ("villagers"), and what became of each there: (KILN_PA_*, why not).
+std::map<std::pair<std::string, std::string>, std::pair<uint32_t, std::string>> g_vstates;
 
 // The game's graph, for the lookup (decoded on the first question).
 Bytes g_game_raw;
@@ -198,7 +208,7 @@ std::vector<std::string> mod_folders() {
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     std::set<std::string> listed;
     bool scan_dropins = true;
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const auto mode = prof->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return out;
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
@@ -484,6 +494,11 @@ void keep_states() {
         s.like = keep_str(st.like ? *st.like : "");
         s.machine = keep_str(st.machine ? *st.machine : "");
         s.reason = keep_str(live || !st.reason ? std::string() : *st.reason);
+        s.sync = st.sync ? 1u : 0u;
+        s.villagers = st.villagers ? 1u : 0u;
+        const auto there = g_vstates.find({st.mod, st.name});
+        s.villager_status = !st.villagers ? 0u : there != g_vstates.end() ? there->second.first : uint32_t{KILN_PA_UNAVAILABLE};
+        s.villager_reason = keep_str(st.villagers && there != g_vstates.end() ? there->second.second : std::string());
         g_kept.push_back(s);
     }
 }
@@ -530,18 +545,24 @@ void declare_state_refs() {
     if (refused) PA_W("playeranim: the asset registry did not take %zu player state reference(s)", refused);
 }
 
-// The numbers the live poses of the served graph read (numbers.h), none when it is the game's own, and the starts of creatures' sequences.
-std::vector<uint32_t> g_spare;
+// The numbers the live poses of the served graphs read (numbers.h), none for a graph that is the game's own, and the starts of
+// creatures' sequences.
+std::vector<uint32_t> g_spare, g_vspare;  // the places the player's and the villagers' merged graph never read (merge.h)
 void use_numbers() {
     numbers::Ids ids;
-    if (g_state.load() == KILN_PA_MERGED) {
-        for (const State& st : g_states)
-            if (st.status && *st.status == "live") {
-                for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
-                if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id)});
-            }
-        ids.spare = g_spare;
+    const bool players = g_state.load() == KILN_PA_MERGED;
+    bool both = false;  // a villagers' pose reads numbers too: a place taken for one must be unread in both graphs
+    if (players) ids.spare = g_spare;
+    for (const State& st : g_states) {
+        const auto there = g_vstates.find({st.mod, st.name});
+        const bool villagers = g_vstate.load() == KILN_PA_MERGED && there != g_vstates.end() && there->second.first == KILN_PA_LIVE;
+        if (!villagers && !(players && st.status && *st.status == "live")) continue;
+        for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
+        if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id)});
+        both = both || (villagers && (st.timed || !st.numbers().empty()));
     }
+    if (both && !players) ids.spare = g_vspare;
+    else if (both) std::erase_if(ids.spare, [](uint32_t id) { return std::find(g_vspare.begin(), g_vspare.end(), id) == g_vspare.end(); });
     for (const uint32_t state : g_creature_timed) ids.creature.push_back(start_id(state)), ids.timed.push_back({start_id(state), progress_id(state)});
     const auto sorted = [](auto& list) {
         std::sort(list.begin(), list.end());
@@ -572,9 +593,9 @@ void publish() {
             ++unavailable;
         } else {
             ++refused;
-            PA_W("playeranim: %s", st.reason ? st.reason->c_str() : "refused");
         }
     }
+    for (const std::string& line : refusal_lines(g_states)) PA_W("playeranim: %s", line.c_str());
     if (graph == "merged")
         g_row_text = std::to_string(live) + " player state(s) of " + std::to_string(mods_live.size()) + " mod(s) are in the player's graph";
     else if (graph == "untouched")
@@ -615,7 +636,79 @@ void go_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
     g_report["states"] = std::move(states);
 }
 
+// The clips' facts as a merge asks for them: the enabled mods' assets/assets.json where kiln.assets really serves that entry, else
+// the game's own resources. Reads the mods' folders when made; `ms` adds up the time spent answering.
+bool boot_includes(const std::string& mod, std::optional<uint64_t> generation = std::nullopt);
+class ServedFacts {
+public:
+    ServedFacts() : fm_(manifests()), provider_(*g_db, fm_, file, game()), effective_(*g_db, {}, {}, game()) {
+        for (const std::string& w : provider_.warnings) PA_W("playeranim: %s: skipped for clip facts", w.c_str());
+    }
+    std::optional<ClipFacts> operator()(const std::string& guid) {
+        const Clock::time_point a = Clock::now();
+        std::optional<ClipFacts> f = provider_(guid);
+        // A manifest can veto a one-sided or conflicting clip. It cannot prove that kiln.assets accepted the entry. Compare its
+        // header and companions with the effective resources at readiness, using the same cached reader with no file overrides.
+        if (f && !fm_.empty()) {
+            try {
+                if (effective_(guid) != f) f.reset();
+            } catch (const PyError& e) {
+                if (e.type != "MergeOff" && e.type != "error") throw;
+                f.reset();  // unreadable mod clip, just like a short header on disk
+            }
+        }
+        ms += ms_between(a, Clock::now());
+        return f;
+    }
+    double ms = 0;
+
+private:
+    static std::vector<ClipFactsProvider::Mod> manifests() {
+        std::vector<ClipFactsProvider::Mod> fm;
+        for (const std::string& dir : g_folders) {
+            ClipFactsProvider::Mod m;
+            m.assets_dir = to_utf8(to_path(dir) / L"assets");
+            m.has_json = read_file(to_path(m.assets_dir) / L"assets.json", &m.assets_json);
+            if (!m.has_json || !boot_includes(kiln::boot::mod_id_of(to_path(dir)))) continue;
+            m.assets_json = assets_manifest(std::move(m.assets_json));
+            fm.push_back(std::move(m));
+        }
+        return fm;
+    }
+    static bool file(const std::string& path, Bytes* out) {
+        std::string s;
+        if (!read_file(to_path(path), &s)) return false;
+        out->assign(s.begin(), s.end());
+        return true;
+    }
+    static ClipFactsProvider::Game game() {
+        ClipFactsProvider::Game g;
+        g.read = [](const Guid& id, uint32_t type, Bytes* out) { return read_resource(id, type, out); };
+        g.has = [](const Guid& id, uint32_t type) { return has_resource(id, type); };
+        return g;
+    }
+    std::vector<ClipFactsProvider::Mod> fm_;
+    ClipFactsProvider provider_, effective_;
+};
+
 // ---- the villager graph's merge (villager.h), once ------------------------------------------------------------------------
+
+// The states that ask for the villagers' graph, by their mods (every definition of a mod stays, for the merge's rule about a mod given twice). Those the file's reader
+// refused are in neither graph.
+std::vector<ModStates> villager_asked(size_t* count) {
+    g_vstates.clear();
+    *count = 0;
+    std::vector<ModStates> out;
+    for (const ModStates& m : g_mods) {
+        ModStates asked = m;
+        std::erase_if(asked.states, [](const State& st) { return !st.villagers || st.status; });
+        *count += asked.states.size();
+        for (const State& st : m.states)
+            if (st.villagers && st.status) g_vstates[{st.mod, st.name}] = {KILN_PA_REFUSED, st.reason.value_or("refused")};
+        out.push_back(std::move(asked));
+    }
+    return out;
+}
 
 void villager_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
     g_vstate.store(KILN_PA_OFF);
@@ -623,18 +716,128 @@ void villager_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTE
     g_voff_code = code;
     g_vhash = kZeroHash;
     g_ventered.clear();
+    for (const ModStates& m : g_mods)
+        for (const State& st : m.states)
+            if (st.villagers) g_vstates[{st.mod, st.name}] = st.status ? std::pair<uint32_t, std::string>{KILN_PA_REFUSED, st.reason.value_or("refused")}
+                                                                      : std::pair<uint32_t, std::string>{KILN_PA_UNAVAILABLE, why};
+}
+
+// The mods' states that ask for the villagers' graph, merged into `graph`, which holds Kiln's combat merge; -> how many are in it.
+size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, std::vector<uint32_t>* entered) {
+    ServedFacts served;
+    const ClipFactsFn facts = [&](const std::string& guid) { return served(guid); };
+    GraphSource src;
+    src.bytes = graph;
+    MergeResult res = merge(src, *g_db, asked, facts, nullptr, MergeGraph::Villagers);
+    std::string why;
+    std::vector<uint32_t> ids;
+    if (res.graph) ids = graph_entered_ids(*res.graph, *g_db);
+    if (res.graph && std::any_of(res.states.begin(), res.states.end(), [](const State& st) { return st.timed && st.status == "live"; }) && !numbers::can_count(&why)) {
+        res.graph = without_clock(*res.graph, *g_db, res.states);
+        PA_W("playeranim: villagers' poses on the server's clock play by themselves here, from the moment they come: %s", why.c_str());
+    }
+    size_t added = 0;
+    for (const State& st : res.states) {
+        const bool live = res.graph && st.status && *st.status == "live";
+        added += live;
+        g_vstates[{st.mod, st.name}] = {live ? KILN_PA_LIVE : st.merge_unavailable ? KILN_PA_UNAVAILABLE : KILN_PA_REFUSED,
+                                        live ? std::string() : st.reason.value_or("refused")};
+        for (const std::string& w : st.warnings) PA_W("playeranim: villager graph: mod %s, state %s: %s", st.mod.c_str(), st.name.c_str(), w.c_str());
+    }
+    for (const std::string& line : refusal_lines(res.states)) PA_W("playeranim: villager graph: %s", line.c_str());
+    g_vreport["modStates"] = res.report["states"];
+    if (!res.graph) {
+        if (res.report.value("graph", "") == "off")
+            PA_E("playeranim: villager graph: the mods' states are left out of it: %s",
+                 res.report["reason"].is_string() ? res.report["reason"].get<std::string>().c_str() : "off");
+        return 0;
+    }
+    *graph = std::move(*res.graph);
+    *entered = std::move(ids);
+    g_vreport["graphHash"] = res.report["graphHash"];  // of the merge: a side that plays timed poses by itself serves other bytes
+    g_vspare = std::move(res.spare_floats);
+    return added;
+}
+
+uint32_t served_layer(const Guid& g, std::string* mod);
+
+// What stands in the game's villager graph's place, for the log and the reason.
+std::string other_copy(const std::string& mod) {
+    return mod.empty() ? "another copy of the villagers' graph (402df515) is served" : "mod " + mod + " replaces the villagers' graph (402df515)";
+}
+
+std::array<uint8_t, 32> publish_crafter(const Guid& graph, const Bytes& original, const CrafterMerge& result) {
+    Bytes manifest;
+    auto publish = [&](const Guid& id, uint32_t type, const Bytes& bytes, uint32_t flag) {
+        const auto key = key_of(id, type);
+        const auto rc = g_assets->resource_put(g_self, &key, bytes.data(), bytes.size(), flag | KILN_ASSET_PUT_PIN);
+        if (rc != KILN_OK) throw std::runtime_error("kiln.assets refused " + id.text() + " (" + std::to_string(rc) + ")");
+        // A NEW put with a game key is accepted but skipped. Check what
+        // the game would read before publishing any incoming reference.
+        Bytes served;
+        if (flag == KILN_ASSET_PUT_NEW && (!read_resource(id, type, &served) || served != bytes))
+            throw std::runtime_error("kiln.assets did not serve the private resource " + id.text());
+        const auto digest = sha256(bytes.data(), bytes.size());
+        manifest.insert(manifest.end(), digest.begin(), digest.end());
+    };
+    // The game sees only its own graph until all its dependencies exist.
+    // On refusal the pinned private resources have no incoming references.
+    for (const auto& res : result.assets) publish(res.id, res.type, res.bytes, KILN_ASSET_PUT_NEW);
+    Bytes current;
+    if (!read_resource(graph, fnv1a(kGraphType), &current) || current != original)
+        throw std::runtime_error("the crafter graph changed during the merge");
+    publish(graph, fnv1a(kGraphType), result.graph, KILN_ASSET_PUT_OVERRIDE);
+    return sha256(manifest.data(), manifest.size());
+}
+
+// The boot outcome identifies the game templates and the base of each mod clone.
+void crafter_graphs(std::string_view bodies, const Bytes& combat) {
+    using namespace kc::villagercombat;
+    std::set<const Crafter*> done;
+    Bytes fingerprint;
+    for (const Villager& v : kVillagers) {
+        if (!v.rig || done.count(v.rig) || !requested(bodies, v)) continue;
+        done.insert(v.rig);
+        Guid graph, rig;
+        Guid::parse(v.rig->graph, &graph);
+        Guid::parse(v.rig->hierarchy, &rig);
+        auto& report = g_vreport["crafters"][v.rig->graph];
+        fingerprint.insert(fingerprint.end(), graph.b.begin(), graph.b.end());
+        try {
+            Bytes original;
+            if (!read_resource(graph, fnv1a(kGraphType), &original)) throw std::runtime_error("missing crafter graph");
+            auto result = merge_crafter(combat, original, rig, *g_db, read_resource);
+            const auto digest = publish_crafter(graph, original, result);
+            fingerprint.insert(fingerprint.end(), digest.begin(), digest.end());
+            report = {{"graphHash", graph_hash(result.graph)}, {"resources", result.assets.size()}};
+            PA_I("playeranim: %s combat graph %s, %zu resources", v.name, v.rig->graph, result.assets.size());
+        } catch (const std::exception& e) {
+            fingerprint.resize(fingerprint.size() + 32);
+            report["reason"] = e.what();
+            PA_W("playeranim: %s keeps the original graph: %s", v.name, e.what());
+        }
+    }
+    if (!fingerprint.empty()) g_vcrafters = keep(graph_hash(fingerprint));
 }
 
 // In a start with villager combat bodies (kiln.content's row villagers.combat.body, decided in the boot generation's prepare,
-// before the game's entry point): the game's own villager and player graphs, merged and put once, pinned. Without bodies nothing
-// is read and nothing is put. Runs before the player merge, so it reads the game's own player graph, never a merged one.
+// before the game's entry point) or with states of mods for the villagers: the game's own villager and player graphs, merged, the
+// mods' states added, and put once, pinned. Without either nothing is read and nothing is put. Runs before the player merge, so it
+// reads the game's own player graph, never a merged one.
 void villager_locked() {
+    g_vlegacy = "";
+    g_vcrafters = "";
+    g_vother = false;
+    g_vover.clear();
     if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
     KilnCapRow body{};
     body.size = sizeof body;
     const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
                         g_caps->find && g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
-    if (!bodies) {
+    const std::string bodies_text = bodies && body.text.ptr ? std::string(body.text.ptr, body.text.len) : std::string();
+    size_t wanted = 0;
+    const std::vector<ModStates> asked = villager_asked(&wanted);
+    if (!bodies && !wanted) {
         g_vstate.store(KILN_PA_UNTOUCHED);
         g_vrow_text = "no villager combat bodies in this start: the merge was not run; the game's villager graph is served";
         return;
@@ -647,23 +850,95 @@ void villager_locked() {
     const bool hv = read_resource(villager_graph_guid(), fnv1a(kGraphType), &v);
     const bool hp = read_resource(player_graph_guid(), fnv1a(kGraphType), &p);
     if (hp && g_game_raw.empty()) g_game_raw = p;  // the game's own player graph: the lookup's, too
+    // A mod's own copy of the villagers' graph (or a change to it) is what was read: the moves go into that one, where they fit.
+    std::string over;
+    g_vother = served_layer(villager_graph_guid(), &over) != KILN_PA_SOURCE_GAME;
     VillagerMergeResult r = merge_villager(hv ? &v : nullptr, hp ? &p : nullptr, *g_db, g_cfg.test_villager_missing_field);
+    g_vreport = std::move(r.report);
+    if (!r.graph) {
+        g_vms = ms_between(t0, Clock::now());
+        const std::string why = g_vreport.value("reason", std::string("the villager merge is off"));
+        g_vover = over;
+        return villager_off(g_vother ? other_copy(over) + " and Kiln's moves don't fit it: " + why : why);
+    }
+    // Clip lists added by mods may target a different body or a playback clock.
+    // Only the built-in combat styles go onto the eight other skeletons.
+    Bytes base_combat;
+    if (wanted && !bodies_text.empty()) base_combat = *r.graph;
+    size_t added = 0;
+    if (wanted) {
+        // Whatever goes wrong with the mods' states, Kiln's own moves stay: only the states are left out.
+        std::string failed;
+        try {
+            added = merge_villager_states(asked, &*r.graph, &r.entered);
+        } catch (const std::exception& e) {
+            failed = std::string("the merge of the mods' villager states failed: ") + e.what();
+        } catch (...) {
+            failed = "the merge of the mods' villager states faulted";
+        }
+        if (!failed.empty()) {
+            for (const ModStates& m : asked)
+                for (const State& st : m.states) g_vstates[{st.mod, st.name}] = {KILN_PA_UNAVAILABLE, failed};
+            g_vspare.clear();
+            PA_E("playeranim: villager graph: %s: they are left out of it", failed.c_str());
+        }
+    }
     const Clock::time_point t1 = Clock::now();
     g_vms = ms_between(t0, t1);
-    g_vreport = std::move(r.report);
-    if (!r.graph) return villager_off(g_vreport.value("reason", std::string("the villager merge is off")));
+    if (!bodies && !added) {
+        g_vstate.store(KILN_PA_UNTOUCHED);
+        g_vreport["graph"] = "untouched";
+        g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
+        return;
+    }
+    // Use the same installed game bytes, mods and (before any clock fallback) poses.
+    // A 33.x client cannot express any state whose only neighbour is a new machine.
+    std::string legacy;
+    if (r.legacy) {
+        legacy = graph_hash(*r.legacy);
+        if (wanted) {
+            try {
+                GraphSource prior;
+                prior.bytes = &*r.legacy;
+                ServedFacts served;
+                auto old = merge(prior, *g_db, asked, [&](const std::string& id) { return served(id); }, nullptr, MergeGraph::Villagers);
+                if (old.graph) legacy = old.report.value("graphHash", std::string());
+                size_t same = 0;
+                for (const auto& st : old.states) {
+                    if (!old.graph || !st.status || *st.status != "live") continue;
+                    const auto it = g_vstates.find({st.mod, st.name});
+                    if (it == g_vstates.end() || it->second.first != KILN_PA_LIVE) legacy.clear();
+                    ++same;
+                }
+                if (same != added || old.report.value("graph", "") == "off") legacy.clear();
+            } catch (...) {
+                legacy.clear();
+            }
+        }
+    }
+    g_vserved = graph_hash(*r.graph);
+    g_vreport["bytes"]["after"] = r.graph->size();
     const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
+    // Built from the served bytes, read on this thread above: so the pin is taken over a mod's copy of the graph too (kiln_assets.h).
     const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
     g_vput = ms_between(t1, Clock::now());
+    g_vover = over;
     if (rc != KILN_OK) {
         g_vreport["graph"] = "off";
-        return villager_off("kiln.assets refused the merged villager graph (resource_put " + std::to_string(rc) + ")");
+        return villager_off((g_vother ? other_copy(over) + " and " : std::string()) + "kiln.assets refused the merged villager graph (resource_put " +
+                            std::to_string(rc) + ")");
     }
+    if (g_vother)
+        PA_W("playeranim: villager graph: %s: Kiln's moves are %s", other_copy(over).c_str(),
+             g_vreport.contains("already") ? "in that copy already" : "merged into that copy, which is served with them");
+    if (!bodies_text.empty()) crafter_graphs(bodies_text, wanted ? base_combat : *r.graph);
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
+    g_vlegacy = keep(legacy);
     g_ventered = std::move(r.entered);
-    g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
-                  std::to_string(g_vreport["styles"].size()) + " styles), hash " + g_vhash;
+    g_vrow_text = "the player's melee, ranged, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
+                  std::to_string(g_vreport["styles"].size()) + " styles)" + (added ? ", with " + std::to_string(added) + " state(s) of mods" : std::string()) +
+                  (g_vother ? ", in " + (over.empty() ? std::string("another copy") : "mod " + over + "'s copy") + " of it" : std::string()) + ", hash " + g_vhash;
 }
 
 void villager_publish() {
@@ -672,14 +947,19 @@ void villager_publish() {
     const int32_t s = g_vstate.load();
     if (s == KILN_PA_MERGED) {
         const ojson& b = g_vreport["bytes"];
-        PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines and harvest swing nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
+        if (g_vreport.contains("already"))
+            PA_I("playeranim: villager graph: a copy with Kiln's moves in it (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, put %.1f), hash %s",
+                 g_vreport["entryIds"].get<size_t>(), b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput,
+                 g_vhash.c_str());
+        else PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines and harvest swing nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
              "put %.1f), hash %s",
              g_vreport["nodesAdded"].get<size_t>(), g_vreport["machine"].get<std::string>().c_str(), g_vreport["entryIds"].get<size_t>(),
              b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput, g_vhash.c_str());
     } else if (s == KILN_PA_UNTOUCHED) {
-        PA_I("playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched");
+        PA_I("playeranim: villager graph: %s", g_vstates.empty() ? "no villager combat bodies in this start: the game's villager graph is untouched" : g_vrow_text.c_str());
     } else if (s == KILN_PA_OFF) {
-        PA_E("playeranim: villager graph: off: %s: the game's villager graph is untouched, villagers fight with no moves of their own", g_voff_reason.c_str());
+        const std::string left = !g_vother ? "the game's villager graph is untouched" : g_vover.empty() ? "the served copy stays as it is" : "mod " + g_vover + "'s graph is served as it is";
+        PA_E("playeranim: villager graph: off: %s: %s, villagers fight with no moves of their own", g_voff_reason.c_str(), left.c_str());
     }
 }
 
@@ -702,7 +982,7 @@ bool serve_pose_sequence(const State& state) {
 
 // Files predate kiln.boot and also belong to mods without OnBoot. A participating author's files
 // wait for the same commit as its code. Code additionally requires its exact nonzero generation.
-bool boot_includes(const std::string& mod, std::optional<uint64_t> generation = std::nullopt) {
+bool boot_includes(const std::string& mod, std::optional<uint64_t> generation) {
     const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
     if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) || !boot->owner_state)
         return !generation;
@@ -720,44 +1000,8 @@ void merge_locked() {
     if (!build_types(&why, &code)) return go_off(why, code);
     const Clock::time_point t1 = Clock::now();
     g_times.types = ms_between(t0, t1);
-    std::vector<ClipFactsProvider::Mod> fm;
-    for (const std::string& dir : g_folders) {
-        ClipFactsProvider::Mod m;
-        m.assets_dir = to_utf8(to_path(dir) / L"assets");
-        m.has_json = read_file(to_path(m.assets_dir) / L"assets.json", &m.assets_json);
-        if (!m.has_json || !boot_includes(kiln::boot::mod_id_of(to_path(dir)))) continue;
-        m.assets_json = assets_manifest(std::move(m.assets_json));
-        fm.push_back(std::move(m));
-    }
-    ClipFactsProvider::Game game;
-    game.read = [](const Guid& g, uint32_t type, Bytes* out) { return read_resource(g, type, out); };
-    game.has = [](const Guid& g, uint32_t type) { return has_resource(g, type); };
-    ClipFactsProvider provider(*g_db, fm, [](const std::string& path, Bytes* out) {
-        std::string s;
-        if (!read_file(to_path(path), &s)) return false;
-        out->assign(s.begin(), s.end());
-        return true;
-    }, game);
-    for (const std::string& w : provider.warnings) PA_W("playeranim: %s: skipped for clip facts", w.c_str());
-    // A manifest can veto a one-sided or conflicting clip. It cannot prove that kiln.assets
-    // accepted the entry. Compare its header and companions with the effective resources at
-    // readiness, using the same cached reader with no file overrides.
-    ClipFactsProvider effective(*g_db, {}, {}, game);
-    double facts_ms = 0;
-    const ClipFactsFn facts = [&](const std::string& guid) {
-        const Clock::time_point a = Clock::now();
-        std::optional<ClipFacts> f = provider(guid);
-        if (f && !fm.empty()) {
-            try {
-                if (effective(guid) != f) f.reset();
-            } catch (const PyError& e) {
-                if (e.type != "MergeOff" && e.type != "error") throw;
-                f.reset();  // unreadable mod clip, just like a short header on disk
-            }
-        }
-        facts_ms += ms_between(a, Clock::now());
-        return f;
-    };
+    ServedFacts served;
+    const ClipFactsFn facts = [&](const std::string& guid) { return served(guid); };
     GraphSource src;
     src.read = [] {
         GraphRead r;
@@ -791,17 +1035,20 @@ void merge_locked() {
         res = merge(src, *g_db, definitions, facts, &hooks);
     }
     const Clock::time_point t2 = Clock::now();
-    g_times.facts = facts_ms;
-    g_times.merge = ms_between(t1, t2) - facts_ms;
+    g_times.facts = served.ms;
+    g_times.merge = ms_between(t1, t2) - served.ms;
     g_times.split = res.times;
     g_report = std::move(res.report);
     g_states = std::move(res.states);
     g_spare = std::move(res.spare_floats);
+    for (const State& st : g_states)
+        for (const std::string& w : st.warnings) PA_W("playeranim: mod %s, state %s: %s", st.mod.c_str(), st.name.c_str(), w.c_str());
     if (res.graph && std::any_of(g_states.begin(), g_states.end(), [](const State& st) { return st.timed && st.status == "live"; }) && !numbers::can_count(&why)) {
         res.graph = without_clock(*res.graph, *g_db, g_states);
         PA_W("playeranim: poses on the server's clock play by themselves here, from the moment they come: %s", why.c_str());
     }
     if (res.graph) {
+        g_served = graph_hash(*res.graph);
         const KilnAssetKey k = key_of(player_graph_guid(), fnv1a(kGraphType));
         const KilnResult rc = g_assets->resource_put(g_self, &k, res.graph->data(), res.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
         if (rc != KILN_OK) take_back("kiln.assets refused the merged graph (resource_put " + std::to_string(rc) + ")");
@@ -906,6 +1153,17 @@ void only_creatures() {
     subscribe_ticks();
 }
 
+// on_ready read the files before the host ran any author. Exclusion also applies when construction failed, so a mod may have a
+// file but no staged declaration at all.
+void drop_outsiders() {
+    std::erase_if(g_mods, [](const ModStates& input) {
+        if (boot_includes(input.mod)) return false;
+        g_dir_of.erase(input.mod);
+        PA_I("playeranim: %s is outside the committed boot generation, skipping its player states", input.mod.c_str());
+        return true;
+    });
+}
+
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
@@ -917,6 +1175,7 @@ void KILN_CALL on_resources_ready(void*) {
         PA_W("playeranim: boot animation setup failed: %s", e.what());
     }
     try {
+        if (g_state.load() == KILN_PA_WAITING) drop_outsiders();  // before either merge reads g_mods
         villager_locked();
     } catch (const std::exception& e) {
         villager_off(std::string("the villager merge failed: ") + e.what());
@@ -930,14 +1189,6 @@ void KILN_CALL on_resources_ready(void*) {
         return;
     }
     try {
-        // on_ready read the files before the host ran any author. Exclusion also applies when
-        // construction failed, so a mod may have a file but no staged declaration at all.
-        std::erase_if(g_mods, [](const ModStates& input) {
-            if (boot_includes(input.mod)) return false;
-            g_dir_of.erase(input.mod);
-            PA_I("playeranim: %s is outside the committed boot generation, skipping its player states", input.mod.c_str());
-            return true;
-        });
         if (g_mods.empty()) {
             g_state.store(KILN_PA_UNTOUCHED);
             g_row_text = "no player states in this boot generation";
@@ -1129,15 +1380,20 @@ KilnResult KILN_CALL t_game_state_ids_at(KilnStr name, uint32_t index, uint32_t*
     return ids_of(*s, out, capacity, out_count);
 }
 
+// A state into the caller's record, as much of it as the size the caller states holds (KilnPaState grew with "sync").
+constexpr size_t kStateSizeFirst = offsetof(KilnPaState, sync);
+void give_state(const KilnPaState& s, KilnPaState* out) {
+    const uint32_t size = out->size;
+    std::memcpy(out, &s, std::min<size_t>(size, sizeof s));
+    out->size = size;
+}
 KilnResult KILN_CALL t_mod_state(KilnStr mod, KilnStr name, KilnPaState* out) {
-    if (!mod.ptr || !name.ptr || !out || out->size < sizeof(KilnPaState)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!mod.ptr || !name.ptr || !out || out->size < kStateSizeFirst) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
     const std::string_view m(mod.ptr, mod.len), n(name.ptr, name.len);
     for (const KilnPaState& s : g_kept)
         if (std::string_view(s.mod.ptr, s.mod.len) == m && std::string_view(s.name.ptr, s.name.len) == n) {
-            const uint32_t size = out->size;
-            *out = s;
-            out->size = size;
+            give_state(s, out);
             return KILN_OK;
         }
     return KILN_ERR_NOT_FOUND;
@@ -1169,12 +1425,10 @@ kiln::clientgate::Kind& gate_kind() {
 }
 
 KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
-    if (!out || out->size < sizeof(KilnPaState)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < kStateSizeFirst) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
     if (index >= g_kept.size()) return KILN_ERR_NOT_FOUND;
-    const uint32_t size = out->size;
-    *out = g_kept[index];
-    out->size = size;
+    give_state(g_kept[index], out);
     return KILN_OK;
 }
 
@@ -1303,7 +1557,8 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         if (const auto pose = doc.find("pose"); pose != doc.end()) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
-            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed");  // DefinePlayerPose
+            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync") ||
+                              pose->contains("villagers");  // DefinePlayerPose
             return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
@@ -1383,10 +1638,144 @@ KilnResult KILN_CALL t_pose_info(KilnStr mod, KilnStr name, KilnPaPoseInfo* out)
     return KILN_ERR_NOT_FOUND;
 }
 
+// ---- any animation graph (graph_info, graph_enters) ----------------------------------------------------------------------
+
+// What was last seen of a graph kiln.assets serves (under g_mu), kept while it serves the same bytes.
+struct GraphSeen {
+    const void* data = nullptr;  // resource_data's view with `len`, when it gives one: the same view, the same bytes
+    size_t len = 0;
+    std::string served;          // graph_hash of the bytes
+    uint32_t source = KILN_PA_SOURCE_GAME;
+    const char* mod = "";
+    const char* hash = kZeroHash;
+    std::optional<std::vector<uint32_t>> entered;  // sorted; decoded at the first question
+};
+std::map<std::array<uint8_t, 16>, GraphSeen> g_graphs;
+
+// Whose animation graph is served, from kiln.assets' asset registry: GAME without a layer, MOD with that mod's id, KILN for a
+// layer of a Kiln service's own, with the mod whose copy it was made in (the last one beneath it that serves; "": the game's).
+uint32_t served_layer(const Guid& g, std::string* mod) {
+    const auto* assets = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service({KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!assets || assets->header.size < offsetof(KilnAssetsInternalApi, registry_entry) + sizeof(void*) || !assets->registry_entry)
+        return KILN_PA_SOURCE_GAME;
+    const KilnAssetKey k = key_of(g, fnv1a(kGraphType));
+    std::string text;
+    KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
+    for (int attempt = 0; attempt < 3 && rc == KILN_ERR_BUFFER_TOO_SMALL; ++attempt) {
+        size_t n = 0;
+        rc = assets->registry_entry(&k, text.data(), text.size(), &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) text.resize(n + 256);  // it may grow before the next call
+        else text.resize(std::min(n, text.size()));
+    }
+    if (rc != KILN_OK) return KILN_PA_SOURCE_GAME;
+    const ojson e = ojson::parse(text, nullptr, false);
+    if (!e.is_object() || !e.contains("layers")) return KILN_PA_SOURCE_GAME;
+    const ojson *served = nullptr, *under = nullptr;
+    for (const ojson& layer : e["layers"]) {
+        if (layer.value("served", false)) served = &layer;
+        else if (layer.value("state", std::string()) == "beneath" && !layer.value("mod", std::string()).empty() &&
+                 (!under || layer.value("generation", 0) >= under->value("generation", 0)))
+            under = &layer;
+    }
+    if (!served) return KILN_PA_SOURCE_GAME;
+    *mod = served->value("mod", std::string());
+    if (!mod->empty()) return KILN_PA_SOURCE_MOD;
+    if (under) *mod = under->value("mod", std::string());
+    return KILN_PA_SOURCE_KILN;
+}
+
+// The graph as it is served now. KILN_ERR_UNAVAILABLE: not before the game's resource service is up.
+KilnResult see_graph(const Guid& g, GraphSeen** out) {
+    if (!g_assets || g_vstate.load() == KILN_PA_WAITING) return KILN_ERR_UNAVAILABLE;
+    const KilnAssetKey k = key_of(g, fnv1a(kGraphType));
+    const void* data = nullptr;
+    size_t len = 0;
+    const bool view = g_assets->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && g_assets->resource_data &&
+                      g_assets->resource_data(&k, &data, &len) == KILN_OK;
+    if (const auto it = g_graphs.find(g.b); view && it != g_graphs.end() && it->second.data == data && it->second.len == len) {
+        *out = &it->second;
+        return KILN_OK;
+    }
+    Bytes raw;
+    if (!read_resource(g, k.type, &raw) || raw.empty()) return KILN_ERR_NOT_FOUND;
+    const std::string served = graph_hash(raw);
+    GraphSeen& seen = g_graphs[g.b];
+    if (seen.served != served) {
+        seen = GraphSeen{};
+        seen.served = served;
+        std::string mod;
+        const bool villagers = g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vserved;
+        const bool players = g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_served;
+        if (villagers || players) {
+            seen.source = KILN_PA_SOURCE_KILN;
+            if (villagers) mod = g_vover;
+        } else
+            seen.source = served_layer(g, &mod);
+        if (!mod.empty()) seen.mod = keep(mod);
+        if (seen.source != KILN_PA_SOURCE_GAME) seen.hash = villagers ? keep(g_vhash) : players ? keep(g_hash) : keep(served);
+    }
+    seen.data = view ? data : nullptr;
+    seen.len = view ? len : 0;
+    *out = &seen;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_graph_info(const uint8_t guid[16], KilnPaGraphInfo* out) {
+    if (!guid || !out || out->size < sizeof(KilnPaGraphInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        Guid g;
+        std::memcpy(g.b.data(), guid, 16);
+        std::lock_guard lock(g_mu);
+        GraphSeen* seen = nullptr;
+        if (const KilnResult rc = see_graph(g, &seen); rc != KILN_OK) return rc;
+        out->source = seen->source;
+        out->mod = KilnStr{seen->mod, std::strlen(seen->mod)};
+        out->hash = KilnStr{seen->hash, std::strlen(seen->hash)};
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+KilnResult KILN_CALL t_graph_enters(const uint8_t guid[16], uint32_t state_id, uint32_t* out) {
+    if (!guid || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    try {
+        Guid g;
+        std::memcpy(g.b.data(), guid, 16);
+        std::lock_guard lock(g_mu);
+        GraphSeen* seen = nullptr;
+        if (const KilnResult rc = see_graph(g, &seen); rc != KILN_OK) return rc;
+        if (!seen->entered) {
+            std::string why;
+            Bytes raw;
+            if (!build_types(&why) || !read_resource(g, fnv1a(kGraphType), &raw)) return KILN_ERR_UNAVAILABLE;
+            try {
+                seen->entered = graph_entered_ids(raw, *g_db);
+            } catch (...) {
+                return KILN_ERR_UNAVAILABLE;
+            }
+        }
+        *out = std::binary_search(seen->entered->begin(), seen->entered->end(), state_id) ? 1u : 0u;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 int32_t KILN_CALL t_villager_state() { return g_vstate.load(); }
 KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
     return KilnStr{g_vhash_kept, std::strlen(g_vhash_kept)};
+}
+KilnStr KILN_CALL t_villager_legacy_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vlegacy, std::strlen(g_vlegacy)};
+}
+KilnStr KILN_CALL t_villager_crafter_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vcrafters, std::strlen(g_vcrafters)};
 }
 int32_t KILN_CALL t_villager_enters(uint32_t id) {
     if (g_vstate.load() != KILN_PA_MERGED) return 0;
@@ -1419,6 +1808,10 @@ const KilnPlayerAnimApi kTable = {
     &t_pose_info,
     &numbers::pose_numbers,
     &playback::clock_now,
+    &t_graph_info,
+    &t_graph_enters,
+    &t_villager_legacy_hash,
+    &t_villager_crafter_hash,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

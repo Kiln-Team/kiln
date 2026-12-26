@@ -21,7 +21,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
 
     private readonly record struct DrawnRect(uint Layer, float X0, float Y0, float X1, float Y1, Color Color, float Rounding, float Thickness);
-    private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken);
+    private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken, float Size);
 
     private static readonly List<DrawnRect> Rects = [];
     private static readonly List<DrawnText> Texts = [];
@@ -158,6 +158,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     public void Dispose()
     {
+        _letters = false;
         foreach (var b in _bindings) b.Dispose();
         foreach (var (b, keys) in _existingKeys) b.Keys = keys;
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
@@ -326,7 +327,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var ink = PushedTextColor.Count > 0 && PushedTextColor.Peek() is { } ov
             ? ov
             : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Color;
-        lock (Texts) Texts.Add(new DrawnText(style, x, y, Str(text), ink));
+        lock (Texts) Texts.Add(new DrawnText(style, x, y, Str(text), ink, size));
         return 0;
     }
 
@@ -985,7 +986,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [Theory]
     [InlineData(ConflictsBox, "Empty Demo", "No shortcuts match the search and the filters.")]
     [InlineData(ChangedBox, "Empty Demo", "No shortcuts match the search and the filters.")]
-    [InlineData(null, "no such mod", "No mods match that search.")]
+    [InlineData(null, "no such mod", "No mod or action matches that search.")]
     public void An_empty_list_says_why(string? box, string term, string says)
     {
         Register("empty." + Guid.NewGuid().ToString("N"), "Ctrl+Alt+F9", "Alone", "Empty Demo");
@@ -1006,7 +1007,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.Equal("Every shortcut is at its default.", PageKeys.EmptyText(" ", false, true));
         Assert.Equal("No shortcuts match both filters.", PageKeys.EmptyText("", true, true));  // no search to name
         Assert.Equal("No shortcuts match the search and the filters.", PageKeys.EmptyText("x", true, true));
-        Assert.Equal("No mods match that search.", PageKeys.EmptyText("x", false, false));
+        Assert.Equal("No mod or action matches that search.", PageKeys.EmptyText("x", false, false));
     }
 
     [Fact]
@@ -1946,7 +1947,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
         if (size <= 0) size = 18;
         Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
-        if ("Search mods and labels".Length * size * 0.45f <= room) Assert.Equal("Search mods and labels", _searchHint);
+        if ("Search mods and actions".Length * size * 0.45f <= room) Assert.Equal("Search mods and actions", _searchHint);
         else Assert.EndsWith("…", _searchHint);
     }
 
@@ -2400,11 +2401,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [InlineData("en", "Shared with Hearth & Home: Open ledger", "Shared with Hearth & Home: Open ledger (+2 more)")]
     [InlineData("de", "Geteilt mit Hearth & Home: Open ledger", "Geteilt mit Hearth & Home: Open ledger (+2 weitere)")]
     [InlineData("es", "Compartida con Hearth & Home: Open ledger", "Compartida con Hearth & Home: Open ledger (+2 más)")]
-    [InlineData("fr", "Partagée avec Hearth & Home : Open ledger", "Partagée avec Hearth & Home : Open ledger (+2 de plus)")]
-    [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+altre 2)")]
+    [InlineData("fr", "Partagée avec Hearth & Home\u00a0: Open ledger", "Partagée avec Hearth & Home\u00a0: Open ledger (+2 de plus)")]
+    [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+2 altre)")]
     [InlineData("ja", "Hearth & Home と共有: Open ledger", "Hearth & Home と共有: Open ledger（+2 件）")]
     [InlineData("ko", "함께 사용 중: Hearth & Home: Open ledger", "함께 사용 중: Hearth & Home: Open ledger (+2개 더)")]
-    [InlineData("pl", "Wspólne z Hearth & Home: Open ledger", "Wspólne z Hearth & Home: Open ledger (+jeszcze 2)")]
+    [InlineData("pl", "Wspólne z Hearth & Home: Open ledger", "Wspólne z Hearth & Home: Open ledger (+2)")]
     [InlineData("pt-BR", "Compartilhado com Hearth & Home: Open ledger", "Compartilhado com Hearth & Home: Open ledger (+2 mais)")]
     [InlineData("ru", "Совпадает с Hearth & Home: Open ledger", "Совпадает с Hearth & Home: Open ledger (+ещё 2)")]
     [InlineData("zh-CN", "与 Hearth & Home 共用：Open ledger", "与 Hearth & Home 共用：Open ledger（+2 个）")]
@@ -2581,11 +2582,12 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Register("rail.locale.a." + Guid.NewGuid().ToString("N"), "F6", "Action A", "Alpha Mod");
         Register("rail.locale.b." + Guid.NewGuid().ToString("N"), "F6", "Action B", "Beta Mod");
 
+        _letters = true;  // by letters: a Cyrillic or Japanese one is more than one byte
         var rects = DrawRail(ShellSection.Keys, nowMs: 700);
         var dot = rects.Where(r => IsEmberRgb(r.Color) && r.Rounding > 0).ToArray();
         Assert.Equal(2, dot.Length);
         var label = Assert.Single(Texts);
-        var labelW = label.Text.Length * 26f * 0.45f;
+        var labelW = label.Text.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) * label.Size;
         var dotLeft = dot[1].X0;
         Assert.True(label.X + labelW <= dotLeft - 4f, $"{language}: '{label.Text}' ({label.X + labelW}) overlaps dot ({dotLeft})");
         Assert.DoesNotContain("…", label.Text, StringComparison.Ordinal);
@@ -2608,7 +2610,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             var rects = DrawRail(ShellSection.Keys, nowMs: 700);
             var dot = rects.Where(r => IsEmberRgb(r.Color) && r.Rounding > 0).ToArray();
             var label = Assert.Single(Texts);
-            var labelW = label.Text.Length * 26f * 0.45f;
+            Assert.Equal(20, label.Size);  // smaller first, then cut
+            var labelW = label.Text.Length * label.Size * 0.45f;
             Assert.EndsWith("…", label.Text, StringComparison.Ordinal);
             Assert.True(label.X + labelW <= dot[1].X0);
         }

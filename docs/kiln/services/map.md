@@ -16,7 +16,8 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
 | `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
+| `kiln.markers.map` v4 | the same table's tail (since 1.0, kiln#330) | the size of the player's own map pins (`set_pin_scale`, `pin_scale`) |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, `MapPinSize` (experimental), map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
 The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
 GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its
@@ -572,6 +573,45 @@ The current record for client 26430625 still has its pre-existing `markers.clien
 reads and rules refuse there even though the new visibility and refresh names resolve. Both newer clients resolve the
 base list guard. Kiln does not guess the missing older-build list piece to advertise rule support.
 
+## The size of the player's own pins (`MapPinSize`, kiln#330)
+
+Since 1.0.0, **experimental (`KILNX002`: not yet seen in a game)**. Draws the local character's personal map pins (the
+pins the player placed, including pins created through `Markers.Pins`) larger or smaller on this client's world map
+while a handle is held. Ping markers, quest markers, Flame Altars, player waypoints, other players' markers, Kiln's own
+markers and the game's other markers keep their size, including ones that use one of the ten pin icons.
+
+```csharp
+IDisposable? _smallPins;
+
+void SetDotsVisible(bool on)
+{
+    if (on)
+    {
+        if (MapPinSize.Available) _smallPins ??= MapPinSize.SetScale(0.5);
+    }
+    else
+    {
+        _smallPins?.Dispose();
+        _smallPins = null;
+    }
+}
+```
+
+- **`MapPinSize.SetScale(scale)`** (any thread): sets this mod's scale (a finite number above 0 that fits in a float;
+  `0.5` draws half as large, `1` is the game's size), replacing an earlier scale of the same mod until the returned
+  handle is disposed or the mod unloads. With several mods, the newest set scale wins; when it goes, the one before
+  comes back, else `1`. Nothing is stored in game data, settings or a save.
+- **`MapPinSize.Scale`** (any thread): reads the scale in force now (`1` when none is set or where `Available` is
+  false).
+- **Hover and click area.** The pin's hover and click area does not follow the drawn size.
+- **Availability.** `MapPinSize.Available` / `UnavailableReason` report capability `markers.map_pin_size` (a game
+  client, `kiln.markers.map` v4, and a build where `markers.map_pin_size` is qualified). Where it is off, `SetScale`
+  throws `KilnUnavailableException("markers.map_pin_size")` and pins draw as before. With no scale set, no hook is
+  installed until the first mod sets one; once installed, a scale of `1` changes no byte.
+- **Builds and evidence.** Measured statically on clients 26430625, 27054636, 27063612, 27093864, 27234833 and
+  27410447; host-tested on fakes only. Guided by **Worst Map** (GreeneyeDS, `worst-map-mod-enshrouded`, MIT). The
+  game's side: [docs/re/map.md](../../re/map.md#the-size-of-the-players-own-pins).
+
 ## Threads
 
 | Member | Thread |
@@ -584,7 +624,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
 | `Map.GameMarkersAvailable`, `Map.GameMarkersUnavailableReason`, `MapView.GameMarker` | any |
 | `Map.Close`, `Map.Open`, `Map.OpenMenu`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`). The task completes there after the UI frame Kiln acted in |
-| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members | any |
+| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members, `MapPinSize` members | any |
 | `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
 | `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
 | `MapActions.Offer`, `Offers`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
@@ -601,6 +641,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`); a server's offers travel with it (`kiln:map.offers`), and a player's game shows them with `map.menu` |
+| `ui.equipment_manager` | Kiln.Map | the player's full-screen Equipment Manager ([Extra equipment slots](../modding/inventory.md#extra-equipment-slots)); needs Kiln's overlay, `ui.screens`, `ui.popups`, `map.open` and `map.tabs` |
 | `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; static only); it also ends the span in which the map canvas counts as the map (kiln#282) |
 | `map.tabs` | sigdb | `Map.SwitchTab`, `Map.OpenMenu` and the menu's tab in `Map.State`. Its tab read also starts the span in which the map canvas counts as the map (kiln#282) |
 | `map.open` | sigdb | `Map.Open` and `Map.OpenMenu` use toggleHudScreen from GameUiFrame's insertion point. kiln.types names the HUD screens |
@@ -614,6 +655,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `markers.game_visibility` | sigdb, kiln-markers | named per-build visibility translation, in both directions; missing/unknown bytes refuse |
 | `map.markers.refresh` | sigdb, core | shared native `kiln.map` invalidation: the live map's named dirty byte before its rebuild (the same three builds) |
 | `markers.game_hidden` | sigdb, kiln-markers | `MapGameMarkerRule.Show`'s hidden markers (the same builds; kiln-markers reports it off where it cannot use it) |
+| `markers.map_pin_size` | sigdb, kiln-markers | `MapPinSize` (experimental, `KILNX002`): scales the player's own map pins in the pin draw (`markers/MapIconDraw`); static qualification on six client builds, not yet seen in a game; wrong side on a server |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step,
@@ -643,7 +685,8 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe; since
   0.2.0-dev.32.13 also `map_native_test` (the fog grid and copy, the zoom window), the reveal and zoom steps on fakes in
   `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients), `native/services/markers/tests/run.sh`
-  (`map_hits_test`, `game_rows_test`: the rules on a fake list), `managed/tests/Kiln.Map.Tests` (`MapFogTests`). That project's
+  (`map_hits_test`, `game_rows_test`: the rules on a fake list; `pin_size_test`: own pin vs Kiln/game row, restore on
+  unwind, reentrant draws, outer/inner hook composition, fault switch-off, two mods and unload order), `managed/tests/Kiln.Map.Tests` (`MapFogTests`, `MapPinSizeTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
   async deadline. These are managed fake-world tests, not new in-game evidence. `MapOfferTests` (since 0.2.0-dev.32.17):
@@ -904,3 +947,50 @@ Host evidence: `native/core/tests/test-map-actions.sh` (C11 header, production s
 `native/plugins/emf/tests/actions_test.cpp` (production EMF adapter and registry), and
 `managed/tests/Kiln.Map.Tests/NativeActionsTests.cs` (authenticated dispatch, chunks and hold lifecycle).
 No Windows/game/client drawing or multiplayer run has been performed for this addition.
+
+## Custom map pin kinds (`MapCustomPins`, since 1.0, experimental `KILNX002`)
+
+`MapCustomPins` lets a client mod register its own custom map pin kind (with a custom PNG icon and a required game
+fallback icon) that players can place, edit (with a note up to 256 UTF-8 bytes, colour, and compass/world visibility)
+and remove on the world map — without modifying the game's fixed 10-slot custom-pin registry or risking broken pins in
+the character save ([docs/re/map.md](../../re/map.md)).
+
+- **Why on Kiln's side.** Static analysis of client build `27410447` confirmed that `CustomMarkerWindow` (`0xb8f200` /
+  `0xb54ce0`) has a hardcoded 10-slot stack array already filled by vanilla, and `MapRebuildMarkers` (`0xdbe540`) writes
+  zeroed texture UVs with no fallback if a character save contains an unknown `typeId` after a mod is removed.
+- **Per-(world + character) storage (`Kiln.Saves`).** Pins are saved atomically under
+  `kiln/data/custom-pins/<key>.json` using `Kiln.Saves`' `.prev` backup / corrupt-archival writer, working client-side
+  whether or not the server has the mod:
+  - **Hosted game**: keyed by world GUID + character GUID (`w-<world>__c-<character>`), so every world and character
+    keeps its own pins. (Pins placed on a brand-new world before its first save migrate automatically when the world
+    receives its GUID.)
+  - **Kiln server**: keyed by the server's world GUID (from `kiln:character` hello, or its stable `ServerId` before
+    world id is known) + character GUID (`w-<world>__c-<character>` / `s-<serverId>__c-<character>`).
+  - **Server without Kiln (vanilla)**: Kiln has no reliable way on a vanilla server to identify which remote world or
+    server the client joined, so pins are separated by **character** using the local player's character name from the
+    client world's `CustomPlayerStringsSystem` (`vanilla__n-<name>-<hash>`), shared across vanilla servers for that
+    character (falling back to `vanilla__unknown` if the name cannot be read on that build).
+  - **Live-game status**: `MapCustomPins` (including PNG overlay drawing, editor window, and vanilla-server character
+    name reads) is verified by unit tests and has not yet been tested end-to-end in a running game or vanilla server.
+- **Safe mod removal.** Disposing the registration handle or unloading/removing the mod removes the kind and its PNG
+  icon, **never the player's pins**. Saved pins still load, draw on the map using their saved `FallbackIcon`, and stay
+  editable and removable in Kiln's pin window; reinstalling the mod automatically restores the custom PNG icon.
+- **Placement and editing.** Registered kinds appear in Kiln's map menu (`MapMenu`: `"Place custom pin"`) on ground
+  and `"Edit pin"` / `"Remove pin"` on an existing custom pin; left-clicking an existing custom pin on the open map
+  also opens Kiln's small edit/remove window directly, and mods can call `MapCustomPins.OpenCreateWindow` /
+  `OpenEditWindow` or `Place` / `Update` / `Remove` programmatically.
+
+```csharp
+#pragma warning disable KILNX002
+if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
+var resolved = Markers.Icons.Resolve("icon_chest");
+if (!resolved.Ok || resolved.Icon is not { } chest) return;
+using var reg = MapCustomPins.RegisterKind(new MapCustomPinKindSpec(
+    "herb", "Herb Spot", chest.Icon) { IconPath = "icons/herb.png", DefaultRgba = 0x99d999ffu });
+if (MapCustomPins.FindKind("my-map-mod", "herb") is { } kind && MapCustomPins.ActiveCharacter is not null)
+{
+    var pin = MapCustomPins.Place(kind, new WorldPosition(3670, 820, 1500), "Saffron patch");
+    _ = MapCustomPins.Update(pin.Id, note: "Saffron + Chamomile", showOnCompass: true);
+}
+#pragma warning restore KILNX002
+```

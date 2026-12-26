@@ -19,6 +19,9 @@
 # receipt in kiln/state/cook-receipts: kiln cook <mod> --game <server>; docs/kiln/modding/cooking.md): refuse it, load it
 # with a warning (Kiln's default), or load it. Without --cooked the server's kiln.json keeps what it says.
 # KILN_OUT (default <repo>/native/build) holds all build output; parallel builds each use their own.
+# KILN_BUILD_FROM=pipe: this script compiles nothing itself. `pipe get runtime` puts the build of exactly this tree into $KILN_OUT, which must
+# not hold a build made another way: out of this machine's store, or built once however many deploys wait for it. Needs Docker and
+# Python 3.12 (tools/pipe/README.md). Without it everything is built here, as always.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 server=${1:?usage: $0 <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
@@ -66,7 +69,10 @@ fi
 out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
 warn() { echo "deploy: WARNING: $*" >&2; }
-if ((build)); then
+if ((build)) && [[ ${KILN_BUILD_FROM:-} == pipe ]]; then
+  (to=$(realpath -m -- "$out") && cd "$repo" && tools/pipe/pipe get runtime --to "$to") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
+  if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
+elif ((build)); then
   # Core targets must build; each service and mod builds on its own, so one broken service only drops
   # that service from this deploy.
   "$repo/native/build.sh" kiln-core kiln-proxy kiln-native-hello >/dev/null
@@ -85,32 +91,42 @@ if ((build)); then
   if [[ -f $repo/native/plugins/emf/lua/CMakeLists.txt ]]; then
     "$repo/native/build.sh" emf-lua >/dev/null 2>&1 || warn "EMF Lua host failed to build; skipped"
   fi
-  dotnet build "$repo/managed/Kiln.Host/Kiln.Host.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null
-  for proj in "$repo"/managed/services/*/*.csproj; do  # service assemblies live next to Kiln.Api (shared by every mod)
-    [[ -f $proj ]] || continue
-    if [[ $(basename "$proj") == Kiln.Eml.csproj ]]; then
-      dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo \
-        || { echo "deploy: Kiln.Eml build failed" >&2; exit 1; }
-    else
-      dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null 2>&1 \
-        || warn "managed service $(basename "$proj" .csproj) failed to build; skipped"
+  # The managed parts: all of them as one solution (tools/package/one_solution.py); when that fails (or with
+  # KILN_ONE_SOLUTION=0) each project builds alone, as before, so one broken service only drops that service.
+  if ! python3 -I "$repo/tools/package/one_solution.py" deploy \
+      --to "$out/host" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "$repo"/managed/services/*/*.csproj "$repo/managed/Kiln.Game/Kiln.Game.csproj" \
+      --to "$out/mods/hello" "$repo/mods/samples/Hello/Hello.csproj" >/dev/null; then
+    echo "deploy: building each managed project alone" >&2
+    dotnet build "$repo/managed/Kiln.Host/Kiln.Host.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null
+    for proj in "$repo"/managed/services/*/*.csproj; do  # service assemblies live next to Kiln.Api (shared by every mod)
+      [[ -f $proj ]] || continue
+      if [[ $(basename "$proj") == Kiln.Eml.csproj ]]; then
+        dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo \
+          || { echo "deploy: Kiln.Eml build failed" >&2; exit 1; }
+      else
+        dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null 2>&1 \
+          || warn "managed service $(basename "$proj" .csproj) failed to build; skipped"
+      fi
+    done
+    # generated game types (tools/typegen), shared like the services; the build needs python3. A missing Kiln.Game would
+    # leave every mod that uses it unloadable, so a failed build stops the deploy, with its error lines.
+    game_log=$out/deploy-kiln-game.log
+    if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >"$game_log" 2>&1; then
+      { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
+      echo "deploy: Kiln.Game failed to build (log: $game_log)" >&2
+      exit 1
     fi
-  done
-  # generated game types (tools/typegen), shared like the services; the build needs python3. A missing Kiln.Game would
-  # leave every mod that uses it unloadable, so a failed build stops the deploy, with its error lines.
-  game_log=$out/deploy-kiln-game.log
-  if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >"$game_log" 2>&1; then
-    { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
-    echo "deploy: Kiln.Game failed to build (log: $game_log)" >&2
-    exit 1
+    dotnet build "$repo/mods/samples/Hello/Hello.csproj" -c Release -o "$out/mods/hello" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null \
+      || warn "Hello sample failed to build"
   fi
   # one Kiln.Game per verified game build: host/game/<side>-<sha12>/ (Kiln.Host picks the running exe's)
   "$repo/tools/typegen/build-game.sh" "$out/host" >/dev/null || { echo "deploy: tools/typegen/build-game.sh failed" >&2; exit 1; }
-  dotnet build "$repo/mods/samples/Hello/Hello.csproj" -c Release -o "$out/mods/hello" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null \
-    || warn "Hello sample failed to build"
   if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
   # kiln-eml, the GPL-3 EML plugin (gpl/kiln-eml, docs/kiln/eml.md): into bin/plugins like Kiln's own plugins
   if [[ -x $repo/gpl/kiln-eml/build.sh ]]; then "$repo/gpl/kiln-eml/build.sh" || { echo "deploy: kiln-eml build failed" >&2; exit 1; }; fi
+fi
+if ((!build)) && grep -qs '"done": false' "$out/.pipe-get.json"; then
+  echo "deploy: a pipe get into $out was cut off, so what lies there is of two builds: start it again (KILN_BUILD_FROM=pipe, without --no-build)" >&2; exit 1
 fi
 sfb=$out/shroudforge-build/shroudforge
 if [[ -d $sfb ]]; then
@@ -126,7 +142,7 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
 # server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
-lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test aitarget-lab damage-lab atkspeed-test modattr-lab carried-lab-test routines-travel-test tool-materials-test)
+lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test lab-agent hit-listener tools-test aitarget-lab damage-lab atkspeed-test modattr-lab carried-lab-test routines-travel-test tool-materials-test)
 effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
 import json, sys
 path, given = sys.argv[1:]
@@ -175,7 +191,7 @@ if [[ -s $bin/plugins/kiln-emf.dll && -s $bin/emf-lua/lua.dll && -s $bin/emf-lua
   install -m 644 "$repo/licenses/EMF-LICENSE.txt" "$el/EMF-LICENSE.txt"
   install -m 644 "$repo/native/plugins/emf/lua/third_party/lua/LICENSE.txt" "$el/Lua-LICENSE.txt"
   cat > "$el/SOURCE.txt" <<'EOF'
-EMF's Lua host 1.44.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
+EMF's Lua host 1.45.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
 Upstream origin: https://github.com/matenm/emf-enshrouded/tree/v0.6.23/mods/lua and src/lua_host (commit 32f0ac9).
 Lua 5.4.9 (MIT): native/plugins/emf/lua/third_party/lua.
 EOF
@@ -187,7 +203,10 @@ if [[ -f $k/plugins/kiln-eml.dll ]]; then
   install -m 644 "$repo/gpl/kiln-eml/NOTICE.txt" "$k/plugins/kiln-eml.NOTICE.txt"
 fi
 # ShroudForge's runtime (GPL-3 component) when it was built: third_party/shroudforge/kiln/build.sh $KILN_OUT/shroudforge-build
-if [[ -d $sfb ]]; then rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"; fi
+if [[ -d $sfb ]]; then
+  rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"
+  [[ -s $out/prepass/win/bin/kiln-prepass.exe ]] && install -m 644 "$out/prepass/win/bin/kiln-prepass.exe" "$k/plugins/shroudforge/kiln-prepass.exe"
+fi
 # Enshwick's loader (MIT) for kiln-enshwick when it was built (native/plugins/enshwick/tools/build-runtime.sh, default
 # $KILN_OUT/enshwick-runtime), laid out as the runtime bundle's enshwick component
 ewb=$out/enshwick-runtime

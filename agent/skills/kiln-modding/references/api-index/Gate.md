@@ -11,9 +11,11 @@
 
 ## CharacterState `1.0.0` — One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and...
 - `static AddExperience(GateKey key, long amount, long? source = null) -> GateAction` — Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.
+- `static readonly AirJumpsUsed -> GateField<int>` — How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the...
 - `static readonly Experience -> GateField<int>` — Experience into the current level.
 - `static readonly ExperienceNeeded -> GateField<int>` — What the current level needs for the next one (0 until the game has set it).
 - `static GiveSkillPoints(GateKey key, long points) -> GateAction` — Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).
+- `static readonly GliderBlocked -> GateField<bool>` — Whether the game does not let the character's glider open right now.
 - `static GrantKnowledge(GateKey key, long id, long? value = null) -> GateAction` — Grants a knowledge entry through the game's knowledge path.
 - `static readonly Health -> GateField<int>` — The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's...
 - `static readonly Knowledge -> GateField<string>` — The knowledge entries the character knows (GameKnowledgeId).
@@ -21,17 +23,25 @@
 - `static Lock(GateKey key, long node, bool? force = null) -> GateAction` — Locks a skill node (or one level of it).
 - `const Name = "playerState" -> string` — The registry's name: `playerState`.
 - `static readonly Nodes -> GateField<string>` — The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level).
+- `static readonly OutsideCountdown -> GateField<double>` — Seconds left before the game takes a character who is outside the world's bounds back.
+- `static readonly PendingFallDamage -> GateField<double>` — What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it).
 - `static Respec(GateKey key) -> GateAction` — Every skill node back, free, as the game's own reset at login.
 - `static RevokeKnowledge(GateKey key, long id) -> GateAction` — Takes a knowledge entry back.
-- `static readonly SkillPoints -> GateField<int>` — Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree...
+- `static readonly SkillPoints -> GateField<int>` — Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back...
 - `static readonly SkillPointsTotal -> GateField<int>` — Skill points from the level and from skill-point knowledge.
 - `static Unlock(GateKey key, long node, bool? force = null) -> GateAction` — Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost...
+- `static readonly UpdraftUsed -> GateField<bool>` — Whether the glider's updraft is used up until the character stands on the ground again.
 
 ## CharacterState.Attributes `1.0.0` — The `attributes` fields.
 - `static readonly BodyHeat -> GateField<double>` — The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept...
 - `static readonly Mana -> GateField<double>` — The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).
 - `static readonly Oxygen -> GateField<double>` — The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by...
 - `static readonly Stamina -> GateField<double>` — The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by...
+
+## CharacterState.RootMotionScale `1.0.0` — The `rootMotionScale` fields.
+- `static readonly X -> GateField<double>` — How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the...
+- `static readonly Y -> GateField<double>` — How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at...
+- `static readonly Z -> GateField<double>` — How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the...
 
 ## CharacterState.Rules `1.0.0` — The `rules` fields.
 - `static readonly BuildCost -> GateField<double>` — x what placing takes (1 = the game's; 0 = free).
@@ -57,6 +67,11 @@
 - `static readonly Noclip -> GateField<bool>` — The character moves through terrain, blocks and props (NOCLIP).
 - `static readonly NoGlider -> GateField<bool>` — The glider cannot be opened (NO_GLIDER).
 - `static readonly ShroudFreeze -> GateField<bool>` — The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE).
+
+## CharacterState.Velocity `1.0.0` — The `velocity` fields.
+- `static readonly X -> GateField<double>` — The character's velocity along x (across the ground), in metres a second.
+- `static readonly Y -> GateField<double>` — The character's velocity up (negative: falling), in metres a second.
+- `static readonly Z -> GateField<double>` — The character's velocity along z (across the ground), in metres a second.
 
 ## ClientSkillCache `1.0.0` — A joined client's read-only copy of the local player's skill tree as the game client holds it (kiln.skills.client): a view of server-owned data.
 - `const Name = "clientSkills" -> string` — The registry's name: `clientSkills`.
@@ -160,6 +175,9 @@
 ## Gate `1.0.0` — The Gate: every game value a mod reads or changes, by registry field and key.
 - `static Act(GateAction action) -> GateTicket` — An action at the Gate's next turn: a call into the game's own code (give, take, damage, spawn, teleport, ...).
 - `static Begin() -> GateTransaction` — Several writes in one turn, all or nothing.
+- `static CanHoldInStep<T>(GateField<T> field, GateKey key) -> bool` — Whether a hold of this field can apply inside the game's own step (`GateCadence.Inline`), so the game never reads...
+- `static DeclareInPlace(string reference) -> GateDeclaration` — Says once that the calling mod's own code writes a field inside the game's own step (a hook of its own, a native...
+- `static DeclareInPlace<T>(GateField<T> field) -> GateDeclaration` — `Gate.DeclareInPlace` for one field of every key: the calling mod's own code writes it inside the game's step...
 - `static Frame(WorldKind world = WorldKind.Server) -> GateFrame` — A read lease on one world's live per-frame state (positions, velocities, poses), with no copies.
 - `static Hold<T>(GateField<T> field, GateKey key, GateHoldKind kind, T value, T? max = default(T?), GateRemoval removal = GateRemoval.Default, GateCadence cadence = GateCadence.Default) -> GateHold` — Holds one field of one key: `GateHoldKind.Pin` at `value`, `GateHoldKind.Min` or `GateHoldKind.Max` at it, or...
 - `static HoldRange<T>(GateField<T> field, GateKey key, T min, T max, GateRemoval removal = GateRemoval.Default, GateCadence cadence = GateCadence.Default) -> GateHold` — Holds one number of one key between `min` and `max`, both included: a `GateHoldKind.Range` hold as `Gate.Hold` makes...
@@ -232,6 +250,12 @@ enum: Number, Int, Bool, String, Id, Key, Vec3, Enum, Json
 
 ## GateCadence `1.0.0` — How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*).
 enum: Default, Step, Change, Inline
+
+## GateDeclaration `1.0.0` — What became of `Gate.DeclareInPlace`.
+- `GateDeclaration()`
+- `GateDeclaration(bool Ok, string? Reason)`
+- `Ok { get; init; } -> bool` — The Gate knows the calling mod's code writes the field.
+- `Reason { get; init; } -> string?` — Why not (a stable `gate:` token first); null when `Ok`.
 
 ## `GateField<T>` `1.0.0` — One named value of a registry, typed: `CreatureState.Health` (generated by tools/registrygen for every instance registry), or one a mod makes for a registry it names.
 - `GateField(string registry, string name, GateSpace space = GateSpace.Instance)` — A field of a registry: `new GateField<int>("creatureState", "health")`.
@@ -312,6 +336,7 @@ enum: Default, Revert, Keep
 - `GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason)`
 - `After { get; init; } -> GateValue` — The field's value after the turn.
 - `Before { get; init; } -> GateValue` — The field's value before the turn.
+- `InPlace { get; init; } -> bool` — Another mod declared (`Gate.DeclareInPlace`) that its own code writes this field inside the game's step, so the...
 - `Ok { get; } -> bool` — Applied (as asked, or clamped by a hold).
 - `Outcome { get; init; } -> GateOutcome` — What happened to it.
 - `Reason { get; init; } -> string` — Why, starting with a stable `gate:` token; empty when applied as asked.
@@ -384,10 +409,13 @@ enum: None, Bool, Int, Float, Time, Guid
 
 ## LocalCamera `1.0.0` — The local player's camera as this client drew it (kiln.camera's rendered snapshot) and its render-only leases (kiln.camera's LOCAL_VISUAL endpoint: a lens, a shake...
 - `static Apply(GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> GateAction` — A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's...
+- `static Clip(GateKey key, double near, double far, long durationMs, double? fov = null, long? priority = null) -> GateAction` — Sets both clip planes on the local camera for one lease.
 - `static End(GateKey key, long lease) -> GateAction` — Ends a camera lease of the calling mod.
+- `static readonly Far -> GateField<double>` — Far clip distance of the most recent rendered frame, in metres.
 - `static readonly Fov -> GateField<double>` — The vertical field of view the newest frame was drawn with, degrees.
 - `static readonly Leases -> GateField<int>` — kiln.camera's live leases of every endpoint in this process.
 - `const Name = "localCamera" -> string` — The registry's name: `localCamera`.
+- `static readonly Near -> GateField<double>` — Near clip distance of the most recent rendered frame, in metres.
 
 ## LocalCamera.Position `1.0.0` — The `position` fields.
 - `static readonly X -> GateField<double>` — Where the newest frame was drawn from: x, world metres.
@@ -429,12 +457,20 @@ enum: None, Bool, Int, Float, Time, Guid
 - `static readonly Z -> GateField<double>` — The hit point: z, world metres.
 
 ## LocalRender `1.0.0` — What Kiln draws over or into this client's frames (kiln.ui: outlines of entities in the game's own highlight, the overlay, the graphics tools and the upscaler behind...
+- `static ClearLightReach(GateKey key) -> GateAction` — Releases the calling mod's hold on far lights.
 - `static ClearOutlines(GateKey key) -> GateAction` — Removes every outline of the calling mod.
 - `static GameUi(GateKey key) -> GateAction` — Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under...
 - `const Name = "localRender" -> string` — The registry's name: `localRender`.
 - `static Outline(GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> GateAction` — Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).
 - `static readonly Outlines -> GateField<int>` — Entity outlines of every mod drawn now.
 - `static readonly OverlayOpen -> GateField<bool>` — Kiln's overlay has the input (its menu or a window takes the mouse).
+- `static SetLightReach(GateKey key, double min, double max) -> GateAction` — Holds the far lights' draw distances on this client.
+
+## LocalRender.Lights `1.0.0` — The `lights` fields.
+
+## LocalRender.Lights.Reach `1.0.0` — The `reach` fields.
+- `static readonly Max -> GateField<double>` — Distance where the far lights disappear on this client, in metres.
+- `static readonly Min -> GateField<double>` — Distance where the far lights start fading on this client, in metres.
 
 ## LocalScreen `1.0.0` — Full-screen effects on this client's picture (kiln.screen: exposure, contrast, saturation, tint, vignette, a fill colour).
 - `const Name = "localScreen" -> string` — The registry's name: `localScreen`.

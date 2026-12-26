@@ -55,6 +55,7 @@ OnLoad, of work that takes about 20 ms with the files in memory. So at boot a ba
 once (each admitted mod's stamp, assemblies and symbols, this build's Kiln.Game, the shared assemblies the early
 services, the mods and the first service tick load) and throws the bytes away; the load then finds them in the
 system's file cache. Nothing else moves: no assembly loads early, the load order, checks and log lines are as before.
+When `kiln/chain.ini` `[late]` names DLLs, the reading starts after they are loaded (since 0.2.0-dev.33.36).
 kiln.log: `prefetch: N file(s), X MB of the mods' and Kiln's assemblies read in T ms on a background thread`;
 `KILN_NO_PREFETCH=1` turns it off. Each mod's line says where its load time went:
 `mod <id> <version> loaded in T ms (layout check A ms, assemblies B ms, OnLoad C ms)` (OnLoad includes the
@@ -147,6 +148,39 @@ var r = await Mods.ReloadAsync("my-mod");  // also UnloadAsync(id), LoadAsync(fo
 `BootModState`, its committed definitions and its issues ([onboot.md](onboot.md#afterwards)). `ModInfo` (on `Context.Info` and `ModEntry.Info`) carries the whole manifest: side,
 authors, description, license, url, apiVersion, dependencies, exports, features, `Advanced`.
 
+## A mod that crashes the start (since 1.0)
+Before a mod's start code runs, Kiln writes down which mod is starting, and takes the note away when the start returns.
+This covers .NET mods (`OnGameTree`, `OnBoot`, `OnLoad`), native mods, Enshrouded ModLoader DLL mods, Greeneye, EMF (each DLL
+mod and each Lua script), Flame, Shroudtopia, Shroudlink and SET. What a start that did not return leads to:
+
+- **Kiln saw the game crash:** the next start leaves the mod out: "skipped, the game crashed while it was starting". That is
+  an exception nobody handled, in native code or in .NET, on any thread.
+- **Kiln saw no crash** (a power cut, a killed process, a game closed while it loads, `abort`, `Environment.FailFast`, a stack
+  overflow): the next start tries the mod once more. Cut off again, it is left out: "skipped, its start was cut off twice (the
+  game crashed, was closed or was ended)".
+- A changed file, or one press of **Try again** (launcher or Mods page), brings the mod back.
+- **A mod is never skipped when a world would lose things for it.** If a world on this side was last saved with placed things
+  of the mod, or of a mod that needs it, that get no stand-in ([gamedata.md](../services/gamedata.md)), it is started all the
+  same; the log and the launcher name the world and the things.
+- Only the mod whose own start was running counts. A crash on the thread of one start is that start's; when starts ran on two
+  threads and the crash was on another, or was not seen, each of them counts: Kiln cannot tell which one it was.
+- A loader that starts other mods from inside its own start (EMF's Lua host) is skipped only when it had written those
+  starts down.
+- A skipped .NET mod is `ModState.Skipped` with that text in `Error`, and a mod that needs it is skipped with it. What they
+  changed and saved in a world waits for them.
+- A start that returned, also by throwing, is not this: such a mod is `Failed`, as before.
+- The list is each game folder's own, one for the client and one for the server, and nothing about it goes over the
+  network.
+
+```csharp
+// every loader's skipped mods on this side, not only .NET mods
+foreach (var skipped in Mods.SkippedStarts)
+    Log.Warn($"{skipped.Name} ({skipped.Loader}) skipped since {skipped.Since:u}");
+// take one off the list: it starts at the next start of the game; a .NET mod can be started at once with a reload
+if (Mods.SkippedStarts.FirstOrDefault(s => s.Id == "my-mod") is { } held && Mods.TryAgain(held.Kind, held.Id))
+    Mods.Reload(held.Id, result => Log.Info(result.Message));
+```
+
 ## Inter-mod messages (Forge's InterModComms)
 ```csharp
 // receiver (in OnLoad)
@@ -173,6 +207,11 @@ Control folder (`kiln/control/<name>.cmd` → `<name>.result.json`), or `Mods.Re
 | `reload-test <id> <n>` | n reloads, one per step (auto-run tests paused), then a leak check |
 | `test <id> [filter]` | run its `[KilnTest]` methods (testing.md) |
 | `gc` | full collection; how many unloaded mod contexts are still alive |
+
+`Mods.ReloadAsync` and `Mods.UnloadAsync` complete once Kiln.Host has finished reloading or unloading the mod. A mod's
+data packs (`content/*.json`) are re-applied by `kiln.content` on its next world tick (`ContentReadyEvent` with `Reload`
+true, or `Content.OnReady`), not before those tasks return; items the mod added stay registered and keep their names
+until the server or game restarts so saved stacks stay valid ([content.md](../services/content.md#reloads-and-edits-020-dev3113)).
 
 Kiln watches `.kiln` files in `kiln/mods/` and enabled profile package locations. A replacement is validated and read into
 memory before the running mod retires; the accepted snapshot is used throughout the reload, even if another update
@@ -315,6 +354,8 @@ var l = Context.Locale;                                      // Languages, Keys,
 - **Translators:** `Context.Locale.Missing("de")` lists the keys English has and German lacks; `kiln lint` says the same
   ([KL212](lint.md#kl212-locale-key)). A translation can be late: its player reads English meanwhile.
 - A mod's items, talents and other block texts have their own per-language fields (`Texts`); this is for the strings your code shows.
+- **Settings:** keys under `config.` name and describe your config's settings in Kiln's Settings form, in the language of Kiln's menu
+  ([config.md](../config.md#settings-in-the-players-language)).
 
 | Other loader | Kiln |
 |---|---|
@@ -331,7 +372,7 @@ StatusLines.Set("state", "waiting for the world");                  // or push a
 - **A source** runs only when the status is read, as your mod: on the thread that calls `Lines`, `All` or `Summary`, and on a
   worker thread for the menu and the dashboard. Keep it quick; read fields or atomics the tick thread wrote; touch no game
   state. A source that throws shows nothing and is logged once. Several lines are fine (`\n`); empty ones are dropped. A line
-  has an id within your mod: the same id replaces it.
+  has an id within your mod: the same id replaces it (ids over 64 characters warn once and are kept as asked).
 - **Where it shows:** the **Mods** tab of Kiln's menu on a client (under the table, refreshed about twice a second);
   `StatusLines.Summary()` as text, `StatusLines.Lines(modId)`, `StatusLines.All()`; `StatusLines.WriteToLog()` for a server's log;
   `kiln-admin`'s `mods` operation adds a `statusLines` list per mod for the dashboard.

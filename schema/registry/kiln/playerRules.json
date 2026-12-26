@@ -222,6 +222,35 @@
       "doc": "x how fast the glider sinks.",
       "joinedClient": "now"
     },
+    "glideTurn": {
+      "type": "struct",
+      "typeName": "KilnGlideTurnRule",
+      "doc": "Turning the glider faster (with or without GlideSteer) and diving on a Forward held through the take-off. Since 1.0.",
+      "fields": {
+        "factor": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "x the game's turn rate of this player's glider (unset or 1: the game's). Any finite number counts, 0 and below too. The largest across rule sets. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "factorWhileBack": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "Multiplies the turn rate while Back is held (S, or -1.01 <= y < -0.24 in stick mode 0). Replaces factor while held. Leave unset to keep factor. Any finite number counts, including zero and negative values. The largest value wins independently of factor. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "diveOnHeldForward": {
+          "type": "bool",
+          "ops": "set",
+          "doc": "Whether Forward that is already held when the glider opens makes it dive at once, without letting go first. Since 1.0.",
+          "joinedClient": "now"
+        }
+      }
+    },
     "noClip": {
       "type": "bool",
       "ops": "set",
@@ -234,12 +263,48 @@
       "doc": "The player cannot open the glider; one already open ends as in the game. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "noLandingRoll": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "instantPickup": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Loose items are picked up at once within the pickup distance instead of flying to the player. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
       "max": 10,
       "ops": "number",
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
+      "joinedClient": "now"
+    },
+    "airJumps": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many times the character can jump while in the air, with no double jump skill needed (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "airJumpSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "The least upward speed, m/s, of a jump in the air made while falling (0 or no value = the game's own). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "updraftsPerFlight": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many updrafts the glider gives in one flight (1 = the game's; 0 = none; no value = the game's one). The largest across rule sets. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlight": {
@@ -351,6 +416,36 @@
       "max": 100000,
       "ops": "number",
       "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
+      "joinedClient": "now"
+    },
+    "travelFromShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start in the Shroud. For a player on foot: seated on a creature, the game's answer stays. Denied where the server's rules.json sets allowTravelFromShroud to false (travelFromShroud) or its build has no travel hook (travelUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileFalling": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the glider is open; otherwise as travelFromShroud (allowTravelWhileGliding; travelWhileGlidingUnavailable where the build has no hook for a travel that starts while another action runs). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelUnderWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
       "joinedClient": "now"
     }
   }

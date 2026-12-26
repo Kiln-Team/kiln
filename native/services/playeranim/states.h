@@ -25,9 +25,14 @@ namespace kpa {
 constexpr int kFormat = 1;
 constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
-constexpr double kBlendMax = 5.0;
+constexpr double kSyncFade = 0.1f;     // a longer blendIn on a pose with "sync" is said; without the key it has no fade
+constexpr double kBlendMax = 5.0;      // known to work; longer blends warn, never refuse
 constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
-constexpr int kBlendDepth = 4;
+constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, up to kBlendDepthMost
+// A blend N deep stacks N + 1 poses in the 131,072 bytes a creature gets for them, and the game writes on past the end without a check. The
+// player's graph is one for every mod and runs on the server too: of its 26 poses a blend 8 deep takes up to 19 in SM_Main and 23 in the
+// deepest machine, two nested machines above it counted (playerstates.BLEND_DEPTH_MOST has the sum).
+constexpr int kBlendDepthMost = 8;
 constexpr size_t kPoseNumbers = 2;
 // How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
 // as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would
@@ -86,10 +91,16 @@ struct State {
     std::shared_ptr<const Blend> blend;  // instead of the clip: a pose only
     bool pose = false;
     bool timed = false;  // a pose placed by the server's clock: it plays once, or loops from a start the server sets
+    bool sync = false;   // a pose that begins as far through its clip as the pose before it was through its own
+    bool villagers = false;  // asked for in the villagers' graph too
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
+    std::vector<std::string> warnings;
+    std::string log_as;  // the log's: states refused with the same share a line; empty: the reason itself (refusal_lines)
 
+    // Record a warning once per state.
+    void warn(const std::string& text);
     // Refuse with `why` (the text after "mod <mod>, state <name>: "). The first reason stays.
     void refuse(const std::string& why);
     void mark_unavailable(const std::string& why);
@@ -99,9 +110,14 @@ struct State {
     std::vector<const Blend*> blends() const;
     // (name, id) of the numbers of the mod's own it reads, each once, in the order a server fills them.
     std::vector<std::pair<std::string, uint32_t>> numbers() const;
-    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed.
+    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed,
+    // "sync" when it begins in the stride, "villagers" when it is asked for in the villagers' graph.
     nlohmann::ordered_json entry() const;
 };
+
+// The log's lines for the refused states, in the states' order: those refused for one and the same thing share a line (how many, of
+// which mods, the first few), any other keeps its reason. Every state keeps its own reason in the report and for the mod that asks.
+std::vector<std::string> refusal_lines(const std::vector<State>& states);
 
 struct ModStates {
     std::string mod;

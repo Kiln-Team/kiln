@@ -378,7 +378,7 @@
                   "size": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 536870912
+                    "maximum": 10737418240
                   }
                 },
                 "description": "Format 3: the version on kiln.nexus this mod comes from; sha256 and size are that version's whole file, which may hold more mods than this entry names. The zip holds nothing under path. Never beside file."

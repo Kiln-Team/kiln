@@ -75,7 +75,7 @@ as it is; otherwise it downloads from `builds.dotnet.microsoft.com` and checks t
 
 ### EMF's Lua host
 `tools/package/stage.sh` and `tools/deploy-server.sh` build `emf-lua` (`native/plugins/emf/lua`) and stage `bin/emf-lua/`
-(`lua.dll` 1.44.0 and `mod.json`) with `EMF-LICENSE.txt`, `Lua-LICENSE.txt` and `SOURCE.txt` into `kiln/plugins/emf-lua/`.
+(`lua.dll` 1.45.0 and `mod.json`) with `EMF-LICENSE.txt`, `Lua-LICENSE.txt` and `SOURCE.txt` into `kiln/plugins/emf-lua/`.
 The host is not a game drop-in and does not install EMF's own loader or any script mod. `tools/package/stage-emf-lua.py`
 is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against the pinned EMF 0.6.23 archive.
 
@@ -224,7 +224,7 @@ part, a player's own mod in the folder refused, the core's version), launcher/un
 Kiln.Host.Tests `Kiln_components_follow_kilnctls_upgrade_rule` and `Dropins_false_still_loads_the_runtimes_own_part_mods`.
 
 ## The core's version
-`kiln/kiln-core.dll` carries `KilnCore/1 <version>` (native/core/src/common.h: `kVersion` is the marker's tail, so every
+`kiln/kiln-core.dll` carries `KilnCore/1 <version>` (native/core/src/core_version.h: `kVersion` is the marker's tail, so every
 use keeps it in the DLL), as `dinput8.dll` carries `KilnProxy/2 <version>`. `status` reports it as
 `InstallState.coreVersion` (`pe::core_version`; for a core from before the marker, the receipt's version less its
 `+build` metadata while the file is the receipt's), and Runtime's load chain shows it for kiln-core.dll. Before 0.2.0-dev.32.37 that step showed the last

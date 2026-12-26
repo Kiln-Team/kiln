@@ -130,9 +130,9 @@ mod imp {
     /// or by its `kiln` range (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null:
     /// nowhere yet).
     pub(in crate::commands) fn say_kiln(list: &mut Value) {
-        let available = crate::selfupdate::status().available;
-        let newer = available.as_ref().map(|a| Brought { version: a.runtime.as_deref().unwrap_or(&a.version), api: a.api.as_deref() });
-        let own = Brought { version: kiln_manage::VERSION, api: Some(kiln_manage::profile::KILN_API) };
+        let offered = crate::program::get().self_update.and_then(|u| u.offered());
+        let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
+        let own = Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) };
         let items = match list {
             Value::Array(items) => items.as_mut_slice(),
             one => std::slice::from_mut(one),

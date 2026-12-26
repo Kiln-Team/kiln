@@ -40,6 +40,15 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
   restore. An irreversible Vehicle change followed by cancellation retires the body.
 - A body that is not ready for gameplay (no player near it, a dead body) never becomes Active: `BodyNotReady` after 5 s.
   Only Kiln.Pets' base leases wait on while nobody is near, Pending, with the body held ([pets.md](pets.md)).
+- **Moving and turning come back** (since 0.2.0-dev.33.36; not yet seen in a real game). The creature's AI writes what
+  the body may do (`Actor.currentAbilityMask`) every step, and a strike takes turning away while it lasts. Switching
+  the AI off in the middle of a fight left that value standing: the creature took input and did not turn until the AI
+  had it again. Once an input lease is Active and no action runs, Kiln gives back `CanMove` and `CanRotate`, each only
+  for a creature whose features (`Move`, `Rotate`) allow it. The game's wildlife has another brain, which takes turning
+  away while the animal stands: it gets `CanRotate`. A body the broker took no brain from keeps its mask as it is.
+  While an action runs (a stun too) the game goes by the action's own mask, and that is left alone.
+  An AI that the game itself switches on in the middle of a lease (an animal that turns into an enemy when it is hit)
+  writes the mask again; once it is off, the two come back again.
 
 ## Bodies and keys
 A body is bound before it is leased: `bind_body(owner, entity, baseline_kind, retire_on_fatal = 1)` gives the key
@@ -138,7 +147,8 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
 spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
-Packs edit these defaults
+To change one creature's speed while it is in the world, set its
+[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-10) (since 1.0). Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
@@ -179,7 +189,7 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
 ### Turn about the hind legs (since 0.2.0-dev.33.28)
 
 The game turns every body about its feet, the point `CurrentTransform` names. `Pivot` names another point: metres ahead of
-them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
+them, negative behind (tested within ±16 m; further finite offsets warn once, [limits](../modding/limits.md#known-to-work-and-above-it)). That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
 
 ```csharp
 using System.Numerics;
@@ -257,6 +267,13 @@ no engine clip and no waiting for an action; velocity orders count from that ste
 ten steps, it is `Grounded` again. Both also start [out of deep water](ride-seats.md#out-of-deep-water), which `StartFlight` doesn't. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
+**The creature's own limits**, for a `TakeOff` or `StartFlight` without a profile, are its run speed (the climb that speed,
+4 m/s at most) and its flying acceleration times the movement profile's multiplier. The run speed is the creature's own:
+since 0.2.0-dev.33.35 a change made with `SpeedFactor` ([creatures](creatures.md)) does not count, so a creature a mod
+holds, slows or speeds up takes off with its usual limits and keeps them when the change ends in the air. For a faster or
+slower flight pass `FlightTakeOff.Profile`, or the profile argument of `StartFlight`. The same helps a creature whose run
+speed reads below 0.5 m/s all the same (its own is that low, or something else holds it), which answers `UnsupportedBody`.
+
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
 flight call of 0.2.0-dev.33.28: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
 with its Active snapshot. `StartFlight`, `DriveFlight`, `InspectFlight` and `LandFlight` say `NoAuthority` there, as before.
@@ -304,11 +321,55 @@ gives it back). A body that hits something keeps its order and slides along it o
 part that is cut at the side of the world. The game deletes a creature that leaves the world sideways, so Kiln stops a flying body
 1 m before the side of the world, in every flight mode; at the top it stops nothing.
 
+**Don't steer to a place from where the creature is now.** An order given as (place − position) / step acts in the next
+step, when the order before it has already moved the creature: the same distance is made up twice, and the creature swings
+around the place for good. Name the place instead (since 0.2.0-dev.33.31):
+`new FlightVelocity(default, look) { Place = spot, MaxMetresPerSecond = 6 }`. Kiln works the velocity out in the step that
+moves the body, from where the body is then; order the same place step after step and the creature stands on it, however
+long the steps are.
+
+- The place is for the creature's feet, or for `Pivot` when the order has one, so a creature can roll over a spot.
+  `MetresPerSecond` must be zero with a place.
+- **Always give `MaxMetresPerSecond`,** the greatest speed on the way. Without it the creature is at the place after the one
+  step, however far that is: a place 50 m away is 3,000 m/s. Your place can be old without your doing, after a pause of the
+  server or while the creature wasn't loaded, and a flight that ends in that very step (the creature dies, its lease ends,
+  a landing with `LandingStyle.Drop`) leaves the body that speed.
+- Kiln flies straight at the place and stops there. Smoothing, braking and a curved way are yours: move the place.
+  What stands in the way stops the creature as with any velocity, however fast it is.
+- An order with a place holds for one step, as every flight order does. `FlightReading.Place` and `MaxMetresPerSecond`
+  say what the newest order named, `CommandedVelocity` the velocity Kiln worked out from it. Without a next order the
+  flight mode goes on from the velocity the creature had before that step, or from the step's own if that was slower: a
+  leap to a place isn't a speed it keeps.
+- An order given while the creature takes off waits, and is worked out in the first step in the air from where it is then.
+- At its place the creature is shown hovering, and it goes over to its flight clip once it moves at 0.2 m/s or more.
+
+**A place that moves,** next to a player or another creature. You read where the target was at the end of the last step, and
+your order acts in the next one, so a creature sent to that place is two steps behind: 27 cm at 8 m/s and 60 steps a second.
+Name where the target will be then: its position + its velocity × two steps. For a target that Kiln flies as well it is
+exact: its `PositionAhead` + the velocity you order it next × `SecondsAhead`.
+
+**Very slow velocities.** The game leaves a body where it is in a step that would move it by 0.5 mm or less on every axis.
+So a velocity under 3 cm/s at 60 steps a second (1 cm/s at 20) moves nothing, however long you order it. For a slow drift
+move a `Place`: what is missing adds up until the game takes it.
+
+**Where it will be.** For a flight model of your own, `FlightReading.PositionAhead` says where the creature's feet will be
+once this step has moved them (since 0.2.0-dev.33.31), `AttitudeAhead` which rotation it gets and `SecondsAhead` how many
+seconds were counted. Start from those, not from the position now: an order you give in this step starts there. They are
+what Kiln knows, the last order and this step's length (the next step's may differ). The ground, a wall and a clip that
+moves the body by its root aren't counted, nor the game's own turning towards `look`. `SecondsAhead` is 0 where the server
+doesn't move the body, or has moved it already in this step: the creature will be where it is. They are null where Kiln
+isn't steering the creature in the air: on the ground, in the engine's take-off, in a fall and once a landing hands the
+body back to the game.
+
 `ReadFlight(authority)` answers with everything about the flight and costs no query, because Kiln refreshes the readings
 itself: the phase, the measured and the commanded velocity, the height over the ground and what is below (`Unknown`,
 `Ground`, or `None` within 250 m), the mode and limits in force, whether it could land right below and why not, and
 whether it could take off here. An empty or refused answer never says yes. A creature that flies again after its flight is
 over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
+
+**Is the server still moving it?** Read the phase: since 1.0 it is `FlightPhase.Suspended`, with both velocities zero,
+while the server holds the creature in place because the ground around it isn't loaded. The flight is still yours and
+goes on by itself ([when that happens](#what-a-flying-creature-collides-with)).
 
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
 game it is the height above the ground below the bridge. It is straight down from the body's feet, as they are at the start of
@@ -316,8 +377,8 @@ the step you read it in. `Below` is `Unknown` and `Height` null in a step whose 
 [ray budget](queries.md#the-budget) is used up.
 
 **Pulling out of a dive.** An order acts in the step after yours, so the body first goes one more step at
-`CommandedVelocity`. Plan with that: at 45 m/s straight down it is 0.75 m at 60 steps a second, and up to 2.25 m in a slow
-step, because the game moves a body by at most 0.05 seconds in one. `Height` doesn't see a slope ahead of the body: cast a ray
+`CommandedVelocity`, to `PositionAhead`. Plan with that: at 45 m/s straight down it is 0.75 m at 60 steps a second, and up to
+2.25 m in a slow step, because the game moves a body by at most 0.05 seconds in one. `Height` doesn't see a slope ahead of the body: cast a ray
 along the way for that ([`Queries`](queries.md)).
 
 **A hit doesn't stop the flight.** While a mod flies a creature its AI is off, and the AI plays the hit, stun and parry
@@ -325,6 +386,57 @@ looks, so the creature shows none. For a look of your own, listen to `EntityHurt
 `ActorAnimations.SetLocomotionStates`. A flying creature of the game whose data lets a hit take it down still falls; one that
 got its flight from Kiln doesn't, unless its block sets `fallsWhenHit`. A clip that moves the body by its root can take over
 while it moves it, and the orders count again after it.
+
+#### Walking: an order that stays on the ground
+
+Since 1.0, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
+can cross a meadow without ever rising or landing. It goes over the ground at the order's X and Z (with a `Place`, to
+that place over X and Z), and Kiln takes the height from the ground, so that the feet ride 10 cm above the terrain and
+what players have built. The Y of either counts for nothing.
+
+- **To the game it flies.** The flight's clips play unless your mod plays its own, `Creatures.FootingOf` says `InAir`,
+  and `Look`, `Attitude` and `Pivot` work as in any flight order. It holds for one step, like every flight order.
+- **Get it into flight first;** `TakeOffStyle.Running` does that on the run. Ordered from higher up, it comes down on
+  its way, no faster than its climb speed or the ordered speed, whichever is more.
+- **It stops where walking would end.** It looks ahead at the front of its body and about a metre further:
+
+| `FlightReading.Walk` | What it means |
+|---|---|
+| `OnGround` | it follows the ground, going or standing |
+| `ComingDown` | still above the ground, on its way down |
+| `Ledge` | stopped: the ground falls away by more than the body steps down, or than a slope it can stand on |
+| `TooSteep` | stopped: a wall, or a slope too steep to stand on (45 degrees at most) |
+| `Water` | stopped: water deeper than a third of its height, at least half a metre. Already in water that deep, it may walk out |
+| `Unknown` | stands: the ground can't be read (not loaded, or the server's [ray budget](queries.md#the-budget) is used up) |
+| `None` | no such order was carried out in this step |
+
+```csharp
+using System.Numerics;
+
+private float _heading;   // radians
+
+// Once every server step, for a creature in flight: it walks on, and turns where it can't go.
+private void Walk(ControlLeaseSnapshot now)
+{
+    if (!Capabilities.Is("creature_control.flight")) return;
+    var walk = CreatureControl.ReadFlight(now).Walk;   // what became of the order of the step before
+    if (walk is FlightWalk.Ledge or FlightWalk.TooSteep or FlightWalk.Water) _heading += 0.1f;
+    var ahead = new Vector3(MathF.Sin(_heading), 0, MathF.Cos(_heading));
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(ahead * 5, ahead) { StayOnGround = true });
+}
+```
+
+- A step it takes is what the game lets the body step up, at least half a metre. On a slope a wide body rides as high as
+  the ground under its front needs, and stands at that height too.
+- Only terrain and buildings are looked for. A prop, a door or a creature in the way is met by the body's collision, as
+  in flight. A ceiling less than about a metre and a half above the ground reads as a wall.
+- A flight uses one voxel ray a step, and up to three more while it walks. All mods share the server's budget (64 a step
+  by default), so with many walking at once some stand and read `Unknown` until there are rays for them again.
+- During a landing at a run the order gives only the way over the ground; the landing sinks it.
+- A server from before Kiln 1.0 answers `FlightResult.Unavailable` and carries nothing out.
+
+Not yet seen in a running game: how the flight clips look on a walking creature, and how the body takes a step in the
+ground.
 
 #### Tilting the body
 
@@ -349,7 +461,10 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
   `Pivot` it is their distance from that point.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
-  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
+  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It starts 0.1 s
+  (at least one whole step) after the last order that counted, so a step whose order is lost, such as the one in which a
+  ride hands the body back to your own lease, doesn't move the body (since 0.2.0-dev.33.36; before, it levelled at once and
+  took a rider seated away from the feet with it, into the ground at worst). It goes back the
   shorter way: a roll whose orders stop before half of it is over is taken back, not finished. Order it to the end.
 - A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
   level.
@@ -400,11 +515,17 @@ it; `InspectFlight` keeps saying `LostAuthority` there.
 A creature that swims or dives is `Grounded` too, also when it slides into the water after a landing at a run: it doesn't
 have to stand there first, and your ground orders count again at once.
 
-**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back while the terrain or the scene
-around the creature isn't loaded, for example when the players near it are suddenly far away. It holds the creature in its
-place then. The flight waits with its orders, `ReadFlight` says `NotReady` in the phase `Airborne`, and it goes on by itself
-once the creature is ready again. After 30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at
-once.
+**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back (and marks its movement
+collider not ready for the world) while the terrain or the scene around the creature isn't loaded horizontally around any
+player — the server loads and unloads 256 m world cells based on their four corners (a cell unloads once all four
+corners are over 258 m from every player, so suspension starts between about 258 m and about 620 m horizontally depending
+on where the creature stands in its cell; height alone does not unload it). The server holds
+the creature in place then. The flight stays in force: `ReadFlight` reports `FlightPhase.Suspended`,
+`FlightResult.NotReady` and zero `Velocity` / `CommandedVelocity` (and `FlightPhaseChangedEvent` fires
+`Airborne` → `Suspended`), while `DriveFlightVelocity` still returns `FlightResult.Accepted` (accepting each step's
+order so 0.2.0-dev.33.28–33.31 callers do not drop their flight and resume at their commanded velocity on the first ready
+step) and `InspectFlight` keeps reporting the underlying phase. It goes on by itself once the server moves the body again. After
+30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at once.
 
 **kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
 goes on, with the reason, the speed, the height and the place.
@@ -513,8 +634,10 @@ seen it in a running game yet.
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the
-[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's spawned
-run speed and native flight acceleration. They sample the registry when a new flight transition starts.
+[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's own run
+speed and native flight acceleration. They sample the registry when a new flight transition starts. Since 1.0 the run
+speed is the creature's template's: a slowed or hurried body, by a `TopSpeed`, a `SpeedFactor` or a mod's own write,
+takes off with the same limits as any other of its kind.
 
 ```json
 {
@@ -529,14 +652,16 @@ run speed and native flight acceleration. They sample the registry when a new fl
 }
 ```
 
-| Field | Range and default | Mode |
+| Field | Tested range and default | Mode |
 |---|---|---|
 | `accelerationMultiplier` | 0.1–4, default 1. Scales acceleration within 0.5–60 m/s². | Hover and momentum |
 | `deceleration` | 0.1–60 m/s², default 4 | Momentum |
 | `turnRate` | 5–720 degrees/s, default 90 | Momentum |
 
-A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
-ascent clearance. A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
+Any positive finite number is accepted in `kiln:movementProfiles`; values outside the tested ranges warn once, as do
+`WaitActive` outside 0.01–10 s, `FlightBody` outside ±16 m or radius 0.05–8 m, and `Pivot` beyond ±16 m
+([limits](../modding/limits.md#known-to-work-and-above-it)). A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
+ascent clearance (warning once when a creature's speed or scaled acceleration hits the fallback clamp). A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
 `CeilingMetres` also `float.PositiveInfinity` for none (since 0.2.0-dev.33.28). Normal pack precedence applies.
 A later absolute edit wins and an invalid field edit is refused with its entry and field. If the edited pack cannot be
 parsed, the pack loader keeps its last readable version. Removing an override exposes the next valid layer for future

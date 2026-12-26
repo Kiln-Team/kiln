@@ -44,12 +44,15 @@ public sealed class CreatureModelTests : IDisposable
             return NativeRc;
         }
 
+        public int StateRc = VisualsNative.Ok;
         public int NativeState(uint entity, out CreatureModelDrawn state) =>
-            States.TryGetValue(entity, out state) ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+            !States.TryGetValue(entity, out state) ? VisualsNative.ErrNotFound : StateRc;
 
         public Guid? ModelOf(GameModelRef model) => model.Key == "prop:Barding" ? Armour : null;
         public Guid? Template(EntityId entity) => Templates.TryGetValue(entity.Value, out var t) ? t : null;
         public bool InClientWorld(EntityId entity) => Templates.ContainsKey(entity.Value);
+        public string? Why;
+        public string? NativeWhy(uint entity) => Why;
         public void Raise(CreatureModelChangedEvent ev) => Events.Add(ev);
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
@@ -265,6 +268,88 @@ public sealed class CreatureModelTests : IDisposable
         void Count() => dropped++;
     }
 
+    [Fact]
+    public void A_model_chosen_at_the_start_of_the_next_hosted_world_stays()
+    {
+        CreatureModelSync.ServerTick();
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ServerStopping();
+        Assert.Empty(CreatureModelSync.Held);
+
+        _host.ServerWorldSession = 2;
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Cloth, null));  // in ServerStarted, before the first tick
+        CreatureModelSync.ServerTick();
+        Assert.Equal(Cloth, CreatureModelSync.Held[E.Value].Model);
+        Assert.Equal(Cloth, Assert.Single(_host.Native[^1].Rows).Model);
+    }
+
+    [Fact]
+    public void Rows_go_to_the_native_table_again_when_creature_models_come_back_on()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        var calls = _host.Native.Count;
+        _host.Available = false;  // native forgot its rows
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls, _host.Native.Count);
+        _host.Available = true;
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(E.Value, Assert.Single(_host.Native[^1].Rows).Entity);
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+    }
+
+    [Fact]
+    public void Rows_of_a_world_that_ended_on_another_thread_go_at_the_next_step()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        _host.NativeRc = VisualsNative.ErrWrongThread;
+        CreatureModelSync.ServerStopping();
+        _host.NativeRc = VisualsNative.Ok;
+        var calls = _host.Native.Count;
+        CreatureModelSync.ClientTick();
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+        Assert.Empty(_host.Native[^1].Rows);
+    }
+
+    [Fact]
+    public void Rows_of_an_ended_world_go_before_a_row_of_the_next_one_comes()
+    {
+        const uint drop = VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop;
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        _host.NativeRc = VisualsNative.ErrWrongThread;
+        CreatureModelSync.ServerStopping();
+        var before = _host.Native.Count;
+
+        _host.ServerWorldSession = 2;
+        _host.NativeRc = VisualsNative.ErrUnavailable;  // the new world's game data isn't there yet: it takes no new row
+        Assert.Null(CreatureModelSync.Publish(new EntityId(7002), Horse, Cloth, null));
+        CreatureModelSync.ServerTick();
+        CreatureModelSync.ClientTick();
+        var calls = _host.Native.Skip(before).ToList();
+        Assert.Equal(drop, calls[0].Flags);
+        Assert.Empty(calls[0].Rows);
+        Assert.All(calls.Skip(1), c => Assert.Equal(7002u, Assert.Single(c.Rows).Entity));
+        Assert.Equal(Cloth, CreatureModelSync.Held[7002].Model);
+    }
+
+    [Fact]
+    public void A_model_chosen_while_the_world_ends_goes_with_it()
+    {
+        CreatureModelSync.ServerTick();
+        CreatureModelSync.ServerStopping();
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));  // a mod's own ServerStopping, after this one's
+        _host.ServerWorldSession = 2;
+        CreatureModelSync.ServerTick();
+        Assert.Empty(CreatureModelSync.Held);
+        Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+    }
+
     // ---- a joined client ----
 
     private void Join()
@@ -305,6 +390,22 @@ public sealed class CreatureModelTests : IDisposable
         CreatureModelSync.Disconnected();
         Assert.Empty(CreatureModelSync.ClientRows);
         Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+    }
+
+    [Fact]
+    public void What_a_server_sent_goes_when_this_game_hosts_though_nobody_said_it_left()
+    {
+        Join();
+        Receive(Row());
+        CreatureModelSync.ClientTick();
+        var before = _host.Native.Count;
+        _host.IsServer = true;
+        Assert.Null(CreatureModelSync.Publish(new EntityId(7002), Horse, Cloth, null));
+        CreatureModelSync.ClientTick();
+        Assert.Empty(CreatureModelSync.ClientRows);
+        Assert.Contains(_host.Native.Skip(before), c =>
+            c.Flags == (VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop));
+        Assert.Equal(7002u, Assert.Single(_host.Native[^1].Rows).Entity);
     }
 
     [Fact]
@@ -377,17 +478,109 @@ public sealed class CreatureModelTests : IDisposable
     }
 
     [Fact]
-    public void A_row_never_drawn_for_five_seconds_in_view_is_logged_once()
+    public void A_change_not_shown_after_five_seconds_in_view_is_logged_once_with_the_reason()
+    {
+        Join();
+        const string why = "met by the drawing program 0 times, by Kiln's stage for creatures drawn once 4, still loading 3";
+        _host.Why = why;
+        _host.Draw(E.Value, CreatureModelState.Loading, 0, OwnModel);
+        Receive(Row());
+        for (var i = 0; i < 6; i++)
+        {
+            _host.NowMs += 2000;
+            CreatureModelSync.ClientTick();
+        }
+        var line = Assert.Single(_host.Logs, l => l.Contains("its look hasn't changed"));
+        Assert.EndsWith($"{E.Value} has been here for 5 s and its look hasn't changed: {why}", line);
+    }
+
+    [Fact]
+    public void A_drawn_or_refused_change_says_which_model_and_what_met_the_creature()
+    {
+        Join();
+        const string how = "met by the drawing program 0 times, by Kiln's stage for creatures drawn once 4";
+        _host.Why = how;
+        for (uint i = 0; i < 30; i++)
+        {
+            _host.Templates[8000 + i] = Horse;
+            Receive(Row(8000 + i));
+            _host.Draw(8000 + i, CreatureModelState.Chosen, 1, Armour);
+        }
+        _host.NowMs += 120;
+        CreatureModelSync.ClientTick();
+        CreatureModelSync.ClientTick();
+        var drawn = _host.Logs.Where(l => l.Contains("ms after it was set")).ToList();
+        Assert.Equal(30, drawn.Count);
+        Assert.EndsWith($"8000 drawn 120 ms after it was set, with model {Armour} ({how})", drawn[0]);
+        Assert.Equal(20, drawn.Count(l => l.EndsWith($"({how})")));  // a herd says it once, not three hundred times
+
+        _host.Draw(E.Value, CreatureModelState.Refused, 1, OwnModel, 5);
+        Receive(Row());
+        CreatureModelSync.ClientTick();
+        CreatureModelSync.ClientTick();
+        Assert.Single(_host.Logs, l => l.EndsWith($"{E.Value} keeps its own look: the game kept the old body ({how})"));
+    }
+
+    [Theory]
+    [InlineData(CreatureModelState.Own, 0, "this game's table has no row for it")]
+    [InlineData(CreatureModelState.Loading, VisualsNative.ErrUnavailable, "Kiln can't read its look (code ")]
+    public void A_change_that_reaches_no_table_is_logged_once(CreatureModelState state, int rc, string reason)
+    {
+        Join();
+        _host.Draw(E.Value, state, 0, OwnModel);
+        _host.StateRc = rc;
+        Receive(Row());
+        for (var i = 0; i < 6; i++)
+        {
+            _host.NowMs += 2000;
+            CreatureModelSync.ClientTick();
+        }
+        Assert.Contains(reason, Assert.Single(_host.Logs, l => l.Contains("its look hasn't changed")));
+    }
+
+    [Fact]
+    public void The_five_seconds_count_from_when_the_creature_is_in_view()
     {
         Join();
         _host.Draw(E.Value, CreatureModelState.Loading, 0, OwnModel);
         Receive(Row());
+        var template = _host.Templates[E.Value];
+        _host.Templates.Remove(E.Value);  // not streamed in yet
+        for (var i = 0; i < 6; i++)
+        {
+            _host.NowMs += 2000;
+            CreatureModelSync.ClientTick();
+        }
+        Assert.DoesNotContain(_host.Logs, l => l.Contains("its look hasn't changed"));
+        _host.Templates[E.Value] = template;
+        CreatureModelSync.ClientTick();  // in view now: the clock starts here
+        _host.NowMs += 4000;
+        CreatureModelSync.ClientTick();
+        Assert.DoesNotContain(_host.Logs, l => l.Contains("its look hasn't changed"));
+        _host.NowMs += 1000;
+        CreatureModelSync.ClientTick();
+        Assert.Single(_host.Logs, l => l.EndsWith("its look hasn't changed: Kiln can't say why in this game"));
+    }
+
+    [Fact]
+    public void A_later_change_that_does_not_show_is_logged_too()
+    {
+        Join();
+        _host.Draw(E.Value, CreatureModelState.Loading, 0, OwnModel);
+        Receive(Row());
+        CreatureModelSync.ClientTick();
+        _host.Draw(E.Value, CreatureModelState.Chosen, 1, Armour);
+        CreatureModelSync.ClientTick();
+        const string why = "met by the drawing program 0 times, by Kiln's stage for creatures drawn once 0";
+        _host.Why = why;
+        _host.Draw(E.Value, CreatureModelState.Loading, 1, Armour);  // another model, never shown
+        Receive(Row(model: Cloth));
         for (var i = 0; i < 4; i++)
         {
             _host.NowMs += 2000;
             CreatureModelSync.ClientTick();
         }
-        Assert.Single(_host.Logs, l => l.Contains("hasn't drawn it for 5 s"));
+        Assert.Single(_host.Logs, l => l.EndsWith(why));
     }
 
     [Fact]

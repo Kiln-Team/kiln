@@ -124,8 +124,9 @@ happen) and the animation's speed together, so the swing you see and the hit you
 draw and fire durations are divided too. A draw already in progress keeps its duration; the next draw uses the new value.
 
 ## Melee hits at high speed
-Above 2x a fast swing can pass through a target between two server ticks: at 10x a sword swing lasts about 68 ms, less
-than two 41 ms ticks, so the game's own collider sees it at only one or two poses. Since Kiln 0.2.0-dev.31.31 Kiln fills
+Above 2x a fast swing can pass through a target between two server ticks: at 10x a sword swing lasts about 68 ms, a
+few ticks of a dedicated server (17 ms at best, longer on a busy one), so the game's own collider sees it at only a few
+poses. Since Kiln 0.2.0-dev.31.31 Kiln fills
 the gap itself while a player's effective melee multiplier is above `ActionSpeed.MeleeSamplingAbove` (2.0): between two
 ticks it places the game's own box collider of the swing at up to ten poses along the blade's path (following the hand,
 so the blade sweeps its arc) and hands whatever it touches to the game's own impact before damage. Blocks, parries and
@@ -133,8 +134,10 @@ the game's one-hit-per-target rule apply as for any hit. Your mod does nothing f
 says whether it works in this game, and `Status.Reason` why not. If your mod still has its own contact sampling, drop it
 when `Status.MeleeSampling` is true, or both will run.
 
-- **Not yet seen in a real game.** It is built from the same game code the Combat And Attack Tweaks mod uses (which
-  works in the real game) and tested on the host against fakes of that code, but nobody has played a swing with it yet.
+- **This sampling has not been seen in a real game yet.** It is built from the same game code the Combat And Attack
+  Tweaks mod uses (which works in the real game) and tested on the host against fakes of that code, but nobody has
+  reported a swing above 2.0 with it. Melee speeds below 2.0, which don't need it, have been seen working on a joined
+  player's own screen.
 - **Limits:** players only; impacts on the right or left hand (swords, axes, maces and the like); at most 10 extra casts
   per swing and server tick, 64 per tick for the whole server; up to 16 extra targets per impact; only on the server or
   the host (a joined client sees the server's hits). On a server whose collision backend is not the game's default

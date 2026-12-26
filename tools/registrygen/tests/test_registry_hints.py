@@ -205,13 +205,22 @@ class HintsTest(unittest.TestCase):
             self.assertIn((rtype, "lootsettings[].modifier.level.value", "randomLoot.level.value", True), paths)
             self.assertIn((f"{rtype}/lootSettings[]", "modifier.level.value", "randomLoot.level.value", True), paths)
 
+    def test_a_registry_over_resources_of_several_types_covers_each_rows_own_type(self):
+        # fishing (kind "resources"): catches and spots are templates, spawn tables a resource of their own
+        paths = [r for r in rows(rg.render_hints(rg.load(REPO), REPO), "Paths") if r[2].startswith("fishing.")]
+        self.assertIn(("keen::ecs::TemplateResource", "fishable.endurance", "fishing.endurance", True), paths)
+        self.assertIn(("keen::fishing::FishSpawnTableResource", "canspawntrash", "fishing.canSpawnTrash", True), paths)
+        self.assertFalse([r for r in paths if (r[0] == "keen::ecs::TemplateResource") != r[1].startswith(("fishable.", "fishingspot."))], paths)
+        self.assertFalse([r for r in paths if r[2] == "fishing.kind"], paths)  # it tells the types apart
+
     def test_every_registry_of_the_schema_is_in_the_table(self):
         # the merged tree's registries (17 at dev.32's integration) each cover old paths or hooked functions
         model = rg.load(REPO)
         text = rg.render_hints(model, REPO)
         named = {r[2].split(".", 1)[0] for r in rows(text, "Paths")} | {r[1].split(".", 1)[0] for r in rows(text, "Hooks")}
-        # (the Gate's registries, instance, assets and function, have no old paths)
-        self.assertEqual(sorted(n for n, r in model.registries.items() if not r.instance and not r.assets and not r.function), sorted(named))
+        # (the Gate's registries, instance, assets and function, have no old paths; one of shown texts alone, lore, has no field to name)
+        self.assertEqual(sorted(n for n, r in model.registries.items() if r.rows and not r.instance and not r.assets and not r.function), sorted(named))
+        self.assertEqual(["lore"], [n for n, r in model.registries.items() if not r.rows and not r.instance and not r.assets and not r.function])
 
     def test_gamedata_sections_follow_the_native_table(self):
         # the section -> root type table must name what gamedata_res.cpp builds each section from

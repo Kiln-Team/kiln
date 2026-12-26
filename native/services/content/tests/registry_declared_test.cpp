@@ -301,6 +301,21 @@ static void stage_composes_and_reports() {
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text - 1) == KILN_ERR_BUFFER_TOO_SMALL &&
               h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text) == KILN_OK && out.size() == list_text,
           "a list: one byte short is refused, its length exactly is read");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item", &out) == KILN_OK && out == R"("game:wood")",
+          "declared indexed struct leaf: inputs[0].item");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].count", &out) == KILN_OK && out == "2",
+          "declared indexed struct leaf: inputs[0].count");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0]", &out) == KILN_OK && json::parse(out)["count"] == 2,
+          "declared indexed whole element: inputs[0]");
+    out.clear();
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[9].item", &out) == KILN_ERR_UNAVAILABLE &&
+              out.find("no element 9") != std::string::npos,
+          ("declared out-of-range index reports UNAVAILABLE with element count: " + out).c_str());
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item[0]", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared nested list index rejected");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[-1].item", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[*].item", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared malformed/wildcard index rejected");
     CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "slots", &out, 0) == KILN_ERR_BUFFER_TOO_SMALL, "a default value measured too");
 
     // a live change of the second mod after the stage, then its revert
@@ -415,7 +430,7 @@ static void declarations_over_time() {
 static void kiln_schemas(const char* dir) {
     if (!dir) return;
     const char* names[] = {"rarityRolls", "lootTables", "itemCosts", "playerRules", "modValues", "toolFamilies", "clearance", "stationMenus",
-                           "gemSockets"};
+                           "gemSockets", "bodyPlaces"};
     for (const char* n : names) {
         const std::string path = std::string(dir) + "/" + n + ".json";
         std::ifstream f(path);
@@ -961,10 +976,11 @@ static void review_refusals_per_mod() {
 // ==== end R5
 
 // ==== review R6
-// review-gate-g13 R6: live changes are bounded (as kiln.registry.live bounds its changes): an owner holds at most 256 (revert
-// one first), every recompose composes them all.
+// review-gate-g13 R6 + warn-not-refuse: live changes past 256 per owner warn once and continue (64 MiB total IR stays refused).
 static void review_live_bounds() {
     Host h;
+    std::vector<std::string> warnings;
+    h.set_warn([&](const std::string& w) { warnings.push_back(w); });
     std::vector<std::string> errs;
     CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
     h.take(Result{}, {});
@@ -975,13 +991,117 @@ static void review_live_bounds() {
         std::string rep;
         ok += h.change(42, "faster-saws", ir, &hd, &rep) == KILN_OK && hd;
     }
-    CHECK(ok == 256, "256 live changes of one owner");
-    uint64_t hd = 0;
-    std::string rep;
-    const int rc = h.change(42, "faster-saws", ir, &hd, &rep);
-    CHECK(rc == KILN_ERR_INVALID_ARGUMENT && hd == 0 && rep.find("256") != std::string::npos, ("the 257th is refused, report: " + rep.substr(0, 200)).c_str());
-    CHECK(h.change(43, "other-mod", R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "slots", "op": 3}]})", &hd, &rep) == KILN_OK,
+    CHECK(ok == 256 && warnings.empty(), "256 live changes of one owner without warning");
+    uint64_t hd257 = 0, hd258 = 0;
+    std::string rep257, rep258;
+    const int rc257 = h.change(42, "faster-saws", ir, &hd257, &rep257);
+    CHECK(rc257 == KILN_OK && hd257 != 0 && rep257.find("256") != std::string::npos && rep257.find("\"warnings\"") != std::string::npos,
+          ("the 257th warns and succeeds, report: " + rep257.substr(0, 240)).c_str());
+    const int rc258 = h.change(42, "faster-saws", ir, &hd258, &rep258);
+    CHECK(rc258 == KILN_OK && hd258 != 0 && warnings.size() == 1, "the 258th succeeds and warns only once per owner");
+    CHECK(h.change(43, "other-mod", R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 4}]})", &hd257, &rep257) == KILN_OK,
           "another owner's change is taken");
+    // 64 MiB total IR stays refused (Class 3 OOM guard)
+    const std::string pad(15u << 20, ' ');
+    const std::string big = R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 5}]})" + pad;
+    int big_ok = 0;
+    for (int i = 0; i < 4; ++i) {
+        uint64_t bh = 0;
+        std::string br;
+        if (h.change(43, "other-mod", big, &bh, &br) == KILN_OK && bh) ++big_ok;
+    }
+    uint64_t over_h = 0;
+    std::string over_rep;
+    const int over_rc = h.change(43, "other-mod", big, &over_h, &over_rep);
+    CHECK(big_ok == 4 && over_rc == KILN_ERR_INVALID_ARGUMENT && over_h == 0 && over_rep.find("64 MiB") != std::string::npos,
+          ("total live IR past 64 MiB stays refused: " + over_rep.substr(0, 200)).c_str());
+}
+
+static void soft_limits_warn_instead_of_refusing() {
+    // 1. doc > 4096 B and field doc > 4096 B warn and succeed; game words still refuse
+    {
+        json doc = json::parse(kWorkshops);
+        doc["doc"] = std::string(5000, 'd');
+        doc["fields"]["speed"]["doc"] = std::string(4500, 'f');
+        Declaration d;
+        std::vector<std::string> errs;
+        CHECK(parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs) && errs.empty(), "long docs parse");
+        CHECK(any_has(d.warnings, "4096") && d.warnings.size() == 2, "both long docs warn");
+        doc["doc"] = std::string(4500, 'd') + " keen::BadType";
+        errs.clear();
+        Declaration bad;
+        CHECK(!parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &bad, &errs) && any_has(errs, "names the game's"),
+              "game words inside long doc stay refused");
+    }
+    // 2. > 512 fields warn and succeed
+    {
+        json doc = json::parse(kWorkshops);
+        for (int i = 0; i < 515; ++i)
+            doc["fields"]["f" + std::to_string(i)] = {{"type", "int"}, {"min", 0}, {"max", 10}, {"ops", "number"}, {"default", 1}};
+        Declaration d;
+        std::vector<std::string> errs;
+        CHECK(parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs) && errs.empty(), "> 512 fields parse");
+        CHECK(d.spec.fields.size() > 512 && any_has(d.warnings, "512"), "> 512 fields warn");
+    }
+    // 3. maxItems > 4096 warns and allows composed lists > 4096 via appends, while fixedLength > 4096 and single 4097-item literals stay refused
+    {
+        json doc = json::parse(R"({"registrySchema":1,"registry":"busy-hands:lists","declaredBy":"busy-hands","version":"0.1.0",
+            "doc":"Long lists.","applies":"now","fields":{
+            "tags":{"type":"list","ops":"list","maxItems":8192,"of":{"type":"int","min":0,"max":10000}}},
+            "entries":{"busy-hands:one":{"tags":[]}}})");
+        Host h;
+        std::vector<std::string> errs;
+        CHECK(h.declare(doc, "busy-hands", "registries/lists.json", 0, false, builtin(), &errs) && errs.empty(), "maxItems 8192 declares");
+        auto found = h.find("busy-hands:lists");
+        CHECK(found && found->spec.field("tags") && found->spec.field("tags")->max_items == 8192 && any_has(found->warnings, "4096"),
+              "maxItems 8192 kept and warned");
+        Schema s = builtin();
+        h.merge_into(&s);
+        BaseModel base;
+        h.base_into(&base);
+        json arr3000 = json::array();
+        for (int i = 0; i < 3000; ++i) arr3000.push_back(i);
+        json batch_j = {{"ir", 1}, {"mod", "adder"}, {"stage", "alter"}, {"edits", {
+            {{"registry", "busy-hands:lists"}, {"select", {{"id", "busy-hands:one"}}}, {"field", "tags"}, {"list", {{"append", arr3000}}}},
+            {{"registry", "busy-hands:lists"}, {"select", {{"id", "busy-hands:one"}}}, {"field", "tags"}, {"list", {{"append", arr3000}}}}
+        }}};
+        Batch b;
+        std::vector<Refusal> refused;
+        std::string err;
+        CHECK(parse_batch(batch_j.dump(), s, &b, &refused, &err) && refused.empty(), ("two 3000-item appends parse: " + err).c_str());
+        ModInput m;
+        m.id = "adder", m.batches.push_back(b);
+        const Result r = compose(s, base, {}, {m});
+        h.take(r, {m});
+        std::string out;
+        CHECK(h.read(2, "busy-hands:lists", "busy-hands:one", "tags", &out) == KILN_OK && json::parse(out).size() == 6000,
+              "composed list grew to 6000 under maxItems 8192");
+        // fixedLength > 4096 stays refused
+        json bad_fixed = json::parse(R"({"registrySchema":1,"registry":"busy-hands:fixed","declaredBy":"busy-hands","version":"0.1.0",
+            "doc":"Fixed.","applies":"now","fields":{"a":{"type":"list","ops":"indexed","fixedLength":4097,"of":{"type":"int","min":0,"max":1}}}})");
+        errs.clear();
+        Declaration df;
+        CHECK(!parse(bad_fixed, "busy-hands", "registries/fixed.json", false, builtin(), &df, &errs) && any_has(errs, "fixedLength"),
+              "fixedLength > 4096 stays refused");
+    }
+    // 4. > 256 declared registries warns once per mod and admits all
+    {
+        Host h;
+        std::vector<std::string> warnings;
+        h.set_warn([&](const std::string& w) { warnings.push_back(w); });
+        int ok = 0;
+        for (int i = 0; i < 258; ++i) {
+            const std::string name = "busy-hands:reg" + std::to_string(i);
+            json doc = {{"registrySchema", 1}, {"registry", name}, {"declaredBy", "busy-hands"}, {"version", "0.1.0"},
+                        {"doc", "Many."}, {"applies", "now"},
+                        {"fields", {{"v", {{"type", "int"}, {"min", 0}, {"max", 10}, {"ops", "number"}, {"default", 1}}}}}};
+            std::vector<std::string> errs;
+            if (h.declare(doc, "busy-hands", "registries/reg" + std::to_string(i) + ".json", 0, false, builtin(), &errs)) ++ok;
+        }
+        CHECK(ok == 258 && h.declared("busy-hands:reg256") && h.declared("busy-hands:reg257"), "all 258 declared registries admitted");
+        CHECK(warnings.size() == 1 && warnings[0].find("256") != std::string::npos && warnings[0].find("2000") != std::string::npos,
+              "over-256 declared registries warns once per mod and notes report row cap");
+    }
 }
 // ==== end R6
 
@@ -1240,6 +1360,19 @@ static void kiln_fed_registries(const char* dir) {
           "a slash is no pet id");
     CHECK(!h.provide("kiln:clearance", "kiln", true, json::parse(R"({"game:x": {"source": "file"}})"), &why), "only the schema's three sources");
 
+    // kiln:bodyPlaces (Kiln.Blocks' BodyPlaceRegistry): the declaration has the game's 15 slots, Kiln adds the mods' places
+    Host places;
+    std::ifstream pf(std::string(dir) + "/bodyPlaces.json");
+    std::stringstream ps;
+    ps << pf.rdbuf();
+    std::vector<std::string> perrs;
+    CHECK(!ps.str().empty() && places.declare_text(ps.str(), "kiln", "kiln:schema/registry/kiln/bodyPlaces.json", 0, true, builtin(), &perrs), "bodyPlaces");
+    CHECK(places.provide("kiln:bodyPlaces", "kiln", true, json::parse(R"({"mymod:ears": {"game": false, "parts": 2}})"), &why),
+          ("Kiln.Blocks' body places: " + why).c_str());
+    BaseModel slots;
+    places.base_into(&slots);
+    CHECK(slots.registries["kiln:bodyPlaces"].size() == 16, "the game's 15 slots and the mod's place");
+
     Schema schema = builtin();
     h.merge_into(&schema);
     BaseModel base;
@@ -1317,6 +1450,7 @@ int main(int argc, char** argv) {
     review_unknown_refs();  // R4
     review_refusals_per_mod();  // R5
     review_live_bounds();  // R6
+    soft_limits_warn_instead_of_refusing();
     review_live_generation();  // R7
     review_overlay_after_recompose();  // R8
     kiln_fed_registries(argc > 1 ? argv[1] : nullptr);

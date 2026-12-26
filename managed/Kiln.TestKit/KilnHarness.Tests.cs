@@ -528,9 +528,10 @@ public sealed class KilnTestSession : IDisposable
 
 /// <summary>
 /// Services that remember a missing native table (<c>_looked</c>, <c>_checked</c>, <c>*Tried</c> next to a null table
-/// pointer) ask the backend once per process, so the skip rule would see only the first test that used one. Before each
-/// test the kit forgets those misses again, and the next use asks (and is recorded) anew. A service that keeps its miss
-/// some other way (a <c>Lazy</c>, a <c>static readonly</c>) is not reached.
+/// pointer) ask the backend once per process, so the skip rule would see only the first test that used one, and a miss
+/// remembered under a test's own backend would hide the kit's table from every later harness. When a harness starts and
+/// before each test the kit forgets those misses again, and the next use asks (and is recorded) anew. A service that
+/// keeps its miss some other way (a <c>Lazy</c>, a <c>static readonly</c>) is not reached.
 /// </summary>
 internal static partial class MissCaches
 {
@@ -544,10 +545,21 @@ internal static partial class MissCaches
     [GeneratedRegex("^_(looked|checked|tried)$|^_([A-Za-z0-9]+)(Tried|Looked|Checked)$", RegexOptions.CultureInvariant)]
     private static partial Regex FlagName();
 
-    /// <summary>From <see cref="KitBackend.Service"/> on a miss: who asked.</summary>
+    /// <summary>From <see cref="Services.Get{T}"/> on every miss: a miss that a test's own backend or Kiln.Api's placeholder
+    /// answered is noted too (<see cref="KitBackend.Service"/> notes the kit's own). The placeholder's come from a service's
+    /// module initializer that runs while the kit publishes its tables, before its backend is in place.</summary>
+    public static void NoteMissed()
+    {
+        if (Backend.Current is KitBackend) return;
+        Note();
+    }
+
+    /// <summary>On a miss, who asked: from <see cref="KitBackend.Service"/>, and from <see cref="NoteMissed"/> for a
+    /// test's own backend.</summary>
     public static void Note()
     {
-        var trace = new StackTrace(2, false);
+        // the kit's frames and Kiln.Services are passed over by type, so an inlined Services.Get cannot hide the asker
+        var trace = new StackTrace(1, false);
         for (var i = 0; i < trace.FrameCount && i < 8; i++)
         {
             var type = trace.GetFrame(i)?.GetMethod()?.DeclaringType;

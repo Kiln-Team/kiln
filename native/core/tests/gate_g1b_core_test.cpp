@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "nlohmann/json.hpp"
@@ -74,6 +75,7 @@ KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return 
 int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_real->key_alive(f, k); }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_real->field_by_name(r, f); }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_real->field_by_lock_id(r, id); }
+uint32_t field_flags(uint32_t f) { return g_real->field_flags(f); }
 ModState mod_state(std::string_view mod) { return g_real->mod_state(mod); }
 std::optional<ModState> hosted_state(std::string_view mod) { return g_real->hosted_state(mod); }  // G5b
 KilnResult restore(const Record& r, std::string* why) { return g_real->restore(r, why); }
@@ -155,8 +157,7 @@ std::vector<uint64_t> take_tickets(const KilnGateNetApi* net) {
     return tickets;
 }
 
-// Use the shipping descriptors and client binder without enabling an unproven
-// action. suppress and send use the same entity key formatter.
+// Test the shipping entity key formatter and a temporary refusal on this Gate alone.
 void request_keys() {
     namespace schema = kiln::gate::schema;
     World c(KILN_SIDE_CLIENT);
@@ -220,13 +221,18 @@ void request_keys() {
     check(notices == std::vector<std::string>(2, "playerMarkers.suppress"),
           "keys: the client gets both refusals without inventing an entity ref");
     w.field = markers.field(schema::kPlayerMarkersFieldSend);
+    check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:no_key") && take().empty(),
+          "keys: send also refuses a holder before encoding");
+    gate.turn(KILN_WORLD_CLIENT, 2);
+    check(gate.set_mapping(w.field, KILN_REGISTRY_UNPROVEN, ks("test mapping")) == KILN_OK,
+          "keys: simulate a build where the action is unavailable");
     check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") && take_tickets(net).empty(),
           "keys: the unproven mapping still takes precedence");
     notices.clear();
     w.key = kiln::clientgate::entity(100);
     check(gate.request(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") &&
               res(gate, t).outcome == KILN_GATE_REFUSED, "keys: a valid recipient cannot bypass an unproven mapping");
-    gate.turn(KILN_WORLD_CLIENT, 2);
+    gate.turn(KILN_WORLD_CLIENT, 3);
     check(notices == std::vector<std::string>{"playerMarkers.send", "playerMarkers[e:100].send"},
           "keys: both mapping refusals reach the joined client with honest refs");
     notices.clear();
@@ -835,6 +841,96 @@ int main() {
             w.core.revoke(tamer);
             for (int i = 0; i < 40; ++i) w.turn();
             check(w.cr.get(5).level == 1, "restart: tamer removed later: its restored level reverts to the value before it");
+        }
+    }
+
+    // ---- a KILN_GATE_F_RESTORE field with removal KEEP (e.g. taming.heldRefunds) of a missing mod stays set aside
+    // (owner_missing, never dropped) across starts without that mod, while another loaded mod on the same field works
+    // normally, and comes back when the missing mod returns ----
+    {
+        std::vector<std::pair<std::string, std::string>> saved1, saved2;
+        const std::string refund_a = R"([{"item":"0x1","attempt":"a"}])";
+        const std::string refund_b = R"([{"item":"0x2","attempt":"b"}])";
+        {
+            World w(KILN_SIDE_SERVER, true);
+            w.g->set_mod_order(ks(R"([{"mod":"tamer-a","gate":1,"state":"loaded"},{"mod":"tamer-b","gate":1,"state":"loaded"}])"));
+            const KilnOwner ta = w.core.make("mod:tamer-a"), tb = w.core.make("mod:tamer-b");
+            KilnGateWrite wa = wr(w.cr.field(5), Creatures::key(4), KilnContentValue{});
+            wa.json = ks(refund_a);
+            wa.removal = KILN_GATE_REMOVAL_KEEP;
+            KilnGateWrite wb = wr(w.cr.field(5), Creatures::key(6), KilnContentValue{});
+            wb.json = ks(refund_b);
+            wb.removal = KILN_GATE_REMOVAL_KEEP;
+            uint64_t t = 0;
+            check(w.g->write(ta, &wa, &t) == KILN_OK && w.g->write(tb, &wb, &t) == KILN_OK,
+                  "restore-missing: both taming mods write KILN_GATE_F_RESTORE lists with KEEP");
+            w.turn();
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            saved1 = e.stage(4100, 0);
+        }
+        // Start without tamer-b (tamer-a stays loaded), across multiple pumps past the 10-minute match window
+        {
+            World w(KILN_SIDE_SERVER, true);
+            w.g->set_mod_order(ks(R"([{"mod":"tamer-a","gate":1,"state":"loaded"}])"));
+            const KilnOwner ta = w.core.make("mod:tamer-a");
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            w.g->owner_info(ta, &info);
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            e.load(saved1, 4100, 0);
+            w.turn();
+            check(w.cr.get(4).buffs == refund_a && w.cr.get(6).buffs == "[]",
+                  "restore-missing: only the loaded mod's list is restored; the missing mod's stays aside");
+            check(e.carried() == 1, "restore-missing: the missing mod's KEEP restore record stays carried");
+            const size_t rows_at_load = e.rows().size();
+            e.pump(60 * 1000);
+            e.pump(11 * 60 * 1000);
+            check(e.carried() == 1 && e.rows().size() == rows_at_load,
+                  "restore-missing: pumps past the match window neither drop it nor duplicate parked rows");
+            const std::string rep = report(*w.g);
+            check(has(rep, R"("mod":"tamer-b")") && has(rep, R"("outcome":"parked")") && has(rep, "owner_missing") &&
+                      !has(rep, R"("mod":"tamer-b","ref":"creatureState[e:6.1].buffs","outcome":"kept")"),
+                  "restore-missing: the core's report shows tamer-b parked as owner_missing, not kept/dropped");
+            saved2 = e.stage(4101, 12 * 60 * 1000);
+            bool saw_a = false, saw_b = false;
+            for (const auto& [scope, text] : saved2)
+                for (const gs::Record& r : gs::decode(text).bundle.records) {
+                    saw_a |= r.owner == "tamer-a" && r.last.list == refund_a && r.parked.empty();
+                    saw_b |= r.owner == "tamer-b" && r.last.list == refund_b && r.parked == "owner_missing" && r.missed == 0;
+                }
+            check(saw_a && saw_b,
+                  "restore-missing: the save keeps tamer-a live and writes tamer-b back unchanged (owner_missing, missed 0)");
+        }
+        // Start with tamer-b back: its saved list is restored and it can write again
+        {
+            World w(KILN_SIDE_SERVER, true);
+            w.g->set_mod_order(ks(R"([{"mod":"tamer-a","gate":1,"state":"loaded"},{"mod":"tamer-b","gate":1,"state":"loaded"}])"));
+            const KilnOwner ta = w.core.make("mod:tamer-a"), tb = w.core.make("mod:tamer-b");
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            w.g->owner_info(ta, &info);
+            w.g->owner_info(tb, &info);
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(saved2, 4101, 0);
+            w.turn();
+            check(e.carried() == 0 && w.cr.get(4).buffs == refund_a && w.cr.get(6).buffs == refund_b,
+                  "restore-missing: when tamer-b returns, its saved list is restored once");
+            KilnGateWrite clear = wr(w.cr.field(5), Creatures::key(6), KilnContentValue{});
+            clear.json = ks("[]");
+            clear.removal = KILN_GATE_REMOVAL_KEEP;
+            uint64_t t = 0;
+            check(w.g->write(tb, &clear, &t) == KILN_OK, "restore-missing: tamer-b can write again after return");
+            w.turn();
+            check(res(*w.g, t).outcome == KILN_GATE_APPLIED && w.cr.get(6).buffs == "[]",
+                  "restore-missing: tamer-b's new write applies cleanly");
         }
     }
 

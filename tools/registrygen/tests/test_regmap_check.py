@@ -193,6 +193,17 @@ class Checks(unittest.TestCase):
         self.assertEqual(r.errors, [])
         self.assertEqual(r.resolved, len(ROWS))
 
+    def test_only_a_registry_without_fields_needs_no_map(self):
+        texts = {**SCHEMA, "fields": {}, "entry": {"add": False, "remove": False, "texts": ["name"]}, "raw": "refused"}
+        for schema, missing in ((SCHEMA, True), (texts, False)):  # lore: texts alone, its source is declared in registry/regmap.cpp
+            t = Tree(None, schema)
+            try:
+                (t.root / "regmap" / "common" / "things.json").unlink()
+                errs = rc.check(t.root, rc.TypeDb.from_refl(TYPES)).errors
+                self.assertEqual("things: no regmap/common/things.json" in errs, missing, errs)
+            finally:
+                t.close()
+
     def test_missing_member(self):
         rows = copy.deepcopy(ROWS)
         rows["size"]["paths"] = ["sizes"]
@@ -492,6 +503,18 @@ class Checks(unittest.TestCase):
             change(bad)
             errs = self.run_check(bad, s, types).errors
             self.assertTrue(any(word in e for e in errs), (word, errs))
+
+        # 1.0: creatures.visibilityRange (conv visibilityRange) is Kiln-valued on creatures only (no paths, float, live)
+        cs = copy.deepcopy(SCHEMA)
+        cs["registry"] = "creatures"
+        cs["fields"]["other"]["registry"] = "creatures"
+        cs["fields"]["visibilityRange"] = {"type": "float", "min": 0, "max": 3.4028234663852886e+38, "applies": "now", "ops": "number"}
+        crows = copy.deepcopy(ROWS)
+        crows["visibilityRange"] = {"conv": "visibilityRange", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(crows, cs, types).errors, [])
+        bad_vr = copy.deepcopy(crows)
+        bad_vr["visibilityRange"]["paths"] = ["size"]
+        self.assertTrue(any("Kiln's value of creatures" in e for e in self.run_check(bad_vr, cs, types).errors))
         s2 = copy.deepcopy(s)
         s2["registry"] = "things"  # a tooltip row is an item field's only
         s2["fields"]["other"]["registry"] = "things"
@@ -1520,10 +1543,15 @@ FOG = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32")
        T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, inner="keen::VolumetricFog3Material", fields=[("noiseBlend", "keen::float", 12)]),
        T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=5),
        T("keen::VolumetricFog3BarrierMaterial", 18, 24, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4)]),
+       T("keen::Vector3f", 18, 12, fields=[("x", "keen::float", 0), ("y", "keen::float", 4), ("z", "keen::float", 8)]),
        T("keen::VolumetricFog3Resource", 18, 280, fields=[
            ("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), ("rainExtinction", "keen::float", 0x80),
            ("snowExtinction", "keen::float", 0x84), ("blizzardExtinction", "keen::float", 0x88), ("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
-           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)])]
+           ("detailNoiseScale", "keen::Vector3f", 0x10), ("detailNoiseMorphSpeed", "keen::float", 0x1c),
+           ("cloudDetailNoiseTiling", "keen::float", 0xc4), ("cloudDetailNoiseWindScale", "keen::float", 0xc8),
+           ("cameraFadeOutScale", "keen::float", 0xd0), ("cameraFadeOutEnd", "keen::float", 0xd4), ("cameraFadeOutPower", "keen::float", 0xd8),
+           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8),
+           ("barrierDetailNoiseScale", "keen::float", 0x110), ("barrierDetailNoiseMorphSpeed", "keen::float", 0x114)])]
 
 
 class ClientLooksFog(ClientLooks):
@@ -1532,7 +1560,7 @@ class ClientLooksFog(ClientLooks):
         # a material named past the game's five is refused, never wrapped onto another
         fewer = copy.deepcopy(FOG)
         fewer[6] = T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,4>", 19, 64, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=4)
-        fewer[8]["fields"][0]["type"] = fewer[6]["name"]
+        fewer[9]["fields"][0]["type"] = fewer[6]["name"]
         bad = rc.check(root, rc.TypeDb.from_refl({"types": fewer, "side": "client"}))
         self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
 
@@ -1589,6 +1617,18 @@ class ClientLooksMarkers(ClientLooks):
         broken[8]["fields"] = [f for f in broken[8]["fields"] if f["name"] != "markerId"]
         bad = rc.check(root, rc.TypeDb.from_refl({"types": broken, "side": "client"}))
         self.assertTrue(any("entries.id markerId" in e for e in bad.errors), bad.errors)
+
+
+class ReadNever(unittest.TestCase):
+    def test_read_never_row_is_allowed_as_mapped(self):
+        t = Tree()
+        self.addCleanup(t.close)
+        common = json.loads((t.root / "regmap" / "common" / "things.json").read_text(encoding="utf-8"))
+        common["rows"]["size"]["read"] = "never"
+        (t.root / "regmap" / "common" / "things.json").write_text(json.dumps(common), encoding="utf-8")
+        r = rc.check(t.root, rc.TypeDb.from_refl(dict(TYPES, side="server")))
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.rows["things.size"], "ok")
 
 
 class Repository(unittest.TestCase):

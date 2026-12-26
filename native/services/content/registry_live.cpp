@@ -6,8 +6,10 @@
 #include "drop_walk.h"
 #include "fog_live.h"  // live fog: game:fog's render route (fog_live.cpp on the client)
 #include "registry/declared.h"
+#include "registry/game_texts.h"
 #include "registry/saves.h"
 #include "resource_read.h"  // gd::note_moved_list: the lists the layers below move into near memory
+#include "services/kiln_caps.h"
 
 #include <algorithm>
 #include <atomic>
@@ -42,6 +44,8 @@
 #include "services/kiln_gamedata.h"
 #include "services/kiln_registry_live.h"
 #include "services/kiln_toolwear.h"
+#include "services/kiln_world_relevance.h"  // 1.0: creatures.visibilityRange's back-end (kiln.world.relevance)
+#include "services/kiln_fishing.h"          // 1.0: fishing.catchCountFactor's back-end (kiln.fishing)
 #include "registry/gear_rows.g.h"  // attr-gear R1/R2: the tooltip row of each equipment config (a raw map key's added row)
 
 namespace kc {
@@ -120,10 +124,14 @@ struct LiveState {
     std::map<std::string, uint64_t> hashes;  // rel -> section hash, last application
     std::map<std::string, std::pair<std::string, std::string>> section_of;  // rel -> (mod, source), last application
     bool applied = false;                     // a first application happened since the install
+    bool recomposed = false;                  // a pack reload has recomposed g.in->mods since install
+    std::set<std::string> start_raw;          // "<registry>#raw:<key>" present at install (for reload checks)
     std::unordered_map<std::string, std::string> kiln_of;  // "<registry>|<32-bit id>" -> Kiln id (from nums)
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
     std::set<std::string> refused_keys;
+    // "<registry>" -> unlogged "read": "never" field paths (empty when the map has none or all were logged).
+    std::unordered_map<std::string, std::unordered_set<std::string>> not_read_pending;
     struct Pending {
         registry::FieldRef field;
         std::string guid;
@@ -268,6 +276,7 @@ struct LiveState {
     std::set<KilnOwner> dead;
     uint64_t world = 0, next_order = 0;
     uint64_t front_end_gen = 0;  // last front-end mutation counter checked for late adoption
+    bool adopt_due = false;      // the world's adoption waits for its data packs (registry_live_world_begin, packs_follow)
     uint32_t world_kind = KILN_WORLD_KINDS;
     // shared, never changed in place: a turn prepared off the world thread composes over the one it took (dev.32)
     std::shared_ptr<const registry::Result> stage_result = std::make_shared<const registry::Result>();
@@ -394,6 +403,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "spawns") return KILN_GD_TEMPLATES;     // round 3 (the Gate, G11): a natural spawner's template (RandomSpawner)
     if (registry == "movement") return KILN_GD_TEMPLATES;   // 0.2.0-dev.32.1: a player template (step heights, fall damage, discovery range)
     if (registry == "balance") return KILN_GD_BALANCE;      // the world's resident BalancingTable, never an asset override
+    if (registry == "fishing") return KILN_GD_TEMPLATES;    // 1.0: a catch's or spot's template (spawn tables: the start only)
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -408,6 +418,7 @@ const char* entry_word(const std::string& registry) {
     if (registry == "spawns") return "spawner";  // round 3 (G11)
     if (registry == "movement") return "player template";  // 0.2.0-dev.32.1
     if (registry == "balance") return "balance table";
+    if (registry == "fishing") return "fishing entry";
     return "entry";
 }
 // the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
@@ -987,6 +998,12 @@ void bind_ref_pair(const std::shared_ptr<Binding>& b, const GdValueSlot& id, con
     fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{ref.addr, 16}, {id.addr, 4}},
         [reg](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> { return ref_kiln(reg, bytes[0].data()); }});
 }
+// fishing.spawnTable: the registry's entries are catches, spots and tables, and only a table can be rolled
+bool spawn_table_check(const std::string& id, std::string* why) {
+    if (id.rfind("game:table_", 0) == 0) return true;
+    *why = id + " is not a spawn table (the game:table_* entries of fishing)";
+    return false;
+}
 // creatures.favoriteBait: a wild animal senses only a placed bait entity of exactly this template; the game's baits are its
 // FoodBait_* templates (docs/re/taming.md 2). A mod's own template (another namespace) is the mod's to make a bait.
 bool bait_check(const std::string& id, std::string* why) {
@@ -1424,6 +1441,7 @@ bool drop_table_guid_of(const std::string& id, uint8_t out[16], std::string* why
 
 uint64_t g_drop_eval_runs = 0;  // diagnostic/test counter: full evaluate_binding runs performed by bind_drops' LayerEval
 
+std::vector<ChainRow> read_rows(const registry::FieldRef& ref);
 void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome& fo) {
     std::vector<const Field*> fields;
     std::string missing;
@@ -1454,7 +1472,15 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     DropTail tail;
     std::string why;
     const ChainRow* bad = nullptr;
-    if (!drop_tail(fo, b->spec, game, &tail, &why, b->band == 0, &bad)) {
+    // On a live read (g.reading && !g.read_capture), include the registry's active rows (just as bind_impact_add uses
+    // read_rows) so stacks appended by kiln.content are decoded alongside the game's stacks.
+    registry::FieldOutcome read_fo;
+    const registry::FieldOutcome* tail_fo = &fo;
+    if (g.reading && !g.read_capture) {
+        read_fo.chain = read_rows(b->ref);
+        if (!read_fo.chain.empty()) tail_fo = &read_fo;
+    }
+    if (!drop_tail(*tail_fo, b->spec, game, &tail, &why, b->band == 0, &bad)) {
         // a read binds its placeholder row (no edit) where no other mod's row is left (registry_live_read): it appends nothing,
         // and its slots' evaluations fall back to the value below as before the drop-stack add
         if (!g.reading) {
@@ -1468,6 +1494,15 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     std::vector<uintptr_t> added;
     DropAppendState built;
     const bool have = nc_drop_appends && nc_drop_appends(b->entry.id, &built) && built.sig;
+    if (tail_fo == &read_fo && !tail.items.empty()) {
+        // a read shows the stacks that are there: where a mod's appended ones could not be made, the table's own still read
+        std::vector<DropAppendItem> items;
+        if (!append_items(tail.items, &items, &why) || !nc_drop_appends || !nc_drop_appends_refresh ||
+            (have && built.sig == drop_appends_sig(items) && (!built.ok || built.stacks.size() != items.size()))) {
+            tail = DropTail{};
+            tail.v0 = game;
+        }
+    }
     bool refresh = false;  // kiln.content has to make the table's appended stacks again (or take them off)
     if (!tail.items.empty()) {
         if (g.standin_mode) return (void)fail(b, "a replayed drop list keeps the table's stacks");  // J3c: a package never appends
@@ -1931,7 +1966,10 @@ LayerEval cfg_list_eval(uintptr_t h, uint8_t band, std::shared_ptr<Binding> owne
         }
         if (els.size() == n) return std::memcpy(out, below, 8), true;
         if (const auto* hit = find_list_copy(h, band, key)) return std::memcpy(out, hit->data(), 8), true;
-        auto* arr = static_cast<uint8_t*>(near_alloc(h, els.size() * 12));
+        uintptr_t lo = h, hi = h;  // the header points at the list, the list at every config, wherever each one is
+        for (const El& x : els)
+            if (x.data) lo = std::min(lo, x.data), hi = std::max(hi, x.data);
+        auto* arr = static_cast<uint8_t*>(near_alloc_between(h, lo, hi, els.size() * 12));
         if (!arr) return fail(owner, *why = "no memory near the item's configs");
         gd::note_moved_list(reinterpret_cast<uintptr_t>(arr), els.size() * 12, h);
         for (size_t i = 0; i < els.size(); ++i) {
@@ -3117,6 +3155,8 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
 void bind_base_stock(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section);
 bool base_stock_overlay_only(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section,
                              const std::string& path);
+void bind_visibility_range(const std::shared_ptr<Binding>& b, const std::string& guid_str);
+void bind_catch_count(const std::shared_ptr<Binding>& b, const std::string& guid_str);
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -3142,6 +3182,8 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     const rmap::Row& rw = row->second;
     if (rmap::is_live_overlay(rw)) return bind_base_stock(b, rows, section);  // cstock-live step 2: storage.craftingStock after the start
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
+    if (rw.conv == "visibilityRange" && section == KILN_GD_TEMPLATES) return bind_visibility_range(b, guid);
+    if (rw.conv == "fishingCatchCount" && section == KILN_GD_TEMPLATES) return bind_catch_count(b, guid);
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
     if (rw.conv == "nodeLinks") return bind_links(b, fr);  // G6b: skills.links
@@ -3193,7 +3235,10 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (s.f.bytes != 16 || !(s.f.ref || s.f.vt == KILN_CV_GUID))
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not a 16-byte reference on this game build") + kMappingUpdate, member0);
         if (!s.f.writable && (!g.reading || g.initializing_entry)) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
-        return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f, fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check : nullptr);
+        return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f,
+                        fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check
+                        : fr.registry == "fishing" && fr.field == "spawnTable"   ? &spawn_table_check
+                                                                                 : nullptr);
     }
     if (rw.conv == "int" || rw.conv == "float" || rw.conv == "bool" || rw.conv == "time" || rw.conv == "enum") {
         if (base_stock_overlay_only(b, rows, section, rw.paths[0])) return;  // cstock-live step 2: storage.areaDeposit
@@ -3678,6 +3723,250 @@ void action_speed_world_stop() {
     }
 }
 
+// ---- creatures.visibilityRange (1.0): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
+// No game member holds an arbitrary per-template visibility range: kiln.world.relevance hooks RelevanceScalar,
+// RelevanceAvx2 and ObserverList lazily when a non-zero range is set. Each template gets one Kiln-memory double cell
+// (-1 when no registry layer is on it; >= 0 when set by registry, where 0 restores the game's own rule).
+struct VisibilityRangeCell {
+    double* cell = nullptr;
+    double sent = -1;
+    KilnOwner sent_owner = 0;
+    registry::FieldRef ref;
+};
+std::map<std::array<uint8_t, 16>, VisibilityRangeCell> g_vis_range;  // template GUID -> its cell (store_mutex)
+bool g_vis_range_due = false;  // a hand-over waits for the tick thread (registry_live_publish)
+double* heap_vis_range_cell() {
+    static std::deque<double> cells;
+    cells.push_back(-1);
+    return &cells.back();
+}
+double* (*g_vis_range_cell)() = &heap_vis_range_cell;  // host tests: cells in their arena
+const KilnWorldRelevanceApi* vis_range_service() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnWorldRelevanceApi*>(
+        g_api->service(KilnStr{KILN_WORLD_RELEVANCE_SERVICE, sizeof KILN_WORLD_RELEVANCE_SERVICE - 1}, KILN_WORLD_RELEVANCE_VERSION));
+    return t && t->header.version == KILN_WORLD_RELEVANCE_VERSION && t->header.size >= sizeof(KilnWorldRelevanceApi) &&
+                   t->available && t->set_registry && t->get_template
+               ? t
+               : nullptr;
+}
+const KilnWorldRelevanceApi* (*g_vis_range_api)() = &vis_range_service;
+
+void bind_visibility_range(const std::shared_ptr<Binding>& b, const std::string& guid_str) {
+    std::array<uint8_t, 16> guid{};
+    if (guid_str.size() != 36 || !guid_parse(guid_str, guid.data()))
+        std::memcpy(guid.data(), b->entry.guid, 16);
+    if ((!g.reading || g.initializing_entry) &&
+        (g.world_kind == KILN_WORLD_SERVER || g.world_kind >= KILN_WORLD_KINDS)) {
+        const auto* t = g_vis_range_api();
+        if (!t || !t->available())
+            return void(fail(b, "creature visibility range is not available here (world.relevance_range is off on this build)"));
+    }
+    VisibilityRangeCell& c = g_vis_range[guid];
+    if (!c.cell) c.cell = g_vis_range_cell();
+    if (!c.cell) return void(fail(b, "Kiln has no memory left for the value"));
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = b->ref;
+    LayerEval ev = [b, guid](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        double v = -1;
+        std::memcpy(&v, below, 8);
+        double base = v < 0 ? 0.0 : v;
+        if (v < 0) {
+            if (const auto* t = g_vis_range_api()) {
+                KilnWorldRelevanceTemplateInfo info{sizeof(KilnWorldRelevanceTemplateInfo)};
+                if (t->get_template(guid.data(), &info) == KILN_OK && info.owner_meters > 0.0f)
+                    base = static_cast<double>(info.owner_meters);
+            }
+        }
+        Value r;
+        if (!evaluate_binding(b, Value::number(base), &r, why)) return false;
+        if (!r.numeric()) return fail(b, *why = "the result is not a number");
+        if (!in_range(b->spec, r, why)) return fail(b, *why);
+        const double x = r.as_double();
+        std::memcpy(out, &x, 8);
+        return true;
+    };
+    if (!put(b, -1, -1, addr, 8, std::move(ev))) return void(fail(b, "the field is not readable"));
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 8}}, [guid](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        double v = -1;
+        std::memcpy(&v, bytes[0].data(), 8);
+        if (v >= 0.0) return std::optional<Value>(Value::number(v));
+        if (const auto* t = g_vis_range_api()) {
+            KilnWorldRelevanceTemplateInfo info{sizeof(KilnWorldRelevanceTemplateInfo)};
+            if (t->get_template(guid.data(), &info) == KILN_OK && info.range_meters > 0.0f)
+                return std::optional<Value>(Value::number(static_cast<double>(info.range_meters)));
+        }
+        return std::optional<Value>(Value::number(0.0));
+    }});
+}
+
+void visibility_range_written() {
+    if (g_vis_range.empty()) return;
+    if (g.world_kind != KILN_WORLD_SERVER && g.world_kind < KILN_WORLD_KINDS) return;
+    const auto* t = g_vis_range_api();
+    if (!t) return;
+    if (g_api && g_api->on_tick_thread && !g_api->on_tick_thread()) return void(g_vis_range_due = true);
+    g_vis_range_due = false;
+    for (auto& [guid, c] : g_vis_range) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;
+        double v = *c.cell;
+        if (!(v >= 0.0)) v = -1;
+        KilnOwner owner = 0;
+        if (v >= 0.0) {
+            Slot slot;
+            std::string mod;
+            if (store_slot_copy(addr, &slot))
+                for (const Layer& l : slot.layers)
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod;
+            owner = tool_wear_owner(mod);
+        }
+        if (v == c.sent && owner == c.sent_owner) continue;
+        const KilnResult rc = t->set_registry(guid.data(), v < 0.0 ? -1.0f : static_cast<float>(v), owner);
+        if (rc == KILN_OK) {
+            c.sent = v, c.sent_owner = owner;
+            continue;
+        }
+        if (rc == KILN_ERR_WRONG_THREAD) {
+            g_vis_range_due = true;
+            continue;
+        }
+        const std::string why = rc == KILN_ERR_UNAVAILABLE
+                                    ? "creature visibility range is off on this build (world.relevance_range)"
+                                    : "kiln.world.relevance did not take the value (" + std::to_string(rc) + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end())
+                refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+
+void visibility_range_world_stop() {
+    const auto* t = g_vis_range_api();
+    for (auto& [guid, c] : g_vis_range) {
+        if (c.sent < 0.0) continue;
+        if (t && (!g_api || !g_api->on_tick_thread || g_api->on_tick_thread())) {
+            if (t->set_registry(guid.data(), -1.0f, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
+        } else {
+            g_vis_range_due = true;
+        }
+    }
+}
+
+// ---- fishing.catchCountFactor (1.0): Kiln's own value, held by kiln.fishing ----
+// The game hands out one item per catch, a fixed number in its code; kiln.fishing multiplies it at the handout, hooked lazily
+// on the first factor that is not 1. Each catch template gets one Kiln-memory double cell (-1 when no registry layer is on it).
+struct CatchCountCell {
+    double* cell = nullptr;
+    double sent = -1;
+    KilnOwner sent_owner = 0;
+    registry::FieldRef ref;
+};
+std::map<std::array<uint8_t, 16>, CatchCountCell> g_catch_count;  // template GUID -> its cell (store_mutex)
+bool g_catch_count_due = false;  // a hand-over waits for the tick thread (registry_live_publish)
+double* heap_catch_count_cell() {
+    static std::deque<double> cells;
+    cells.push_back(-1);
+    return &cells.back();
+}
+double* (*g_catch_count_cell)() = &heap_catch_count_cell;  // host tests: cells in their arena
+const KilnFishingApi* catch_count_service() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnFishingApi*>(
+        g_api->service(KilnStr{KILN_FISHING_SERVICE, sizeof KILN_FISHING_SERVICE - 1}, KILN_FISHING_VERSION));
+    return t && t->header.version == KILN_FISHING_VERSION && t->header.size >= sizeof(KilnFishingApi) && t->available &&
+                   t->set_registry_factor && t->get_registry_factor
+               ? t
+               : nullptr;
+}
+const KilnFishingApi* (*g_catch_count_api)() = &catch_count_service;
+
+void bind_catch_count(const std::shared_ptr<Binding>& b, const std::string& guid_str) {
+    std::array<uint8_t, 16> guid{};
+    if (guid_str.size() != 36 || !guid_parse(guid_str, guid.data()))
+        std::memcpy(guid.data(), b->entry.guid, 16);
+    if ((!g.reading || g.initializing_entry) &&
+        (g.world_kind == KILN_WORLD_SERVER || g.world_kind >= KILN_WORLD_KINDS)) {
+        const auto* t = g_catch_count_api();
+        if (!t || !t->available())
+            return void(fail(b, "the catch count is not available here (fishing.catch_count is off on this build)"));
+    }
+    CatchCountCell& c = g_catch_count[guid];
+    if (!c.cell) c.cell = g_catch_count_cell();
+    if (!c.cell) return void(fail(b, "Kiln has no memory left for the value"));
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = b->ref;
+    LayerEval ev = [b](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        double v = -1;
+        std::memcpy(&v, below, 8);
+        Value r;
+        if (!evaluate_binding(b, Value::number(v < 0 ? 1.0 : v), &r, why)) return false;  // the game's own count: one
+        if (!r.numeric()) return fail(b, *why = "the result is not a number");
+        if (!in_range(b->spec, r, why)) return fail(b, *why);
+        const double x = r.as_double();
+        std::memcpy(out, &x, 8);
+        return true;
+    };
+    if (!put(b, -1, -1, addr, 8, std::move(ev))) return void(fail(b, "the field is not readable"));
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 8}}, [](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        double v = -1;
+        std::memcpy(&v, bytes[0].data(), 8);
+        return std::optional<Value>(Value::number(v >= 0.0 ? v : 1.0));
+    }});
+}
+
+void catch_count_written() {
+    if (g_catch_count.empty()) return;
+    if (g.world_kind != KILN_WORLD_SERVER && g.world_kind < KILN_WORLD_KINDS) return;
+    const auto* t = g_catch_count_api();
+    if (!t) return;
+    if (g_api && g_api->on_tick_thread && !g_api->on_tick_thread()) return void(g_catch_count_due = true);
+    g_catch_count_due = false;
+    for (auto& [guid, c] : g_catch_count) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;
+        double v = *c.cell;
+        if (!(v >= 0.0)) v = -1;
+        KilnOwner owner = 0;
+        if (v >= 0.0) {
+            Slot slot;
+            std::string mod;
+            if (store_slot_copy(addr, &slot))
+                for (const Layer& l : slot.layers)
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod;
+            owner = tool_wear_owner(mod);
+        }
+        if (v == c.sent && owner == c.sent_owner) continue;
+        const KilnResult rc = t->set_registry_factor(guid.data(), v < 0.0 ? -1.0f : static_cast<float>(v), owner);
+        if (rc == KILN_OK) {
+            c.sent = v, c.sent_owner = owner;
+            continue;
+        }
+        if (rc == KILN_ERR_WRONG_THREAD) {
+            g_catch_count_due = true;
+            continue;
+        }
+        const std::string why = rc == KILN_ERR_UNAVAILABLE ? "the catch count is off on this build (fishing.catch_count)"
+                                                           : "kiln.fishing did not take the value (" + std::to_string(rc) + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end())
+                refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+
+void catch_count_world_stop() {
+    const auto* t = g_catch_count_api();
+    for (auto& [guid, c] : g_catch_count) {
+        if (c.sent < 0.0) continue;
+        if (t && (!g_api || !g_api->on_tick_thread || g_api->on_tick_thread())) {
+            if (t->set_registry_factor(guid.data(), -1.0f, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
+        } else {
+            g_catch_count_due = true;
+        }
+    }
+}
+
 // ---- items.configs keyed by a mod attribute's id (lane modattr-equip): Kiln's own value, held by kiln.combat (kiln.internal.modbonus) ----
 // A mod attribute's bonus on an item is data, as the game's config bonuses are: the item's `configs` key of the attribute's id (any of its four
 // ids). No game config holds it (the game's programs never read it): its store slot is one Kiln-memory double cell per (item, attribute), kept
@@ -4050,6 +4339,12 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
     }
     if (!spec) return refuse(fr, rows, "not a field of the schema");
     if (spec->applies == registry::Applies::Restart) return;  // the boot back-end's (S10)
+    if (fr.registry == "fog" && !raw) {
+        // The renderer owns these values. Startup and pack rows have not been through fog_route yet.
+        const auto why = g_fog_live ? g_fog_live->refusal(fr.field, g.in->regmap.get()) : "no live fog renderer";
+        if (!why.empty()) refuse(fr, rows, why);
+        return;
+    }
     auto b = std::make_shared<Binding>();
     b->ref = fr;
     b->band = band;
@@ -4947,6 +5242,9 @@ void log_report_pass(uint32_t trigger, uint32_t tables, const std::string& late_
 uint32_t g_fog_session = 0;  // KILN_WORLD_CLIENT, independent of the hosted registry's world
 uint64_t g_fog_after = 0;
 bool fog_height_field(const std::string& name) { return name == "height.density" || name == "height.extinction"; }
+bool fog_render_field(const std::string& name) {
+    return name.starts_with("cameraFade.") || name.starts_with("noise.") || name.ends_with(".noiseBlend");
+}
 std::optional<float> fog_sample(const std::string& name) {
     float value = 0;
     if (g.world && g_fog_session && g_fog_live && g_fog_live->sample &&
@@ -4959,7 +5257,9 @@ void fog_report(registry::Result& r) {
     if (!g_fog_live) return;
     for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it) {
         const auto& [ref, fo] = *it;
-        if (std::none_of(fo.chain.begin(), fo.chain.end(), registry::is_live_registry_row)) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& row) {
+                return registry::is_live_registry_row(row) || (fog_render_field(ref.field) && row.kind == registry::WriterKind::Registry);
+            })) continue;
         auto& sample = r.fog_samples[ref.field];
         if (!g_transaction_active) sample.value = fog_sample(ref.field);
         sample.winner = fo.winner;
@@ -5145,15 +5445,18 @@ void late_check() {
 }
 
 // Replaying GameStart can select a new fog field after a pack reload or repeat a failed boot write.
-// Only the typed rows the boot writer kept can be the base of a live layer. Raw paths are independent.
-void discard_unwritten_fog(registry::Result& stage) {
-    for (auto it = stage.fields.lower_bound({"fog", "game:fog", ""}); it != stage.fields.end() && it->first.registry == "fog";) {
-        if (registry::is_raw_field(it->first.field) || g.in->boot_fields.contains(it->first)) ++it;
-        else it = stage.fields.erase(it);
-    }
+// Only the restart rows the boot writer kept can be the base of a live layer.
+void discard_unwritten_boot(registry::Result& stage) {
+    std::erase_if(stage.fields, [](const auto& kv) {
+        const auto& [ref, fo] = kv;
+        if (!restart_field(ref, fo) || g.in->boot_fields.contains(ref)) return false;
+        if (ref.registry == "fog" || registry::is_raw_field(ref.field)) return true;
+        return std::any_of(fo.chain.begin(), fo.chain.end(),
+                           [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; });
+    });
 }
 void snapshot_stage() {
-    discard_unwritten_fog(g.in->result);
+    discard_unwritten_boot(g.in->result);
     g.stage_result = std::make_shared<const registry::Result>(g.in->result);
 }
 
@@ -5182,7 +5485,7 @@ void rebuild_entry_stage() {
     auto result = registry::compose(*g.in->schema, g.in->base, g.in->old, mods);
     result.refused.insert(result.refused.end(), world_refused.begin(), world_refused.end());
     result.refused.insert(result.refused.begin(), g.in->pre_refused.begin(), g.in->pre_refused.end());
-    discard_unwritten_fog(result);
+    discard_unwritten_boot(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
     g.prepared.reset();  // built again at its first need (prepared_base)
@@ -5218,6 +5521,43 @@ void compose_changes() {
         result.refused.insert(result.refused.end(), change->refused.begin(), change->refused.end());
     }
     g.in->result = std::move(result);
+}
+
+// Lore note texts changed while the game runs (registry "lore", SetTexts): the committed changes' rows, in commit order, are the
+// text lookup's live layer (newcontent.cpp, over this start's texts and the server's). A later change's language replaces an
+// earlier one's. A change reverted, gone with its owner or left out of this world is not in the list, so the note shows the
+// start's text or the game's own again. Caller holds store_mutex().
+void sync_live_lore_texts() {
+    if (!nc_live_lore_texts_hook || !g.in) return;
+    std::vector<const LiveState::Change*> active;
+    for (const auto& [h, change] : g.changes)
+        if (change.order && !retired(change.owner) && !inactive_now(change)) active.push_back(&change);
+    std::sort(active.begin(), active.end(), [](const auto* a, const auto* b) { return a->order < b->order; });
+    std::vector<GameTextRow> rows;
+    for (const auto* change : active)
+        for (const auto& batch : change->batches)
+            for (const auto& edit : batch.edits) {
+                if (!edit.game_texts || edit.registry != "lore") continue;
+                std::string id = lower(edit.select.id);
+                if (id.find(':') == std::string::npos) id = "game:" + id;
+                const auto shown = g.in->result.game_texts.find({"lore", id});
+                // refused by the composition (no such note): nothing of it shows
+                if (shown == g.in->result.game_texts.end() ||
+                    std::find(shown->second.mods.begin(), shown->second.mods.end(), change->mod) == shown->second.mods.end())
+                    continue;
+                // a server-side mod's texts go to the joining players, as this start's do (stage.cpp's game_text_rows)
+                const bool send = g.in->server_mods.count(change->mod) != 0;
+                for (const auto& [slot, texts] : edit.texts)
+                    rows.push_back({"lore", id, 0, slot, texts, change->mod, {}, change->owner, send});
+            }
+    nc_live_lore_texts_hook(rows);
+}
+
+bool has_lore_texts(const std::vector<registry::Batch>& batches) {
+    for (const auto& batch : batches)
+        for (const auto& edit : batch.edits)
+            if (edit.game_texts && edit.registry == "lore") return true;
+    return false;
 }
 
 bool refuse_removals(const std::map<registry::EntryRef, std::string>& failures) {
@@ -5304,11 +5644,12 @@ bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
     if (!g_fog_live) return false;
     for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it)
         for (const auto& row : it->second.chain)
-            if (registry::is_live_registry_row(row) && row.source.starts_with(prefix)) return true;
+            if ((registry::is_live_registry_row(row) || (prefix.empty() && fog_render_field(it->first.field) &&
+                 row.kind == registry::WriterKind::Registry)) && row.source.starts_with(prefix)) return true;
     return false;
 }
 const ChainRow* unsupported_height_step(const std::string& name, const registry::FieldOutcome& field) {
-    if (fog_height_field(name)) for (const auto& row : field.chain)
+    if (fog_height_field(name) || fog_render_field(name)) for (const auto& row : field.chain)
         if (registry::is_live_registry_row(row) && row.op.base_game) return &row;
     return nullptr;
 }
@@ -5523,7 +5864,7 @@ bool exclude_refused_entries(const std::vector<registry::Refusal>& refused) {
         };
         for (const auto* r : rows) {
             exclude(*r);
-            if (r->registry != "fog" || !fog_height_field(r->field)) continue;
+            if (r->registry != "fog" || (!fog_height_field(r->field) && !fog_render_field(r->field))) continue;
             const auto field = g.in->result.fields.find({"fog", "game:fog", r->field});
             if (field == g.in->result.fields.end()) continue;
             if (std::none_of(field->second.chain.begin(), field->second.chain.end(), [&](const ChainRow& step) {
@@ -5596,6 +5937,8 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
+        visibility_range_written();  // 1.0: creatures.visibilityRange's cells to kiln.world.relevance
+        catch_count_written();       // 1.0: fishing.catchCountFactor's cells to kiln.fishing
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
         unwritten = {missed.begin(), missed.end()};
@@ -5631,6 +5974,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
                     if (auto fo = g.in->result.fields.find(ref); fo != g.in->result.fields.end())
                         refuse(ref, registry_rows(fo->second), "the game memory write failed; this edit was not applied");
     }
+    sync_live_lore_texts();
     for (const auto& r : prior) keep_row(r);
     if (extra) for (const auto& r : *extra) keep_row(r);
     for (const auto& r : rejected) keep_row(r);
@@ -5754,13 +6098,26 @@ void recompose(const std::vector<RegistrySection>& sections) {
                     }
                 }
                 std::erase_if(bt.edits, [&](const registry::Edit& e) {
+                    if (!e.raw.empty()) {
+                        const registry::RawWrite* missing = nullptr;
+                        for (const auto& rw : e.raw)
+                            if (!g.start_raw.count(e.registry + "#raw:" + rw.key)) { missing = &rw; break; }
+                        if (!missing) return false;
+                        registry::Refusal r;
+                        r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
+                        r.registry = e.registry, r.id = e.select.id, r.field = missing->path, r.raw = true;
+                        r.reason = "RestartRequired: " + e.registry + ": raw path \"" + missing->path +
+                                   "\": the base was read at start; this edit was not applied";
+                        g.refused.push_back(std::move(r));
+                        return true;
+                    }
                     const std::string k = edit_key(e);
                     if (before.count(k) || (k.find('#') == std::string::npos && g.in->decoded.count(k))) return false;
                     // the stable token first (registry.json, the reload reply, kilnctl status, the launcher)
                     registry::Refusal r;
                     r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
                     r.registry = e.registry, r.id = e.select.id;
-                    r.field = e.element.on ? e.element.list : e.raw.empty() ? registry::generic_path(e.field) : std::string();
+                    r.field = e.element.on ? e.element.list : registry::generic_path(e.field);
                     r.reason = "RestartRequired: " + k + ": the base was read at start; this edit was not applied";
                     g.refused.push_back(r);
                     return true;
@@ -5797,11 +6154,8 @@ void recompose(const std::vector<RegistrySection>& sections) {
     };
     std::set<registry::FieldRef> restart_refs;
     for (const auto* fields : {&next.fields, &g.in->result.fields})
-        for (const auto& [fr, fo] : *fields) {
-            const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
-            const FieldSpec* sp = rs ? rs->field(fr.field) : nullptr;
-            if (sp && sp->applies == registry::Applies::Restart) restart_refs.insert(fr);
-        }
+        for (const auto& [fr, fo] : *fields)
+            if (restart_field(fr, fo)) restart_refs.insert(fr);
     for (const registry::FieldRef& fr : restart_refs) {
         const auto now = next.fields.find(fr);
         const auto& prior = fr.registry == "fog" ? g.in->boot_fields : g.in->result.fields;
@@ -5816,8 +6170,10 @@ void recompose(const std::vector<RegistrySection>& sections) {
         if (!by) continue;                     // not a reloaded section's (an old path's); kiln.log has it
         registry::Refusal r;
         r.mod = by->mod, r.source = by->source, r.stage = by->stage, r.n = by->n;
-        r.registry = fr.registry, r.id = fr.id, r.field = fr.field, r.raw = registry::is_raw_field(fr.field);
-        r.reason = "RestartRequired: " + fr.text() + " is read at game start; the reloaded value applies at the next start";
+        // a raw path is named as the mod wrote it
+        r.registry = fr.registry, r.id = fr.id, r.raw = registry::is_raw_field(fr.field), r.field = r.raw ? by->raw : fr.field;
+        r.reason = "RestartRequired: " + (r.raw ? fr.registry + "[" + fr.id + "]: raw path \"" + by->raw + "\"" : fr.text()) +
+                   " is read at game start; the reloaded value applies at the next start";
         if (std::none_of(again.begin(), again.end(), [&](const auto& x) { return x.mod == r.mod && x.source == r.source && x.n == r.n && x.reason == r.reason; }))
             again.push_back(std::move(r));
     }
@@ -5828,14 +6184,11 @@ void recompose(const std::vector<RegistrySection>& sections) {
     for (const auto& row : again)
         if (std::none_of(kept.begin(), kept.end(), [&](const auto& old) { return old.mod == row.mod && old.source == row.source && old.n == row.n && old.reason == row.reason; })) kept.push_back(row);
     next.refused.insert(next.refused.begin(), kept.begin(), kept.end());
-    std::erase_if(next.fields, [&](const auto& kv) {
-        const registry::RegistrySpec* rs = g.in->schema->registry(kv.first.registry);
-        const FieldSpec* sp = rs ? rs->field(kv.first.field) : nullptr;
-        return sp && sp->applies == registry::Applies::Restart;
-    });
+    std::erase_if(next.fields, [&](const auto& kv) { return restart_field(kv.first, kv.second); });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
+    g.recomposed = true;
     ++g.epoch;
     g.stage_result = std::make_shared<const registry::Result>(next);
     g.in->result = std::move(next);
@@ -5858,12 +6211,7 @@ void index_base() {
 }
 // Under store_mutex: install a prepared copied base.
 void install_live_base(registry::stage::LiveData&& data) {
-    // A deferred full base composes the original inputs again, before the boot writer's decisions.
-    g.in->result = std::move(data.result);
-    const auto& boot = g.in->boot_fields;
-    for (auto it = boot.lower_bound({"fog", "game:fog", ""}); it != boot.end() && it->first.registry == "fog"; ++it)
-        g.in->result.fields[it->first] = it->second;
-    snapshot_stage();
+    const bool keep_rebuilt = g.recomposed || !g.entry_failures.empty() || !g.removal_failures.empty();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
     g.in->partial_base = false;  // the whole base now
@@ -5876,9 +6224,26 @@ void install_live_base(registry::stage::LiveData&& data) {
         if (it->batches.empty() && !it->code && it->refused.empty()) it = g.in->mods.erase(it);
         else ++it;
     }
+    if (!keep_rebuilt) {
+        // A deferred full base composes the original inputs again, before the boot writer's decisions.
+        g.in->result = std::move(data.result);
+        for (const auto& [ref, fo] : g.in->boot_fields) g.in->result.fields[ref] = fo;
+        snapshot_stage();
+    }
     // G6: the older front-ends' definitions, now that the whole base is here; live changes compose over the result with them
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt && g.in->adopt(g.in.get())) snapshot_stage();
+    const bool adopted = g.in->adopt && g.in->adopt(g.in.get());
+    if (!g.entry_failures.empty() || !g.removal_failures.empty() || (g.recomposed && !adopted)) {
+        // Recompose the current reloaded or failure-pruned inputs over the full base instead of overwriting them with
+        // start's data.result; keeps g.in->pre_refused, boot_fields, and live changes intact.
+        rebuild_entry_stage();
+        compose_changes();
+    } else if (adopted) {
+        snapshot_stage();
+        if (!g.changes.empty()) compose_changes();
+    } else if (!g.changes.empty()) {
+        compose_changes();
+    }
     index_base();
     ++g.epoch, ++g.bind_epoch;
 }
@@ -5917,6 +6282,56 @@ bool ensure_live_base() {
     if (g.in != in) return g.in && !g.in->prepare;
     if (g.in->prepare) install_live_base(std::move(data));
     return true;
+}
+
+// Under store_mutex, the world's one adoption (G6): the older front-ends' definitions as registry entries, before this world binds
+// anything, those of the boot, of the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the
+// world's ready just now, and of the data packs when the begin waited for them. A data-only start's partial base already holds the
+// registries its packs edit (e.g. storage), so adopt into it too. `lock`: released while a whole base is read; null: kept.
+void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
+    g.adopt_due = false;
+    if (!(g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt)) return;
+    if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
+    if (g.in->adopt(g.in.get())) {
+        snapshot_stage();
+        g.prepared.reset();
+        index_base();
+        ++g.epoch, ++g.bind_epoch;
+    }
+    // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
+    // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
+    // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
+    if (g.in->partial_base && g.in->adopt_unresolved > 0) {
+        const size_t unresolved = g.in->adopt_unresolved;
+        // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
+        // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
+        const auto t0 = std::chrono::steady_clock::now();
+        if (lock) lock->unlock();
+        const bool whole = ensure_live_base();
+        if (lock) lock->lock();
+        LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
+             unresolved, whole ? "was read and they were adopted again" : "could not be read",
+             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+    }
+}
+constexpr std::array kAdoptedRegistries{"items", "recipes", "creatures", "impacts", "storage", "buffs", "perks", "abilities",
+                                        "loot", "drops", "skills", "stations"};  // and the ones only the registry adds to: never unknown
+// Whether a definition's first values name a mod's entry ("<mod>:<name>") no registry knows. A text that only looks like one adopts
+// a little early, which changes nothing.
+bool names_unknown_entry(const registry::json& v) {
+    if (v.is_structured()) return std::any_of(v.begin(), v.end(), &names_unknown_entry);
+    if (!v.is_string()) return false;
+    const auto& id = v.get_ref<const std::string&>();
+    if (id.find(':') == std::string::npos || id.starts_with("game:") || id.starts_with("#")) return false;
+    return std::none_of(kAdoptedRegistries.begin(), kAdoptedRegistries.end(), [&](const char* r) { return g.in->ids.count(std::string(r) + "|" + id) != 0; });
+}
+// A replayed package of this start puts stand-ins, values below every pack (put_stand_ins): its entries must be there before the packs.
+bool replays_stand_ins() {
+    return g.in && std::any_of(g.in->mods.begin(), g.in->mods.end(), [](const registry::ModInput& m) {
+        return std::any_of(m.batches.begin(), m.batches.end(), [](const registry::Batch& b) {
+            return std::any_of(b.edits.begin(), b.edits.end(), [](const registry::Edit& e) { return e.stand_in; });
+        });
+    });
 }
 
 }  // namespace
@@ -5970,6 +6385,8 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     } restore;
     g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
     g.initializing_ref = {registry, id};
+    // an adoption that waits for the packs: a definition that names an entry not known yet (an older front-end's perk) adopts now
+    if (g.adopt_due && names_unknown_entry(fields)) adopt_front_ends(nullptr);
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
@@ -6014,6 +6431,8 @@ void registry_live_install(RegistryLive in) {
     std::lock_guard lock(store_mutex());
     if (g.world) fog_disarm();
     g.in = std::make_shared<RegistryLive>(std::move(in));
+    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
+    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     ++g.epoch, ++g.bind_epoch;
     snapshot_stage();
     g.entry_catalog = g.stage_result->definitions;
@@ -6023,14 +6442,20 @@ void registry_live_install(RegistryLive in) {
     g.cfg_adds.clear(); g.row_adds.clear(); g.add_layered.clear(); g.row_lists.clear(); g.list_copies.clear(); g.row_cells.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
-    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0;
+    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0; g.adopt_due = false;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
-    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
-    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     index_base();
     g.hashes.clear();
     g.applied = false;
+    g.recomposed = false;
+    g.start_raw.clear();
+    for (const auto& m : g.in->mods)
+        for (const auto& bt : m.batches)
+            for (const auto& e : bt.edits)
+                for (const auto& rw : e.raw) g.start_raw.insert(e.registry + "#raw:" + rw.key);
+    for (const auto& [fr, fo] : g.in->boot_fields)
+        if (registry::is_raw_field(fr.field)) g.start_raw.insert(fr.registry + "#" + fr.field);
     old_reported = std::move(g.reported);
     old_pending = std::move(g.pending);
     g.have_report = false;
@@ -6061,7 +6486,95 @@ void registry_live_install(RegistryLive in) {
     g.late_next = 0;
     g.late_rebuilds = 0;
     g.owner_names.clear();
+    g.not_read_pending.clear();
+    if (g.in && g.in->regmap) {
+        for (const auto& [reg, rm] : g.in->regmap->registries) {
+            for (const auto& [field, row] : rm.rows) {
+                if (row.state != rmap::RowState::Mapped || row.read != rmap::Read::Never) continue;
+                if (reg == "fog" && fog_height_field(field)) continue;  // live fog applies height fog every frame
+                if (g.in->not_read_logged.count(reg + "." + field)) continue;
+                g.not_read_pending[reg].insert(field);
+            }
+        }
+    }
 }
+
+namespace {
+using PendingNotRead = std::unordered_map<std::string, std::unordered_set<std::string>>;
+
+std::string match_pending_not_read(const PendingNotRead& pending, const std::string& registry, const std::string& field) {
+    const auto it = pending.find(registry);
+    if (it == pending.end() || field.empty()) return {};
+    if (field.find('[') == std::string::npos) return it->second.count(field) ? field : std::string();
+    const std::string gf = registry::generic_path(field);
+    return it->second.count(gf) ? gf : std::string();
+}
+
+// Checks only the edits in this turn's batches. Zero string allocations and zero result.fields scan when no edit targets
+// a still-unlogged read-"never" field.
+std::vector<std::string> collect_not_read_hits(const PendingNotRead& pending, const std::vector<const registry::Batch*>& batches,
+                                               const registry::Result& result) {
+    if (pending.empty() || batches.empty()) return {};
+    PendingNotRead candidates;
+    for (const registry::Batch* b : batches) {
+        if (!b) continue;
+        for (const registry::Edit& e : b->edits) {
+            if (!e.raw.empty() || e.entry != registry::EntryOp::None) continue;
+            std::string m;
+            if (e.element.on) {
+                const std::string path = e.element.leaf.empty() ? e.element.list : e.element.list + "[]." + e.element.leaf;
+                m = match_pending_not_read(pending, e.registry, path);
+            } else {
+                m = match_pending_not_read(pending, e.registry, e.field);
+            }
+            if (!m.empty()) candidates[e.registry].insert(std::move(m));
+        }
+    }
+    if (candidates.empty()) return {};
+    std::vector<std::string> out;
+    for (const auto& [ref, fo] : result.fields) {
+        if (candidates.empty()) break;
+        const auto it = candidates.find(ref.registry);
+        if (it == candidates.end() || registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(candidates, ref.registry, ref.field);
+        if (m.empty()) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        out.push_back(ref.registry + "." + m);
+        it->second.erase(m);
+        if (it->second.empty()) candidates.erase(it);
+    }
+    return out;
+}
+
+void log_not_read_ready(const std::vector<std::string>& hits) {
+    if (hits.empty() || g.not_read_pending.empty()) return;
+    for (const std::string& q : hits) {
+        const auto dot = q.find('.');
+        if (dot == std::string::npos) continue;
+        const auto it = g.not_read_pending.find(q.substr(0, dot));
+        if (it == g.not_read_pending.end()) continue;
+        if (!it->second.erase(q.substr(dot + 1))) continue;
+        if (it->second.empty()) g.not_read_pending.erase(it);
+        LOGW("registry: %s: edit accepted, but this game version does not read this field", q.c_str());
+    }
+}
+
+void log_not_read_fields_all() {
+    if (g.not_read_pending.empty() || !g.in) return;
+    std::vector<std::string> hits;
+    for (const auto& [ref, fo] : g.in->result.fields) {
+        if (g.not_read_pending.empty()) break;
+        if (registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(g.not_read_pending, ref.registry, ref.field);
+        if (m.empty()) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        hits.push_back(ref.registry + "." + m);
+    }
+    log_not_read_ready(hits);
+}
+}  // namespace
 
 std::shared_ptr<const registry::Schema> registry_live_schema() {
     std::lock_guard lock(store_mutex());
@@ -6088,6 +6601,8 @@ bool outside_base(const std::vector<RegistrySection>& sections) {
 }
 
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema* schema) {
+    // the world's adoption waited for these packs' definitions (registry_live_world_begin): before anything is composed over it
+    if (g.adopt_due) adopt_front_ends(nullptr);
     if (!g.in || g.in->schema.get() != schema) return;
     // a base that waits for a first use (a start with no registry work, a front-end-only or data-only start): prepared before a
     // composition over these sections only when they name what it does not hold (a data-only start's own sections never do)
@@ -6120,6 +6635,7 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     pump_retiring();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
+    log_not_read_fields_all();
 }
 
 namespace {
@@ -6395,11 +6911,19 @@ void registry_live_publish() {
             if (g.world) {
                 const ApplyOutcome cleanup = apply_changes(0, false, false, false);
                 if (!cleanup.error.empty()) LOGW("registry (live): owner cleanup: %s", cleanup.error.c_str());
+            } else {
+                compose_changes();
+                sync_live_lore_texts();
+                queue_change_report();
             }
-            else compose_changes();
         }
         // A new client must not see even one snapshot of a process owner retired before this tick.
         if (g_fog_refresh && g.applied) fog_written();
+        if (g.world && g.adopt_due) {  // the packs' application never reached registry_live_apply (it failed): adopt now
+            adopt_front_ends(nullptr);
+            const ApplyOutcome adopted = apply_changes(0, false, false, false);
+            if (!adopted.error.empty()) LOGW("registry (live): late front-end adoption: %s", adopted.error.c_str());
+        }
         if (g.world && g.applied && g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt && g.in->front_end_gen) {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
@@ -6482,6 +7006,8 @@ void registry_live_publish() {
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
+        if (g_vis_range_due) visibility_range_written();  // 1.0: a hand-over to kiln.world.relevance that waited for the tick thread
+        if (g_catch_count_due) catch_count_written();     // 1.0: the same for kiln.fishing
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
 
         if (async_reports && !g.bg_report_running && !g.pending_set) {
@@ -6739,22 +7265,30 @@ bool fog_height_record(const rmap::RegMap& rm, const std::string& field) {
     if (rm.side != "client" || !rm.verified() || rm.common_digest.empty() || rm.build.side != rm.side ||
         rm.exe_sha256.empty() || rm.build.exe_sha256 != rm.exe_sha256) return false;
     const auto b = rm.build.rows.find("fog." + field);
-    if (b == rm.build.rows.end() || b->second != rmap::BuildRow::Unproven) return false;
+    if (b == rm.build.rows.end() || (b->second != rmap::BuildRow::Ok && b->second != rmap::BuildRow::Unproven)) return false;
     const auto reg = rm.registries.find("fog");
     if (reg == rm.registries.end()) return false;
     const auto row = reg->second.rows.find(field);
-    return row != reg->second.rows.end() && row->second.state == rmap::RowState::Unproven;
+    return row != reg->second.rows.end() &&
+           (row->second.state == rmap::RowState::Mapped || row->second.state == rmap::RowState::Unproven);
 }
 FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const registry::map::RegMap* rm, std::string* reason) {
     if (!g_fog_live || edit.registry != "fog" || !field || edit.element.on) return FogRoute::None;
     const std::string off = g_fog_live->refusal(field->name, rm);
-    if (off.empty()) return FogRoute::Carried;
-    if (!fog_height_field(field->name)) {
+    if (off.empty()) {
+        if (fog_height_field(field->name) && (!rm || !fog_height_record(*rm, field->name))) {
+            *reason = "fog." + field->name + ": regmap record does not match this client executable";
+            return FogRoute::Refused;
+        }
+        return FogRoute::Carried;
+    }
+    if (!fog_height_field(field->name) && !fog_render_field(field->name)) {
         *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
         return FogRoute::Restart;
     }
     *reason = "fog." + field->name + ": live fog is off here: " + off +
-              ". Height fog needs a fresh weather sample each frame";
+              (field->name.starts_with("height.") ? ". Height fog needs a fresh weather sample each frame"
+                                                  : ". This fog field requires live fog on a qualified client");
     return FogRoute::Refused;
 }
 bool fog_height_routed(const registry::Edit& edit, const RegistryLive& in) {
@@ -6835,11 +7369,15 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
             reason = "RestartRequired: this start runs on the rolled-back registry plan " + in.rollback.substr(0, 12) + ", which leaves mod " + c.mod +
                      " out (registry.json rollback.leftOut); its registry edits apply after kilnctl registry rollback --clear and a restart";
         } else if (edit.entry != registry::EntryOp::None || !edit.raw.empty()) reason = "live changes use mapped Kiln fields, not entry add/remove or raw game paths";
-        else if (!edit.texts.empty()) {
+        else if (!edit.texts.empty() && !(edit.game_texts && edit.registry == "lore")) {
             // 32.37 lane G: an added entry's name and description are its definition's, made once per start
+            // (a lore note's texts answer the game's text lookup, so those change while the game runs: sync_live_lore_texts)
             s.restart = true;
             reason = "RestartRequired: " + edit.registry + " names and descriptions are given at GameStart (the added entry's definition carries them); restart the game to change them";
         }
+        else if (edit.game_texts && in.text_support && in.regmap && in.regmap->side == "client" &&
+                 in.text_support(edit.registry, &reason) != KILN_CAP_REASON_NONE)
+            reason = edit.registry + " texts: " + reason;
         else if (const FogRoute route = fog_route(edit, field, in.regmap.get(), &reason); route != FogRoute::None) {
             if (route == FogRoute::Restart) s.restart = true;  // live fog: carried (reason empty) or refused with why
         }
@@ -7284,6 +7822,13 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
     }
     take_out(&applied);
     fog_written();
+    if (!g.not_read_pending.empty() && g.in) {
+        std::vector<const registry::Batch*> batches;
+        for (const Candidate& c : cs)
+            if (c.change && c.admit.reply && c.admit.reply->accepted)
+                for (const registry::Batch& b : c.change->batches) batches.push_back(&b);
+        log_not_read_ready(collect_not_read_hits(g.not_read_pending, batches, g.in->result));
+    }
     for (Candidate& c : cs) {
         RegistryLiveReply& reply = *c.admit.reply;
         const std::string& prefix = c.admit.prefix;
@@ -7401,6 +7946,7 @@ struct Plan {
     std::vector<uintptr_t> drop;         // slots the registry's layer leaves
     std::vector<uintptr_t> drop_band[2];  // slots the turn keeps one band of: their layer of the other band goes (the Gate)
     std::vector<PreparedLayer> layers;   // the layers it puts (put_all's), their evaluations kept, seq as put_all numbers them
+    std::vector<std::string> not_read_fields;  // "<registry>.<field>" read-"never" fields newly hit by this turn (computed off-tick)
     std::string classic;                 // not empty: why this turn lands the classic way
 };
 std::map<uint64_t, std::shared_ptr<Plan>> g_plans;  // store_mutex
@@ -7598,10 +8144,12 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         if (g.world && on_live_thread()) whole.lock();
     }
     auto p = std::make_shared<Plan>();
+    PendingNotRead pending_not_read;
     {
         std::lock_guard lock(store_mutex());
         if (!g.in || g.in->prepare || !g.world) return KILN_ERR_UNAVAILABLE;
         if (epoch && epoch != g.epoch) return *stale = 1, KILN_ERR_UNAVAILABLE;
+        if (!g.not_read_pending.empty()) pending_not_read = g.not_read_pending;
         std::set<uint64_t> seen;
         for (const auto& [owner, handle] : replaced) {
             LiveState::Change* change = nullptr;
@@ -7744,6 +8292,13 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         std::sort(c.slots.begin(), c.slots.end());
         if (c.point != KILN_REGISTRY_LIVE_WORLD_LOAD) p->classic = "a call of another point than WorldLoad";  // its world-load note
     }
+    if (!pending_not_read.empty()) {
+        std::vector<const registry::Batch*> batches;
+        for (const PlanCall& c : p->calls)
+            if (c.go && c.reply.accepted)
+                for (const registry::Batch& b : c.batches) batches.push_back(&b);
+        p->not_read_fields = collect_not_read_hits(pending_not_read, batches, p->result);
+    }
     for (const auto& r : p->early) plan_keep_row(&p->out.refused, r);
     {
         std::vector<const PlanChange*> kept;  // in handle order, as apply_changes walks the live changes
@@ -7821,6 +8376,12 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // live fog: the renderer's snapshot (and its link) is made on the world thread by apply_changes; a turn whose
     // composition holds a fog row of a live point, or that replaces one, lands the classic way
     if (p->classic.empty() && (fog_live_rows(p->result) || fog_live_rows(g.in->result))) p->classic = "game:fog's live fog is handed over by the classic way";
+    const bool lore_turn = std::any_of(p->calls.begin(), p->calls.end(), [](const PlanCall& c) { return has_lore_texts(c.batches); }) ||
+                           std::any_of(p->replaced.begin(), p->replaced.end(), [](const auto& r) {
+                               const auto it = g.changes.find(r.second);
+                               return it != g.changes.end() && has_lore_texts(it->second.batches);
+                           });
+    if (p->classic.empty() && lore_turn) p->classic = "lore note texts are handed over by the classic way";
     if (g.bind_epoch != p->bind_epoch || table_loaded || !p->classic.empty()) {
         // stale only in its bindings: prepared again unless asked; a turn the preparation does not cover lands the classic way
         if (p->classic.empty() && !(flags & kRegistryInstallAnyway)) return free_later(std::move(p)), *stale = 2, KILN_ERR_UNAVAILABLE;
@@ -7872,6 +8433,8 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
     base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     action_speed_written();  // attr-gear: items.attackSpeed's cells, as above
+    visibility_range_written();  // 1.0: creatures.visibilityRange's cells, as above
+    catch_count_written();       // 1.0: fishing.catchCountFactor's cells, as above
     mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items, as above
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
@@ -7908,6 +8471,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
         if (skipped) reply.skipped = skipped, reply.outcome = RegistryLiveOutcome::Skipped, reply.reason = "another writer's bytes were left unchanged during revert";
     }
     // registry.json: built off the world thread (registry_live_build_report), or by the tick's publish after kReportOwedMs
+    if (!p->not_read_fields.empty() && !g.not_read_pending.empty()) log_not_read_ready(p->not_read_fields);
     g.report_owed = true, g.report_owed_at = g_registry_now_ms();
     free_later(std::make_tuple(std::move(p), std::move(was), std::move(released)));
     return KILN_OK;
@@ -7923,6 +8487,7 @@ void registry_live_discard(uint64_t ticket) {
 }
 
 bool registry_live_build_report() {
+    if (content_held()) return false;  // never ahead of the load's own report, which waits for ready_now (the change's stays owed)
     return build_report_sliced(true, kTriggerReportOwed, 0, {});
 }
 
@@ -7945,7 +8510,7 @@ KilnResult registry_live_revert(KilnOwner owner, uint64_t handle, RegistryLiveRe
             reply.skipped = foreign_slots(slots);
             if (!reverted.error.empty()) { reply.outcome = RegistryLiveOutcome::Unverified; reply.reason = reverted.error; }
             else if (reply.skipped) { reply.outcome = RegistryLiveOutcome::Skipped; reply.reason = "another writer's bytes were left unchanged during revert"; }
-        } else if (active) { compose_changes(); queue_change_report(); }
+        } else if (active) { compose_changes(); sync_live_lore_texts(); queue_change_report(); }
     }
     if (out) *out = reply;
     return KILN_OK;
@@ -7955,7 +8520,7 @@ void registry_live_owner_gone(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_retiring_mu); g_retiring.insert(owner);
 }
-void registry_live_world_begin(uint32_t kind) {
+void registry_live_world_begin(uint32_t kind, bool packs_follow) {
     // the drift probe's suspects, once per world: read outside the store's lock (the hook map is another service's)
     std::function<std::vector<std::string>()> suspects;
     {
@@ -7977,32 +8542,9 @@ void registry_live_world_begin(uint32_t kind) {
     g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
-    // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
-    // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now.
-    // A data-only start's partial base already holds the registries its packs edit (e.g. storage), so adopt into it too.
-    if (g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt) {
-        if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-        if (g.in->adopt(g.in.get())) {
-            snapshot_stage();
-            g.prepared.reset();
-            index_base();
-        }
-        // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
-        // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
-        // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
-        if (g.in->partial_base && g.in->adopt_unresolved > 0) {
-            const size_t unresolved = g.in->adopt_unresolved;
-            // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
-            // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
-            const auto t0 = std::chrono::steady_clock::now();
-            lock.unlock();
-            const bool whole = ensure_live_base();
-            lock.lock();
-            LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
-                 unresolved, whole ? "was read and they were adopted again" : "could not be read",
-                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-        }
-    }
+    // a partial base adopts at once, as ever: its adoption may read the whole base, which the packs' application would do under the lock
+    g.adopt_due = packs_follow && g.in && !g.in->partial_base && !replays_stand_ins();
+    if (!g.adopt_due) adopt_front_ends(&lock);
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();
@@ -8011,8 +8553,11 @@ void registry_live_world_begin(uint32_t kind) {
 void registry_live_world_stop() {
     std::lock_guard lock(store_mutex());
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
+    g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
+    visibility_range_world_stop();  // 1.0: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
+    catch_count_world_stop();       // 1.0: kiln.fishing forgets the ended world's fishing.catchCountFactor values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
     base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });
@@ -8028,15 +8573,20 @@ void registry_live_world_stop() {
     g.tables_changed = false; g.tables_changed_at = 0; g.tables_changed_count = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
+        sync_live_lore_texts();
         fog_disarm();  // Cancel Gate work and restore the primary renderer on its next update.
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump
     }
 }
 RegistryLiveStatus registry_live_status() {
     std::lock_guard lock(store_mutex());
-    RegistryLiveStatus status; status.world = g.world; status.world_kind = g.world_kind;
+    RegistryLiveStatus status; status.world = content_held() ? 0 : g.world; status.world_kind = g.world_kind;  // held: not ready yet
     for (const auto& [h, c] : g.changes) { if (!c.order) ++status.drafts; else if (!inactive_now(c)) ++status.active; }
     return status;
+}
+uint64_t registry_live_world() {
+    std::lock_guard lock(store_mutex());
+    return content_held() ? 0 : g.world;  // as registry_live_status
 }
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle) {
     std::lock_guard lock(store_mutex());
@@ -8054,8 +8604,8 @@ bool fog_height_readable(const std::string& field) {
            fog_height_record(*g.in->regmap, field) && g_fog_live->refusal(field, g.in->regmap.get()).empty();
 }
 
-KilnResult registry_live_read(const std::string& reg_name, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod, uint64_t world, std::string* null_reason) {
+KilnResult registry_live_read(const std::string& reg_name, const std::string& raw_id, const std::string& field, std::string* out,
+                              const std::string& exclude_mod, uint64_t world, std::string* null_reason, size_t limit) {
     if (!out) return KILN_ERR_UNAVAILABLE;
     // world: a pass prepared off the world thread (dev.32, Registry.Reauthor) reads in that world only, on any thread, the
     // store's lock held for the one read; never the first use of the base (its decode belongs to the world thread)
@@ -8069,12 +8619,20 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     std::lock_guard lock(store_mutex());
     if (world ? g.world != world : !on_live_thread()) return world ? KILN_ERR_UNAVAILABLE : KILN_ERR_WRONG_THREAD;
     if (!g.in || g.in->prepare) return KILN_ERR_UNAVAILABLE;
+    const std::string id = lower(raw_id);
+    const auto give_value = [&](const registry::Value& v) -> KilnResult {
+        if (limit != SIZE_MAX && registry::text_size(v, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+        *out = v.to_json().dump();
+        return KILN_OK;
+    };
     const auto* reg_spec = g.in->schema->registry(reg_name);
     const auto* spec = reg_spec ? reg_spec->field(registry::generic_path(field)) : nullptr;
     const size_t bracket = field.find('[');
     if (bracket != std::string::npos) {
         const size_t close = field.find(']', bracket + 1);
-        if (close == std::string::npos || field.find('[', bracket + 1) != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+        if (close == std::string::npos || field.find('[', bracket + 1) != std::string::npos ||
+            field.find(']', close + 1) != std::string::npos)
+            return KILN_ERR_INVALID_ARGUMENT;
         const std::string parent = field.substr(0, bracket), index = field.substr(bracket + 1, close - bracket - 1);
         const std::string suffix = field.substr(close + 1);
         if (!reg_spec || (!spec && !suffix.empty()) || (!suffix.empty() && (suffix[0] != '.' || suffix.size() == 1))) return KILN_ERR_INVALID_ARGUMENT;
@@ -8084,16 +8642,19 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         const KilnResult rc = registry_live_read(reg_name, id, parent, &text, exclude_mod, world);
         if (rc != KILN_OK) return rc;
         const auto list = registry::json::parse(text, nullptr, false);
+        if (list.is_null() && index.size() <= 9 && !index.empty() && index.find_first_not_of("0123456789") == std::string::npos)
+            *out = registry::no_element(parent, 0, std::stoul(index));  // the entry has no such list
         if (!list.is_array()) return KILN_ERR_INVALID_ARGUMENT;
         auto leaf = [&](const registry::json& entry) -> std::optional<registry::json> {
             if (suffix.empty()) return entry;
             const std::string key = suffix.substr(1);
-            if (entry.is_object() && entry.contains(key)) return entry[key]; // schema struct leaves may contain dots
+            if (!entry.is_object()) return std::nullopt;
+            if (entry.contains(key)) return entry[key]; // schema struct leaves may contain dots
             const registry::json* value = &entry;
             size_t at = 0;
             while (at < key.size()) {
                 size_t end = key.find('.', at); if (end == std::string::npos) end = key.size();
-                if (!value->is_object() || !value->contains(key.substr(at, end - at))) return std::nullopt;
+                if (!value->is_object() || !value->contains(key.substr(at, end - at))) return registry::json(nullptr);
                 value = &(*value)[key.substr(at, end - at)]; at = end + 1;
             }
             return *value;
@@ -8101,25 +8662,35 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         if (index.empty() || index == "*") {
             auto values = registry::json::array();
             for (const auto& entry : list) { auto value = leaf(entry); if (!value) return KILN_ERR_UNAVAILABLE; values.push_back(*value); }
-            *out = values.dump(); return KILN_OK;
+            std::string dumped = values.dump();
+            if (limit != SIZE_MAX && dumped.size() > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+            *out = std::move(dumped); return KILN_OK;
         }
+        if (index.size() > 9) return KILN_ERR_INVALID_ARGUMENT;
         size_t n = 0;
-        for (char ch : index) { if (ch < '0' || ch > '9' || n > 4096) return KILN_ERR_INVALID_ARGUMENT; n = n * 10 + static_cast<size_t>(ch - '0'); }
-        if (n >= list.size()) return KILN_ERR_NOT_FOUND;
+        for (char ch : index) { if (ch < '0' || ch > '9') return KILN_ERR_INVALID_ARGUMENT; n = n * 10 + static_cast<size_t>(ch - '0'); }
+        if (n >= list.size()) {
+            *out = registry::no_element(parent, list.size(), n);  // the code stays what mods' live reads always got
+            return KILN_ERR_NOT_FOUND;
+        }
         auto value = leaf(list[n]); if (!value) return KILN_ERR_UNAVAILABLE;
-        *out = value->dump(); return KILN_OK;
+        std::string dumped = value->dump();
+        if (limit != SIZE_MAX && dumped.size() > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+        *out = std::move(dumped); return KILN_OK;
     }
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
     const auto mapping = g.in->regmap->mapping(reg_name, registry::generic_path(field), &why);
-    // Height has no boot writer. A qualified live reader sees the same resource composition used in reauthoring.
+    if (reg_name == "fog" && fog_height_field(field) && g_fog_live && !fog_height_record(*g.in->regmap, field))
+        return KILN_ERR_UNAVAILABLE;
+    // Height has no effective boot reader (weather overwrites it every frame). A qualified live reader sees the same resource composition used in reauthoring.
     if (mapping != rmap::Mapping::Mapped &&
         !(mapping == rmap::Mapping::Unproven && reg_name == "fog" && fog_height_readable(field)))
         return KILN_ERR_UNAVAILABLE;
     // attr-gear: a field one value with another (regmap sameAs: items.chargeTime, arrowSpeed) reads that field, whose chain holds both
     if (const auto sa = g.in->base.same_as.find(reg_name); sa != g.in->base.same_as.end())
         if (const auto to = sa->second.find(field); to != sa->second.end())
-            return registry_live_read(reg_name, id, to->second, out, exclude_mod, world, null_reason);
+            return registry_live_read(reg_name, id, to->second, out, exclude_mod, world, null_reason, limit);
     const registry::FieldRef ref{reg_name, id, field};
     if (std::find(g.in->result.removed.begin(), g.in->result.removed.end(), registry::EntryRef{reg_name, id}) != g.in->result.removed.end()) return KILN_ERR_NOT_FOUND;
     if (spec->type == registry::FieldType::Map) {
@@ -8135,7 +8706,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
             // a key the base calls a named field's place reads that field while it is its place in this world (review of R2d: a data
             // pack may have moved the field; then the key reads its own config)
             if (const auto cov = be->covers.find(field); cov != be->covers.end() && covered_here(reg_name, id, cov->second, key))
-                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world);
+                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world, null_reason, limit);
             registry::Value cell;
             std::string kind;
             if (!registry::map_cell(mv->second, key, &kind, &cell)) {
@@ -8145,7 +8716,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
             } else if (registry::map_key_spec(field, kind, {}, spec->applies).read_only) {
                 // a kind the raw map only reads (a reference, a scaled config) has no live binding: it reads the base, in a world too,
                 // as a read-only field does
-                return *out = cell.to_json().dump(), KILN_OK;
+                return give_value(cell);
             }
         } else {
             registry::Value m = mv->second;
@@ -8167,8 +8738,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                 for (size_t k = 0; k < c.keys.size(); ++k)
                     if (c.keys[k] == "value" && !(c.list[k].kind == registry::Value::Struct)) c.list[k] = v;
             }
-            *out = m.to_json().dump();
-            return KILN_OK;
+            return give_value(m);
         }
     }
     // review4 NS5: a runtime pass reads the value without the reading mod's own registry rows (its stage edits and live
@@ -8193,7 +8763,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     if (registry::is_map_key(field) && !key_spec)  // attr-gear R2: a key an edit adds is typed as its chain is
         if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end() && it->second.raw_spec) key_spec = *it->second.raw_spec;
     const FieldSpec& vspec = key_spec ? *key_spec : *spec;
-    if (own && (!g.world || spec->applies == registry::Applies::Restart || unloaded)) {
+    if (own && (!g.world || reg_name == "fog" || spec->applies == registry::Applies::Restart || unloaded)) {
         Value v = own->base;
         for (const ChainRow& r : own->chain)
             if (others(r)) {
@@ -8202,16 +8772,15 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                 if (!registry::evaluate({r}, v, vspec, &next, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
                 v = std::move(next);
             }
-        *out = v.to_json().dump();
-        return KILN_OK;
+        return give_value(v);
     }
     // a read-only field (items.hasDamage, creatures.kind and arsenal) has no live binding: in a world too it reads the base
-    if (!g.world || spec->applies == registry::Applies::Restart || spec->read_only || unloaded) {
-        if (auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) { *out = it->second.result.to_json().dump(); return KILN_OK; }
+    if (!g.world || reg_name == "fog" || spec->applies == registry::Applies::Restart || spec->read_only || unloaded) {
+        if (auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) return give_value(it->second.result);
         if (const auto added = g.in->result.definitions.find({reg_name, id}); added != g.in->result.definitions.end()) {
             const auto value = added->second.values.find(field);
             if (value == added->second.values.end()) return KILN_ERR_UNAVAILABLE;
-            *out = value->second.to_json().dump(); return KILN_OK;
+            return give_value(value->second);
         }
         if (auto reg = g.in->base.registries.find(reg_name); reg != g.in->base.registries.end())
             for (const auto& entry : reg->second) if (entry.id == id) {
@@ -8221,10 +8790,10 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                     registry::Value cell;
                     const auto mv = entry.fields.find(map);
                     if (mv == entry.fields.end() || !registry::map_cell(mv->second, key, nullptr, &cell)) return *out = "null", KILN_OK;
-                    *out = cell.to_json().dump(); return KILN_OK;
+                    return give_value(cell);
                 }
                 if (value == entry.fields.end()) return KILN_ERR_UNAVAILABLE;
-                *out = value->second.to_json().dump(); return KILN_OK;
+                return give_value(value->second);
             }
         return KILN_ERR_NOT_FOUND;
     }
@@ -8270,8 +8839,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     }
     auto value = it->second.decode(bytes, nullptr);
     if (!value || (value->numeric() && !std::isfinite(value->as_double()))) return KILN_ERR_UNAVAILABLE;
-    *out = value->to_json().dump();
-    return KILN_OK;
+    return give_value(*value);
 }
 
 // ============================================================== the Gate's definitions binder (DESIGN 1.1, 8.1) ==========

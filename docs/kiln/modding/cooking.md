@@ -97,13 +97,14 @@ what it says.
   again (so is a package's folder whose earlier cooked files could not be put back after a failed cook).
   "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
   [../launcher/app.md](../launcher/app.md), "Cooking mods".
-- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
-  cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
-  cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
-  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
+  cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
+  cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
+  Kiln or cook-tool version; `--force`: every recipe, after a game update; `--no-cache`: skip the local per-model
+  cache (`KILN_MODEL_CACHE=0`). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
-  The cook tools need Python 3.10 or newer. `--check` works without a zstd decoder, as do sound and animation steps
+  The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
+  system. `--check` works without a zstd decoder, as do sound and animation steps
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
@@ -125,15 +126,31 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
-- **Different meshes are made side by side**, by helper processes. The cook takes as many as the machine carries while
-  it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at
-  once, at a lowered priority, and none for a small mod. In a container its own limits count, not the machine's. If a
-  helper cannot be started, the cook makes the models one after the other; one that dies, or does not answer for four
-  minutes, leaves its models to the cook.
+- **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose
+  source files, materials, options, skeleton, tool version, Kiln version, platform and game layouts still match are
+  copied from the cache instead of cooked again, with the same bytes as a full cook. The cache lives outside the mod
+  folder (`%LOCALAPPDATA%\Kiln\model-cache` on Windows, `~/.cache/kiln/model-cache` on Linux, or under
+  `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
+  oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
+  `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
+- **Kiln makes ordinary rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Python handles cloth,
+  bone chains, blend shapes, transparent surfaces and other unsupported inputs. If a batch fails or takes more than
+  two minutes, Python repeats the work. There is no extra program to install. A dedicated server still uses Python.
+- **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
+  model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
+  `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
+  when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
+  Play waits. Kiln checks free memory before adding workers and returns their places after each batch.
+  In a container its own limits count. When running on its own, Python can also share the work among helper
+  processes. It takes over from a missing helper or one that stops answering for four minutes.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
-- **Clips are made side by side** by the same helpers, under the same limits. A clip with `"from"` is made after the clip
-  it comes from, by the cook itself.
+- **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
+  worker threads drawn from the same shared places (half the threads in the background, at most two when another game
+  runs, all threads but one at normal priority during Play, or `KILN_COOK_JOBS`; `1` runs sequentially in Python); other
+  clips (cubic or step curves, root motion, `.gltf`) and cooks run without the compiled helper fall back to Python with
+  the same bytes. A clip with `"from"` is made after the clip it comes from, by the cook itself.
 
 `modelcook.py recipe` and `modelcook.py looks` take `--jobs N` to say the number (`1`: one after the other). For a cook
 that `kiln cook` or the launcher starts, and for `animcook.py`, the environment variable `KILN_COOK_JOBS` says it:

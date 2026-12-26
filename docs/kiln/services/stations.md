@@ -92,8 +92,8 @@ containers (`InventoryOwnerKind.BaseStorage` in this base's list) and the contai
 position lookup (`Bases.Of`) puts in this base; never a player, an NPC, a player's storage or a production station. Empty for
 an id no base has now. No component of the game tells a chest from another plain container and Kiln does not guess from
 names, so a non-chest container with an inventory would be listed too, as are the base's refilling fruit trees (in its
-crafting stock). Being listed grants nothing: check the player's permission yourself before taking from or depositing into
-a chest for them. It reads every container of the world and looks up each one's base: poll it every few seconds. Needs
+crafting stock). Being listed grants nothing. Since 1.0 use [`Items.MayAccessChest`](../modding/inventory.md#one-item-between-a-player-and-a-chest)
+to check one chest for a player. The list reads every container in the world and looks up each one's base. Poll it every few seconds. Needs
 `stations.read` and `items.inventory_kinds`; server only, tick thread.
 
 ```csharp
@@ -1250,7 +1250,7 @@ await Stations.Select(kiln, 0);                          // no recipe (the game 
   by a later `Resume`, `Select` or `Stop(Now)` of Kiln's on the station that passed its checks (also in the same step;
   that call's message says it withdrew it) and by a player's or a mod's change of the selected recipe (the message names
   the new recipe); if someone stops the station meanwhile, a player too, it answers `Unchanged`. After
-  about an hour of steps it gives up with `TimedOut`, nothing written. A second one on the same station answers
+  an hour it gives up with `TimedOut`, nothing written. A second one on the same station answers
   `Unchanged`. A waiting stop is not saved: a restart forgets it. On a station that runs no cycle it stops at once.
 - `Resume` clears the stop: the station starts a new cycle with its selected recipe when its inputs are there.
 - `Select` writes the selection as the game writes a player's choice in the station's screen. Choices you pass are

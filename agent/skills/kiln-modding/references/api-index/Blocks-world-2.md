@@ -1,5 +1,22 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
+- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
+- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
+- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
+- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
+- `OldHash { get; } -> string` — The previously observed table hash.
+
+## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
+- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
+- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
+- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
+
+## MenuBlock — The crafting menu a station or villager opens.
+- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
+- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like` (or...
+- `Workshop { get; init; } -> string?` `1.0.0` — A game workshop id (`"0x..."`, such as a `GameWorkshops` constant) whose menu it borrows tabs and icons from...
+
 ## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
 - `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
 - `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
@@ -233,13 +250,14 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Key { get; init; } -> string` — The layout's key in your mod: letters, digits, '.', '_' and '-', at most 64.
 - `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>` — The tabs, 1 to 15.
 
-## StationMenuLayer `1.0.0` — A layout a mod laid over a station's menu with `StationMenus.Define`, as the store holds it (`StationMenus.Find`, `StationMenus.Layers`).
+## StationMenuLayer `1.0.0` — A layout a mod laid over a station's or villager's menu with `StationMenus.Define` or `StationMenus.DefineForNpc`, as the store holds it (`StationMenus.Find`...
 - `Definition { get; } -> StationMenuDefinition` — The layout as Define took it (a copy: changing its lists changes nothing in Kiln).
 - `DefinitionId { get; } -> Guid` — The layout's id: `StationMenuRegistration.DefinitionId`.
 - `DisplayName { get; } -> string` — "spells (rune-mod, 3 tabs)".
 - `Generation { get; } -> ulong` — The generation of this game's station menus when the store took this layout (the same layout defined again keeps it).
 - `Mod { get; } -> string` — The id of the mod that defined it.
-- `Station { get; } -> BlockHandle<StationBlock>` — The station it lies over, as Define took it.
+- `Npc { get; } -> BlockHandle<NpcBlock>?` — The villager it lies over, as `StationMenus.DefineForNpc` took it; null for a station's layer.
+- `Station { get; } -> BlockHandle<StationBlock>?` — The station it lies over, as `StationMenus.Define` took it; null for a villager's layer.
 
 ## StationMenuRegistration `0.2.17` — A layout `StationMenus.Define` laid over a station's menu.
 - `DefinitionId { get; } -> Guid` — The layout's id: the same for your mod and the definition's key on every machine.
@@ -248,8 +266,10 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 
 ## StationMenus `0.2.17` — Station menus with tabs of their own, laid out at run time.
 - `static Define(BlockHandle<StationBlock> station, StationMenuDefinition definition) -> MenuDefinitionResult` — Lays `definition` over the menu of `station`, as a layer of the calling mod.
+- `static DefineForNpc(BlockHandle<NpcBlock> npc, StationMenuDefinition definition) -> MenuDefinitionResult` `1.0.0` — Lays `definition` over the crafting menu of a villager with a workshop of its own (`RosterBlock.OwnWorkshop`), as a...
 - `static Find(string key) -> StationMenuLayer?` `1.0.0` — The calling mod's layer of the key `key` (`StationMenuDefinition.Key`): the station and the definition as...
 - `static Layers(BlockHandle<StationBlock> station) -> IReadOnlyList<StationMenuLayer>` `1.0.0` — Every mod's layers that `StationMenus.Define` laid over `station` on this game and the store holds, in the order the...
+- `static LayersForNpc(BlockHandle<NpcBlock> npc) -> IReadOnlyList<StationMenuLayer>` `1.0.0` — Every mod's run-time layers that `StationMenus.DefineForNpc` laid over `npc` on this game and the store holds, in...
 
 ## StationMenuSetBlock `0.2.17` — A set of recipes in a tab, under a heading of its own.
 - `Heading { get; init; } -> UiText?` — The heading over the set.
@@ -398,12 +418,12 @@ enum: Now, AfterCurrentCraft
 enum: Floor, Wall, Ceiling
 
 ## SurfaceBlock — How a building material looks: walls, floors, ceilings and stairs of it.
-- `Bevel { get; init; } -> float?` — Metres the edges are rounded by, 0 to 1.
+- `Bevel { get; init; } -> float?` — Metres the edges are rounded by.
 - `Bottom { get; init; } -> SurfaceLayer?` — The bottom face.
 - `Comment { init; }` — Data files may say it.
 - `Decoration { get; init; } -> string?` — A game material whose edge decoration (crystals, moss, rivets) it shows: a `GameMaterials` name, or `"none"`.
 - `Edge { get; init; } -> SurfaceLayer?` — The worn edges.
-- `EdgeCurve { get; init; } -> float?` — How the edge layer blends in, 0 to 1, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one.
+- `EdgeCurve { get; init; } -> float?` — How the edge layer blends in, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one (0 to 1...
 - `EdgeOnlySide { get; init; } -> bool?` — The edge layer only on the sides of a block.
 - `EdgeTop { get; init; } -> SurfaceLayer?` — The top of the worn edges.
 - `Mapping { get; init; } -> SurfaceMapping?` — How the maps lie.
@@ -413,12 +433,12 @@ enum: Floor, Wall, Ceiling
 - `Top { get; init; } -> SurfaceLayer?` — The top face.
 
 ## SurfaceDisplacement — How far the height map pushes the surface, in metres: the height's 0 to 1 times `SurfaceDisplacement.Scale`, plus `SurfaceDisplacement.Offset`.
-- `Offset { get; init; } -> float?` — -2 to 2.
-- `Scale { get; init; } -> float?` — 0 to 2.
+- `Offset { get; init; } -> float?` — -2 to 2 is the tested range; outside warns.
+- `Scale { get; init; } -> float?` — 0 to 2 is the tested range; higher warns.
 
 ## SurfaceEmissive — What glows.
 - `Color { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the map.
-- `Exposure { get; init; } -> float?` — 0 to 1: how much it follows the camera's exposure correction.
+- `Exposure { get; init; } -> float?` — How much it follows the camera's exposure correction.
 - `Gi { get; init; } -> float?` — How much it lights what is around it, through the game's global illumination.
 - `static implicit operator SurfaceEmissive(string mapOrColour) -> SurfaceEmissive` — A map or a colour: a string that starts with `#` is the colour, any other is the map's path.
 - `Map { get; init; } -> string?` — A PNG, sRGB.

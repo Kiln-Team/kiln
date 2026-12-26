@@ -34,6 +34,7 @@
 #include "services/kiln_queries.h"
 #include "services/kiln_registry_declared.h"
 #include "services/kiln_world.h"
+#include "../../creatures/kiln_creatures_internal.h"
 #include "../../world/kiln_world_airborne_internal.h"
 
 namespace kcc {
@@ -158,6 +159,7 @@ struct FakeEntity {
     float collider_height = 1.8f;
     float step_voxels = 0.6f, step_props = 0.35f;  // MovementColliderConfig.maxStepHeight*
     float sliding_angle = -1;                      // SlopeConfig.slidingAngle, degrees; below 0: no SlopeConfig
+    bool collider_world_ready = true;
     bool collider_enabled = true;
     bool collider_result_set = true;
     float collider_ground_distance = 0.05f;
@@ -165,6 +167,8 @@ struct FakeEntity {
     FlightVector collider_normal{};
     float max_acceleration = 12.0f;
     float run_speed = 9.0f;
+    float template_run = -1;  // the template's Movement run speed; below 0: its template has no Movement
+    float own_run_speed = 0;  // kiln.creatures holds a speed change on it: the run speed from before (0: none is held)
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
     bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
@@ -199,6 +203,7 @@ struct FakeEntity {
         std::memcpy(movement_bytes.data() + kRunOffset, &run_speed, sizeof run_speed);
 
         collider_bytes.fill(0);
+        collider_bytes[g_layout.collider_world_ready] = collider_world_ready ? 1u : 0u;
         collider_bytes[g_layout.collider_enabled] = collider_enabled ? 1u : 0u;
         collider_bytes[g_layout.collider_result_set] = collider_result_set ? 1u : 0u;
         std::memcpy(collider_bytes.data() + g_layout.collider_ground_distance, &collider_ground_distance, sizeof collider_ground_distance);
@@ -240,6 +245,7 @@ public:
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override;
     KilnResult ai_layer(KilnEntity e, bool off) override;
     int ai_enabled(KilnEntity e) override;
+    uint32_t give_movement(KilnEntity) override { return 0; }
     bool destroy(KilnEntity e) override;
     bool entity_counter(uint32_t* out) override {
         *out = 10000;
@@ -292,6 +298,8 @@ struct Harness {
     bool water_wet = false, water_ok = true;
     KilnResult water_rc = KILN_OK;
     uint32_t water_calls = 0;
+    std::function<bool(double x, double y, double z)> wet_at;  // set: where the water is, instead of water_wet
+    bool solid_inside = false;  // a ray that starts below the ground hits at its own start, as the game's does
     // kiln.attachments: the flight controller's watch
     KilnAttachmentsApi attachments_api{};
     KilnAttachmentWatchFn watch_fn = nullptr;
@@ -424,7 +432,8 @@ struct Harness {
     uint32_t broker_program_id = 10;
 
     KilnApi api{};
-    KilnWorldApi world_api{};
+    KilnWorldTemplateReadApi world_table{};
+    KilnWorldApi& world_api = world_table.base.base;
     KilnQueriesApi queries_api{};
     KilnRegistryDeclaredApi profiles_api{};
     KilnCapsApi caps_api{};
@@ -468,7 +477,16 @@ struct Harness {
         return s.ptr && s.len == lit.size() && std::memcmp(s.ptr, lit.data(), lit.size()) == 0;
     }
 
+    KilnCreaturesInternalApi creatures_api{};
+    static KilnResult KILN_CALL own_run(KilnEntity e, float* out) {
+        const auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !(it->second.own_run_speed > 0)) return KILN_ERR_NOT_FOUND;
+        *out = it->second.own_run_speed;
+        return KILN_OK;
+    }
+
     static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+        if (is_str(name, KILN_CREATURES_INTERNAL_SERVICE)) return &g_h->creatures_api;
         if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
         if (is_str(name, KILN_ATTACHMENTS_SERVICE)) return &g_h->attachments_api;
         if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
@@ -559,12 +577,27 @@ struct Harness {
         };
         switch (h) {
             case 3: return ent.has_flying ? ret(ent.flying_bytes.data(), static_cast<uint32_t>(ent.flying_bytes.size())) : nullptr;
+            case 5: {
+                if (!(ent.template_run >= 0)) return nullptr;
+                static std::array<uint8_t, 80> own;
+                own.fill(0);
+                std::memcpy(own.data() + 8 + 4 * sizeof(float), &ent.template_run, sizeof ent.template_run);
+                return ret(own.data(), static_cast<uint32_t>(own.size()));
+            }
             case 6:
                 return ent.has_collider_config
                            ? ret(ent.collider_config_bytes.data(), static_cast<uint32_t>(ent.collider_config_bytes.size()))
                            : nullptr;
             default: return nullptr;
         }
+    }
+    static KilnResult KILN_CALL world_template_read(KilnEntity e, uint32_t h, void* out, uint32_t capacity, uint32_t* size) {
+        uint32_t whole = 0;
+        const void* value = world_template_component(e, h, &whole);
+        if (size) *size = value ? whole : 0;
+        if (!value) return KILN_ERR_NOT_FOUND;
+        if (capacity) std::memcpy(out, value, std::min(capacity, whole));
+        return KILN_OK;
     }
     static KilnResult KILN_CALL world_position(KilnEntity e, KilnVec3* out) {
         auto it = g_h->entities.find(e);
@@ -627,6 +660,7 @@ struct Harness {
         if (!g_h->voxel_hit) return KILN_OK;
         double y = g_h->force_floor_override ? g_h->column_floor_y : g_h->floor_y;
         if (g_h->floor_at && !g_h->floor_at(req->from.x, req->from.z, &y)) return KILN_OK;
+        if (g_h->solid_inside && y > req->from.y) y = req->from.y;
         if (y <= req->from.y && y >= req->to.y) {
             out->hit = 1;
             out->position = {req->from.x, y, req->from.z};
@@ -674,7 +708,7 @@ struct Harness {
         ++g_h->water_calls;
         if (g_h->water_rc != KILN_OK) return g_h->water_rc;
         out->ok = g_h->water_ok;
-        out->wet = g_h->water_ok && g_h->water_wet;
+        out->wet = g_h->water_ok && (g_h->wet_at ? g_h->wet_at(req->at.x, req->at.y, req->at.z) : g_h->water_wet);
         return KILN_OK;
     }
 
@@ -860,6 +894,8 @@ struct Harness {
         airborne_api.header = {sizeof airborne_api, KILN_WORLD_AIRBORNE_INTERNAL_VERSION};
         airborne_api.set = &air_set;
         airborne_api.riding = &air_riding;
+        creatures_api.header = {sizeof creatures_api, KILN_CREATURES_INTERNAL_VERSION};
+        creatures_api.own_run_speed = &own_run;
         lifetime_api.header = {sizeof lifetime_api, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
         lifetime_api.current = &lifetime_current;
         g_layout = Layout{};
@@ -870,10 +906,11 @@ struct Harness {
         api.constant = &api_constant;
         api.world = &api_world;
 
-        world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
+        world_api.header = {sizeof world_table, KILN_WORLD_VERSION};
         world_api.component_hash = &world_hash;
         world_api.component = &world_component;
         world_api.template_component = &world_template_component;
+        world_table.template_read = &world_template_read;
         world_api.position = &world_position;
         world_api.exists = [](KilnEntity e) {
             const auto it = g_h->entities.find(e);
@@ -1113,6 +1150,40 @@ struct Harness {
         o.pivot[0] = point.x, o.pivot[1] = point.y, o.pivot[2] = point.z;
         return flight_submit_velocity(kOwner, &o, res);
     }
+    // An order that names a place, at `max` m/s at most (0: none); with an attitude, and then a pivot, when they are given.
+    KilnResult place_order(const KilnFlightAuthority& a, const KilnVec3& place, float max, uint32_t* res,
+                           const Quat* q = nullptr, const FlightVector* point = nullptr,
+                           uint32_t size = sizeof(KilnFlightVelocity), FlightVector v = {}) {
+        KilnFlightVelocity o{};
+        o.size = size;
+        o.flags = KILN_FLIGHT_VELOCITY_PLACE;
+        if (q) o.flags |= KILN_FLIGHT_VELOCITY_ATTITUDE;
+        if (point) o.flags |= KILN_FLIGHT_VELOCITY_PIVOT;
+        o.authority = a;
+        o.velocity_x = v.x, o.velocity_y = v.y, o.velocity_z = v.z;
+        if (q) o.attitude[0] = q->x, o.attitude[1] = q->y, o.attitude[2] = q->z, o.attitude[3] = q->w;
+        if (point) o.pivot[0] = point->x, o.pivot[1] = point->y, o.pivot[2] = point->z;
+        o.place = place;
+        o.max_mps = max;
+        return flight_submit_velocity(kOwner, &o, res);
+    }
+    uint32_t fly_to(const KilnFlightAuthority& a, const KilnVec3& place, float max = 0) {
+        uint32_t res = 99;
+        CHECK(place_order(a, place, max, &res) == KILN_OK);
+        return res;
+    }
+    // A velocity order that stays on the ground.
+    uint32_t walk(const KilnFlightAuthority& a, FlightVector v, uint32_t more = 0) {
+        KilnFlightVelocity q{};
+        q.size = sizeof q;
+        q.flags = KILN_FLIGHT_VELOCITY_ON_GROUND | more;
+        q.authority = a;
+        q.velocity_x = v.x, q.velocity_y = v.y, q.velocity_z = v.z;
+        q.attitude[3] = 1;
+        uint32_t res = 99;
+        CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_OK);
+        return res;
+    }
     uint32_t tilt(const KilnFlightAuthority& a, const Quat& q, FlightVector v = {5, 0, 0}) {
         uint32_t res = 99;
         CHECK(tilt_order(a, q, &res, v) == KILN_OK);
@@ -1152,6 +1223,8 @@ struct Harness {
         CHECK(flight_read(owner, &a, &r) == KILN_OK);
         return r;
     }
+    // Whether the reading says where the body will be.
+    bool available_reading(const KilnFlightAuthority& a) { return read(a).flags & KILN_FLIGHT_READING_AHEAD; }
     // As Kiln's own followers read it: the phase event any mod may listen to, the gaits.
     KilnFlightReading look(const KilnFlightAuthority& a) {
         KilnFlightReading r{};
@@ -1512,6 +1585,32 @@ void test_hover_momentum_and_profiles() {
 }
 
 // Without a ceiling the modes don't ask for the ground: nothing is known below, high over it or in a step without a ray.
+void test_take_off_takes_the_creatures_own_speed() {
+    // A take-off without a profile flies as fast as the creature runs by its template: not as a top speed, a speed factor
+    // or a mod's own write left the living body. Without a template value, or a core that can't read one, the body's.
+    struct Case {
+        float body, own;
+        bool old_world;
+        float expected;
+    };
+    for (const Case c : {Case{3, 9, false, 9}, Case{40, 9, false, 9}, Case{3, -1, false, 3}, Case{3, 0, false, 3},
+                         Case{3, 9, true, 3}}) {
+        Harness h;
+        if (c.old_world) h.world_api.header.size = offsetof(KilnWorldTemplateReadApi, template_read);
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3700);
+        body.position = {0, 20, 0};
+        body.run_speed = c.body;
+        body.template_run = c.own;
+        const auto a = h.authority_of(h.grant_lease(3700));
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, nullptr, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == c.expected);
+    }
+}
+
 void test_open_ceiling_needs_no_ground() {
     for (const bool momentum : {false, true}) {
         for (const float ceiling : {14.0f, INFINITY}) {
@@ -2141,6 +2240,8 @@ void test_player_flight_switch_and_limits() {
     }
 }
 
+void plane(Harness& h, double degrees, int eighth);
+
 void test_velocity_orders() {
     {
         Harness h;
@@ -2244,6 +2345,204 @@ void test_velocity_orders() {
         h.tick();
         const auto wrote = h.invoke_store(true, 3014);
         CHECK(wrote.velocity.x == 2 && wrote.velocity.y == 7 && wrote.velocity.z == 3);
+    }
+}
+
+// A ground order (KILN_FLIGHT_VELOCITY_ON_GROUND): the way over the ground as ordered, the height from the ground. The
+// body of these tests is 0.6 m wide, 1.8 m high, steps up 0.6 m and stands on 45 degrees.
+struct Walker {
+    Harness h;
+    FakeEntity* body = nullptr;
+    KilnFlightAuthority a{};
+    KilnEntity id;
+    explicit Walker(KilnEntity who, float width = 0.6f) : id(who) {
+        CHECK(h.register_flight());
+        h.solid_inside = true;
+        body = &h.add_entity(id);
+        body->collider_width = width;
+        body->position = {0, 0.1f, 0};
+        a = flying(h, id, h.hover_profile());
+    }
+    FlightVector step(FlightVector v) {
+        CHECK(h.walk(a, v) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        return h.invoke_store(true, id).velocity;
+    }
+    uint32_t state() { return h.read(a).walk; }
+};
+
+void test_ground_order_on_level_and_uneven_ground() {
+    {
+        Walker w(3600);
+        auto v = w.step({6, 9, -2});  // the ordered height counts for nothing
+        CHECK(v.x == 6 && v.y == 0 && v.z == -2 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        CHECK(w.h.read(w.a).commanded[1] == 0);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y == 0 && v.z == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        // A plain velocity order says nothing about the ground, and flies as given.
+        CHECK(w.h.fly(w.a, {6, 9, 0}) == KILN_FLIGHT_ACCEPTED);
+        w.h.tick();
+        v = w.h.invoke_store(true, w.id).velocity;
+        CHECK(v.x == 6 && v.y == 9 && w.state() == KILN_FLIGHT_WALK_NONE);
+    }
+    {
+        Walker w(3601);  // high up: it comes down, on its way
+        w.body->position = {0, 12, 0};
+        auto v = w.step({6, 9, 0});
+        CHECK(v.x == 6 && v.y < -3.9f && v.y > -8.1f && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y < -0.5f && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+    {
+        Walker w(3602);  // a step of 0.5 m: up before the front reaches it
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? 0.5 : 0, true; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y > 1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {0.6f, 0.6f, 0};  // on it
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && std::abs(v.y) < 0.01f && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3603);  // a step down of 0.5 m is walked down, not flown over
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? -0.5 : 0, true; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {0.5f, 0.1f, 0};
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3604);  // a slope of 30 degrees, up and down
+        plane(w.h, 30, 4);  // rises towards +x
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y > 1 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        v = w.step({-6, 0, 0});
+        CHECK(v.x == -6 && v.y <= 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        // A wide body goes up a slope as high as its front needs, well above the ground under its middle: it is not in
+        // the air there, and it stays at that height when it stands.
+        Walker w(3605, 2.0f);
+        plane(w.h, 30, 4);
+        const double rise = 0.5773502691896257;  // the tangent of 30 degrees
+        const auto moved = [&](FlightVector order) {
+            const auto v = w.step(order);
+            auto& at = w.body->position;
+            at = {at.x + v.x / 60, at.y + v.y / 60, at.z + v.z / 60};
+            CHECK(w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+            return v;
+        };
+        for (int i = 0; i < 20; ++i) moved({6, 0, 0});  // up to that height first
+        for (int i = 0; i < 60; ++i) {
+            const auto v = moved({6, 0, 0});
+            CHECK(v.x == 6 && v.y > 3 && v.y < 4);  // as steep as the ground: tan 30 degrees of 6
+        }
+        const double over = w.body->position.y - w.body->position.x * rise;
+        CHECK(over > 0.7 && over < 0.9);
+        for (int i = 0; i < 10; ++i) CHECK(std::abs(moved({}).y) < 0.01f);
+        // Somewhere else it stands on what is there.
+        w.body->position = {40, 40 * rise + 0.8, 0};
+        CHECK(w.step({}).y < -1);
+    }
+    {
+        Walker w(3606, 2.0f);  // on level ground the same height is a way down
+        w.body->position = {0, 1.2f, 0};
+        const auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+}
+
+void test_ground_order_stops() {
+    const auto stopped = [](Walker& w, uint32_t why) {
+        const auto v = w.step({6, 0, 0});
+        CHECK(v.x == 0 && v.z == 0 && std::abs(v.y) < 0.01f);
+        CHECK(w.state() == why);
+    };
+    {
+        Walker w(3610);  // a ledge
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? -3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+        const auto v = w.step({-6, 0, 0});  // away from it
+        CHECK(v.x == -6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3611);  // a wall: the ray starts inside it
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 0.4 ? 3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_STEEP);
+    }
+    {
+        Walker w(3612);  // 60 degrees up
+        plane(w.h, 60, 4);
+        stopped(w, KILN_FLIGHT_WALK_STEEP);
+        plane(w.h, 60, 0);  // and down
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+    }
+    {
+        Walker w(3613, 4.0f);  // a wide body stops with its front at the edge, not its middle
+        CHECK(w.step({6, 0, 0}).x == 6);
+        w.h.floor_at = [](double x, double, double* y) { return *y = x > 1.8 ? -3 : 0, true; };
+        stopped(w, KILN_FLIGHT_WALK_LEDGE);
+    }
+    {
+        Walker w(3614);  // deep water ahead
+        w.h.wet_at = [](double x, double y, double) { return x > 0.4 && y < 2; };
+        stopped(w, KILN_FLIGHT_WALK_WATER);
+        w.h.wet_at = [](double x, double y, double) { return x > 0.4 && y < 0.3; };  // a ford
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.h.wet_at = [](double, double y, double) { return y < 2; };  // already in it: it may walk out
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+    }
+    {
+        Walker w(3615);  // nothing can be read: it stands
+        w.h.ray_reason = "NotLoaded";
+        stopped(w, KILN_FLIGHT_WALK_UNKNOWN);
+    }
+    {
+        Walker w(3616);  // nothing below at all
+        w.body->position = {0, 20, 0};
+        w.h.voxel_hit = false;
+        stopped(w, KILN_FLIGHT_WALK_UNKNOWN);
+    }
+}
+
+void test_ground_order_to_a_place_and_with_an_attitude() {
+    {
+        Walker w(3620);
+        const auto to = [&](const KilnVec3& place) {
+            KilnFlightVelocity q{};
+            q.size = sizeof q;
+            q.flags = KILN_FLIGHT_VELOCITY_ON_GROUND | KILN_FLIGHT_VELOCITY_PLACE;
+            q.authority = w.a;
+            q.place = place;
+            q.max_mps = 6;
+            uint32_t res = 99;
+            CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+            w.h.tick();
+            return w.h.invoke_store(true, w.id).velocity;
+        };
+        auto v = to({3, 70, 0});  // the place's height counts for nothing
+        CHECK(std::abs(v.x - 6) < 0.01f && v.y == 0 && v.z == 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        w.body->position = {3, 0.1f, 0};
+        v = to({3, 70, 0});
+        CHECK(std::abs(v.x) < 0.01f && std::abs(v.y) < 0.01f && std::abs(v.z) < 0.01f);
+    }
+    {
+        Walker w(3621);
+        CHECK(w.h.walk(w.a, {6, 0, 0}, KILN_FLIGHT_VELOCITY_ATTITUDE) == KILN_FLIGHT_ACCEPTED);
+        w.h.tick();
+        CHECK(w.h.invoke_store(true, w.id).velocity.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+        // Not refreshed: the mode brakes it as after any order.
+        w.h.tick();  // the order of the step before still counts once
+        w.h.tick(1, 6);
+        CHECK(w.state() == KILN_FLIGHT_WALK_NONE);
+        KilnFlightVelocity q{};
+        q.size = sizeof q;
+        q.authority = w.a;
+        q.flags = 1u << 4;  // a flag no build has
+        uint32_t res = 99;
+        CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
     }
 }
 
@@ -2645,10 +2944,15 @@ void test_running_take_off() {
     CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
     CHECK(h.emitted.size() == 1);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
-    // A pivot is within 16 m of the feet, as a flight's. A caller from before it sends the shorter command.
-    for (const float pivot : {16.5f, -16.5f, std::nanf("")}) {
+    // Non-finite pivots are refused; finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const float pivot : {std::nanf(""), std::numeric_limits<float>::infinity()}) {
         command.pivot = pivot;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float pivot : {16.5f, -16.5f}) {
+        command.pivot = pivot;
+        // No pivot stages installed in this harness: accepted past validation and reported as PivotUnavailable.
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_PIVOT_UNAVAILABLE);
     }
     command.size = offsetof(KilnGroundDriveCommand, pivot);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
@@ -2880,9 +3184,13 @@ void test_ground_pivot_command() {
     command.size = offsetof(KilnGroundDriveCommand, pivot);  // a mod built before there was a pivot
     CHECK((moved() == std::array<double, 2>{0, 0}));
     command.size = sizeof command;
-    for (const float wrong : {std::nanf(""), INFINITY, -100.5f}) {
+    for (const float wrong : {std::nanf(""), INFINITY}) {
         command.pivot = wrong;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float far_pivot : {-100.5f, 16.5f}) {
+        command.pivot = far_pivot;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     }
     command.pivot = 1, command.reserved2 = 1;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
@@ -3802,18 +4110,19 @@ void test_attitude_levelled() {
         double heading = c.heading;
         h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading += 2, 0, 0); };
         double nose = std::abs(c.nose), roll = std::abs(c.roll);
+        const int held = std::max<int>(1, 6 / c.clocks);  // 0.1 s, or one longer step
         int steps = 0;
-        while ((nose > 0.01 || roll > 0.01) && steps < 130) {
+        while ((nose > 0.01 || roll > 0.01) && steps < 140) {
             CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick(1, c.clocks);
-            ++steps;
+            const double by = ++steps > held ? c.per_step : 0;
             const double n = std::abs(nose_of(body.orientation)), r = std::abs(roll_of(body.orientation));
-            CHECK(std::abs(nose - n - std::min(nose, c.per_step)) < 0.02);
-            CHECK(std::abs(roll - r - std::min(roll, c.per_step)) < 0.02);
+            CHECK(std::abs(nose - n - std::min(nose, by)) < 0.02);
+            CHECK(std::abs(roll - r - std::min(roll, by)) < 0.02);
             CHECK(std::abs(std::remainder(heading_of(body.orientation) - heading, 360)) < 0.02);
             nose = n, roll = r;
         }
-        CHECK(steps == c.steps);
+        CHECK(steps == held + c.steps);
         // Upright: forgotten. What tilts it now isn't Kiln's to undo.
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(0, 10, 15); };
         const auto marks = h.turning.marks;
@@ -3825,7 +4134,7 @@ void test_attitude_levelled() {
         Tilted t;
         CHECK(t.h.tilt(t.a, turned(40, nose, 0)) == KILN_FLIGHT_ACCEPTED);
         t.h.tick();
-        t.h.tick(2);
+        t.h.tick(6 + 2);
         CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 87) < 0.05);
         CHECK(std::abs(heading_of(t.body->orientation) - 40) < 0.05);
     }
@@ -3836,17 +4145,45 @@ void test_attitude_levelled() {
         CHECK(h.tilt(t.a, turned(100, -21, 12)) == KILN_FLIGHT_ACCEPTED);
         h.tick();
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(100, std::min(0.0, nose_of(e.orientation) + 6), 0); };
-        for (int i = 1; i <= 14; ++i) {
+        for (int i = 1; i <= 20; ++i) {
             h.tick();
-            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - 1.5 * i), std::max(0.0, 12 - 1.5 * i))) < 0.05);
+            const double back = 1.5 * std::max(0, i - 6);
+            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - back), std::max(0.0, 12 - back))) < 0.05);
         }
     }
 }
 
-// The roll left after each step goes down by 1.5 degrees, to upright, and then nothing is written.
-void check_rolls_back(Harness& h, const FakeEntity& body, double from) {
+// A body whose steering goes from one lease to another misses the orders of a step or two. It stays as it is meanwhile.
+void test_attitude_held_between_orders() {
+    const Quat lies = turned(40, 10, 10);
+    Tilted t;
+    auto& h = t.h;
+    double heading = 40;
+    h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading, std::max(0.0, nose_of(e.orientation) - 6), 0); };
+    for (const uint32_t clocks : {1u, 2u, 7u, 60u}) {
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.tick(1, clocks);  // no order: one step of any length
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+    }
+    // Each order starts the 0.1 s anew, and the facing is the engine's all the time.
+    h.tick(5);
+    CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    heading = 50;
+    h.tick(6);
+    CHECK(degrees_between(t.body->orientation, turned(50, 10, 10)) < 0.05);
+    h.tick();
+    CHECK(degrees_between(t.body->orientation, turned(50, 8.5, 8.5)) < 0.05);
+}
+
+// After `held` steps the roll left goes down by 1.5 degrees in each, to upright, and then nothing is written.
+void check_rolls_back(Harness& h, const FakeEntity& body, double from, int held = 6) {
     for (double left = from; left > 0.01;) {
-        left = std::max(0.0, left - 1.5);
+        if (held-- <= 0) left = std::max(0.0, left - 1.5);
         h.tick();
         CHECK(std::abs(std::abs(roll_of(body.orientation)) - left) < 0.02);
     }
@@ -3932,14 +4269,14 @@ void test_attitude_from_the_stop_event() {
     CHECK(h.stops() == 0);
     body.collider_ground_distance = 0.02f;
     body.action_active = true;  // the engine holds on to the flight for a while
-    step(28.5);
+    step(30);  // no order counts any more
     CHECK(h.stops() == 1);
-    step(27);
+    step(30);
     body.action_active = false;
     body.actor_flags = kReadyBit | kGroundedBit;
     h.tick();
-    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 25.5) < 0.02);
-    check_rolls_back(h, body, 25.5);
+    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 30) < 0.02);
+    check_rolls_back(h, body, 30, 3);
 }
 
 void test_attitude_only_in_the_air() {
@@ -4210,9 +4547,12 @@ void test_pivot_input() {
     Tilted t;
     uint32_t res = 99;
     const Quat q = turned(0, 0, 10);
-    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}, FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}})
         CHECK(t.h.pivot_order(t.a, q, bad, &res) == KILN_ERR_INVALID_ARGUMENT && res == KILN_FLIGHT_NOT_READY);
     CHECK(t.h.pivot_order(t.a, q, {-16, 16, 16}, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    // Finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const FlightVector wide : {FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+        CHECK(t.h.pivot_order(t.a, q, wide, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
     // Without its flag the point isn't read.
     CHECK(t.h.pivot_order(t.a, q, {NAN, 0, 0}, &res, {}, sizeof(KilnFlightVelocity), 1) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
 }
@@ -4450,6 +4790,35 @@ void test_take_off_breaks_a_landing_off() {
     }
 }
 
+// Without a profile the limits come from the creature's own run speed, whatever a mod's speed change makes of it then.
+void test_default_limits_are_the_creatures_own_speed() {
+    for (const float now : {0.0f, 0.3f, 27.0f}) {  // held, slowed, faster
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3400);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.run_speed = now;
+        body.own_run_speed = 9;
+        const auto a = h.authority_of(h.grant_lease(3400));
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+        // The change ends while it is on its way: the flight has the limits it took.
+        body.run_speed = 9;
+        body.own_run_speed = 0;
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+    }
+    // A speed nothing can tell the own one of: refused, as before.
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3401);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.run_speed = 0;
+    CHECK(h.take_off(h.authority_of(h.grant_lease(3401)), KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_UNSUPPORTED_BODY);
+}
+
 // During a landing at a run the reading says what the orders get.
 void test_running_landing_reading() {
     Harness h;
@@ -4503,7 +4872,7 @@ void test_no_yes_behind_an_error() {
         CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
     }
     v.velocity_x = 0;
-    v.flags = 4;  // a flag of a later Kiln
+    v.flags = 16;  // a flag of a later Kiln
     uint32_t result = KILN_FLIGHT_ACCEPTED;
     CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
     // Too short for the result field: nothing is written past it.
@@ -5032,17 +5401,20 @@ void test_flight_waits_for_a_body_that_is_not_ready() {
         steered(h, 3400);
         flight_lines();
         body.actor_flags = kAway;
+        body.velocity = {15, 0, 0};  // the engine leaves Velocity nonzero while ResolveActorCollider snaps CurrentTransform back
         h.ray_reason = "NotLoaded";
         for (int i = 0; i < 60 * 5; ++i) {  // longer than the seat's 2 s and than the reloads seen in the game
             steered(h, 3400);
             const auto r = h.read(a);
             const auto s = h.inspect(a);
-            const bool waits = r.step == h.step && r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_NOT_READY &&
+            const bool waits = r.step == h.step && r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY &&
+                               r.velocity[0] == 0 && r.velocity[1] == 0 && r.velocity[2] == 0 &&
+                               r.commanded[0] == 0 && r.commanded[1] == 0 && r.commanded[2] == 0 &&
                                r.take_off == KILN_FLIGHT_NOT_READY && s.phase == KILN_FLIGHT_AIRBORNE &&
                                s.result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3400);
             CHECK(waits);
             if (!waits) break;
-            // the orders stay in force: the body goes on with the newest one once its place is there again
+            // DriveFlightVelocity keeps returning Accepted (preserving 0.2.0-dev.33.28-33.30 callers) and stores the order.
             CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick();
             CHECK(h.invoke_store(true, 3400).velocity.x == 15);
@@ -5054,16 +5426,86 @@ void test_flight_waits_for_a_body_that_is_not_ready() {
         KilnFlightState s{};
         s.size = sizeof s;
         CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_NOT_READY);
-        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(h.read(a).phase == KILN_FLIGHT_SUSPENDED);
         CHECK(says(flight_lines(), 1, "not ready for gameplay"));
         body.actor_flags = kBack;
         h.ray_reason = nullptr;
         CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
         steered(h, 3400);
         CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.read(a).velocity[0] == 15);
         CHECK(h.invoke_store(true, 3400).velocity.x == 15);
         CHECK(says(flight_lines(), 1, "ready again"));
     }
+}
+
+// When MovementCollider.isWorldColliderReady drops (even before Actor.IsReadyForGameplay clears), ResolveActorCollider
+// snaps CurrentTransform back to LastTransform every step: ReadFlight reports Suspended / NotReady with zero velocity,
+// while DriveFlightVelocity keeps returning Accepted (so 0.2.0-dev.33.28-33.30 callers do not drop their flight/lease
+// or flood logs) and InspectFlight stays on the stable Airborne phase.
+void test_flight_suspended_when_world_collider_not_ready() {
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3430);
+    body.position = {0, 200, 0};
+    body.velocity = {20, 0, 0};
+    const auto a = flying(h, 3430, h.hover_profile());
+    steered(h, 3430, 4);
+    CHECK(h.fly(a, {20, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    steered(h, 3430);
+    CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).velocity[0] == 20);
+
+    // Server stops moving the body: isWorldColliderReady = false while Velocity still holds 20 m/s.
+    flight_lines();
+    body.collider_world_ready = false;
+    // Simulate an old-style 0.2.0-dev.33.28-33.30 caller that checks DriveFlightVelocity == Accepted every tick and
+    // would abort/log on any other FlightResult.
+    bool old_caller_dropped = false;
+    int old_caller_errors = 0;
+    auto old_caller_tick = [&](FlightVector vel) {
+        if (h.fly(a, vel) != KILN_FLIGHT_ACCEPTED) {
+            old_caller_dropped = true;
+            ++old_caller_errors;
+        }
+    };
+    old_caller_tick({20, 0, 0});
+    CHECK(!old_caller_dropped && old_caller_errors == 0);
+    auto r = h.read(a);
+    CHECK(r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY &&
+          r.velocity[0] == 0 && r.velocity[1] == 0 && r.velocity[2] == 0 &&
+          r.commanded[0] == 0 && r.commanded[1] == 0 && r.commanded[2] == 0);
+    for (int i = 0; i < 60 * 3; ++i) {
+        old_caller_tick({18, 0, 0});
+        steered(h, 3430);
+    }
+    CHECK(!old_caller_dropped && old_caller_errors == 0 && flight_owns_body(3430));
+    CHECK(says(flight_lines(), 1, "not ready for gameplay"));  // single log line, no flood
+    r = h.read(a);
+    const auto s = h.inspect(a);
+    CHECK(r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY &&
+          r.velocity[0] == 0 && r.velocity[1] == 0 && r.velocity[2] == 0);
+    CHECK(s.phase == KILN_FLIGHT_AIRBORNE && s.result == KILN_FLIGHT_ACCEPTED);  // 33.28 stable InspectFlight
+
+    // Server moves the body again: resumes Airborne / Accepted with real velocity and keeps the newest order.
+    body.collider_world_ready = true;
+    body.velocity = {18, 0, 0};
+    old_caller_tick({18, 0, 0});
+    h.tick();
+    CHECK(h.invoke_store(true, 3430).velocity.x == 18);
+    r = h.read(a);
+    CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_ACCEPTED && r.velocity[0] == 18);
+    CHECK(!old_caller_dropped && old_caller_errors == 0);
+
+    // Also a body flying under the engine (no Kiln flight) reads Suspended and zero velocity when held still.
+    auto& wild = h.add_entity(3431);
+    wild.position = {0, 200, 0};
+    wild.velocity = {12, 3, -4};
+    wild.collider_world_ready = false;
+    const auto wb = h.authority_of(h.grant_lease(3431));
+    h.tick();
+    const auto wr = h.read(wb);
+    CHECK(wr.phase == KILN_FLIGHT_SUSPENDED && wr.result == KILN_FLIGHT_NOT_STARTED &&
+          wr.velocity[0] == 0 && wr.velocity[1] == 0 && wr.velocity[2] == 0);
 }
 
 // It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.
@@ -5097,13 +5539,13 @@ void test_flight_ends_when_nobody_can_steer() {
         flight_lines();
         body.actor_flags = kFlyingBit;
         h.tick(60 * 29);
-        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(h.read(a).phase == KILN_FLIGHT_SUSPENDED && h.inspect(a).phase == KILN_FLIGHT_AIRBORNE);
         // ready for a step starts the time anew
         body.actor_flags = kReadyBit | kFlyingBit;
         h.tick();
         body.actor_flags = kFlyingBit;
         h.tick(60 * 29);
-        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(h.read(a).phase == KILN_FLIGHT_SUSPENDED && h.inspect(a).phase == KILN_FLIGHT_AIRBORNE);
         flight_lines();
         h.tick(60 * 2);
         CHECK(h.read(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.read(a).result == KILN_FLIGHT_NO_AUTHORITY);
@@ -5215,7 +5657,8 @@ void test_landing_waits_for_a_body_that_is_not_ready() {
         h.ray_reason = "NotLoaded";
         for (int i = 0; i < 60 * 6; ++i) steered(h, 3420);
         auto r = h.read(a);
-        CHECK(r.phase == KILN_FLIGHT_LANDING && r.result == KILN_FLIGHT_NOT_READY && h.stops() == 0);
+        CHECK(r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY &&
+              r.velocity[0] == 0 && r.velocity[1] == 0 && r.velocity[2] == 0 && h.stops() == 0);
         body.actor_flags = kReadyBit | kFlyingBit;
         h.ray_reason = nullptr;
         for (int i = 0; i < 30; ++i) steered(h, 3420);
@@ -5228,7 +5671,7 @@ void test_landing_waits_for_a_body_that_is_not_ready() {
         CHECK(h.stops() == 1);
         body.actor_flags = 0;
         h.tick(60 * 6);
-        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        CHECK(h.read(a).phase == KILN_FLIGHT_SUSPENDED);
         body.actor_flags = kReadyBit | kGroundedBit;
         h.tick();
         CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
@@ -5248,7 +5691,8 @@ void test_landing_waits_for_a_body_that_is_not_ready() {
         body.actor_flags = kFlyingBit;
         h.ray_reason = "NotLoaded";
         for (int i = 0; i < 60 * 6; ++i) steered(h, 3421);
-        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && h.read(a).result == KILN_FLIGHT_NOT_READY);
+        CHECK(h.read(a).phase == KILN_FLIGHT_SUSPENDED && h.read(a).result == KILN_FLIGHT_NOT_READY &&
+              h.read(a).velocity[0] == 0);
         CHECK(h.fly(a, {11, -2, 0}) == KILN_FLIGHT_ACCEPTED);
         h.tick();
         CHECK(h.invoke_store(true, 3421).velocity.x == 11);
@@ -5774,12 +6218,558 @@ void test_flight_struct_sizes() {
     CHECK(h.read(a).flags & KILN_FLIGHT_READING_PIVOT);
 }
 
+// The engine's own movement of a body in one step (docs/re/flight-body.md): whole clocks of 16,666,667 ns, three at most,
+// a way of 0.5 mm or less on every axis is none, and the rest is cut to its 32.32 fixed point.
+void engine_moves(FakeEntity& body, const FlightVector& v, uint32_t clocks) {
+    const float dt = static_cast<float>(std::min(clocks, 3u) * 16'666'667e-9);
+    const float way[3]{v.x * dt, v.y * dt, v.z * dt};
+    body.velocity = v;
+    if (std::abs(way[0]) <= 0.0005f && std::abs(way[1]) <= 0.0005f && std::abs(way[2]) <= 0.0005f) return;
+    double* const at[3]{&body.position.x, &body.position.y, &body.position.z};
+    for (int i = 0; i < 3; ++i) *at[i] += std::trunc(double{way[i]} * 4294967296.0) / 4294967296.0;
+}
+
+// A mod holds a flying body at a place. Each server step runs as in the game: Kiln's Pre, then the mod reads and orders,
+// then the engine takes Kiln's velocity and moves the body by it.
+struct Held {
+    Harness h;
+    FakeEntity* body = nullptr;
+    KilnFlightAuthority a{};
+    double dt = 1.0 / 60;  // of the step that ran last
+    explicit Held(bool momentum = false) {
+        CHECK(h.register_flight());
+        body = &h.add_entity(3600);
+        body->position = {0.6, 30.2, -0.4};  // off the place it is to hold, {0, 30, 0}
+        a = flying(h, 3600, momentum ? h.momentum_profile() : h.hover_profile());
+    }
+    template <typename Order>
+    void step(uint32_t clocks, const Order& order) {
+        h.tick(1, clocks);
+        order();
+        auto wrote = h.invoke_store(false, 3600, {});
+        const FlightVector v = h.invoke_store(true, 3600, wrote.velocity).velocity;
+        dt = std::min(clocks / 60.0, 0.05);
+        engine_moves(*body, v, clocks);
+    }
+    // How far it is from `place` at most, and how far it moves in one step at most, over 60 more steps.
+    template <typename Order>
+    std::pair<double, double> shake(const KilnVec3& place, const uint32_t (&clocks)[4], const Order& order) {
+        double off = 0, moved = 0;
+        for (int i = 0; i < 200; ++i) {
+            const KilnVec3 was = body->position;
+            step(clocks[i % 4], order);
+            if (i < 140) continue;
+            off = std::max(off, apart(body->position, place));
+            moved = std::max(moved, apart(body->position, was));
+        }
+        return {off, moved};
+    }
+};
+
+// What is missing to `place` from `from`, over `seconds`, at 6 m/s at most: a mod's own way to hold a place.
+FlightVector towards(const KilnVec3& place, const KilnVec3& from, double seconds) {
+    const FlightVector v{static_cast<float>((place.x - from.x) / seconds), static_cast<float>((place.y - from.y) / seconds),
+                         static_cast<float>((place.z - from.z) / seconds)};
+    const float speed = std::hypot(v.x, v.y, v.z), part = speed > 6 ? 6 / speed : 1;
+    return {v.x * part, v.y * part, v.z * part};
+}
+
+void test_a_held_body_stands() {
+    const KilnVec3 place{0, 30, 0};
+    const uint32_t even[4]{1, 1, 1, 1};
+    {
+        // Worked out from the body's place: an order acts one step later, the last one isn't in that place yet, and the
+        // same error is corrected twice. It swings for good.
+        Held t;
+        const auto [off, moved] = t.shake(place, even, [&] { t.h.fly(t.a, towards(place, t.body->position, t.dt)); });
+        std::printf("held body, from its place: %.1f mm off, %.1f mm a step\n", off * 1000, moved * 1000);
+        CHECK(off > 0.02 && moved > 0.02);
+    }
+    // Worked out from where the body will be, in steps of one length: it stands.
+    Held t;
+    const auto [off, moved] = t.shake(place, even, [&] {
+        const auto r = t.h.read(t.a);
+        t.h.fly(t.a, towards(place, r.ahead, r.ahead_seconds));
+    });
+    std::printf("held body, from where it will be: %.3f mm off, %.3f mm a step\n", off * 1000, moved * 1000);
+    CHECK(off < 0.001 && moved < 0.001);
+}
+
+// An order that names a place: Kiln works the way out in the step that moves the body, from where it is then. It stands
+// however long the steps are.
+void test_a_place_order_holds_a_body() {
+    const KilnVec3 place{0, 30, 0};
+    const uint32_t uneven[4]{1, 3, 6, 2};
+    Held t;
+    double far_ahead = 0;
+    const auto [off, moved] = t.shake(place, uneven, [&] {
+        const auto r = t.h.read(t.a);
+        if (r.command_step) far_ahead = apart(r.ahead, place);  // where this step takes it, by the order before
+        CHECK(t.h.fly_to(t.a, place, 6) == KILN_FLIGHT_ACCEPTED);
+    });
+    std::printf("held body, by its place: %.3f mm off, %.3f mm a step\n", off * 1000, moved * 1000);
+    CHECK(off < 0.001 && moved < 0.001 && far_ahead < 0.001);
+    // The order reads back as it was given.
+    auto said = t.h.read(t.a);
+    CHECK((said.flags & KILN_FLIGHT_READING_PLACE) && apart(said.place, place) == 0 && said.max_mps == 6);
+    KilnFlightReading older{};
+    std::memset(&older, 0x5a, sizeof older);
+    older.size = offsetof(KilnFlightReading, ahead), older.flags = 0;
+    CHECK(flight_read(kOwner, &t.a, &older) == KILN_OK && !(older.flags & KILN_FLIGHT_READING_PLACE) && older.walk != 0);
+    // The engine sees it stand: the rounding of the last way is no direction.
+    CHECK(t.body->read_input_world_move().x == 0 && t.body->read_input_world_move().y == 0);
+    // An order holds for one step: without a new one the body isn't pulled to the place.
+    t.step(1, [] {});  // the last one acts
+    t.body->position = {1, 30, 0};
+    t.step(1, [] {});
+    CHECK(std::abs(t.body->velocity.x) < 0.01);
+    // A velocity order after it is a velocity again.
+    for (int i = 0; i < 2; ++i) t.step(1, [&] { CHECK(t.h.fly(t.a, {2, 0, 0}) == KILN_FLIGHT_ACCEPTED); });
+    CHECK(t.body->velocity.x == 2 && t.body->velocity.y == 0 && t.body->velocity.z == 0);
+    said = t.h.read(t.a);
+    CHECK(!(said.flags & KILN_FLIGHT_READING_PLACE) && said.place.x == 0 && said.max_mps == 0);
+    // A farther place is flown towards at the greatest speed, straight at it.
+    const KilnVec3 far{100, 30, 0};
+    for (int i = 0; i < 2; ++i) t.step(1, [&] { CHECK(t.h.fly_to(t.a, far, 6) == KILN_FLIGHT_ACCEPTED); });
+    const FlightVector v = t.body->velocity;
+    CHECK(std::abs(std::hypot(v.x, v.y, v.z) - 6) < 0.001 && v.x > 5.9f);
+    // Without one it is there after the one step.
+    for (int i = 0; i < 2; ++i) t.step(1, [&] { CHECK(t.h.fly_to(t.a, far) == KILN_FLIGHT_ACCEPTED); });
+    CHECK(apart(t.body->position, far) < 0.001);
+}
+
+// The place of an order with a pivot is the pivot's: it stays there while the body rolls and loops about it.
+void test_a_place_order_holds_the_pivot() {
+    Tilted t;
+    auto& h = t.h;
+    auto& body = *t.body;
+    h.turning.engine = [](FakeEntity& e) { e.orientation = turned(heading_of(e.orientation), 0, 0); };
+    const FlightVector point{-0.5f, 2, -1};
+    const KilnVec3 place{0.5, 31, 0.25};
+    double off = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Quat q = turned(5 * i, 3 * i, 9 * i);
+        uint32_t res = 99;
+        CHECK(h.place_order(t.a, place, 0, &res, &q, &point) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+        const uint32_t clocks = 1 + i % 6;
+        h.tick(1, clocks);
+        engine_moves(body, h.invoke_store(true, 3060).velocity, clocks);
+        if (!i) continue;
+        const float turn[4]{body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w};
+        const float from_feet[3]{point.x, point.y, point.z};
+        const FlightVector at = rotated(turn, from_feet);
+        off = std::max(off, apart({body.position.x + at.x, body.position.y + at.y, body.position.z + at.z}, place));
+        CHECK(degrees_between(body.orientation, q) < 0.01);
+    }
+    std::printf("held pivot, rolling and looping: %.3f mm off\n", off * 1000);
+    CHECK(off < 0.001);
+}
+
+void test_a_place_order_is_checked() {
+    Held t;
+    auto& h = t.h;
+    t.step(1, [] {});
+    const KilnVec3 p{1, 30, 1};
+    uint32_t res = 99;
+    constexpr uint32_t before_places = offsetof(KilnFlightVelocity, place);
+    static_assert(before_places == 104);
+    for (const uint32_t size : {before_places, uint32_t{sizeof(KilnFlightVelocity) - 1}})
+        CHECK(h.place_order(t.a, p, 6, &res, nullptr, nullptr, size) == KILN_ERR_INVALID_ARGUMENT);
+    // The velocity has no part in it: one that is set is unclear.
+    for (const FlightVector v : {FlightVector{1, 0, 0}, FlightVector{0, -1, 0}, FlightVector{0, 0, 0.001f}})
+        CHECK(h.place_order(t.a, p, 6, &res, nullptr, nullptr, sizeof(KilnFlightVelocity), v) == KILN_ERR_INVALID_ARGUMENT);
+    for (const KilnVec3& bad : {KilnVec3{NAN, 30, 0}, KilnVec3{0, INFINITY, 0}, KilnVec3{0, 30, -INFINITY}})
+        CHECK(h.place_order(t.a, bad, 6, &res) == KILN_ERR_INVALID_ARGUMENT);
+    for (const float max : {-1.0f, NAN, -INFINITY})
+        CHECK(h.place_order(t.a, p, max, &res) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(h.place_order(t.a, p, INFINITY, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    // A place no velocity reaches: the body stands.
+    t.step(1, [&] { CHECK(h.fly_to(t.a, {1e300, 30, 0}) == KILN_FLIGHT_ACCEPTED); });
+    t.step(1, [] {});
+    CHECK(t.body->velocity.x == 0 && t.body->velocity.y == 0 && t.body->velocity.z == 0);
+    // A pivot order of the size before places is still taken whole.
+    CHECK(h.pivot_order(t.a, Quat{}, {0, 1, 0}, &res, {}, before_places) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+}
+
+// What a reading says before the engine moved the body is where the body is afterwards: under orders and in the mode, in
+// short and long steps, and about a pivot.
+void test_reading_says_where_it_will_be() {
+    Held t;
+    auto& h = t.h;
+    auto& body = *t.body;
+    const uint32_t clocks[]{1, 3, 6, 2, 12};
+    for (int i = 0; i < 60; ++i) {
+        const uint32_t n = clocks[i % 5];
+        KilnFlightReading r{};
+        t.step(n, [&] {
+            r = h.read(t.a);
+            // every third step without one: the mode flies it
+            if (i % 3) CHECK(h.fly(t.a, {float(i % 7) - 3, float(i % 4) - 1, float(i % 5) - 2}) == KILN_FLIGHT_ACCEPTED);
+        });
+        CHECK((r.flags & KILN_FLIGHT_READING_AHEAD) && apart(body.position, r.ahead) < 1e-6);
+        CHECK(r.ahead_seconds == static_cast<float>(std::min(n / 60.0, 0.05)));
+        // Once the movement has run there is nothing to come.
+        const auto after = h.read(t.a);
+        CHECK((after.flags & KILN_FLIGHT_READING_AHEAD) && after.ahead_seconds == 0 && apart(after.ahead, body.position) == 0);
+    }
+    // The order of this step isn't in it: it starts to act from there.
+    h.tick();
+    const auto before = h.read(t.a);
+    CHECK(h.fly(t.a, {40, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    const auto ordered = h.read(t.a);
+    CHECK(apart(before.ahead, ordered.ahead) == 0 && before.ahead_seconds == ordered.ahead_seconds);
+    // A body the game doesn't move is where it is.
+    body.actor_flags = kFlyingBit;
+    h.tick();
+    auto r = h.read(t.a);
+    CHECK(r.result == KILN_FLIGHT_NOT_READY && (r.flags & KILN_FLIGHT_READING_AHEAD));
+    CHECK(r.ahead_seconds == 0 && apart(r.ahead, body.position) == 0);
+    body.actor_flags = kReadyBit | kFlyingBit;
+    // A caller of an older size gets what it knows of, the pivot too, and no flag for the rest.
+    uint32_t res = 99;
+    CHECK(h.pivot_order(t.a, Quat{}, {0, 1, 0}, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    KilnFlightReading older{};
+    std::memset(&older, 0x5a, sizeof older);
+    older.size = offsetof(KilnFlightReading, ahead), older.flags = 0;
+    CHECK(flight_read(kOwner, &t.a, &older) == KILN_OK && older.size == offsetof(KilnFlightReading, ahead));
+    CHECK((older.flags & KILN_FLIGHT_READING_PIVOT) && !(older.flags & KILN_FLIGHT_READING_AHEAD));
+    CHECK(older.ahead_seconds != 0 && older.reserved3 != 0);  // past the caller's size nothing is written
+}
+
+// Without a flight, and while the engine takes off by its own clip, Kiln moves no body: the reading says nothing of where
+// it will be.
+void test_reading_of_a_body_kiln_does_not_move() {
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3601);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    const auto a = h.authority_of(h.grant_lease(3601));
+    CHECK(!(h.read(a).flags & KILN_FLIGHT_READING_AHEAD));
+    const auto profile = h.hover_profile();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).phase == KILN_FLIGHT_TAKING_OFF);
+    h.tick();
+    body.action_active = true;
+    h.tick(3);
+    CHECK(h.read(a).phase == KILN_FLIGHT_TAKING_OFF && !(h.read(a).flags & KILN_FLIGHT_READING_AHEAD));
+}
+
+// The turn about a pivot moves the feet, and the reading counts it, with the rotation the step gives.
+void test_reading_counts_the_swing() {
+    Tilted t;
+    auto& h = t.h;
+    auto& body = *t.body;
+    h.turning.engine = [](FakeEntity& e) { e.orientation = turned(heading_of(e.orientation), 0, 0); };
+    const FlightVector point{-0.5f, 2, -1};
+    const auto step = [&](const Quat& q, uint32_t clocks) {
+        uint32_t res = 99;
+        CHECK(h.pivot_order(t.a, q, point, &res, {12, -3, 7}) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+        h.tick(1, clocks);
+        const auto r = h.read(t.a);
+        engine_moves(body, h.invoke_store(true, 3060).velocity, clocks);
+        CHECK((r.flags & KILN_FLIGHT_READING_AHEAD) && apart(body.position, r.ahead) < 1e-6);
+        return r;
+    };
+    step(turned(0, 0, 0), 1);
+    for (int i = 1; i <= 20; ++i) {
+        const Quat q = turned(5 * i, 3 * i, 9 * i);
+        const auto r = step(q, 1 + i % 6);
+        const Quat said{r.ahead_attitude[0], r.ahead_attitude[1], r.ahead_attitude[2], r.ahead_attitude[3]};
+        CHECK(degrees_between(said, q) < 0.01 && degrees_between(body.orientation, q) < 0.01);
+    }
+}
+
+// A place is an order for a way, not for a speed: what the body flew at in that one step isn't left to it afterwards. It
+// goes on as it flew before, or as slowly as it came to the place.
+void test_a_place_order_leaves_no_speed() {
+    const KilnVec3 place{0, 30, 0}, beside{1, 30, 0};
+    const auto speed = [](const Held& t) { return std::hypot(t.body->velocity.x, t.body->velocity.y, t.body->velocity.z); };
+    for (const bool momentum : {false, true}) {
+        // From standing, one metre in one step and no further order.
+        Held t(momentum);
+        for (int i = 0; i < 30; ++i) t.step(1, [&] { t.h.fly_to(t.a, place); });
+        t.step(1, [&] { CHECK(t.h.fly_to(t.a, beside) == KILN_FLIGHT_ACCEPTED); });
+        t.step(1, [] {});
+        CHECK(apart(t.body->position, beside) < 0.001 && speed(t) > 59);
+        double off = 0;
+        for (int i = 0; i < 60; ++i) {
+            t.step(1 + i % 3, [] {});
+            off = std::max(off, apart(t.body->position, beside));
+        }
+        std::printf("after a jump of 1 m, no further order: %.3f m off\n", off);
+        CHECK(off < 0.001);
+
+        // Followed at 10 m/s: from there the mode brakes, as after a velocity order.
+        for (const bool by_place : {true, false}) {
+            KilnVec3 at = t.body->position;
+            for (int i = 0; i < 30; ++i) {
+                at.x += 10.0 / 60;
+                t.step(1, [&] { by_place ? t.h.fly_to(t.a, at) : t.h.fly(t.a, {10, 0, 0}); });
+            }
+            t.step(1, [] {});  // the last order acts
+            CHECK(std::abs(t.body->velocity.x - 10) < 0.01);
+            t.step(1, [] {});
+            CHECK(t.body->velocity.x > 9.5f && t.body->velocity.x < 10);
+            // A correction to the side: the way it flew is left, not the side.
+            for (int i = 0; i < 2; ++i) t.step(1, [&] { t.h.fly(t.a, {10, 0, 0}); });
+            const KilnVec3 ahead = t.h.read(t.a).ahead;
+            t.step(1, [&] { t.h.fly_to(t.a, {ahead.x + 10.0 / 60, ahead.y, ahead.z + 1}); });
+            t.step(1, [] {});
+            CHECK(t.body->velocity.z > 50);
+            t.step(1, [] {});
+            CHECK(std::abs(t.body->velocity.z) < 0.01 && t.body->velocity.x > 9 && t.body->velocity.x < 10.1f);
+            for (int i = 0; i < 400; ++i) t.step(1, [] {});
+            CHECK(speed(t) < 0.01);
+        }
+    }
+}
+
+// The engine starts a body's clip anew whenever it goes over from standing to moving or back. A body held at a place that
+// creeps, in steps of uneven length, doesn't change with every step.
+void test_a_held_body_does_not_flicker() {
+    const auto changes = [](double mps, const uint32_t (&clocks)[4]) {
+        Held t;
+        KilnVec3 at{0, 30, 0};
+        const auto moves = [&] {
+            const auto v = t.body->read_input_world_move();
+            return v.x != 0 || v.y != 0 || v.z != 0;
+        };
+        for (int i = 0; i < 30; ++i) t.step(1, [&] { t.h.fly_to(t.a, at, 6); });
+        CHECK(!moves());
+        int n = 0;
+        for (int i = 0; i < 400; ++i) {
+            const bool was = moves();
+            t.step(clocks[i % 4], [&] { t.h.fly_to(t.a, at, 6); });
+            at.x += mps * t.dt;  // the target, moved by the engine in the same step
+            n += moves() != was;
+        }
+        CHECK(apart(t.body->position, at) < 0.001 + mps * 0.1);  // it follows all the same, two steps behind
+        return n;
+    };
+    const uint32_t even[4]{1, 1, 1, 1}, uneven[4]{1, 3, 1, 2};
+    for (const double mps : {0.01, 0.02, 0.05, 0.059, 0.061, 0.1, 0.15}) {
+        const int a = changes(mps, even), b = changes(mps, uneven);
+        std::printf("held body, target at %.3f m/s: %d and %d changes\n", mps, a, b);
+        CHECK(a <= 1 && b <= 1);
+    }
+    CHECK(changes(1, even) == 1 && changes(1, uneven) == 1);  // a body that really flies is told to the engine
+}
+
+// A target that moves: the place a mod reads is where it was at the end of the last step, and its order acts in the next
+// one. So the mod names where the target will be then, two steps on. A target Kiln flies says itself where the first
+// takes it.
+void test_a_place_order_follows() {
+    const auto worst = [](bool foresee, float acceleration) {
+        Held t;
+        KilnVec3 target{0, 30, 0}, was = target;
+        t.body->position = target;
+        double off = 0, speed = 8;
+        for (int i = 0; i < 240; ++i) {
+            t.step(1, [&] {
+                const double n = foresee ? 2 : 0;  // the speed of the last step, over the two to come
+                t.h.fly_to(t.a, {target.x + (target.x - was.x) * n, 30, target.z + (target.z - was.z) * n}, 40);
+            });
+            was = target;
+            target.x += speed / 60;
+            speed += (i / 60 % 2 ? -1 : 1) * acceleration / 60;  // faster for a second, slower for the next
+            if (i >= 60) off = std::max(off, apart(t.body->position, target));
+        }
+        return off;
+    };
+    const double behind = worst(false, 0), on = worst(true, 0), changing = worst(true, 10);
+    std::printf("followed target at 8 m/s: %.0f mm behind, foreseen %.3f mm, with 10 m/s2 %.1f mm\n", behind * 1000, on * 1000,
+                changing * 1000);
+    CHECK(std::abs(behind - 2 * 8.0 / 60) < 0.001);
+    CHECK(on < 0.001 && changing < 0.010);
+
+    // Both fly by Kiln, the second beside the first: where the first will be, and what it is ordered next.
+    Held t;
+    auto& second = t.h.add_entity(3602);
+    second.position = {0, 30, 2};
+    const auto b = flying(t.h, 3602, t.h.hover_profile());
+    double off = 0;
+    for (int i = 0; i < 120; ++i) {
+        t.step(1, [&] {
+            const FlightVector next{8, static_cast<float>(i % 40 < 20 ? 2 : -2), 0};
+            const auto r = t.h.read(t.a);
+            CHECK(t.h.fly(t.a, next) == KILN_FLIGHT_ACCEPTED);
+            const double s = r.ahead_seconds;
+            CHECK(t.h.fly_to(b, {r.ahead.x + next.x * s, r.ahead.y + next.y * s, r.ahead.z + 2}, 40) == KILN_FLIGHT_ACCEPTED);
+            const auto wrote = t.h.invoke_store(false, 3602, {});
+            engine_moves(second, t.h.invoke_store(true, 3602, wrote.velocity).velocity, 1);
+        });
+        if (i > 10) off = std::max(off, apart(second.position, {t.body->position.x, t.body->position.y, t.body->position.z + 2}));
+    }
+    std::printf("two flown side by side: %.3f mm off\n", off * 1000);
+    CHECK(off < 0.001);
+}
+
+// A place named while the body takes off: worked out from where the body is when it flies, at the greatest speed at most.
+void test_a_place_order_during_a_take_off() {
+    for (const bool momentum : {false, true}) for (const float max : {6.0f, 0.0f}) {
+        // At a run: the entry frame, then the first step in the air.
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3603);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 10, 0};
+        body.velocity = {5, 0, 0};
+        const auto lease = h.grant_lease(3603, KILN_CONTROL_ROLE_RIDDEN);
+        with_ground_program(h);
+        const auto a = h.authority_of(lease);
+        const auto profile = momentum ? h.momentum_profile() : h.hover_profile();
+        h.tick();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+        const KilnVec3 place{4, 13, 0};
+        CHECK(h.fly_to(a, place, max) == KILN_FLIGHT_ACCEPTED);
+        const auto step = [&](bool active) {
+            const KilnVec3 was = body.position;
+            const FlightVector v = h.invoke_store(active, 3603, {0, 0, 0}).velocity;
+            engine_moves(body, v, 1);
+            const double way = apart(body.position, was);
+            CHECK(max > 0 ? std::abs(way - 0.1) < 1e-3 : way < 5.001);
+            CHECK(apart(body.position, place) < apart(was, place) + 1e-3);
+            return way;
+        };
+        // The event waits for a step in which the engine reads it; until then the ground drive moves the body.
+        for (int i = 0; i < 4; ++i) {
+            if (i) body.position.x += 5.0 / 60;
+            forget_input(body);
+            h.tick();
+        }
+        body.actor_flags = kReadyBit | kFlyingBit;
+        step(true);
+        if (max == 0) CHECK(apart(body.position, place) < 0.001);
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        if (max > 0) step(false);
+        else engine_moves(body, h.invoke_store(false, 3603, {0, 0, 0}).velocity, 1);
+        const double left = std::hypot(body.velocity.x, body.velocity.y, body.velocity.z);
+        CHECK(max > 0 ? left < 6.001 : left < 0.05);  // there already: nothing of the 300 m/s
+        for (int i = 0; i < 60; ++i) {  // no further order: it brakes from what it flew at
+            h.tick();
+            const auto wrote = h.invoke_store(false, 3603, {});
+            engine_moves(body, h.invoke_store(true, 3603, wrote.velocity).velocity, 1);
+            CHECK(std::hypot(body.velocity.x, body.velocity.y, body.velocity.z) <= left + 0.001);
+        }
+    }
+    // By the engine's own lift, which carries the body up while the order waits.
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3604);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    const auto a = h.authority_of(h.grant_lease(3604));
+    const auto profile = h.hover_profile();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).phase == KILN_FLIGHT_TAKING_OFF);
+    CHECK(h.fly_to(a, {50, 3, 0}, 6) == KILN_FLIGHT_ACCEPTED);
+    body.action_active = true;
+    for (int i = 0; i < 90; ++i) {
+        h.tick();
+        body.position.y = 2.0 * i / 90;
+        CHECK(h.invoke_store(true, 3604).velocity.x == 99);  // the lift is the engine's
+    }
+    body.action_active = false;
+    body.actor_flags = kReadyBit | kFlyingBit;
+    h.tick();
+    const auto first = h.invoke_store(true, 3604).velocity;
+    CHECK(std::abs(std::hypot(first.x, first.y, first.z) - 6) < 0.001 && first.x > 5.9f && first.y > 0);
+}
+
+// Down at a run under orders that name places: they steer it to the touch-down, and one that ends leaves the way it had.
+void test_a_place_order_in_a_running_landing() {
+    Held t;
+    t.body->position = {0, 2, 0};
+    t.body->collider_ground_distance = 2;
+    KilnVec3 at = t.body->position;
+    const auto follow = [&](double down) {
+        at.x += 12.0 / 60, at.y -= down / 60;
+        CHECK(t.h.fly_to(t.a, at, 20) == KILN_FLIGHT_ACCEPTED);
+    };
+    for (int i = 0; i < 10; ++i) t.step(1, [&] { follow(0); });
+    CHECK(t.h.land(t.a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    for (int i = 0; i < 10; ++i) t.step(1, [&] { follow(1); });
+    CHECK(t.h.read(t.a).phase == KILN_FLIGHT_LANDING && t.h.stops() == 0);
+    CHECK(std::abs(t.body->velocity.x - 12) < 0.01 && std::abs(t.body->velocity.y + 1) < 0.01);
+    // One metre to the side in one step, then none: on at 12 m/s, and down.
+    t.step(1, [&] { at.z += 1; CHECK(t.h.fly_to(t.a, at) == KILN_FLIGHT_ACCEPTED); });
+    t.step(1, [] {});
+    CHECK(t.body->velocity.z > 50);
+    t.step(1, [] {});
+    CHECK(std::abs(t.body->velocity.x - 12) < 0.1 && std::abs(t.body->velocity.z) < 0.1 && t.body->velocity.y == -3);
+    // Settling is Kiln's: a place has to wait, as a velocity has.
+    CHECK(t.h.cancel(t.a).phase == KILN_FLIGHT_AIRBORNE);
+}
+
+// A step after a long pause: the engine moves a body by 0.05 s at most, so the greatest speed says how far it gets.
+void test_a_place_order_after_a_pause() {
+    const KilnVec3 far{400, 60, 300};
+    for (const uint32_t clocks : {3u, 60u, 60u * 30}) {
+        Held t;
+        for (int i = 0; i < 30; ++i) t.step(1, [&] { t.h.fly_to(t.a, {0, 30, 0}, 6); });
+        t.step(1, [&] { t.h.fly_to(t.a, far, 6); });
+        const KilnVec3 was = t.body->position;
+        t.step(clocks, [] {});
+        CHECK(std::abs(apart(t.body->position, was) - 0.3) < 1e-3);
+        t.step(1, [] {});
+        CHECK(apart(t.body->position, was) < 0.31);  // and it goes no farther
+        // A place that is near enough is reached in the one step, however long that is.
+        const KilnVec3 at = t.body->position, near{at.x + 0.2, at.y, at.z - 0.1};
+        t.step(1, [&] { t.h.fly_to(t.a, near, 6); });
+        t.step(clocks, [] {});
+        CHECK(apart(t.body->position, near) < 0.001);
+    }
+}
+
+// A flight that ends under a place order takes nothing with it: Kiln writes no velocity after it.
+void test_a_place_order_ends_with_the_flight() {
+    enum End { Dies, Gone, Released, Dropped, KnockedDown };
+    for (const End end : {Dies, Gone, Released, Dropped, KnockedDown}) {
+        Held t;
+        for (int i = 0; i < 10; ++i) t.step(1, [&] { t.h.fly_to(t.a, {0, 30, 0}, 6); });
+        t.h.tick();
+        t.h.invoke_store(true, 3600);
+        CHECK(t.h.fly_to(t.a, {400, 30, 0}) == KILN_FLIGHT_ACCEPTED);
+        switch (end) {
+            case Dies: t.body->actor_flags = kReadyBit | kFlyingBit | kDeadBit; break;
+            case Gone: t.body->exists = false; break;
+            case Released: CHECK(t.h.broker.release(kOwner, t.a.lease) == KILN_OK); break;
+            case Dropped: CHECK(t.h.land(t.a, KILN_LAND_DROP).refusal == KILN_LANDING_OK); break;
+            case KnockedDown: t.body->actor_flags = kReadyBit; break;
+        }
+        for (int i = 0; i < 5; ++i) {
+            t.h.tick();
+            CHECK(t.h.invoke_store(true, 3600).velocity.x == 99 && t.h.invoke_store(false, 3600).velocity.x == 99);
+            CHECK(!t.h.available_reading(t.a));
+        }
+    }
+}
+
+// The reading says where the engine really leaves the body: a way of 0.5 mm or less on every axis is none, and in the step
+// that sends the stop event the engine flies the body by itself.
+void test_reading_knows_the_engines_steps() {
+    Held t;
+    for (const FlightVector& v : {FlightVector{0.02f, 0, 0}, FlightVector{0.029f, -0.029f, 0.029f}, FlightVector{0.031f, 0, 0},
+                                  FlightVector{0.01f, 0.2f, 0}}) {
+        for (int i = 0; i < 3; ++i) {
+            KilnFlightReading r{};
+            t.step(1, [&] { r = t.h.read(t.a); CHECK(t.h.fly(t.a, v) == KILN_FLIGHT_ACCEPTED); });
+            CHECK((r.flags & KILN_FLIGHT_READING_AHEAD) && r.ahead_seconds > 0 && apart(r.ahead, t.body->position) < 1e-6);
+        }
+    }
+    CHECK(t.h.land(t.a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+    t.h.tick(1, 1, false);  // before the programs run: the mods' turn
+    CHECK(!t.h.available_reading(t.a));
+}
+
 }  // namespace
 
 int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
     test_hover_momentum_and_profiles();
+    test_take_off_takes_the_creatures_own_speed();
     test_open_ceiling_needs_no_ground();
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();
@@ -5789,6 +6779,9 @@ int main() {
     test_landing_requires_current_evidence();
     test_player_flight_switch_and_limits();
     test_velocity_orders();
+    test_ground_order_on_level_and_uneven_ground();
+    test_ground_order_stops();
+    test_ground_order_to_a_place_and_with_an_attitude();
     test_readings();
     test_take_off_entry();
     test_take_off_while_the_lease_waits();
@@ -5811,6 +6804,7 @@ int main() {
     test_attitude_written_with_orders();
     test_attitude_input();
     test_attitude_levelled();
+    test_attitude_held_between_orders();
     test_attitude_levelled_after_the_end();
     test_attitude_from_the_stop_event();
     test_attitude_only_in_the_air();
@@ -5831,6 +6825,7 @@ int main() {
     test_flight_contact_missing();
     test_flight_struct_sizes();
     test_take_off_breaks_a_landing_off();
+    test_default_limits_are_the_creatures_own_speed();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
     test_running_take_off_without_its_event();
@@ -5840,6 +6835,7 @@ int main() {
     test_take_off_out_of_the_water();
     test_drop();
     test_flight_waits_for_a_body_that_is_not_ready();
+    test_flight_suspended_when_world_collider_not_ready();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();
     test_many_flyers_share_the_query();
@@ -5857,6 +6853,21 @@ int main() {
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();
+    test_a_held_body_stands();
+    test_reading_says_where_it_will_be();
+    test_reading_of_a_body_kiln_does_not_move();
+    test_reading_counts_the_swing();
+    test_a_place_order_leaves_no_speed();
+    test_a_held_body_does_not_flicker();
+    test_a_place_order_follows();
+    test_a_place_order_during_a_take_off();
+    test_a_place_order_in_a_running_landing();
+    test_a_place_order_after_a_pause();
+    test_a_place_order_ends_with_the_flight();
+    test_reading_knows_the_engines_steps();
+    test_a_place_order_holds_a_body();
+    test_a_place_order_holds_the_pivot();
+    test_a_place_order_is_checked();
     std::printf("creature_control flight runtime: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

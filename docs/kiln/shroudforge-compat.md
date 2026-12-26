@@ -87,6 +87,46 @@ own native code ends that call and turns off only that mod's native functions, a
 `0bf45e82` (on `ba7f090a`, KR-2QZ6): the runtime's start never starts ShroudForge's Updater controller (`d2d07570`), so
 a standalone ShroudForge's Updater beside Kiln no longer queues, by itself, an update that puts its own loader back. The
 standalone Modloader window's Updates page (its own `shroudforge.exe`) still asks that Updater when the player clicks.
+The patch after 0.2.0-dev.33.29 pins `6bd66fdf` (branch `kiln-bugs-sf-3330`, on `0bf45e82`): the change journal checks
+its 3 s budget before each resource so it stops inside a package too, marks cut packages `truncated`, bounds its
+`finish` pass to resources an earlier package is named on, and truncates an earlier package if `unattributed` overflows
+4096 entries and drops one of its resources (`d47c42f3`, `d372872d`, KR-MYH9); and while Kiln hosts this runtime
+(`kiln-shroudforge.dll` loaded, own module not standalone `dbghelp.dll`), it guards `update-queue.json` at startup, via
+a stat-cached non-blocking check every 1.5 s during play, and at exit: cancelling active standalone system/installer
+(`install-latest`, `install-staged`) update runs (deferring while a non-cancellable step is installing), cancelling only
+the system item(s) in mixed runs so mod/modpack/schematic/uninstall/maintenance installs continue untouched, dropping
+unowned queued system/installer entries and orphaned staged files when no worker runs, and writing one atomic localized
+warning notice into `state.json` `events` (preserving damaged or locked `state.json`) so the unchanged standalone
+`shroudforge.exe` window tells the player Kiln keeps ShroudForge up to date (`c5d91bf1`, `6bd66fdf`, KR-2QZ6).
+The `pass-ahead` lane pins `71b74c42` (branch `kiln-pass-ahead`, on `6bd66fdf`): adds deterministic resource-id commit
+order (`57e66dc1`), optional C exports `shroudforge_prepare_ahead` (runs the exact startup asset pass outside the
+game for client or server with cooperative cancellation, busy checks, hosted migrations only, and failure recovery) and
+`shroudforge_set_pass_progress` (live per-mod `n of m` progress callback for `shroudforge_prepare_startup`, `2ad65aab`),
+and stage/state cleanup on cooperative cancel so `state.json` never stays on `preparing` (`71b74c42`). On real client
+and server archives, `.kfc_resources` and `.dat` files are byte-identical to a normal start and `.kfc` is semantically
+identical (upstream `kfc-parser` varies `.kfc` hash-map layout between runs of normal start as well; `prepared_stamp`
+binds to the pass's `.kfc` so the next start reuses it unchanged).
+The `sf-settings-newer` lane pins `aa76c05e` (branch `kiln-settings-newer`, on `71b74c42`): a settings file another
+ShroudForge wrote never stops the mods, nor does one that cannot be written; `shroudforge_prepare_ahead` only reads it,
+without the migrations; a byte order mark in it or in a mod's JSON and Lua files is skipped (section 11c).
+The `sf-guards` lane pins `65316aaa` (branch `kiln-guards`, on `aa76c05e`): the runtime's exception guards are in
+`kfc-runtime.dll` again. clang-cl puts a handler over the calls written in a `__try` and over nothing else, so a guard
+around a copy, a pointer read or an Interlocked operation was left out without a warning (Microsoft's compiler, which
+upstream builds with, covers those too). A read of memory the game had given back then stopped every ShroudForge mod
+until the next start (player report KR-RDEN: a copy of more than 8 KiB, 2 KiB on an older processor, that met a page
+that was gone, 7 s after the start; most likely the search for the game's component registry, the only copy of that size
+in the main menu). Every guarded body now works through calls (`modules/game-runtime/native/guarded_access.h`, `__declspec(noinline)`), and
+`kiln/build.sh` runs `kiln/check-guards.py`, which stops the build when a listed guarded function has no handler in the
+built DLL or a `__try` touches memory itself. `/EHa` was not taken: with clang-cl it makes `catch (...)` take memory
+faults in some functions and not in others. `kiln/native/tests/guard_test.cpp` (built as `kfc-runtime-test-guards`, run
+under Wine) drives the copies, output pointers, scene locks, game calls and the registry search over memory that is not
+there; not yet seen in a real game. The first fault each guard takes is one line in kiln.log ("Mods loop" below), from the
+optional export `KfcRuntimeNextGuardFault` (`kiln/abi/guard_fault.h`).
+The `sf-steam-stop` lane pins `6940c74b` (branch `kiln`, on `65316aaa`): no ShroudForge call into Steam while or after the game
+closes it. Its network threads asked Steam again and again, and a dedicated server that was stopped at such a moment ended with
+code 1 (`BWrite failed`, `Fatal assert`, last step `Init_Steamworks`; 3 of 6 stops in our lab, 0 of 6 with the repair). The game's
+import of `SteamGameServer_Shutdown` and `SteamAPI_Shutdown` now goes through ShroudForge (`modules/transport/native/steam_close.h`),
+which refuses new calls, waits at most 2 s for one that runs, and then closes Steam. kiln.log says at the start whether that is watched.
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -95,7 +135,7 @@ standalone Modloader window's Updates page (its own `shroudforge.exe`) still ask
 | Entry | the game imports `dbghelp.dll` (`MiniDumpWriteDump`) and `DINPUT8.dll` (`DirectInput8Create`), client and server (import tables of `enshrouded.exe` 26430625 and `enshrouded_server.exe` 26430253). It does not import `winmm.dll`. | SF ships three DLLs in the game folder. `dbghelp.dll` and `dinput8.dll` come from kfc-parser's `dbghelp-proxy`/`dinput8-proxy` crates (EML's proxies, GPL-3) with `mod-loader-bridge`. Each reads `shroudforge/config/modloader-config.json` `"modloader"` (`"shroudforge"`, the default, or `"eml"`) and, for ShroudForge, does `LoadLibraryW(<game>\winmm.dll)` (`kfc-parser/crates/mod-loader-bridge/src/lib.rs`). |
 | Bootstrap | `modules/entrypoints/windows-bootstrap/` → `winmm.dll` (SF's own C++, MIT) | `DllMain`: only in `enshrouded.exe`/`enshrouded_server.exe`. It installs the **startup gate**: the exe's 14 entry bytes become `jmp [rip] → Run`, the same technique as Kiln's gate, which was taken from here. It also starts a thread. `Run` (main thread, at the entry) waits until preparation is done, puts the bytes back and jumps. |
 | Preparation thread | `runtime_lifecycle.cpp` | It waits for the gate, writes a log banner and runs the startup update check (`shroudforge-updater.exe --startup-check`, up to 45 s, skipped when the updater is missing or the module is off). On the client it starts the Debug Console, the Modloader window and the World Editor window (`shroudforge.exe --debug-console / --module-ui / --world-editor-ui`). Then it loads `shroudforge/shroudforge-runtime.dll` and calls `shroudforge_prepare_startup(root)`: startup asset mods (`patch` capability) that write game files with a backup, plus the DLL Manager plan. Next it calls `EcsRuntime::Initialize` (`kfc-runtime.dll`, `KfcRuntimeInitialize`). After that it **releases the entry**. |
-| Mods loop | same | `shroudforge_create(root)`, then every 16 ms on SF's own thread: `KfcRuntimeTick()` and `shroudforge_update(handle, dt)`. A heartbeat file goes to `shroudforge/runtime/heartbeat.json`. If a call faults or `shroudforge_update` returns false, the runtime stops (the game runs on): kiln.log says which call, how (the exception code and `module+offset`, or false: a Rust panic, which ShroudForge logs on an `[E] [runtime]` line), what ShroudForge's update was in (`shroudforge_kiln_update_step`), and `kiln/state/shroudforge.json` keeps it as `failure` (0.2.0-dev.33.18, KR-4HAR). A fault in one mod's own native code (a native function its Lua code calls, or its DLL's init) no longer gets that far: the fork ends that call and turns off only that mod's native functions, with one line naming the mod, the function, the DLL and the offset; `shroudforge.native.call` gives the mod's Lua nil and that error. A fault in ShroudForge's own code (a host function the DLL called), a stack overflow, a corrupt heap or a fail-fast still stops the runtime here. At exit: `shroudforge_destroy`, `KfcRuntimeShutdown`, then the pending update is installed (updater, after the game exits). |
+| Mods loop | same | `shroudforge_create(root)`, then every 16 ms on SF's own thread: `KfcRuntimeTick()` and `shroudforge_update(handle, dt)`. A heartbeat file goes to `shroudforge/runtime/heartbeat.json`. If a call faults or `shroudforge_update` returns false, the runtime stops (the game runs on): kiln.log says which call, how (the exception code and `module+offset`, or false: a Rust panic, which ShroudForge logs on an `[E] [runtime]` line), what ShroudForge's update was in (`shroudforge_kiln_update_step`), and `kiln/state/shroudforge.json` keeps it as `failure` (0.2.0-dev.33.18, KR-4HAR). A fault in one mod's own native code (a native function its Lua code calls, or its DLL's init) no longer gets that far: the fork ends that call and turns off only that mod's native functions, with one line naming the mod, the function, the DLL and the offset; `shroudforge.native.call` gives the mod's Lua nil and that error. A fault in ShroudForge's own code (a host function the DLL called), a stack overflow, a corrupt heap or a fail-fast still stops the runtime here. A fault the native runtime's own guards took stops nothing; since 0.2.0-dev.33.34 kiln.log has one line per guard and session for it: an information line ("ShroudForge's native runtime met memory that is no longer there and runs on") for the runtime's own reads and writes, a warning ("a game function ShroudForge's native runtime called failed") for a call into the game, both with the exception, `module+offset` and the guard's name. At exit: `shroudforge_destroy`, `KfcRuntimeShutdown`, then the pending update is installed (updater, after the game exits). |
 | Native runtime | `modules/game-runtime/native/` → `kfc-runtime.dll` (C++, MIT; zydis, nlohmann) | It needs an exact-image **game profile** (`shroudforge/runtime/profiles/enshrouded/{client,server}/<build>.json`, data that updates with SF; beta profiles are derived from the cached previous exe). It reads the engine's registries, ECS storage, named services and the ResourceService through memory reads with validation. Writes are guarded data writes with readback. **Code hooks**: `EngineHooks::Install()` runs only for an "execution profile", which needs the legacy `ecsLayout` + `hooks` keys (`select_game_profile.cpp:31`). Every KFC4 profile (client 25966634 through 26430625, server 25988414 through 26430253) has neither, so **on current builds SF installs no inline code hooks**. Its only code patch is the temporary startup gate on the entry point. Confirmed in the lab: `execution_profile=missing-or-ambiguous-profile game_thread=unavailable`. |
 | DLL Manager | `mod-runtime/native_dlls.rs`, `modloader/dll_manager.rs` | Native DLL mods in `mods/<folder>/` (approved per folder) and `<game>/dinput8-chain.ini` (EMF's chain file) load on an "sf-native-dlls" worker during preparation. DirectInput providers need SF's `dinput8.dll` (`ShroudforgeSetDinput8Provider`). |
 | Network | `modules/transport` | Steam Networking Messages: a session-request handler and channel 65535 for health probes. It never pumps Steam callbacks. |
@@ -174,10 +214,12 @@ In Wine, SF's own tests pass: `bundled_lua` 3/3 and `survival` 1/1. Kiln's `tool
 `tools/release/release.sh` exports and ships its source (`tools/release/lib/sf-source.sh`) and appends its notice.
 
 **The pass's change journal** (since 0.2.0-dev.32; fork branch `dev32/review-j3` at `6e01cd74`: `24496270` of
-`dev32/j3-shroudforge-registries`, on top of `6cf01443`, and the review's two commits, the digest and the budget; `kiln/README.md` "The pass's
-change journal"): after each package's entrypoint the pass compares the resources
-it edited with what they held before (as the commit encodes them; at most 3 s of encoding and comparing per pass, then
-the rest is neither encoded nor compared for it and is recorded as no package's) and writes
+`dev32/j3-shroudforge-registries`, on top of `6cf01443`, and the review's two commits, the digest and the budget;
+updated in `d47c42f3` for KR-MYH9; `kiln/README.md` "The pass's change journal"): after each package's entrypoint the
+pass compares the resources it edited with what they held before (as the commit encodes them; each resource is encoded
+lazily and the 3 s budget is checked before every resource, stopping inside a package too so a single large package
+cannot overrun it; the cut package and later ones say `truncated`, and at the pass's end `finish` encodes only what an
+earlier package is named on for at most one more budget, listing the rest whole in `unattributed`) and writes
 `<stem>.kfc.change-journal.json` beside its record of the pass: per package, the members it changed at their published
 places, its creations and contents, and the packages the retry ran without, as Kiln's change journal format 2 bound to
 the published `<stem>.kfc`'s SHA-256, each package with the digest of its files (`contentSha256`: the files the pass
@@ -649,7 +691,9 @@ are validated before preparation. The `kiln.eml` v2 reservation prevents two sta
    the presence of bundled binaries alone leaves EML-only installs with kiln-eml.
 3. Try the preferred runtime pair and then the other pair. Validate versions, paths, exports and native ABI before
    startup side effects. Copy missing bundled game profiles using checked paths.
-4. Reserve the EML writer through `stand_aside` while collection is open, then call startup preparation synchronously.
+4. Reserve the EML writer through `stand_aside` while collection is open, then call startup preparation synchronously
+   inside a `kiln.progress` task (`src/startup_wait.h`: indeterminate bar in the launcher's eleven languages by Windows'
+   display language; the core shows the window only after 2 s, so a start that reuses the last pass shows none, KR-MYH9).
    Old/incompatible EML tables or an already-finished EML writer make SF refuse preparation. When SF owns startup,
    EML packages use SF's configured mods folder; Kiln-only EML profile/private-root folders are not forwarded.
 5. Initialize the native runtime. Failed native initialization disables ticking and cleans up the provider. On early
@@ -659,7 +703,17 @@ are validated before preparation. The `kiln.eml` v2 reservation prevents two sta
 6. On a writer thread next to the loop, every 2 s: mirror SF's log and publish heartbeat/status. The adapter skips SF's bootstrap update check/pending-update install
    and Debug Console. Since 0.2.0-dev.33.25 (fork `d2d07570`, KR-2QZ6) SF's own exported preparation no longer starts
    its config controller either: next to Kiln that is a standalone ShroudForge's own Updater, whose queued system update
-   put SF's own loader (1.8.5: `dbghelp.dll`) back in the game folder.
+   put SF's own loader (1.8.5: `dbghelp.dll`) back in the game folder. Since fork `6bd66fdf` (KR-2QZ6) the hosted
+   runtime (active only when `kiln-shroudforge.dll` is loaded and this module is not standalone `dbghelp.dll`) also
+   guards `shroudforge/updates/update-queue.json` at startup, via a stat-cached non-blocking check every 1.5 s during
+   play, and at exit (`kiln_system_update_guard.rs`): it cancels active standalone system/installer update runs
+   (deferring while a non-cancellable step is installing), cancels only system items in mixed runs so
+   mod/modpack/schematic/uninstall/maintenance installs continue untouched, drops unowned queued system/installer
+   (`install-latest`, `install-staged`) entries and orphaned staged files when no worker runs, and writes one atomic
+   localized warning notice into `state.json` `events` (preserving damaged or locked `state.json`) for the unchanged
+   standalone `shroudforge.exe` window. If standalone `shroudforge.exe` installs `dbghelp.dll` while the game is
+   closed, Kiln Doctor's check before Play and the Doctor page catch `outside-loader-shroudforge` (and `kiln-files`,
+   naming ShroudForge's Updater when `dinput8.dll` was moved to its recycle bin) and offer to set it aside.
 
 Startup preparation and SF's loop can run when the build policy allows mods, even if Kiln then goes idle for lack of
 symbol definitions: the adapter uses SF's own exact-build profiles and needs no Kiln hook. A declined unverified start
@@ -1750,6 +1804,41 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
 - **EML v1 Lua packages.** Nothing from 1.8.3 to 1.8.5 changes how ShroudForge starts them: they still run in the
   startup asset pass only, never as runtime mods, so `Runtime mod initialized` lines name only ShroudForge's own runtime
   mods. (1.8.6, dev builds only so far, does not change that either.)
+
+## 11c. A settings file a newer ShroudForge left (player report, 2026-12-23)
+
+A player tried ShroudForge's 1.9.0 test build and came back to Kiln. `shroudforge/config/modloader-config.json` kept
+`general.discordRichPresence`, ShroudForge 1.8.5 checks that file against its own schema, and every start failed
+("pregame phase failed: shroudforge: /general: Additional properties are not allowed"): no ShroudForge mod loaded, and
+no EML mod ShroudForge runs.
+
+Kiln's bundled runtime now takes what it knows of the file and goes on (the fork's `kiln/README.md`, "A settings file
+another ShroudForge wrote"): unknown keys are ignored at any depth, a value it cannot take counts as not set, a file
+that is no JSON object counts as absent and is kept as `modloader-config.json.broken`, and every write keeps what was
+ignored. ShroudForge's log (mirrored in `kiln.log`) names the running release and the ignored keys once per release and
+set of keys. The game's start says it, not the helper that prepares the files before the start: that one runs before
+`kiln.log` follows ShroudForge's log, and it leaves the settings file alone.
+
+The same start also failed when Windows PowerShell's `-Encoding UTF8` had put a byte order mark in front of the settings
+file (Windows, 2026-12-23). It is skipped now, there and in a mod's `mod.json`, `extended.mod.json`, locale files and
+Lua files, where it left out that one mod. A settings file that cannot be written is used as it is, with a warning.
+
+What else 1.9.0 leaves, compared with 1.8.5's readers:
+
+- `state.json` has the same schema, and 1.9.0 writes no section 1.8.5 does not know. Its `runtime` and `catalog`
+  sections carry new fields, which are not checked.
+- `extended.mod.json` (each mod's switch and settings) has the same schema. `mod.json` allows the same or more here.
+- The clean copies of the game files: a copy 1.9.0 replaced is judged by the baseline check, which takes a new one.
+- A client setup other than the default points `paths.mods` into `shroudforge/client-profiles/<id>/mods`. Kiln reads
+  that folder and leaves the path as 1.9.0 wrote it.
+
+Not covered: the Modloader window Kiln opens and "Use my installed ShroudForge" run the player's own upstream build,
+which reads the file with its own rules. Three files still stop a start when they are damaged: a `state.json` that is
+not JSON, a `config/compatibility/rules.json` that is no valid rule file (no ShroudForge version is known to leave
+either), and a settings file that Kiln may not read, whose settings defaults must not replace.
+
+The launcher also names a Kiln mod and a ShroudForge mod of the same id that are both on while ShroudForge runs
+(`kiln-manage` `shroudforge_twins`): the mod would work twice. It switches nothing off.
 
 ## 12. Kiln's interpreter (kiln mode): the release hold and its guided checks
 

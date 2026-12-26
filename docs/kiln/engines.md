@@ -370,8 +370,10 @@ engines' mods") and 5.8.
   MiB). `.rar` needs a tool that is already on the PC (`unrar`, `7zz`/`7z`, `bsdtar`, Windows' `tar.exe`), found by
   absolute path, started with an empty private working folder, stopped when its output passes the import limits, and its
   output is checked like a folder; without one the reason says "Extract this .rar first, then drop the folder".
-  Archives obey the zip limits (10,000 entries, 32 levels, 512 MiB per file, 1 GiB, no links, no `..`); a modpack must
-  be a `.zip`.
+  Imports allow 10,000 entries, 32 levels and 64 GiB per file. Links and `..` are refused. A folder may contain
+  128 GiB in all. An archive may expand to 128 times its packed size, with a minimum allowance of 4 GiB and
+  a maximum of 128 GiB. Kiln checks free space as well. A RAR extractor has ten minutes plus one second per
+  8 MiB of the archive. A server modpack must be a `.zip`.
 - **Library.** `engines::builtin_loaders` registers `engine_mods::import_engine_mod` for every engine kind: `eml`,
   `shroudforge`, `set`, `greeneye`, `flame`, `shroudtopia`, `enshwick`, `shroudlink` and `ember`
   (`engine_mods::IMPORTED`). The item goes to `library/<kind>/<id>/<version>+<hash8>/` with its kdh1, like a Kiln
@@ -400,8 +402,8 @@ engines' mods") and 5.8.
   place when Ember ships; `engine_mods::runs_yet` is false for `ember`, and the launcher says so on the Library,
   the profile's Engines tab and the Deck.
   Folder and archive imports refuse symlinks, including hidden links and Windows reparse points: Wine's plugins
-  cannot read file symlinks. The same bounded import rules apply as for Kiln mods (512 MiB per file, 1 GiB total,
-  10,000 entries, 32 levels; ZIP64 refused). An id that is no Kiln id gets a Kiln id and its own stays in the import
+  cannot read file symlinks. The same import limits apply as above, including 512 MiB for a loose DLL or ASI
+  inspected in memory. ZIP64 is supported. An id that is no Kiln id gets a Kiln id and its own stays in the import
   record (above); an empty id, or one with control characters, is refused; missing ids use the normalized name. Versions are canonical semantic versions, `0.0.0` when
   absent, or a `0.0.0` prerelease for engine versions that are not semantic versions (`0.0.0-beta`, with an
   `import-` prefix when needed to make the prerelease valid, such as `0.0.0-import-001`).
@@ -422,8 +424,24 @@ engines' mods") and 5.8.
   receipt in `kiln/state/library-placements.json`, with the recorded file inventory still matching (ShroudForge's
   enabled switch and setting values may change, and so may the default `targets` ShroudForge's own in-game menu adds
   to a file without one). A marker alone never grants deletion or replacement rights;
-  older marker-only copies and folders changed by the player are left alone. Replacement is staged beside the
+  older marker-only copies and folders whose marker is not Kiln's are left alone. Replacement is staged beside the
   destination and rolls the previous copy back if placement fails. Activation is refused while the game runs.
+- **A copy that lost a file, or whose file the player changed** (KR-8NA2: a missing
+  `THIRD-PARTY-NOTICES.txt` held every later profile change, "managed copy changed"). A missing file is nobody's change:
+  each activation writes it back with the bytes Kiln placed, from the Library entry (or the add-on), proven by the
+  receipt's hash, and says which; a marker alone gone is written again. When the Library no longer has it, the copy
+  is still updated and removed. A changed file (a settings file is none of these) stays as it is while the copy stays:
+  the activation names it in `retained`. Before Kiln replaces or removes the copy (another version or build, the mod
+  switched off or gone), it keeps the changed file as `<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/` (a recovery
+  copy, never carried back), says so, and goes on; XHL-Core's copies in `kiln/chain/` do the same. A game-folder copy
+  holding code the player added (a DLL or Lua file of their own) stays as it is: it is none of Kiln's files, and would
+  stop running without the folder. Stopping to manage the game (Deactivate, uninstall) keeps a changed folder where it
+  is, as before.
+- **A ShroudForge or EML copy the player replaced by hand** (KR-64BE: hand-replaced copies stayed
+  switched off without a word). When Kiln keeps a folder where it placed a copy because the player replaced it by hand
+  or changed it, ShroudForge's `enabled` switch in that folder still follows the profile (or `retained` says why it was
+  left as it is: another mod id, an unreadable manifest, or another side). Kiln's own copy (its marker is still there)
+  whose switch file says off is left off and named instead.
 - **A ShroudForge mod that is an XHL-Core plugin too** (0.2.0-dev.29.18; Building Tools for ShroudForge: its DLL and
   XHL-Core's `native-plugin.ini`, which ShroudForge's DLL manager also reads). ShroudForge's switch does not stop
   XHL-Core: XHL-Core 2.1.0 opens `<mods>\<folder>\native-plugin.ini` in every folder of `mods/` and loads the DLL it
@@ -559,11 +577,11 @@ engines' mods") and 5.8.
     written: Kiln never replaces a file it could not keep whole. A Library-run mod (not in Copy mode) is shown
     read-only: its Library entry stays as imported, so there is nothing else to reset. ShroudForge's startup pass reads
     the mods' folders, so the next start after a change runs it again once (a longer start; it is expected).
-  - *A ShroudForge mod's changed `config.txt` holds back its updates.* ShroudForge keeps its settings in
+  - *A ShroudForge mod's changed `config.txt` is not carried to the next version.* ShroudForge keeps its settings in
     `extended.mod.json`, so placement counts a ShroudForge mod's `config.txt` as one of the package's files: a copy of
-    Kiln's whose `config.txt` the player changed is left as it is ("managed copy changed") and the next version is not
-    placed over it. "Use the package's default" (against the package of the copy's own version) makes the copy Kiln's
-    again, and the next activation places the update; the player's file waits as a `.kept-N`.
+    Kiln's whose `config.txt` the player changed shows as "managed copy changed" while it stays. An update (or switching
+    the mod's copy out) keeps the player's file as a `.kept-N` and goes on (before, the update waited
+    until "Use the package's default" made the copy Kiln's again).
 - **Status.** `engine_mods::status`: `kiln/state/{emf,eml,shroudforge,greeneye,flame,shroudtopia,set,enshwick,shroudlink,ember,dllmod}.json`; missing files
   mean the plugin has not run yet, while unreadable, invalid or symlinked files report an error.
 - **Shared archive backups.** `engine_mods::eml_backup` reports whether `<exe>.kfc` differs from `<exe>.kfc.bak`,

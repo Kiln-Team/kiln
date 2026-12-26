@@ -33,6 +33,7 @@ KilnContentValue decode(const Field& f, const uint8_t* b) {  // whole numbers (t
 std::map<uintptr_t, std::array<uint8_t, 16>> originals;
 bool store_original(uintptr_t p, uint8_t n, uint8_t* out) { const auto it = originals.find(p); if (it == originals.end()) return false; std::memcpy(out, it->second.data(), n); return true; }
 bool store_below_registry(uintptr_t, uint8_t, uint8_t*) { return false; }  // attr-gear: no layers here (memory as it is)
+void store_originals(uintptr_t, size_t, uint8_t*) {}  // a buff clone's own lists (gamedata_packs.cpp): no buff clones here
 // A pack's config add (pack_added_configs): Kiln's near memory is the arena past the resource; the store writes a layer at once and
 // keeps what it replaced, as store_original gives it.
 uint8_t* near_next = nullptr;
@@ -44,6 +45,7 @@ void* near_alloc(uintptr_t, size_t n) {
     near_next += n;
     return std::memset(p, 0, n);
 }
+void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { return near_alloc(target, n); }
 bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t addr, uint8_t n, const uint8_t* bytes, const std::string&) {
     if (!originals.count(addr)) std::memcpy(originals[addr].data(), reinterpret_cast<const void*>(addr), n);
     std::memcpy(reinterpret_cast<void*>(addr), bytes, n);

@@ -26,15 +26,12 @@ namespace kmk {
 
 constexpr uint32_t kRoleServer = 0, kRoleClient = 1;
 
-// Count limits (chapter 04 §4.5). Local records have none since 0.2.0-dev.32.24 (kiln#142: 128 per namespace, 512 in the
-// process and 1024 with received ones before; the owner's rule: no Kiln-side limits). Received records keep what kiln:markers
-// v1 can carry (kReceivedRecords in store.cpp: a snapshot holds 512) and what every deployed receiver checks a server
-// against (128 per namespace): a server sends no more (server.h).
+// Count limits (chapter 04 §4.5). Local records have none since 0.2.0-dev.32.24 (kiln#142); distinct namespaces,
+// local follows, and pending changes also have no Kiln-side caps (ledger_, local_follows_, and queue_ grow as needed;
+// anchors.h still keeps its fixed watch table). Received records keep what kiln:markers v1 can carry (kReceivedRecords
+// in store.cpp: a snapshot holds 512) and what every deployed receiver checks a server against (128 per namespace):
+// a server sends no more (server.h).
 constexpr uint32_t kReceivedPerNamespace = 128;  // received records per namespace (the server's kPerPublisherSent)
-constexpr uint32_t kNamespaces = 64;            // distinct namespaces ever bound in the process (the ledger)
-constexpr uint32_t kPendingPerPublisher = 64;   // accepted changes of one publisher waiting for its dispatch
-constexpr uint32_t kPendingPerRole = 256;       // ... of all publishers of a role
-constexpr uint32_t kLocalFollows = 128;         // local records that follow an entity
 
 // What may be offered now; written by the glue (rows built, the client gate, sigdb), read without the lock.
 struct Switches {
@@ -68,7 +65,7 @@ struct Record {
     uint32_t text_style = 0;
     uint8_t show_icon = 1;
     uint32_t appearance = 0, shape = 0;
-    float bar = 0;
+    float bar = 0, scale = 0, map_scale = 0;
     KilnHandle image = 0;
     std::string_view text;  // interned (arena), or the caller's bytes before commit
     uint64_t follow = 0;    // the followed incarnation (the anchors' watch serial, never reused); 0 = fixed at x, y, z
@@ -77,7 +74,8 @@ struct Record {
         return surfaces == o.surfaces && x == o.x && y == o.y && z == o.z && height == o.height && max_distance == o.max_distance &&
                icon == o.icon && rgba == o.rgba && priority == o.priority && label_mode == o.label_mode && text == o.text &&
                follow == o.follow && text_style == o.text_style && show_icon == o.show_icon &&
-               appearance == o.appearance && bar == o.bar && image == o.image && shape == o.shape;
+               appearance == o.appearance && bar == o.bar && image == o.image && shape == o.shape && scale == o.scale &&
+               map_scale == o.map_scale;
     }
 };
 
@@ -116,7 +114,7 @@ struct ReadRow {
 
 // The spec's own rules (chapter 04 §4.5 schema) for any store (local or the server layers): nullptr when it is valid;
 // `out` then holds the normalized record (its text still the caller's bytes) and `key` the key.
-const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key);
+const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted = nullptr);
 
 // One received record as the receiver hands it to the store (wire v1, the link part). rec.text is the receiver's bytes
 // until the store interns it.
@@ -176,8 +174,7 @@ public:
     // ---- the server layers' notes (the link part, server role) ----
     // The bound publisher of `owner`: its namespace and generation. False when it is not bound.
     bool publisher(KilnOwner owner, std::string* ns, uint64_t* generation) const;
-    // Queues one server logical change (role 0) of a bound publisher. counted: it takes a pending slot (an API call),
-    // false and *why when the publisher's or the role's limit is reached (nothing queued then).
+    // Queues one server logical change (role 0) of a bound publisher. False and *why when the owner is not bound.
     bool server_change(KilnOwner owner, uint32_t kind, uint32_t audience, uint32_t recipient, uint64_t peer_generation, std::string_view key,
                        uint32_t affected, uint32_t cause, bool counted, const char** why);
 

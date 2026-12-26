@@ -9,6 +9,7 @@
 //   content.cpp    boot, tick, the C table
 // Evidence and layouts: docs/re/content.md.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -125,8 +126,14 @@ bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value);
 // and why it reserves at boot, is nearmem.h; a failure is logged there with what the scan saw.
 void near_alloc_boot();  // at boot, before the game fills the address space near its resources
 void* near_alloc(uintptr_t target, size_t n);
+// The same, but within that distance of every address from `lo` to `hi` too when there is such a place: for memory that points
+// at several places, or is pointed at from them. When there is none, what near_alloc(target, n) gives: check every offset.
+void* near_alloc_between(uintptr_t target, uintptr_t lo, uintptr_t hi, size_t n);
 void near_alloc_add(uintptr_t base, size_t size);  // memory of Kiln's own that near_alloc may hand out (a clone's spare room)
 std::string near_alloc_report();  // the chunks in use, for a log line
+// The same field of a buff record in Kiln's copy of the buff collection, else the field itself. The copy follows the game's
+// records (gamedata_clones.cpp sync_game_records), so a list a record's header gets has to reach both. Set with the copy.
+inline uintptr_t (*g_buff_copy_of)(uintptr_t field) = nullptr;
 
 // ============================================================================================= refl.cpp =========
 struct EnumInfo {
@@ -523,6 +530,15 @@ void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, con
 // one relaxed atomic for it and nothing more.
 using StoreFlushFollower = void (*)(const uintptr_t* moved, size_t count);
 void store_follow_flushes(StoreFlushFollower follower);
+// Layer 1 template replication-flag sync: receives 1-byte TemplateResource writes whose live byte actually changed
+// (clones, CreatureBlock tweaks, data packs, runtime gamedata edits, reverts). nullptr (the default): one relaxed load.
+struct StoreTemplateFlagWrite {
+    uint32_t template_id = 0;
+    int32_t field = -1;
+    uint8_t value = 0;
+};
+using StoreTemplateFlagHook = void (*)(const StoreTemplateFlagWrite* writes, size_t count);
+void store_set_template_flag_hook(StoreTemplateFlagHook hook);
 bool store_has(uintptr_t addr);
 // Writes every dirty slot's effective bytes (newest layer, else the original). Returns slots written.
 size_t store_flush(std::string* error);
@@ -704,6 +720,10 @@ struct SkillNodeLists {
     uintptr_t in = 0, out = 0;
 };
 inline bool (*gd_skill_lists)(std::vector<SkillNodeLists>* out, std::string* why) = nullptr;
+// A buff clone's record in Kiln's copy of the buff collection gets its own copy of every list, as an item clone does (gd_own_lists):
+// false and which when a list cannot be copied near the record: that one stays its base's, whole. gamedata_packs.cpp installs it;
+// unset in a test without it (the clone keeps its base's lists then). Called from gamedata_clones.cpp register_buff; takes the store lock.
+inline bool (*gd_own_buff_lists)(uintptr_t record, std::string* err) = nullptr;
 // after every flush of the registry's slots (store_mutex held): the events lists the registry moved re-sorted, the buff mirror
 // following the game's records once there are buff clones (kiln.gamedata's after_changes, without its pack bookkeeping).
 void gd_section_written();
@@ -906,11 +926,17 @@ KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot);
 KilnResult KILN_CALL nc_item_definition_version_api(uint32_t item_id, uint64_t* out_version);  // since 1.0: any thread
 KilnResult KILN_CALL nc_item_definitions_api(uint32_t item_id, uint64_t since, char* buffer, size_t cap, size_t* out_len, uint64_t* out_version);  // since 1.0: any thread
+KilnResult KILN_CALL nc_lore_texts_api(KilnStr id, char* buf, size_t cap, size_t* len);
 KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* buffer, size_t cap, size_t* out_len, uint32_t* stands_for);  // own_text() (32.37)
 // kiln.assets (any side; client for icons), looked up lazily: it may register after kiln.content. nullptr = none yet.
 const KilnAssetsApi* assets_api();
 uintptr_t active_world();  // content.cpp: the world whose registries kiln.content serves (0 = none / not ready)
 uint32_t active_kind();
+// content.cpp: a joined (CLIENT) world's ready check ran and its content-ready callbacks wait for the next step, so the game reads the
+// server's messages between the two (ready_now). Until they run the world is not ready for anybody else, on any thread: status() says so
+// and the table calls refuse, as before the ready check. Never in a server world (dedicated and hosted).
+inline std::atomic<bool> g_ready_waits{false};
+inline bool content_held() { return g_ready_waits.load(); }
 // Stock game entry texts (items, perks, buffs): world-scoped gamedata bridge between newcontent.cpp and gamedata_clones.cpp.
 // Keeps host tests standalone while letting kiln-content.dll (KC_GAMEDATA) resolve live PerkRegistry and BuffRegistry
 // records, handle BuffMirror table relocation and preserve unmodified stock tags when cloning perks or buffs.
@@ -918,6 +944,7 @@ enum : uint8_t {
     kGameTextItems = 0,
     kGameTextPerks = 1,
     kGameTextBuffs = 2,
+    kGameTextLore = 3,
 };
 
 struct GameTextSlotLayout {

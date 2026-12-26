@@ -243,6 +243,47 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `Force(string name) -> void` — Forces the calling mod's attack by name, in the arsenal the creature reads now.
 - `Natural() -> void` — The game chooses as it does without an override, and an arsenal with `ArsenalSpec.PickAttack` stops waiting.
 
+## CircleDirection `1.0.0` — Which of the game's two ways round a creature circles.
+enum: Left, Right
+
+## CircleOrder `1.0.0` — A circle for a creature to fly (or walk), for `CreatureRef.Circle`.
+- `Around { get; init; } -> EntityId` — A living entity to circle (a player, a creature): the centre follows it.
+- `Center { get; init; } -> WorldPosition` — The place to circle.
+- `Direction { get; init; } -> CircleDirection?` — Which way round.
+- `DisplayName { get; } -> string` — What the order does, in plain English (never null or empty).
+- `Height { get; init; } -> float?` — Metres above the centre.
+- `HoldFire { get; init; } -> bool` — True: it leaves its fight (after the attack it is in) and starts none while the order holds.
+- `static Of(EntityId target) -> CircleOrder` — A circle round a living entity, which the centre follows.
+- `static Of(WorldPosition center) -> CircleOrder` — A circle round a place.
+- `Radius { get; init; } -> float?` — Metres from the centre, 0 or more.
+
+## CirclePhase `1.0.0` — What a circle order is doing.
+enum: None, Circling, Fighting, Waiting
+
+## CircleResult `1.0.0` — Whether `CreatureRef.Circle` took the order, and when not, why, in words.
+- `CircleResult(bool Ok, string? Reason)`
+- `DisplayName { get; } -> string` — The answer in plain English (never null or empty).
+- `Ok { get; init; } -> bool` — The order is on the creature.
+- `Reason { get; init; } -> string?` — Why it was refused; null when it was taken.
+
+## CircleState `1.0.0` — A creature's circle as it is now, ordered or its own (`CreatureRef.Circling`).
+- `CircleState(CirclePhase Phase, bool CirclingNow, WorldPosition Center, EntityId Around, float Radius, float Height, CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost, EnemyState State, string Detail, bool Mine)`
+- `Around { get; init; } -> EntityId` — The entity the order follows, or none.
+- `Center { get; init; } -> WorldPosition` — The circle's centre.
+- `CirclingNow { get; init; } -> bool` — Its AI is in the Circling state, ordered or by itself.
+- `Detail { get; init; } -> string` — In words why it waits, or empty.
+- `Direction { get; init; } -> CircleDirection` — Which way round.
+- `DisplayName { get; } -> string` — The circle in plain English (never null or empty).
+- `FightUsesCircle { get; init; } -> bool` — Its template fights from the circle.
+- `Flying { get; init; } -> bool` — It is in the air.
+- `Height { get; init; } -> float` — Metres above the centre.
+- `HoldingFire { get; init; } -> bool` — The order holds fire.
+- `Mine { get; init; } -> bool` — The order is the calling mod's.
+- `Phase { get; init; } -> CirclePhase` — What the order on it is doing.
+- `Radius { get; init; } -> float` — Metres from the centre.
+- `State { get; init; } -> EnemyState` — The game's AI state.
+- `TargetLost { get; init; } -> bool` — The entity it circles is gone: the last known place stays the centre.
+
 ## ControlledTargetInfo `1.0.0` — What a creature holds through `CreatureCommands.ControlTarget`, as `CreatureRef.ControlledTarget` reads it: the target the game's `ControlCombatTarget` names now, or...
 - `Creature { get; init; } -> EntityId` — The controller: the creature that holds `ControlledTargetInfo.Target`.
 - `DisplayName { get; init; } -> string` — The name players see for `ControlledTargetInfo.Target` (its `EntityInfo.DisplayName` at the read), else a name made...
@@ -311,6 +352,14 @@ enum: None, Boss, Phases, Saved, GuardsPlayer, Ally, Weakspot, BossHealthBar, Ca
 ## CreatureKind — What a creature template is (by the AI program its entities run).
 enum: None, Enemy, Wildlife, Animal, Villager
 
+## CreatureNoiseInfo `1.0.0` — The last noise an `enemy01` creature heard, read from its `DynamicEnemy01BehaviorState` via `CreatureRef.LastNoise`.
+- `Creature { get; init; } -> EntityId` — The creature that heard the noise.
+- `DisplayName { get; init; } -> string` — Plain-English label for this heard noise (never null or empty).
+- `IsLatestSuspicion { get; init; } -> bool` — True when a noise is the most recent suspicious event recorded in `awarenessData` (false if a later attacker...
+- `Position { get; init; } -> WorldPosition` — World position of the last noise this creature heard (`lastNoisePosition`), in metres.
+- `ReactPosition { get; init; } -> WorldPosition?` — Position the creature turned or reacted to (`reactToNoisePosition`), or null when none is recorded.
+- `Source { get; init; } -> EntityId` — Who made the noise (`noiseEntityId`), or `EntityId.None` when anonymous, unset, or no longer in the world.
+
 ## CreatureRank `0.2.71` — What a creature is for the elite and boss values of a block's damage (`DamageBlock.Elite` and `Boss`) and a status's `"stunImmune": "elite"`: `CreatureRanks.Of`...
 enum: Ordinary, Elite, Boss
 
@@ -327,6 +376,8 @@ enum: Ordinary, Elite, Boss
 - `AiEnabled { get; set; } -> bool` — The game's AI switch for this creature, as a layer of the calling mod: off while any mod wants it off, back on when...
 - `Arsenal { get; set; } -> Guid` — The arsenal (attacks and behaviour rules) its enemy AI uses.
 - `Attacks { get; } -> AttackControl` — Overrides the creature's attack choice, on every path the game starts an attack by.
+- `Circle(CircleOrder order) -> CircleResult` `1.0.0` — Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon and other...
+- `Circling { get; } -> CircleState?` `1.0.0` — The creature's circle now, ordered or its own, or null when it is gone or has no enemy AI.
 - `Command { get; } -> CreatureCommands` — Commands sent as the game's own events (applied in the next sim step).
 - `ControlledTarget { get; } -> ControlledTargetInfo?` `1.0.0` — The target this creature holds through `CreatureCommands.ControlTarget`, or null when it holds none.
 - `DamageFactor { get; set; } -> float` — Damage multiplier (DamageMod_Multiplier; DamageMod = base * multiplier + adder).
@@ -334,9 +385,12 @@ enum: Ordinary, Elite, Boss
 - `Exists { get; } -> bool` — The entity exists now.
 - `Faction { get; set; } -> Faction` — Faction: who it fights.
 - `Features { get; } -> CreatureRef.FeatureAccess` — Enemy AI feature switches (per entity, on top of the template's).
+- `FlyTo(WorldPosition place, bool holdFire = true) -> CircleResult` `1.0.0` — Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without attacks...
+- `Footing { get; } -> BodyFooting` `1.0.0` — What carries this creature right now: `Creatures.FootingOf` of it.
 - `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
+- `LastNoise { get; } -> CreatureNoiseInfo?` `1.0.0` — The last noise this creature heard (`DynamicEnemy01BehaviorState`), or null when it has heard none, does not run...
 - `Level { get; set; } -> int` — Level (1..its level max).
 - `Loot { get; } -> CreatureRef.LootAccess` — Loot labels, slots, the random-loot switch, and the level, node and tier of its death loot.
 - `Model { get; set; } -> GameModelRef` `0.2.74` — The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's own...
@@ -350,8 +404,12 @@ enum: Ordinary, Elite, Boss
 - `SetPhase(string name) -> void` — Sets the phase by name (see `Is.InPhase`).
 - `SpeedFactor { get; set; } -> float` — Factor on all movement speeds against the values before the first change (1 = unchanged).
 - `State { get; } -> EnemyState` — The enemy AI state (Invalid without enemy AI).
+- `StopCircling() -> bool` `1.0.0` — Ends this mod's circle order: the creature's own circle and switches come back and its AI goes on as it likes.
 - `Target { get; } -> EntityId` — The AI's current target (SelectedTargets[0]); None when it has none.
 - `Template { get; } -> CreatureTemplate?` — Its catalog template (null for non-creatures).
+- `TopSpeed { get; set; } -> float?` `1.0.0` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.
+- `VisibilityRange { get; } -> float` `1.0.0` — The live horizontal replication visibility range of this creature on the server, in metres: 100 for a normal...
+- `VisibilityRangeInfo { get; } -> CreatureVisibilityRange?` `1.0.0` — Full live visibility-range details for this creature (effective metres, custom setting, source, template GUID, and...
 - `XpFactor { get; set; } -> float` — XP factor of a kill (ExperienceSource.xpMod; 1 = the template's).
 
 ## CreatureRef.FeatureAccess — The enemy AI feature switches of one creature (`CreatureRef.Features`).
@@ -362,7 +420,7 @@ enum: Ordinary, Elite, Boss
 - `Reset() -> void` — Drops the calling mod's feature changes.
 
 ## CreatureRef.LootAccess — The loot of one creature (`CreatureRef.Loot`): its random loot, and what its death loot fills with.
-- `Disabled { get; set; } -> bool` — No random loot at all.
+- `Disabled { get; set; } -> bool` — No random loot (the game's own switch, `RandomLoot.disableRandomLoot`).
 - `Labels { get; set; } -> Guid` — RandomLoot.defaultLabels: the loot label collection its drops are rolled from.
 - `Level { get; set; } -> int?` `0.2.56` — The level its death loot fills at, or null for the game's (the container takes the creature's level as it appears)...
 - `Node { get; set; } -> uint?` `0.2.56` — The scene loot node its death loot rolls with, or null for the game's: the place whose random-loot table...
@@ -377,7 +435,10 @@ enum: Ordinary, Elite, Boss
 - `static AiFields(string component = "Enemy01BehaviorState") -> string` — The JSON field list of a template component ("Enemy01BehaviorState", "Aggro", "EnemyScaling", ...) from the game's...
 - `static ApplyJson(string sectionJson, string owner, string source = "") -> CreaturesPackReport` — Applies a "creatures" section...
 - `static Available { get; } -> bool` — True when kiln.creatures is loaded on this build (capability `kiln.creatures`).
+- `const DefaultNoiseAwareness = 0.1 -> float` `1.0.0` — The game's default awareness added by a noise event (0.1).
+- `static FootingOf(EntityId body) -> BodyFooting` `1.0.0` — What carries a body right now: the ground, nothing, or water.
 - `static GuardOrders { get; } -> IReadOnlyList<GuardOrder>` — The guard orders Kiln keeps now (guards commanded with `CreatureCommands.Guard`).
+- `static MakeNoise(WorldPosition position, float range, EntityId source = default(EntityId), float awareness = 0.1, bool sneaking = false) -> void` `1.0.0` — Emits a game noise event (`keen::ecs::NoiseEvent`) at `position` audible up to `range` metres (before each...
 - `static Near(WorldPosition center, double radius, CreatureKind? kind = null) -> IReadOnlyList<EntityId>` — Creatures (enemy AI, villagers and animals of the catalog) within `radius` metres of `center`, nearest first.
 - `static Of(EntityId entity) -> CreatureRef` — A handle on one creature (any entity id; check `CreatureRef.Exists`).
 - `static RefreshCopies(EntityId entity = default(EntityId)) -> int` — Rebuilds private AI copies from the shared template data (all entities, or one) and re-applies the overrides...
@@ -488,7 +549,7 @@ enum: Ordinary, Elite, Boss
 - `Faction { get; init; } -> Faction?` — Faction of each creature (`CreatureRef.Faction`); null keeps the base template's.
 - `Id { get; init; } -> string` — Unique id ("elite_vukah"); case-insensitive.
 - `Level { get; init; } -> int?` — Level of each creature (`CreatureRef.Level`); null keeps the base template's.
-- `LootDisabled { get; init; } -> bool?` — True switches random loot off, false switches it on (`LootAccess.Disabled`); null keeps the base template's.
+- `LootDisabled { get; init; } -> bool?` — True switches random loot off, false switches it on (`LootAccess.Disabled`: the random part only, the creature's own...
 - `LootLabels { get; init; } -> Guid?` — The loot label collection its drops are rolled from (`LootAccess.Labels`); null keeps the base template's.
 - `LootSlots { get; init; } -> (int Min, int Max)?` — How many loot slots are rolled, as (min, max) (`LootAccess.Slots`); null keeps the base template's.
 - `Name { get; init; } -> string?` — A display name for logs and Kiln clients (vanilla clients show the base template's own name).
@@ -634,6 +695,7 @@ enum: OnUpdate, OnEnter, OnExit, OnStartAttack, OnEndAttack, OnEnterState, OnExi
 enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOutsideLeash, NoiseHeard, ProjectileHeard, HasReachedNoAwarenessState, HasReachedLowAwarenessState, HasReachedHighAwarenessState, IsReadyToPatrol, IsReadyToInteract, IsReadyToTriggerAlarm, IsControlledByAttack, IsReadyForRoaming, IsReadyForCircling, WantsToFlee, HasBeenHit, HasBeenHitRecently, WasHookshotTargetRecently, IsFalling, HitReaction, NeedsToGuard, WantsToLand, NeedsToTurn, CanMoveToMarker, WantsToSleep, WantsToAvoidWater, Revive, IsExhausted, IsHelpingEnemy, NeedsToInvestigate, Unknown
 
 ## Villager — One friendly NPC.
+- `AnimationGraph { get; } -> AnimationGraphInfo?` `0.2.78` — The animation graph this villager uses (the one its template names, which a data rule can change), as this server...
 - `Entity { get; } -> EntityId` — The villager's entity.
 - `Follow(EntityId target, double distance = 4, double catchUp = 40) -> void` — Keeps walking after `target` (a GoTo when it is farther than `distance` + 2 m; since 0.2.0-dev.32, while it walks...
 - `FollowWith(EntityId target, VillagerFollowOptions options) -> void` `0.2.33` — `Villager.Follow` with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he keeps, when he...
@@ -643,14 +705,14 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `Home { get; } -> WorldPosition?` `0.2.30` — Its home: where the game takes it back to and keeps it near, and what its bed must be near (the game's...
 - `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it (false for a `Villager.Stay`).
 - `IsHeld { get; } -> bool` `0.2.30` — Kiln holds it now: a `Villager.HoldAt` or a `Villager.Follow` runs.
-- `const MaxRange = 256 -> double` `0.2.30` — The most metres `Villager.SetRanges` takes: farther than the game's path grid reaches around a player gets nothing.
+- `const MaxRange = 256 -> double` `0.2.30` — The upper bound of the tested range for `Villager.SetRanges`: values past 256 m warn once and are still applied...
 - `NpcId { get; } -> uint` — FNV-1a-32 of its template GUID, the id of the game's roster.
 - `Position { get; } -> WorldPosition?` — Where it stands, null when it is gone.
 - `Ranges { get; } -> VillagerRanges?` `0.2.30` — Its bed and work radius now, as it reads them (its template's, with the layers on its private copy: every mod's...
 - `Release() -> void` `0.2.30` — Ends a `Villager.HoldAt`'s hold, a `Villager.Follow` and a `Villager.Stay`: the game (or the villager's routine...
 - `ResetRanges() -> void` `0.2.30` — Takes the calling mod's `Villager.SetRanges` off: the template's values (or another mod's) again.
 - `SetHome(WorldPosition home) -> Task<WorldWriteResult>` `0.2.30` — Makes `home` its home and leaves it where it stands (since 0.2.0-dev.31.33, Living Legends #26; `Villager.Teleport`...
-- `SetRanges(double? bed = null, double? work = null) -> void` `0.2.30` — Sets its bed radius and/or work radius (metres, 1 to `Villager.MaxRange`; null keeps that one) over its template's...
+- `SetRanges(double? bed = null, double? work = null) -> void` `0.2.30` — Sets its bed radius and/or work radius (metres, finite and above 0; tested 1 to `Villager.MaxRange`; null keeps that...
 - `State { get; } -> VillagerState` — Its state machine now (Invalid when it is gone).
 - `Stay() -> void` — Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot became its home).
 - `StopFollowing() -> void` — Ends a `Villager.Follow` or a `Villager.Stay`.
@@ -736,8 +798,8 @@ enum: GoHome, Recover, StayDown
 
 ## VillagerDownedPolicy `0.2.30` — What a villager with a combat body does when a lethal hit downs him.
 - `static Default { get; } -> VillagerDownedPolicy` — Kiln's default: down for 20 seconds, up at 25 % health, home.
-- `Duration { get; init; } -> TimeSpan` — How long he stays down before he gets up (from 1 second to 1 hour).
-- `RecoverHealth { get; init; } -> double` — His health when he gets up, as a share of his maximum: more than 0 and at most 1 (1 health at the least).
+- `Duration { get; init; } -> TimeSpan` — How long he stays down before he gets up (greater than zero; tested 1 second to 1 hour).
+- `RecoverHealth { get; init; } -> double` — His health when he gets up, as a share of his maximum (greater than 0; tested up to 1; 1 health at the least, and...
 - `Then { get; init; } -> VillagerDownedOutcome` — What he does once he is up.
 
 ## VillagerDowningEvent `0.2.30` — A lethal hit downed a fighting villager (kiln.combat kept him at 1 health): his mod may choose what comes next, here, for him alone, by setting...
@@ -751,10 +813,10 @@ enum: GoHome, Recover, StayDown
 enum: Melee, Ranger, Mage
 
 ## VillagerFightOptions `0.2.30` — How a villager fights (`VillagerCombat.Fight`).
-- `DamageFactor { get; init; } -> double` — A factor on the damage he deals (0 to 10).
+- `DamageFactor { get; init; } -> double` — A factor on the damage he deals (0 or more, tested 0 to 10).
 - `Downed { get; init; } -> VillagerDownedPolicy` — What a lethal hit does: `VillagerDownedPolicy.Default` is down for 20 s at 1 health, then up at a quarter of his...
-- `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update...
-- `Level { get; init; } -> int?` — His level (1 to 60; his health follows it).
+- `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (above 0, tested 0.1 to 10; the game's enemy scaling applies it at its...
+- `Level { get; init; } -> int?` — His level (1 or more, tested 1 to 60; his health follows it).
 - `Range { get; init; } -> VillagerFightRange?` `0.2.61` — The distance he keeps and his brain's class (the game's ranged and caster enemies' own: see `VillagerFightRange`).
 - `Style { get; init; } -> VillagerFightStyle` — The moves he fights with (the player's own sequences): unarmed, sword and shield (the default) and dual daggers in...
 - `Targetable { get; init; } -> bool` — Enemies may hit him while he fights (and a lethal hit downs him).
@@ -768,20 +830,20 @@ enum: Melee, Ranger, Mage
 
 ## VillagerFightOrder.Escort `0.2.30` — A Sidekick: he follows `Player` (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits, and is teleported next...
 - `Escort(EntityId Player, double Distance = 4, double CatchUp = 40)`
-- `CatchUp { get; init; } -> double` — How far behind he may fall before the catch-up teleport (metres; 10 to 500; 0: never).
-- `Distance { get; init; } -> double` — How close he keeps (metres; 1 to 30).
+- `CatchUp { get; init; } -> double` — How far behind he may fall before the catch-up teleport (metres; 0: never, tested 10 to 500).
+- `Distance { get; init; } -> double` — How close he keeps (metres; above 0, tested 1 to 30).
 - `Player { get; init; } -> EntityId` — The player he follows.
 
 ## VillagerFightOrder.Hold `0.2.30` — A Vanguard who fights from the start: he holds `Post` and takes on hostiles within `Radius` metres of it.
 - `Hold(WorldPosition Post, double Radius = 15, double Leash = 30)`
 - `Leash { get; init; } -> double` — How far from the post he goes after an enemy (metres in a straight line; at least `Radius`).
 - `Post { get; init; } -> WorldPosition` — Where he stands.
-- `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; 2 to 100).
+- `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; above 0, tested 2 to 100).
 
 ## VillagerFightOrder.Watch `0.2.30` — A Vanguard who lives his own life until a hostile comes within `AlertRadius` metres of `Post`: then he fights (as a `Hold` of the post), and once no hostile was that...
 - `Watch(WorldPosition Post, double AlertRadius = 25, TimeSpan CalmAfter = default(TimeSpan))`
-- `AlertRadius { get; init; } -> double` — How near a hostile comes before he fights (metres; 2 to 100).
-- `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down; zero (the default): 10 seconds.
+- `AlertRadius { get; init; } -> double` — How near a hostile comes before he fights (metres; above 0, tested 2 to 100).
+- `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down (0 or more, tested up to 1 hour); zero (the default): 10...
 - `Post { get; init; } -> WorldPosition` — The place he watches (his home, a gate).
 
 ## VillagerFightRange `0.2.61` — How far from his target a fighting villager stays, and from how far his attacks may start (`VillagerFightOptions.Range`): the class and preferred-distance band of the...
@@ -803,7 +865,7 @@ enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
 ## VillagerFollowOptions `0.2.33` — How a villager follows (`Villager.FollowWith`).
 - `CatchUp { get; init; } -> double` — Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never; default 40).
 - `static readonly Default -> VillagerFollowOptions` — Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks, a catch-up after...
-- `Distance { get; init; } -> double` — How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.
+- `Distance { get; init; } -> double` — How close he keeps (metres, 0 or more, tested 1 m or more; default 4): he walks after the target until he is this near.
 - `KeepHome { get; init; } -> bool` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #51): keeps his home while he follows (default true, `Villager.Follow`'s too).
 - `NoPathCatchUp { get; init; } -> TimeSpan` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #50): when he has made no headway (less than 1 m) for this long while the...
 - `ReAim { get; init; } -> bool` — While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow too)...

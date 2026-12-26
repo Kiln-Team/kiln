@@ -141,6 +141,25 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
             }
         }
     }
+    let same = |f: &crate::bundle::RuntimeFile| olds.get(&f.path).is_some_and(|o| o.sha256 == f.sha256) && there.get(&f.path).is_some_and(|(size, _)| *size == f.size);
+    // files that stay and that a broken upload left damaged: looked for once per server, and at every repair
+    let mut quirks = Quirks::load(&layout);
+    let mut broken: BTreeSet<String> = BTreeSet::new();
+    let repair = old.as_ref().is_some_and(|o| o.runtime.version == manifest.version);
+    if !quirks.whole || repair {
+        match super::mend::kiln_files(s, files.iter().filter(|f| !f.config && same(f)).map(|f| (f.path.as_str(), f.size)), progress) {
+            Ok(found) => {
+                broken = found.unwrap_or_default();
+                if broken.is_empty() && !quirks.whole {
+                    quirks.whole = true;
+                    quirks.save(&layout)?;
+                }
+            }
+            Err(e) if repair || e.code == ErrorCode::Canceled => return Err(e),
+            // an update goes on without the look: the next one looks again
+            Err(_) => {}
+        }
+    }
     let mut upload = Vec::new();
     let mut retire = Vec::new();
     let mut changes = Vec::new();
@@ -149,8 +168,7 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
         if f.config && at.is_some() {
             continue; // a config file the player may have changed: installed only when missing
         }
-        let same = olds.get(&f.path).is_some_and(|o| o.sha256 == f.sha256) && at.is_some_and(|(size, _)| *size == f.size);
-        if same {
+        if same(f) && !broken.contains(&f.path) {
             continue;
         }
         upload.push(f.path.clone());
@@ -181,7 +199,7 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
         install_id: match &old { Some(o) => o.install_id.clone(), None => crate::util::uuid_v4()? },
         installed: old.as_ref().map(|o| o.installed.clone()).unwrap_or_else(|| now.clone()),
         updated: old.as_ref().map(|_| now.clone()),
-        installer: Some(format!("kiln-launcher {} (rented server)", crate::VERSION)),
+        installer: Some(format!("kiln-launcher {} (rented server)", crate::version())),
         runtime: ReceiptRuntime { version: manifest.version.clone(), sha256: bundle_sha, components: choice.components.clone(), deselected: Some(choice.deselected.clone()) },
         side: RunSide::Server,
         platform: None,
@@ -218,6 +236,9 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
     if Quirks::load(&layout).direct_upload {
         notes.push("This host refuses temporary file names, so every file goes up under its own name: stop the server first, or it may start with only part of the new files.".to_string());
     }
+    if !broken.is_empty() {
+        notes.push(format!("{} of Kiln's files on the server were damaged by an upload that broke off: they are sent again.", broken.len()));
+    }
     if let Some(o) = &old {
         notes.insert(0, format!("Kiln {} -> {}", o.runtime.version, manifest.version));
     }
@@ -230,12 +251,13 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
         server: id.into(),
         created: now,
         what: "kiln".into(),
-        title: match &old { Some(o) if o.runtime.version != manifest.version => format!("Update Kiln {} to {}", o.runtime.version, manifest.version), Some(_) => format!("Repair Kiln {}", manifest.version), None => format!("Install Kiln {}", manifest.version) },
+        title: match &old { Some(o) if o.runtime.version != manifest.version => format!("Updating Kiln {} to {}", o.runtime.version, manifest.version), Some(_) => format!("Repairing Kiln {}", manifest.version), None => format!("Installing Kiln {}", manifest.version) },
         upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
         upload_files: changes.iter().filter(|c| matches!(c, Change::Add { .. } | Change::Replace { .. })).count() as u32,
         notes,
         changes,
         base,
+        boot_old_kiln: None,
     };
     crate::util::write_json_atomic(&pd.join("plan.json"), &p)?;
     Ok(p)

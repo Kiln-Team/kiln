@@ -212,9 +212,9 @@ class CheckTests(unittest.TestCase):
                          [f"dinput8.dll: says 0.2.0-dev.32.36, the runtime is {v} (a stale file from another build)"])
 
     def test_the_core_marker_is_in_the_source(self):
-        common = (ROOT / "native/core/src/common.h").read_text()
-        self.assertIn('#define KILN_CORE_MARKER_PREFIX "KilnCore/1 "', common)
-        self.assertIn("kCoreMarker + sizeof(KILN_CORE_MARKER_PREFIX) - 1", common)
+        header = (ROOT / "native/core/src/core_version.h").read_text()
+        self.assertIn('#define KILN_CORE_MARKER_PREFIX "KilnCore/1 "', header)
+        self.assertIn("kCoreMarker + sizeof(KILN_CORE_MARKER_PREFIX) - 1", header)
 
 
 def services_step():
@@ -257,8 +257,8 @@ def deploy_fixture(root):
     }
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
         files[out / "cmake/bin/services" / name] = b"MZ fixture"
-    for mod, dll in (("labbot-test", "LabBotTest"), ("tools-test", "ToolsTest"), ("aitarget-lab", "AiTargetLab"), ("damage-lab", "DamageLab"), ("atkspeed-test", "AtkSpeedTest"),
-                     ("modattr-lab", "ModAttrLabTest"), ("carried-lab-test", "CarriedLabTest"),
+    for mod, dll in (("labbot-test", "LabBotTest"), ("lab-agent", "LabAgent"), ("hit-listener", "HitListener"), ("tools-test", "ToolsTest"), ("aitarget-lab", "AiTargetLab"),
+                     ("damage-lab", "DamageLab"), ("atkspeed-test", "AtkSpeedTest"), ("modattr-lab", "ModAttrLabTest"), ("carried-lab-test", "CarriedLabTest"),
                      ("tool-materials-test", "ToolMaterialsTest"), ("routines-travel-test", "RoutinesTravelTest"), ("pets-sample", "PetsSample")):
         files[out / "mods" / mod / "kiln.mod.json"] = json.dumps({"id": mod, "entryAssembly": dll + ".dll"}).encode()
         files[out / "mods" / mod / (dll + ".dll")] = b"MZ fixture"
@@ -296,7 +296,7 @@ class WiringTests(unittest.TestCase):
             k = server / "kiln"
             return (sorted(p.name for p in (k / "services").iterdir()), sorted(p.name for p in (k / "mods").iterdir()))
 
-        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "atkspeed-test", "carried-lab-test", "damage-lab", "labbot-test", "modattr-lab", "pets-sample", "routines-travel-test", "tool-materials-test", "tools-test"])
+        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "atkspeed-test", "carried-lab-test", "damage-lab", "hit-listener", "lab-agent", "labbot-test", "modattr-lab", "pets-sample", "routines-travel-test", "tool-materials-test", "tools-test"])
         real = (["kiln-world.dll", "kiln-world.pdb"], ["pets-sample"])
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -430,7 +430,7 @@ class WiringTests(unittest.TestCase):
             # the provenance is read from the staged enshwick.tag (tag, then commit): a malformed one is refused as such
             tag = Path(d) / "enshwick/kiln/plugins/enshwick/enshwick.tag"
             tag.parent.mkdir(parents=True)
-            tag.write_text("v1.0.0-alpha.14\nnot-a-commit\n")
+            tag.write_text("v1.0.0\nnot-a-commit\n")
             r = subprocess.run(["bash", "-c", 'set -euo pipefail; stage=$1; KILN_OUT=$1/out; nuget_args=(); '
                                 'die() { echo "$*" >&2; exit 1; };\n' + checks, "test", d],
                                capture_output=True, text=True)
@@ -448,7 +448,7 @@ class WiringTests(unittest.TestCase):
             ew = root / "out/enshwick-runtime"
             ew.mkdir(parents=True)
             files = {"enshwick.dll": "MZ fixture", "LICENSE": "MIT\n",
-                     "enshwick.tag": "v1.0.0-alpha.14\n" + "0" * 40 + "\n"}
+                     "enshwick.tag": "v1.0.0\n" + "0" * 40 + "\n"}
             for name, text in files.items():
                 (ew / name).write_text(text)
 
@@ -737,6 +737,16 @@ class LabOnlyReleaseScanTests(unittest.TestCase):
         self.assertTrue(any("LabBotTest.dll" in p for p in problems), problems)
         self.assertFalse(any("Kiln.Admin" in p for p in problems), problems)
 
+    def test_the_lab_agent_and_its_listener_never_ship(self):
+        problems = self.scan({"server/kiln-server-pack.zip": {"kiln/mods/lab-agent/kiln.mod.json": b"{}",
+                                                              "kiln/mods/hit-listener/kiln.mod.json": b"{}"},
+                              "samples/Agent.zip": {"LabAgent.dll": b"MZ fixture", "HitListener.pdb": b"pdb"}})
+        self.assertEqual(len(problems), 4, problems)
+        src = "source/kiln-0.2.0-dev.32-src.tar.gz"
+        self.assertEqual(self.scan({src: {"kiln/mods/tests/lab-agent/AgentMod.cs": b"// source",
+                                          "kiln/mods/tests/hit-listener/kiln.mod.json": b"{}"}}), [])
+        self.assertTrue(self.scan({src: {"kiln/mods/tests/lab-agent/bin/LabAgent.dll": b"MZ fixture"}}))
+
     def test_tools_test_mod_never_ships_even_nested_or_renamed(self):
         problems = self.scan({"server/kiln-server-pack.zip": {"kiln/mods/tools-test/kiln.mod.json": b"{}",
                                                                "kiln/mods/tools-test/ToolsTest.dll": b"MZ fixture"},
@@ -791,7 +801,7 @@ class EnshwickPinTests(unittest.TestCase):
 
     def test_pin_is_a_full_commit(self):
         s = self.SCRIPT.read_text()
-        # any release tag (the pin moves with Enshwick's releases; alpha.14 since dev.23), always with its full commit
+        # any release tag (the pin moves with Enshwick's releases; 1.0.0 since dev.33.33), always with its full commit
         self.assertRegex(s, r'\nTAG="v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?"\n')
         self.assertRegex(s, r'\nCOMMIT="[0-9a-f]{40}"\n')
 
@@ -866,7 +876,8 @@ if os.environ.get("TEST_SWAP"):
     src.mkdir()
     (src / "LICENSE").write_text("swapped copyright")
 record = {"args": sys.argv[1:], "flags": os.environ.get("CARGO_ENCODED_RUSTFLAGS", "").split("\\x1f"),
-          "license": (root / "LICENSE").read_text(), "lock": (root / "Cargo.lock").read_text(), "cwd": str(root)}
+          "license": (root / "LICENSE").read_text(), "lock": (root / "Cargo.lock").read_text(), "cwd": str(root),
+          "toolchain": os.environ.get("RUSTUP_TOOLCHAIN")}
 pathlib.Path(os.environ["TEST_RECORD"]).write_text(json.dumps(record))
 dest = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "x86_64-pc-windows-msvc/release"
 dest.mkdir(parents=True, exist_ok=True)
@@ -918,6 +929,13 @@ dest.mkdir(parents=True, exist_ok=True)
         self.assertEqual((self.out / "enshwick-runtime/enshwick.tag").read_text(), self.TAG + "\n" + self.commit + "\n")
         self.assertEqual(sorted(p.name for p in (self.out / "enshwick-runtime").iterdir()),
                          ["LICENSE", "enshwick.dll", "enshwick.tag"])
+
+    def test_the_tags_toolchain_file_decides_the_compiler(self):
+        # a build machine that exports RUSTUP_TOOLCHAIN (the rented runners do) would override the pinned source's
+        # rust-toolchain.toml, and Enshwick 1.0.0 needs a newer compiler than theirs
+        r = self.run_build(RUSTUP_TOOLCHAIN="1.0.0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIsNone(json.loads(self.record.read_text())["toolchain"])
 
     def test_reused_checkout_refetches_tag_and_refuses_a_moved_tag(self):
         (self.upstream / "LICENSE").write_text("changed upstream\n")

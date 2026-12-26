@@ -412,6 +412,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
+    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since 1.0.</summary>
+    public IReadOnlyList<BodyHitShape> HitShapes { get; internal init; } = [];
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
 
@@ -493,8 +495,11 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     }
 
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
+    /// <exception cref="ArgumentException">The block was left out (<see cref="BlockHandle.LeftOut"/>): there is no such creature
+    /// in this game. As every failure of a spawn, it comes out of the task.</exception>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
     {
+        if (LeftOut != null) throw new ArgumentException(LeftOutBlocks.Gone(this));
         var e = await Creatures.Spawn(Info.Variant, at, yawDegrees, options);
         NpcRuntime.Spawned(Info, e);
         AiRuntime.Spawned(Info, e);   // npcai
@@ -520,8 +525,64 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
     /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
     public string DisplayName => Block.Name;
 
+    /// <summary>True when this villager was defined with a crafting workshop of its own (<see cref="RosterBlock.OwnWorkshop"/>). Since 1.0.</summary>
+    public bool HasOwnWorkshop { get; internal init; }
+
+    /// <summary>The workshop id this villager runs (FNV-1a of <see cref="WorkshopGuid"/> when <see cref="HasOwnWorkshop"/>,
+    /// else its explicit or body workshop id; 0 when none). Matches <see cref="KnowledgeNpc.Workshop"/>. Since 1.0.</summary>
+    public uint WorkshopId { get; internal init; }
+
+    /// <summary>The workshop GUID when <see cref="HasOwnWorkshop"/> is true; null otherwise. Since 1.0.</summary>
+    public Guid? WorkshopGuid { get; internal init; }
+
+    /// <summary>The authored profession / workshop label (<see cref="RosterBlock.Profession"/>), or null when not set. Since 1.0.</summary>
+    public UiText? Profession => Block.Roster?.Profession;
+
+    /// <summary>The profession label players see, never null or empty: <see cref="Profession"/> in the current language when set,
+    /// else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayName => ProfessionDisplayNameIn(null);
+
+    /// <summary>The profession label in <paramref name="language"/> (<c>"de-de"</c>; null or <c>""</c> for the game's text language),
+    /// never null or empty: <see cref="Profession"/> when set, else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayNameIn(string? language)
+    {
+        var lang = string.IsNullOrWhiteSpace(language) ? Game.Language : language;
+        if (Profession is { } p && p.For(lang) is { } s && !string.IsNullOrWhiteSpace(s)) return s;
+        if (Block.Names is { Count: > 0 } names)
+        {
+            var key = lang.Trim().Replace('_', '-').ToLowerInvariant();
+            foreach (var (k, v) in names)
+                if (k.Trim().Replace('_', '-').Equals(key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                    return v;
+            var dash = key.IndexOf('-');
+            if (dash > 0)
+            {
+                var primary = key[..dash];
+                foreach (var (k, v) in names)
+                    if (k.Trim().Replace('_', '-').Equals(primary, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                        return v;
+            }
+        }
+        return DisplayName;
+    }
+
+    /// <summary>The <c>LocaTagId</c> written into <c>NpcResource.workshopLabel</c> (and <c>WorkshopResource.name</c> when
+    /// <see cref="HasOwnWorkshop"/>); 0 when the base body's label is kept unchanged. Since 1.0.</summary>
+    public uint WorkshopLabelTag { get; internal init; }
+
+    /// <summary>The placement preview model authored in <see cref="RosterBlock.PreviewModel"/>, or null when not set. Since 1.0.</summary>
+    public string? PreviewModel => Block.Roster?.PreviewModel;
+
     /// <summary>His fighting mind (<see cref="NpcBlock.AI"/>, <see cref="NpcBlock.Behaviour"/>) as it was compiled; null without one.</summary>
     internal VillagerMind? Mind { get; init; }
+    /// <summary>The workshop reference recipes targeting this villager use ("workshop:&lt;guid&gt;" or "0x…"); null when none.</summary>
+    internal string? Station { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the game workshop id ("0x…") whose crafting menu tabs are borrowed.</summary>
+    internal string? Menu { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the summon tool's debug name (used as RecipeDefinition.StationItem).</summary>
+    internal string? SummonItemName { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the station-menu origin used by <see cref="StationMenus.DefineForNpc"/> and inline tabs.</summary>
+    internal StationMenuCompiler.Station? MenuStation { get; init; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>
@@ -547,6 +608,7 @@ internal sealed class NpcCreature
     public string? LeaseWhy;
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
     public GaitProfile? Gaits;
+    public IReadOnlyList<HitShapeGroup> HitShapeGroups = [];
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
     public Dictionary<string, (Guid Program, NpcEffectOn On)> Effects = new(StringComparer.Ordinal);
 }
@@ -793,9 +855,21 @@ internal static class NpcRuntime
     internal static void Register(NpcCreature c)
     {
         lock (Gate) ByVariant[c.Variant] = c;
-        if (c.Brain == null) return;
+        if (c.HitShapeGroups.Count > 0 || HitShapesRuntime.TryGetProfile(c.Variant, c.TemplateGuid) != null)
+            HitShapesRuntime.Register(c);
+        if (c.Brain == null && c.HitShapeGroups.Count == 0) return;
         EnsureTick();
-        PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)
+        if (c.Brain != null) PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)
+    }
+
+    internal static void Forget(string modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return;
+        lock (Gate)
+        {
+            foreach (var key in ByVariant.Where(kv => string.Equals(kv.Value.Mod, modId, StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
+                ByVariant.Remove(key);
+        }
     }
 
     internal static NpcCreature? Of(string variant)
@@ -814,6 +888,7 @@ internal static class NpcRuntime
     /// <summary>A creature of a block appeared (spawned by the block, or found by the poll).</summary>
     internal static void Spawned(NpcCreature c, EntityId e, Func<bool>? villagerCurrent = null, Func<bool>? villagerBody = null, Action? villagerThrew = null)
     {
+        if (c.HitShapeGroups.Count > 0) HitShapesRuntime.Attach(c, e);
         if (c.Brain == null) return;
         // a pet's body is Kiln.Pets': its brain runs only as a brain pet's (PetBrainHost.Start, under the pet's lease), never
         // taken over here with a lease of its own (the broker would answer Busy) or the game's AI switched off as the mod's
@@ -994,6 +1069,7 @@ internal static class NpcRuntime
     /// <summary>The hosted world stopped, its creatures with it: their brains are let go without a Stop (nothing of that world is left to touch).</summary>
     private static void Drop()
     {
+        HitShapesRuntime.ClearWorld();
         int n;
         lock (Gate)
         {
@@ -1113,21 +1189,39 @@ internal static class NpcRuntime
         }
     }
 
-    /// <summary>Creatures of a block with a brain that the game spawned, which no block call saw: by their variant, or a template of the block's own.</summary>
+    /// <summary>Creatures of a block with a brain or custom hit shapes that the game spawned, which no block call saw: by their variant, or a template of the block's own.</summary>
     private static void Poll()
     {
-        List<NpcCreature> brainy;
-        lock (Gate) brainy = ByVariant.Values.Where(c => c.Brain != null).ToList();
-        if (brainy.Count == 0) return;
+        HitShapesRuntime.Prune();
+        List<NpcCreature> tracked;
+        lock (Gate) tracked = ByVariant.Values.Where(c => c.Brain != null || c.HitShapeGroups.Count > 0).ToList();
+        var anyBrain = tracked.Any(c => c.Brain != null);
+        var anyHitShapes = tracked.Any(c => c.HitShapeGroups.Count > 0) || HitShapesRuntime.HasProfiles;
+        if (!anyBrain && !anyHitShapes) return;
         foreach (var e in World.Find("Enemy01BehaviorState"))
         {
-            lock (Gate)
-                if (Driven.ContainsKey(e.Value))
-                    continue;
+            bool driven;
+            lock (Gate) driven = !anyBrain || Driven.ContainsKey(e.Value);
+            var attached = !anyHitShapes || HitShapesRuntime.IsAttached(e);
+            if (driven && attached) continue;
             var v = CreatureVariants.Of(e);
-            var c = v != null ? brainy.FirstOrDefault(x => x.Variant == v.Id) : null;
-            if (c == null && Spawn.Inspect(e)?.Template is { } g) c = brainy.FirstOrDefault(x => x.TemplateGuid == g && x.TemplateGuid != Guid.Empty);
-            if (c != null) Spawned(c, e);
+            var tpl = Spawn.Inspect(e)?.Template ?? Guid.Empty;
+            var c = v != null ? tracked.FirstOrDefault(x => x.Variant == v.Id) : null;
+            if (c == null && tpl != Guid.Empty) c = tracked.FirstOrDefault(x => x.TemplateGuid == tpl && x.TemplateGuid != Guid.Empty);
+            if (c != null)
+            {
+                if (!attached)
+                {
+                    if (c.HitShapeGroups.Count > 0) HitShapesRuntime.Attach(c, e);
+                    else if (HitShapesRuntime.TryGetProfile(v?.Id, tpl) is { } bootProfile) HitShapesRuntime.AttachProfile(bootProfile, e);
+                }
+                if (c.Brain != null && !driven) Spawned(c, e);
+            }
+            else if (!attached && HitShapesRuntime.TryGetProfile(v?.Id, tpl) is { } persistentProfile)
+            {
+                // Persistent stripped template whose defining mod unloaded: keep newly spawned instances hittable.
+                HitShapesRuntime.AttachProfile(persistentProfile, e);
+            }
         }
     }
 

@@ -5,7 +5,7 @@
 //     store_originals isolation from donor runtime overrides; kCloneRoom invariant; refusals; export preservation).
 //  2. ObjectReference<keen::LogicEntityTypeDefinition> on clones (addComponents + fields: LogicSystemResource.entityTypes
 //     validation, sibling typeId.id auto-sync to FNV-1a(GUID), content-sync follow flag, "none" clearing both, reset
-//     dropping both, unknown GUID refusal).
+//     dropping both, an unlisted GUID written).
 //  3. Authoring empty struct, scalar and variant lists in growArrays (full ColliderResourceComponent authored from scratch
 //     on an addComponents clone in ordered growArrays; qualified and short derived type names; existing non-empty integer
 //     growArrays still copies the last element; non-empty variant list with explicit {"count", "type"} preserves existing
@@ -13,6 +13,9 @@
 //     unrelated type, unknown type, type on non-variant list, non-zero-init-safe struct, bad counts/keys).
 //  4. Clones whose resource another mod overrides, over several worlds of one process: the game's registries, the registry entry and the
 //     definition's fields on the same bytes; a placeholder's rebuild only in Kiln's own block, with its spare room left alone.
+//  5. "addEvents" on a sequence clone: events copied whole (strings too) from the base and from another sequence, in time order, with
+//     their own "fields"; the clone's "fields" paths still count the base's events; every copy of an event with an "eventGuid" has its own;
+//     "extend" grows the length; what is refused and what each refusal says.
 #include <windows.h>
 
 #include <algorithm>
@@ -36,6 +39,7 @@
 
 #include "../gamedata.h"
 #include "services/kiln_capacity_util.hpp"
+#include "services/kiln_spawn.h"
 #undef __try
 #define __try if (true)
 #define __except(x) else if (false)
@@ -168,10 +172,12 @@ TType t_destructible;
 TType t_logic_type_def, t_logic_type_ref, t_logic_type_ref_td, t_logic_type_id, t_logic_type_id_wrap, t_logic_entry, t_logic_entry_arr, t_logic_sys, t_logic_comp;
 TType t_logic_no_id_comp, t_logic_float_id_comp, t_logic_td_comp;
 TType t_box_shape, t_collider_data, t_box_collider, t_sphere_collider, t_unrelated;
+TType t_collider_mask, t_collider_flag_wrap;
 TType t_collider_var, t_collider_arr_raw, t_collider_arr_td;
 TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_collider_comp;
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
 TType t_perk, t_sub_sequence, t_sub_sequence_arr, t_sequence;
+TType t_time, t_event, t_event_var, t_event_arr, t_hit_event, t_sfx_event;
 TType t_scale_comp, t_vfx_offset, t_vfx_comp;
 
 void reg_type(TType& t) { all_types.push_back(&t); }
@@ -246,16 +252,25 @@ void init_types() {
     t_logic_td_comp.hash = kc::fnv1a(t_logic_td_comp.name), t_logic_td_comp.inner_rec = rec(t_comp_base);
     t_logic_td_comp.fields = {{"type", rec(t_logic_type_ref_td), 0}, {"typeId", rec(t_logic_type_id_wrap), 16}};
 
+    auto e_collider_mask = std::make_shared<kc::EnumInfo>();
+    e_collider_mask->type = "keen::ecs::ColliderFlags";
+    e_collider_mask->values = {{"Combat", 0}, {"Interaction", 1}, {"Steering", 2}};
+    t_collider_mask.name = "keen::Bitmask32<keen::ecs::ColliderFlags>", t_collider_mask.brief = "ColliderFlags",
+    t_collider_mask.kind = K_BM8 + 2, t_collider_mask.size = 4, t_collider_mask.en = e_collider_mask;
+    t_collider_flag_wrap.name = "keen::ecs::ColliderFlagPair", t_collider_flag_wrap.brief = "ColliderFlagPair",
+    t_collider_flag_wrap.kind = K_STRUCT, t_collider_flag_wrap.size = 4, t_collider_flag_wrap.hash = kc::fnv1a(t_collider_flag_wrap.name);
+    t_collider_flag_wrap.fields = {{"isA", rec(t_collider_mask), 0}};
+
     t_box_shape.name = "keen::BoxShape", t_box_shape.brief = "BoxShape", t_box_shape.kind = K_STRUCT, t_box_shape.size = 12, t_box_shape.hash = kc::fnv1a(t_box_shape.name);
     t_box_shape.fields = {{"halfSize", rec(t_vec3), 0}};
     t_collider_data.name = "keen::ecs::ColliderData", t_collider_data.brief = "ColliderData", t_collider_data.kind = K_STRUCT, t_collider_data.size = 28, t_collider_data.hash = kc::fnv1a(t_collider_data.name);
     t_collider_data.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}};
-    t_box_collider.name = "keen::ecs::BoxColliderData", t_box_collider.brief = "BoxColliderData", t_box_collider.kind = K_STRUCT, t_box_collider.size = 40,
+    t_box_collider.name = "keen::ecs::BoxColliderData", t_box_collider.brief = "BoxColliderData", t_box_collider.kind = K_STRUCT, t_box_collider.size = 48,
     t_box_collider.hash = kc::fnv1a(t_box_collider.name), t_box_collider.inner_rec = rec(t_collider_data);
-    t_box_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"shape", rec(t_box_shape), 28}};
-    t_sphere_collider.name = "keen::ecs::SphereColliderData", t_sphere_collider.brief = "SphereColliderData", t_sphere_collider.kind = K_STRUCT, t_sphere_collider.size = 32,
+    t_box_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"shape", rec(t_box_shape), 28}, {"flags", rec(t_collider_flag_wrap), 40}, {"enabled", rec(t_bool), 44}};
+    t_sphere_collider.name = "keen::ecs::SphereColliderData", t_sphere_collider.brief = "SphereColliderData", t_sphere_collider.kind = K_STRUCT, t_sphere_collider.size = 40,
     t_sphere_collider.hash = kc::fnv1a(t_sphere_collider.name), t_sphere_collider.inner_rec = rec(t_collider_data);
-    t_sphere_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"radius", rec(t_f32), 28}};
+    t_sphere_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"radius", rec(t_f32), 28}, {"flags", rec(t_collider_flag_wrap), 32}, {"enabled", rec(t_bool), 36}};
     t_unrelated.name = "keen::ecs::UnrelatedStruct", t_unrelated.brief = "UnrelatedStruct", t_unrelated.kind = K_STRUCT, t_unrelated.size = 8, t_unrelated.hash = kc::fnv1a(t_unrelated.name);
     t_unrelated.fields = {{"x", rec(t_u32), 0}};
 
@@ -267,13 +282,13 @@ void init_types() {
     t_collider_arr_td.inner_rec = rec(t_collider_arr_raw);
 
     t_jolt_setup.name = "keen::ecs::JoltObjectSetup", t_jolt_setup.brief = "JoltObjectSetup", t_jolt_setup.kind = K_STRUCT, t_jolt_setup.size = 16, t_jolt_setup.hash = kc::fnv1a(t_jolt_setup.name);
-    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}};
+    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}, {"flags", rec(t_collider_flag_wrap), 12}};
     t_jolt_arr.name = "keen::BlobArray<keen::ecs::JoltObjectSetup>", t_jolt_arr.brief = "BlobArray<JoltObjectSetup>", t_jolt_arr.kind = K_BLOBARRAY, t_jolt_arr.size = 8,
     t_jolt_arr.inner_rec = rec(t_jolt_setup);
 
     t_collider_res_data.name = "keen::ecs::ColliderResourceData", t_collider_res_data.brief = "ColliderResourceData", t_collider_res_data.kind = K_STRUCT, t_collider_res_data.size = 24,
     t_collider_res_data.hash = kc::fnv1a(t_collider_res_data.name);
-    t_collider_res_data.fields = {{"dataArray", rec(t_collider_arr_td), 0}, {"joltObjects", rec(t_jolt_arr), 8}, {"flags", rec(t_u32), 16}};
+    t_collider_res_data.fields = {{"dataArray", rec(t_collider_arr_td), 0}, {"joltObjects", rec(t_jolt_arr), 8}, {"flags", rec(t_u32), 16}, {"combinedFlags", rec(t_collider_flag_wrap), 20}};
     t_collider_res_arr.name = "keen::BlobArray<keen::ecs::ColliderResourceData>", t_collider_res_arr.brief = "BlobArray<ColliderResourceData>",
     t_collider_res_arr.kind = K_BLOBARRAY, t_collider_res_arr.size = 8, t_collider_res_arr.inner_rec = rec(t_collider_res_data);
 
@@ -302,8 +317,21 @@ void init_types() {
     t_perk.name = "keen::Perk", t_perk.brief = "Perk", t_perk.kind = K_STRUCT, t_perk.size = 16, t_perk.hash = kc::fnv1a(t_perk.name);
     t_perk.fields = {{"debugName", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"isSet", rec(t_bool), 12}};
     t_sub_sequence.name = "keen::actor::ActorSubSequenceResource", t_sub_sequence.brief = "ActorSubSequenceResource", t_sub_sequence.kind = K_STRUCT,
-    t_sub_sequence.size = 16, t_sub_sequence.hash = kc::fnv1a(t_sub_sequence.name);
-    t_sub_sequence.fields = {{"name", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}};
+    t_sub_sequence.size = 32, t_sub_sequence.hash = kc::fnv1a(t_sub_sequence.name);
+    t_time.name = "keen::Time", t_time.brief = "Time", t_time.kind = K_STRUCT, t_time.size = 8, t_time.hash = kc::fnv1a(t_time.name);
+    t_event.name = "keen::actor::SequenceEvent", t_event.brief = "SequenceEvent", t_event.kind = K_STRUCT, t_event.size = 16, t_event.hash = kc::fnv1a(t_event.name);
+    t_event_var.name = "keen::BlobVariant<keen::actor::SequenceEvent>", t_event_var.brief = "BlobVariant<SequenceEvent>", t_event_var.kind = K_BLOBVAR, t_event_var.size = 12,
+    t_event_var.inner_rec = rec(t_event);
+    t_event_arr.name = "keen::BlobArray<keen::BlobVariant<keen::actor::SequenceEvent>>", t_event_arr.brief = "BlobArray<BlobVariant<SequenceEvent>>",
+    t_event_arr.kind = K_BLOBARRAY, t_event_arr.size = 8, t_event_arr.inner_rec = rec(t_event_var);
+    t_hit_event.name = "keen::actor::SpawnImpact", t_hit_event.brief = "SpawnImpact", t_hit_event.kind = K_STRUCT, t_hit_event.size = 44,
+    t_hit_event.hash = kc::fnv1a(t_hit_event.name), t_hit_event.inner_rec = rec(t_event);
+    t_hit_event.fields = {{"time", rec(t_time), 0}, {"duration", rec(t_time), 8}, {"eventGuid", rec(t_guid), 16}, {"power", rec(t_f32), 32},
+                          {"label", rec(t_blob_str), 36}};
+    t_sfx_event.name = "keen::actor::SfxNotifierEvent", t_sfx_event.brief = "SfxNotifierEvent", t_sfx_event.kind = K_STRUCT, t_sfx_event.size = 24,
+    t_sfx_event.hash = kc::fnv1a(t_sfx_event.name), t_sfx_event.inner_rec = rec(t_event);
+    t_sfx_event.fields = {{"time", rec(t_time), 0}, {"duration", rec(t_time), 8}, {"id", rec(t_u32), 16}};
+    t_sub_sequence.fields = {{"name", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"length", rec(t_time), 16}, {"events", rec(t_event_arr), 24}};
     t_sub_sequence_arr.name = "keen::BlobArray<keen::actor::ActorSubSequenceResource>", t_sub_sequence_arr.kind = K_BLOBARRAY, t_sub_sequence_arr.size = 8,
     t_sub_sequence_arr.inner_rec = rec(t_sub_sequence);
     t_sequence.name = "keen::actor::ActorSequenceResource", t_sequence.brief = "ActorSequenceResource", t_sequence.kind = K_STRUCT, t_sequence.size = 24,
@@ -315,11 +343,12 @@ void init_types() {
                      &t_current_transform, &t_actor, &t_destructible,
                      &t_logic_type_def, &t_logic_type_ref, &t_logic_type_ref_td, &t_logic_type_id, &t_logic_type_id_wrap, &t_logic_entry, &t_logic_entry_arr, &t_logic_sys, &t_logic_comp,
                      &t_logic_no_id_comp, &t_logic_float_id_comp, &t_logic_td_comp,
-                     &t_box_shape, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
+                     &t_box_shape, &t_collider_mask, &t_collider_flag_wrap, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
                      &t_collider_var, &t_collider_arr_raw, &t_collider_arr_td, &t_jolt_setup, &t_jolt_arr,
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
                      &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp,
                      &t_perk, &t_sub_sequence, &t_sub_sequence_arr, &t_sequence,
+                     &t_time, &t_event, &t_event_var, &t_event_arr, &t_hit_event, &t_sfx_event,
                      &t_scale_comp, &t_vfx_offset, &t_vfx_comp})
         reg_type(*t);
 }
@@ -384,14 +413,60 @@ std::vector<uint8_t> make_perk(const std::string& name, uint32_t power) {
 
 // A sequence with one sub-sequence, at +32.
 std::vector<uint8_t> make_sequence(const char* guid, const std::string& name, uint32_t power) {
-    std::vector<uint8_t> b(align16(48 + name.size() + 1), 0);
+    std::vector<uint8_t> b(align16(64 + name.size() + 1), 0);  // the sub-sequence is 32 bytes: no events, length 0
     kc::guid_parse(guid, b.data());
     const int32_t rel = 32 - 16;
     const uint32_t count = 1;
     std::memcpy(b.data() + 16, &rel, 4);
     std::memcpy(b.data() + 20, &count, 4);
-    put_name(b, 32, 48, name);
+    put_name(b, 32, 64, name);
     std::memcpy(b.data() + 40, &power, 4);
+    return b;
+}
+
+// One event of make_event_sequence: a SpawnImpact (guid, power, label) or a SfxNotifierEvent (id).
+struct Ev {
+    const TType* type;
+    int64_t time, duration;  // nanoseconds
+    const char* guid;        // eventGuid; nullptr: zero
+    float power;
+    const char* label;
+    uint32_t id;
+};
+// A sequence with one sub-sequence (at +32: name, power, length, events) holding `events` in the order given.
+std::vector<uint8_t> make_event_sequence(const char* guid, const std::string& name, int64_t length, const std::vector<Ev>& events) {
+    std::vector<uint8_t> b = make_sequence(guid, name, 0);
+    std::memcpy(b.data() + 48, &length, 8);
+    const size_t list_at = align16(b.size());
+    b.resize(align16(list_at + events.size() * 12), 0);
+    const int32_t list_rel = static_cast<int32_t>(list_at - 56);
+    const uint32_t count = static_cast<uint32_t>(events.size());
+    std::memcpy(b.data() + 56, &list_rel, 4);
+    std::memcpy(b.data() + 60, &count, 4);
+    for (size_t i = 0; i < events.size(); ++i) {
+        const Ev& e = events[i];
+        const size_t at = align16(b.size());
+        b.resize(align16(at + e.type->size), 0);
+        const size_t el = list_at + i * 12;
+        const uint32_t h = e.type->hash, sz = e.type->size;
+        const int32_t rel = static_cast<int32_t>(at - (el + 4));
+        std::memcpy(b.data() + el, &h, 4);
+        std::memcpy(b.data() + el + 4, &rel, 4);
+        std::memcpy(b.data() + el + 8, &sz, 4);
+        std::memcpy(b.data() + at, &e.time, 8);
+        std::memcpy(b.data() + at + 8, &e.duration, 8);
+        if (e.type == &t_hit_event) {
+            if (e.guid) kc::guid_parse(e.guid, b.data() + at + 16);
+            std::memcpy(b.data() + at + 32, &e.power, 4);
+            if (e.label) {
+                const size_t text = align16(b.size());
+                b.resize(align16(text + std::strlen(e.label) + 1), 0);
+                put_name(b, at + 36, text, e.label);
+            }
+        } else {
+            std::memcpy(b.data() + at + 16, &e.id, 4);
+        }
+    }
     return b;
 }
 
@@ -506,6 +581,7 @@ uintptr_t active_world() { return fake::world_ptr; }
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
 void* near_alloc(uintptr_t, size_t) { return nullptr; }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t) { return nullptr; }
 void near_alloc_add(uintptr_t addr, size_t n) {
     fake::last_near_room_addr = addr;
     fake::last_near_room_size = n;
@@ -548,6 +624,12 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
     const size_t before = ls.size();
     std::erase_if(ls, [&](const Layer& l) { return l.owner == owner; });
     return ls.size() != before;
+}
+bool store_slot_copy(uintptr_t addr, Slot* out) {
+    auto it = fake::slots.find(addr);
+    if (it == fake::slots.end()) return false;
+    *out = it->second;
+    return true;
 }
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = fake::slots.find(addr);
@@ -1350,13 +1432,14 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "reset_path on LogicGraphNodeComponent.type drops both type and followed typeId.id");
 
-        // Unknown GUID is refused and leaves type & typeId untouched
+        // A GUID the game does not list is written with a warning (dev.33.33; refused before), and typeId.id follows it
         errs.clear();
         apply_value(11, 3, KILN_GD_TEMPLATES, *e, "LogicGraphNodeComponent.type", kUnknownLogicGuid, "bad logic", &errs);
         after_changes();
-        check(!errs.empty() && errs[0].find("LogicSystemResource.entityTypes") != std::string::npos &&
-              read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
-              "unknown LogicEntityTypeDefinition GUID refused with LogicSystemResource.entityTypes message");
+        uint8_t unknown[16] = {};
+        kc::guid_parse(kUnknownLogicGuid, unknown);
+        check(errs.empty() && read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == kc::fnv1a(unknown, 16),
+              "an unlisted LogicEntityTypeDefinition GUID is written and typeId.id follows it");
 
         // {"reset": true} via apply_value drops both type and typeId.id
         errs.clear();
@@ -1368,6 +1451,24 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "apply_value {\"reset\": true} on LogicGraphNodeComponent.type reverts both type and typeId.id");
     }
+
+    // A clone of a clone: the first names the id itself and keeps it; the second names only another reference, and its id follows
+    const auto base = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b1"}, {"name", "Clone_Logic_OwnId"}, {"base", "Base_Bare"},
+        {"addComponents", {"LogicGraphNodeComponent"}},
+        {"fields", {{"LogicGraphNodeComponent.typeId.id", 5}, {"LogicGraphNodeComponent.type", kLeverLogicTypeGuid}}},
+    }, &rc);
+    const bool based = rc == KILN_OK && base.value("ok", false);
+    const auto derived = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b2"}, {"name", "Clone_Logic_Derived"}, {"base", "Clone_Logic_OwnId"},
+        {"fields", {{"LogicGraphNodeComponent.type", kDoorLogicTypeGuid}}},
+    }, &rc);
+    check(based && rc == KILN_OK && derived.value("ok", false), "a clone that names its own typeId, and a clone of it");
+    const GEntry *own = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_OwnId"), *of_it = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_Derived");
+    uint32_t own_id = 0, derived_id = 0;
+    check(own && read_field(*own, "LogicGraphNodeComponent.typeId.id", &own_id) && own_id == 5, "the definition's own id stays");
+    check(of_it && read_field(*of_it, "LogicGraphNodeComponent.typeId.id", &derived_id) && derived_id == 0x176ac5deu,
+          "the id of the derived definition's own type: " + std::to_string(derived_id));
 
     // Non-LogicGraphNodeComponent struct with no sibling typeId succeeds safely on set and reset_path
     const auto r_noid = define_tmpl({
@@ -2195,6 +2296,527 @@ void test_perk_id_of_another() {
     check(define(10, first, "Perk_First") == KILN_OK && fake::perk_map->find(id) == held, "the first defined again is its own " + rep);
 }
 
+// "stripCombatColliders": true clears only the Combat bit from combinedFlags.isA and dataArray[*].flags.isA across
+// every collider mode, disables Combat-only shapes (isA -> 0), and keeps Interaction/Steering shapes intact.
+void test_strip_combat_colliders() {
+    std::printf("-- test_strip_combat_colliders\n");
+    const char* kBaseStripGuid = "10000000-0000-4000-8000-000000000099";
+    // Build a base creature template with 2 collider modes (Default + Death), each having 3 shapes:
+    //  [0] Combat-only (bit 0 = 1), enabled = 1 -> stripped to isA = 0, enabled = 0
+    //  [1] Combat|Interaction (bits 0|1 = 3), enabled = 1 -> stripped to isA = 2 (Interaction), enabled = 1
+    //  [2] Interaction|Steering (bits 1|2 = 6), enabled = 1 -> unchanged (isA = 6, enabled = 1)
+    add_game_template("Base_Creature_Colliders", kBaseStripGuid, fake::make_template("Base_Creature_Colliders", {
+        {&fake::t_collider_comp, {}, [](std::vector<uint8_t>& b, size_t at) {
+            const size_t cols_at = fake::align16(b.size());
+            b.resize(fake::align16(cols_at + 2 * fake::t_collider_res_data.size), 0);
+            const int32_t crel = static_cast<int32_t>(cols_at - at);
+            const uint32_t ccnt = 2;
+            std::memcpy(b.data() + at, &crel, 4);
+            std::memcpy(b.data() + at + 4, &ccnt, 4);
+            const uint32_t shape_masks[3] = {1u, 3u, 6u};
+            for (size_t mode = 0; mode < 2; ++mode) {
+                const size_t col_at = cols_at + mode * fake::t_collider_res_data.size;
+                const uint32_t combined = 7u;  // Combat | Interaction | Steering
+                std::memcpy(b.data() + col_at + 20, &combined, 4);
+                const size_t da_at = fake::align16(b.size());
+                b.resize(fake::align16(da_at + 3 * 12), 0);
+                const int32_t drel = static_cast<int32_t>(da_at - col_at);
+                const uint32_t dcnt = 3;
+                std::memcpy(b.data() + col_at, &drel, 4);
+                std::memcpy(b.data() + col_at + 4, &dcnt, 4);
+                for (size_t i = 0; i < 3; ++i) {
+                    const size_t elem = da_at + i * 12;
+                    const size_t box_at = fake::align16(b.size());
+                    b.resize(fake::align16(box_at + fake::t_box_collider.size), 0);
+                    const uint32_t bh = fake::t_box_collider.hash, bsz = fake::t_box_collider.size;
+                    const int32_t brel = static_cast<int32_t>(box_at - (elem + 4));
+                    std::memcpy(b.data() + elem, &bh, 4);
+                    std::memcpy(b.data() + elem + 4, &brel, 4);
+                    std::memcpy(b.data() + elem + 8, &bsz, 4);
+                    std::memcpy(b.data() + box_at + 40, &shape_masks[i], 4);
+                    b[box_at + 44] = 1;  // enabled = true
+                }
+                const size_t jo_at = fake::align16(b.size());
+                b.resize(fake::align16(jo_at + 3 * fake::t_jolt_setup.size), 0);
+                const int32_t jrel = static_cast<int32_t>(jo_at - (col_at + 8));
+                const uint32_t jcnt = 3;
+                std::memcpy(b.data() + col_at + 8, &jrel, 4);
+                std::memcpy(b.data() + col_at + 12, &jcnt, 4);
+                const uint32_t jolt_hashes[3] = {0x11111111u, 0x22222222u, 0x33333333u};
+                for (size_t i = 0; i < 3; ++i) {
+                    const size_t jelem = jo_at + i * fake::t_jolt_setup.size;
+                    const size_t idx_at = fake::align16(b.size());
+                    b.resize(fake::align16(idx_at + 4), 0);
+                    b[idx_at] = static_cast<uint8_t>(i);
+                    const int32_t srel = static_cast<int32_t>(idx_at - jelem);
+                    const uint32_t scnt = 1;
+                    std::memcpy(b.data() + jelem, &srel, 4);
+                    std::memcpy(b.data() + jelem + 4, &scnt, 4);
+                    std::memcpy(b.data() + jelem + 8, &jolt_hashes[i], 4);
+                    std::memcpy(b.data() + jelem + 12, &shape_masks[i], 4);
+                }
+            }
+        }},
+        {&fake::t_current_transform, {}, nullptr},
+    }));
+
+    const char* kStrippedGuid = "70000000-0000-4000-8000-000000000091";
+    const char* kKeptGuid = "70000000-0000-4000-8000-000000000092";
+    const char* kMissingBaseColliderGuid = "70000000-0000-4000-8000-000000000090";
+    std::string err;
+
+    auto read_u32_field = [&](const char* guid, const std::string& path) -> uint32_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        uint32_t v = 0;
+        std::memcpy(&v, reinterpret_cast<const void*>(rs[0].node.addr), 4);
+        return v;
+    };
+    auto read_u8_field = [&](const char* guid, const std::string& path) -> uint8_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        return *reinterpret_cast<const uint8_t*>(rs[0].node.addr);
+    };
+    auto read_arr_count = [&](const char* guid, const std::string& path) -> uint32_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        uint32_t cnt = 0;
+        std::memcpy(&cnt, reinterpret_cast<const uint8_t*>(rs[0].node.addr) + 4, 4);
+        return cnt;
+    };
+
+    // Provide ready kiln.world (write_other), kiln.spawn (components), and 1.0 kiln.creatures tables for positive cases.
+    static KilnWorldApi s_world_ok{};
+    s_world_ok.header = {sizeof(KilnWorldApi), 1};
+    s_world_ok.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_WRITE_OTHER; };
+    static KilnCreaturesApi s_creatures_ok{};
+    s_creatures_ok.header = {sizeof(KilnCreaturesApi), 1};
+    s_creatures_ok.hit_shapes_bind = [](KilnOwner, KilnEntity, const KilnHitShapePartDesc*, uint32_t) -> KilnResult { return KILN_OK; };
+    s_creatures_ok.hit_shapes_status = [](KilnHitShapesStatus*) -> KilnResult { return KILN_OK; };
+    static KilnSpawnApi s_spawn_ok{};
+    s_spawn_ok.header = {sizeof(KilnSpawnApi), 1};
+    s_spawn_ok.capabilities = []() -> uint32_t { return KILN_SPAWN_CAP_COMPONENTS; };
+
+    auto prev_svc = kc::g_fake_api.service;
+    auto use_ready_services = []() {
+        kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+            if (!name.ptr) return nullptr;
+            const std::string_view sv(name.ptr, name.len);
+            if (sv == "kiln.world") return &s_world_ok;
+            if (sv == "kiln.creatures") return &s_creatures_ok;
+            if (sv == "kiln.spawn") return &s_spawn_ok;
+            return nullptr;
+        };
+    };
+    use_ready_services();
+
+    // 1. Before Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot exists in templates, stripCombatColliders MUST keep
+    // root Combat colliders so creatures never become unhittable on a build where that base template was renamed/removed.
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kMissingBaseColliderGuid}, {"name", "MissingBaseCollider_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when base collider template missing: " + err);
+    check(read_u32_field(kMissingBaseColliderGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "missing base collider template keeps Combat in combinedFlags");
+    check(read_u8_field(kMissingBaseColliderGuid, "ColliderResourceComponent.colliders[0].dataArray[0].enabled") == 1u,
+          "missing base collider template keeps combat shape enabled");
+
+    // Now register the base child collider template so normal stripping activates.
+    add_game_template("Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot", "10000000-0000-4000-8000-000000000098",
+                      fake::make_template("Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot", {
+                          {&fake::t_current_transform, {}, nullptr},
+                      }));
+
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kStrippedGuid}, {"name", "Stripped_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define stripped clone: " + err);
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kKeptGuid}, {"name", "Kept_Creature"}, {"base", "Base_Creature_Colliders"}}, &err) == KILN_OK,
+          "define unstripped clone: " + err);
+
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::string pfx = "ColliderResourceComponent.colliders[" + std::to_string(mode) + "]";
+        // Stripped clone: Combat bit (1) cleared everywhere; Interaction (2) & Steering (4) preserved
+        check(read_u32_field(kStrippedGuid, pfx + ".combinedFlags.isA") == 6u, "stripped combinedFlags keeps Interaction|Steering");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[0].flags.isA") == 0u, "stripped combat-only shape isA == 0");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[0].enabled") == 0u, "stripped combat-only shape disabled");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[1].flags.isA") == 2u, "stripped mixed shape keeps Interaction");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[1].enabled") == 1u, "stripped mixed shape stays enabled");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[2].flags.isA") == 6u, "stripped non-combat shape untouched");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[2].enabled") == 1u, "stripped non-combat shape stays enabled");
+        // JoltObjects: Combat cleared on [0] and [1], hashes rehashed; Combat-only [0] zeroes shapeIndexList; [2] untouched
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].flags.isA") == 0u, "stripped combat-only joltObject isA == 0");
+        const uint32_t h0 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].hash");
+        check(h0 != 0u && h0 != 0x11111111u, "stripped combat-only joltObject hash rehashed");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[0].shapeIndexList") == 0u, "stripped combat-only joltObject shapeIndexList zeroed");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].flags.isA") == 2u, "stripped mixed joltObject keeps Interaction");
+        const uint32_t h1 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].hash");
+        check(h1 != 0u && h1 != 0x22222222u && h1 != h0, "stripped mixed joltObject hash rehashed distinctly");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[1].shapeIndexList") == 1u, "stripped mixed joltObject keeps shapeIndexList");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].flags.isA") == 6u, "stripped non-combat joltObject untouched");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].hash") == 0x33333333u, "stripped non-combat joltObject hash untouched");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[2].shapeIndexList") == 1u, "stripped non-combat joltObject shapeIndexList untouched");
+
+        // Unstripped clone: completely untouched
+        check(read_u32_field(kKeptGuid, pfx + ".combinedFlags.isA") == 7u, "unstripped combinedFlags untouched");
+        check(read_u32_field(kKeptGuid, pfx + ".dataArray[0].flags.isA") == 1u, "unstripped combat shape untouched");
+        check(read_u8_field(kKeptGuid, pfx + ".dataArray[0].enabled") == 1u, "unstripped combat shape enabled");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].flags.isA") == 1u, "unstripped joltObject untouched");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].hash") == 0x11111111u, "unstripped joltObject hash untouched");
+        check(read_arr_count(kKeptGuid, pfx + ".joltObjects[0].shapeIndexList") == 1u, "unstripped joltObject shapeIndexList untouched");
+    }
+
+    // 2. When creatures.hit_shapes feature is unavailable on a game build, stripCombatColliders must keep the parent's
+    // root Combat colliders intact so creatures stay hittable.
+    const char* kFallbackGuid = "70000000-0000-4000-8000-000000000093";
+    auto prev_feat = kc::g_fake_api.feature;
+    kc::g_fake_api.feature = [](KilnStr name) -> bool {
+        if (name.ptr && std::string_view(name.ptr, name.len) == "creatures.hit_shapes") return false;
+        return true;
+    };
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kFallbackGuid}, {"name", "Fallback_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define fallback clone when hit_shapes feature off: " + err);
+    kc::g_fake_api.feature = prev_feat;
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::string pfx = "ColliderResourceComponent.colliders[" + std::to_string(mode) + "]";
+        check(read_u32_field(kFallbackGuid, pfx + ".combinedFlags.isA") == 7u, "fallback combinedFlags keeps Combat");
+        check(read_u32_field(kFallbackGuid, pfx + ".dataArray[0].flags.isA") == 1u, "fallback combat shape kept");
+        check(read_u8_field(kFallbackGuid, pfx + ".dataArray[0].enabled") == 1u, "fallback combat shape stays enabled");
+    }
+
+    // 3. When kiln.world is absent, lacks KILN_WORLD_CAP_WRITE_OTHER, or kiln.creatures is absent / older without 1.0
+    // hit_shapes rows, stripCombatColliders must keep parent root Combat colliders intact.
+    kc::g_fake_api.service = prev_svc;  // both kiln.world and kiln.creatures absent on server
+    const char* kNoServicesGuid = "70000000-0000-4000-8000-000000000096";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoServicesGuid}, {"name", "NoServices_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when services absent on server: " + err);
+    check(read_u32_field(kNoServicesGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "absent services on server keep root Combat colliders");
+
+    static KilnWorldApi s_world_no_write{};
+    s_world_no_write.header = {sizeof(KilnWorldApi), 1};
+    s_world_no_write.capabilities = []() -> uint32_t { return 0; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_no_write;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        return nullptr;
+    };
+    const char* kNoWriteGuid = "70000000-0000-4000-8000-000000000094";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoWriteGuid}, {"name", "NoWriteOther_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.world lacks write_other: " + err);
+    check(read_u32_field(kNoWriteGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "missing write_other keeps root Combat colliders");
+
+    static KilnCreaturesApi s_old_creatures{};
+    s_old_creatures.header = {static_cast<uint32_t>(offsetof(KilnCreaturesApi, hit_shapes_bind)), 1};
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_old_creatures;
+        return nullptr;
+    };
+    const char* kOldCreaturesGuid = "70000000-0000-4000-8000-000000000095";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kOldCreaturesGuid}, {"name", "OldCreatures_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.creatures lacks 1.0 hit shapes rows: " + err);
+    check(read_u32_field(kOldCreaturesGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "old kiln.creatures table keeps root Combat colliders");
+
+    // 4. When kiln.spawn is absent on server or lacks KILN_SPAWN_CAP_COMPONENTS, child hit shapes cannot spawn with
+    // ImpactHierarchy/DespawnLink, so root Combat colliders must be kept intact.
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        return nullptr;  // kiln.spawn absent
+    };
+    const char* kNoSpawnGuid = "70000000-0000-4000-8000-000000000097";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoSpawnGuid}, {"name", "NoSpawn_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.spawn absent on server: " + err);
+    check(read_u32_field(kNoSpawnGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "absent kiln.spawn on server keeps root Combat colliders");
+
+    static KilnSpawnApi s_spawn_no_comps{};
+    s_spawn_no_comps.header = {sizeof(KilnSpawnApi), 1};
+    s_spawn_no_comps.capabilities = []() -> uint32_t { return 0; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        if (sv == "kiln.spawn") return &s_spawn_no_comps;
+        return nullptr;
+    };
+    const char* kNoSpawnCompsGuid = "70000000-0000-4000-8000-00000000009a";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoSpawnCompsGuid}, {"name", "NoSpawnComps_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.spawn lacks components: " + err);
+    check(read_u32_field(kNoSpawnCompsGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "kiln.spawn without components keeps root Combat colliders");
+    kc::g_fake_api.service = prev_svc;
+}
+
+
+// ---- "addEvents" on a sequence clone ----------------------------------------------------------------------------------------------------
+struct SeenEvent {
+    uint32_t type = 0;
+    int64_t time = 0;
+    float power = 0;
+    uint32_t id = 0;
+    std::string label;
+    std::array<uint8_t, 16> guid{};
+};
+std::vector<SeenEvent> events_of(uintptr_t sub) {
+    std::vector<SeenEvent> out;
+    for (const auto& [type, at] : live_events(&fake::t_sub_sequence, sub)) {
+        SeenEvent e;
+        e.type = type;
+        kc::rd(at, &e.time, 8);
+        if (type == fake::t_hit_event.hash) {
+            kc::rd(at + 16, e.guid.data(), 16);
+            kc::rd(at + 32, &e.power, 4);
+            e.label = blob_string(at + 36);
+        } else {
+            kc::rd(at + 16, &e.id, 4);
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+int64_t length_of(uintptr_t sub) {
+    int64_t v = 0;
+    kc::rd(sub + 16, &v, 8);
+    return v;
+}
+
+void test_added_events() {
+    std::printf("-- test_added_events\n");
+    const char* base = "10000000-0000-4000-8000-000000000031";
+    const char* donor = "10000000-0000-4000-8000-000000000032";
+    const char* clone = "60000000-0000-4000-8000-000000000031";
+    const char* shared = "70000000-0000-4000-8000-000000000001";  // the eventGuid both SpawnImpacts carry
+    fake::game_res[res_key(base, fake::t_sequence)] = fake::make_event_sequence(base, "Base_Hits", 1'000'000'000, {
+        {&fake::t_sfx_event, 100'000'000, 0, nullptr, 0, nullptr, 5},
+        {&fake::t_hit_event, 500'000'000, 0, shared, 10.f, "swing", 0}});
+    fake::game_res[res_key(donor, fake::t_sequence)] = fake::make_event_sequence(donor, "Donor_Burst", 1'000'000'000, {
+        {&fake::t_hit_event, 200'000'000, 100'000'000, shared, 99.f, "burst", 0}});
+    next_world_listed(), register_all();
+
+    std::string error;
+    const kc::gjson def = kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000031", "name": "Hits_Plus", "base": "Base_Hits",
+        "addEvents": [{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.25, "fields": {"power": 33}},
+                      {"event": "SfxNotifierEvent", "time": 0.9}],
+        "fields": {"events[SpawnImpact#0].power": 12}})");
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "a clone with added events: " + error);
+    const GEntry* e = greg(KILN_GD_SEQUENCES).lookup("Hits_Plus");
+    check(e != nullptr, "the clone is listed");
+    if (!e) return;
+    const auto got = events_of(e->addr);
+    check(got.size() == 4, "two events and two added: " + std::to_string(got.size()));
+    if (got.size() != 4) return;
+    check(got[0].type == fake::t_sfx_event.hash && got[0].time == 100'000'000 && got[0].id == 5, "first: the base's sound");
+    check(got[1].type == fake::t_hit_event.hash && got[1].time == 250'000'000, "then the added hit, by its time");
+    check(got[1].power == 33.f && got[1].label == "burst", "the added hit has its own fields and its string: " + got[1].label);
+    check(got[2].time == 500'000'000 && got[2].power == 12.f && got[2].label == "swing", "the clone's \"SpawnImpact#0\" is still the base's hit");
+    check(got[3].type == fake::t_sfx_event.hash && got[3].time == 900'000'000 && got[3].id == 5, "last: the base's sound again");
+    check(got[1].guid != got[2].guid, "a second event of one eventGuid has a new one");
+    uint8_t g[16];
+    kc::guid_parse(shared, g);
+    check(std::memcmp(got[2].guid.data(), g, 16) == 0, "and the base's keeps it");
+    check(length_of(e->addr) == 1'000'000'000, "the length is the base's");
+    const uintptr_t was = res_data(res_key(base, fake::t_sequence).first.data(), fake::t_sequence.hash);
+    uintptr_t base_sub = 0;
+    uint32_t n = 0;
+    check(blob_array(was + 16, &base_sub, &n) && events_of(base_sub).size() == 2 && events_of(base_sub)[1].power == 10.f, "the base is as it was");
+    const auto d = find_def(res_key(clone, fake::t_sequence).first.data());
+    check(d != g_defs.end() && d->warnings.empty(), "no warnings");
+
+    // defined again with another value for the added event: the same bytes, the new value
+    kc::gjson again = def;
+    again["addEvents"][0]["fields"]["power"] = 44;
+    check(define_any(KILN_GD_SEQUENCES, again, &error) == KILN_OK, "redefined: " + error);
+    check(events_of(e->addr).size() == 4 && events_of(e->addr)[1].power == 44.f && events_of(e->addr)[2].power == 12.f, "the added event's new value");
+
+    int next = 0x40;
+    const auto one = [&](const char* add, std::string* err) {
+        char guid[40];
+        std::snprintf(guid, sizeof guid, "60000000-0000-4000-8000-0000000000%02x", next);
+        const kc::gjson j = {{"guid", guid}, {"name", "Hits_" + std::to_string(next++)}, {"base", "Base_Hits"},
+                             {"addEvents", kc::gjson::parse(add)}};
+        return define_any(KILN_GD_SEQUENCES, j, err);
+    };
+    const auto refused = [&](const char* add, const std::string& says) {
+        std::string err;
+        const KilnResult rc = one(add, &err);
+        check(rc != KILN_OK && err.find(says) != std::string::npos, std::string(add) + " says \"" + says + "\": " + err);
+    };
+    refused(R"([{"event": "SpawnImpact#3"}])", "has no SpawnImpact#3 (it has 1 of that kind, counted from 0)");
+    refused(R"([{"event": "Nothing"}])", "has no Nothing#0 (it has: SfxNotifierEvent, SpawnImpact)");
+    refused(R"([{"event": "SpawnImpact", "time": 2}])", "its time 2 s is past the end of sub-sequence 0 (1 s)");
+    refused(R"([{"event": "SpawnImpact", "from": "No_Such_Sequence"}])", "there is no sequence No_Such_Sequence");
+    refused(R"([{"event": "SpawnImpact", "subSequence": 2}])", "it has 1 sub-sequence(s), counted from 0: there is no 2");
+    refused(R"([{"event": "SpawnImpact", "later": true}])", "unknown key \"later\"");
+
+    check(one(R"([{"event": "SpawnImpact", "time": 2, "extend": true}])", &error) == KILN_OK, "extend: " + error);
+    const GEntry* longer = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    check(longer && length_of(longer->addr) == 2'100'000'000 && events_of(longer->addr).size() == 3 && events_of(longer->addr)[2].time == 2'000'000'000,
+          "the sub-sequence grew past the added event's start, so the game gets to it");
+
+    // the same event twice from the base and twice from another sequence, all with one eventGuid: the game finds a hit's values by it, so
+    // each copy has its own, and the base's hit keeps the game's
+    check(one(R"([{"event": "SpawnImpact", "time": 0.6}, {"event": "SpawnImpact", "time": 0.7}, {"from": "Donor_Burst", "event": "SpawnImpact"},
+                  {"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.3}])", &error) == KILN_OK, "one event copied more than once: " + error);
+    const GEntry* many = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    std::set<std::array<uint8_t, 16>> own;
+    bool kept = false;
+    size_t hits = 0;
+    for (const SeenEvent& s : many ? events_of(many->addr) : std::vector<SeenEvent>{}) {
+        if (s.type != fake::t_hit_event.hash) continue;
+        ++hits;
+        own.insert(s.guid);
+        if (s.time == 500'000'000) kept = std::memcmp(s.guid.data(), g, 16) == 0;
+    }
+    check(hits == 5 && own.size() == 5, "five hits, five eventGuids: " + std::to_string(own.size()));
+    check(kept, "the base's hit has the game's eventGuid");
+
+    // however a path of the clone's own "fields" names an event, it is one the base has; the added hit (99) keeps its value
+    const auto counted = [&](const char* fields, float base_hit, const std::string& says) {
+        char guid[40];
+        std::snprintf(guid, sizeof guid, "60000000-0000-4000-8000-0000000000%02x", next);
+        const std::string name = "Hits_" + std::to_string(next++);
+        const kc::gjson j = {{"guid", guid}, {"name", name}, {"base", "Base_Hits"}, {"fields", kc::gjson::parse(fields)},
+                             {"addEvents", kc::gjson::parse(R"([{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.25}])")}};
+        std::string err;
+        check(define_any(KILN_GD_SEQUENCES, j, &err) == KILN_OK, std::string(fields) + ": " + err);
+        const GEntry* c = greg(KILN_GD_SEQUENCES).lookup(name);
+        const auto seen = c ? events_of(c->addr) : std::vector<SeenEvent>{};
+        check(seen.size() == 3 && seen[1].power == 99.f && seen[2].power == base_hit,
+              std::string(fields) + ": the added hit " + (seen.size() == 3 ? std::to_string(seen[1].power) + ", the base's " + std::to_string(seen[2].power) : "?"));
+        const auto def_at = find_def(res_key(guid, fake::t_sequence).first.data());
+        std::string told;
+        for (const std::string& w : def_at != g_defs.end() ? def_at->warnings : std::vector<std::string>{}) told += w + "\n";
+        check(says.empty() ? told.empty() : told.find(says) != std::string::npos, std::string(fields) + " says \"" + says + "\": " + told);
+    };
+    counted(R"({"events[SpawnImpact].power": 21})", 21.f, "");
+    counted(R"({"events[keen::actor::SpawnImpact#0].power": 22})", 22.f, "");
+    counted(R"({"events[1].power": 23})", 23.f, "");
+    counted(R"({"events[SpawnImpact#*].power": 24})", 24.f, "");
+    counted(R"({"events": {"[SpawnImpact#0]": {"power": 25}}})", 25.f, "");
+    counted(R"({"events[SpawnImpact#1].power": 26})", 10.f, "its base has 1 SpawnImpact, counted from 0");
+    counted(R"({"events[1].nothing": 27})", 10.f, "(\"events[1].nothing\" in the definition)");
+    refused(R"([{"event": "SpawnImpact", "fields": {"Time": 0.2}}])", "give the time as the entry's own");
+    refused(R"([{"event": "SpawnImpact", "fields": {"time.value": 0.2}}])", "give the time as the entry's own");
+
+    // copied from a clone: the event as that clone's definition has it, without what somebody else's rule does to it there
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000034", "name": "Donor_Loud",
+        "base": "Donor_Burst", "fields": {"events[SpawnImpact#0].power": 55}})"), &error) == KILN_OK, "a clone to copy from: " + error);
+    const GEntry* loud = greg(KILN_GD_SEQUENCES).lookup("Donor_Loud");
+    const auto loud_hit = loud ? live_events(&fake::t_sub_sequence, loud->addr) : std::vector<std::pair<uint32_t, uintptr_t>>{};
+    check(loud_hit.size() == 1, "it has one hit");
+    if (loud_hit.size() == 1) {
+        const float rule = 88.f;
+        uint8_t b[4];
+        std::memcpy(b, &rule, 4);
+        kc::store_put(77, 2, kc::GD_KIND_BASE + KILN_GD_SEQUENCES, loud->id, 0, -1, loud_hit[0].second + 32, 4, b, "another mod's rule");
+        kc::store_flush(nullptr);
+        check(events_of(loud->addr)[0].power == 88.f, "another mod's rule is on the clone's hit");
+    }
+    check(one(R"([{"from": "Donor_Loud", "event": "SpawnImpact"}])", &error) == KILN_OK, "copied from a clone: " + error);
+    const GEntry* from_clone = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    const auto copied = from_clone ? events_of(from_clone->addr) : std::vector<SeenEvent>{};
+    check(copied.size() == 3 && copied[1].power == 55.f && copied[1].label == "burst",
+          "the copy has the clone's value: " + (copied.size() == 3 ? std::to_string(copied[1].power) : std::string("?")));
+
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000037", "name": "Loud_Twice", "base": "Donor_Loud",
+        "addEvents": [{"event": "SpawnImpact", "time": 0.4}]})"), &error) == KILN_OK, "a clone's own event once more: " + error);
+    const GEntry* pair = greg(KILN_GD_SEQUENCES).lookup("Loud_Twice");
+    const auto two = pair ? events_of(pair->addr) : std::vector<SeenEvent>{};
+    check(two.size() == 2 && two[0].power == 55.f && two[1].power == 55.f && two[0].guid != two[1].guid, "both have the clone's value");
+
+    // the clone it copies from is defined after it, before a world is there: it waits, and says for what
+    const uintptr_t world = std::exchange(fake::world_ptr, uintptr_t{0});
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000035", "name": "Early", "base": "Base_Hits",
+        "addEvents": [{"from": "Late", "event": "SpawnImpact"}]})"), &error) == KILN_OK, "defined before its source: " + error);
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000036", "name": "Late", "base": "Donor_Burst",
+        "fields": {"events[SpawnImpact#0].power": 56}})"), &error) == KILN_OK, "its source: " + error);
+    fake::world_ptr = world;
+    const auto early = [&] { return find_def(res_key("60000000-0000-4000-8000-000000000035", fake::t_sequence).first.data()); };
+    register_all();
+    check(early()->state == "waiting" && early()->problem.find("Late is not built yet") != std::string::npos, "it waits: " + early()->state + " " + early()->problem);
+    register_all();
+    check(early()->state == "registered", "then it is built: " + early()->state + " " + early()->problem);
+    const GEntry* late = greg(KILN_GD_SEQUENCES).lookup("Early");
+    const auto waited = late ? events_of(late->addr) : std::vector<SeenEvent>{};
+    check(waited.size() == 3 && waited[1].power == 56.f, "with its source's value");
+
+    // a clone of the clone has its events, their values, and one more. Its own "SpawnImpact#0" counts the events its base
+    // (the first clone) has: that clone's added hit. The first clone's "SpawnImpact#0" still reaches the game's own hit.
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000032", "name": "Hits_Plus_More",
+        "base": "Hits_Plus", "addEvents": [{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.05}],
+        "fields": {"events[SpawnImpact#0].power": 13}})"), &error) == KILN_OK,
+          "a clone of the clone: " + error);
+    const GEntry* more = greg(KILN_GD_SEQUENCES).lookup("Hits_Plus_More");
+    const auto theirs = more ? events_of(more->addr) : std::vector<SeenEvent>{};
+    check(theirs.size() == 5 && theirs[0].time == 50'000'000 && theirs[0].power == 99.f, "its own added event, first");
+    if (theirs.size() == 5) {
+        check(theirs[2].time == 250'000'000 && theirs[2].power == 13.f, "the second clone's value on the first clone's added event");
+        check(theirs[3].time == 500'000'000 && theirs[3].power == 12.f, "the first clone's value still on the game's own hit");
+    }
+}
+
+// A rule that moves an event in time gives the sequence a sorted list. A clone defined again after that still means the events its base has,
+// in the base's order.
+void test_event_numbers_after_a_move() {
+    std::printf("-- test_event_numbers_after_a_move\n");
+    const char* base = "10000000-0000-4000-8000-000000000033";
+    fake::game_res[res_key(base, fake::t_sequence)] = fake::make_event_sequence(base, "Base_Two", 1'000'000'000, {
+        {&fake::t_hit_event, 200'000'000, 0, nullptr, 1.f, "first", 0}, {&fake::t_hit_event, 400'000'000, 0, nullptr, 2.f, "second", 0}});
+    next_world_listed(), register_all();
+    std::string error;
+    kc::gjson def = kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000033", "name": "Two_Moved", "base": "Base_Two",
+        "fields": {"events[SpawnImpact#0].power": 5}})");
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "a clone of two hits: " + error);
+    const GEntry* e = greg(KILN_GD_SEQUENCES).lookup("Two_Moved");
+    check(e != nullptr, "the clone is listed");
+    if (!e) return;
+    // what gamedata_packs.cpp does after a rule set the first hit's time to 0.6: a sorted copy of the list, here in the clone's spare room
+    const uintptr_t header = e->addr + 24, list = fake::last_near_room_addr;
+    uintptr_t was = 0;
+    uint32_t n = 0;
+    check(blob_array(header, &was, &n) && n == 2, "two events");
+    for (uint32_t i = 0; i < 2 && n == 2; ++i) {
+        uint32_t type = 0, size = 0;
+        uintptr_t data = 0;
+        check(blob_variant(was + (1 - i) * 12, &type, &data, &size), "an event");
+        const uintptr_t el = list + i * 12;
+        const int32_t rel = static_cast<int32_t>(static_cast<int64_t>(data) - static_cast<int64_t>(el + 4));
+        std::memcpy(reinterpret_cast<void*>(el), &type, 4);
+        std::memcpy(reinterpret_cast<void*>(el + 4), &rel, 4);
+        std::memcpy(reinterpret_cast<void*>(el + 8), &size, 4);
+    }
+    const int32_t to = static_cast<int32_t>(static_cast<int64_t>(list) - static_cast<int64_t>(header));
+    uint8_t sorted[8];
+    std::memcpy(sorted, &to, 4), std::memcpy(sorted + 4, &n, 4);
+    kc::store_put(99, 1, kc::GD_KIND_BASE + KILN_GD_SEQUENCES, e->id, 0, 0, header, 8, sorted, "order");
+    kc::store_flush(nullptr);
+    check(events_of(e->addr).size() == 2 && events_of(e->addr)[0].label == "second", "the moved hit is the second now");
+    def["fields"]["events[SpawnImpact#0].power"] = 6;
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "defined again: " + error);
+    const auto seen = events_of(e->addr);
+    check(seen.size() == 2 && seen[0].label == "second" && seen[0].power == 2.f && seen[1].label == "first" && seen[1].power == 6.f,
+          "the first hit's value is still on the first hit");
+}
+
 }  // namespace
 
 int main() {
@@ -2210,6 +2832,9 @@ int main() {
     test_overrides_between_worlds();
     test_placeholder_taken_over();
     test_perk_id_of_another();
+    test_strip_combat_colliders();
+    test_added_events();
+    test_event_numbers_after_a_move();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

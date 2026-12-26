@@ -41,17 +41,17 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 
 | Particle field | Value | Default |
 |---|---|---|
-| `burst` | particles at the start and at each loop, 0 to 65535 | 0 |
-| `rate` | per second; at most 64 spawn per tick | 0 |
+| `burst` | particles at the start and at each loop (64 a tick, so a large one takes a while; warns above 65535 and ends at 1048576) | 0 |
+| `rate` | per second; at most 64 spawn per tick, about 3840 a second (warns above) | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
 | `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
-| `maxCount` | alive at once, 1 to 4096 | capacity for count=16, capped at 4096 |
+| `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
 | `spawnRadius` | metres: start inside a sphere. The same as `"shape": {"sphere": r}` | 0 |
 | `shape` | `"point"`, `{"sphere": r, "inner": r2}`, `{"shell": r}`, `{"hemisphere": r, "inner": r2}`, `{"box": [x, y, z]}` (full sizes), `{"disc": r, "inner": r2}`, `{"ring": r}`, `{"line": length}` (along x), in the effect's space | point |
-| `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s, 0 to 100, with `velocity` only | camera, 0 |
+| `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s (warns above 100), with `velocity` only | camera, 0 |
 | `shader` | a verified hook module is linked into Kiln's sprite; any refusal uses sprite fallback. Path: `"shaders/build/x.spv"` or `{"file", "constants": [up to 8]}` ([shaders.md](../modding/shaders.md)). | Kiln's sprite |
 | `gravity`, `acceleration` | m/s² on world y; `[x, y, z]`, added together | 0 |
 | `drag` | per second | 0 |
@@ -60,7 +60,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `alpha` | 0 to 1 over life: a curve | 1 |
 | `color` | sRGB over life: `"#rrggbb"`, a list, or `{"keys": [[t, "#rrggbb"], ...]}` | white |
 | `intensity` | multiplies the colour, which may exceed 1 | 1 |
-| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data. Power of two, 4 to 2048 | soft glow for plain quads |
+| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data. Power of two, 4 to 16384 (warns above 2048) | soft glow for plain quads |
 | `model` | [A rigid item or prop model](model-presentation.md) by its portable key | none |
 | `fallbackTexture` | With `model`, a PNG in the same format as `texture`. The client draws it when the model is unavailable at startup | soft glow |
 | `sampler` | `"wrap"`, `"mirror"`, `"clamp"`, `"clampToZero"` | wrap |
@@ -78,10 +78,10 @@ the light lights the game's volumetric fog), `offset`. `fog` is stored in the li
 shaders mask bits 8-15 out; only kiln.ui's fog patch reads them ([modding/vfx.md](../modding/vfx.md#lights-and-fog)). The ABI (`KILN_VFX_ABI`) is unchanged: `kiln_light.hlsl` already
 copies the whole word into the game's light list, so the module needs no change.
 
-Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
-(metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, 0 to 86,400), `rotation` (degrees about the surface's
-normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
-default 1, or 0 when `surfaces` leaves out `terrain`). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
+Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 16,384, tested up to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
+(metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, tested 0 to 86,400; larger warns), `rotation` (degrees about the surface's
+normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (0 to 180 degrees, tested 5 to 180, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
+default 1, or 0 when `surfaces` leaves out `terrain`). Values outside tested ranges warn once instead of refusing ([limits](../modding/limits.md#known-to-work-and-above-it)). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
 
 - **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
@@ -97,7 +97,7 @@ default 1, or 0 when `surfaces` leaves out `terrain`). Each decal is one entry w
 
 `sound` is accepted and counted in the budget, but not played yet: a VFX needs a sound module first, and the log says so.
 
-A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block
+A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 0 is outside 1..798914`. A wrong block
 registers nothing, and the file's other blocks still load. Unknown fields are errors. A `flipbook` warns when the PNG's size can't divide into the
 grid; a grid that divides but doesn't match the art can't be detected.
 
@@ -115,7 +115,7 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 | `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
-effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is clamped to 0..1,000,000; a value that isn't
+effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is tested up to 1,000,000 s (larger finite values warn once and pass through on CPU and relay; starter GPU modules clamp at 1,000,000); a value that isn't
 finite reads as 0, and with 0 the modules write what they wrote before it existed. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
 
 ## What a block becomes
@@ -197,7 +197,7 @@ added a binding no Kiln module uses, turned every mod particle off on clients 27
 { "format": 1, "mod": "frost-fx", "dir": "<the mod's folder>", "vfx": { "frost_burst": { } }, "materials": { "frost_steel": { } } }
 ```
 
-It validates and builds them, textures included, without serving them. Mod code runs after the game has enumerated VFX and listed the textures of every material, so a block the game doesn't
+It validates and builds them, textures included, without serving them. Since 0.2.0-dev.33.35, a particle texture or particle shader that the build at the start already made is not built again while its file is unchanged (the same size and write time, else the same bytes): the report is the same, and what the game draws always comes from the build at the start, which reads every file. Not yet seen in a real game. Mod code runs after the game has enumerated VFX and listed the textures of every material, so a block the game doesn't
 already have, unchanged, is kept in `kiln/data/vfx/pending/<id>/` and is there from the next start.
 
 The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when something is wrong, or `KILN_ERR_BUFFER_TOO_SMALL`, with the full length in
@@ -242,7 +242,7 @@ the installed game. Blocks add 280 B of meshes at most, so a stale number refuse
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
 | "too many streamed textures" | 16,384 slots, one reserved; the game uses 14,169, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
-| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget |
+| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget: warns, because overflow is non-fatal (models without a slot simply don't draw) |
 | "corrupted streamed texture parameters" | a material from after boot, with a texture the renderer didn't list | A definition from code waits for the next start |
 | "error loading streamed texture mip tail" | a tail blob not served | Blobs are served before what names them. If serving fails, nothing is registered |
 | "SmallDynamicArray is out of elements" | more than 8 images in one feedback list | A block makes at most 4 |
@@ -257,10 +257,11 @@ These aren't aborts, but the builder holds them too:
 
 | Rule | Why |
 |---|---|
-| `maxCount` ≤ 4,096, in the schema and the builder | The game reads it on the CPU, where the modules can't enforce it |
+| `maxCount` > 4,096 | Warns; derived counts stay at 4,096 unless `maxCount` is set. Above 798,914 the block is refused: the states and three lists of a model particle (84 bytes each) then no longer fit the 64 MiB the game keeps for all effects, and from about 51 million on its 32-bit size wraps round, so that it writes past a block that is too small |
 | A burst alone gets a duration of 0.001 s | With 0, the emitter runs until the instance stops |
 | Mesh blobs are multiples of 28 B | The game computes `vertexOffset` as allocation offset / 28, so another size shifts every mesh loaded after it, the game's included |
-| At most 55 entries per VFX, parameter data under 64 KB | The game's largest, and its 16-bit ranges |
+| Parameter data under 64 KB | The resource's 16-bit parameter ranges (`Range16`) cannot hold more than 65,532 bytes |
+| At most 64 entries (warns above 55, the game's largest) | Starting an effect lists its entries in an array of 64 that cannot grow: one more ends the game ("No allocator set in BaseDynamicArray") |
 | `kiln/config/vfx.json` `{"enabled": false}` | Skips everything before the game can see it |
 
 ## kiln-vfxcook

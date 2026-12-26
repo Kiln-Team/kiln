@@ -122,7 +122,8 @@ Two ways to have every nearby player hear a creature's loop:
   follows the entity, ends when the entity is gone and stops with the mod. Change it with `SetVolume` and `SetPitch`.
 - **The server plays it**: `Sound.PlayLoopOn`. Unlike a server's `PlayOn`, which reaches who is near at that moment, it
   is told to every Kiln client that comes near later as well (twice a second), with the volume and pitch as last set; a
-  client that goes past one and a half times the radius is told to stop.
+  client that goes past one and a half times the radius is told to stop. Since 0.2.0-dev.33.31 Kiln looks ten times a
+  second who is near a creature in fast flight (from 20 m/s).
   **Keep one and a half times the radius inside the distance at which the game shows the creature.** A client whose game
   drops the creature while its player is still that near loses the loop until the player has been farther away once.
 
@@ -196,6 +197,10 @@ What holds for the mapping:
   and logs `entity N is X m from the expected position ... (ids differ on this client)`. A joined session's log
   answers the question (client checklist item C9). Relayed voice-over lines play at the speaker's position on remote
   clients (no speaker entity).
+- **A body in fast flight** (since 0.2.0-dev.33.31). From 20 m/s (by the entity's `Velocity` on the server, counted
+  up to 100) a client allows 10 m plus half a second of travel between its entity and the sent position, and a sound
+  that doesn't loop, played with `PlayOn`, also goes to the clients within its radius plus four seconds of travel (260 m
+  for 60 m at 50 m/s). Slower and standing bodies are as before. An older client allows 10 m.
 
 ### Voice-over and narration
 - `Voiceover.Play(line, speaker)` uses the game's dialogue channel (`VoiceoverRequest` + the manager's own update):
@@ -233,8 +238,7 @@ What holds for the mapping:
   this build, the mod unloading, 4096 sounds and lines live) the request is refused with that reason. The Gate request
   plays the line only. HUD subtitles (`Subtitles`) and ending a line at its cooked length (`Lengths`) are what the C#
   `Voiceover.Play` and `Narrate` add on top, in Kiln.Audio. A request without `line` (the key-only `Voiceover(key)` and
-  `Narrate(key)` send none) is refused `gate:range`. Both actions stay unproven, refused `gate:unproven`, until a game
-  client has played one.
+  `Narrate(key)` send none) is refused `gate:range`. Both actions are enabled. Playback through the Gate still needs a game test.
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):
@@ -294,7 +298,9 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
   Kiln multiplies the container's `Intensity` by this strength and by distance attenuation. A positional sound has
   full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
   requests without a known listener have full strength.
-- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. Kiln skips pulses when
+- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. At 100% strength a sound of
+  intensity 1, which most have, gives 0.6 and 0.35; the low motor is full from about 1.7 and the high one from about 2.9.
+  A lower strength leaves more room between the heaviest sounds. Kiln skips pulses when
   both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
   Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
   Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,

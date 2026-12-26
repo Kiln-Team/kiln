@@ -31,6 +31,7 @@ public sealed unsafe class HarvestNativeTests : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int FieldFn(nint type, uint index, nint output);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EnumFn(nint type, uint index, nint name, nint value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint ComponentFn(uint entity, uint hash, nint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int TemplateFn(uint entity, uint hash, nint into, uint capacity, nint size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadFn(nint key, nint buffer, nuint capacity, nint length);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ListFn(uint type, nint keys, nuint capacity, nint count);
 
@@ -63,6 +64,8 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         var kind = Type("test::GatherResourceType", GameTypeKind.Enum, 4, values: [("Wood", 9), ("Stone", 17)]);
         Type("keen::ecs::MiningNode", GameTypeKind.Struct, 12, fields: [("resourceType", kind, 8)]);
         Type("keen::ecs::DynamicUpgrade", GameTypeKind.Struct, 12, fields: [("entityId", u32, 8)]);
+        var u8 = Type("test::u8", GameTypeKind.U8, 1);
+        Type("keen::ecs::DynamicMiningNode", GameTypeKind.Struct, 8, fields: [("isInitialized", u8, 5), ("remainingDropCount", u8, 6)]);
         var category = Type("test::WeaponCategoryType", GameTypeKind.Enum, 4, values: [("Skill", 71)]);
         var weapon = Type("test::WeaponCategory", GameTypeKind.Struct, 4, fields: [("categoryType", category, 0)]);
         var guid = Type("test::Guid", GameTypeKind.Guid, 16);
@@ -76,9 +79,9 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         Bind<TypesNative.Table>(types, "TypeField", new FieldFn(Field));
         Bind<TypesNative.Table>(types, "TypeEnum", new EnumFn(EnumValue));
         _backend.Tables["kiln.types"] = types;
-        var world = Alloc(sizeof(TemplateComponentTable));
+        var world = Alloc(sizeof(TemplateReadTable));
         Bind<WorldNative.Table>(world, "Component", new ComponentFn((e, h, s) => Component(_entity, e, h, s)));
-        Bind<TemplateComponentTable>(world, "TemplateComponent", new ComponentFn((e, h, s) => Component(_template, e, h, s)));
+        Bind<TemplateReadTable>(world, "TemplateRead", new TemplateFn(Template));
         _backend.Tables["kiln.world"] = world;
         var assets = Alloc(sizeof(ResourceStore.Table));
         Bind<ResourceStore.Table>(assets, "ResourceRead", new ReadFn(Read));
@@ -149,6 +152,14 @@ public sealed unsafe class HarvestNativeTests : IDisposable
     {
         var c = table.GetValueOrDefault((entity, hash)); *(uint*)size = (uint)c.Size; return c.Ptr;
     }
+    private int Template(uint entity, uint hash, nint into, uint capacity, nint size)
+    {
+        var c = _template.GetValueOrDefault((entity, hash));
+        *(uint*)size = (uint)c.Size;
+        if (c.Ptr == 0) return 2;  // KILN_ERR_NOT_FOUND
+        new ReadOnlySpan<byte>((void*)c.Ptr, (int)Math.Min(capacity, c.Size)).CopyTo(new Span<byte>((void*)into, (int)capacity));
+        return 0;
+    }
     private void Component(bool template, string name, byte[] bytes)
     {
         var p = Alloc(bytes.Length); Marshal.Copy(bytes, 0, p, bytes.Length);
@@ -166,6 +177,37 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         *(nuint*)count = 1;
         if (capacity < 1) return 5;
         Registry.TryWriteBytes(new Span<byte>((void*)keys, 16)); Marshal.WriteInt32(keys, 16, (int)type); return 0;
+    }
+
+    [Fact]
+    public void A_nodes_drop_state_is_read_and_written_at_the_reflected_offsets()
+    {
+        var node = new EntityId(10);
+        Assert.Null(_world.ReadDrops(node));  // no component
+        Assert.False(_world.WriteDrops(node, new NodeDrops(true, 0)));
+        var bytes = new byte[8]; bytes[0] = 0xEE; bytes[5] = 1; bytes[6] = 4; bytes[7] = 0xEE;
+        Component(false, "DynamicMiningNode", bytes);
+        Assert.Equal(new NodeDrops(true, 4), _world.ReadDrops(node));
+        Assert.True(_world.WriteDrops(node, new NodeDrops(true, 0)));
+        Assert.Equal(new byte[] { 0xEE, 0, 0, 0, 0, 1, 0, 0xEE }, World.ReadBytes(node, "DynamicMiningNode"));
+        HarvestWithheld.Clear();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Teaching_loot_and_inventory_nodes_are_told_from_both_component_stores(bool template)
+    {
+        var node = new EntityId(10);
+        Assert.False(_world.Teaches(node));
+        Assert.False(_world.LootsOnDestroy(node));
+        Assert.False(_world.HoldsInventory(node));
+        Component(template, "MiningNodeKnowledge", new byte[24]);
+        Component(template, "RandomLootOnDestroy", new byte[1]);
+        Component(template, "DefaultInventory", new byte[16]);
+        Assert.True(_world.Teaches(node));
+        Assert.True(_world.LootsOnDestroy(node));
+        Assert.True(_world.HoldsInventory(node));
     }
 
     [Theory]

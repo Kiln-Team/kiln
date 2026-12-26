@@ -27,6 +27,7 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/gamedata_span_arena_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_template_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/template_flags_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
   # kiln.loot v2's input checks too (the fill reads min/max/cap/players from the producer's record).
   also=()
@@ -64,11 +65,13 @@ python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
 echo "== fog_live_sigdb_test.py"
 python3 -I "$here/fog_live_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
+bash "$here/resource_copy_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
 bash "$here/ground_start_test.sh"
+bash "$here/template_flags_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/villagercombat_collector_test.sh"
 bash "$here/bootpatch_equiv_test.sh"
@@ -89,9 +92,11 @@ bash "$here/buffroom_test.sh"
 bash "$here/perkroom_test.sh"
 bash "$here/seqroom_test.sh"
 bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h, gamedata_creature_room.cpp): reading, the lines, the warning, who added what, the budgets with both lists bigger
+bash "$here/gamedata_types_test.sh"
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"
+bash "$here/buffclone_lists_test.sh"  # a buff clone's lists are its own: a value set on it leaves its base and other clones alone
 bash "$here/pending_test.sh"
 bash "$here/apply_report_test.sh"
 bash "$here/itemfind_test.sh"
@@ -101,9 +106,11 @@ bash "$here/lateref_test.sh"
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
+bash "$here/join_steps_test.sh"  # a joined world's content-ready callbacks one step after a long ready check; a server world's in it
 bash "$here/packundo_test.sh"
 bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"
+bash "$here/gd_rule_refs_test.sh"  # a data rule's reference takes its id; two mods, resets, the content sync
 bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a flush per value against one flush, measured
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"
@@ -132,10 +139,15 @@ bash "$here/registry_saves_test.sh"
 bash "$here/registry_writers_test.sh"
 bash "$here/registry_runtime_writes_test.sh"
 bash "$here/registry_model_test.sh"
+bash "$here/registry_base_cache_test.sh"
+bash "$here/registry_base_early_test.sh"
+bash "$here/registry_decode_progress_test.sh"
 bash "$here/registry_stage_test.sh"
 bash "$here/registry_store_test.sh"
 bash "$here/registry_live_test.sh"
 bash "$here/registry_live_transactions_test.sh"
+bash "$here/registry_live_taming_test.sh"
+bash "$here/registry_live_visibility_test.sh"
 bash "$here/registry_live_gamedata_test.sh"  # dev.32: buffs and abilities over kiln.gamedata's entries
 bash "$here/registry_live_reauthor_test.sh"
 bash "$here/registry_live_reauthor_cost_test.sh"
@@ -150,6 +162,8 @@ echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"
 bash "$here/recipe_water_test.sh"
+bash "$here/recipe_unlock_test.sh"
+bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)
 echo "== near-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/near_test.cpp" "$here/../nearmem.cpp" -o "$out/near-test"
 "$out/near-test"

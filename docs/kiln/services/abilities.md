@@ -175,7 +175,8 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
 `BuffType`, `Duration`, ...). Values: float, int, bool, `TimeSpan`, `Guid` (template/buff references), `DamageSetup`,
 `byte[]`; converted to the variable's type.
 - **Holds.** Handlers run on the tick thread, so while anyone subscribes Kiln holds each new instance for one step:
-  its first `runImpact` is skipped until the handlers ran in the next Pre (about 41 ms on a dedicated server).
+  its first `runImpact` is skipped until the handlers ran in the next Pre (one step: 17 ms at best, longer on a slow or
+  empty server).
   `Abilities.HoldPrograms(ids)` narrows that to some programs (the union over all mods; no filter = every new
   instance is held). Since 1.0 `Abilities.HeldPrograms` reads that union back (any thread, each id once; empty = no
   filter, so every new instance is held while anyone subscribes; a filter leaves it when its handle is disposed or its
@@ -266,11 +267,15 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     played the same way, `4 steps without the hold, 18 with it`, until Kiln began to refuse sequences that consume the
     used item: `PlaySequence` gives the game none, and the lab now checks the refusal.) For food, drinks and potions use
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
-  - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
-    check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
-    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): the game did not set
-    `Grounded` on a villager (standing, idle or on Hold), so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0
-    steps on him, and 40 with `Grounded` written on him.
+  - **Did it start?** Since 1.0, if no sub-sequence accepts the actor's state, `TryPlaySequence` returns
+    `RequirementsNotMet` and `PlaySequence` returns `false`. A successful call means the game received the trigger.
+    Check `Abilities.LastSequencePlay(actor)` after the next step for `Pending`, `Started` or `Dropped` and a reason.
+    `SequenceDroppedEvent` also gives the original actor, sequence and trigger time when the actor leaves or the
+    trigger clears, changes or waits six steps without a visible start. The server keeps the latest 256 drops
+    between drains. A timeout neither cancels a trigger nor refunds a payment made when the call succeeded.
+    A replacement can arrive in the same step. Match the sequence as well as the actor.
+    Tracking needs the server's 1.0 abilities service and the game's actor layout. Older services and plain calls
+    inside a native handler use the original trigger path. They leave no new record. Call from Pre or Post for tracking.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -297,7 +302,7 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
   itself. The answer arrives about two steps after the call. `Ok` is the game's own `wasRemoved`: false, with a
   reason, when the entity did not have the buff, when the game refused the helper entity, when the helper went away
   before it was read, when the server world closed meanwhile (the task still completes: a hosted session that ends
-  leaves nothing waiting), or, after 120 steps, when the program never answered. On success
+  leaves nothing waiting), or, after 5 s, when the program never answered. On success
   `BuffRemovedEvent(Target, Buff, Mod)` is posted first. The id overload passes 16 bytes with
   that id's FNV-1a (the game hashes buff references and reads nothing else), so a `GameBuffs.Ids` constant or a listed
   `EntityBuff.Id` works. The game answers at once, but clears the BuffContainer slot and destroys the buff entity one
@@ -512,7 +517,8 @@ using var mine = BuffTags.Add(GameBuffs.Ids.Punctured_01df5ec0, BuffTag.Bleed);
 handler for each hit dealt by whoever has the buff (a player, a creature, an NPC), from kiln.combat's
 `EntityDamagedEvent`: `BuffHitDealt` gives `Holder`, `Buff`, `Target`, the `Hit` itself (its amount and `Attacks`),
 `Count` (1 for the first hit of this application) and `Last`. `HitDealtOptions`: `Hits` (the next N hits of each
-application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Consume` (the buff is taken off
+application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Targets` (`TriggerTargets`:
+`All`, `Creatures` or `Objects`, since 1.0, using the game's `Movement` component), `Consume` (the buff is taken off
 through the game's removeBuff with the last hit; the game's buffs have no stacks, so it goes whole).
 - What counts: a game hit (not `Combat.Damage` or `Combat.DamageOfKind`, not a hit of the building blocks' triggered
   effects, statuses or abilities, which carry `AttackCategories.Other`, so an effect or a handler's own damage never counts) that took health from another
@@ -598,8 +604,12 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   (the target) and looks them up in a frozen table that a grant or an end replaces; it costs nothing while no immunity
   holds (the attachment is taken off when the last one ends).
 - *The rest.* A buff that comes by another path or that the target already had is taken off by the game's own removeBuff
-  as soon as the buff watch sees it (one or two steps; asked again only after 30 steps; `BuffGainedEvent` and
-  `BuffEndedEvent` see it come and go). The other paths are applyBuffCore's six other callers (docs/re/abilities.md
+  as soon as the buff watch sees it (one or two steps; `BuffGainedEvent` and `BuffEndedEvent` see it come and go), and
+  asked again every 30 steps for as long as the target still has it (since 0.2.0-dev.33.34: up to 33.33 a buff that
+  still read the same was not asked again, and stayed until it ran out). **A buff the ground gives at every step (tar) is
+  not held off while the target stands in it:** the game gives it again right after each removal, so the player still
+  sees it; out of the tar the next of those removals takes it (read in the code, not yet seen in a real game). The other
+  paths are applyBuffCore's six other callers (docs/re/abilities.md
   section 13): a food's, drink's, potion's or bandage's ApplyBuffEvent (`actor_apply_buff`), a buff type's own
   `onTimeout.followUp` when it ends, ground materials (`movement_collider`), wet/soaked, temperature, and hunger and
   thirst. So the HUD can show such a buff for a moment and an instant effect of it can land. *Why not earlier (review
@@ -607,7 +617,9 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   applyBuffCore itself (S `0x15e130`, C `0x3b3540`: every buff, with sigdb entries and a lab pass on both sides) or of
   actor_apply_buff's call (kiln.rules already answers that function's item removal, `rules/BuffConsumed`, for kept
   consumables; failing the removal there would also stop the food from being eaten, which is policy, not immunity). Not
-  done in this lane; noted for a native wave. Which path Shroud Fatigue takes (a cast's ApplyBuffEvent or a program's
+  done in this lane; noted for a native wave. The ground's path is narrower than that: one call of applyBuffCore in
+  movement_collider whose answer nothing reads (server 0x100970, client 0x342ee0 on 27410843 / 27410447), so skipping
+  that call would refuse tar without a hook on applyBuffCore itself. It needs a game function of its own; not done. Which path Shroud Fatigue takes (a cast's ApplyBuffEvent or a program's
   applyBuff) is not traced: if it is the cast's, it is taken off a step later rather than refused. `BuffImmunity.BlocksApplication` is false where the attachment is not
   available (`abilities.natives.attach` off): then every buff is taken off this way, and the HUD may show it for a moment.
 - *Ends.* `Dispose()`, the granting mod's unload, the target leaving the world (a player: at the step the roster loses
@@ -882,9 +894,9 @@ if (t.Ok && t.Planted) Log.Info($"{t.DisplayName} is ready to hit ({t.Resource})
 
 | `HarvestStatus` | Meaning |
 |---|---|
-| `Ok` | The hit is on its way (the game applies it in its next step); `Impact` is the short-lived impact entity |
-| `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, or one gathered by hand with E (use `Gameplay.Inject.Loot` for those) |
-| `NotLoaded` | The entity, or the crop's current growth stage, is not in the server world |
+| `Ok` | The hit is on its way (the game applies it in its next step); `Impact` is the short-lived impact entity (none for a creature's or nobody's blow) |
+| `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, one gathered by hand with E (use `Gameplay.Inject.Loot` for those), or, only while it has just appeared, a node with an inventory of its own such as a hazelnut or coffee tree with fruit (the game fills that inventory first, normally within a step, and pays for a hit from then on: ask again a step after the spawn; since 0.2.0-dev.33.31, before, `Hit` answered `Ok` then and nothing fell). From `HitWith` also: the two refusals under "By a creature or nobody, and without drops" |
+| `NotLoaded` | The entity, or the crop's current growth stage, is not in the server world (from `HitWith`: or the creature said to have struck) |
 | `WrongSide` | A game joined to a server: the server harvests |
 | `Unavailable` | Capability `abilities.harvest` is off or pending; `Reason` says why. Returned on the tick thread rather than throwing for that state |
 | `NotAPlayer` | The entity to credit is not a player in the game |
@@ -917,6 +929,56 @@ protected-base case matches a player's swing has **not been verified in game**. 
 that it was accepted or that drops appeared.
 Evidence: [docs/re/combat.md](../../re/combat.md) "Resource nodes and harvest hits".
 
+### By a creature or nobody, and without drops (since 0.2.0-dev.33.31)
+
+`Harvesting.HitWith(entity, hit)` is the same hit with two choices: who strikes, and what it pays.
+
+```csharp
+var r = Harvesting.HitWith(tree, new HarvestHit { By = dragon, Drops = HarvestDrops.None });
+if (!r.Ok) Log.Info($"not felled: {r}");
+Harvesting.HitWith(tree, new HarvestHit());      // by nobody, with the game's own drops
+```
+
+`HarvestHit.By` is a player, a creature (a mod's own too) or nobody (the default, `EntityId.None`);
+`HarvestHit.Drops` is `Normal` (the default) or `None`. The result reads both back (`By`, `Drops`), and every refusal
+of `Hit` applies. What the game does:
+
+| Struck by | With `Normal` | Counted for | Permission check |
+|---|---|---|---|
+| a player | that player's drops, as `Hit` | the player | the game's, for that player |
+| a creature | the node's drops fall on the ground | no player | none |
+| nobody | the node's drops fall on the ground | no player | none |
+
+- **No player gets credit** for a creature's or nobody's blow: no XP, quest, statistic or skill bonus.
+- **Nobody is asked for permission**, so such a blow also fells a tree inside a player's base. Where it must not, ask
+  first, with the tree's position: is there a base ([`Bases.At`](stations.md)), or does a mod's zone forbid harvesting
+  there ([`Gameplay.IsDenied`](gameplay.md), asked for `Gameplay.Unowned`, the actor of what no player did)?
+
+  ```csharp
+  if (World.Position(tree) is { } at && Bases.At(at) is null
+      && !Gameplay.IsDenied(Gameplay.Unowned, at, GameplayActions.Loot, out _))
+      Harvesting.HitWith(tree, new HarvestHit { By = dragon });
+  ```
+- **What other mods see:** `EntityHurtEvent` shows a game hit on the node with the creature as `Attacker` and `Source`
+  (None for nobody) and no `OwnerPlayer` (a player's summon: that player), and can cancel it: the node keeps standing.
+  A node that was never hit has no health yet, so `HealthBefore` is -1 there and no `EntityDamagedEvent` follows. The
+  damage calculation events do not see it: the blow carries a fixed amount, not a weapon's damage.
+- **A skill-point plant** teaches the one who harvests it, so only a player's hit takes it (`NotHarvestable` else).
+- **`HarvestDrops.None`**: the node has no drops left when the blow lands, so nothing goes to a backpack or onto the
+  ground, whoever strikes. Another hit on the same node in that moment gets nothing either. A node that still
+  stands (the game or a mod's damage handler refused the blow) has its drops again within about a second. A node that
+  breaks into random loot of its own (two ancient mining containers) is refused with `None`: that loot is not the
+  node's drops.
+- **Many at once:** a hundred trees in one step are fine. The game applies hits on about 250 different things a step and
+  drops the rest (its log says "Too many Hit Candidates"), so spread more than that over several steps. A tree it
+  dropped keeps standing.
+
+A felled tree falls, sounds and grows again by the node's own data, as after a player's hit. Which way it falls comes
+from the tree (its template's `Dissolve` and how it stands), not from the hit, so there is no direction to give. The
+strike itself makes no sound and no sparks for a creature's or nobody's blow: play your own where it should be heard,
+above all on the 47 nodes without a break effect of their own (32 stone, 15 wood, such as the
+`Prop_Destructible_Resource_Stone_*` rocks), which may break in silence.
+
 Entity ids are read afresh on each call, never cached as node classifications or growth stages. They identify what is
 loaded **now**, not an earlier occupant of the same id; keep an `EntityRef` and check `IsAlive` before using a stored
 id. `TargetOf` is not a reservation. A missing stage is `NotLoaded`, and a stage that is an Actor or not a node is
@@ -934,6 +996,10 @@ programs and instance hooks; kiln.spawn with components), kiln.players, kiln.wor
 resource reads, and the item registry's `Skill` category. Pending until a server world is here; `WrongSide` in a game
 joined to a server; held (`SymbolMissing`) on a build whose types or item registry lack those parts, so a call answers
 `Unavailable` instead of failing.
+
+Unverified in game for `HitWith` (0.2.0-dev.33.31): all of it. What it does is read from the game's programs and
+tested on a fake game: that a creature's or nobody's blow fells a node and pays onto the ground, that `None` pays
+nothing, how the fall looks and sounds, and that the tree grows again.
 
 Unverified in game for 0.2.0-dev.32.17: no lab run of Kiln's own program (the same hit as Kiln Auto Loot's smash,
 proven in game, and Archer's Aloe test with it); `DynamicUpgrade.entityId` is read from the game's reflection, not
@@ -1175,18 +1241,16 @@ and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1
 harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
 where a mod's `VillagerCombatBlock` gives villagers a combat body. The 39 villager templates on the player's skeleton
 share that one graph, so in such a start every one of them has the states, not only the villagers with a combat body.
-What a villager shows, in a lab (12-14, server 27235125; the lab read the server's animation state, no client watched):
+The December 14 lab (server 27235125) saw `Mine_Chop_Tree_Interaction3` change the server's animation state.
 
-- **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
-  `Mine_Wood_Loop`, then `Mine_Wood_End` (the sequence's own switch at 0.85 s), and back to `Idle` when the sequence
-  ends (1.8 s).
-- The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
-  which the game did not set on him in the lab ([trigger requirements](#running-impacts-programs-and-sequences)).
-  `PlaySequence` returns `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
-- The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
-  of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
-  (`MineOre`) has no route to a villager in this build. For a pickaxe look, the tools' combat swing
-  (`Attack_Player_2H_Tool_Combat_Chain_1`, the axe's and the pickaxe's) animates on a combat villager (Gaby saw it).
+Since 1.0, play the axe or pickaxe sequence returned by `HarvestSequenceOf` directly on a villager.
+Kiln supplies `Grounded` for the axe's first two chops and asks the animation service to hold `MineOre`
+for the pickaxe. It releases what it added on completion, interruption, death, removal or a dropped trigger.
+These are animation calls. Use `Harvest` separately for the blow. The new swings still need a client viewing test.
+
+A 1.0 server sends the game's usual states. A [33.x client with the matching merge](villager-moves.md#playing-across-versions)
+can show those swings. It lacks the moving pickaxe overlay.
+Joining a 33.x server with a 1.0 client leaves the old server's trigger rules in force.
 
 In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
 swing on a villager, a creature or a player:
@@ -1727,7 +1791,7 @@ kiln.ZoneLine was not registered: ...`.
 | `args[0]` op | `uint32` | in | 0 level, 1 ground, 2 ready, 3 copy, 4 hit, 5 end |
 | `args[1]` n | `uint32` | in, optional | op 1: the line's stretches, 1 to 16 (+`0x100`: across its heading, centred on `place`); op 3: a stretch's index |
 | `args[2]` place | `WorldTransform` | in/out, optional | op 0: turned to its heading alone, where it is (position and scale stay); op 1: where the line is put |
-| `args[3]` v | `float3` | in/out, optional | op 1: (length, half its width, how far above or below the ground is looked for: 0.5 to 32); op 3: out, the world offset from the line's height to the ground under stretch n; op 4: in, where one stands |
+| `args[3]` v | `float3` | in/out, optional | op 1: (length, half its width, how far above or below the ground is looked for: above 0, tested 0.5 to 32); op 3: out, the world offset from the line's height to the ground under stretch n; op 4: in, where one stands |
 | `args[4]` seconds | `float32` | in, optional | op 1: the zone's seconds |
 
 - **op 0 level** pushes 1 and turns `place` to the yaw of where it faces (looking straight down, where its top points;
@@ -1751,6 +1815,28 @@ kiln.ZoneLine was not registered: ...`.
   reach. The surface that ray finds is the top of the ground the line runs into, not a roof, a ceiling or an overhang
   above it. `NotLoaded` is asked again next step, `BudgetExceeded` waits for the next step, other refusals leave the
   stretch at the line's height.
+
+### kiln.HasMovement (since 1.0)
+`kiln.HasMovement(entity)` (argc 1) is Kiln's synchronous native used by `OnHit`/`OnKill`/`OnHitTaken` blocks with
+`TriggerTargets.Creatures` or `TriggerTargets.Objects` ([Choosing what hit and kill triggers count](../modding/blocks.md#choosing-what-hit-and-kill-triggers-count-since-10)).
+It pushes `1` when the entity is a player or carries the game's `Movement` component (checked concurrently via
+`WorldConcurrent` with no tick-thread hop) and `0` otherwise (chests, props, furniture, traps, training dummies). If
+`world.concurrent` is off at runtime on a degraded build, registration logs a warning and non-player entities evaluate
+as `0`.
+
+### kiln.AreaProps and kiln.AreaPropNext (since 1.0)
+`kiln.AreaProps(caster, place, damage, attackMod, specId)` (argc 5) and `kiln.AreaPropNext(batchId, outTarget,
+outDamage, outAttackMod, outScaleAttr, outAttackCategory, outPushBack, outHitReaction)` (argc 8) are Kiln's
+synchronous natives used by `Kiln.Blocks` area effects and deliveries with `HitProps` ([Area effects hitting props](../modding/blocks.md#area-effects-hitting-props-since-10)).
+`kiln.AreaProps` runs on the Impact job thread and enqueues the area burst (caster, transform, live 52-byte `DamageSetup`,
+`attackMod` and shape spec) without touching tick-thread state. On the next server `Pre`, `Kiln.Blocks` queries
+overlapping colliders through `Queries.CollidersInBox` (`queries.collider_volume`), filters to unprotected breakable
+props inside the exact shape (excluding containers with `InventorySetup`/`Inventory`, `DisableDestructible`, Kiln
+`GameplayActions.Break` zones/objects, and active vanilla bases for non-player casters), enforces at most one hit per
+prop per step and a 64-hit/step work cap (deferring excess hits to the next step), and starts Kiln's prop-hit program
+with `Root = caster`. That program validates caster and each target with `isValidEntity`, loops over
+`kiln.AreaPropNext`, and calls vanilla `applyDamage`, preserving Flame Altar base permissions and destructible material
+rules.
 
 ## Impact program and native contract (runtime side)
 
@@ -2081,7 +2167,7 @@ goes when that mod unloads (Kiln.Abilities drops it, and the native service drop
 **Pressure.** `Abilities.Impacts.WatchPressure(percent, rearmBelow)` → `ImpactPressureWatch` (`Percent`, `RearmBelow`,
 event `Crossed`, `Dispose()`): `ImpactPoolPressureEvent` (`Pool`, `Threshold`) when the pool's bytes in use reach the
 threshold, once per crossing; it fires again after the usage fell below `rearmBelow` (default 5 points under the
-threshold). Kiln reads the pool every 12 steps (about 0.5 s on a dedicated server) while a watch exists. The watch goes
+threshold). Kiln reads the pool every 12 steps (0.2 s with players, 0.5 s on an empty server) while a watch exists. The watch goes
 with its mod.
 
 **Costs.** With no track the createImpactInstance detour and the Pre are as before. With tracks: each new instance a track

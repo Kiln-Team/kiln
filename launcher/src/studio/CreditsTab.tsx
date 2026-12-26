@@ -1,13 +1,17 @@
 // Credits (DESIGN 3.6): attribution for every mod, prefilled from the pack analysis' identification (Kiln's own mods,
 // earlier Crucible credits, GitHub, Nexus, the manifest); the creator confirms or fills each row. Public packs need an
-// author and an https link for every mod; link-only shares need none.
+// author and an https link for every mod; link-only shares need none. A mod and its settings part are one row (the Mods
+// list's pairing, ./pairs.ts) whose credit goes to both, unless the two are credited to different people or places; its
+// "+ Kiln settings" gives the settings part a row of its own.
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
-import type { PackCredit, PackCreditRow, Studio } from "../api/commands";
+import type { PackCredit, PackCreditRow, Studio, StudioMod } from "../api/commands";
+import { useLibrary, useProfile } from "../api/hooks";
 import { useT } from "../i18n";
 import { creditOnPage, PackCreditByPage, PackCreditOnPage } from "../modInstall";
 import { Badge, Button, Spinner, TextInput, toast } from "../ui";
+import { creditRows, packRows, pairedCredits } from "./pairs";
 import { analyze, confidenceWord, matchWord, sk, useAnalysisOf } from "./state";
 
 const https = (s: string) => /^https:\/\/[^\s]+\.[^\s]+/.test(s.trim());
@@ -22,9 +26,21 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   // linked mods the maker types a credit for all the same (their page names the maker)
   const [typing, setTyping] = useState<Record<string, true>>({});
   const [busy, setBusy] = useState(false);
-  const edit = (id: string, c: PackCredit) => { setTouched((x) => ({ ...x, [id]: true })); setRows((x) => ({ ...x, [id]: c })); };
+  // pairs the creator opened, to credit the settings part on its own
+  const [apart, setApart] = useState<Record<string, boolean>>({});
+  /** A typed credit: the row's mod and, when its settings part shares the row, that part too. */
+  const edit = (ids: string[], c: PackCredit) => {
+    setTouched((x) => ({ ...x, ...Object.fromEntries(ids.map((id) => [id, true as const])) }));
+    setRows((x) => ({ ...x, ...Object.fromEntries(ids.map((id) => [id, c])) }));
+  };
   const found = useMemo(() => new Map<string, PackCreditRow>((an.report?.credits ?? []).map((c) => [c.id, c])), [an.report]);
-  // the saved credit, else the analysis' prefill (not where the mod's page names the maker, unless they want to type one)
+  const lib = useLibrary(null);
+  const profile = useProfile(st.source.profile);
+  // what is saved or identified, never what is being typed: a row does not split or join under the creator's cursor
+  const lines = useMemo(() => creditRows(st.mods, lib.data, profile.data, (m: StudioMod) => st.credits[m.id] ?? found.get(m.id), apart),
+    [st.mods, st.credits, found, lib.data, profile.data, apart]);
+  const pairs = useMemo(() => packRows(st.mods, lib.data, profile.data).flatMap((r) => (r.settings ? [[r.mod.id, r.settings.id] as const] : [])), [st.mods, lib.data, profile.data]);
+  // the saved credit, else the analysis' prefill
   useEffect(() => {
     setRows((prev) => {
       const next: Record<string, PackCredit> = {};
@@ -34,10 +50,10 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
         const c = creditOnPage(m) && !typing[m.id] ? undefined : found.get(m.id);
         next[m.id] = own ?? { author: c?.author ?? "", source: c?.source ?? "", ...(c?.match ? { match: c.match } : {}) };
       }
-      return next;
+      return pairedCredits(next, pairs, touched);
     });
-  }, [st.mods, st.credits, found, touched, typing]);
-  const missing = st.mods.filter((m) => !m.linked && !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? "")));
+  }, [st.mods, st.credits, found, touched, typing, pairs]);
+  const missing = lines.filter(({ mods }) => mods.some((m) => !m.linked && !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? ""))));
   const changed = st.mods.some((m) => JSON.stringify(rows[m.id] ?? null) !== JSON.stringify(st.credits[m.id] ?? null) && (rows[m.id]?.author || rows[m.id]?.source));
   const save = async () => {
     setBusy(true);
@@ -63,24 +79,28 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
       <table className="kst-table kst-credits">
         <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.credits.author")}</th><th>{t("studio.credits.source")}</th><th>{t("studio.credits.matched")}</th></tr></thead>
         <tbody>
-          {st.mods.map((m) => {
+          {lines.map(({ mods, part }) => {
+            const m = mods[0], ids = mods.map((x) => x.id), name = part ? t("companions.label", { name: m.name }) : m.name;
             const r = rows[m.id] ?? { author: "", source: "" };
             const f = found.get(m.id);
             const bad = !!r.source && !https(r.source);
             const ok = r.author.trim() && https(r.source);
-            const onPage = creditOnPage(m) && !typing[m.id] && !touched[m.id] && !st.credits[m.id];
+            const onPage = mods.every((x) => creditOnPage(x) && !typing[x.id] && !touched[x.id] && !st.credits[x.id]);
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
-                <td>{m.name} <span className="kst-dim kst-mono">{m.version}</span></td>
-                {onPage ? <td colSpan={2}><PackCreditOnPage name={m.name} onType={() => setTyping((x) => ({ ...x, [m.id]: true }))} /></td> : <>
-                <td><TextInput value={r.author} placeholder={m.linked ? "" : "?"} autoFocus={!!typing[m.id]} aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
-                  onChange={(e) => edit(m.id, { ...r, author: e.target.value })} /></td>
-                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
-                  onChange={(e) => edit(m.id, { ...r, source: e.target.value })} /></td></>}
+                <td>{name} <span className="kst-dim kst-mono">{m.version}</span>
+                  {mods.length > 1 && <> {mods[1].id === m.id ? <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>
+                    : <button type="button" className="k-mod-companion-pill" title={t("companions.pairedBadgeTitle", { id: mods[1].kind + ":" + mods[1].id })}
+                      aria-expanded={false} data-testid={"studio-credit-pair-" + m.id} onClick={() => setApart((x) => ({ ...x, [m.kind + "/" + m.id]: true }))}>{t("companions.pairedBadge")}</button>}</>}</td>
+                {onPage ? <td colSpan={2}><PackCreditOnPage name={name} onType={() => setTyping((x) => ({ ...x, [m.id]: true }))} /></td> : <>
+                <td><TextInput value={r.author} placeholder={m.linked ? "" : "?"} autoFocus={!!typing[m.id]} aria-label={t("studio.credits.authorAria", { name })} data-testid={"studio-author-" + m.id}
+                  onChange={(e) => edit(ids, { ...r, author: e.target.value })} /></td>
+                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name })} data-testid={"studio-source-" + m.id}
+                  onChange={(e) => edit(ids, { ...r, source: e.target.value })} /></td></>}
                 <td>{ok && f && r.author === (f.author ?? "") && r.source === (f.source ?? "")
                   ? <span>{t(matchWord(f.match))} {f.confidence !== "certain" && <Badge tone={f.confidence === "conflict" ? "err" : "warn"}>{t(confidenceWord(f.confidence))}</Badge>}</span>
                   : ok ? <span>{t("studio.match.manual")}</span>
-                  : m.linked ? <PackCreditByPage />
+                  : mods.every((x) => x.linked) ? <PackCreditByPage />
                   : <span className="kst-warn-text">{t("studio.credits.notIdentified")}</span>}
                   {f?.flag && <div className="kst-dim">{f.flag}</div>}</td>
               </tr>

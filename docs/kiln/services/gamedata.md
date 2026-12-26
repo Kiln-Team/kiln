@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); since 1.0 `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -54,7 +54,8 @@ creature room: almost full: 126 action sequences left of the 1,926 the game leav
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
 what each mod uses, up to 12 by name; so does the refusal of a definition that comes after the world's first count.
 
-**Action sequences grow** (since 0.2.0-dev.33.29, not tried in a running game yet). The game makes each world's action
+**Action sequences grow** (since 0.2.0-dev.33.29; the growing itself has not been tried in a running game yet: 15 sequences of a
+mod's data pack, which fit in the game's own map, play in hosted worlds, on a dedicated server and for a joined client). The game makes each world's action
 sequence map for its own sequences with half of it free (2,170 on Patch #2: 8,192 slots, 1,926 for mods). When mods need
 more, Kiln grows it the way it grows the perk list ([perk room](#perk-and-buff-clones)): at its step of that world it has
 the game build a map at least twice as big with the game's own memory, copies every entry, checks that the game finds
@@ -88,8 +89,8 @@ only the action sequence map cannot be read, the line is about templates alone.
 
 Since 0.2.0-dev.33.29. A world's template table has 13,000 places and the game uses 12,454 of them on Patch #2, which
 left 546 for every mod together. When mods need more, `kiln.content` gives the world a table with **16,384** places
-before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Not
-tried in a running game yet.**
+before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Tried
+on a dedicated server over five starts, not in a running game yet.**
 
 - **Only when needed.** A start whose templates fit in the game's table with 64 places to spare (32 before 1.0) keeps that
   table: nothing is written and no line is logged.
@@ -226,19 +227,17 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     value off but leaves the config in the list, with its default value. Only Kiln.Blocks' routed weapons use transactions
     today.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
-  `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
-  check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
+  `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable: Kiln checks
+  the target (a loaded resource of that type), by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
   including resources kiln.assets serves (new Impact programs, clones). Program references (`impact` of a buff, perk,
   skill node: `ImpactProgramReference`) take a loaded ImpactProgram's GUID; sequence references take a sequence's
-  GUID or sub-sequence name, and a sibling `sequenceId` follows (FNV-1a of the GUID: `"sequences[0].sequence":
-  "My_Cast"` on an item rebinds its trigger). A VFX reference (`VfxComponentResource.vfx`, a sequence's `VfxNotifierEvent`) takes a GUID and is not
+  GUID or sub-sequence name (`"sequences[0].sequence": "My_Cast"` on an item rebinds its trigger). A VFX reference (`VfxComponentResource.vfx`, a sequence's `VfxNotifierEvent`) takes a GUID and is not
   checked on a server, which has no VFX; a client without kiln.vfx keeps only the VFX its game has, and a mod's becomes `"none"`. An item tag
   (`ItemInfo.tags[i].tag`, an `ItemTagReference`) is no resource: it takes a GUID that the item registry's tag list
-  (`ItemRegistryResource.itemTags`) holds, and any other GUID is refused (since 0.2.0-dev.30.7; before, every tag was
-  refused). A logic entity type (`LogicGraphNodeComponent.type`, `ObjectReference<keen::LogicEntityTypeDefinition>`) is
+  (`ItemRegistryResource.itemTags`) holds (since 0.2.0-dev.30.7; before, every tag was refused). A logic entity type (`LogicGraphNodeComponent.type`, `ObjectReference<keen::LogicEntityTypeDefinition>`) is
   an editor-only type cooked into `keen::LogicSystemResource.entityTypes`: it takes a GUID whose FNV-1a-32 hash is
   listed in `LogicSystemResource.entityTypes` (or `"none"` to clear), and sibling `LogicGraphNodeComponent.typeId`
-  (`typeId.id`) follows automatically (`FNV-1a(type GUID)`, or `0` when cleared; not redundantly exported by content sync). A shape's `voxelObject` and a terrain shape's `terrainVoxelObject` take the GUID of a loaded or served
+  (`typeId.id`) follows (the content sync does not send it: the type brings it). A shape's `voxelObject` and a terrain shape's `terrainVoxelObject` take the GUID of a loaded or served
   `keen::VoxelModelResource` of their own kind, as the game's data pairs them: `voxelObject` a shape's model
   (`isTerrain` clear), `terrainVoxelObject` a terrain model (`isTerrain` set). A drop table (`DefaultInventory.defaultInventory`,
   `TransformToLoot.defaultInventory`; since 0.2.0-dev.32.25, kiln#198) is set on a template **clone** only, such as a crop's
@@ -248,9 +247,28 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
   table: setting one there is refused (`{"reset": true}` back to the game's value stays allowed); edit the table itself through
   the drops registry instead. This reference is a server-only edit: joined clients receive neither the definition's table
   reference nor its effective override, so their clone keeps the base template's game table (cleared added tables from
-  `Drops.AddLike` with `Entries.Clear()` / `GameStart` `list: clear` / `fields.entries` give cloned plant/harvest stages a clean loot pool with no copied vanilla stacks). Other references stay read-only.
+  `Drops.AddLike` with `Entries.Clear()` / `GameStart` `list: clear` / `fields.entries` give cloned plant/harvest stages a clean loot pool with no copied vanilla stacks). A reference whose type Kiln has no check for stays read-only.
+  - **A target Kiln cannot confirm is written** (since 0.2.0-dev.33.33; before, it was refused), and kiln.log warns once
+    for a rule and GUID, naming the mod, the file and the rule (a definition: its name; code: the mod): a GUID nothing
+    has, or another type's (`is a keen::Perk, not a keen::RenderModel`), an item tag or logic entity
+    type the game does not list, a voxel model of the other kind, a drop table nothing has. A type only the game's
+    editor has (a loca tag, a workshop, an entity tag) gets an information line: nothing has such a resource, so nothing can be checked. **A wrong UI image stops the game when it draws it**, and the warning says so. A dedicated server
+    has no pictures, sounds or models and says nothing about those; clients do. Still refused: a name Kiln does not
+    find, a buff that is not loaded, a skill node the world's tree lacks, and an animation graph nothing has (a creature
+    without its graph stands still, so it keeps the one it had).
+  - **On joined clients** a reference of the server's that this game cannot confirm (the mod that brings the picture or model is
+    not installed here) is not written: the game keeps its own there, with one warning
+    ([sync.md](../sync.md#content-sync)).
+  - **The id beside a reference** follows it: the game keeps one beside many references and mostly reads only that (a
+    drop table row's `itemRef` / `item`, `workshop` / `workshopId`, `sequence` / `sequenceId`, `perkReferences[i]` /
+    `perkIds[i]`, `materialOverride` / `materialFeedbackId`, ...). It gets FNV-1a of the GUID; `"none"` writes 0 and
+    leaves an id that came from somewhere else; `{"reset": true}` takes both back. Since 0.2.0-dev.33.33 (before, only
+    `sequenceId`, `programId`, `perkIds` and a logic graph's `typeId` followed), so name the reference alone. A rule that
+    names the id too keeps its own value, and a later rule of the same mod that names the reference takes the id again. Two
+    mods on one reference or its id: the later load order wins, with a conflict line.
 - **Lists of rows**: `uiValues`, and a buff's `whileApplied` and `onCreate`, take a JSON list in place of the game's: `"whileApplied": [ { "slot": "Chest", "vfx": "<guid>",
   "offset.orientationOffset.w": 1 } ]`. A field a row does not name is zero, so a rotation has to say its `w`.
+  Rows have none of the ids above, and a reference in a row that Kiln cannot confirm is still refused.
 
 ### Values
 As in kiln.content: numbers, `true` / `false`, enum names (`"Big"`), flag lists (`["Magic", "AoE"]`, also
@@ -270,17 +288,31 @@ any path (`"Faction.faction": "Vukah"`, `"LifeTime.lifeTime": ">2"`, a list = an
 - **Event order**: the game walks a sub-sequence's events in order and stops at the first one at or after the current
   time window (server 0x34620), so events must stay sorted by time. After a time change Kiln points the events list
   at a sorted copy (an internal layer), recomputed whenever layers change. `[Type#k]` counts in that current order.
+- **Template replication flags (since 1.0, `gamedata.template_flags`)**: the game copies `TemplateResource.farCulling`
+  and `TemplateResource.omitTransformReplication` into each world's `TemplateInfo` once during `RegisterTemplateInfo`.
+  Whenever a Kiln template clone's `fields`, a `CreatureBlock.Tweak`, a data-pack `templates` rule or a runtime
+  `Content.Templates` edit changes either flag (or reverts it on reload/unload), Kiln mirrors the changed byte(s) into
+  each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick). Templates whose
+  flags were not changed keep the game's exact bytes untouched. For per-template distances beyond 200 m, see
+  [`creatures.visibilityRange`](../modding/registries/creatures.md) and
+  [world.md](world.md#per-template-visibility-range-since-10).
 
 ## When a change takes effect, and for whom
 | Data | Read by the game | Takes effect | Vanilla client | Kiln client |
 |---|---|---|---|---|
 | template-only components (`Enemy01BehaviorState`, `EnemyArsenalReference`, `Aggro`, `EnemyScaling`, `ColliderResourceComponent`, `ImpactConfiguration`, ...) | shared: every entity of the template reads the template data through its template slot | **at once**, existing and new entities (lab: a spawned Vukah's GetTemplateComponent is the data Kiln changed) | server-only data: plays along | same values (sync) |
+| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`, since 1.0) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and archetype migration; for existing creatures at once, use `creatures.visibilityRange`) | server-decided relevance: plays along | same (hosted client world mirrors too) |
 | dynamic components' template values (`Level`, `ScaleComponent`, `LifeTime`, `Faction`, `Movement`, ...) | copied into each entity at spawn | **next spawn** (lab: a Fireball projectile spawned after the change had LifeTime 8 s) | replicated state (level, scale, faction) | same |
 | config values on items, templates, sequence events, buffs, perks, skills | copied into each Impact instance when it starts | next cast / projectile / buff | server decides; tooltips vanilla | tooltips follow (sync) |
 | costs (`ManaCost`, `StaminaCost`, ... on the item or the ability's cost item) | at every payment | next payment | pays the server's cost; tooltip / prediction vanilla [client checklist] | right |
 | sequence event times, lengths | while the sequence plays | next playback | server acts at the new time, the client plays VFX/animation at the vanilla time | in step (sync) |
 | arsenal attacks and rules | by the AI while choosing | next decision | server-only | same |
 | skill node costs | at unlock | next unlock | the client's skill-tree UI checks its own costs [client checklist] | right |
+
+Entities of templates only Kiln has (clones) reach a joining Kiln client after its content answer. Entities of the game's own
+templates are not held back, so one can reach a client before a changed value does. A value the server wrote into the template
+and also set on the living entity is not sent at all: the client takes it from its own template. For an NPC's look, set it on
+the NPC ([appearance.md](appearance.md)), not on the template too.
 
 ### Global edits vs one creature
 A `templates` / `arsenals` change is **global**: template data is one shared, read-only copy per template, so every
@@ -397,6 +429,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
   sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
   replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
+  Since 1.0.0 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
@@ -460,6 +493,104 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   `"ModelResource.model": "item:Prop_Production_T1_Drying_Rack.iconModel"`. A dedicated server has no models or
   sounds, so it carries a model's or a sound's GUID for its clients unchecked.
 - Perks and buffs: see "Perk and buff clones" below.
+
+### Events added to a sequence clone
+
+Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
+event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
+Say the sword's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
+daggers' does not: this is the daggers' attack with the sword's event.
+
+```json
+"sequences": {
+  "add": [{
+    "guid": "3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47",
+    "name": "MyMod_Daggers_Heavy",
+    "base": "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
+    "addEvents": [
+      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent",
+        "time": 0.2, "fields": { "scaleMod.z": 1.5, "duration": 0.4 } }
+    ]
+  }]
+}
+```
+
+The same from code, with what the clone holds afterwards:
+
+```csharp
+using Kiln;
+
+if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
+{
+    if (!Content.GameDataAvailable || !Capabilities.Is("gamedata.template_clones")) return;
+    var made = Content.Sequences.Define(new GameDataClone
+    {
+        Guid = Guid.Parse("3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47"),
+        Name = "MyMod_Daggers_Heavy",
+        Base = "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
+        AddEvents =
+        {
+            new GameDataEventCopy
+            {
+                Event = "RootMotionScaleModifierEvent",
+                From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                Time = TimeSpan.FromSeconds(0.2),
+                Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 },
+            },
+        },
+    });
+    if (Content.Sequences.Get(made.Name) is not { } clone) { Log.Warn($"not built yet: {made.Error}"); return; }
+    foreach (var e in clone.GetJson("events")!["value"]!.AsArray())
+        Log.Info($"{(string?)e!["$type"]} at {e["time"]}");
+});
+```
+
+| Key | What it says |
+|---|---|
+| `event` (required) | The event's type and, after `#`, which of that type in the source, counted from 0: `"SpawnImpact#1"`. No `#`: the first. |
+| `from` | Where it is copied from: a sub-sequence's name, a sequence's GUID, `"<guid>#k"`, `"item:<name>"` or another clone. Left out: the clone's `base`, the same sub-sequence as the one added to. |
+| `time` | Seconds from the sub-sequence's start. Left out: the time it has where it is copied from. |
+| `subSequence` | Which of the clone's sub-sequences gets it, counted from 0 (the default). |
+| `extend` | `true`: when the event would end after the sub-sequence does, the sub-sequence gets longer: to the event's end, and at least 0.1 s past its start. |
+| `fields` | Values inside the copied event, written like a rule's, with paths inside the event. The time goes in `time`. |
+
+- **The source.** Events are copied from the game's original sequence, not from what rules changed on it. From another
+  clone an event comes with the values that clone's definition gives it, but without what the definition adds to a list
+  inside the event. An event cannot be made from nothing: some sequence has to have it.
+- **Finding the names.** A weapon's attacks are the `sequences` of its item:
+  `Content.ItemData.Get("<item name>")!.GetJson("sequences")` lists them. The heavy attack on the ground is the one with
+  `triggeredBy` `Heavy` and the requirement `IsGrounded` ([every slot](../modding/item-blocks.md#slots)); its `sequence`
+  is a GUID, and `base` and `from` take it as it is. What a sequence has, with every value inside its events, is in
+  `Content.Sequences.Get("<name or GUID>")!.GetJson("events")`.
+- **The copy brings the source's values**; `fields` gives it your own, by the names that JSON shows. A
+  `RootMotionScaleModifierEvent` has `scaleMod`, how far the animation moves the body for the event's `duration`: `z` ahead,
+  `x` sideways, `y` up, each a multiple with 1 as animated.
+- **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
+  data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
+  collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
+  sub-sequence already has gets one of its own, so the same event can be copied as often as you like.
+- **Counting events.** The clone's own `fields` (`events[SpawnImpact#1]…`, `events[*]…`) count and reach the base's
+  events, as if nothing had been added; an added event takes its values from its own `fields`. Everything else (rules,
+  reads, a clone of this clone) counts all events in time order.
+- **Length.** The sub-sequence's `length` stays unless you ask: `extend`, or `"length"` in `fields`. An event past the
+  end is refused. One exactly at the end is taken with a warning: the game stops at the end and may never run it.
+- **How many.** As many as you like, in one clone. The list holds what the format holds; Kiln reads a sequence of up to
+  16 MB.
+- **More than one mod.** A clone has one definition. A mod that wants more events on another mod's clone makes a clone
+  of that clone: it has the added events and their values, and can add its own. `from` can name another mod's clone too;
+  Kiln waits until it is there.
+- **Item blocks.** A [move](../modding/item-blocks.md) without follow-ups whose `like` names such a clone clones it, so
+  the move has the added events.
+- **Changing it later.** New `fields` of an added event apply at once. A different list (`event`, `from`, `time`,
+  `subSequence`, `extend`) is in the game from the next start, and the definition says so in its warnings. The same goes
+  for a player who leaves one server and joins another whose list for this clone is a different one, without starting the
+  game again in between: their `kiln.log` says so.
+- **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
+  has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
+- **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs
+  Kiln 1.0.0 or newer: an older Kiln builds the clone without the added events, so their game does not match the
+  server's. Set your mod's minimum Kiln version to 1.0.0. Without Kiln there are no clones at all (see **Clients**
+  above).
 
 ## Perk and buff clones
 ```json
@@ -534,6 +665,17 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   (2 clones)", and the game's own lookup as a self-check for the first clone of a world, the last of each batch and
   every clone it does not find: "the game's getBuffType(0x26317bd2) in the server world = … (the clone's record, 1 of 2);
   a game buff 0xcdbe9c80 = … (Kiln's copy)".
+- **A buff clone's lists are its own** (since 0.2.0-dev.33.33), as an item clone's are: its configs (`impactValues`), its
+  tooltip rows (`uiValues`), `onCreate`, `whileApplied` and the VFX resource lists are copied with its record. A value set on
+  a clone, in its definition's `fields`, a data pack or code, changes that clone alone, and a rule on the base changes the base
+  alone: the clone starts from the game's own values ("Clones" above). Until then the clone's record pointed at its base's lists,
+  so a value set on a config, a tooltip row or a VFX row the base already had was written into the game's buff and showed on every
+  clone of it, and a rule on such a value of the base showed on its clones. A mod that wants both changed sets the value on both.
+  What a list names (a program, a VFX, another buff) is a reference and stays the same thing for both. A buff's program runs on
+  the server: a player with an older Kiln has the right effects and still sees one clone's numbers in the tooltips of the base and
+  all its clones. The copies take near memory: about 320 bytes a clone on average, 2,912 for the game's largest buffs. A clone with no
+  room for one of them is registered all the same: that list stays its base's, as before, and kiln.log and the definition's
+  `Warnings` say which ("these lists are still its base's …").
 - **Room** (since 0.2.0-dev.29): 4,096 buff clones per process, all mods together. It is Kiln's own quota, not the
   game's: the game finds a buff by its 32-bit id, and a buff on an entity, on the wire (`BuffNetworkData`) or in a save
   carries that id, never a record number, so the room changes nothing the game sends or saves. The records are
@@ -636,11 +778,15 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   from version to version. A changed GUID is a missing block to every world that has the old one.
   Each recorded template also notes what a stand-in for it would be made from: the game template its chain of bases starts
   from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). A Kiln without them reads the
-  record as before.
+  record as before. Since 1.0 `CanStandIn` says whether a stand-in could be made of it: the crash guard
+  ([lifecycle.md](../modding/lifecycle.md)) does not skip a mod with a recorded thing that has none.
 - **Stand-ins for placed things** (since 1.0). kiln.saves raises `LOADING` from the game's load step, before the game makes
   its first placed thing; Kiln.Content then reads the save's own records from its files (the world's store is not opened) and,
   for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly
   `Components` (`"placeholder": {"mod", "components"}`: kiln.gamedata adds and removes the difference) and `Slots` slots.
+  - **On a dedicated server** the save is known in its first steps, before the registries are ready, and the placed things
+    are read some 250 steps in. There the stand-ins are made in the first step after the mods' `OnReady` handlers. What a
+    loaded mod had in the world and has not defined by then gets 100 more steps before it gets a stand-in.
   - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
     on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
     water dispenser among them), no pets or villagers.
@@ -835,7 +981,10 @@ echo "reload gamedata-test" > kiln/control/r.cmd                     # 41 PASS a
   the perk clone with its own texts (the value is the base perk's chance).
 - `/frostbite` (console folder): the buff list showed **"Frostbite"** with its countdown and the base's poison VFX: the
   client resolved the clone id from the replicated buff and drew its own name.
-- Not covered: German / French texts (needs a language switch), a joined client receiving the clones through the sync.
+- Not covered: German / French texts (needs a language switch).
+- On a client joined to a dedicated server (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): buff clones with
+  their own values and icons work on enemies with their effects, timing and icons, and 48 creature template clones
+  spawn and behave as edited, with their own stats, health bar and model scale.
 
 ## Client checklist (needs a joined player)
 1. Fireball I with SpellTweaks on the server only: the mana bar drops 30 per cast; the vanilla client's tooltip says 53

@@ -320,7 +320,7 @@ connection, client world or lapsed lease starts over at once a second.
 `LocalMarkers.SetMarker(key, keyArgument, position, text, ...)` (registry `localMarkers`, client-owned) and
 `PlayerMarkers.SendMarker(key, keyArgument, position, text, ...)` (registry `playerMarkers`, keyed by the recipient
 `e:<id>`) build the Gate's `set` and `send` requests. Their arguments are the marker JSON's names (`icon`, `surfaces` as
-MarkerSurface's values, `height`, `maxDistance`, `priority`, `rgba`, `mapLabel`, `textStyle`, `showIcon`) plus the
+MarkerSurface's values, `height`, `maxDistance`, `priority`, `rgba`, `mapLabel`, `textStyle`, `showIcon`, `scale`, `mapScale`) plus the
 appearance (`showDistance`, `bar`, `shape`), with MarkerSpec's defaults. There is no `follow`, because a capture lease is
 a handle of one process. The side's turn answers a request as `Markers.Set` and `Markers.Send` do: the same store or
 link, under the calling mod. Its markers are named by its mod id, which is bound on its first marker, as for the C#
@@ -332,8 +332,8 @@ call's record and the other playerMarkers actions. Its receipt gives `committed`
 `delivery`, the status by name (`accepted`, `partial`, `requiresClient`, `full`, `notReady`, `notFound`, ...). The receipt
 is also kept on a refusal. A marker the server stored but could not deliver is refused `gate:refused: stored, not
 delivered`, then the server's words, with `committed` true in its receipt. It stays stored, as `Committed` above, until
-`unsend` or `clear` takes it back. The broadcast layer (`EntityId.None`) is not a Gate key. Both actions stay unproven,
-refused `gate:unproven`, until a game has shown one.
+`unsend` or `clear` takes it back. The broadcast layer (`EntityId.None`) is not a Gate key. Both actions are enabled.
+A game test still needs to check a local marker and delivery to a player on another client.
 
 ## Limits
 **No limit on a game's own markers** (since 0.2.0-dev.32.24, kiln#142: before, 128 local markers per mod, 512 in all and
@@ -351,14 +351,14 @@ extra room, and a `SuppressSent` (or a player's map delete) frees one. `Unsend(p
 `ClearSent(player)` bring broadcast markers back, so they are refused when that player would pass a limit. Raising
 these needs a new version of the link, not a setting. A call over one is refused with `Full`; nothing is evicted.
 
-Other limits (Kiln's own, unchanged): 64 changes per mod (256 in all) between two client steps (the 65th is `Full`:
-spread big loads over steps), 4 MiB of marker text per process and 256 KiB of new text per mod (kept until the game
-exits; the same text again costs nothing), 64 mod ids per process. Following: 128 anchor leases per mod, 256 per world,
-512 in all, 1024 watched entities; 128 local markers of a client may follow an entity; 64 waiting `CaptureAnchorAsync`
-calls per mod (256 in all). Received markers may add at most 1 MiB of new text per link to a server (256 KiB per server
-mod); a label whose text keeps changing (a countdown) uses this up, after which that one marker keeps its last text until
-the player's next link (a rejoin, another server), while other markers and mods keep updating. A server keeps at most 64
-followed markers per player and talks to at most 32 marker peers.
+Other limits: distinct mod namespaces, pending marker changes between steps, and local followed markers no longer have
+Kiln-side caps (formerly 64 mod ids, 64 changes per mod / 256 in all, and 128 local followed markers). Still bounded:
+4 MiB of marker text per process and 256 KiB of new text per mod (kept until the game exits; the same text again costs
+nothing). Anchor watch tables: 128 anchor leases per mod, 256 per world, 512 in all, 1024 watched entities; 64 waiting
+`CaptureAnchorAsync` calls per mod (256 in all). Received markers may add at most 1 MiB of new text per link to a server
+(256 KiB per server mod); a label whose text keeps changing (a countdown) uses this up, after which that one marker
+keeps its last text until the player's next link (a rejoin, another server), while other markers and mods keep updating.
+A server keeps at most 64 followed markers per player and talks to at most 32 marker peers.
 
 ## Threads and errors
 `Set`, `Remove`, `Clear`, `Icons` and the events' add/remove work on any thread; events arrive at their world's step
@@ -387,6 +387,7 @@ nothing is drawn partly.
 | `markers.game_rules` | since 0.2.0-dev.32.13: nonempty `MapGameMarkers.SetRules`, guarded by `RulesAvailable` / `RulesUnavailableReason`; needs the shared `map.markers.refresh` bridge and atomic owner retirement, else Retype/Hide/Show refuse |
 | `markers.game_visibility` | since 0.2.0-dev.32.13: qualified per-build `Hidden`/`Hint`/`Visible`/`Completed` translation, never public ordinals written into game memory |
 | `markers.game_hidden` | since 0.2.0-dev.32.13: `MapGameMarkerRule.Show` lists the game's hidden markers (sigdb's measured builds; kiln-markers reports it off where it cannot use it) |
+| `markers.map_pin_size` | since 1.0.0 (kiln#330): sizes map icons in `markers/MapIconDraw`: the player's own pins (`Kiln.Map`'s `MapPinSize`, experimental `KILNX002`, [map.md](map.md#the-size-of-the-players-own-pins-mappinsize-kiln330)) and a mod's markers (`MarkerSpec.MapScale`, [below](#map-icon-size-mapscale-since-10)); qualified statically on six client builds, not yet seen in a game; `WrongSide` on a dedicated server |
 
 ## What it cannot do (v1)
 - Save markers, or read or write the player's own map pins. Markers are session only; a restart starts empty and a server
@@ -450,8 +451,83 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   - Nothing stored, `Get` and `All` without a client world (a dedicated server), `Sent` without a server world, Kiln's
     own code for the per-mod reads, and a late call (the leftover code of a mod that unloaded) read null or empty; so does every read where kiln.markers is
     older than 1.0.
-  - Native: `get_local`, `list_client` and `list_sent` fill a `KilnMarkerRecord` (392 bytes, its tail `pad[5]` at 387:
-    a later field goes at 392 or above, and the service takes any size of at least 392), appended to `KilnMarkersApi`
+  - Native: `get_local`, `list_client` and `list_sent` fill a `KilnMarkerRecord` (400 bytes: `map_scale` at 392 after
+    the first 392, which end in `pad[5]` at 387; the service takes any size of at least 392), appended to `KilnMarkersApi`
     at offsets 160, 168 and 176 (table size 184; the version stays 1). A list writes up to its capacity and answers the
     full count, each answer one snapshot; read again while the count is larger than the capacity. A revoked owner reads
     nothing at once. The record's `image` (a native `set_local_ex` image) reads back natively only: C# sets no image.
+
+## Compass strip scale, limit and per-marker scale (since 1.0)
+
+`Markers.Compass` controls **Kiln's own drawn compass strip only** — never the game's own compass. Every setting is
+session-only and client-only (`markers.compass`), ends when its handle is disposed or its mod unloads, and follows
+newest-wins precedence across mods (when the newest hold ends, the previous mod's hold returns, then defaults).
+
+- **Base scale.** Kiln draws the compass strip and world labels using `KilnUiFrame.dpi_scale`, which already includes
+  Windows DPI and Kiln's **Size** setting (`Kiln menu > Size`, 75%–150%). It does not automatically switch to the
+  game's UI scale factor so the default look stays unchanged for players who never asked.
+- **Strip scale.** `Markers.Compass.SetScale(scale)` multiplies Kiln's drawn strip width, glyph size and label text
+  size on top of that base while keeping the strip anchored below the top bar; `Markers.Compass.Scale` reads the active
+  multiplier (1 by default) and `Markers.Compass.ScaleHolder` reads whose hold is active (the mod id, `"kiln"`, or
+  null when default). Changes apply live on the next rendered frame. Values of `0`, negative, or `NaN` log a warning
+  and fall back to `1`; values below `0.1` or above `8` (including infinity) log a warning and clamp into `[0.1, 8]`.
+- **Strip-wide limit.** `Markers.Compass.SetLimit(new CompassStripLimit(MaxCount, MaxDistance, KeepPriorityAtLeast))`
+  limits all mods' compass markers on the strip at once: non-exempt markers are filtered by `MaxDistance` and kept by
+  `Priority` first, then camera distance, up to `MaxCount`. Markers with `Priority >= KeepPriorityAtLeast` (default `1`;
+  pass `null` to disable exemption) stay shown even when over `MaxCount` or `MaxDistance` and do not consume
+  `MaxCount` slots (Kiln's 64-marker compass surface budget still caps the strip total). Read back the active hold
+  with `Markers.Compass.Limit`, `Markers.Compass.LimitHolder`, and how many markers are currently hidden by the limit
+  with `Markers.Compass.HiddenCount`.
+- **Per-marker scale.** `MarkerSpec.Scale` (nullable float, JSON `"scale"`) scales an individual marker's glyph and
+  text on Kiln's compass strip (multiplying on top of `Markers.Compass.Scale`) and in the world; values of `0`,
+  negative, or `NaN` log a warning and fall back to `1`, and values outside `[0.1, 8]` log a warning and clamp into
+  `[0.1, 8]`. It does not change native map icons.
+- **Live-game status.** Compass strip scale, strip-wide limits, and per-marker scale are verified by unit and protocol
+  tests; visual sizing on a live game client has not been checked yet.
+- **Compatibility (33.x ↔ 1.0).** Handshake property `markersSchema: "4"` negotiates schema 4 (schema 3 plus `f32 scale`
+  when `KILN_MARKER_APPEAR_SCALE` = 16 is set). A 1.0 server sends 33.x clients schema 1–3 without the `Scale` flag or
+  bytes, so 33.x clients show the marker at normal size; a 1.0 client on a 33.x server negotiates schema 3 cleanly and
+  keeps full local `Markers.Compass` control.
+- **Native.** `KilnMarkersApi` appends `set_compass_scale` (184), `get_compass_scale` (192), `set_compass_limit` (200)
+  and `get_compass_limit` (208), bringing the table size to 216 bytes (`header.size` checked). `KilnMarkerSpecEx` and
+  `KilnMarkerRecord` use offset 124 for `float scale` when `KILN_MARKER_APPEAR_SCALE` (16) is set (zero bits when unset).
+
+## Map icon size: MapScale (since 1.0)
+
+`MarkerSpec.MapScale` (nullable float, JSON `"mapScale"`) is the size of this marker's icon on the game's map, as a
+multiple of the size the game draws that icon: 0.5 is half, null is the game's size. Give all your markers the same value
+for one size for the whole mod. Set the marker again with another value and the icon changes at once; `Markers.Get`,
+`All` and `Sent` read it back. Any positive number is used as given (below 0.1 or above 8 logs one warning per mod: untried);
+0, negative, NaN and infinity log a warning and use 1. It does not touch the compass or world sizes (`Scale`), the player's
+own pins (`Kiln.Map`'s `MapPinSize`) or the game's markers. The icon's hover and click area keep the game's size.
+
+```csharp
+if (!Capabilities.Is("markers.catalog") || !Capabilities.Is("markers.local")) return;
+if (Markers.Icons.Resolve("well_plant").Icon is not { } icon) return;
+var set = Markers.Set(new MarkerSpec("den", new WorldPosition(3670, 820, 1500), "Den", icon.Icon,
+    MarkerSurface.Map) { MapScale = 0.6f });
+if (!set.Ok) Log.Warn($"the den's marker was refused: {set.Reason}");
+```
+
+It needs `markers.map_pin_size` on the player who sees the map; where that is off the icon has the game's size. A marker
+a 1.0 server sends to a player on 33.x, and a marker a 33.x server sends to a 1.0 player, has the game's size too (schema
+4 carries `f32 map_scale` after `scale`). Kiln finds its own rows in the map's draw by the position, icon and tooltip it
+wrote; a game marker with no name of its own at exactly the same millimetre with the same icon would be sized too.
+Checked by host tests (`pin_size_test`, `store_test`, `wire_test`); not yet seen in a game.
+
+Native: `KilnMarkerSpecEx` grows to 136 bytes (`map_scale` at 128, `reserved` 0); a 128-byte record keeps working.
+`appearance` bit `KILN_MARKER_APPEAR_MAP_SCALE` (32) needs the 136-byte record.
+
+```csharp
+if (!Markers.Compass.Available || !Capabilities.Is("markers.compass")) return;
+using var scale = Markers.Compass.SetScale(1.4);
+using var limit = Markers.Compass.SetLimit(
+    new CompassStripLimit(MaxCount: 8, MaxDistance: 400f, KeepPriorityAtLeast: 1));
+if (Capabilities.Is("markers.local"))
+{
+    var r = Markers.Set(new MarkerSpec("boss", new WorldPosition(3670, 820, 1500), "Boss",
+        MarkerIcon.None, MarkerSurface.Compass, Priority: 5) { Scale = 1.35f });
+    if (!r.Ok) Log.Warn($"marker refused: {r.Reason}");
+}
+Log.Info($"compass hidden={Markers.Compass.HiddenCount}, holder={Markers.Compass.ScaleHolder}");
+```

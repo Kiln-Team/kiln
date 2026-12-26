@@ -21,12 +21,19 @@ What the merge does for a new state N whose neighbour (`like`) is L in machine M
  6. N's id appended to every list on the state input in the graph that holds all of L's entry ids, except L's own entry condition;
     then to usedInputIds.
  7. a SelectPoseByParameterId on the state input outside L's own pose that holds one of L's entry ids takes N's id with that pose.
- 8. more than MAX_GLOBAL global transitions in M: all of M's new states go into nested machines of at most MAX_GLOBAL states, each
-    behind a wrapper state of M entered on the list of its states' ids. Nested states get rule 4 in their machine and no local
-    transitions. Groups beyond M's free global transitions are refused.
+ 8. more than MAX_GLOBAL global transitions in M: all of M's new states go into nested machines of at most MAX_GLOBAL states each, in
+    the states' order, each behind a wrapper state of M entered on the list of its states' ids. When M has fewer free global transitions
+    than that takes, there is a second level: M's free ones enter outer machines of at most MAX_GLOBAL nested ones (free x 34 x 34
+    states), each behind a wrapper entered on the list of all the ids below. Nested states get rule 4 in their machine and no local
+    transitions. The graph as a whole has room too, shared by the machines in graph order: the game counts its state machines, saved
+    poses and direct-blending blend spaces in 8 bits (MAX_COUNTED) and numbers its nodes in 16 (MAX_NODES). The second level is taken
+    when it then holds more states than one level. What fits nowhere is refused; a machine with no nested one left to take puts what
+    its free global transitions hold straight into M.
  9. new nodes go just before M, in the order made: per state clip, layer, pose, state, condition, then the transitions out of N, then
-    for each transition into N its condition and itself; a nested machine after its states, then its pose, wrapper and list.
-10. node ids: FNV-1a-32 of "kiln.player.<mod>.<state>.<role>", nested machines "kiln.player.nest.<machine>.<group>.<role>".
+    for each transition into N its condition and itself; a nested machine after its states, then its pose, wrapper and list, and an
+    outer one the same way after its nested ones.
+10. node ids: FNV-1a-32 of "kiln.player.<mod>.<state>.<role>", nested machines "kiln.player.nest.<machine>.<group>.<role>", outer ones
+    "kiln.player.nest.<machine>.outer.<number>.<role>". Group numbers count through the outer machines.
 11. machines in the order of their nodes in the graph, in a machine the states by mod id, then name, as UTF-8 bytes.
 12. no state accepted: "untouched", no graph.
 13. a pose with a blend: instead of rule 1's clip a BlendSpace_1D by the blend's number, a copy of the graph's first one with every field that
@@ -35,6 +42,11 @@ What the merge does for a new state N whose neighbour (`like`) is L in machine M
 14. a pose placed by the server's clock (played once, or "timed"): first a copy of the graph's first FloatParameter, role "start", that
     reads the seconds since the pose began (graphgen.progress_id); every clip is a node of its own that reads its place from it
     (progressionPin, loopMode Auto), in a blend too: roles "clip.<item>", items "Advanced". That number goes into floatParameters.
+15. a pose that begins in the stride ("sync"): its state node has syncStartTime, so the game starts its clip as far through as the state
+    before was through its own. Between two states of one machine the target's flag decides; into another nested machine the flag of that
+    machine's wrapper does, and into another outer one the outer wrapper's (read from the game's code, docs/re/). So when rule 8 nests,
+    these states have nested and outer machines of their own, whose wrappers have the flag: after the others, numbered on from theirs.
+    Both poses stand still while they are faded, so the way into such a machine takes the shortest blendIn of its states, not a neighbour's.
 A neighbour has a kind (SUPPORTED): "state" (entered when the state input holds its id) or "overlay" (entered when an overlay is
 active, IsOverlayActive). For an overlay neighbour the conditions of rules 4 to 6 are IsOverlayActive and IsOverlayActiveList on N's id
 (the same FNV-1a of its GUID), rule 7 does not apply, nothing goes into usedInputIds, and rule 8 does not nest: states past the machine's
@@ -49,6 +61,7 @@ import copy
 import hashlib
 import struct
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import MAX_GLOBAL, NODE, STATE_INPUT, ZERO, fnv_guid
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder, DecodeError
@@ -83,6 +96,8 @@ SUPPORTED = {
     "SM_Air_Bow_Overlay": ("overlay", None),
     "SM_Ranged_Attack_Additive": ("overlay", None),
 }
+# The villagers' graph (merge's villagers=True): its combat machine (villagergraph.py) holds what the player's SM_Main does.
+VILLAGER_COMBAT = "kiln.villager.Combat"
 HINTS = {
     "Idle_Block": "the legs while blocking, chosen by movement (a float input), never by a state id; a block pose of your own is "
                   "\"like\": \"Block_FullBody\", which keeps the legs and plays your clip as the guard",
@@ -183,6 +198,8 @@ USES_TIMED = {
     NODE + "FloatParameterNodeDefinition": ("id", "type", "parameterHash"),
     NODE + "SampleAnimationClipNodeDefinition": ("progressionPin", "loopMode"),
 }
+# What rule 15 writes besides.
+USES_SYNC = {NODE + "StateMachineStateNodeDefinition": ("syncStartTime",)}
 # Numbers the game gives every player's graph although nothing in the graph reads them: their places are where a pose's own numbers go
 # (native/services/playeranim/numbers.cpp). spare_floats() asks the merged graph, so an update or a mod that reads one takes it off.
 SPARE_FLOATS = (0x8A0FF150, 0x168AF2E0, 0x232A4502)  # targetLookYaw, ledgeHeight, hitDirection
@@ -190,6 +207,34 @@ SPARE_FLOATS = (0x8A0FF150, 0x168AF2E0, 0x232A4502)  # targetLookYaw, ledgeHeigh
 
 class MergeOff(Exception):
     """The merge cannot be proven: nothing is served."""
+
+
+# What one graph can hold. The game counts the state machines, saved poses and blend spaces that allow direct blending in 8 bits (client
+# 0x94c5f6, server 0x785e76) and gives each instance that many places for kept poses, 64 at most: 256 wraps to none, and no saved pose or
+# interrupted fade could be kept. It numbers the nodes in 16 bits (0x922170). The stack the poses are worked out on is another one, of a fixed
+# size (posestack.py; the depth it leaves: playerstates.BLEND_DEPTH_MOST).
+MAX_COUNTED = 255
+MAX_NODES = 1 << 16
+
+
+def counted_nodes(nodes):
+    """How many of the (wrapped) nodes the game counts for its places for kept poses."""
+    return len([1 for n in nodes if n["value"]["type"] in ("StateMachine", "SaveCachedPose")
+                or n["value"]["type"] == "BlendSpace_1D" and n["value"].get("allowDirectBlending")])
+
+
+def _outers(n, plain):
+    """The outer machines the first `n` nested ones take, one per MAX_GLOBAL of them; the first `plain` are not in stride (rule 15), and
+    the two kinds never share one."""
+    return -(-min(n, plain) // MAX_GLOBAL) + -(-max(n - plain, 0) // MAX_GLOBAL)
+
+
+def _two_levels(want, plain, free, counted):
+    """The most of `want` nested machines that two levels hold: each outer one on a free global transition, and `counted` more machines fit."""
+    n = max(0, min(want, free * MAX_GLOBAL))
+    while n > 0 and (_outers(n, plain) > free or n + _outers(n, plain) > counted):
+        n -= 1
+    return n
 
 
 def node_id(*parts):
@@ -392,6 +437,8 @@ class Graph:
 class Neighbour:
     """What rules 1 to 7 take from a neighbour L in machine M (read from the game's graph as decoded, never from merged nodes)."""
 
+    own_ways = False  # True (graphfrom.py): the state is entered by copies of L's local transitions alone, without a global one
+
     def __init__(self, g, state, machine, kind):
         self.state, self.machine, self.kind = state, machine, kind
         self.error = None
@@ -480,14 +527,22 @@ class Neighbour:
         return {f: e[f] for f in GT_FIELDS}
 
 
-def resolve_like(g, like):
+def resolve_like(g, like, villagers=False, pose=False):
     """-> ((state node, machine node), None) or (None, why)."""
     if "/" in like:
         mname, sname = like.split("/", 1)
+        if villagers and mname == "SM_Main":
+            mname = VILLAGER_COMBAT
         found = g.states_named(sname, mname)
     else:
         sname = like
         found = g.states_named(sname)
+    # a pose's neighbour is Parry_FullBody (PlayerAnimStates.DefinePlayerPose): villagers have no parry, their hit state is alike
+    if not found and villagers and pose and sname == "Parry_FullBody":
+        found = g.states_named("Hit_FullBody", VILLAGER_COMBAT)
+    if not found and villagers:
+        return None, (f"like {like!r}: no state of the villagers' graph has that name (of the player's states it has the unarmed, sword "
+                      "and shield, greatsword, hammer, dual daggers, ranged attacks and Block_FullBody)")
     if not found:
         hint = f" ({HINTS[sname]})" if sname in HINTS else ""
         return None, f"like {like!r}: no state of the player's graph has that name{hint}"
@@ -497,9 +552,20 @@ def resolve_like(g, like):
     return found[0], None
 
 
-def support(state, machine):
+def support(state, machine, villagers=False, pose=False):
     """-> (kind, None) or (None, why)."""
     mname, sname = machine["debugName"], state["debugName"]
+    if villagers:
+        if mname == VILLAGER_COMBAT:
+            if pose and sname == "Hit_FullBody":
+                return "state", None
+            mname = "SM_Main"
+        row = SUPPORTED.get(mname)
+        if row is not None and (row[1] is None or sname in row[1]):
+            return row[0], None
+        return None, (f"{machine['debugName']}/{sname} cannot be a neighbour in the villagers' graph: a state may be like any state of "
+                      "SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, "
+                      "SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, a supported ranged machine, or Block_FullBody")
     row = SUPPORTED.get(mname)
     if row is not None and (row[1] is None or sname in row[1]):
         return row[0], None
@@ -608,6 +674,11 @@ def validate(types, pristine, merged, touched_machines, touched_lists, touched_s
         for f in ("node1", "node2"):
             if s[f]["value"] and s[f]["value"] not in pos:
                 raise MergeOff(f"syncNodes: {f} = {_h(s[f]['value'])} is no node")
+    for what, have, was, most in (("state machines and saved poses", counted_nodes(merged["nodeDefinitions"]),
+                                   counted_nodes(pristine["nodeDefinitions"]), MAX_COUNTED),
+                                  ("nodes", len(nodes), len(pristine["nodeDefinitions"]), MAX_NODES)):
+        if have > max(was, most):
+            raise MergeOff(f"{have} {what}, the game holds {most}")
     gtt = types.get(GT_TYPE)
     blank = Decoder(types).decode(gtt, b"\0" * gtt["size"])
     for v in nodes:
@@ -691,9 +762,10 @@ def _finish(report, states, graph, reason=None, raw=None, out=None):
     return (out if graph == "merged" else None), report
 
 
-def merge(raw, types, mods, clip_facts):
+def merge(raw, types, mods, clip_facts, villagers=False):
     """`raw`: the game's graph bytes, or a function that returns them (called only when a state is left to merge). `mods`:
     playerstates.ModStates. `clip_facts(guid)` -> {hierarchyHash, jointCount, fps, frameCount, loop, rootMotion, sequences} or None.
+    `villagers`: `raw` is the villagers' graph with the player's combat machines in it (villagergraph.py).
     -> (merged bytes or None, report)."""
     report = _new_report()
     copies = [(m, [copy.copy(st) for st in m.states]) for m in mods]  # the definitions are not changed: they can be merged again
@@ -726,7 +798,7 @@ def merge(raw, types, mods, clip_facts):
             raise MergeOff("the game's graph does not encode back to its own bytes with this reflection")
         pristine = dec.decode(GRAPH_TYPE, raw)
         g = Graph(value)
-        accepted = _accept(g, types, states, clip_facts, report)
+        accepted = _accept(g, types, states, clip_facts, report, villagers)
         if not accepted:
             return _finish(report, states, "untouched", raw=raw)
         out = _build(g, types, accepted, report)
@@ -770,6 +842,12 @@ def _timed_missing(g, types):
     return None
 
 
+def _sync_missing(types):
+    """Why no pose can begin in the stride in this graph, or None."""
+    why = uses_missing(types, USES_SYNC)
+    return why + ": a pose cannot begin in the stride" if why else None
+
+
 def _blend_missing(g, types):
     """Why no blend can be written into this graph, or None."""
     why = uses_missing(types, USES_BLEND)
@@ -780,29 +858,31 @@ def _blend_missing(g, types):
     return None
 
 
-def _accept(g, types, states, clip_facts, report):
+def _accept(g, types, states, clip_facts, report, villagers=False, rules=None):
     """Rules on each state alone, then between states, then per machine (rule 8). -> {machine id: (machine, [(state, neighbour)],
-    nested groups or None)} of what is left."""
+    nested groups or None)} of what is left. `rules`: (like -> state, state -> kind, neighbour) for a graph that is not the player's
+    (graphfrom.py)."""
+    find, kind_of, neighbour = rules or (None, None, Neighbour)
     neighbours = {}
     pending = []
     for st in sorted((s for s in states if s.status is None), key=PS.State.key):
-        found, why = resolve_like(g, st.like)
+        found, why = find(g, st.like) if rules else resolve_like(g, st.like, villagers, st.pose)
         if why:
             st.refuse(why)
             continue
         L, M = found
         st.machine = M["debugName"]
-        kind, why = support(L, M)
+        kind, why = kind_of(L, M) if rules else support(L, M, villagers, st.pose)
         if why:
             st.refuse(f"like {st.like!r}: {why}")
             continue
-        if st.pose and (kind != "state" or st.machine != "SM_Main"):
+        if st.pose and (kind != "state" or st.machine != (VILLAGER_COMBAT if villagers else "SM_Main")):
             st.refuse("a pose needs a full-body neighbour in SM_Main")
             continue
         st.kind = "pose" if st.pose else kind
         lid = L["id"]["value"]
         if lid not in neighbours:
-            neighbours[lid] = Neighbour(g, L, M, kind)
+            neighbours[lid] = neighbour(g, L, M, kind)
         nb = neighbours[lid]
         if nb.error:
             st.refuse(f"like {st.like!r} ({M['debugName']}/{L['debugName']}) cannot be a neighbour: {nb.error}")
@@ -816,6 +896,8 @@ def _accept(g, types, states, clip_facts, report):
         why = _blend_missing(g, types) if st.blend is not None else None
         if not why and st.timed:
             why = _timed_missing(g, types)
+        if not why and st.sync:
+            why = _sync_missing(types)
         if why:
             st.refuse(why)
             continue
@@ -857,46 +939,112 @@ def _accept(g, types, states, clip_facts, report):
     for st, nb in pending:
         plan.setdefault(nb.machine["id"]["value"], []).append((st, nb))
     out = {}
+    counted = MAX_COUNTED - counted_nodes(g.wrapped)  # what the graph has left, for the machines in graph order
+    room = MAX_NODES - len(g.wrapped)
     for M in g.machines:
         mid = M["id"]["value"]
         if mid not in plan:
             continue
-        items = plan[mid]
+        items = [x for x in plan[mid] if not x[1].own_ways]
+        name = M["debugName"]
         num = M["numGlobalTransitions"]
-        if num + len(items) <= MAX_GLOBAL:
-            out[mid] = (M, items, None)
-            continue
         free = MAX_GLOBAL - num
-        if not ENTRIES[items[0][1].kind].nests:
-            for st, _ in items[free:]:
-                st.refuse(f"machine {M['debugName']} has room for {free} new states across all mods ({MAX_GLOBAL} global transitions, {num} its "
-                          f"own) and an overlay machine does not nest: the states before this one in mod and name order take them")
-            if free > 0:
-                out[mid] = (M, items[:free], None)
+        nests = all(ENTRIES[nb.kind].nests for _, nb in items)
+        # the nested machines of all of them, those of the states that begin in the stride after the others (rule 15)
+        kinds = [[x for x in items if x[0].sync == sync] for sync in (False, True)]
+        groups = [part[i:i + MAX_GLOBAL] for part in kinds for i in range(0, len(part), MAX_GLOBAL)]
+        plain = -(-len(kinds[0]) // MAX_GLOBAL)  # how many of them are of the others
+        want = len(groups)
+        one = max(0, min(want, free, counted))
+        two = _two_levels(want, plain, free, counted) if want > free > 0 else 0
+        full = (f"machine {name} is full: {num} global transitions of its own, {free} left, each for up to {MAX_GLOBAL} nested machines of "
+                f"{MAX_GLOBAL} states ({free * MAX_GLOBAL * MAX_GLOBAL} states), and the states before this one in mod and name order fill them")
+        whose = "villagers'" if villagers else "player's"
+        crowded = (f"machine {name}: the {whose} graph is full: the game counts its state machines and saved poses in 8 bits "
+                   f"({MAX_COUNTED} at most), and the states before this one in mod and name order take what was left")
+        numbered = (f"machine {name}: the {whose} graph is full: the game numbers its nodes in 16 bits ({MAX_NODES} at most), and the "
+                    f"states before this one in mod and name order take what was left")
+        own_ways = []
+        for st, nb in plan[mid]:
+            if not nb.own_ways:
+                continue
+            cost = _nodes_of(st, True)
+            if cost > room:
+                st.refuse(numbered)
+                continue
+            room -= cost
+            own_ways.append((st, nb))
+        if own_ways:
+            out[mid] = (M, own_ways, None, None)
+        if not items:
             continue
-        groups = [items[i:i + MAX_GLOBAL] for i in range(0, len(items), MAX_GLOBAL)]
-        kept = []
+        if len(items) <= free or not nests or not (one or two):  # straight into M
+            why = (f"machine {name} has room for {free} new states across all mods ({MAX_GLOBAL} global transitions, {num} its own) and "
+                   f"an overlay machine does not nest: the states before this one in mod and name order take them") if not nests else crowded if free > 0 else full
+            for st, _ in items[max(free, 0):]:
+                st.refuse(why)
+            kept = []
+            for st, nb in items[:max(free, 0)]:
+                cost = _nodes_of(st, True)
+                if cost > room:
+                    st.refuse(numbered)
+                    continue
+                room -= cost
+                kept.append((st, nb))
+            if kept:
+                out[mid] = (M, own_ways + kept, None, None)
+            continue
+        levels, n_groups = (2, two) if two > one else (1, one)
+        apart = (f"machine {name} has no room for a pose that begins in the stride: it needs a nested machine apart from the other states, "
+                 f"and those take the free global transitions")
+        kept, outers = [], {}
         for gi, group in enumerate(groups):
-            if gi >= free:
+            if gi >= n_groups:
+                why = full if levels == 2 and n_groups == free * MAX_GLOBAL else crowded
+                if 0 < plain <= gi and (_outers(gi + 1, plain) if levels == 2 else gi + 1) > free:
+                    why = apart
                 for st, _ in group:
-                    st.refuse(f"machine {M['debugName']} is full: {num} global transitions of its own, {free} left for nested machines of "
-                              f"{MAX_GLOBAL} states each, and the states before this one in mod and name order fill them")
+                    st.refuse(why)
                 continue
             multi = ENTRIES[group[0][1].kind].multi
             if multi not in g.first:
                 for st, _ in group:
-                    st.refuse(f"machine {M['debugName']} is full and the game's graph has no {multi} node to copy for a nested machine's entry")
+                    st.refuse(f"machine {name} is full and the game's graph has no {multi} node to copy for a nested machine's entry")
                 continue
-            nids = [node_id("nest", M["debugName"], gi, r) for r in ("machine", "pose", "wrapper", "list", "global")]
-            if len(set(nids)) != len(nids) or any(r in g.ids or r in taken for r in nids):
+            roles = ("machine", "pose", "wrapper", "list", "global")
+            nids = [node_id("nest", name, gi, r) for r in roles]
+            k = _outers(gi + 1, plain) - 1  # its outer machine, at two levels
+            onids = [node_id("nest", name, "outer", k, r) for r in roles] if levels == 2 and k not in outers else []
+            ids = nids + onids
+            if len(set(ids)) != len(ids) or any(r in g.ids or r in taken for r in ids):
                 for st, _ in group:
-                    st.refuse(f"the node ids of nested machine {gi} of {M['debugName']} are taken in the game's graph")
+                    st.refuse(f"the node ids of nested machine {gi} of {name} are taken in the game's graph")
                 continue
-            taken.update(nids)
-            kept.append((gi, group, nids))
+            over = 4 + (4 if onids else 0)  # its pose, wrapper, list and itself, and an outer machine's
+            fit = []
+            for st, nb in group:
+                cost = _nodes_of(st, False)
+                if over + cost > room:
+                    st.refuse(numbered)
+                    continue
+                over += cost
+                fit.append((st, nb))
+            if not fit:
+                continue
+            room -= over
+            taken.update(ids)
+            if onids:
+                outers[k] = onids
+            kept.append((gi, fit, nids, k))
+        counted -= len(kept) + len(outers)
         if kept:
-            out[mid] = (M, [x for _, grp, _ in kept for x in grp], kept)
+            out[mid] = (M, own_ways + [x for _, grp, _, _ in kept for x in grp], kept, outers if levels == 2 else None)
     return out
+
+
+def _nodes_of(st, local):
+    """How many nodes a state takes: one per role, a nested one none of the local transitions'."""
+    return len([r for r in st.rids if local or not r.startswith(("out.", "in."))])
 
 
 def _check_clip(st, nb, ref, guid, clip_facts):
@@ -1021,6 +1169,8 @@ def _state_nodes(g, st, nb, parent, local):
     s["parentStateMachineId"] = {"value": parent}
     if st.blend_in is not None:
         s["retriggerBlendDuration"] = st.blend_in
+    if st.sync:
+        s["syncStartTime"] = True
     nodes.append({"$type": full_type("StateMachineState"), "value": s})
     nodes.append(entry.new(g.first[entry.single], st.rids["cond"], st.id))
     gt = nb.entry_fields()
@@ -1041,6 +1191,29 @@ def _state_nodes(g, st, nb, parent, local):
             nodes.append({"$type": full_type("StateMachineTransition"), "value": c})
             trans.append(st.rids[f"in.{i}"])
     return nodes, gt, trans
+
+
+def _nest(g, M, blank, parent, name, nids, states, entries, first_nb, ids, fade):
+    """A copy of M named `name` holding `states`, entered by the global transitions `entries`, behind a wrapper state of the machine
+    `parent` that is entered when the state input is one of `ids`. `fade`: the seconds that takes when its states begin in the stride
+    (rule 15), else None. -> (the nodes in rule 9's order, the wrapper's global transition)."""
+    inner_id, pose_id, wrapper_id, list_id, global_id = nids
+    ref = copy.deepcopy(M["transitionRefInfo"])
+    ref.update(fromState=[], toState=[], duration=[])
+    inner = _copy_of("StateMachine", M, id={"value": inner_id}, states=[{"value": x} for x in states], transitions=[],
+                     transitionRefInfo=ref, entryState={"value": states[0]}, parentStateMachineStateId={"value": wrapper_id},
+                     globalTransitions=entries + [copy.deepcopy(blank) for _ in range(MAX_GLOBAL - len(entries))],
+                     numGlobalTransitions=len(entries), globalTransitionNodeId={"value": global_id}, debugName=name)
+    wgt = first_nb.entry_fields()
+    wgt["toState"], wgt["conditionNode"] = {"value": wrapper_id}, {"value": list_id}
+    if fade is not None:
+        wgt["duration"] = fade
+    wrapper = _copy_of("StateMachineState", first_nb.state, id={"value": wrapper_id}, debugName=name, poseResult={"value": pose_id},
+                       parentStateMachineId={"value": parent}, retriggerBlendDuration=wgt["duration"], restartOnRetrigger=False,
+                       **({"syncStartTime": True} if fade is not None else {}))
+    entry = ENTRIES[first_nb.kind]
+    return [inner, _copy_of("PoseResult", first_nb.pose, id={"value": pose_id}, input={"value": inner_id}), wrapper,
+            entry.new_list(g.first[entry.multi], list_id, ids)], wgt
 
 
 def _build(g, types, plan, report):
@@ -1073,43 +1246,47 @@ def _build(g, types, plan, report):
         mid = M["id"]["value"]
         if mid not in plan:
             continue
-        _, items, groups = plan[mid]
+        _, items, groups, outers = plan[mid]
         block, gts, new_states, new_trans = [], [], [], []
-        if groups is None:
-            for st, nb in items:
-                nodes, gt, trans = _state_nodes(g, st, nb, mid, local=True)
-                block += nodes
+        for st, nb in items:
+            if groups is not None and not nb.own_ways:
+                continue
+            nodes, gt, trans = _state_nodes(g, st, nb, mid, local=True)
+            block += nodes
+            if not nb.own_ways:
                 gts.append(gt)
-                new_states.append(st.rids["state"])
-                new_trans += trans
-                take_ids(st, nb)
-        else:
-            for gi, group, nids in groups:
-                inner_id, pose_id, wrapper_id, list_id, global_id = nids
+            new_states.append(st.rids["state"])
+            new_trans += trans
+            take_ids(st, nb)
+        if groups is not None:
+            below = []  # the nested machines of the outer one being filled: (wrapper id, its global transition, first neighbour, ids, fade)
+            for at, (gi, group, nids, k) in enumerate(groups):
+                parent = mid if outers is None else outers[k][0]
                 inner_gts, inner_states = [], []
                 for st, nb in group:
-                    nodes, gt, _ = _state_nodes(g, st, nb, inner_id, local=False)
+                    nodes, gt, _ = _state_nodes(g, st, nb, nids[0], local=False)
                     block += nodes
                     inner_gts.append(gt)
                     inner_states.append(st.rids["state"])
                     take_ids(st, nb)
-                first_nb = group[0][1]
-                name = f"kiln.nest.{M['debugName']}.{gi}"
-                ref = copy.deepcopy(M["transitionRefInfo"])
-                ref.update(fromState=[], toState=[], duration=[])
-                inner = _copy_of("StateMachine", M, id={"value": inner_id}, states=[{"value": x} for x in inner_states], transitions=[],
-                                 transitionRefInfo=ref, entryState={"value": inner_states[0]}, parentStateMachineStateId={"value": wrapper_id},
-                                 globalTransitions=inner_gts + [copy.deepcopy(blank) for _ in range(MAX_GLOBAL - len(inner_gts))],
-                                 numGlobalTransitions=len(inner_gts), globalTransitionNodeId={"value": global_id}, debugName=name)
-                wgt = first_nb.entry_fields()
-                wgt["toState"], wgt["conditionNode"] = {"value": wrapper_id}, {"value": list_id}
-                wrapper = _copy_of("StateMachineState", first_nb.state, id={"value": wrapper_id}, debugName=name, poseResult={"value": pose_id},
-                                   parentStateMachineId={"value": mid}, retriggerBlendDuration=wgt["duration"], restartOnRetrigger=False)
-                entry = ENTRIES[first_nb.kind]
-                block += [inner, _copy_of("PoseResult", first_nb.pose, id={"value": pose_id}, input={"value": inner_id}), wrapper,
-                          entry.new_list(g.first[entry.multi], list_id, [st.id for st, _ in group])]
+                first_nb, ids = group[0][1], [st.id for st, _ in group]
+                fade = min(st.blend_in for st, _ in group) if group[0][0].sync else None  # one kind to a group
+                nodes, wgt = _nest(g, M, blank, parent, f"kiln.nest.{M['debugName']}.{gi}", nids, inner_states, inner_gts, first_nb, ids, fade)
+                block += nodes
+                if outers is None:
+                    gts.append(wgt)
+                    new_states.append(nids[2])
+                    continue
+                below.append((nids[2], wgt, first_nb, ids, fade))
+                if at + 1 < len(groups) and groups[at + 1][3] == k:
+                    continue
+                nodes, wgt = _nest(g, M, blank, mid, f"kiln.nest.{M['debugName']}.outer.{k}", outers[k], [x[0] for x in below],
+                                   [x[1] for x in below], below[0][2], [i for x in below for i in x[3]],
+                                   None if fade is None else min(x[4] for x in below))
+                block += nodes
                 gts.append(wgt)
-                new_states.append(wrapper_id)
+                new_states.append(outers[k][2])
+                below = []
         num = M["numGlobalTransitions"]
         if num + len(gts) > MAX_GLOBAL:
             raise MergeOff(f"machine {M['debugName']}: {num + len(gts)} global transitions")
@@ -1120,6 +1297,7 @@ def _build(g, types, plan, report):
         blocks[mid] = block
         new_ids.update(n["value"]["id"]["value"] for n in block)
         report["machines"].append({"machine": M["debugName"], "states": len(items), "nested": len(groups) if groups else 0,
+                                   **({"outer": len(outers)} if outers else {}),
                                    "globalTransitions": [num, num + len(gts)], "nodesAdded": len(block)})
     merged = []
     for n in g.wrapped:

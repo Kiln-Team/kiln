@@ -81,6 +81,9 @@ enum {
 
 /* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
 enum {
+    KILN_GATE_BIND_F_CLEAR_LAYER = 1u << 18, /* BIND_REVERT on a KILN_GATE_FIELD_LIVE_REVERT field when no open Gate
+                                                ONCE row remains: clear the binder's Gate override layer and return the
+                                                live value beneath it in out->after */
     KILN_GATE_BIND_F_TXN = 1u << 17, /* transactional ONCE: out->before may return a private rollback value. On
                                         REVERT, restore that value without removing any owner or hold. */
     KILN_GATE_BIND_F_SAVED = 1u << 16 /* the value is a saved record's (the gate/ bundles, G1b), written at a world's load:
@@ -89,6 +92,11 @@ enum {
                                          its first op: the binder kept no layer of it over the restart). A list's json is
                                          then the whole list, as read_json gives it, not list ops */
 };
+
+/* Internal-only KilnGateResult.flags bit returned by a KILN_GATE_FIELD_LIVE_REVERT binder's write() when a
+ * BIND_ONCE or BIND_REVERT write cleared the binder's Gate override layer. Consumed by Gate core and never copied
+ * to public ticket results. */
+#define KILN_GATE_RESULT_INTERNAL_CLEARED (1u << 30)
 
 /* KilnGateKindDesc.key_alive answers */
 enum { KILN_GATE_KEY_GONE = 0, KILN_GATE_KEY_ALIVE = 1, KILN_GATE_KEY_AWAY = 2 };
@@ -107,6 +115,11 @@ enum {
 #define KILN_GATE_FIELD_TRANSACTIONAL (1u << 30)
 /* This scalar has a client-world read through the kind's read_replica callback. */
 #define KILN_GATE_FIELD_READ_REPLICA (1u << 29)
+/* World-saved field whose persistent holds save with the world while one-off ONCE writes and noted writes stay session-only. */
+#define KILN_GATE_FIELD_SAVE_HOLDS_ONLY (1u << 26)
+/* Binder keeps a Gate override layer over live underlying state: reverting the last open Gate row clears that layer
+ * (KILN_GATE_BIND_F_CLEAR_LAYER) and uncovers the live value beneath instead of writing a stale snapshot back. */
+#define KILN_GATE_FIELD_LIVE_REVERT (1u << 25)
 
 /* KilnGateFieldDesc.save */
 enum { KILN_GATE_SAVE_WORLD = 0, KILN_GATE_SAVE_SESSION = 1 };
@@ -147,6 +160,7 @@ typedef struct KilnGateFieldDesc {
     uint32_t lock_id;       /* the field's ids.lock id (0: none yet) */
     double min, max;        /* the schema range for scalar writes and holds (min > max: none) */
     KilnStr reason;         /* why it is not mapped ("" when it is) */
+    KilnStr enum_values;    /* comma-separated schema names for KILN_REGISTRY_TYPE_ENUM ("" / null: none) */
 } KilnGateFieldDesc;
 
 typedef struct KilnGateBindWrite {
@@ -366,12 +380,13 @@ typedef struct KilnGateInternalApi {
 
 }  // extern "C"
 
-static_assert(sizeof(KilnGateFieldDesc) == 80 && offsetof(KilnGateFieldDesc, type) == 16 &&
+static_assert(sizeof(KilnGateFieldDesc) == 96 && offsetof(KilnGateFieldDesc, type) == 16 &&
                   offsetof(KilnGateFieldDesc, applies) == 20 && offsetof(KilnGateFieldDesc, holds) == 24 &&
                   offsetof(KilnGateFieldDesc, cadence) == 28 && offsetof(KilnGateFieldDesc, flags) == 32 &&
                   offsetof(KilnGateFieldDesc, save) == 36 && offsetof(KilnGateFieldDesc, mapping) == 40 &&
                   offsetof(KilnGateFieldDesc, lock_id) == 44 && offsetof(KilnGateFieldDesc, min) == 48 &&
-                  offsetof(KilnGateFieldDesc, max) == 56 && offsetof(KilnGateFieldDesc, reason) == 64,
+                  offsetof(KilnGateFieldDesc, max) == 56 && offsetof(KilnGateFieldDesc, reason) == 64 &&
+                  offsetof(KilnGateFieldDesc, enum_values) == 80,
               "KilnGateFieldDesc v1 (Kiln-internal)");
 static_assert(sizeof(KilnGateBindWrite) == 176 && offsetof(KilnGateBindWrite, bind) == 4 &&
                   offsetof(KilnGateBindWrite, field) == 8 && offsetof(KilnGateBindWrite, op) == 12 &&

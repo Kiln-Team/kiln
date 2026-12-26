@@ -29,6 +29,7 @@
 #include "kiln_api.h"
 #include "kiln_progression.h"
 #include "services/kiln_rules.h"
+#include "../rules/kiln_rules_internal.h"
 #include "../quests/kiln_knowledge.h"
 #include "../../core/src/gate_internal.h"
 #include "../../core/src/gate_actions.h"
@@ -52,6 +53,21 @@ void id_of(uint64_t a, uint64_t b, uint8_t id[16]);
 std::string guid_n(const uint8_t id[16]);
 // "c:<account hex16>.<guid N>" (b != 0) or "c:<account hex16>.account" (b == 0: a is the account)
 std::string format_char(uint64_t a, uint64_t b, uint64_t account);
+// True when a kiln.characters snapshot entry matches a live KilnPlayer session.
+inline bool char_matches_player(uint32_t info_flags, uint32_t info_handle, const uint8_t info_id[16],
+                                uint32_t player_handle) {
+    if (!info_id) return false;
+    bool zero = true;
+    for (int i = 0; i < 16; ++i)
+        if (info_id[i]) {
+            zero = false;
+            break;
+        }
+    if (zero) return false;
+    constexpr uint32_t kCharLive = 0x01u, kCharSimulated = 0x02u;
+    if (!(info_flags & (kCharLive | kCharSimulated))) return false;
+    return (info_flags & kCharSimulated) != 0 || (player_handle != 0 && info_handle == player_handle);
+}
 
 // ---- list ops (pure) ----
 // A list field's write: a JSON array (the list it must be: add what is missing, remove what is not in it), or an object
@@ -68,6 +84,20 @@ struct KnowledgeAnswer {
     uint32_t before = 0, after = 0;  // the entry's value before and after the apply (both 0 when a grant was only queued)
     std::string why;                 // refused: why; applied: its note, "" when the value changed as asked
 };
+struct LiveChar {
+    uint64_t a = 0, b = 0;
+    KilnEntity entity = 0;
+    uint64_t place = 0;
+    uint32_t handle = 0;
+};
+// A character's movement values the game keeps with it (read, some written, never held): the jumps and the updraft on its
+// DynamicLocomotion, the glider's answer on its PlayerState
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoveGliderBlocked, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed", "gliderBlocked"};  // playerState's field names
+inline constexpr bool move_is_flag(uint32_t which) { return which != kMoveAirJumpsUsed; }  // a bool field: 0 or 1
+// PlayerState.playerStateMask holds keen::ecs::PlayerFlags; CanTriggerGlider clear = the glider may not open now
+inline constexpr bool glider_blocked(uint32_t mask, uint32_t can_trigger_bit) { return !(mask >> can_trigger_bit & 1u); }
+
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -97,6 +127,20 @@ struct Backend {
     bool (*knowledge_done)(void* user, uint64_t request, KnowledgeAnswer* out) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
+    // kiln.internal.rules v1: one-truth layered store shared with Kiln.Rules and kiln.rules native mods (when wired,
+    // used in place of rules_get / rules_set so Gate rules compose with Rules.Apply, rules.json and native set_by).
+    KilnResult (*rules_effective)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_below_gate)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_set_gate_field)(void* user, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold,
+                                       double value, double saved_below, uint32_t owner_handle, double* out_after,
+                                       uint32_t* out_status) = nullptr;
+    KilnResult (*rules_set_gate_layer)(void* user, KilnEntity e, const KilnRulesGateLayer* layer) = nullptr;
+    KilnResult (*rules_get_gate_layer)(void* user, KilnEntity e, KilnRulesGateLayer* out) = nullptr;
+    // Optional fast-path hooks for sync_char_rules(): lock-free external_revision + single-pass live roster snapshot
+    // + current player connection handle (KilnPlayer::handle) for Gate layer ownership tagging.
+    uint64_t (*rules_external_rev)(void* user) = nullptr;
+    size_t (*live_chars)(void* user, LiveChar* out, size_t cap) = nullptr;
+    uint32_t (*handle_of)(void* user, KilnEntity e) = nullptr;
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
     KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
     KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
@@ -109,6 +153,22 @@ struct Backend {
     bool (*session_stamp)(void* user, KilnEntity e, uint64_t* out) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
+    // values the game's own step keeps (step_holds.h; all optional: none set, no field can be held there).
+    // bit (1 << stepholds::Field): this build has the field's place in the step
+    uint32_t (*step_fields)(void* user) = nullptr;
+    // the Gate's composed holds of a field, inside the step (lo/hi may be infinite), and their end. Any thread the Gate binds
+    // on. step_arm false: its place in the step does not work now, and nothing of it (nor of the one before) is held there
+    bool (*step_arm)(void* user, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) = nullptr;
+    void (*step_disarm)(void* user, uint64_t a, uint64_t b, uint32_t field) = nullptr;
+    // the server world's session ended: every range is gone
+    void (*step_clear)(void* user) = nullptr;
+    // tick thread: a field only the step holds (velocity, countdown, pending fall damage), as the entity has it now
+    KilnResult (*step_read)(void* user, KilnEntity e, uint32_t field, double* out) = nullptr;
+    // the movement values (Move). bit (1 << Move): this build has the value's place. none set: none can be read or written
+    uint32_t (*move_fields)(void* user) = nullptr;
+    // tick thread; value: the field's own units. NOT_FOUND / UNAVAILABLE: the entity has no such component now
+    KilnResult (*move_get)(void* user, KilnEntity e, uint32_t which, int32_t* out) = nullptr;
+    KilnResult (*move_set)(void* user, KilnEntity e, uint32_t which, int32_t value) = nullptr;
 };
 
 // Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes
@@ -117,6 +177,9 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
            std::string* why);
 void stop();
 bool started();
+// tick thread, every server-world Pre (before player join/leave events are delivered): detaches departing characters'
+// Gate rules and projects incoming characters' Gate rules onto their entities.
+void sync_rules();
 // tick thread, every server-world Pre (after kiln.progression's): completes the binder's requests that finished, asks the list
 // changes that waited, and puts back what is left of removed mods' lists
 void pump();
@@ -143,5 +206,7 @@ void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, con
 
 // for tests: the handle of field `name` (0: none)
 uint32_t field(std::string_view name);
+// for tests: the character's active Gate ONCE rule mask (bit i = KILN_RULES_FIELD_*)
+uint32_t rules_once_mask(uint64_t a, uint64_t b);
 
 }  // namespace kiln::gate_players

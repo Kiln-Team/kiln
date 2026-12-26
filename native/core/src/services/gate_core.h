@@ -110,6 +110,7 @@ public:
     KilnResult hold(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket);
     KilnResult release(KilnOwner owner, KilnHandle hold, uint32_t removal);
     KilnResult hold_status(KilnOwner owner, KilnHandle hold);
+    KilnResult declare_in_place(KilnOwner owner, KilnStr ref);
     KilnResult set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal);
     KilnResult result(uint64_t ticket, KilnGateResult* out);
     // in-core: an open ticket's decision, written once when the Gate ends it (null: ended already, or unknown). It takes
@@ -166,6 +167,7 @@ public:
     int32_t key_alive(uint32_t field, const KilnGateKey& key);
     uint32_t field_by_name(std::string_view registry, std::string_view field);
     uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
+    uint32_t field_flags(uint32_t field);
     ModState mod_state(std::string_view mod);
     KilnResult restore(const Record& r, std::string* why);
     KilnResult park(const Record& r);

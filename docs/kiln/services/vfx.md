@@ -40,8 +40,7 @@ Vfx.Preload(Boom);                                                              
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
-  the request waits 10 s, then fails. kiln.vfx holds 16,384 effects at a time, pending or playing (before 1.0, 1,024): past that a play returns
-  `VfxHandle.None` and logs `vfx: play refused: 16384 VFX handles live`. The game has its own pool for effects and sounds, which can fill first: that
+  the request waits 10 s, then fails. kiln.vfx is tested up to 16,384 live effects at a time, pending or playing (before 1.0, 1,024): past that it warns once per owner and keeps admitting handles ([limits](../modding/limits.md#known-to-work-and-above-it)). The game has its own pool for effects and sounds, which can fill first: that
   play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
@@ -58,6 +57,13 @@ Vfx.Preload(Boom);                                                              
   what every player must see, start the effect from data: an entity, a sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
+- **A body in fast flight** (since 0.2.0-dev.33.31). A client shows a moving body some way from the place the message
+  carries. From 20 m/s (by the entity's `Velocity` on the server, counted up to 100) `PlayOn` allows 10 m plus half a
+  second of travel (35 m at 50 m/s), and with no `radius` given it also goes to the clients within 120 m plus four
+  seconds of travel (320 m at 50 m/s). An effect that lasts (no lifetime, or one) is then attached to the body or not
+  played at all, instead of being left where the body was. A client that only comes within reach later still gets
+  nothing. Slower and standing bodies are as before. An older client allows 10 m, and gets an effect that lasts only
+  within 120 m: it would leave that one where the body was.
 
 ## Attachment slot mapping (since 0.2.0-dev.32.15)
 
@@ -419,9 +425,10 @@ client, which `Vfx.Usage` reads.
 | `Instances` | visual effects in the world | 8,192 | nothing more starts |
 | `Simulating` | the visual effects the graphics card simulates | 1,024 | what matters least to the camera is dropped first |
 
-Each has `Running`, `Max` and `Peak` (the most since this world loaded; for `Instances` and `Simulating` the most Kiln read
-at a frame). The numbers in the table are read from the game, not written into Kiln. None of the three ends the game when
-full. `Usage` is null on a dedicated server, at the main menu and on a game build where Kiln does not find the pools.
+Each has `Running`, `Max` and `Peak` (the most Kiln read at a frame since this world loaded). The numbers in the table are read
+from the game, not written into Kiln. None of the three ends the game when full. `Usage` is null on a dedicated server, at the
+main menu and on a game build where Kiln does not find the pools; if the numbers do not come in a running world, `kiln.log` has
+a line that starts with `vfx: the game's effect pools`.
 
 ```csharp
 if (Vfx.Usage is { } use && use.Simulating.Running < use.Simulating.Max * 3 / 4)
@@ -430,8 +437,30 @@ if (Vfx.Usage is { } now)
     Log.Info($"effects {now.Effects.Running}/{now.Effects.Max}, at most {now.Effects.Peak}; simulating {now.Simulating.Running}/{now.Simulating.Max}");
 ```
 
-Nobody has read these numbers in a running game yet: where they are was read from the game's code, on every client build
-Kiln knows.
+Where the numbers are was read from the game's code, on every client build Kiln knows. Up to 0.2.0-dev.33.36 `Usage` could stay
+null in a running world: Kiln also read the game's own peak of `Effects`, which the game never gives a start value. Kiln counts
+that peak itself now. Nobody has reported these numbers from a running game yet.
+
+## Draw distance on this client (since 1.0)
+
+A draw range applies to every instance of one effect, including a copy with its own id.
+This example shortens the range of the cloud around a Shroud Root. The effect keeps running.
+
+```csharp
+var cloud = VfxId.Of("569d4687-8ca9-4d06-ace8-5b1ee4a52134");
+if (Vfx.DrawDistance(cloud) is { } range && range.Game.Max > 1)
+{
+    bool queued = Vfx.SetDrawDistance(cloud, 0.01f, 0.02f);
+    // When the view ends, use Vfx.ClearDrawDistance(cloud).
+}
+```
+
+Distances are metres. The first is where fading starts and the second is where drawing ends.
+A successful set queues the change, even while the resource loads. A read returns null until
+the game has loaded it. `Game` is the unmodified pair, `Shown` the current pair, `Wanted`
+the most recent request and `OwnHold` your mod's request. The renderer applies the latest
+request. Clearing it or unloading that mod reveals the preceding one. Leaving the world
+ends all holds. These calls have no effect on the server or other players.
 
 ## In the asset registry (0.2.0-dev.32 round 3)
 

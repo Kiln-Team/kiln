@@ -37,6 +37,17 @@ add_custom_target(kiln-build-stamp COMMAND ${KILN_STAMP_COMMAND} BYPRODUCTS "${K
 # The client gate's list: core/gates/*.json -> generated/kiln_gates.g.h (core/gates/README.md), compiled into the
 # core so an install cannot lose it. A bad file stops the build.
 find_program(KILN_PYTHON NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+
+# Build-time fingerprint of the registry base decoder, schema, ids.lock.json and regmap/common -> generated/kiln_base_fingerprint.h.
+# Refreshed before every build of kiln-content; written only when its SHA-256 changes so unchanged builds recompile nothing.
+set(KILN_BASE_FP_COMMAND "${KILN_PYTHON}" -I "${CMAKE_SOURCE_DIR}/cmake/base_fingerprint.py" "${CMAKE_SOURCE_DIR}/.."
+                         "${KILN_GENERATED_DIR}/kiln_base_fingerprint.h")
+execute_process(COMMAND ${KILN_BASE_FP_COMMAND} RESULT_VARIABLE KILN_BASE_FP_RESULT)
+if(NOT KILN_BASE_FP_RESULT EQUAL 0)
+    message(FATAL_ERROR "cmake/base_fingerprint.py failed (${KILN_BASE_FP_RESULT})")
+endif()
+add_custom_target(kiln-base-fingerprint COMMAND ${KILN_BASE_FP_COMMAND} BYPRODUCTS "${KILN_GENERATED_DIR}/kiln_base_fingerprint.h"
+                  COMMENT "Registry base decoder fingerprint" VERBATIM)
 file(GLOB KILN_GATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/core/gates/*.json")
 # A removed input must also rebuild the header; the remaining files may all be older than it.
 file(GENERATE OUTPUT "${KILN_GENERATED_DIR}/kiln_gates.inputs" CONTENT "${KILN_GATE_FILES}\n")
@@ -106,6 +117,7 @@ file(GLOB KILN_SERVICE_SOURCES CONFIGURE_DEPENDS core/src/services/*.cpp)
 target_sources(kiln-core PRIVATE ${KILN_SERVICE_SOURCES})
 # Native mod loader and profiles.
 target_sources(kiln-core PRIVATE core/src/native_mods.cpp core/src/profile.cpp)
+target_sources(kiln-core PRIVATE core/src/start_guard.cpp)  # kiln.start_guard: the crash guard for a mod's start
 target_sources(kiln-core PRIVATE core/src/early_plugins.cpp)  # plugins exporting kiln_plugin_early
 target_sources(kiln-core PRIVATE core/src/launch.cpp core/src/launch_boot.cpp)  # kiln.launch: the ShroudForge backend, frozen at boot
 # the release hold of Kiln's interpreter for ShroudForge mods (core/src/sfi_release_policy.h)
@@ -137,6 +149,11 @@ add_executable(sfi-stamp-check EXCLUDE_FROM_ALL core/tests/sfi_stamp_win.cpp)
 target_include_directories(sfi-stamp-check PRIVATE core/abi "${KILN_GENERATED_DIR}" "${KILN_CORE_BLOCKS_DIR}")
 set_target_properties(sfi-stamp-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(sfi-stamp-check kiln-build-stamp)
+
+# The crash guard's Windows side under Wine: core/tests/test-start-guard-wine.sh builds and runs it (never staged).
+add_executable(start-guard-check EXCLUDE_FROM_ALL core/tests/start_guard_win.cpp core/src/start_guard.cpp core/src/common.cpp)
+target_include_directories(start-guard-check PRIVATE core/abi core/src third_party "${KILN_GENERATED_DIR}")
+set_target_properties(start-guard-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 
 # clr_apc.h under Wine: core/tests/test-clr-wine-apc.sh builds and runs it (never staged).
 # Its stress mode stops threads with the hook writer's own code, cut out of hooks_chain.cpp here.
@@ -219,6 +236,9 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/../mods/tests/station-native-test/CMakeLists.txt"
 endif()
 if(EXISTS "${CMAKE_SOURCE_DIR}/../mods/tests/gate-priority-test/CMakeLists.txt")
     add_subdirectory("${CMAKE_SOURCE_DIR}/../mods/tests/gate-priority-test" "${CMAKE_BINARY_DIR}/gate-priority-test")
+endif()
+if(EXISTS "${CMAKE_SOURCE_DIR}/../mods/samples/NativeGlidePush/CMakeLists.txt")
+    add_subdirectory("${CMAKE_SOURCE_DIR}/../mods/samples/NativeGlidePush" "${CMAKE_BINARY_DIR}/native-glide-push")
 endif()
 
 file(GLOB KILN_EXTRA_DIRS LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/samples/*" "${CMAKE_SOURCE_DIR}/spikes/*")

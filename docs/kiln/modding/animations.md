@@ -199,10 +199,62 @@ the 41 pairs are turned 180 degrees against each other's mirror image), and mirr
 On the player's skeleton (102 joints) the pairing finds 41 pairs and 17 centre joints and is not ambiguous; `j66`, `j67` and
 `j96` (children of `j44`, `j43` and `j70` with no joint at their mirror image) are unplaced and follow their parent.
 
-**Limits.** No retargeting of a `from` clip: the source must be a clip of the step's skeleton (a `with` of another skeleton is
-an error, by the clips' hierarchy hash). A mirror of a skeleton that is not symmetric about a plane through its origin finds few
+**Limits.** The source must be a clip of the step's skeleton, or of the one `fromSkeleton` names (a `with` of another skeleton
+is an error, by the clips' hierarchy hash). A mirror of a skeleton that is not symmetric about a plane through its origin finds few
 pairs: see the report. Scale tracks are swapped between a pair, not reflected. A reworked clip is sampled at 60 frames a second
 and encoded again, so it carries the encoder's error once more (below).
+
+#### A clip of another skeleton: `fromSkeleton` (since 1.0)
+
+`from` also takes a clip that was made for another skeleton, a game creature's walk for a creature that has none. Name that
+skeleton, and the cook moves the clip onto the step's skeleton as [retargeting](#retargeting) does with a glTF file.
+
+| Key | Meaning |
+|---|---|
+| `fromSkeleton` | the skeleton `from` was made for: `"@input"` (`keen::ModelHierarchyResource`) or an earlier skeleton step. The other operations run on it, then the clip moves over |
+| `retarget` | `true` or `{ "map", "byName", "translate", "scale" }`, as for a file. Without it, the defaults |
+
+Between two game skeletons the joints pair by the names the game stored for them, which no export shows (`j<index>` names
+say nothing across two skeletons); `map` entries come first, and `"byName": false` leaves only the `map`. Root motion is
+scaled with the rigs, events follow, and `offset` and `mirror` name joints of the source skeleton. The report's `retarget`
+section says how many joints paired and which of the target's kept their rest pose. Read the warnings and look at the
+result: two bodies of another shape share a walk only roughly.
+
+**Example: a walk for the Wyspwyvern.** The Wyspwyvern (`Enemy_Boss_GiantLizard`) and its skeleton twin
+(`Enemy_Boss_SkeletonGiantLizard`) have no walk: their graphs hold an idle, turns and attacks. The heavy drake
+(`Enemy_LizardpeopleDrak05_Heavy`) walks on two legs that the wyvern's skeleton knows. This recipe ships no game data:
+the player's machine makes the clips from its own game.
+
+```json
+{ "format": 1, "tool": "animcook",
+  "inputs": {
+    "wyvern":     { "type": "keen::ModelHierarchyResource", "guid": "5b1b513b-aa4f-4be7-ad3b-c7eb2a92edb0" },
+    "twin":       { "type": "keen::ModelHierarchyResource", "guid": "1308ebc6-a4d9-4115-b6b3-0f974bfc5306" },
+    "drake":      { "type": "keen::ModelHierarchyResource", "guid": "e1e7d316-e730-44e3-9ba0-7dc5fe3928f7" },
+    "drake_walk": { "type": "keen::JointAnimation", "guid": "3849adfb-470d-4362-a05c-b7465dbe037d" } },
+  "steps": [
+    { "op": "clips", "skeleton": "@wyvern", "clips": { "wyvern_walk": { "from": "@drake_walk", "fromSkeleton": "@drake", "loop": true } } },
+    { "op": "clips", "skeleton": "@twin",   "clips": { "twin_walk":   { "from": "@drake_walk", "fromSkeleton": "@drake", "loop": true } } } ] }
+```
+
+Cooked from server 27410843's data: 74 of the wyvern's 138 joints pair (the legs, the body and part of the upper body),
+the walk is 1.7 times the drake's and 1.67 s long, the body stays at its height, both legs stride about 4.4 m, and the
+drake's two foot plants come along. At their lowest the toes go up to 0.7 m into level ground (the wyvern is 11.5 m tall),
+and the other 64 joints keep their rest pose: the tail does not sway. Nobody has seen it in the game yet. The Young Dragon
+shares more joints with the wyvern, but its "walk" is a flight: its feet never touch the ground.
+
+The clip alone does not make the creature walk:
+
+- **Its graph needs a Walk state** (and a Run state, the same clip faster, if it should run), in each of the two graphs
+  (`db95b006-5da5-4b67-9828-c1780ff09a14`, `f7167426-cc59-4d55-adbc-2a8409249aad`). Adding states to a game graph is not
+  something a mod can do yet: neither graph has a layer an overlay could use either. A graph of the mod's own can stand in
+  if it declares every state of the game's under its number (`"id": "0x..."`, the ids are in the [catalog](catalogs.md)),
+  which is 25 states for the wyvern, and be given to the creature with a [resource patch](resource-patches.md) that sets
+  `AnimationGraphResourceComponent2.animationGraph` on its template (`68896cf6-c23c-4cf0-ba8f-886c60fbf9ae`, twin
+  `67a47b1c-d594-427d-80c7-7369d2dbbf3b`). Server and players need the same graph. Not tried.
+- **It must move.** Its template lacks the `Move` feature, so its AI never walks it: enable it
+  (`Creatures.Of(e).Features.Enable(EnemyFeatures.Move)`) or drive the body with
+  [`CreatureControl`](controlled-creatures.md). Without a walk state it slides in its idle pose.
 
 **Proven offline** (`tools/animcook/tests/test_clipops.py`, no game): on the sample golem and on an asymmetric rig of the test
 (right arm's rest frames turned 90 degrees about the bone, a finger only on the left, a prop only on the right), through the
@@ -212,7 +264,9 @@ length and match the source at 2t and t/2; trim keeps the span; a blend by mask 
 0, 0.25, 0.5 and 1 it is the source, a quarter, half and all the way to the other clip in model space; an offset turns its joint by
 the angle given and leaves every other joint's values alone; root motion and events through each operation as in the table; the
 refusals (unknown `from`, `from` with `animation`, a `with` of another skeleton, a trim outside the clip, speed 0, an unknown joint,
-an ambiguous mirror). Each test was checked to fail with its operation broken.
+an ambiguous mirror). Each test was checked to fail with its operation broken. `fromSkeleton` is checked on two skeletons
+that know the same joints by name hash in another order, one twice the size and with a joint more: every paired joint follows
+the source within 1 degree and 1 cm, the extra one rests, and root motion doubles.
 
 **Proven on the game's clips** (`tools/animcook/tests/game_clipops_check.py`, reads the installed game, writes only its report):
 41 of the 1,216 clips of the player's skeleton, among them the block idle `263941ec-3361-42b0-96e2-35a29f22224b`, 16 with root
@@ -283,6 +337,9 @@ against 2.11 m for the motion as authored on the body's own rig (the bigger rig'
 A state's source is one of `clip` or `blend`; a state's id comes from `engine` (a name the engine knows, below), `id`, or
 its name.
 
+To keep one of the game's graphs and add states to it, use `from` and `add` instead of `states`:
+[One of the game's graphs with states of your own](#one-of-the-games-graphs-with-states-of-your-own).
+
 | Key | Meaning |
 |---|---|
 | `engine` | this state is what the engine asks for: `Idle`, `Walk`, `Run`, `Sprint`, `IdleCombat`, `Fall`, `IdleSneak`, `Sneak`, `Dead`, `Stun` |
@@ -316,15 +373,20 @@ The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep
 
 #### A state that begins in the stride
 
-Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it begins as far through its
-clip as the state before it was: a walk that changes into a trot four tenths of the way through keeps the legs going.
+Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it takes over the place in
+the stride: it begins as far through its clip as the state before it was. **While the two are being faded, neither moves
+on**, so use it with no fade or a very short one (`blendIn` under about 0.1 s). Write the `blendIn` yourself: without the
+key a creature's state fades over 0.2 s with `sync` too, twelve pictures of standing still at 60 a second (only a
+[player's pose](../services/playeranim.md#a-pose-that-keeps-the-step) with `sync` has no fade by itself). For gaits that
+change while the body keeps running, put them into one state with a `blend` and change
+[its number](#a-creatures-numbers-from-c).
 
 ```json
-"trot": { "clip": "trot", "loop": true, "sync": true }
+"trot": { "clip": "trot", "loop": true, "sync": true, "blendIn": 0 }
 ```
 
-Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
-same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+Give it to each state that should hand the stride on, and cut their clips so that the same foot lands at the same share of
+the length. It goes by shares, not seconds, so the clips may differ in length.
 Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
 state at its first picture.
 A state that a `then` leads into begins when the clip before it is at its end, so with `sync` it would begin near its own
@@ -369,12 +431,17 @@ A movement of your own on top of the gait, such as a tail swish or heavy breathi
 a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
 [from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
 
+An adding layer is worked out in local space, each joint against its parent (the cook writes the game's
+`Additive_LocalSpace`): how a joint of the layer's clip differs from the same joint in the `reference` clip is put on top
+of what plays below. Which of the two turns the engine applies first has not been measured, so where large turns about
+different axes meet, look at the result in the game.
+
 ```json
 "layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"], "loop": true,
   "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
 ```
 
-**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip, an opening or closing clip that loops or moves the whole thing, and a door whose `leaf` joint stands still, and it warns when two clips that follow each other do not meet. Such a graph takes no `feet`, and its layers no `states`.
+**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip and an opening or closing clip that loops or moves the whole thing, and it warns when a door's `leaf` joint stands still, when `blend` exceeds 60 s or a clip's length, or when two clips that follow each other do not meet ([limits](limits.md#known-to-work-and-above-it)). Such a graph takes no `feet`, and its layers no `states`.
 
 #### A layer with states of its own
 
@@ -400,7 +467,7 @@ a creature glides and tuck while it dives, and in every other state the legs tha
   name them where the layer should play in them.
 - **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
   (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
-  it was. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
+  it was; what is said of a fade [there](#a-state-that-begins-in-the-stride) goes for the layer's own fade. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
   its clip as the body is through its own; an adding layer stands at its first picture until it is in, then plays.
 - **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
   `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
@@ -439,9 +506,11 @@ public static LayerBlock Legs { get; } = new()
 - **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs; `states` becomes a machine
   of its own over the same state number.
 
-**Limits it reports:** an entity holds 16 float inputs and the engine fills 12 on a creature that moves, so a graph gets 4 of
-its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the
-hierarchy hash); a blend or layer's unknown clip or bone (with its place: `state run: blend -1: blend 9`).
+**Limits it reports:**
+- **Errors (format / missing input):** at most 255 joints in a skeleton (u8 bone indices); a clip's joints must match its skeleton (by hierarchy hash); unknown clip or bone names in a blend or layer; pose stack overflow above 131,072 bytes on a graph with nested blends or a foot solver (fixed engine stack buffer without bounds check).
+- **Warnings (known to work, and what happens above it):**
+  - **Float inputs:** an entity holds 16 float inputs and locomotion fills 12 on a moving creature, leaving 4 known to work (own inputs plus up to 2 for timed states). Above 4 the cook warns and writes the graph as asked; extra inputs may be dropped or read 0.
+  - **Clip compression error:** known to work within 2 degrees, 1 cm position, and 0.01 scale. Clips above that warn and still cook (`ok: true`), though joints may visibly drift. A clip with a number that is not finite is an error.
 
 **Words.** A word an animation block does not know (`weigth`) stops the cook, which says the place and the words there are: the
 game would refuse the whole block and the mod would not load. In an installed copy it is a warning and the cook goes on. Since
@@ -474,7 +543,7 @@ the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#an
 
 | Key | Meaning |
 |---|---|
-| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs, and 256 joints in all of them together (a top joint that legs share counts for each) |
+| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs, and 256 joints in all of them together (a top joint that legs share counts for each): the game copies them into a list of 256 and ends itself with more, so the cook refuses that |
 | `along` | joints that hang on a leg's joint and go where it goes, such as a sole: `{ "joint": "the one it hangs on" }`. For a rig whose legs the cook makes |
 | `off` | states in which the solver rests, by your names or the engine's |
 | `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
@@ -500,12 +569,11 @@ on a leg of 1.2 m: under 1 cm when the feet of the two poses are up to 10 cm apa
 40 cm. Name states that pull the legs up high in `off`, or hang the legs on each other in the model: there it does not
 happen.
 
-**No scale.** No joint of a leg, and none above it, has a scale of its own: the solver does not know of it and puts the
-foot where no ground is. Apply the armature's scale in the model.
+**Scale (known to work at 1).** No joint of a leg, and none above it, should have a scale of its own: the solver does not know of scale and puts the foot where no ground is. On an already-hung skeleton the cook warns and writes the graph as asked (apply the armature's scale in the model). When the cook hangs a flat-root skeleton's legs itself, a scaled parent bone stays refused in this version.
 
-**The axis.** The solver builds a leg's joints anew along their x axis, so each joint's x axis has to run down its bone.
+**The axis (known to work along +x within 1 mm).** The solver builds a leg's joints anew along their x axis, so each joint's x axis should run down its bone.
 As the glTF file has it, that is the joint's **-x** (the game mirrors x): the next joint of the leg lies on the -x axis of
-the one above it. The cook names the joint that does not fit; it turns none for you. Blender's bones lie along their own y
+the one above it. The cook warns and names any joint that does not fit while still writing the graph; it turns none for you. Blender's bones lie along their own y
 and the export keeps that, so a leg bone that ends at the next joint does not fit. It has to stand across the leg, not
 connected, with its -x aimed at the next joint's head (Armature > Viewport Display > Axes shows them).
 
@@ -817,10 +885,250 @@ public static class Shivers
   own. Null: the state began before a mod first asked about the creature. The next change of state is timed, and so is
   the first state of a creature that was asked about before it came into view.
 
+## Where in its clip a creature is
+
+Since 1.0. For what has to keep step with a clip (the push of a swimming stroke, a footfall, the moment a bite lands) ask
+the creature instead of running a clock of your own, which drifts:
+
+- `ActorAnimations.TimeOf(creature)` (server, tick thread): how far into its clip the creature is, from 0 to 1, as its
+  graph played it in the last step;
+- `ActorAnimations.ScreenTimeOf(creature)` (client, main thread): the same for what this player's screen shows.
+
+The server and every player's game play their graphs on their own clocks, so their numbers are close, not equal: decide
+rules on the server's, and draw by the screen's. Nothing is sent: each side reads its own creatures, so a server's mod can
+ask whatever Kiln its players have.
+
+A swimming creature that pushes where its stroke does:
+
+```csharp
+public sealed class Paddling : Mod
+{
+    // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
+    private static readonly uint Swim = PlayerAnimStates.IdOf(new Guid("6f1c2a52-9d0e-4f8b-9c2e-1a7b4e0d5c31"));
+
+    // Each swimmer's place in the stroke at the last tick.
+    private readonly Dictionary<EntityId, float> _swimmers = new();
+
+    public override void OnLoad() => Context.Tick.Pre += (in TickInfo _) => Step();
+
+    // On the server tick, once for each creature that should push itself along while it swims.
+    private void Start(EntityId mount) => _swimmers[mount] = 0;
+
+    private void Step()
+    {
+        foreach (var (mount, before) in _swimmers)
+        {
+            var stroke = ActorAnimations.TimeOf(mount);
+            if (stroke.Status == ActorAnimationTimeStatus.NoCreature) _swimmers.Remove(mount);
+            if (!stroke.Known || stroke.State != Swim) continue; // stroke.Status says why there is no number
+            // the legs push 40% into the clip: once in every stroke, however long the clip is
+            if (before < 0.4f && stroke.Share >= 0.4f) Log.Info($"{mount} pushes");
+            _swimmers[mount] = stroke.Share;
+        }
+    }
+}
+```
+
+**What the number is about.** The clip or blend that counts for the state that plays now, found the way the game's own
+graphs find it (their "relevant animation time" nodes): under a layer the base, never the layer; in a choice the picked
+input; in a state machine the state it is in.
+
+- In a blend by a number, `Share` is the blend's as a whole (its clips run at one share) and `Length` is the two clips'
+  lengths mixed as the blend mixes them.
+- `Length` is the seconds from start to end at speed 1, and `Seconds` is `Share` of it. A clip played faster goes through
+  them faster.
+- `Loops`: it wraps from 1 to 0. A clip that does not repeat stays at 1.
+- `Fading`: the creature is on the way from one state to another, and the number is already the new state's. A state that
+  has just been entered reads 0 for one step.
+- `Node` changes when another clip or blend takes over, also inside one state (a choice between clips): then `Share` counts
+  something new.
+
+**What it can't say.**
+
+- Nothing about a layer over the state (a head that looks, a mouth that opens), and nothing about the old state's clip
+  while it fades out.
+- Not the time left or how fast it runs: watch `Share` move. There are no events at a place in the clip: compare two
+  steps, as above.
+- `Length` is null for a blend with an item whose own length cannot be told (another blend feeds it). `Share` is there.
+- For a player it is the lowest layer of their graph, as a rule the legs, not what the arms play.
+
+Without a number `Status` says why: `NoCreature`, `NoGraph`, `NotRunYet` (only just spawned), `NoClip` (what plays has
+nothing to be far into), `InsideStep` (asked in the middle of the game's step: from a program or a wrap, or while the
+graph was being played), `Unreadable` (named once in kiln.log), `Unavailable` (this game build, or a screen's call on a
+server). Nothing is watched or kept before or after a call. A call walks the creature's graph down to the clip, a hundred
+or so small reads (more for a deep graph), and is made to be asked every step.
+
+Read in the game's code on the server and on the player's side, not yet tried in the game.
+
+## One of the game's graphs with states of your own
+
+Since 0.2.0-dev.33.33. For a creature or villager that should keep everything its graph does and get a few states more,
+a `graph` step names one of the game's graphs (`from`) and lists the new states (`add`) in place of `states`. Every
+player's computer and the dedicated server cook the new graph from their own game's graph: your mod ships its clips and
+nothing of the game. The game's graph itself stays as it is, so only the templates you point at the new one use it.
+
+### A whole example: the melee Vukah with a throw of its own
+
+`assets/cook.json`:
+
+```json
+{
+  "format": 1,
+  "tool": "animcook",
+  "inputs": {
+    "rig":   { "guid": "aa1770ef-e285-453c-a5c5-2356d2c3b7be", "type": "keen::ModelHierarchyResource" },
+    "vukah": { "guid": "6d44ec65-6ae2-405f-9f62-12a10d721eb7", "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0" }
+  },
+  "steps": [
+    { "op": "clips", "skeleton": "@rig", "gltf": "src/vukah.glb", "clips": { "throw": { "animation": "Throw" } } },
+    { "op": "graph", "name": "thrower", "skeleton": "@rig", "from": "@vukah",
+      "add": { "rock-throw": { "like": "SM_Alive/Attack_01", "clip": "throw", "blendIn": 0.15 } } }
+  ]
+}
+```
+
+The first cook writes `cooked/thrower.graph.json`: the graph's `guid`, and under `states` the `guid` of `rock-throw`.
+Both follow from your mod's id and the names, so they are the same on every computer and after every game update: write
+them into the files below.
+
+The data pack, `content/thrower.json`, points a template at the new graph
+([kiln.gamedata](../services/gamedata.md)):
+
+```json
+{
+  "format": 1,
+  "templates": {
+    "Enemy_Vukah_Melee": { "AnimationGraphResourceComponent2.animationGraph": "<guid of cooked/thrower.graph.json>" }
+  }
+}
+```
+
+That gives every melee Vukah the new graph. For a creature of your own, put the same field on a template clone
+(`templates.add`) and leave the game's alone. The new graph keeps the skeleton of the game's graph it was made from, so
+point only creatures with that skeleton at it. A creature takes its graph when it comes into the world: one that stood
+there before the rule came keeps the game's until it is loaded again.
+
+Something then has to ask for the state. A sequence of your own does, declared in C#:
+
+```csharp
+// The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
+private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
+
+public override void OnBoot(BootContext boot)
+{
+    if (!ActorAnimations.DefineSequence(boot, "rock-throw", RockThrowState, TimeSpan.FromSeconds(1.4)))
+        Log.Warn("Could not declare the throw");
+}
+
+// On the server tick. The lease says how the sequence is doing.
+public AnimationLease? Throw(EntityId creature)
+{
+    var request = ActorAnimations.Play(creature, "rock-throw");
+    if (!request.Ok) Log.Warn($"The throw was refused: {request.Reason}");
+    return request.Lease;
+}
+```
+
+Such a sequence shows the clip and nothing else ([server actor animation](../services/playeranim.md#server-actor-animation)).
+For a sequence with hits and sounds, copy one of the creature's own in the data pack (`sequences.add`) and set its
+`events[SetAnimationEvent#0].animationName` to the state's guid.
+
+The mod's manifest:
+
+```json
+{ "side": "both", "clients": "mod", "boot": true, "dependencies": { "kiln": ">=0.2.0-dev.33.33" } }
+```
+
+`boot` is for `DefineSequence`. Every player needs the mod, because their own computer cooks the graph. An older Kiln
+does not know `from` and its cook fails, so ask for the version.
+
+Where the graph could not be cooked, that one computer or server refuses the data rule: kiln.log says that the graph's
+guid `is not a loaded keen::ObjectReference<keen::anim_graph::tool_graph::AnimationGraph2_0>`. The creature keeps the
+game's graph there and moves as always, without your states.
+
+### The keys
+
+`from` is `"@input"`, an input that names one of the game's graphs. `add` holds your states by name (1 to 64 characters,
+no `/`):
+
+| Key | Meaning |
+|---|---|
+| `like` | the state yours is added beside, `State` or `Machine/State` (`Machine/State#2` for the second of two with one name): yours goes into that machine, is entered the way that one is entered and leaves the way it leaves |
+| `clip` | a clip of this recipe by its key, for the same skeleton, or `"@input"` (one of the game's clips) |
+| `blendIn` | seconds the fade into it takes; without the key, as for `like` |
+| `loop` | without the key, as your clip is |
+| `speed` | without the key, as `like` plays its clip (1 where only your clip is taken, see below) |
+| `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one; the cook warns above 0.1 s |
+| `comment` | for you |
+
+A step with `from` takes no `states`, `furniture`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of
+that is the game graph's.
+
+### Which states a `like` may name
+
+```
+python3 tools/animcook/animcook.py graph-states 6d44ec65-6ae2-405f-9f62-12a10d721eb7
+```
+
+lists them for a graph of your game, by the names `like` takes, and says for each other state why it can't be one. A
+`like` has to be a state that something asks for, by its state id or as an overlay. A state the graph goes to by itself
+(the end of an attack), the first state of a machine, and a state that is entered by a number or a bool alone can't: name
+the state that is asked for. The game's graphs and their ids are also in the `graphs` section of the [catalog](catalogs.md).
+
+`cooked/<name>.graph.json` says each state's `kind`. A `state` is asked for by a `SetAnimationEvent` (which is what
+`DefineSequence` makes), an `overlay` by a `SetAnimationOverlayEvent`, so it needs a sequence copied from one that has
+that event.
+
+### What your state takes over, and what not
+
+- The way in and out, with its conditions and blend times. A condition that needs something besides the state (a bool)
+  still needs it.
+- Where `like` is entered from some states only (a chest opens when it is closed), yours is entered from those only. Asked
+  for in another state, it begins once the graph gets to one of them. The cook names them.
+- An `overlay` that is asked for again while it plays begins again. For its own hits the game often has two states and goes
+  from one to the other; yours stays your clip.
+- A pose that is one clip, or a clip over the upper body, is copied with its mask. Where `like` plays a blend by speed, a
+  choice by gender or weapon, or a machine of its own, your state plays your clip alone, without that. The cook warns.
+- Your state has one clip: it takes no `blend`.
+- What else in the graph looks at `like` does not know yours: another machine with a state for the same id (a second
+  `Idle`, say), a way that is open as long as `like` is asked for, a pose chosen by it. The cook names each:
+  `the graph also takes X/Y when its neighbour is asked for`.
+- A machine takes 34 ways in from anywhere, the game's included. When yours are more than it has left, all your states of
+  that machine go into one of their own inside it, without `like`'s ways on to other states: they last until another state
+  is asked for. From the game's states they all fade in as the first of them by name does. The cook warns.
+
+### Two mods, one creature
+
+Graphs made this way do not add up. Each is a whole graph, and a creature uses the one its template names, so of two
+mods that point the same template at their own graphs only one shows its states. Where several mods want states on one
+body, use the graph Kiln merges for all of them: [player states](#player-states-states-of-your-own-in-the-players-graph)
+for the player, and the same with `"villagers": true` for villagers.
+
+A copy of the villagers' graph (`402df515-5965-4b01-a17b-17d482a91af4`) is made with Kiln's own villager moves in it
+(the combat and mining moves), so villagers you point at it keep them. A copy under a guid of its own, as the example
+makes it, does not get the states other mods add [for villagers](#for-villagers-too): those go into the villagers' graph
+alone. Point templates of your own at the copy and leave the villagers' graph to all mods.
+
+Kiln asks the graph a template names, not the graph it was copied from (since 0.2.0-dev.33.33): a creature on a copy keeps
+its points for [creature visuals](creature-attachments.md), and [villager combat](../services/villager-combat.md) and the
+downed poses ask the copy which states it enters. The points are the game's slots (`HandR`): the
+[named points](npc-blocks.md#named-attachment-points) of a cooked body stay with the graph they were cooked for.
+
+### After an update
+
+After a game update the graph is cooked again from the new game's, as [every cooked file](cooking.md) is: by the launcher,
+and on a dedicated server by `kiln cook`. If the state a `like` names is gone, the cook fails with the state's name and the
+names the graph has, and keeps the files of the last good cook.
+
+A Kiln update alone cooks nothing again. A copy of the villagers' graph therefore has the villager moves of the Kiln that
+cooked it; ask for a newer Kiln in the manifest, and it is cooked again.
+
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:
-[player-states.md](player-states.md).
+[player-states.md](player-states.md). For a clip laid over some of the player's bones while the game's graph runs as it does
+(legs from your file under the game's aim and blows), or for bones of your own, see [character-bones.md](character-bones.md):
+it changes no graph.
 
 The player is animated by one graph of the game's: a set of state machines in which each state plays a clip, and the game
 moves to a state when a sequence (an attack, a guard, a cast) asks for it. A weapon of your own that swings, guards or casts in
@@ -851,12 +1159,14 @@ and guard are states of its own, with their clips written by a script):
 | the state's name (the key) | 1 to 64 characters, no `/`, upper and lower case differ, unique in the mod |
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
-| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Since 0.2.0-dev.33.28 |
-| `blendIn` | seconds to blend into your state, 0 to 5. Default: the neighbour's |
+| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); 5 to 8 deep warn and still merge. Deeper than 8 the state is refused: every mod's poses share the player's one graph, each blend inside a blend stacks one pose more in the game's 131,072 bytes, and the game does not check the end. Since 0.2.0-dev.33.28 |
+| `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's; none with `sync` |
 | `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |
 | `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
+| `sync` | a pose only: `true` takes over the place in the stride. While two poses are faded neither moves on, so it has no fade unless you give it a `blendIn` ([a pose that keeps the step](../services/playeranim.md#a-pose-that-keeps-the-step)). Not with `timed` or `"loop": false`. Since 0.2.0-dev.33.31 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
+| `villagers` | `true`: the state goes into the villagers' graph as well ([for villagers too](#for-villagers-too)). Since 0.2.0-dev.33.33 |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
 `kiln.mod.json`; the file has none. Schema: `schema/player-states.schema.json`.
@@ -913,6 +1223,86 @@ The kind follows from the neighbour's machine (the table above), and `cooked/pla
 mod that sets the event plays your state; the proof runs below used copies of the game's own sequences with the GUID changed.
 The graph compares a number made from the GUID (FNV-1a-32 of its 16 bytes): a name whose number the game already uses is
 refused, and another name fixes it.
+
+### For villagers too
+
+Since 0.2.0-dev.33.33. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
+`"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
+every machine that has your mod, over its own merge of the player's combat moves into it
+([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
+fighting villager.
+
+`like` is looked up in the villagers' graph on its own, and that graph has less than the player's:
+
+| `like` | For villagers |
+|---|---|
+| a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
+| `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
+| a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
+| a supported staff, wand or bow state or overlay present in both graphs | the same place since 1.0. The built-in shots need no added state. |
+| jump attack, dodge, sneak attack, kick, overlays missing from the villager graph | refused for villagers. The player's graph still takes them. |
+
+The [eight crafters with separate skeletons](../services/villager-moves.md#the-eight-crafters) receive the built-in combat moves.
+`Villagers = true` adds your own states only to the shared graph on the player skeleton.
+
+An attack, a guard and a pose, whole. `assets/player-states.json`, with three clips of the mod's own cook:
+
+```json
+{
+  "format": 1,
+  "states": {
+    "war-shout":  { "clip": "shout", "like": "Attack_Sword_Shield_01", "villagers": true },
+    "high-guard": { "clip": "guard", "like": "Block_FullBody", "loop": true, "villagers": true },
+    "kneel":      { "clip": "kneel", "like": "SM_Main/Parry_FullBody", "kind": "pose", "villagers": true }
+  }
+}
+```
+
+A villager plays a state as any creature does, through a sequence the mod declares in `OnBoot`. `RequestPose` is for players only.
+
+```csharp
+public sealed class VillagerMovesMod : Mod
+{
+    private const string Id = "my-mod";
+
+    // How long each one lasts when nobody ends it before: the shout as long as its clip, the others up to an hour.
+    public override void OnBoot(BootContext boot)
+    {
+        ActorAnimations.DefineSequence(boot, "war-shout", PlayerAnimStates.GuidOf(Id, "war-shout"), TimeSpan.FromSeconds(1.4));
+        ActorAnimations.DefineSequence(boot, "high-guard", PlayerAnimStates.GuidOf(Id, "high-guard"), TimeSpan.FromMinutes(5));
+        ActorAnimations.DefineSequence(boot, "kneel", PlayerAnimStates.GuidOf(Id, "kneel"), TimeSpan.FromHours(1));
+    }
+
+    // On the server tick. The lease ends the guard or the pose (ActorAnimations.Release); without one, Reason says why.
+    public static AnimationRequest Show(Villager villager, string name)
+    {
+        if (PlayerAnimStates.Find(Id, name) is not { } state) return new(null, $"{name} is no state of {Id}");
+        if (state.VillagerStatus != PlayerAnimStateStatus.Live) return new(null, state.VillagerReason);
+        // a data rule can give a villager another graph: ask the one he uses
+        if (villager.AnimationGraph is { } graph && !graph.Enters(state.Id)) return new(null, $"{graph.DisplayName} does not have {name}");
+        return ActorAnimations.Play(villager.Entity, name);
+    }
+}
+```
+
+- **Status.** `PlayerAnimStates.Find(mod, name)` gives `Status` for the player's graph and `VillagerStatus` with
+  `VillagerReason` for the villagers'. One can be live and the other refused.
+- **It plays the move and nothing else.** A hit, a parry or a block that stops damage is the sequence's or the fight's, not the
+  state's. The game's own actions come first, and a villager on the ground stands still while a sequence plays. Kiln's fighting
+  villagers choose from their own moves ([villager-combat.md](../services/villager-combat.md)).
+- **`timed`, `"loop": false` and `blend`** work as for a player's pose. Declare such a pose's sequence with
+  `DefineTimedSequence` when it is `timed` or plays once, and set a blend's numbers with
+  `ActorAnimations.HoldGraphInput(villager.Entity, ActorAnimations.GraphInputId("<name>"), value)`.
+- **`sync`** carries the stride from one of your poses to the next on a villager. From the villager's own walk it does not: that
+  change is the game's, with its own short fade.
+- **Which graph.** `Villager.AnimationGraph` is the one a villager uses, or null when Kiln cannot tell.
+  `PlayerAnimStates.VillagerEnters(id)` asks Kiln's merged graph only.
+- **Room** is the villagers' graph's own: states are taken in mod and name order, whatever the load order, and the ones left out
+  are named in kiln.log.
+- **Joining.** The state changes the villagers' graph, so server and players need the mod alike, as for player states. A player
+  without it is told that the server's villager animations don't match and to join with the same mods.
+- **A mod that replaces the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) with a copy of its own and these states
+  go together: Kiln adds them to that copy where its moves fit it, or are in it already ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
 
 ### The clip
 
@@ -1035,7 +1425,8 @@ A copied client folder also holds the models; a server skips them by their type.
   `Unavailable`) and `Reason`;
 - `FindGameStates(name)`: the game's states of that name, with their machine, kind and the ids that enter them;
 - `GuidOf(mod, name)`: a state's GUID, by the rule alone;
-- `Graph` and `GraphHash`: which graph this side serves;
+- `Graph` and `GraphHash`: which graph this side serves; `VillagerGraph`, `VillagerGraphHash` and `VillagerEnters(id)`, the
+  same for the villagers' graph, and `AnimationGraph(guid)` for any graph resource (since 0.2.0-dev.33.33);
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
@@ -1070,15 +1461,30 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   at this start; a change to them applies from the next start`). The same line appears for every mod with
   player states when the game or server shuts down, where it means nothing. Don't register a resource from code under the GUID of a
   clip one of your states plays: nothing stops it, and the clip would change under the running graph.
-- **34 ways in per machine.** A machine holds 34 global transitions (one per state that can be entered from any state); a
-  full-body machine that would go past 34 takes all of its mod states into nested machines of 34 each (a machine inside one
-  state of the machine), but an overlay machine
-  does not nest: it has room for 21 (`SM_Staff_Overlay`), 30 (`SM_Ground_Bow_Overlay`), 30 (`SM_Air_Bow_Overlay`), 28
+- **34 ways in per machine.** A machine holds 34 global transitions (one per state that can be entered from any state), and
+  the game's own take many of them. A full-body machine that would go past 34 takes all of its mod states into nested
+  machines of up to 34 states each (a machine inside one state of the machine). When its free ways in are too few for that,
+  each of them holds up to 34 such machines, a second level (since 0.2.0-dev.33.31). An overlay machine does not nest: it
+  has room for 21 (`SM_Staff_Overlay`), 30 (`SM_Ground_Bow_Overlay`), 30 (`SM_Air_Bow_Overlay`), 28
   (`SM_Ranged_Attack_Additive`) and 29 (`SM_Wand_Overlay`) states across all mods, and the states past that, in order of mod
   id and then state name, are refused.
-- **`SM_Main` has room for six.** Six states like its states load as they are; with a seventh, all of its mod states nest,
-  and a nested state loses the neighbour's ways out to other states: a mod's dodge roll then no longer cancels into the game's
-  dodge attack.
+- **`SM_Main` has six free ways in.** Six states like its states load as they are; with a seventh, all of its mod states
+  nest, and a nested state loses the neighbour's ways out to other states: a mod's dodge roll then no longer cancels into the
+  game's dodge attack. Nested, the six take 6 x 34 = 204 states on one level and 6 x 34 x 34 = 6,936 on two.
+- **The graph as a whole has an end too.** The game counts a graph's state machines and saved poses up to 255, and the
+  player's own graph has 81 today: the nested machines of all mods share the 174 left, which is room for about 5,700 nested
+  states. What is past that, in the machines' order in the graph and then by mod id and state name, is refused, each state
+  with its reason.
+- **Every state costs memory, once per player.** The game keeps the animation of all players, villagers and creatures in one
+  block of a fixed size: 25 MB on a client and 44 MB on a server, 8 MB of either taken from the start. When it is full, the
+  game can stop with "Out of memory". A player takes about 0.7 MB of it without mods. 250 mod states add about 0.04 MB to
+  every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700 add 2 MB (worked out from the game's code, not measured). Kiln
+  doesn't refuse a state for this, so keep thousands of states to small groups: with 2,000, sixteen players close together
+  are too many for a client.
+- **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
+  nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
+  the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
+  always its own. Poses with `sync` have nested machines of their own; the way into one takes the shortest `blendIn` in it.
 - **One clip for every weapon.** The game picks the clip of a jump attack or a guard per weapon family; your state plays its
   one clip for every weapon.
 - **No way from one mod state to another** but the next sequence: your states copy the game's transitions, never each
@@ -1180,6 +1586,7 @@ python3 tools/animcook/animcook.py info FILE.glb                                
 python3 tools/animcook/animcook.py clip cooked/clip_idle.bin                               # a cooked clip, decoded
 python3 tools/animcook/animcook.py player-states assets/player-states.json                # player states against the game's graph
 python3 tools/animcook/animcook.py player-graph --mod DIR --out DIR                        # the merged player graph, outside git
+python3 tools/animcook/animcook.py graph-states GUID                                      # the states a graph step's "like" may name
 python3 tools/kfc/kfc.py graph GUID                                                        # a game graph, readable
 python3 -m unittest discover -s tools/animcook/tests                                       # needs no game
 python3 tools/animcook/tests/game_retarget_check.py                                        # retargeting on the game's clips

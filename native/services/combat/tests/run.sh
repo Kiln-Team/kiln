@@ -83,6 +83,33 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
+# a blow over several steps and the one-step hold (since 0.2.0-dev.33.31): the real hold, put-back and "already hit?"
+# answer cut out of combat.cpp, in the game's step order
+python3 -I - "$here/../combat.cpp" "$out" <<'PYCODE'
+from pathlib import Path
+import sys
+s, out = Path(sys.argv[1]).read_text(), Path(sys.argv[2])
+def cut(a, b):
+    i = s.index(a)
+    return s[i:s.index(b, i)]
+(out / "repeat_hold_types.h").write_text(cut("struct HitBuf {", "struct Kill {") + cut("struct ReqState {", "std::mutex g_mu;"))
+(out / "repeat_hold_under_test.h").write_text(
+    cut("bool god_listed(", "// A villager with a combat body")
+    + cut("// What a held hit counts for", "// kiln.combat.damage: the step")
+    + cut("// A held hit and the game's", "// kiln.creature_control's retired-root deny"))
+# Pre's own two halves around the handlers: what is a repeat and what is reported, then what is put back
+(out / "repeat_hold_event.h").write_text(
+    cut("bool is_player_id(", "bool god_listed(") + cut("KilnCombatEvent blank(", "// ====") + cut("struct Group {", "// A creature drop:"))
+hit = Path(sys.argv[1]).with_name("reflected_hit.h").read_text()
+i, j = hit.index("struct MaterialLayout {"), hit.index("inline void read_materials(")
+(out / "repeat_hold_materials.h").write_text(
+    hit[i:hit.index("inline MaterialLayout check_material_layout(", i)] + hit[j:hit.index("// The keen::ecs::HitEventFlags bits", j)])
+(out / "repeat_hold_pre_report.h").write_text(cut("    // HURT / HEAL for held hits.", "    // FALL, regeneration and attribute HEAL"))
+(out / "repeat_hold_pre_decide.h").write_text(cut("    // Apply HURT / HEAL decisions, then queue", "    uint32_t old;\n    bool hold, hold_changed;"))
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+    "$here/repeat_hold_test.cpp" -o "$out/repeat-hold-test"
+"$out/repeat-hold-test"
 # death drops (drops_core.h): the corpse baseline, second-sighting reports, the claim before a first open (kiln#244)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/drops_test.cpp" -o "$out/drops-test"
@@ -185,6 +212,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # EntityDamagedEvent program_id and post-armour type-weight capture across unheld, held, weakspot and Kiln hits
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damaged_events_test.cpp" -o "$out/damaged-events-test"
 "$out/damaged-events-test"
+# Custom joint-attached hit shapes damage scaling and KilnCombatEvent metadata (since 1.0)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/hit_shape_damage_test.cpp" -o "$out/hit-shape-damage-test"
+"$out/hit-shape-damage-test"
 # kiln.combat.resources (0.2.0-dev.32.37, Combat.OnCost / Combat.OnRegen): the cost reader's exit and the regeneration
 # ramp's rate site over fake frames (the payer's reads, the check's view matched to a player, the dispatch decisions, a
 # payment taking its check's answer), the kept answers and the player table under concurrent writers; ASan/UBSan, then TSan

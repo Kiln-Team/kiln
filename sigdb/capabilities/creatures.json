@@ -22,12 +22,12 @@
         {
           "symbol": "creatures/HandleCondition",
           "mode": "steer",
-          "at": "native/services/creatures/ai.cpp:140"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         },
         {
           "symbol": "creatures/SetState",
           "mode": "steer",
-          "at": "native/services/creatures/ai.cpp:140"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         }
       ],
       "writes": [
@@ -47,7 +47,7 @@
             "creatures/dyn.disabled_features",
             "creatures/tpl.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp:133-143"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         }
       ],
       "api": [
@@ -55,8 +55,8 @@
         "CreatureControl"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:94-109",
-        "native/services/creatures/ai.cpp:133-143"
+        "native/services/creatures/creatures.cpp#resolve",
+        "native/services/creatures/ai.cpp#ai_install"
       ],
       "confidence": "guess",
       "note": "the mid handlers' register changes were not read line by line; the feature words are the AI-off layer creature control relies on"
@@ -83,7 +83,7 @@
             "keen::ecs::ServerAnimationGraphInput.retriggerCount",
             "keen::ecs::ServerAnimationGraphInput.animationRootMotionMask"
           ],
-          "at": "native/services/creatures/anim_state.cpp:351-394"
+          "at": "native/services/creatures/anim_state.cpp#each"
         },
         {
           "what": "the graph numbers mods hold (graph_input_hold): the game's place of the same id, else the first empty one",
@@ -92,7 +92,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/creatures/anim_state.cpp:318-348"
+          "at": "native/services/creatures/anim_state.cpp#write_numbers"
         }
       ],
       "api": [
@@ -101,12 +101,89 @@
         "KilnCreaturesApi.anim_state_set"
       ],
       "evidence": [
-        "native/services/creatures/anim_state.cpp:522-543",
-        "native/services/creatures/anim_state.cpp:459-484",
-        "docs/re/npc-internals.md:227-262"
+        "native/services/creatures/anim_state.cpp#settle_row",
+        "native/services/creatures/anim_state.cpp#ask_for_stage",
+        "docs/re/npc-internals.md#25-the-engines-contract-with-a-graph-dis-data-rt"
       ],
       "confidence": "checked",
       "note": "the After stage on locomotion_animation; an absent program or field makes the row unavailable with its name"
+    },
+    "creatures.animation_time": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "creatures.slots",
+          "creatures.reflection"
+        ],
+        "layouts": [
+          "keen::ecs::AnimationGraphResourceComponent2.animationGraph",
+          "keen::ecs::ServerAnimationGraphInput.animationStateId",
+          "keen::ecs::ClientAnimationGraphInput.animationStateId",
+          "keen::anim_graph::runtime_graph::AnimationGraphResource2_0.rootNode",
+          "keen::anim_graph::runtime_graph::AnimationGraphResource2_0.nodeDefinitions",
+          "keen::anim_graph::runtime_graph::AnimationNodeDefinition.id",
+          "keen::anim_graph::runtime_graph::AnimationNodeDefinition.type",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.animationDuration",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.loop",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.loopMode",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.progressionPin",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.items",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.loopMode",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.loop",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.mode",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.animationDuration",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.inputId",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime@size",
+          "keen::anim_graph::runtime_graph::SelectPoseByUintNodeDefinition.inputPoses",
+          "keen::anim_graph::runtime_graph::SelectPoseByParameterIdNodeDefinition.inputPoses",
+          "keen::anim_graph::runtime_graph::PoseResultNodeDefinition.input",
+          "keen::anim_graph::runtime_graph::LayerBlendNodeDefinition.base",
+          "keen::anim_graph::runtime_graph::LayerBlendCharacterSpaceNodeDefinition.baseCS",
+          "keen::anim_graph::runtime_graph::ContainerNodeDefinition.poseResult",
+          "keen::anim_graph::runtime_graph::ContainerInputNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::StateMachineStateNodeDefinition.poseResult",
+          "keen::anim_graph::runtime_graph::IKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::BipedFeetIKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::GenericFeetIKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::RetargetSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::SaveCachedPoseNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::UseCachedPoseNodeDefinition.cachedPose",
+          "keen::anim_graph::runtime_graph::RotateBoneNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::OffsetBoneNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::ConstraintOrientationNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::CharacterToLocalPoseNodeDefinition.inputPoseCS",
+          "keen::anim_graph::runtime_graph::LocalToCharacterPoseNodeDefinition.inputPoseLS"
+        ],
+        "enums": [
+          "keen::anim_graph::runtime_graph::AnimationNodeType.PoseResult",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.SampleAnimationClip",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.BlendSpace_1D",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.StateMachine",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.StateMachineState"
+        ]
+      },
+      "api": [
+        "ActorAnimations.TimeOf",
+        "ActorAnimations.ScreenTimeOf",
+        "KilnCreaturesApi.graph_time_get",
+        "KilnCreaturesApi.graph_screen_time_get"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/anim-time.json#symbols",
+        "native/services/creatures/anim_time.cpp#read_build",
+        "native/services/creatures/anim_time.cpp#read_time",
+        "native/services/creatures/anim_time.h#Walk::down",
+        "native/services/creatures/anim_time.h#time_of",
+        "native/services/creatures/record_read.h#record_of"
+      ],
+      "confidence": "checked",
+      "note": "read in the code of client 27410447 and server 27410843, not yet run in a lab or a client; reads only, nothing hooked. The screen part's lookups in the client's world are the least proven."
     },
     "creatures.arsenal_writer": {
       "kind": "sigdb-feature",
@@ -135,14 +212,14 @@
             "creatures/arsenals.map_keys",
             "creatures/arsenals.map_values"
           ],
-          "at": "native/services/creatures/arsenal.cpp:983-992"
+          "at": "native/services/creatures/arsenal.cpp#arsenal_init"
         }
       ],
       "api": [
         "CreatureRules.Arsenal"
       ],
       "evidence": [
-        "native/services/creatures/arsenal.cpp:983-992"
+        "native/services/creatures/arsenal.cpp#arsenal_init"
       ],
       "confidence": "guess",
       "note": "the write itself is elsewhere in arsenal.cpp; arsenal_writer_ready gates it on the map layout and the reflection"
@@ -159,7 +236,7 @@
         "CreatureRules.Arsenal"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:114-118"
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "ArsenalFind called to look an arsenal up (a read)"
@@ -182,12 +259,12 @@
         {
           "symbol": "creatures/FindAttackBySequence",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:1023"
+          "at": "native/services/creatures/rules.cpp#rules_ensure_attack_hooks"
         },
         {
           "symbol": "creatures/SetCurrentAttack",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:1030"
+          "at": "native/services/creatures/rules.cpp#rules_ensure_attack_hooks"
         }
       ],
       "writes": [
@@ -205,15 +282,15 @@
             "creatures/ctx.arsenal",
             "creatures/ctx.dyn"
           ],
-          "at": "native/services/creatures/rules.cpp:1012-1027"
+          "at": "native/services/creatures/rules.cpp#rules_ensure_attack_hooks"
         }
       ],
       "api": [
         "CreatureRules.Attacks"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:924-932",
-        "native/services/creatures/rules.cpp:1012-1027"
+        "native/services/creatures/rules.cpp#rules_resolve",
+        "native/services/creatures/rules.cpp#rules_ensure_attack_hooks"
       ],
       "confidence": "checked"
     },
@@ -229,10 +306,68 @@
         "Creatures.IsReady"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:111-113"
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
+    },
+    "creatures.hit_shapes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "kiln.world"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/ExportJoints",
+          "mode": "observe",
+          "at": "native/services/creatures/hit_shapes.cpp#ensure_export_hook"
+        }
+      ],
+      "writes": [
+        {
+          "what": "child hit-shape collider CurrentTransform, LastTransform, ServerToggleState and Faction in ECS program kiln_hit_shapes",
+          "via": [
+            "anim/ExportJoints"
+          ],
+          "constants": [
+            "anim/instance.slots",
+            "anim/instance.pose",
+            "anim/pose.joint_count",
+            "anim/sys.generations",
+            "anim/sys.instances",
+            "anim/instance.stride"
+          ],
+          "layouts": [
+            "keen::ecs::CurrentTransform@size",
+            "keen::ecs::LastTransform@size",
+            "keen::ecs::ServerToggleState@size",
+            "keen::ecs::Faction@size"
+          ],
+          "at": "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each"
+        }
+      ],
+      "api": [
+        "BodyBlock.HitShapes",
+        "CreatureHitShapes.SetEnabled",
+        "CreatureHitShapes.IsEnabled",
+        "CreatureHitShapes.Get"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/hit-shapes.json#creatures.hit_shapes",
+        "native/services/creatures/hit_shapes.cpp#ensure_export_hook",
+        "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each"
+      ],
+      "confidence": "checked",
+      "note": "Reads arbitrary skeleton joint poses via anim/ExportJoints After hook and drives child hit-shape collider entities in kiln.world ECS program kiln_hit_shapes without consuming AttachmentSlots."
     },
     "creatures.reflection": {
       "kind": "sigdb-feature",
@@ -243,10 +378,12 @@
       "producer": "kiln.creatures",
       "class": 1,
       "api": [
-        "Creatures"
+        "Creatures",
+        "Creatures.MakeNoise",
+        "CreatureRef.LastNoise"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:117-127"
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name creature fields"
@@ -271,12 +408,12 @@
         {
           "symbol": "creatures/ConstraintEval",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:925"
+          "at": "native/services/creatures/rules.cpp#rules_resolve"
         },
         {
           "symbol": "creatures/ActionExec",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:926"
+          "at": "native/services/creatures/rules.cpp#rules_resolve"
         }
       ],
       "writes": [
@@ -290,14 +427,14 @@
             "creatures/ctx.dyn",
             "creatures/ctx.program"
           ],
-          "at": "native/services/creatures/rules.cpp:923-927"
+          "at": "native/services/creatures/rules.cpp#rules_resolve"
         }
       ],
       "api": [
         "CreatureRules"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:919-930"
+        "native/services/creatures/rules.cpp#rules_resolve"
       ],
       "confidence": "guess",
       "note": "hook install sites are later in rules.cpp; the rules decide answers (steer)"
@@ -319,7 +456,7 @@
         "Creatures.Components"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:84-96"
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "component and template-component lookups through the entity map (reads)"
@@ -345,9 +482,9 @@
         "KilnCreaturesStatus.attribute_points_per_level"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/creature-stats.json:5-28",
-        "native/services/creatures/stats.cpp:23-45",
-        "native/services/creatures/stats_values.h:20-53"
+        "sigdb/symbols/server.d/creature-stats.json",
+        "native/services/creatures/stats.cpp#stats_init",
+        "native/services/creatures/stats_values.h#read_stats_values"
       ],
       "confidence": "checked",
       "note": "Kiln's own (Kiln.Creatures' internal Creatures.FormulaValues, for Kiln.Admin's creature_stats): the two numbers of the game's creature formulas that are in its code, not its data (MaxHealth's growth per level, an attack's attribute points per level), read once in on_ready from the f32 values in the exe's .rdata at the addresses the probes capture. A value that does not resolve, cannot be read, or is not a finite number above 0 lowers this row (faulted) with the reason and leaves both 0; creature_stats is then off. Read only: no hook, no write. Static research only (all 7 builds: creature_stats_sigdb_test.py); no lab boot read them yet."
@@ -364,8 +501,8 @@
         "Creatures"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:108-111",
-        "native/services/creatures/creatures.cpp:162"
+        "native/services/creatures/creatures.cpp#resolve",
+        "native/services/creatures/creatures.cpp#on_pre"
       ],
       "confidence": "checked",
       "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
@@ -395,15 +532,15 @@
           "constants": [
             "creatures/dyn.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp:133-143"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         }
       ],
       "api": [
         "Creatures"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_creatures.h:27",
-        "native/services/creatures/creatures.cpp:77-137"
+        "native/core/abi/services/kiln_creatures.h#KILN_CREATURES_SERVICE",
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "guess",
       "note": "highest class of its table (creatures.ai)"
@@ -424,7 +561,7 @@
       "writes": [
         {
           "what": "villagers ordered to fight, escort or watch (VillagerCombat.Fight/Stand): their AI and moves driven",
-          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs:163"
+          "at": "managed/services/Kiln.Creatures/VillagerCombat.cs#VillagerCombat.Capability"
         }
       ],
       "api": [
@@ -432,7 +569,7 @@
         "VillagerCombat.Stand"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerCombat.cs:154-169"
+        "managed/services/Kiln.Creatures/VillagerCombat.cs#VillagerCombat"
       ],
       "confidence": "guess",
       "note": "drives creatures through kiln.creatures and creature control; not walked"
@@ -452,11 +589,11 @@
       "writes": [
         {
           "what": "villagers held at a place through kiln.routines (routines.decisions)",
-          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:109-111"
+          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs#Villagers.HoldCapability"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerHolds.cs:109-111"
+        "managed/services/Kiln.Creatures/VillagerHolds.cs#Villagers.HoldCapability"
       ],
       "confidence": "checked"
     },
@@ -475,11 +612,11 @@
       "writes": [
         {
           "what": "a villager's home set through kiln.creatures' declared tracked writes",
-          "at": "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47"
+          "at": "managed/services/Kiln.Creatures/VillagerHomes.cs#Villagers.HomeCapability"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47"
+        "managed/services/Kiln.Creatures/VillagerHomes.cs#Villagers.HomeCapability"
       ],
       "confidence": "checked"
     },
@@ -503,32 +640,32 @@
       "writes": [
         {
           "what": "a villager walking to a point (Villager.WalkTo) held from roaming and tasks through kiln.routines",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:435"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Admit"
         },
         {
           "what": "an owner-scoped worker destination with identity validation at emission",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:37"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.QueueWorker"
         },
         {
           "what": "withdraw an undelivered worker move before releasing the lease",
-          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:46"
+          "at": "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.WithdrawWorker"
         },
         {
           "what": "best-effort stop after delivery if the worker remains free",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:846"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.End"
         },
         {
           "what": "his leash widened on the walk's own layer when the point lies beyond it",
-          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs:709"
+          "at": "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Reach"
         }
       ],
       "api": [
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:375-442",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:663-711",
-        "native/services/creatures/motion.cpp:147-195"
+        "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Admit",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Drive",
+        "native/services/creatures/motion.cpp#npc_go_to_api"
       ],
       "confidence": "guess",
       "note": "composes villagers.hold, the GoTo command and queries.path; unit-tested over seams, not walked in a game"
@@ -550,10 +687,10 @@
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:859-881",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:419-423",
-        "managed/services/Kiln.Creatures/VillagerWalks.cs:561-599",
-        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"
+        "managed/services/Kiln.Creatures/VillagerFights.cs#VillagerFights.MaybeReturnToPost",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Admit",
+        "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.CheckDriver",
+        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver"
       ],
       "confidence": "guess",
       "note": "Observes the combat order returning to its own post. Detours require a generation-safe native driver. Live movement remains unverified."

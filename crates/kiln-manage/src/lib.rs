@@ -38,6 +38,7 @@
 //! | [`semver`] | port of SemVer.cs |
 //! | [`resolver`] | port of Resolver.cs |
 //! | [`library`] | the content-addressed mod library, import detection |
+//! | [`outside_mods`] | the mods that change the game outside Kiln (a warning, never a refusal) |
 //! | [`archive`] | 7z (in-process) and rar (a tool already on the PC) packages, unpacked under the import limits |
 //! | [`profile`] | profiles (`meta.json`), `profile.json`, activation |
 //! | [`notices`] | which activation notices the launcher has shown per game (`installs/<id>.notices-seen.json`) |
@@ -71,6 +72,7 @@
 //! | [`admin`] | KAP/1 protocol, admin client, file bridge, SSH tunnel, endpoint discovery |
 //! | [`modpack`] | server modpacks: build, publish, inspect, download, install |
 //! | [`cook`] | cooking a mod folder with them, what "needs a cook" means, the record per game (`cooktools`) |
+//! | [`prepass`] | pre-start ShroudForge asset pass (`kiln-prepass.exe`), run after the last background cook |
 //! | [`cooktools`] | the cook tools this build carries (`cooktools`): unpack, the Python to run them, the command |
 //! | [`gameart`] | game art from the installed client's KFC4 data (save editor icons, UI, fonts) |
 //! | [`catalog`] | local game-data catalogs (items, templates, ...) for the linter, VS Code, Kiln.GameIds |
@@ -99,6 +101,7 @@ pub mod direct;
 pub mod start_progress;
 pub mod stopped_start;
 pub mod start_failures;
+pub mod crash_skips;
 pub mod paths;
 pub mod data_folder;
 pub mod data_folder_move;
@@ -127,8 +130,10 @@ pub(crate) mod runtime_notes;
 pub mod blocked;
 pub mod archive;
 pub mod library;
+pub mod outside_mods;
 pub mod addons;
 pub mod mod_package;
+mod mod_size;
 pub mod manifest;
 pub mod community_libraries;
 #[cfg(feature = "zip")]
@@ -146,7 +151,9 @@ pub mod profile;
 pub mod notices;
 pub mod quick;
 pub mod give_way;
+#[cfg(feature = "cooktools")]
 pub mod cook_ahead;
+pub mod prepass;
 pub mod kept;
 pub mod replaced;
 pub mod settings_files;
@@ -155,10 +162,12 @@ pub mod config_orphans;
 pub(crate) mod durable;
 pub mod engine_mods;
 pub mod emf_deps;
+pub mod lua_host;
 pub mod game_files;
 pub mod restore_data;
 pub mod found;
 pub mod mod_folder;
+pub mod native_hosts;
 pub mod own_loaders;
 pub mod shroudforge;
 pub mod sf_startup;
@@ -199,6 +208,7 @@ pub mod admin;
 pub mod modpack;
 pub mod server;
 pub mod wine;
+pub mod wine_sync;
 /// A rented server reached over SFTP, FTPS or FTP (feature `rented`, 0.2.0-dev.31.33).
 #[cfg(feature = "rented")]
 pub mod rented;
@@ -206,6 +216,14 @@ pub mod rented;
 // game art (feature `gameart`)
 #[cfg(feature = "cooktools")]
 pub mod cook;
+#[cfg(feature = "cooktools")]
+pub mod cook_pool;
+#[cfg(feature = "cooktools")]
+pub mod cook_turn;
+#[cfg(feature = "cooktools")]
+pub mod cookclips;
+#[cfg(feature = "cooktools")]
+pub mod cookmodels;
 #[cfg(feature = "cooktools")]
 pub mod cooktools;
 #[cfg(feature = "cooktools")]
@@ -251,9 +269,8 @@ pub mod datapack;
 
 pub use error::{Error, ErrorCode, Result};
 
-/// This Kiln's version: the repository's VERSION file as built (build.rs), so a release's own version
-/// (0.2.0-dev.31.1), not the tree's placeholder (0.2.0-dev). Mod and modpack `kiln` ranges are checked against it.
-pub const VERSION: &str = env!("KILN_BUILD_VERSION");
+pub mod buildinfo;
+pub use buildinfo::version;
 
 /// Steam app ids.
 pub const CLIENT_APP_ID: u32 = 1203620;

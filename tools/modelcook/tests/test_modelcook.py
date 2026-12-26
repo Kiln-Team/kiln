@@ -135,6 +135,21 @@ class CookTests(unittest.TestCase):
         self.assertAlmostEqual(got[i][0], -src[i][0], places=5)
         self.assertGreater(mesh.winding_check(mesh.to_rh(tri)), 0.99)
 
+    def test_faces_that_point_away(self):
+        """The backs of hairs, lit like their fronts, don't count; a model turned inside out does."""
+        def away(turn, backs):
+            lod = []
+            for prim in self.doc["primitives"]:
+                I = prim["indices"]
+                back = [i for k in range(0, len(I), 3) for i in (I[k], I[k + 2], I[k + 1])]
+                lod.append(dict(RM.prepare(dict(prim, indices=(back if turn else I) + (back if backs else []))), material_slot=0))
+            desc, blob = RM.build([lod], [MATERIAL], base_desc(), "away")
+            tri = mesh.triangles(mesh.RenderModel("t", desc, blob), 0)
+            return mesh.winding_check(tri), mesh.faces_away(tri)
+        self.assertEqual(away(turn=False, backs=False), (0.0, 0.0))
+        self.assertEqual(away(turn=False, backs=True), (0.5, 0.0))
+        self.assertEqual(away(turn=True, backs=False), (1.0, 1.0))
+
     def test_tangent_handedness_roundtrip(self):
         d = Decoder(TYPES).decode("keen::RenderModel", self.data)
         rh = mesh.to_rh(mesh.triangles(mesh.RenderModel("t", d, self.blob), 0)).submeshes[0]
@@ -175,10 +190,6 @@ class GeometryTests(unittest.TestCase):
         self.assertAlmostEqual(T[0][0], 1.0)
         self.assertEqual(T[0][3], 1.0)
         self.assertTrue(all(math.isclose(n[2], 1.0) for n in N))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RecipeTests(unittest.TestCase):
@@ -267,6 +278,45 @@ class RecipeTests(unittest.TestCase):
         (self.mod / "cooked" / "a.blob").write_bytes(b"tampered")  # the mesh b draws too
         self.assertTrue(self.recipe.needs_cook(self.recipe_path))
 
+    def test_needs_cook_sees_a_new_source_a_lost_output_and_a_broken_report(self):
+        """A new assets/physics.json, a changed .bin beside a .gltf, a deleted npc-bodies.v1.json and a broken report each
+        ask for a cook (33.31)."""
+        import base64
+        import shutil
+        from unittest import mock
+        sys.path.insert(0, str(HERE.parent.parent / "animcook"))
+        from anicook import blocks as AB
+        mod = Path(self.tmp.name) / "owed" / "assets"
+        shutil.copytree(self.mod / "src", mod / "src")
+        gl = json.loads((mod / "src" / "sword.gltf").read_text())
+        raw = base64.b64decode(gl["buffers"][0]["uri"].split(",", 1)[1])
+        (mod / "src" / "sword.bin").write_bytes(raw)
+        gl["buffers"][0]["uri"] = "sword.bin"
+        (mod / "src" / "sword.gltf").write_text(json.dumps(gl))
+        recipe = mod / "cook.json"
+        recipe.write_text(self.recipe_path.read_text())
+        r = self.recipe.run(recipe, self.kfc, TYPES, update_manifest=True)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:2000])
+        self.assertIn("src/sword.bin", r["sources"])
+        self.assertFalse(self.recipe.needs_cook(recipe))
+
+        (mod / "src" / "sword.bin").write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        self.assertTrue(self.recipe.needs_cook(recipe), "a changed .bin beside the .gltf")
+        (mod / "src" / "sword.bin").write_bytes(raw)
+        self.assertFalse(self.recipe.needs_cook(recipe))
+
+        (mod / "physics.json").write_text(json.dumps({"format": 1, "models": {}}))
+        self.assertTrue(self.recipe.needs_cook(recipe), "a new assets/physics.json")
+        (mod / "physics.json").unlink()
+
+        with mock.patch.object(AB, "npc_bodies", return_value={"guard": {}}):
+            self.assertTrue(self.recipe.needs_cook(recipe), "NPC bodies and no npc-bodies.v1.json")
+            (mod / "cooked" / "npc-bodies.v1.json").write_text("{}")
+            self.assertFalse(self.recipe.needs_cook(recipe))
+
+        (mod / "cooked" / "cook-report.json").write_text("{ broken")
+        self.assertTrue(self.recipe.needs_cook(recipe), "a broken report")
+
     def test_foreign_steps_are_left_to_their_tool(self):
         """A step with "tool": "soundcook" (and an input only it uses) is skipped; model outputs stay identical."""
         import shutil
@@ -308,3 +358,7 @@ class RecipeTests(unittest.TestCase):
         bad.write_text(json.dumps({"format": 1, "steps": [{"op": "explode"}]}))
         with self.assertRaises(self.recipe.RecipeError):
             self.recipe.load(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

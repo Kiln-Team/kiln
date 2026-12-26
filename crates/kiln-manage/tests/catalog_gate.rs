@@ -203,15 +203,19 @@ fn only_the_launchers_self_update_turns_it_on() {
     }
     let users: Vec<&PathBuf> = manifests.iter().filter(|m| read(m).contains("kiln-manage")).collect();
     assert!(users.len() >= 5, "{users:?}");
-    let launcher = repo().join("launcher/src-tauri/Cargo.toml");
+    let program = read(&repo().join("launcher/src-tauri/Cargo.toml"));
+    let triggers: Vec<_> = manifest(&program).into_iter().filter(|l| l.contains("kiln-launcher-lib/mod-updates")).collect();
+    assert!(triggers.len() == 1 && triggers[0].starts_with("self-update = ["), "{triggers:?}");
+    let launcher = repo().join("launcher/src-tauri/src/Cargo.toml");
+    assert!(users.contains(&&launcher));
     for user in users {
         let text = read(user);
         if *user != launcher {
             assert!(!turns_it_on(&text), "{}", user.display());
             continue;
         }
-        let (self_update, rest): (Vec<String>, Vec<String>) = manifest(&text).into_iter().partition(|l| l.starts_with("self-update = ["));
-        assert!(self_update.len() == 1 && self_update[0].contains("\"kiln-manage/catalog\""), "{self_update:?}");
+        let (mod_updates, rest): (Vec<String>, Vec<String>) = manifest(&text).into_iter().partition(|l| l.starts_with("mod-updates = ["));
+        assert!(mod_updates.len() == 1 && mod_updates[0].contains("\"kiln-manage/catalog\""), "{mod_updates:?}");
         assert!(!turns_it_on(&rest.join("\n")), "something else in the launcher turns it on too");
     }
 }

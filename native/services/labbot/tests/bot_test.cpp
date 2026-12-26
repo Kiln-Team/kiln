@@ -123,6 +123,22 @@ void t_identity() {
     CHECK(derive_account("alder") != 0, "nonzero account");
     CHECK(machine_handle(16) == (0x55u << 7 | 16) && (machine_handle(16) & 0x7f) == 16, "machine handle");
     CHECK(player_handle(15) == (0x55u << 6 | 15) && (player_handle(15) & 0x3f) == 15, "player handle");
+    uint32_t gen = kFirstGeneration;
+    const uint32_t g1 = next_generation(&gen), g2 = next_generation(&gen), g3 = next_generation(&gen);
+    CHECK(g1 == 0x55u && g2 == 0x56u && g3 == 0x57u && gen == 0x58u, "generations count up from 0x55: %x %x %x %x", g1, g2, g3, gen);
+    CHECK(player_handle(15, g1) != player_handle(15, g2) && (player_handle(15, g2) & 0x3f) == 15 &&
+              (player_handle(15, g2) >> 6) == g2,
+          "rejoin in same slot gets a new player handle");
+    CHECK(machine_handle(16, g1) != machine_handle(16, g2) && (machine_handle(16, g2) & 0x7f) == 16 &&
+              (machine_handle(16, g2) >> 7) == g2,
+          "machine handle carries generation");
+    uint32_t wrap = (1u << 25) - 1;
+    CHECK(next_generation(&wrap) == ((1u << 25) - 1) && wrap == kFirstGeneration && next_generation(&wrap) == kFirstGeneration,
+          "generation wraps back to kFirstGeneration, never 0 or low real handles");
+    uint32_t bad = 0;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "low/zero state resets to kFirstGeneration");
+    bad = 1u << 25;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "overflow state resets to kFirstGeneration");
 }
 
 // ---- 4: a buffer with the snapshot's layout; each machine's player array points at storage of the test's own ----
@@ -669,6 +685,32 @@ SnapEntry entry_of(uint32_t slot, uint32_t machine_index) {
     e.group = 7;
     e.account = 0x99;
     return e;
+}
+
+// Two joins in one slot are two visits: nothing that knows a player by the handle takes the second for the first.
+void t_visits() {
+    uint32_t next = kFirstGeneration;
+    SnapEntry first = entry_of(15, 16), second = entry_of(15, 16);
+    for (SnapEntry* e : {&first, &second}) {  // as t_join numbers them
+        const uint32_t generation = next_generation(&next);
+        e->player = player_handle(e->slot, generation);
+        e->machine = machine_handle(e->machine_index, generation);
+    }
+    CHECK(first.player == player_handle(15) && first.machine == machine_handle(16), "the first join: generation 0x55");
+    CHECK(first.player != second.player && first.machine != second.machine, "the second join has its own handles (0x%x, 0x%x)",
+          first.player, second.player);
+    CHECK((second.player & 0x3f) == 15 && (second.machine & 0x7f) == 16, "the slot and machine index stay in the low bits");
+    // the first visit's entries are still being cleared when the second is listed: it takes their place and stays
+    Publisher p;
+    Snap s;
+    SnapOps ops(s);
+    p.list(0, first);
+    p.apply(ops);
+    p.unlist(0);
+    p.list(0, second);
+    for (int i = 0; i <= Publisher::kClears; ++i)
+        CHECK(p.apply(ops) && has_entries(s.buf.data(), s.L, second) && !has_entries(s.buf.data(), s.L, first), "publish %d", i + 1);
+    CHECK(p.taken() == 0 && p.faults() == 0, "never refused");
 }
 
 void t_publisher() {
@@ -1375,6 +1417,7 @@ int main() {
     t_limits_are_time();
     t_logged_in();
     t_publisher();
+    t_visits();
     t_input();
     t_indices();
     t_store_peers();

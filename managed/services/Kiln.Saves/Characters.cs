@@ -206,7 +206,8 @@ public static class CharacterData
         public static bool MigrateFromPlayerData(CharacterKey character, string key, params ulong[] playerIds) =>
             CharacterStore.Migrate(CarriedPrefix, character, key, playerIds, "CharacterData.Carried.MigrateFromPlayerData");
 
-        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change).</summary>
+        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change,
+        /// and one back when a returning player's copy does not have the last update).</summary>
         public static long Revision(CharacterKey character) => CharacterStore.RevisionOf(character);
     }
 
@@ -476,20 +477,53 @@ internal static class CharacterStore
 
     // ---- the transport's raw access (tick thread, no mod context needed) ----
 
-    internal static long RevisionOf(CharacterKey c)
+    internal static long RevisionOf(CharacterKey c) => Meta(c, "revision");
+
+    internal static void SetRevision(CharacterKey c, long revision) => SetMeta(c, "revision", revision);
+
+    /// <summary>The revision of the last update this world sent to the character's copy (0: none): a later join's offer is
+    /// compared with it, for kiln.log.</summary>
+    internal static long SentOf(CharacterKey c) => Meta(c, "sent");
+
+    internal static void SetSent(CharacterKey c, long revision) => SetMeta(c, "sent", revision);
+
+    /// <summary>The revision of the last update sent to a player's game, when it carried storage (0: none, or that update did
+    /// not): the next join looks for it in their copy, and it goes on counting only if it is there.</summary>
+    internal static long LeftOf(CharacterKey c) => Meta(c, "left");
+
+    internal static void SetLeft(CharacterKey c, long revision)
+    {
+        if (LeftOf(c) != revision) SetMeta(c, "left", revision);
+    }
+
+    /// <summary>The last storage pair this world sent to the character's copy (<see cref="PlayerStorageDocument.PairId(long, long, string)"/>, 0: none).</summary>
+    internal static long StorageSentOf(CharacterKey c) => Meta(c, "storageSent");
+
+    internal static void SetStorageSent(CharacterKey c, long pair) => SetMeta(c, "storageSent", pair);
+
+    /// <summary>The storage revision of a player's own copy that is left as it is, since it holds what this server has not
+    /// had (0: none). Kept over visits and restarts: this server's numbers can pass it.</summary>
+    internal static long KeptOf(CharacterKey c) => Meta(c, "kept");
+
+    internal static void SetKept(CharacterKey c, long revision)
+    {
+        if (KeptOf(c) != revision) SetMeta(c, "kept", revision);
+    }
+
+    private static long Meta(CharacterKey c, string name)
     {
         var store = Store("CharacterData.Carried.Revision");
         store.EnsureOpen();
-        return store.FindBundle(Scope(MetaPrefix, c, OwnMod))?.Keys.GetValueOrDefault("revision")?.Json is { } j && long.TryParse(j, out var v) ? v : 0;
+        return store.FindBundle(Scope(MetaPrefix, c, OwnMod))?.Keys.GetValueOrDefault(name)?.Json is { } j && long.TryParse(j, out var v) ? v : 0;
     }
 
-    internal static void SetRevision(CharacterKey c, long revision)
+    private static void SetMeta(CharacterKey c, string name, long value)
     {
         var store = SavesRuntime.Store;
         store.EnsureOpen();
         var b = store.GetBundleRaw(Scope(MetaPrefix, c, OwnMod), OwnMod);
-        if (!b.Keys.TryGetValue("revision", out var s)) b.Keys["revision"] = s = new WorldStore.Slot();
-        s.Json = revision.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!b.Keys.TryGetValue(name, out var s)) b.Keys[name] = s = new WorldStore.Slot();
+        s.Json = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>mod -> key -> JSON of everything the character carries, as of now (live objects are serialized).</summary>

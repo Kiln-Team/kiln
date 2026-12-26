@@ -15,7 +15,7 @@ import type {
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
-import type { Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
+import type { CrashSkip, Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
 import type { AssetsStatus } from "./commands";
@@ -82,6 +82,7 @@ const MODE = typeof location !== "undefined" ? new URLSearchParams(location.sear
 // The default seed still exercises a refused connection and a failed boot.
 const READY = MODE === "ready";
 const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
+const LONG_COOK_NAME = typeof location !== "undefined" && new URLSearchParams(location.search).has("longCookName");
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
@@ -269,7 +270,7 @@ interface MockManifest { id: string; name: string; version: string; side: "clien
 
 const seedMods: Record<ModKind, MockManifest[]> = {
   kiln: [
-    { id: "new-items", name: "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
+    { id: "new-items", name: LONG_COOK_NAME ? "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition" : "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
     { id: "big-stacks", name: "Big Stacks", version: "0.3.1", side: "server", description: "Larger stack sizes", clients: "none" },
     { id: "more-hotbars", name: "More Hotbars", version: "2.1.0", side: "client", requires: { "ui-lib": "^1.0" }, description: "Two extra hotbars" },
     { id: "night-sky", name: "Night Sky", version: "0.9.0", side: "client", incompatible: ["weather-plus"], description: "Darker nights" },
@@ -312,6 +313,16 @@ if (EMF_DEPS_SEED) {
     { id: "mage_skills", name: "Mage Skills", version: "1.0.0", side: "both", depends: { lua: ">=1.36" } },
     { id: "pet-tricks", name: "Pet Tricks", version: "0.2.0", side: "both", depends: { "pet-core": { version: "^2.0", url: "https://www.nexusmods.com/enshrouded/mods/9001" } } },
   );
+}
+/** `?outside`: two mods that change the game outside Kiln (kiln_manage::outside_mods), Wayfarer on and Rusty Core off in
+ *  Ember run. Off by default so existing specs keep their exact mod counts. Lantern Glow stands for one that is added: it
+ *  is in the Deck's Downloads and in the catalog, and a drop can bring it. With `?companions`, Map is one that has a Kiln
+ *  settings companion. */
+const OUTSIDE_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("outside");
+const OUTSIDE_NAMES: Record<string, string> = OUTSIDE_SEED ? { "wayfarer-pack": "Wayfarer", rusty_core: "Rusty Core", "lantern-glow": "Lantern Glow", "unlock-map-markers": "Map" } : {};
+if (OUTSIDE_SEED) {
+  seedMods.greeneye.push({ id: "wayfarer-pack", name: "Wayfarer", version: "0.2.0", side: "client", clients: "none" });
+  seedMods.eml.push({ id: "rusty_core", name: "Rusty Core", version: "0.1.4", side: "both", clients: "mod" });
 }
 /** EMF's own mods (kiln_manage::emf_deps::EMF_RELEASE_MODS) and EMF's page. */
 const EMF_RELEASE: Record<string, string> = { lua: "EMF's lua mod", beastmaster: "Beastmaster", bounty: "Bounty Board", champion: "Wandering Champion",
@@ -405,6 +416,7 @@ if (COMPANIONS_SEED) {
     { kind: "kiln", id: "legacy-map-ui", name: "Legacy Map", versions: [kilnLegacy] },
   );
 }
+for (const e of library) if (OUTSIDE_NAMES[e.id]) for (const v of e.versions) v.outside = OUTSIDE_NAMES[e.id];
 
 /** library_rollback and an Undo of one (profile_revert): the version left is kept, a kept one that comes back is not;
  *  kept versions after the others (kiln_manage::kept::follow). */
@@ -489,9 +501,9 @@ const profiles = new Map<string, Profile>(FRESH ? [] : [
       native: [pm("native", "fps-unlock"), pm("native", "creative-mode"), pm("native", "hud-tweaks"), pm("native", "free-cam", false)],
       plugin: [],
       emf: [pm("emf", "beastmaster"), ...(EMF_DEPS_SEED ? [pm("emf", "mage_skills"), pm("emf", "pet-tricks")] : [])],
-      xhl: [], eml: [pm("eml", "loot-tables-x", false)], shroudforge: [pm("shroudforge", "better-chests")], set: [],
+      xhl: [], eml: [pm("eml", "loot-tables-x", false), ...(OUTSIDE_SEED ? [pm("eml", "rusty_core", false)] : [])], shroudforge: [pm("shroudforge", "better-chests")], set: [],
       greeneye: [
-        pm("greeneye", "zoom-out"),
+        pm("greeneye", "zoom-out"), ...(OUTSIDE_SEED ? [pm("greeneye", "wayfarer-pack")] : []),
         ...(COMPANIONS_SEED ? [
           { id: "unlock-map-markers", version: "1.0.0", hash: kdh("greeneyeunlock-map-markers1.0.0"), enabled: true },
           { id: "legacy-map-core", version: "1.0.0", hash: kdh("greeneyelegacy-map-core1.0.0"), enabled: true },
@@ -565,6 +577,32 @@ const liveSaveFiles: Record<string, SaveSlot[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
 const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
+/** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.33.
+ *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
+const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
+const OLD_SAVES_SEED = OLD_SAVES !== null;
+const MOCK_OLD_COPIES_FOLDER = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
+const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: SaveSlot[] } => ({
+  archive: {
+    id: "20261221T203000Z-old",
+    gameId,
+    name: "Old base",
+    kind: "world",
+    slotFormat: "legacy-hex",
+    originalSlot: "3ad85aea",
+    originalSlotIndex: 0,
+    sourceDirLabel: "local",
+    sourceSubdir: "default/migrated",
+    created: "2026-12-21T20:30:00Z",
+    freedSlot: true,
+    hasKilnData: false,
+    files: 4,
+    bytes: 6_291_456,
+    manifestSha256: "0".repeat(64),
+    fromOldCopies: true,
+  },
+  files: [],
+});
 let mockArchiveSeq = 1;
 type MockKilnDataFile = {
   category: "kiln-characters" | "kiln-worlds" | "kiln-worldtables" | "kiln-build-regions" | "kiln-terrain";
@@ -662,15 +700,32 @@ function cookJobs(jobs: CookJob[]): ModCook[] {
 }
 const cookSteps = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
 
-/** The background cook (commands/cook_ahead.rs): what is due, in a task of its own, one stage for each mod. A failed
- *  cook is not repeated. Nothing due: no task. */
+/** The background cook (commands/cook_ahead.rs): what is due, in a task of its own. When several mods are due,
+ *  simulates parallel cooking (comma-separated stage ids and steady multi-mod counts); a single mod keeps the exact
+ *  mod + tool-line sequence. A failed cook is not repeated. Nothing due: no task. */
 function cookAhead(gid: string): string | null {
   const due = cookPlan(gid).filter((j) => j.reason && j.reason !== "lastFailed");
   if (!due.length || running[gid] || cookAheads.has(gid)) return null;
   const ahead = { waiting: [] as ((mods: ModCook[]) => void)[] };
   cookAheads.set(gid, ahead);
-  const lines = cookSteps(due);
-  const steps = lines.map((message, i) => ({ stage: `${gid}/${due[Math.floor(i / 2)].id}`, message }));
+  let steps: { stage: string; message: string }[];
+  if (due.length === 1) {
+    const lines = cookSteps(due);
+    steps = lines.map((message) => ({ stage: `${gid}/${due[0].id}`, message }));
+  } else {
+    steps = [];
+    for (let done = 0; done < due.length; done++) {
+      const remaining = due.slice(done);
+      const failedSoFar = due.slice(0, done).filter((j) => cookMods.get(j.id)?.fails).length;
+      const stage = `${gid}/${remaining.map((j) => j.id).join(",")}`;
+      const message = remaining.length > 1
+        ? (failedSoFar
+          ? `Cooking ${remaining.length} mods (${done} of ${due.length} done, ${failedSoFar} failed)`
+          : `Cooking ${remaining.length} mods (${done} of ${due.length} done)`)
+        : `Cooking ${remaining[0].name} (${done + 1} of ${due.length})`;
+      steps.push({ stage, message });
+    }
+  }
   return startTask("cook_ahead", "Cook mods in the background", steps, () => {
     cookAheads.delete(gid);
     const mods = cookJobs(due);
@@ -1011,6 +1066,14 @@ const WIN_MOCK = MODE === "windows-start";
 
 /** `?modsFailed`: the last start's mods that did not start (HadToRegister's start of 2026-12-01 on build 27063612), for the
  *  Play page's notice (shell/ModStartNotice.tsx). Off by default: the example start has none. */
+// the crash guard's skipped list (`?crashSkipped`): Try again takes a row off it, as launch_try_again does
+let crashSkips: CrashSkip[] = typeof location !== "undefined" && new URLSearchParams(location.search).has("crashSkipped")
+  ? [
+      { side: "client", kind: "greeneye", id: "hollow-halls-progression", name: "Hollow Halls Progression", since: "2026-12-01T18:00:00Z", why: "crashed" },
+      { side: "client", kind: "native", id: "find", name: "find", since: "2026-12-01T18:00:00Z", why: "cut-off" },
+      { side: "client", kind: "kiln", id: "big-forge", name: "Big Forge", since: "2026-12-01T18:00:00Z", why: "crashed", keptBy: "3ad85aea: Big Forge" },
+    ]
+  : [];
 const MODS_FAILED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modsFailed");
 const MODS_FAILED_EXAMPLE: StartFailure[] = [
   { id: "hollow-halls-progression", name: "Hollow Halls Progression", source: "greeneye", sourceName: "Greeneye Loader",
@@ -1387,6 +1450,11 @@ function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
 function mockSlotOptions(gameId: string, archiveId: string): SlotOccupancy[] {
   const rec = (mockArchivesByGame[gameId] ?? []).find((r) => r.archive.id === archiveId) ?? reject("not_found", `No archive '${archiveId}'.`);
   const a = rec.archive;
+  if (a.fromOldCopies) {
+    const taken = OLD_SAVES === "taken";
+    return [{ slotKey: a.originalSlot, slotIndex: a.originalSlotIndex ?? null, file: a.originalSlot, occupied: taken,
+      existingFile: taken ? a.originalSlot : null, isOriginal: true, recommended: !taken, targetDirLabel: a.sourceDirLabel, steamCloud: false }];
+  }
   const active = mockLogicalSlots(gameId);
   const cands: { slotKey: string; slotIndex: number | null; file: string }[] =
     a.slotFormat === "ksd"
@@ -1988,6 +2056,7 @@ interface RentedMockServer {
 const rentedMock = new Map<string, RentedMockServer>();
 const rentedWritten: Record<string, unknown>[] = [];
 let rentedKeyChanged = false;
+let rentedBootOld: Record<string, unknown> | null = null;
 const RENTED_FP = "SHA256:k1Ln+rEnTeD/mock7XfQ2cA3lD5wYp8sV0hN4oJ6bU";
 const rentedTrustFor = (spec: Record<string, unknown>, id: string | null) => {
   const pin = spec.pin as { fingerprint?: string } | null | undefined;
@@ -2010,6 +2079,7 @@ const rentedStatusOf = (id: string, r: RentedMockServer) => ({
 });
 const rentedPlanOf = (id: string, r: RentedMockServer, what: string, title: string, changes: Record<string, unknown>[], apply: () => void) => {
   const plan = { format: 1, id: hex(`${id}${now()}${Math.random()}`).slice(0, 8), server: id, created: now(), what, title, changes,
+    bootOldKiln: rentedBootOld,
     uploadBytes: changes.reduce((n, c) => n + (Number(c.bytes) || 0), 0), uploadFiles: changes.filter((c) => c.op === "add" || c.op === "replace").length,
     notes: changes.length ? ["Restart the server from your host's panel afterwards: the server reads its mods when it starts."] : ["Nothing changes: the server has this already."] };
   r.pending = plan;
@@ -2442,6 +2512,8 @@ function doctorScanOf(gameId: string): DoctorScan {
       args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: String(worlds.length), worlds: names.join(", ") } });
   }
   if (DOCTOR_MISSING && gameId === steamGame.id) findings.push(doctorMissingContent());
+  if (OUTSIDE_SEED && gameId === steamGame.id) findings.push({ id: "outside-mods", check: "outside-mods", level: "warning",
+    title: "Wayfarer changes the game outside Kiln", text: "Wayfarer changes the game directly.", args: { mods: "Wayfarer", count: "1" } });
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings,
     history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
     skipped: live(gameId) ? ["Close the game to check its data files."]
@@ -2655,12 +2727,12 @@ const handlers: Record<string, Handler> = {
       if (a.from) reject("invalid_argument", "character art comes only from the game client");
       if (!assets.character?.canExtract) reject("not_found", "No Enshrouded client found. Add it in Settings → Games.");
       if (assets.character.task && tasks.get(assets.character.task)?.state === "running") return assets.character.task;
-      const id = startTask("app_assets_import", "Prepare character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
+      const id = startTask("app_assets_import", "Preparing character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
         () => { assets.character = { ...charReady(), task: null }; return clone(assets); }, 700);
       assets.character = { ...assets.character, task: id };
       return id;
     }
-    return startTask("app_assets_import", a.kind === "admin" ? "Import map assets" : "Import editor art", ["Copying fonts", "Copying icons", "Copying textures"],
+    return startTask("app_assets_import", a.kind === "admin" ? "Importing map assets" : "Importing editor art", ["Copying fonts", "Copying icons", "Copying textures"],
       () => { if (a.kind === "admin") assets.admin = { map: true, catalog: true, bytes: 55_000_000 }; else assets.editor = { present: true, bytes: 24_000_000 }; return clone(assets); });
   },
 
@@ -2753,7 +2825,7 @@ const handlers: Record<string, Handler> = {
     runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
-    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, [...downloadSteps(b), "Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Rolling back to ${b.version}` : `Installing Kiln ${b.kiln}`, [...downloadSteps(b), "Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
       if (b.pending && running[gameId]) { delete b.pending; reject("game_running", "Close the game first."); }
       delete b.pending;
       const st = runtime[gameId];
@@ -2828,7 +2900,7 @@ const handlers: Record<string, Handler> = {
   runtime_uninstall: (a) => {
     const gameId = S(a.gameId);
     if (running[gameId]) reject("game_running", "Close the game first.");
-    return startTask("runtime_uninstall", "Uninstall Kiln", ["Restoring dinput8.dll", "Removing files", "Cleaning chain.ini"], () => {
+    return startTask("runtime_uninstall", "Uninstalling Kiln", ["Restoring dinput8.dll", "Removing files", "Cleaning chain.ini"], () => {
       const prev = runtime[gameId];
       const emf = prev?.receipt?.replaced?.some((r) => r.class === "emf");
       activations[gameId] = null; // kiln/profile.json goes with Kiln's files; the launcher's record of the profile stays
@@ -2963,7 +3035,7 @@ const handlers: Record<string, Handler> = {
   library_import: (a) => {
     const paths = (a.paths as string[]) ?? [];
     if (!paths.length) reject("invalid_argument", "Nothing to import.");
-    return startTask("library_import", paths.length === 1 ? `Import ${paths[0].split(/[\\/]/).pop()}` : `Import ${paths.length} items`,
+    return startTask("library_import", paths.length === 1 ? `Importing ${paths[0].split(/[\\/]/).pop()}` : `Importing ${paths.length} items`,
       ["Reading", "Hashing", "Detecting", "Copying"], () => importPaths(paths), 300);
   },
   library_add: (a) => {
@@ -2976,7 +3048,7 @@ const handlers: Record<string, Handler> = {
     if (makeIt && running[gameId]) reject("game_running", "Close the game first: the new profile is activated in the game folder.");
     const again = !activations[gameId] && !makeIt && remembered[gameId] && profiles.has(remembered[gameId]!) ? remembered[gameId]! : null;
     if (again && running[gameId]) reject("game_running", `Close the game first: Kiln turns ${profiles.get(again)!.name} back on in the game folder.`);
-    return startTask("library_add", paths.length === 1 ? `Add ${paths[0].split(/[\\/]/).pop()}` : `Add ${paths.length} items`,
+    return startTask("library_add", paths.length === 1 ? `Adding ${paths[0].split(/[\\/]/).pop()}` : `Adding ${paths.length} items`,
       ["Reading", "Hashing", "Adding to the profile", "Writing profile.json"], () => quickAdd(gameId, paths, makeIt), 300);
   },
   library_add_to_profile: (a) => {
@@ -3113,7 +3185,7 @@ const handlers: Record<string, Handler> = {
     }
     const due = jobs.filter((j) => j.reason);
     const steps = cookSteps(due);
-    return startTask("cook_run", one ? `Cook ${one}` : "Cook mods", steps.length ? steps : ["Nothing to cook"], () => {
+    return startTask("cook_run", one ? `Cooking ${one}` : "Cooking mods", steps.length ? steps : ["Nothing to cook"], () => {
       if (running[gid]) reject("game_running", "Close the game first: a cook writes the files the game is using.");
       return { mods: cookJobs(due) };
     }, cookStepMs);
@@ -3298,7 +3370,7 @@ const handlers: Record<string, Handler> = {
     const gameId = S(a.gameId), pid = S(a.profileId), path = S(a.path);
     const p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
     const m = foundScan(gameId, p).mods.find((x) => x.path === path) ?? reject("not_found", `${path} is not a mod in the game folder (any more)`);
-    return startTask("found_add", `Add ${path.split("/").pop()}`, ["Reading", "Copying", "Adding to the profile"], () => foundAdd(gameId, pid, m), 300);
+    return startTask("found_add", `Adding ${path.split("/").pop()}`, ["Reading", "Copying", "Adding to the profile"], () => foundAdd(gameId, pid, m), 300);
   },
 
   // configs
@@ -3460,6 +3532,13 @@ const handlers: Record<string, Handler> = {
     return live(S(a.gameId)) ? { log: { errors: 0, first: [], groups: [], ungrouped: 0 }, entries: [], truncated: false } : mockHealthLog(mockKilnLog());
   },
 
+  launch_crash_skips: (): CrashSkip[] => crashSkips.map((s) => ({ ...s })),
+  launch_try_again: (a): boolean => {
+    const before = crashSkips.length;
+    crashSkips = crashSkips.filter((s) => s.keptBy || !(s.side === S(a.side) && s.kind === S(a.kind) && s.id === S(a.id)));
+    return crashSkips.length < before;
+  },
+
   // logs
   logs_list: (a) => {
     const t = a.target as LogTarget;
@@ -3532,11 +3611,17 @@ const handlers: Record<string, Handler> = {
     if (running[S(a.gameId)]) reject("game_running", "Close the game before restoring.");
     if (!(backups[S(a.gameId)] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
     makeBackup(S(a.gameId), "restore", `before restoring ${S(a.backupId)}`);
-    return null;
+    return {};
   },
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },
-  saves_archives: (a) => { const gid = S(a.gameId); gameOf(gid); return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive)); },
+  saves_old_copies: (a) => { gameOf(S(a.gameId)); return OLD_SAVES_SEED ? [{ folder: MOCK_OLD_COPIES_FOLDER, count: 6 }] : []; },
+  saves_archives: (a) => {
+    const gid = S(a.gameId);
+    gameOf(gid);
+    if (OLD_SAVES_SEED) mockArchivesByGame[gid] ??= [mockOldCopyArchive(gid)];
+    return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive));
+  },
   saves_archive: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
@@ -3593,6 +3678,9 @@ const handlers: Record<string, Handler> = {
     const chosen = requested
       ? (opts.find((o) => o.slotKey.toLowerCase() === requested.toLowerCase()) ?? reject("invalid_argument", `Invalid target slot ${requested}`))
       : (opts.find((o) => o.recommended) ?? reject("conflict", "All save slots are occupied."));
+    if (chosen.occupied && rec.archive.fromOldCopies) {
+      reject("conflict", `${rec.archive.sourceSubdir} already has a different ${chosen.existingFile}. Kiln doesn't replace it, so this old copy stays in the archive.`);
+    }
     if (chosen.occupied && !allowOverwrite) {
       reject("conflict", `Slot ${chosen.slotKey} is occupied. Choose a free slot or confirm overwriting with a backup.`);
     }
@@ -4048,7 +4136,7 @@ const handlers: Record<string, Handler> = {
         { op: r.kiln ? "replace" : "add", path: "dinput8.dll", files: 1, bytes: 1_100_000 },
         { op: r.kiln ? "replace" : "add", path: "kiln/.install.json", files: 1, bytes: 9_000 },
       ];
-      const plan = rentedPlanOf(id, r, "kiln", r.kiln ? `Update Kiln ${r.kiln} to ${version}` : `Install Kiln ${version}`, changes, () => { r.kiln = version; });
+      const plan = rentedPlanOf(id, r, "kiln", r.kiln ? `Updating Kiln ${r.kiln} to ${version}` : `Installing Kiln ${version}`, changes, () => { r.kiln = version; });
       plan.notes = ["Stop the server in your host's panel before Kiln is written, and start it there afterwards: a running server holds Kiln's files.",
         "3 .exe file(s) of the runtime are left out: rented hosts refuse them, and a server does not use them."];
       return plan;
@@ -4300,7 +4388,7 @@ const handlers: Record<string, Handler> = {
     if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
     const paths = (a.paths as string[]) ?? [];
     if (!paths.length) reject("invalid_argument", "Nothing to add.");
-    return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
+    return startTask("server_mods_plan", paths.length === 1 ? `Reading ${paths[0].split(/[\\/]/).pop()}` : `Reading ${paths.length} items`,
       ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
         // (0.2.0-dev.32.3) a .kilnpack: its server-side mods go into the plan, the rest is listed with the reason; a
         // modpack folder (unpacked) is left out, with what to drop instead
@@ -4810,6 +4898,8 @@ function importPaths(paths: string[]): ImportReport {
     if (!kind || !d.id) { report.skipped.push({ path: p, reason: d.reason }); continue; }
     addVersion(report, kind, d.id, d.version ?? "1.0.0", p);
   }
+  const outside = [...report.imported, ...report.existing].flatMap((r) => OUTSIDE_NAMES[r.id] ?? []);
+  if (outside.length) report.outside = outside;
   return report;
 }
 
@@ -4823,6 +4913,7 @@ function addVersion(report: ImportReport, kind: ModKind, id: string, version: st
   const seed = seedMods[kind].find((x) => x.id === id);
   const m: MockManifest = seed ? { ...seed, version } : { id, name: id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
   const fresh = entryFor(kind, m, now(), from);
+  if (OUTSIDE_NAMES[id]) fresh.versions[0].outside = OUTSIDE_NAMES[id];
   if (ex) ex.versions.unshift(fresh.versions[0]);
   else {
     // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end
@@ -4932,6 +5023,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   rented: {
     forgetSecret: (id: string) => { const r = rentedMock.get(id); if (r) r.secret = null; },
     changeKey: (on = true) => { rentedKeyChanged = on; },
+    /** The next plans carry the warning about boot mods and the server's older Kiln (null: none). */
+    bootOld: (w: Record<string, unknown> | null) => { rentedBootOld = w; },
     written: () => rentedWritten.map((w) => ({ ...w })),
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
     /** (0.2.0-dev.33.18) The mods on a rented server's host (as rented_status reads them), e.g. ones put there by hand. */
@@ -5039,6 +5132,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   setOnceBootSnapshot: (profileId: string, s: BootSnapshot | null) => { if (s) onceBootSnapshots.set(profileId, s); else onceBootSnapshots.delete(profileId); },
   /** A background cook of this game's due mods starts, as after an add (commands/cook_ahead.rs). */
   cookAhead: (gameId: string) => cookAhead(gameId),
+  renameMod: (id: string, name: string) => {
+    const e = library.find((l) => l.kind === "kiln" && l.id === id);
+    if (e) e.name = name;
+    emitGame("client-steam", "status");
+  },
   setCook: (id: string, cook: { reason?: CookReason | null; fails?: string | null } | null) => {
     if (!cook) { cookMods.delete(id); return; }
     const m = cookMods.get(id) ?? { reason: null };

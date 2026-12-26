@@ -30,6 +30,7 @@
 - `static Instance(uint impactId) -> ImpactInstance?` — A live instance by impact id (null when it does not exist).
 - `static IsBuffSaved(uint buffId) -> bool` `0.2.36` — Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's `isSaved`...
 - `static IsImmune(EntityId target, BuffId buff) -> bool` `0.2.56` — Whether an immunity (any mod's, of the entity or of every entity) keeps `buff` off `target` now.
+- `static LastSequencePlay(EntityId actor) -> SequencePlayRecord?` `1.0.0` — The latest tracked outcome (`SequencePlayStatus.Pending`, `SequencePlayStatus.Started`, or...
 - `static OnDamage(DamageHandler handler, int priority = 0) -> IDisposable` — Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it (armour, crit...
 - `static OnHitDealtWhile(BuffId buff, Action<BuffHitDealt> handler, HitDealtOptions? options = null) -> IDisposable` `0.2.56` — Runs `handler` for the hits dealt by whoever has `buff`: a player, a creature or an NPC, on its tick-thread...
 - `static OwnerPlayerOf(EntityId entity) -> EntityId` `0.2.51` — Resolves the transitive owning player of `entity` through captured spawn chains (`Spawn.OwnerPlayerOf`), snapshotted...
@@ -484,3 +485,17 @@ enum: NotFriends, Everyone
 
 ## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
 enum: Socket, Unsocket, Upgrade, Recycle
+
+## GemCraftedEvent `0.2.5` — A forge action happened: a player's own (after the game committed it) or one of `Gems`' calls, `Gems.ReturnSocketedGems` included (Unsocket, no forge).
+- `Action { get; } -> GemCraftAction` — The action.
+- `ByCode { get; } -> bool` — True for a call of `Gems`, false for a player's own forge action.
+- `Carrier { get; } -> ItemInstanceRef` — The item with the socket; none for a loose gem.
+- `Forge { get; } -> EntityId` — The forge; none for `Gems.ReturnSocketedGems`' forgeless return.
+- `Gem { get; } -> ItemInstanceRef` — The gem.
+- `Involves(EntityId entity) -> bool` — Whether the event is about `entity`: the player, the forge, the carrier or the gem.
+- `LevelAfter { get; } -> int` — The gem's level after (Recycle: 0).
+- `LevelBefore { get; } -> int` — The gem's level before.
+- `Paid { get; } -> GemCost` — What the player paid.
+- `Player { get; } -> EntityId` — The player.
+- `Received { get; } -> GemCost` — What the player got (Recycle).
+- `Result { get; } -> GemCraftResult` — What happened.

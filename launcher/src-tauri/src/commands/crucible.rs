@@ -491,7 +491,7 @@ fn reader() -> bool {
         return false;
     }
     // a link put back for the launcher this one restarts into
-    #[cfg(feature = "self-update")]
+    #[cfg(feature = "mod-updates")]
     if super::mod_install::paused() {
         return false;
     }
@@ -538,8 +538,8 @@ fn keep(got: Vec<String>) -> usize {
 /// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
     let (datapacks, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
-    // one mod of the site: its own window (commands/mod_install.rs). Without self-update such a link is not known at all.
-    #[cfg(feature = "self-update")]
+    // one mod of the site: its own window (commands/mod_install.rs). Without mod updates such a link is not known at all.
+    #[cfg(feature = "mod-updates")]
     let rest = {
         use kiln_manage::crucible::site::ModLink;
         let (site, mut rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| ModLink::parse(url).is_some());

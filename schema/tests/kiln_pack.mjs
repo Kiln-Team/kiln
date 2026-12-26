@@ -65,7 +65,8 @@ d = pointed(); d.mods[0].file = { sha256: "a".repeat(64), size: 1 }; mustNot(mod
 d = pointed(); d.mods[0].source.type = "elsewhere"; mustNot(modpack, d, "source type");
 d = pointed(); d.mods[0].source.version = "1.0.0"; mustNot(modpack, d, "source version is an id");
 d = pointed(); delete d.mods[0].source.sha256; mustNot(modpack, d, "source sha256 required");
-d = pointed(); d.mods[0].source.size = 536870913; mustNot(modpack, d, "source size at most 512 MiB");
+d = pointed(); d.mods[0].source.size = 10737418240; must(modpack, d, "a 10 GiB linked mod");
+d.mods[0].source.size++; mustNot(modpack, d, "source size at most 10 GiB");
 // format 1 still needs its server object
 const f1 = read("../examples/kiln-modpack.json"); delete f1.server; mustNot(modpack, f1, "format 1 server required");
 mustNot(instance, { ...read("../examples/kiln-pack-instance.json"), sha256: "nope" }, "instance sha256");

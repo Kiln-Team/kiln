@@ -23,13 +23,15 @@ Groups of fields:
 - `levels`: The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.
 - `damage`: The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.
 - `armor`: The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.
-- `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.
+- `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.
 - `launch`: What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.
 - `gem`: A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.
 - `buff`: The buff an item gives when it is used, such as the status a food gives when it is eaten.
 - `bonus`: What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).
 - `restore`: What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.
 - `glider`: How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.
+- `fishingRod`: How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.
+- `fishingBait`: Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -69,7 +71,7 @@ Groups of fields:
 | `block` | float 0..1 | now | number | 0.1.0 | mapped | now | How well the item blocks (0 to 1). The game reads it for each new block or attack of the item, so an edit applies at the next one. |
 | `staminaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The stamina a use costs, at the next payment. |
 | `manaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The mana a use costs, at the next cast. |
-| `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | unproven: no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing | unknown | How long one item burns. |
+| `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | How long one item burns. |
 | `comfort` | int 0..1000 | now | number | 0.1.0 | mapped | now | The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once. |
 | `toolWear` | int 0..32767 | now | number | 0.1.7 | mapped | serverOnly | What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool from wearing. Per debit, not per swing (two hits spend twice). For tools with an item entity and durability of their own (axes, pickaxes); other items are refused, a torch included (it burns down another way). Above the older tool wear rules (Items.SetToolWearPerDebit, a ToolBlock's wearPerDebit): a relative edit of a mod built for the Gate computes on such a rule's cost, one of an older mod on the game's 1. Kiln keeps a value for up to 256 items per game process. |
 | `launch.speed` | float m/s 0..1000 | now | number | 0.1.2 | mapped | now | The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own). |
@@ -122,6 +124,11 @@ Groups of fields:
 | `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
 | `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
 | `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
+| `fishingRod.shoeWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal). |
+| `fishingRod.trashWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal). |
+| `fishingBait.boosts` | list of entries, at most 512 | restart | list | 1.0.0 | mapped | serverOnly | Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart). |
+| `fishingBait.boosts[].item` | ref items | restart | set | 1.0.0 | mapped | serverOnly | The fish item boosted by this bait. |
+| `fishingBait.boosts[].weightFactor` | float 0..1000 | restart | number | 1.0.0 | mapped | serverOnly | Weight multiplier applied to that fish while using this bait. |
 
 ## Traits
 
@@ -139,7 +146,7 @@ Selectors ask for these with `has` / `hasNot`.
 - Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Shown texts (since 0.2.0-dev.32.37): an add takes `name` and `description`, a text in every language or per language (`{"en": ..., "de": ...}`); without them the entry shows its like entry's. An alter or final edit with `select` and no field changes them on entries a mod added. [Names and descriptions](README.md#names-and-descriptions-of-added-entries).
 - Remove (hidden): GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
@@ -370,7 +377,7 @@ texts in its own language; a vanilla client has no definition of an added item a
 
 ## Known limits
 
-- `fuel.burnTime` is refused on this build: no game code reads an item's burn time, so an edit would change nothing.
+- `fuel.burnTime` is not read by game code on this build (only whether an item is a fuel): Kiln accepts edits of it and logs once per field in `kiln.log`.
 - A gem's numbers reach a weapon at its next equip; the tooltip rows of the effect numbers follow on Kiln clients, a vanilla client
   shows the game's. The heal-over-time potions (`_..._HoT`, no use of the game's own) hold `restore.health` twice, a whole number and a
   fraction: the field is the last of the two (see below).

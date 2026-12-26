@@ -16,7 +16,7 @@ use unicode_normalization::UnicodeNormalization;
 /// The largest record taken.
 const MAX_RECORD: u64 = 1024 * 1024;
 /// The largest file a record may name: what the site takes for one file (10 GiB).
-const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
+const MAX_FILE: u64 = crate::mod_size::SITE_FILE;
 /// How long (30 days) a withdrawn version can still be installed by someone who names it.
 const GRACE_SECS: i64 = 30 * 24 * 60 * 60;
 

@@ -368,7 +368,45 @@ Creature bodies are cooked today (docs/kiln/modding/models.md, Skinned models). 
        past 34 takes all of its mod states into nested machines of up to 34, each behind a new state entered on an
        `IdParameterEqualsConstantList` of its states' ids; nested states keep no local transitions (they don't cross machines).
        An overlay machine does not nest (a nested state could not go back to the machine's rest state): room for 21, 30, 30,
-       28, 29 states across all mods.
+       28, 29 states across all mods. When a machine's free ways are fewer than its nested machines, a second level of
+       outer machines takes them (33.31), 34 nested machines behind each way.
+     - **Machines in machines, and what a graph holds** **[dis] [data]** (client Steam build 27410447, server 27410843,
+       game build 1326332; client RVAs): the game evaluates machines inside machines to any depth, by plain recursion (node
+       visitor `0x92d910`, machine update `0x934710`). 119 of the game's 282 graphs have a machine inside a machine, and the
+       player graph goes five deep (`SM_Main` > `SM_GroundedLocomotion` > `SM_Ranged_FullBody` > `SM_Attack_Ranged_FullBody` >
+       `SM_Attack_Staff_FullBody`). A transition resets its target's subtree (`0x941260`), and a machine just reset takes its
+       first true transition without a blend, so a state two levels down plays in the frame its id is set. The graph's limits:
+       a node's index is 16 bits (`0x922170`), and the `StateMachine`, `SaveCachedPose` and direct-blending `BlendSpace_1D`
+       nodes are counted in 8 bits (`0x94c5f6`; server `0x785e76`). An instance gets that many places for kept poses (saved
+       poses and interrupted fades), 64 at most (`+0x590`): at 256 the count wraps to none. The player graph has 81. The stack
+       the poses are worked out on is another one: 131,072 bytes whatever the graph (`0x920670`), its end not checked, 26 poses
+       for the player's 102 joints. The player graph itself takes about 13 at its deepest, and a nested machine one more, two when
+       one of its changes takes no time.
+     - **A state that begins in the stride** **[dis] [rt]** (`StateMachineState.syncStartTime`, the byte at offset 33 of the
+       node; client build 27410447): read from the definition of the state that *begins* (`0x9350a1`), never of the one it
+       comes from. With it that state starts at the left state's share of its length (0 to 1), by its own length. A blend has
+       one share: with its number on a clip that clip's, between two that of the mixed length. Between machines the flag of
+       the outermost level that differs decides: a change between states of one machine goes by the target state's flag, a
+       change into a nested machine from outside by its wrapper state's. While a state with the flag fades in, **neither pose
+       moves on** for the whole fade (0.1 s: 6 steps of 1/60 s, 0.25 s: 15), whatever the transition's event mode, root motion
+       mode or curve; a state without the flag runs from its start at once. With a fade of 0 the picture of the change itself shows
+       the new clip at the left one's share, also through one or two wrappers whose way in takes 0, and for a state that is not
+       its machine's first: so the merge gives the way into a nested machine of such states the shortest fade of theirs. Local transitions are tried before global ones
+       (`0x945390`, `0x945100`, from `0x934710` and `0x937510`). No state of the game's graphs sets the flag. Measured by
+       running the game's animation code on graphs Kiln's merge makes from a small stand-in of the player's graph, and on a
+       creature's graph; not seen in the game.
+     - **What an instance takes of the heap** **[dis]**, sizes worked out, not measured: every instance lives in one TLSF heap of
+       a fixed size, `AnimationGraph_Client` 26,214,400 bytes (`0x84adb5`; `AnimationGraph_Prediction` 16,777,216 for 8 instances)
+       and `AnimationGraph_Server` 46,137,344 (`0x4a21b0`). It doesn't grow and has no fallback (flags 6, `0x8c2f70`); the pose
+       stack's allocation ends the game when it fails (`0x88d1a0`). 2,048 instance records take 8,290,304 of it. A player takes
+       about 727,000: 131,072 the pose stack, 313,344 the 64 kept poses, about 112,000 the nodes' data, and 164,864 the node
+       map (`0x94a650`): 20 bytes and a bit for each slot, twice the next power of two of the node count. The map doubles past
+       4,096 nodes (2,944 today, a nested mod state adds about 4.3) and again past 8,192 and 16,384. More for each player: about
+       236,000 at 480 states in `SM_Main`, 787,000 at 2,000.
+     - **A model or graph that isn't there** **[dis]** (client Steam build 27410447; not seen in a running game): a render model that
+       doesn't resolve gives its record handle 0, the set-up is skipped and nothing is drawn. A graph that doesn't resolve makes
+       `0x94be40` answer 2, so the check in front of the evaluation (`0x9400c0`) says no, and `speed/GraphEval` (`0x935870`) never
+       runs for that instance; `0x94dd00` goes through the same check, and `0x94e3a0` leaves when the skeleton (`+0x588`) is 0.
      - **Proof** **[rt]** (lab server svn 1287369, a `1_Player` with no client, the hand slot from the server every 2 steps):
        a state like `Attack_Sword_Shield_02` with the hammer's `Attack_Heavy_01` clip: control (the game's graph) moves the hand
        at most 0.22 m, 0.569 m on average from the reference; merged 1.20 m, 0.116 m from the game's own state with that clip
@@ -511,6 +549,22 @@ RenderModel `0x0a4db420`, ClothData `0x2ced6d9a`, RenderClothMesh `0xffeba681`, 
 - Every chain re-encodes within one code step through the cook's own frame and quantizer
   (`tools/modelcook/tests/game_chain_check.py` on client 26430625: 139 of 139, worst error 1 code).
 
+### Chains on the player's skeleton (client 27410447) [dis] [data]
+
+29 of the game's models on the player skeleton swing extra joints that aren't in it, each line hung on a player bone: the anchor follows the
+animated pose, the line's joints are slots of the model's palette. So a mod's own bones can swing on the player without a skeleton of their own
+(cook/boneset.py, [models.md](../kiln/modding/models.md#own-bones); the mod's side:
+[character-bones.md](../kiln/modding/character-bones.md)). Read in this build's client:
+
+| Address | What |
+|---|---|
+| `0xe92b0` | CreateChains2 (was `0xe7e30`); its loop at `0xe9586` copies count−1 rests with no bounds check: 2 to 8 joints a line |
+| `0xee3d3` | a chain with more than 4 collider spheres gets none of them |
+| `0xefa95` | the queued chain front end takes at most 1,024 (`0x400`) models a frame |
+
+The chain's `gravityScale`, `angleLimitCos`, `motionRadius` and linear inertia of a mod's chain may differ from the table above
+(models.md#assetsphysicsjson); the cook writes them into the same Config2 fields.
+
 ## 10. Changing a living creature's model (33.28; client Steam build of 27410447 / server 27410843) **[dis]**
 
 The client program `dynamic_render_model` (rva `0x30caa0`) gives a creature its body: it takes `ModelResource.model`,
@@ -527,7 +581,8 @@ compared with and created with. `ModelResource` and `ModelDynamic` exist on the 
   instance by handle = sigdb `outline/Instance`, instance `+0x108` = model. The manager is made once per application,
   so a reference held across a world change is released through the same manager.
 - **Model:** `+0x10` reference count, `+0x14` set up, `+0x18` GUID, `+0x68` mesh handle (generation and index).
-  `AcquireModel` and `ReleaseModel` take no lock, nor does the game's create: call them only inside the tap.
+  `AcquireModel` and `ReleaseModel` take no lock, nor does the game's create: call them only inside a client render
+  program that holds RenderScene (the world's thread).
 - **Mesh there:** loader = `[manager+0x16448]`, entry = `[loader+0x198]` + index x `0xd0`; ready when the loads running
   (`+0x13`) and the error byte (`+0x14`) are 0 and the index's bit of the waiting set `[loader+0x200]` is clear.
 - **Order in a client step:** animation graph, slots, pose, `arachnophobia_swap` (631), `static_render_model` (632),
@@ -535,5 +590,59 @@ compared with and created with. `ModelResource` and `ModelDynamic` exist on the 
   attached effects in the same step, because they hang on the animation graph, not on the model.
 - `static_render_model` takes only entities without `Hide`, `ClientToggleState`, `HighlightColor`, `ModelDynamic` and
   `Transparency`. The game's own arachnophobia swap uses `rbx:rdi` too, so it wins over a mod's model while it is on.
-- **Open:** that *every* creature is drawn by `dynamic_render_model` was read for the ones with the `Hide` component
-  (actors), not scanned over all templates. A row the hook never sees while its creature is in view gets one log line.
+
+### Creatures drawn once (33.31) **[dis] [data] [static]**
+
+Most creatures never reach `dynamic_render_model`. A scan of all 12,454 templates of this build: 9,735 have a model, 786
+are creatures, and **757 of the 786** carry none of the five components above, so `static_render_model` (an INIT
+program) draws them once. `Base_Enemy`, `Enemy_Vukah_Melee` and every mod creature cloned from them are among these.
+Until 0.2.0-dev.33.31 a change to such a creature's model did nothing.
+
+- **Where Kiln reaches them:** a stage after `move_model` and one before `pose_model_2` (kiln.world program wraps). Both
+  programs write RenderScene and read `ModelComponent` on the client world's thread, after `dynamic_render_model`. Of the
+  757, 738 have `AnimationGraphComponent2` (posed) and the other 19 have no `StaticTransform` (moved), so each creature is
+  met. A stage gets no slice, and no component pointer, for an entity its program doesn't match, so a stage on
+  `dynamic_render_model` itself could not reach them. Of the other templates with a model and none of the five, 4,976
+  have `StaticTransform` and no animation graph: neither program meets those.
+- **Instance record** (`0x1b0` bytes): previous transform `+0x00` (56 bytes), current transform `+0x38`, model `+0x108`,
+  flag byte `+0x13c`.
+- **The swap** is the game's own create and remove. Create `visuals/CreateInstance` (rva `0xfe9d0`): renderer, model
+  GUID, transform, returns the handle, 0 on failure; it takes its own model reference and marks the instance for upload.
+  Remove `visuals/RemoveInstances` (rva `0x111760`): renderer and a span `{u32* handles; u64 count}`. Kiln copies the old
+  body's transform, creates, writes the new handle into `ModelComponent` (client only) and then removes the old one.
+- **Handles:** 24-bit place in a pool of fixed size, 8-bit generation above it. The records never move. A removed body's
+  handle is dead at once and does nothing in any later call; its place is free again after the frame's upload. A full
+  pool gives handle 0 without a log line, so Kiln tries a swap five times, 60 steps apart, before it refuses the row.
+- **Going and coming back:** when the entity goes from the client world, `ModelComponent`'s remove handler (rva
+  `0x28a9b0`) removes the body the component names then, Kiln's too. INIT programs run over the list of new entities at
+  `storage+0x1e0` (`RunInitPrograms`, rva `0x9b3e00`), which only `CreateEntity` (rva `0x98eb20`) fills. So a creature
+  that comes back is a new entity with a body of its own model, and Kiln changes it again; one that is only out of the
+  picture keeps its body.
+- **A body that would not be drawn:** see section 5, a posed instance on another skeleton or with `jointCount` 0 gets no
+  joints, and the upload leaves it out in every frame without a log line. Kiln compares both models when the row is set
+  and, for a creature drawn once, again right before the swap, where both are loaded.
+- **What `static_render_model` sets once:** the flag byte, through `visuals/SetUnanimated` (rva `0x114490`), on a body
+  whose entity has no `ClientAnimationGraphInput`. Kiln copies the byte and marks the new instance for upload (flag 2).
+  The group and transparency values it passes are the create's defaults. `ArachnophobiaModelToggle` is on none of the 757.
+
+#### Kiln's other stages that stood on `dynamic_render_model` (33.31) **[data] [static]**
+
+- **Model colours** (`native/services/ui/model_colors.cpp`, `g_stages`) had their only stage there, so nothing showed on
+  the 757. Now also after `move_model` (priority 1) and before `pose_model_2` (priority -1): after the swap above in the
+  same step, whichever of the two registered first.
+  - Both programs have flags `0x601` (pinned to the world's thread) and interval 1, and their loops (rva `0x315500`,
+    `0x317a30`) have no change test: a body that stands still, or is never seen, is met in every step all the same.
+  - The upload pass (rva `0x1175c0`) goes over the marked instances and knows no camera: it packs a body out of view too.
+    It leaves one marked for a later frame while its model loads, while its cloth isn't made, and while a posed one has no
+    joints yet. The record is built anew from the instance each time, so a colour is multiplied in once per packing.
+  - By the templates: loot and storage chests, doors, Flame Altars and production machines are met; 4,991 of the 9,751
+    with a model (plain props, `Craftingstation_Workbench`) by none of the three.
+- **Outlines** (`outline.cpp`, `stage`) work on any body (the handle is read from `ModelComponent` through the ECS), but
+  took the `RenderScene` only from a `dynamic_render_model` slice: none in a client world where no body has one of the
+  five. The other two programs give it now, in a step the first didn't run in.
+- **Held-weapon mesh glow** (`mesh_glow.cpp`, `stage_dyn`) needs nothing: its targets are `VisualEquipment` bodies in a
+  hand, and of 651 such templates 650 have `Hide` (only `test_torch_toon_stack` has none of the five). No creature
+  template has a sub-entity with a model in a hand (the 13 hand sub-entities are effects): a creature's weapon is part of
+  its body, which weapon glow can't single out.
+- **Invisible players** (`self_invisible.cpp`) doesn't stand on `dynamic_render_model`: its stages are on
+  `render_equipment_models_ag2` and `local_visual_equipment_hide`, and what it hides gets `Hide`.

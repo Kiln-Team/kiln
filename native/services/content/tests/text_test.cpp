@@ -372,6 +372,7 @@ bool rd(uintptr_t p, void* out, size_t n) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t n) { return std::calloc(1, n ? n : 1); }
+void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { return near_alloc(target, n); }
 void StoreMutex::lock() { m_.lock(); }
 void StoreMutex::unlock() { m_.unlock(); }
 bool StoreMutex::try_lock() { return m_.try_lock(); }
@@ -422,6 +423,8 @@ void set_kitbash_mod(const std::string*) {}
 // this file and uses these stubs too (it must not define them again); neither test runs them (no client world syncs).
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return false; }
 bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
     return false;

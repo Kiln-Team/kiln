@@ -125,6 +125,9 @@ bool resolve() {
     L.storage_entities = cst("world/storage.entities");
     L.entity_layout = cst("world/entity.layout");
     L.entity_id = cst("spawn/record.id");  // spawn's declaration (CreateEntity writes it at +0x10 on both builds)
+    L.entity_template = cst("spawn/record.template");
+    L.template_values = cst("gamedata/tmplinfo.tpl_spans");
+    L.template_value_shift = cst("gamedata/tmplinfo.tpl_span_shift");
     L.tp_applied = cst("world/teleport.applied");
     L.tp_find_ground = cst("world/teleport.find_ground");
     L.tp_target_entity = cst("world/teleport.target_entity");
@@ -191,6 +194,8 @@ bool resolve() {
     if (L.actor_state < 0) F.dead = false;
     if (L.reg_components < 0) F.find = false;
     if (!F.names) F.singletons = F.events = false;
+    if (F.entities && gf::world::getTemplateComponent::is_resolved() && !template_values_known())
+        KW_W("template values read as none: where a template lists them isn't known on this game build");
     return true;
 }
 
@@ -218,6 +223,10 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ecs_write_check_pre(tick);
     ecs_writes_drain();  // committed-write events of the steps since the last Pre, after their gates were released
     area_pre();          // kiln.world.area: leases past their time end; the hooks see the live ones
+    travel_pre();        // kiln.world.travel: a hook that could not go in last tick
+    cast_pre();          // its casts: what became of each
+    wait_pre();          // and who waits for their destination to load
+    relevance_range_pre();  // kiln.world.relevance: report capability row changes from worker faults
 }
 
 // ---- the table ----
@@ -272,6 +281,10 @@ KilnResult KILN_CALL t_find_bounded(uint32_t hash, KilnEntity* out, uint32_t cap
     if (!max_slots || !cap) return KILN_ERR_INVALID_ARGUMENT;
     return find(hash, out, cap, count, max_slots);
 }
+KilnResult KILN_CALL t_template_read(KilnEntity e, uint32_t hash, void* out, uint32_t cap, uint32_t* size) {
+    if (size) *size = 0;
+    return game_in_slice() ? KILN_ERR_WRONG_THREAD : template_read(e, hash, out, cap, size);
+}
 uint32_t KILN_CALL t_entity_count() { return game_in_slice() ? 0 : entity_count(); }
 KilnResult KILN_CALL t_unregister_program(KilnHandle h) {
     return game_in_slice() ? KILN_ERR_WRONG_THREAD : unregister_program(h);
@@ -321,8 +334,8 @@ KilnResult KILN_CALL t_status(KilnWorldStatus* out) {
     return KILN_OK;
 }
 
-const KilnWorldBoundedFindApi kTable = {{
-    {sizeof(KilnWorldBoundedFindApi), KILN_WORLD_VERSION},
+const KilnWorldTemplateReadApi kTable = {{{
+    {sizeof(KilnWorldTemplateReadApi), KILN_WORLD_VERSION},
     &t_register_program,
     &t_program_slot,
     &t_program_info,
@@ -413,8 +426,9 @@ const KilnWorldBoundedFindApi kTable = {{
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
     &t_template_component,
-}, &t_find_bounded};
+}, &t_find_bounded}, &t_template_read};
 static_assert(offsetof(KilnWorldBoundedFindApi, find_bounded) == 672 && sizeof(KilnWorldBoundedFindApi) == 680);
+static_assert(offsetof(KilnWorldTemplateReadApi, template_read) == 680 && sizeof(KilnWorldTemplateReadApi) == 688);
 static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&
                   offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
                   offsetof(KilnWorldApi, named_service_open) == 616 &&
@@ -429,6 +443,7 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_CLIENT, tick);
     programs_client_pre(tick);
+    travel_pre();
     const bool slots = client_attachment_slots::pre(tick), lead = flight_lead::pre();
     if (slots || lead) {
         if (const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT)) wraps_pre(KILN_WORLD_CLIENT, cw);
@@ -442,6 +457,8 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     client_attachment_slots::world_event(event);
     flight_lead::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
+    travel_world_event(event);  // and every travel grant of its players
+    relevance_range_world_event(event);  // clear entity snapshot & template cache for the stopping server world
     if (event && event->event == KILN_WORLD_STOPPING && event->kind < KILN_WORLD_KINDS)
         lifetime_world_stopping(*event);
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
@@ -466,6 +483,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::gate::functions::bind_from(api);
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            relevance_range_shutdown();
             flight_lead::shutdown();
             client_attachment_slots::shutdown();
         };
@@ -488,6 +506,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             rider_recovery_provider_ready();
             rider_recovery_ready();
             attachments_ready();
+            // Ride seats give a rider their own size back after a ride on a scaled body (RiderSizes.cs, 0.2.0-dev.33.31): a
+            // tracked write of the transform under kiln.world's own name. Before the first server world registers its programs.
+            if (writes_available()) {
+                const KilnStr transform = kstr("CurrentTransform");
+                if (write_declare(g_owner, kstr(KILN_WORLD_SERVICE), &transform, 1) != KILN_OK)
+                    KW_W("tracked writes of CurrentTransform not declared: a rider keeps a mount's size until they join again");
+            }
             rider_focus_ready();  // after it: its Pre runs after the one that publishes who sits
             client_attachment_slots::ready();
             flight_lead::ready();
@@ -498,6 +523,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             in_program_resolve(program_types());
             gate_frame_init();  // the Gate's frame kind (lane G10)
             area_ready();       // kiln.world.area: kiln.types' WorldTransform, the world.keep_area row
+            travel_ready();     // kiln.world.travel: the state names, the world.travel_rules rows
+            relevance_range_ready();  // kiln.world.relevance: report world.relevance_range row
         };
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
@@ -507,6 +534,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         api->subscribe_world(owner, &on_world_event, nullptr, &events_handle) == KILN_OK;
     lifetime_init(world_events);  // before anything can create entities through Kiln
     area_resolve();
+    travel_resolve();
+    relevance_range_resolve();
     ecs_prod_init();
     named_services_init();
     game_programs_resolve();
@@ -550,6 +579,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
     // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
     if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
+    // kiln.world.travel: a player's travel rules (since 1.0)
+    if (rc == KILN_OK && travel_register(api, owner) != KILN_OK)
+        KW_W("kiln.world.travel was not published: the travel rules of PlayerRules are off");
+    // kiln.world.relevance: per-template horizontal visibility range (since 1.0)
+    if (rc == KILN_OK && relevance_range_register(api, owner) != KILN_OK)
+        KW_W("kiln.world.relevance was not published: creatures.visibilityRange is off");
     if (rc == KILN_OK && world_events) rider_realm::init();
     if (rc == KILN_OK) rider_fall::init();
     if (rc == KILN_OK) placement_origins_register();

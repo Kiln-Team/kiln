@@ -118,7 +118,8 @@ void steer_body(SteerTap::ModifyEvent& ev) {
     std::memcpy(&z, ai + L.move_z, sizeof z);
     const uint8_t mode = input[L.stick_mode];
     const float game = ev.pitchStep, pitch = ev.pitch;
-    const float step = kiln_glide::steer_step(game, pitch, ev.maxStep, z, mode, r.glide_steer_limit);
+    const float pull_up = (r.glide_options & KILN_RULES_GLIDE_PULL_UP_SET) ? r.glide_pull_up : 1.0f;
+    const float step = kiln_glide::steer_step(game, pitch, ev.maxStep, z, mode, r.glide_steer_limit, pull_up);
     if (!std::isfinite(step) || step == game) return;
     ev.pitchStep = step;
     S.steered.fetch_add(1, std::memory_order_relaxed);
@@ -187,9 +188,9 @@ void world_started() { g_world.store(true, std::memory_order_relaxed); }
 
 int tick() {
     if (!g_ready.load(std::memory_order_relaxed) || !g_world.load(std::memory_order_relaxed) ||
-        g_tried.load(std::memory_order_relaxed) || !(kiln_rules_bridge::flags_seen() & KILN_RULES_GLIDE_STEER))
+        !(kiln_rules_bridge::flags_seen() & KILN_RULES_GLIDE_STEER) || g_tried.load(std::memory_order_relaxed) ||
+        g_tried.exchange(true))  // one of the two world ticks (rules.cpp place_late_hooks), which are different threads
         return 0;
-    g_tried.store(true);
     const auto rva = static_cast<unsigned long long>(g_site - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
     g_sub = SteerTap::modify(g_owner_steer, &hk_steer, 0, 0, "rules/GlideSteer");
     if (!g_sub) {

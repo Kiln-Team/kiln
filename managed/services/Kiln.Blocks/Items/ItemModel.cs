@@ -93,6 +93,11 @@ public sealed record OnHitBlock : IBlock
     /// <summary>A VFX where a hit lands, as an effect with only a <see cref="EffectBlock.Vfx"/> would show it.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Creatures and
+    /// players are identified by the game's <c>Movement</c> component. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>Effects on a hit: <c>[burst]</c>, an <see cref="OnHitBlock"/> inline or from <see cref="Blocks.Define{T}"/>, or a block's name.</summary>
@@ -854,7 +859,7 @@ public sealed record AmmoBlock
 /// at a game station. Alone it needs <see cref="Output"/>.</summary>
 public sealed record RecipeBlock : IBlock
 {
-    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, or a <see cref="StationBlock"/> of this mod.</summary>
+    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
     public StationRef Station { get; init; } = Stations.Hand;
     /// <summary>How many one craft gives.</summary>
     public int Makes { get; init; } = 1;
@@ -887,9 +892,12 @@ public sealed record RecipeBlock : IBlock
     /// <summary>Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a <see cref="KnowledgeBlock"/> with <see cref="KnowledgeTrigger.Craft"/> puts the
     /// recipe in the game's knowledge table, which the mark reads. False: no mark. Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     public bool TrackCrafted { get; init; }
-    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player. <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
+    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player whose game would list a game recipe with these ingredients (some ingredients
+    /// count only once the player has picked one up). <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
     /// <c>quests/*.json</c> declares under <c>"knowledge"</c> (a bool or a counter; another mod's: <c>"knowledge:other-mod:name"</c>). It is the requirement the game's own
-    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28.</summary>
+    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28. Since 1.0 also
+    /// <c>"start"</c> (listed from the start, also before anything was picked up) and <c>"pickup:&lt;item&gt;"</c> or <c>"pickup:a,b"</c> (a player who has picked
+    /// up one of those items: <c>GameItems</c> constants or your own items).</summary>
     public string? Unlock { get; init; }
 }
 
@@ -899,15 +907,17 @@ public static partial class Stations
     public const string Hand = "hand";
 }
 
-/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station block by handle or name.</summary>
-/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station block's name.</param>
+/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
+/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
 [JsonConverter(typeof(StationRefConverter))]
 public readonly record struct StationRef(string Value)
 {
-    /// <summary>A place by name: <c>"hand"</c> (<see cref="Stations.Hand"/>), a workshop's <c>"0x…"</c> id or a <c>GameWorkshops</c> constant, or a station block's name.</summary>
+    /// <summary>A place by name: <c>"hand"</c> (<see cref="Stations.Hand"/>), a workshop's <c>"0x…"</c> id or a <c>GameWorkshops</c> constant, or a station or villager block's name.</summary>
     public static implicit operator StationRef(string value) => new(value);
     /// <summary>The station that <see cref="Blocks.Define{T}"/> returned.</summary>
     public static implicit operator StationRef(BlockHandle<StationBlock> handle) => new(handle.ToString());
+    /// <summary>The villager that <see cref="Blocks.Define{T}"/> returned. Since 1.0.</summary>
+    public static implicit operator StationRef(BlockHandle<NpcBlock> handle) => new(handle.ToString());
     /// <summary>The place as written, the same as <see cref="Value"/>.</summary>
     public override string ToString() => Value;
 }

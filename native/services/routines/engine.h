@@ -70,6 +70,7 @@ struct Place {
     uint32_t serial = 0;                    // changes when the place moves: a walk aimed at another serial aims again
     Reason refusal = Reason::PlaceMissing;  // when not set
     bool at = false;                        // Pre saw him stand there (within the window's radius and height), no teleport since
+    Reason failed = Reason::Unreachable;    // why, when the game's walk there fails in this step (from where Pre saw him)
 };
 
 struct TaskEvent {
@@ -269,7 +270,8 @@ struct Stats {
     std::atomic<uint64_t> held_decisions{0}, held_awake{0};
     // since 0.2.0-dev.31.33: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
     std::atomic<uint64_t> skipped_workers{0};
-    // since 0.2.0-dev.32.3: held sleepers a KILN_ROUTINES_HOLD_GET_UP hold got up (the game's FinishState out of Sleep)
+    // since 0.2.0-dev.32.3: sleepers woken the game's way (FinishState out of Sleep, or DecideTask out of a pre-decision
+    // bed trip) by a KILN_ROUTINES_HOLD_GET_UP hold or an awake routine before its first decision
     std::atomic<uint64_t> got_up{0};
     // since 0.2.0-dev.32.3: roams of the game's own a KILN_ROUTINES_HOLD_NO_ROAM hold turned into Idle
     std::atomic<uint64_t> roams_stood{0};
@@ -351,6 +353,7 @@ public:
         const Bind* slot = nullptr;
         void* ctx = nullptr;
         bool watch = false;
+        bool set_walk_failed = false;
         uint8_t before = 0;
         uint64_t invocation = 0;
     };
@@ -358,8 +361,8 @@ public:
     void on_worker_after(void* ctx, bool owned);
     SetStateFrame on_set_state_before(void* ctx, uint8_t& state);
     void on_set_state_after(void* ctx, uint8_t state, const SetStateFrame& frame);
-    FinishFrame on_finish_state_before(void* ctx);
-    void on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame);
+    FinishFrame on_finish_state_before(void* ctx, uint8_t condition);
+    void on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame, bool ran = true);  // ran: not canceled
     bool on_commands_before(void* ctx);
     void on_commands_after(void* ctx, bool outer);
     void on_adopt_after(void* ctx);
@@ -385,6 +388,7 @@ private:
     void stand(void* ctx);
     void steer(void* ctx, const Bind& slot);
     uint8_t state_of(void* ctx) const noexcept;
+    uint8_t decision_of(void* ctx) const noexcept;
     bool target_dropped(void* ctx) const noexcept;
     // since 1.0 (KILN_ROUTINES_HOLD_REST_WORKER)
     // since 1.0: the villager's first command in this update's list, null: none (`odd`: the list cannot be walked)

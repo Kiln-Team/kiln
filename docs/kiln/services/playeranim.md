@@ -72,8 +72,9 @@ public override void OnBoot(BootContext boot)
 - Outside the mod's own open `OnBoot` (another mod's, after it returned, in `OnLoad` or a tick, or with `mods.boot`
   off) it answers `Refused` and nothing reaches the service. After the merge the service refuses it: the game reads the
   player's graph once per process.
-- There is no count limit when staging; the graph's room (34 ways in per machine, nested machines for full-body
-  machines) is the merge's, state by state, with the reason.
+- There is no count limit when staging; the graph's room is the merge's, state by state, with the reason: 34 ways in per
+  machine, nested machines for full-body machines (on two levels since 0.2.0-dev.33.31), and 255 state machines and saved
+  poses in the whole graph ([animations.md](../modding/animations.md#player-states-states-of-your-own-in-the-players-graph)).
 
 ## kiln.log
 ```
@@ -81,13 +82,20 @@ playeranim: 3 state(s) of 1 mod(s) merged into the player's graph: 3 machine(s),
 playeranim: no player state could be merged (1 refused): the game's graph is untouched
 playeranim: mod <id> was reloaded: its player states stay as they were at this start; a change to them applies from the next start
 ```
-One warning line per refused state.
+Refused states get warning lines: one for all those refused for one and the same thing (no room in a machine, clips that
+are not served), with how many, of which mods and the first few names; any other state has its own line with its reason.
+Each state's own reason is in `status.json` and in what a mod reads about its states.
+```
+playeranim: 269 player states refused (mod alpha: 200, mod beta: 69; first alpha/a0, ...): machine SM_Main is full: .... Each has its own reason in kiln/data/playeranim/status.json
+```
 
 ## The villager graph (since 0.2.0-dev.31.33)
-In a start with villager combat bodies (`villagers.combat.body`) the service also merges the player's combat machines (and, since 0.2.0-dev.33.3, the tools' harvest swing) into the
-villager graph `402df515` (villager combat), before the player merge and from the game's own two graphs, and serves it pinned.
-Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`, `villager_enters`. The whole
-story is [villager-moves.md](villager-moves.md).
+In a start with villager combat bodies (`villagers.combat.body`), or with a mod's states for villagers (`"villagers": true`,
+since 0.2.0-dev.33.33), the service also merges the player's combat machines (and, since 0.2.0-dev.33.3, the tools' harvest swing)
+into the villager graph `402df515`, then the mods' villager states into that, before the player merge and from the served graphs,
+and serves it pinned. Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`,
+`villager_enters`, and since 0.2.0-dev.33.33 `graph_info` and `graph_enters` (any graph resource), with each state's
+`villagers`, `villager_status` and `villager_reason`. The whole story is [villager-moves.md](villager-moves.md).
 
 ## Files
 - `kiln/config/playeranim.json`: `"enabled"` (default true; off turns off both merges), `"villager"` (default true: the villager
@@ -173,6 +181,8 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 ([the same look again](../modding/animations.md#the-same-look-again)).
 On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
 creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
+Since 1.0 `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a creature is, from 0 to 1
+([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 ## Looping player poses
 
@@ -360,6 +370,58 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
   the way. For a beginning that all should see, start it `In` 0.1 to 0.2 seconds.
 - Where Kiln finds at boot that it cannot count this time on a machine, kiln.log says so and the clip plays by itself there, from
   the moment the pose comes. Where `anim.pose_numbers` turns unavailable later, such a pose stands at its first frame.
+
+## A pose that keeps the step
+
+With `Sync = true` (`"sync": true`), since 0.2.0-dev.33.31, a pose takes over the place in the stride: it begins as far
+through its clip as the pose before it was through its own, instead of at its first picture. **It has no fade unless you
+give it one with `BlendIn`,** because while two poses are being faded neither moves on: the legs stand still that long.
+Kiln says so in kiln.log for one over 0.1 s, which is six pictures at 60 a second. For gaits that change while the body
+keeps running, put them into one pose and blend them by a number
+([a pose that follows numbers](#a-pose-that-follows-numbers)): that has no fade to stand still in.
+
+What it is good for is the same steps with other arms: walking with the hands free and walking with a load.
+
+```csharp
+public sealed class Riding : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var walk = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("walk") { Clip = "walk", Sync = true });
+        var carry = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("carry") { Clip = "walk-carrying", Sync = true });
+        if (walk.Status == PlayerAnimStateStatus.Refused || carry.Status == PlayerAnimStateStatus.Refused)
+            throw new InvalidOperationException(walk.Reason ?? carry.Reason);
+    }
+}
+```
+
+The mod has `"boot": true` in its `kiln.mod.json`. The same in `assets/player-states.json`:
+
+```json
+{ "format": 1, "states": {
+  "walk": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "walk", "sync": true },
+  "carry": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "walk-carrying", "sync": true } } }
+```
+
+- Only the pose that begins says whether it keeps the step. The one before it needs nothing, and can be any state: your own
+  pose, another mod's, or a state of the game's. So a pose with `sync` that follows a hit, a roll or a pose that played once
+  begins wherever that one was: anywhere in its clip.
+- Request the new pose and release the old one in the same server step. Release the old one earlier, and the player falls
+  back into the game's own stance for a moment, and the new pose takes over the place in that one.
+- A gait that should sometimes start at its first picture and sometimes keep the step goes in twice, under two names with
+  the same clip: one with `sync` and one without. Request the one you mean.
+- It goes by shares of the length, not seconds, so the clips may differ in length. Cut them so that the same foot lands at
+  the same share. A blend has one share for all its clips: with its number on one of them, that clip's share; between two,
+  the share of their mixed length. The pose that begins goes on at it by its own length.
+- With seven or more states of all mods together in `SM_Main`, Kiln puts them into sub-machines, up to 34 each, and the poses
+  with `sync` into ones of their own. A change into such a sub-machine from outside takes the shortest `BlendIn` of the poses
+  in it, of other mods too: yours can fade for less time than you said there, never for more. A pose without `sync` keeps the
+  rule it had ([limits](../modding/animations.md#limits)).
+- Only for a clip that repeats at each screen's own time: with `timed` or `"loop": false` the pose is refused, because the
+  server's clock already says where in its clip it is. A blend keeps the step too.
+- `PlayerAnimStates.Find(mod, name)` says `Sync` for a pose that has it.
+- A mod that uses it asks for `"dependencies": { "kiln": ">=0.2.0-dev.33.31" }` in its `kiln.mod.json`: an older Kiln
+  refuses a pose with a key it does not know.
 
 ## Two bodies from one moment
 

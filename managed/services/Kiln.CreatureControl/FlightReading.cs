@@ -60,7 +60,7 @@ public readonly record struct FlightTakeOff
 /// roll included. Since 0.2.0-dev.33.28.</summary>
 /// <remarks>Everything else of the creature goes through rock, walls and trees, and so does a rider outside the capsule.
 /// It turns about the same point as the creature: the feet, or <see cref="FlightVelocity.Pivot"/>.
-/// Kiln takes any capsule whose ends are within 16 m of the feet and whose radius is 0.05 to 8 m.</remarks>
+/// Tested for ends within ±16 m of the feet and radius 0.05 to 8 m; larger or thinner finite positive capsules warn once and still run.</remarks>
 /// <param name="From">One end of the line, in metres from the creature's feet, at world size: X to its right, Y up, Z ahead.</param>
 /// <param name="To">The other end. The same place as <paramref name="From"/> makes a ball.</param>
 /// <param name="Radius">The thickness around the line, in metres. The capsule reaches this far beyond both ends.</param>
@@ -78,7 +78,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
 {
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
-    /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a
+    /// by at most 90 degrees a second from 0.1 s after the last one, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a
     /// rider it was measured as safe up to 80 degrees, for a roll and for the nose down. The body turns about its feet, or
     /// about <see cref="Pivot"/>. A <see cref="FlightTakeOff.Body"/> turns with it, the shape a creature has on foot stays
     /// upright. Without a pivot the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so
@@ -88,13 +88,37 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     public Quaternion? Attitude { get; init; }
 
     /// <summary>The point of the body it turns about on its way to <see cref="Attitude"/>, or null: its feet. In metres from
-    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Within 16 m on each axis.
+    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Tested within ±16 m on each axis (farther finite pivots warn once and still run).
     /// That point flies at <see cref="MetresPerSecond"/>, and the feet swing round it: with the middle of the body here, a
     /// creature rolls and loops on the spot. A <see cref="FlightTakeOff.Body"/> turns about the same point, and
     /// <see cref="FlightReading.Velocity"/> leaves the feet's swing out. Counts only together with an attitude: a body that
     /// Kiln levels by itself turns about its feet, so to keep the point, give the attitudes back to level too. Since
     /// 0.2.0-dev.33.28.</summary>
     public Vector3? Pivot { get; init; }
+
+    /// <summary>Where to be once the step that carries out this order has moved the body, or null: the order is a velocity.
+    /// The place is for the creature's feet, or for <see cref="Pivot"/> when the order has one. Kiln works the velocity out
+    /// in that step, from where the body is then, so nothing of an earlier order counts twice: order the same place step
+    /// after step and the creature stands on it. <see cref="MetresPerSecond"/> must be zero;
+    /// <see cref="MaxMetresPerSecond"/> limits the way there: always give it. What stands in the way stops the creature as
+    /// with any velocity. Like every flight order it holds for one step; without a next one the creature goes on as fast as
+    /// it was before that step at most. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? Place { get; init; }
+
+    /// <summary>The greatest speed towards <see cref="Place"/> in m/s, above zero, or null: none, and the creature is at the
+    /// place after the one step however far it is, at thousands of m/s when the place was an old one. A farther place is
+    /// flown towards in a straight line at this speed. Counts only with a place. Since 0.2.0-dev.33.31.</summary>
+    public float? MaxMetresPerSecond { get; init; }
+
+    /// <summary>The order stays on the ground: the creature goes over the ground as ordered and Kiln takes its height from
+    /// the terrain and player buildings under and ahead of it, so <see cref="MetresPerSecond"/>'s Y and
+    /// <see cref="Place"/>'s Y count for nothing. It stays in flight as far as the game knows (flight clips, unless the mod
+    /// plays its own) and faces, leans and turns about <see cref="Pivot"/> as ordered. It stops where the ground falls away
+    /// ahead, at a wall or a slope too steep for the body and at water deeper than a third of its height (at least half a
+    /// metre), and stands where the ground can't be read: <see cref="FlightReading.Walk"/> says which. From high up it
+    /// comes down first. Props, doors and creatures are not looked for: the body's collision meets them. A server from
+    /// before Kiln 1.0 answers <see cref="FlightResult.Unavailable"/> and carries nothing out. Since 1.0.</summary>
+    public bool StayOnGround { get; init; }
 }
 
 /// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
@@ -210,6 +234,27 @@ public enum FlightGround
     None = 2,
 }
 
+/// <summary>What became of a flight order that stays on the ground (<see cref="FlightVelocity.StayOnGround"/>). Since
+/// 1.0.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public enum FlightWalk
+{
+    /// <summary>No such order was carried out in this step.</summary>
+    None = 0,
+    /// <summary>It follows the ground, going or standing.</summary>
+    OnGround = 1,
+    /// <summary>It is still above the ground, on its way down.</summary>
+    ComingDown = 2,
+    /// <summary>Stopped: the ground ahead falls away by more than the body steps down or a slope it stands on.</summary>
+    Ledge = 3,
+    /// <summary>Stopped: a wall, or a slope too steep for the body, ahead.</summary>
+    TooSteep = 4,
+    /// <summary>Stopped: the water ahead is too deep.</summary>
+    Water = 5,
+    /// <summary>Stopped: the ground can't be read now (not loaded, or the server's ray budget is used up).</summary>
+    Unknown = 6,
+}
+
 /// <summary>What a flying creature hit. Since 0.2.0-dev.33.28.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightContactKind
@@ -279,21 +324,23 @@ public readonly record struct FlightContact
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightReading
 {
-    /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
-    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
+    /// <summary>Ground, take-off, air, landing, falling or suspended. Also <see cref="FlightPhase.Airborne"/> (or
+    /// <see cref="FlightPhase.Suspended"/> when the server is not moving it) for a body the engine flies by itself;
+    /// <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
-    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits, and while an
-    /// <see cref="FlightPhase.Airborne"/> flight waits for a body that isn't ready for gameplay. Null only in an empty
-    /// value.</summary>
+    /// there is none, and <see cref="FlightResult.NotReady"/> while the lease still waits or when the server is not moving
+    /// this body now (with <see cref="FlightPhase.Suspended"/>). Null only in an empty value.</summary>
     public FlightResult? Result { get; init; }
 
     /// <summary>The server step of this reading, zero when nothing was read.</summary>
     public ulong Step { get; init; }
 
-    /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something. With a
-    /// <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in here.</summary>
+    /// <summary>The velocity the creature really has, in m/s in the world. Zero when <see cref="Phase"/> is
+    /// <see cref="FlightPhase.Suspended"/> (the server is holding the body still), and lower than asked for when it hits
+    /// something. With a <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in
+    /// here.</summary>
     public Vector3 Velocity { get; init; }
 
     /// <summary>The velocity Kiln gave the engine in this step: a <see cref="FlightVelocity"/> as it came, but for the part cut
@@ -346,6 +393,35 @@ public readonly record struct FlightReading
     /// <summary>The point of the body the newest order turns it about, or null: its feet, or an order without an attitude.
     /// <see cref="FlightVelocity.Pivot"/> as it was given. Since 0.2.0-dev.33.28.</summary>
     public Vector3? Pivot { get; init; }
+
+    /// <summary>Where the creature's feet will be once this server step has moved it, or null: Kiln isn't moving it in the air
+    /// (on the ground, or a landing hands it back to the game in this step), or nothing was read. An order you give now starts from there, not from where the creature is while the step's mods
+    /// run: work a way to a place out from this. Kiln takes what it gave the engine in this step; the ground, a wall and an
+    /// action that moves the creature by its clip aren't counted. With a <see cref="Pivot"/> the feet's swing round it is in
+    /// here. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? PositionAhead { get; init; }
+
+    /// <summary>The rotation this step gives the body: the newest order's <see cref="FlightVelocity.Attitude"/>, else the one
+    /// it has now. The game's own turning towards <see cref="FlightVelocity.Look"/> isn't counted. Null when
+    /// <see cref="PositionAhead"/> is, or the rotation wasn't read. Since 0.2.0-dev.33.31.</summary>
+    public Quaternion? AttitudeAhead { get; init; }
+
+    /// <summary>The seconds counted for <see cref="PositionAhead"/>: the length of this server step, at most 0.05. It is 0
+    /// where the server doesn't move the body, or has moved it already in this step: the creature will be where it is.
+    /// Since 0.2.0-dev.33.31.</summary>
+    public float SecondsAhead { get; init; }
+
+    /// <summary>The place the newest order names, or null: an order without one. <see cref="FlightVelocity.Place"/> as it was
+    /// given. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? Place { get; init; }
+
+    /// <summary><see cref="FlightVelocity.MaxMetresPerSecond"/> of the newest order: null without a place, or without a
+    /// greatest speed. It is no limit of the flight's own. Since 0.2.0-dev.33.31.</summary>
+    public float? MaxMetresPerSecond { get; init; }
+
+    /// <summary>What became of an order with <see cref="FlightVelocity.StayOnGround"/> in this step:
+    /// <see cref="FlightWalk.None"/> without one. Since 1.0.</summary>
+    public FlightWalk Walk { get; init; }
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which

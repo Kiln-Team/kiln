@@ -1008,6 +1008,7 @@
       "zoneNamePlaceholder": "Zone name",
       "ownersMore": "Owners…",
       "noMapData": "No map data yet: the launcher prepares it from your installed game (Preparing game art in the top bar).",
+      "noMapDataNeedsClient": "No map data yet: install Enshrouded or add it in Settings → Games so the launcher can prepare it.",
       "loadingMarkers": "Loading the markers…",
       "showAll": "Show all",
       "hideAll": "Hide all",
@@ -1015,6 +1016,25 @@
       "hideFound": "Hide found",
       "chestLevel": "Chest level",
       "chestLevelTo": "to",
+      "chestLevelMin": "Minimum chest level",
+      "chestLevelMax": "Maximum chest level",
+      "resetChestLevelTip": "Reset chest level to 5–50",
+      "showFoundTip": "Show markers marked as found",
+      "activeFiltersLabel": "Active map filters",
+      "filterChestLevelRange": "Chest level {min}–{max}",
+      "filterChestLevelSingle": "Chest level {level}",
+      "filterHiddenCount": "{n} hidden",
+      "filterFoundHidden": {
+        "one": "{count:N0} found hidden",
+        "other": "{count:N0} found hidden"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} of {total} shown)",
+      "markersHiddenNote": {
+        "one": "{count:N0} marker in enabled categories hidden by active filters.",
+        "other": "{count:N0} markers in enabled categories hidden by active filters."
+      },
+      "finderChestLevelNote": "Filtered to chest level {range}.",
       "toggleGroup": "Show or hide the whole group",
       "mapLook": "Map look",
       "contourEvery": "Contour lines every",
@@ -4073,7 +4093,7 @@
         "keepThose": "Keep {names}, remove the rest",
         "addOthers": "Add only the others",
         "costsTitle": "{name} changes skill costs",
-        "costsText": "Players whose skill trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.",
+        "costsText": "Players whose skill trees rely on this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead.",
         "charsTitle": "{name} changes characters when players join",
         "charsText": "It does this to each player's character when they next join this server.",
         "worldTitle": "{name} changes the world when players join",
@@ -4466,7 +4486,9 @@
         "stoppedHint": "A running server holds these files open: stop it first, and start it again afterwards.",
         "write": "Write to the server",
         "written": "Written to the server",
-        "restartHost": "Restart the server from your host's panel to load the change."
+        "restartHost": "Restart the server from your host's panel to load the change.",
+        "bootOldKilnTitle": "Some mods may need a newer Kiln on this server",
+        "bootOldKiln": "These mods start together with the server: {mods}. If they read the game's data then, this server's Kiln ({kiln}) can't give it to them, and parts of them may not work. Update Kiln on the server to {needs} or newer, before or after writing this change."
       },
       "drop": {
         "title": "Add mods to the server",
@@ -4784,7 +4806,14 @@
         "downloaded": "Downloaded {name}",
         "deleteTitle": "Delete this backup?",
         "more": "More for {name}",
-        "failed": "The backup did not finish"
+        "failed": "The backup did not finish",
+        "reason": {
+          "scheduled": "on schedule",
+          "startup": "at server start",
+          "shutdown": "at server stop",
+          "update": "before an update",
+          "import": "imported"
+        }
       },
       "settings": {
         "title": "Settings",
@@ -6386,6 +6415,8 @@
     "missingContentFirst": "Install the mods this world was saved with before you restore it: a start without them loses their things again.",
     "local": "local",
     "restored": "Restored",
+    "worldFilesOmitted": "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.",
+    "worldFilesAside": "Previous world files were kept aside as *.before-restore-* in {folder}.",
     "deleteAsk": "Delete this backup?",
     "backedUp": "Backed up",
     "backUpTitle": "Back up saves",
@@ -6598,6 +6629,14 @@
     "mods": "Mods"
   },
   "shell": {
+    "outside": {
+      "mark": "Changes the game outside Kiln",
+      "text": {
+        "one": "{mods} changes the game directly, in places Kiln and its mods use too. While it is on, some of Kiln's features or other mods can stop working, and a game update can break it. Kiln doesn't step aside for it. You can keep using it; if something acts up, try without it first. Better: ask its author for a Kiln version.",
+        "other": "{mods} change the game directly, in places Kiln and its mods use too. While they are on, some of Kiln's features or other mods can stop working, and a game update can break them. Kiln doesn't step aside for them. You can keep using them; if something acts up, try without them first. Better: ask their authors for a Kiln version."
+      },
+      "ask": "How to ask for a Kiln version"
+    },
     "serverNav": {
       "serverCharacters": "Server characters",
       "groupRun": "Run",
@@ -6645,7 +6684,8 @@
       "emfLoaderNotNeeded": "Kiln skips EMF's loader because it runs EMF mods itself.",
       "emfBackedUp": "Kiln kept a backup of EMF's loader. Your EMF mods and settings stay where they are.",
       "emfListDisabled": "Kiln turned off EMF's loader in {file} and kept its files. To restore the entry for another loader, remove the added comment at the start of the line.",
-      "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts."
+      "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts.",
+      "shroudforgeTwice": "{id} is switched on twice in this profile, as a Kiln mod and as a ShroudForge mod, so it works twice. Switch its ShroudForge entry off."
     },
     "dataFolderText": {
       "listAnd": "{list} and {last}",
@@ -6814,7 +6854,13 @@
       "sfStepMods": "running the mods",
       "sfStepVerify": "checking the prepared game data",
       "sfStepWrite": "writing the game data",
-      "sfStepSave": "saving the result"
+      "sfStepSave": "saving the result",
+      "sfPassMod": "Preparing the game's files: {mod}, {current} of {total}",
+      "sfPassCount": "Preparing the game's files: {current} of {total}",
+      "sfPassCommit": "Preparing the game's files: writing game data",
+      "sfPassPreparing": "Preparing the game's files",
+      "dataDecode": "Reading the game's data after an update: {pct} %",
+      "dataDecodeStep": "Reading the game's data after an update"
     },
     "appShell": {
       "thanksgiving": "Happy Thanksgiving",
@@ -6874,7 +6920,22 @@
       "bootData": "Game data for OnBoot mods",
       "notCookedTitle": "Mods were not cooked",
       "startsAnyway": "{error} The game starts all the same.",
-      "bootDataNotMade": "Game data for OnBoot mods was not made"
+      "currentTitle": "{name} is already cooked",
+      "currentDetail": "Its files were made for this game and this version of the mod, so there is nothing to cook.",
+      "cookAnyway": "Cook anyway",
+      "bootDataNotMade": "Game data for OnBoot mods was not made",
+      "taskMulti": "Cooking {active} mods ({done} of {total} done)",
+      "taskMultiFailed": "Cooking {active} mods ({done} of {total} done, {failed} failed)",
+      "taskOneOf": "Cooking {name} ({n} of {total})",
+      "taskWaiting": "Waiting for the launcher's other work",
+      "taskPausedRunning": "Paused while the game runs",
+      "taskPausedStarting": "Paused while the game starts",
+      "taskPausedSteam": "Paused while Steam updates the game",
+      "taskDone": "{count} cooked",
+      "taskDoneFailed": "{done} cooked, {failed} failed ({names})",
+      "prepNextStartCount": "Preparing mods for the next start: {done} of {total}",
+      "prepNextStart": "Preparing mods for the next start",
+      "prepNextStartDone": "Mods prepared for the next start"
     },
     "catalogInstall": {
       "findGameFirst": "Find Enshrouded on Play first.",
@@ -7371,6 +7432,8 @@
       "roster": "These mods add more NPCs to the Survivors roster than the game can hold.",
       "contentNames": "Kiln could not build the NPCs and quests of these mods, so no world was loaded: {names}",
       "content": "Kiln could not build the NPCs and quests of the mods, so no world was loaded.",
+      "bootModNames": "A mod could not finish preparing the game, so no world was loaded: {names}",
+      "bootMod": "A mod could not finish preparing the game, so no world was loaded.",
       "reasonNames": "{reason} ({names})",
       "review": "Review these mods"
     },
@@ -7533,6 +7596,7 @@
       "noSettings": "This config has no settings.",
       "synced": "Synced",
       "syncedTitle": "Sent to Kiln clients",
+      "serverReads": "The server you play on can read this setting.",
       "restart": "Restart",
       "restartTitle": "Applies after a restart",
       "pending": "Pending",
@@ -7562,6 +7626,76 @@
       "stepFailed": "Step {n} of {count} failed",
       "stepCanceled": "Step {n} of {count} canceled",
       "stepsDone": "All steps done"
+    },
+    "taskTitles": {
+      "installingKilnBare": "Installing Kiln",
+      "installingKiln": "Installing Kiln {version}",
+      "installingKilnOn": "Installing Kiln {version} on {server}",
+      "updatingKiln": "Updating Kiln {from} to {to}",
+      "repairingKiln": "Repairing Kiln {version}",
+      "uninstallingKiln": "Uninstalling Kiln",
+      "rollingBack": "Rolling back to {version}",
+      "preparingGameArt": "Preparing game art",
+      "preparingCharacterArt": "Preparing character art",
+      "extractingMapArt": "Extracting map art",
+      "importingEditorArt": "Importing editor art",
+      "importingMapAssets": "Importing map assets",
+      "cookingMods": "Cooking mods",
+      "cookingModsBackground": "Cooking mods in the background",
+      "cookingMod": "Cooking {name}",
+      "bootSnapshot": "Preparing game data for OnBoot mods",
+      "updatingLauncher": "Updating the launcher",
+      "switchingToBeta": "Switching to the beta",
+      "switchingToRelease": "Switching back to the release",
+      "movingDataFolder": "Moving the data folder",
+      "removingOldDataFolder": "Removing the old data folder",
+      "removingUnfinishedCopy": "Removing the unfinished copy",
+      "signingInNexus": "Signing in to Nexus Mods",
+      "addingFromNexus": "Adding from Nexus Mods",
+      "updatingPack": "Updating a pack",
+      "applyingPackUpdate": "Applying a pack update",
+      "savingPackFile": "Saving the pack as a file",
+      "checkingPack": "Checking the pack",
+      "makingTestInstance": "Making the test instance",
+      "buildingServerPack": "Building the server pack",
+      "checkingServerPack": "Checking the server pack",
+      "importingOne": "Importing {name}",
+      "importingItems": "Importing {count} items",
+      "addingOne": "Adding {name}",
+      "addingItems": "Adding {count} items",
+      "addingModsTo": "Adding mods to {server}",
+      "readingDrop": "Reading the drop for {server}",
+      "readingSettings": "Reading the settings of {server}",
+      "readingOne": "Reading {name}",
+      "readingItems": "Reading {count} items",
+      "downloadingFrom": "Downloading a mod from {host}",
+      "downloadingOne": "Downloading {name}",
+      "planningKiln": "Planning Kiln {version} on {server}",
+      "planningChange": "Planning a change on {server}",
+      "writingTo": "Writing to {server}",
+      "installingModpackFrom": "Installing modpack from {url}",
+      "installingModpack": "Installing modpack {name}",
+      "starting": "Starting {server}",
+      "stopping": "Stopping {server}",
+      "restarting": "Restarting {server}",
+      "backingUp": "Backing up {server}",
+      "resettingWorld": "Resetting the world of {server}",
+      "puttingBackMods": "Putting back mods on {server}",
+      "removingModsFrom": "Removing {count} mods from {server}",
+      "buildingModpack": "Building modpack {name}",
+      "creatingServer": "Creating server {name}",
+      "installingPack": "Installing a pack",
+      "syncingModsTo": "Syncing mods to {server}",
+      "updatingServerSteam": "Updating {server} (SteamCMD)",
+      "checkingServerFiles": "Checking {server}'s files (SteamCMD)",
+      "restoringOn": "Restoring {name} on {server}",
+      "downloadingPathFrom": "Downloading {name} from {server}",
+      "removingOneFrom": "Removing {name} from {server}",
+      "removingOne": "Removing {name}",
+      "switchingOn": "Switching {name} on",
+      "switchingOff": "Switching {name} off",
+      "puttingBackBackup": "Putting back the backup {name}",
+      "noChanges": "No changes"
     },
     "toast": {
       "times": " ({count} times)",
@@ -7856,7 +7990,12 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Needs Kiln 33.10+",
     "needsKilnTip": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join.",
-    "backupsCount": "Backups ({count})"
+    "backupsCount": "Backups ({count})",
+    "oldCopies": {
+      "one": "{count} old copy from before the game changed its save format. The game doesn't load it.",
+      "other": "{count} old copies from before the game changed its save format. The game doesn't load them."
+    },
+    "oldCopiesOpen": "Open folder"
   },
   "ticks": {
     "now": "now",
@@ -9464,6 +9603,12 @@
       "modKinds": {"body": "A mod's body", "preset": "A mod's preset", "voice": "A mod's voice", "hair": "A mod's hairstyle", "beard": "A mod's beard", "hairColor": "A mod's hair colour", "beardColor": "A mod's beard colour", "skin": "A mod's skin colour", "eyeBrows": "A mod's eyebrow colour", "eyes": "A mod's eye colour"},
       "modPart": "A mod's body part",
       "partHidden": "Hidden",
+      "placeNone": "None",
+      "colours": "Colours",
+      "colourOwn": "Character's own",
+      "colourAnother": "Another colour",
+      "regionsHidden": "The game also hides: {names}. This picture doesn't.",
+      "gearHides": "Clothes and gear can hide this in the game.",
       "races": "Races",
       "partGame": "The game's",
       "pending": "Start the game once so Kiln can read the looks of {mods}.",
@@ -9476,7 +9621,7 @@
       "gameSize": "Normal size",
       "height": "Height",
       "width": "Width",
-      "widthSaved": "Width (saved only)",
+      "widthHelp": "Players see the width with Kiln {version} or newer; older ones see the height only. The preview here doesn't draw it.",
       "widthFollows": "Follows height",
       "play": "Play voice",
       "presetHint": "A preset sets every part.",
@@ -10165,6 +10310,8 @@
       "liveNone": "No mod writes or holds a live value.",
       "liveRow": "Keys: {keys} · changes the game made: {changes}",
       "writer": "{kind} · {generation} · keys: {keys} · when removed: {removal}",
+      "writerRemoved": "mod removed, no longer in effect",
+      "writerInPlace": "in place, by its own code · {generation}",
       "once": "one-time write",
       "action": "action",
       "list": "list change",
@@ -10310,7 +10457,10 @@
       "originalSlot": "Original slot",
       "archived": "Archived",
       "size": "Size"
-    }
+    },
+    "oldCopySlot": "Old copy: {slot}",
+    "oldCopyRestoreNote": "This is an old copy from the folder {folder}. It goes back there, not into a save slot, and the game doesn't load it.",
+    "oldCopyExists": "The folder {folder} already has a different {file}. Kiln doesn't replace it, so this old copy stays in the archive."
   },
   "profileSaves": {
     "title": "Profile saves",
@@ -10479,6 +10629,16 @@
     "blocked": "Not now: {why}",
     "skippedLabel": "What Kiln Doctor couldn't check",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} changes the game outside Kiln",
+          "other": "{mods} change the game outside Kiln"
+        },
+        "text": {
+          "one": "{mods} changes the game directly, in places Kiln and its mods use too. While it is on, some of Kiln's features or other mods can stop working, and a game update can break it. Kiln doesn't step aside for it. You can keep using it; if something acts up, try without it first. Better: ask its author for a Kiln version.",
+          "other": "{mods} change the game directly, in places Kiln and its mods use too. While they are on, some of Kiln's features or other mods can stop working, and a game update can break them. Kiln doesn't step aside for them. You can keep using them; if something acts up, try without them first. Better: ask their authors for a Kiln version."
+        }
+      },
       "mod-cook": {
         "title": "Kiln could not prepare mod assets",
         "text": "Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod’s menu and choose Cook again. Play also retries automatically."
@@ -10609,6 +10769,13 @@
         "sequence": "Action sequences: {sequenceLeft} left of {sequenceOf}.",
         "sequenceUsers": "Most action sequences used by {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Models missing: the game had no room for them",
+        "text": "The game keeps the models it has loaded, its own and the mods', in one block of graphics memory. It sets the block's size when it starts, by the graphics card's memory (400 to 600 MB). There was no room for a model, so it is missing in the game.",
+        "model": "The first one left out: {model}.",
+        "mod": "It belongs to the mod {mod}.",
+        "models": "Models without room so far: {models}."
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -10659,6 +10826,26 @@
         "allUsersAdmin": "A game that runs without administrator rights can't start a program set this way (Windows error 740). This setting is for all users, so only an administrator can change it.",
         "allUsersCompatTitle": "Windows compatibility settings are on for {programs} (all users)",
         "allUsersCompat": "All users have {flags} set for {programs}. Settings like these can stop ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. They are for all users, so only an administrator can change them."
+      },
+      "emf-lua-host": {
+        "title": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "text": "Your profile has \"{name}\" ({version}), which Kiln skips ({detail}). Kiln uses its own Lua host ({bundledVersion}) instead. Remove \"{name}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "skippedProfileTitle": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "skippedProfile": "Your profile has \"{name}\" ({version}), which Kiln skips ({detail}). Kiln uses its own Lua host ({bundledVersion}) instead. Remove \"{name}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "skippedDropinTitle": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "skippedDropin": "The game folder has \"{name}\" ({version}) at {path}, which Kiln skips ({detail}). Kiln uses its own Lua host ({bundledVersion}) instead. Move {path} out of emf/mods, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "usedNewerProfileTitle": "Separate {name} {version} is used instead of Kiln's Lua host.",
+        "usedNewerProfile": "Your profile has \"{name}\" ({version}), which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Remove \"{name}\" from your profile on Play to switch back to Kiln's bundled Lua host.",
+        "usedNewerDropinTitle": "Separate {name} {version} is used instead of Kiln's Lua host.",
+        "usedNewerDropin": "The game folder has \"{name}\" ({version}) at {path}, which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Move {path} out of emf/mods to switch back to Kiln's bundled Lua host.",
+        "keptProfileTitle": "Separate {name} {version} stays in use alongside Kiln's Lua host.",
+        "keptProfile": "Your profile has \"{name}\" ({version}), which stays in use alongside Kiln's bundled Lua host ({bundledVersion}) ({detail}). Remove \"{name}\" from your profile on Play to use Kiln's bundled Lua host.",
+        "keptDropinTitle": "Separate {name} {version} stays in use alongside Kiln's Lua host.",
+        "keptDropin": "The game folder has \"{name}\" ({version}) at {path}, which stays in use alongside Kiln's bundled Lua host ({bundledVersion}) ({detail}). Move {path} out of emf/mods to use Kiln's bundled Lua host.",
+        "usedForcedProfileTitle": "Separate {name} {version} is forced by kiln.json.",
+        "usedForcedProfile": "Your profile has \"{name}\" ({version}), and kiln/kiln.json forces it instead of Kiln's bundled Lua host ({bundledVersion}) ({detail}). If Lua mods stop working after a game update, remove \"{name}\" from your profile on Play or change emf.luaHost back to auto in kiln/kiln.json.",
+        "usedForcedDropinTitle": "Separate {name} {version} is forced by kiln.json.",
+        "usedForcedDropin": "The game folder has \"{name}\" ({version}) at {path}, and kiln/kiln.json forces it instead of Kiln's bundled Lua host ({bundledVersion}) ({detail}). If Lua mods stop working after a game update, move {path} out of emf/mods or change emf.luaHost back to auto in kiln/kiln.json."
       }
     },
     "steps": {
@@ -10685,7 +10872,8 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
-      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
+      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
+      "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
@@ -10695,7 +10883,13 @@
         "kept": "Install the missing mod again. If it is installed but had errors, update or repair it.\nStart through Kiln again."
       },
       "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
-      "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
+      "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
+      "emf-lua-host": {
+        "skippedDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "usedNewerDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "keptDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "usedForcedDropin": "Close the game.\nOpen kiln/kiln.json and change emf.luaHost back to auto (or remove the setting), or move {path} out of emf/mods.\nStart the game through Kiln again."
+      }
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
@@ -10949,7 +11143,7 @@
       "serverMods": "Removed: {names}",
       "backedUp": "They go into the launcher's backups: Undo on the server's Mods page puts them back.",
       "byHand": "Also mods someone put on the server by hand.",
-      "skillCosts": "Players whose skill trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join.",
+      "skillCosts": "Players whose skill trees rely on a removed mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead.",
       "changesCharacters": "It adds mods that change characters when players join.",
       "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups).",
       "doctorRestoreEml": "Kiln keeps {file} in Doctor's backups, restores it from {backupFile} and checks both game files against Steam again.",
@@ -11209,7 +11403,7 @@
     },
     "last": {
       "kicker": "Last played",
-      "world": "World {n}",
+      "world": "World slot {n}",
       "played": "Played {ago}",
       "joined": "Joined {ago}",
       "joinedServer": "Joined {server} {ago}",
@@ -11342,6 +11536,7 @@
       "changed": "Your mods changed in the meantime.",
       "gone": "The profile or the new version is gone.",
       "disk": "Kiln couldn't write its files. Check that the disk isn't full.",
+      "space": "Kiln needs {needed} of free disk space, but only {free} is free.",
       "canceled": "You canceled it.",
       "unknown": "It didn't go in.",
       "stops": "{other} would stop working, so nothing changed."
@@ -11487,5 +11682,23 @@
       "unknownFit": "Kiln can't tell whether {name} {version} fits this server."
     },
     "whereHint": "Kiln looks there for newer versions, and downloads from there when it updates the mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln is skipping {count} mod",
+      "other": "Kiln is skipping {count} mods"
+    },
+    "why": "Kiln tries a mod again when its files change.",
+    "crashed": "The game crashed while it was starting.",
+    "cutOff": "Its start was cut off twice: the game crashed, was closed or was ended.",
+    "label": "Mods Kiln is skipping",
+    "tryAgain": "Try again",
+    "nextStart": "{mod} starts again the next time the game starts.",
+    "gone": "{mod} is not on the skipped list any more.",
+    "keptTitle": {
+      "one": "{count} mod stops the game at its start, but a world needs it",
+      "other": "{count} mods stop the game at their start, but a world needs them"
+    },
+    "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
   }
 }

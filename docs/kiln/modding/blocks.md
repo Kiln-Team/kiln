@@ -62,7 +62,7 @@ An effect is what happens. It has no resource of its own: it becomes statements 
 |---|---|
 | `Chance` | 0..1: the whole effect happens this often |
 | `On` | Who it is for: `EffectOn.Target` (what the trigger gives it), or `EffectOn.Caster` (who cast the spell, who wields the weapon) |
-| `Area` | Everyone in `Radius` metres who is an enemy (or a friend, with `Affects`) gets `Effects`. Hits through walls, like the game's sphere |
+| `Area` | Everyone in `Radius` metres who is an enemy (or a friend, with `Affects`) gets `Effects`. Hits through walls, like the game's sphere. Set `HitProps` (since 1.0) to also hit breakable props ([Area effects hitting props](#area-effects-hitting-props-since-10)) |
 | `Spawns` | Spawns a `GameTemplates` constant or a template's GUID there, as a child of what spawned it, at its level and faction |
 | `Vfx` | A VFX there: see [VFX](#vfx) |
 | `Sound` | A sound there, for everyone near who has Kiln: a cue of this mod (needs `clients: mod`), `"other-mod:name"`, or a cue's GUID |
@@ -199,6 +199,7 @@ A debuff also shows on the health bar over a creature that has it, in white like
 
 `OnHitDealt` (since 0.2.0-dev.32.37) runs effects on what whoever has the status hits: the next `Hits` hits they deal
 (every hit without it), only of the kinds `Attacks` names (`AttackCategories.Melee`, `Melee | Magic`; JSON `"melee, magic"`),
+optionally narrowed by `Targets` (`TriggerTargets`: `All`, `Creatures`, `Objects`, since 1.0; [Choosing what hit and kill triggers count](#choosing-what-hit-and-kill-triggers-count-since-10)),
 and with `Consume` the status ends with the last one (the game's buffs have no stacks, so it goes whole). Each application
 counts on its own: applied again, or refreshed with more time, it starts over. A hit counts when it is the game's (a
 weapon, a spell, a creature's attack) and takes health from another entity, once per creature (a hit on a weak spot is
@@ -259,7 +260,7 @@ healing **done**: what the holder heals others and itself for; what a holder rec
 (lab: a 30 fire blast healed 12 at 1.4), so since 0.2.0-dev.32.37 Kiln clamps it to 0 once a status, perk or talent that
 adds a resistance is defined: past 100% takes all and gives nothing back ([combat.md](../services/combat.md#resistances-past-100-since-020-dev3237)).
 Fall damage has no attribute: `EntityFallEvent.Damage` in C# is
-writable. Jump height, a player's stun and an NPC's attack speed have no primitive yet.
+writable. Jump height and an NPC's attack speed have no primitive yet.
 
 **Shields** (since 0.2.0-dev.32.37). `Absorbs` takes damage from a pool before the holder's health: `Absorbs = new AbsorbBlock
 { Amount = 50, Types = [DamageType.Fire], OnAbsorb = [new EffectBlock { Damage = Damage.Fire(5) }] }`, in JSON
@@ -282,16 +283,45 @@ health points. It shrinks as hits take from the pool and goes when the pool is u
 largest. A mod with shield logic of its own shows its value with `Ui.ShieldBars.Set(entity, amount, color)`
 ([player-bars.md](../services/player-bars.md#shields-on-health-bars-uishieldbars)).
 
-**Controls** (since 0.2.0-dev.32.37). `Controls = StatusControl.Root` (`"controls": "root"`) stops the holder moving: it is
+**Controls** (since 0.2.0-dev.32.37; full player stun since 1.0.0). `Controls = StatusControl.Root` (`"controls": "root"`) stops the holder moving: it is
 `move-speed: -1` (leave `move-speed` out of `Modifies`), and it can still turn, attack and cast. `StatusControl.Stun` stops a
 creature: the game's long stun as it starts, then Kiln.CreatureControl holds it still (AI off) from when its current action
 ends until the status does (several stuns share one hold, let go when the last ends; death, unloading and the mod's unload let go too). The hold
 is the base role `PetStay`, one per body: a creature someone else already holds (a pet, a mount, another mod's lease) gets the root but no
 hold, and is never taken from them. The game's long stun shows only while the creature's AI runs, so a stun status doesn't stop a creature
-a mod is flying. A player is rooted, since the game has no hold for a player's input yet. Several roots or a
-root with a haste add up: `move-speed` -1 plus +0.5 is still no moving, plus +2 is not. An effect stuns too:
+a mod is flying.
+
+On a **player** (since 1.0.0), `StatusControl.Stun` roots them, plays the game's trap stagger once (about 1.1 s) and
+holds everything in `PlayerActions` (moving, gliding, dodging, building, attacking, casting, blocking and using items)
+until the status ends, however long that is. What they were doing is cut: a swing stops, and a player stunned in the air
+falls. The hold ends when the status runs out or is removed, when the player dies or leaves, when the world is left and
+when the mod unloads. Several stuns share one hold, let go with the last. `Blocks.StatusOn(entity, status).Held` is true
+while it is on. A player on an older Kiln, or with none, is held by the server too, but may see a swing start on their
+own screen, and moving, gliding, dodging and building are only held where their game can hold them (the root still
+stops them walking). This has not been tried in the game yet.
+
+A two-second stun as a status, and an effect that puts it on whoever it hits:
+
+```csharp
+var dazed = Blocks.Define("dazed", new StatusBlock
+{
+    Name = "Dazed", Seconds = 2,
+    Controls = StatusControl.Stun,   // a creature stands still; a player can't move, attack, cast, block or use items
+    StunPlayers = true,              // left out: true in a mod made for mod API 1.0.0, false in a 0.x mod
+});
+Blocks.Define("daze", new EffectBlock { Applies = dazed });
+```
+
+**`StunPlayers`** (`"stunPlayers": true` or `false`, only with `Controls = Stun`) says whether a stun does this. Left out,
+it is true in a mod made for mod API 1.0.0 or later and false in a 0.x mod, which then only roots players as before
+(kiln.log says so).
+
+Several roots or a root with a haste add up: `move-speed` -1 plus +0.5 is still no moving, plus +2 is not. An effect stuns too:
 `Flinch = Flinch.LongStun` (`"flinch": "longStun"`; also `boss`, `trapStun`, `throwIntoAir`) is the game's own hit reaction, with
-no damage a stun that hurts nothing.
+no damage a stun that hurts nothing. On a player (`1_Player`'s `HitReactionBehavior`), `trapStun` runs
+`Player_Hit_Reaction5_TrapStun` (1.1 s), `medium` runs `Player_Hit_Reaction2_Medium` (0.97 s), `heavy` runs
+`Player_Hit_Reaction3_Heavy` (1.6 s), and `longStun` runs the 5.0 s `Enemy_Hit_Reaction_Stun5s_Long` (which is why
+`StatusControl.Stun` uses `TrapStun` on players so short 1–3 s stuns do not overrun into a 5 s sequence).
 
 **Invisible, shelter, break on action** (since 0.2.0-dev.32.37). `Invisible = true` (`"invisible": true`) makes a player who
 has it invisible while it lasts, even on their own screen. The game hides their body, armour and attached effects and mutes
@@ -316,11 +346,12 @@ A stun can say who shrugs it off and how it wears off with use (since 0.2.0-dev.
   (`CreatureRanks.IsElite`, `CreatureTemplate.IsElite`): an enemy template with a word that starts with `Elite`, not an ally's, a
   summon, a weak spot, a deprecated or work-in-progress one. It is a list, not a promise: a mod fixes it for its own creatures
   with `CreatureRanks.AddElite("Enemy_Vukah_*_Hunter")` (one the rule misses) and `CreatureRanks.AddNotElite(...)` (one it
-  catches); `*` is any run of characters, and the entries go with the mod. Immunity and diminishing returns are for creatures: a
-  player who gets the status is rooted for its full time.
-- **`StunDiminish`** (`"stunDiminish": { "window": 15, "factor": 0.5 }`): each stun a creature gets within `Window` seconds of
+  catches); `*` is any run of characters, and the entries go with the mod. Immunity is for creatures: a player is never
+  boss- or elite-immune.
+- **`StunDiminish`** (`"stunDiminish": { "window": 15, "factor": 0.5 }`): each stun a creature (or a player with full
+  player stun enabled, since 1.0.0) gets within `Window` seconds of
   its earlier ones lasts `Factor` times the one before: the status's `Seconds`, then half, then a quarter. Kiln takes the
-  status off when its share is up. A `Factor` of 0 makes it immune after one stun until the window has passed. A creature's
+  status off when its share is up. A `Factor` of 0 makes them immune after one stun until the window has passed. A target's
   stuns of every status with diminishing returns count together; a stun without them neither counts nor is shortened.
 ```jsonc
 "daze": { "name": "Daze", "seconds": 4, "controls": "stun", "stunImmune": "boss", "stunDiminish": { "window": 20, "factor": 0.5 } }
@@ -355,6 +386,67 @@ landed plain hit of the zone and its leech gave back half of what the zone took 
 var thirst = Blocks.Define("thirst", new PerkBlock { Name = "Thirst", Value = "10%", OnHit = [new EffectBlock { Leech = new LeechBlock { Health = 0.1f } }] });
 Blocks.Define("thirsting-staff", new WeaponBlock { Name = "Thirsting Staff", Class = WeaponClass.Staff, Perks = [thirst] });
 ```
+
+### Choosing what hit and kill triggers count (since 1.0)
+The game's own `isEnemy` check returns true for anything without a side, including chests, chairs and barrels, so an
+`OnHit` or `OnKill` perk also fires when a player smashes furniture. Set `Targets` (`TriggerTargets`) on an `OnHitBlock`
+(for `PerkBlock`, `WeaponBlock`, `WandBlock`, `ArmorBlock` and `TalentBlock` `OnHit`/`OnKill`/`OnHitTaken`) or on
+`HitsDealtBlock` (`StatusBlock.OnHitDealt` and `HitDealtOptions.Targets` in `Abilities.OnHitDealtWhile`) to choose what
+counts:
+
+| Value (JSON) | Counts |
+|---|---|
+| `TriggerTargets.All` (`"all"`, default) | Everything the trigger reaches, as before |
+| `TriggerTargets.Creatures` (`"creatures"`) | Creatures, NPCs and players only: entities that carry the game's `Movement` component |
+| `TriggerTargets.Objects` (`"objects"`) | Props and objects only: entities without `Movement` |
+
+Kiln checks `Movement` rather than `Faction`, because traps, nests and training dummies carry a faction even though they
+are not creatures. When `Targets` is `All`, programs compile byte-identically to before (no `kiln.HasMovement` call is
+emitted and no new hook or query runs); when `Creatures` or `Objects` is set, generated `OnHit`/`OnKill` programs call
+Kiln's synchronous native [`kiln.HasMovement`](../services/abilities.md#kilnhasmovement-since-10) and `OnHitDealt` checks
+the same component on the server. It holds across melee swings, projectiles, spells, zone ticks and abilities alike.
+
+What `Movement` classifies (read from the server template data of build 27410843 across all 12,454 templates; **not yet
+tried in a live game**):
+
+| Entity kind | Has `Movement` in game data | Counted as |
+|---|---|---|
+| Players | 4/4 templates (plus player entity-id fast path) | `Creatures` |
+| Enemies and bosses | 552/552 enemy templates, 58/58 boss templates | `Creatures` |
+| Flying creatures | 84/84 flying templates | `Creatures` |
+| Wildlife | 94/94 wildlife templates | `Creatures` |
+| Tamed animals | 59/59 animal templates | `Creatures` |
+| Villagers / living NPCs | 117/117 living NPC templates (shrine and Flame Altar props with NPC metadata lack `Movement`) | `Creatures` (shrines/altars: `Objects`) |
+| Multi-part bosses | Child collider/weakspot parts lack `Movement`, but `OnHit`/`OnKill` (`targetRootEntity`) and `OnHitDealt` (`RootTarget`) check the root boss entity, which has `Movement` | `Creatures` |
+| Training dummies | 0/9 dummy templates (`Faction` + `Destructible`, no `Movement`) | `Objects` |
+
+An entity that is already gone when the trigger is read counts as an object: a broken prop can vanish in the same step, while
+a killed creature leaves its corpse.
+
+Two non-creature helper templates in the game's data (`Prop_Player_Ally_Totem_Ice_AOE` and `2_Player_Building_Spark`)
+also carry `Movement` and classify as `Creatures` if ever hit.
+
+```csharp
+var siphon = Blocks.Define("soul-siphon", new PerkBlock
+{
+    Name = "Soul Siphon", Value = "+30 Mana",
+    OnKill = new OnHitBlock
+    {
+        Targets = TriggerTargets.Creatures,
+        Effects = [new EffectBlock { On = EffectOn.Caster, Restores = Restore.Mana(30) }],
+    },
+});
+```
+```jsonc
+"perks": { "soul-siphon": { "name": "Soul Siphon", "value": "+30 Mana",
+  "onKill": { "targets": "creatures", "effects": [ { "on": "caster", "restores": { "mana": 30 } } ] } } }
+```
+
+**Older Kiln and clients.** Trigger evaluation runs on the server, so vanilla and 0.2.0-dev.33.x clients work unchanged
+against a 1.0 server. A 0.2.0-dev.33.x server refuses `"targets"` in JSON as an unknown field. When
+`abilities.natives.sync` is unavailable at compile time, Kiln logs one warning and compiles the trigger unfiltered so it
+matches all targets as before rather than faulting the program; if `world.concurrent` is off at runtime on a degraded
+build, `kiln.HasMovement` logs a warning and treats non-player entities as objects.
 
 ### Ground-aimed spells (`cast.aim`)
 Since 0.2.0-dev.32.37 `Cast.Aim = CastAim.Ground` (JSON `"cast": { "aim": "ground" }`) gives a spell the game's ground ring, the
@@ -429,6 +521,68 @@ How a spell, a wand's attack or an ability gets there. A spell's staff and a wan
 | `SummonBlock` | `Count` of a `GameTemplates` template in front of the caster, or with `At = PlaceAt.Aim` (since 0.2.0-dev.32.37) side by side at the point the caster aims at, as its children; they go with their caster and `Max` caps them ([Summons: caster, cap and lifetime](#summons-caster-cap-and-lifetime)). `Side` and `Style` ([Summons](#summons-side-and-look)) | `summon` |
 
 All but the projectile find who they reach by a query, as an area does: through walls, with or without a player near. `Affects` picks enemies or friends. `Vfx` shows where it happens. `Homing` (`TurnSpeed`, `SeekRange`, `Delay`) is the game's own homing projectile: it turns toward the enemy an ability aimed at, or what it finds along its aim.
+
+### Area effects hitting props (since 1.0)
+The game's area queries only return entities with a faction, so `AreaBlock`, `AroundBlock`, `ConeBlock`, `ZoneBlock` and
+`BeamBlock` (including channeled beams and eternal twins) leave barrels, crates and furniture untouched by default. Set
+`HitProps` (`PropTargets`) on any of those blocks to also deal the `Damage` of its `Effects` to breakable props inside the shape:
+
+| Value (JSON) | Hits |
+|---|---|
+| `PropTargets.None` (`"none"`, default) | Creatures and players only, unchanged |
+| `PropTargets.Props` (`"props"`) | Breakable props (`Destructible` template) without `SpawnTime`; leaves crops and wild plants alone |
+| `PropTargets.PropsAndPlants` (`"propsAndPlants"`) | Breakable props and breakable `SpawnTime` plants/crops |
+
+```csharp
+Blocks.Define("shatter-nova", new SpellBlock
+{
+    Name = "Shatter Nova",
+    Cast = new CastBlock { ManaCost = 25 },
+    Delivery = new AroundBlock
+    {
+        Radius = 6, HitProps = PropTargets.Props,
+        Effects = [new EffectBlock { Damage = Damage.Blunt(35) with { Wood = 40, Stone = 40 } }],
+    },
+});
+```
+```jsonc
+"delivery": { "type": "around", "radius": 6, "hitProps": "props",
+  "effects": [ { "damage": { "blunt": 35, "wood": 40, "stone": 40 } } ] }
+```
+
+- **What reaches a prop.** The numbers of each effect's `Damage` (`Then` effects included), with its `Knockback` and
+  `Flinch`. Everything else in the list is for creatures: a `Run` native is not asked about props, and shares of maximum
+  health, heals, restores and statuses do nothing to them. An effect's `Chance` is rolled once for all props of the
+  burst, not per prop. A nested `Area` has its own `HitProps`. Effects with `On = EffectOn.Caster` never hit props.
+- **What counts as a prop.** Kiln checks each candidate's template once and caches it: templates with `Destructible` and
+  none of `DamageSusceptibility`, `Faction`, `MiningNode`, `DynamicUpgrade`, `BaseIdComponent`, `InventorySetup` or
+  `Inventory` (and skips props carrying `DisableDestructible`, `InventorySetup` or `Inventory` at runtime). Player
+  storage chests, display racks, weapon stands, armor mannequins and loot chests carry `InventorySetup` and are never
+  targeted, so area spells cannot destroy containers or lose players' items. Harvestable trees, rocks and ore nodes
+  carry `MiningNode` and stay out of area `HitProps` (use `Harvesting` for mining nodes). Breakable plants whose
+  template carries `SpawnTime` are skipped under `PropTargets.Props` and hit under `PropTargets.PropsAndPlants`.
+- **How hits are dealt, protection and work caps.** Programs call [`kiln.AreaProps` and `kiln.AreaPropNext`](../services/abilities.md#kilnareaprops-and-kilnareapropnext-since-10),
+  backed by [`Queries.CollidersInBox`](../services/queries.md#colliders-and-props-since-10) (`queries.collider_volume`)
+  and exact shape filtering (circle, ring, cone, line, ground-following line, beam). Each prop takes at most one hit per
+  server step. Damage runs through the game's own `applyDamage` with the caster as root (after checking `isValidEntity`
+  on caster and target), so vanilla Flame Altar base permissions (`CanEditBase` / `CanEditWorld`) apply to players
+  identically to a melee swing. Before dispatching each hit (including deferred hits), Kiln also checks
+  `Gameplay.Protect` zones and `Gameplay.ProtectObject` rules (`GameplayActions.Break`); for non-player casters
+  (summons, companions, NPCs), Kiln checks Break zones as `Gameplay.Unowned`, active Break protected objects and active
+  (non-abandoned) vanilla Flame Altar bases (`Build.Bases`) so summons cannot bypass base protection.
+- **Per-step cap and deferral.** At most **64 prop hits** are dispatched per server step across all casters and at most
+  **32 merged area bursts** run broad-phase queries per step. Hits beyond 64 in one step, or overlapping hits on a prop
+  already struck in that step, are **deferred to the next step** in FIFO order (up to **512 queued**, expiring after
+  8 steps, re-checked to still stand within 0.5 m and remain unprotected), logging **one warning per world** the first
+  time the cap is reached. Area bursts beyond 32 merged bursts/step (or 256 raw bursts queued before a tick) and
+  deferred hits beyond 512 are **left out**, each logging **one warning per world**.
+- **Not yet tried in a live game.** Template classification, container exclusion, protection checks, work caps and
+  `applyDamage` permission paths are verified from server template/binary data and offline unit tests; live server
+  verification inside another player's base and dense bases is still pending.
+- **Older Kiln and clients.** Prop breaking happens on the server; vanilla and 0.2.0-dev.33.x clients see broken props
+  and drops replicate normally. A 0.2.0-dev.33.x server refuses `"hitProps"` in JSON as an unknown field. When
+  `queries.collider_volume` or `abilities.natives.sync` is unavailable, `HitProps` hits no props and leaves creature
+  targeting unaffected.
 
 ### Zones
 **What a zone's ticks deal.** Every tick runs the zone's `Effects` again with the same numbers: lab (server 27235125, a
@@ -568,7 +722,7 @@ compiles to the same program as before.
 - **`FollowsGround`** (`"followsGround": true`, a line that stays where it is put: no `Moves`, no `FollowsCaster`): each
   stretch of the line (the stretches its VFX copies stand on, one per `VfxSpacing` metres, at most 16) sits on the ground
   under its middle. Its copy stands there, and whom it hits there is measured from there. A line that follows the ground
-  faces level. `MaxGroundOffset` (0.5 to 32 m, default 4) is how far above or below the line Kiln looks for that ground.
+  faces level. `MaxGroundOffset` (default 4; known to work from 0.5 to 32 m, outside that Kiln warns; more than 254.75 m is used as 254.75, because the game's ray ends at 256 m) is how far above or below the line Kiln looks for that ground.
 
 More Spells' Wall of Fire as a wall where the caster aims, on a slope:
 ```json
@@ -998,6 +1152,17 @@ Which thread runs which handler: [events.md](../events.md#which-thread-runs-a-ha
 | Editor and `kiln lint` | The schema, KL201 and KL202 for `clients`, KL314 for names, `E_UNCONNECTED` for hand-written Impact programs |
 | Load | `BlockError` with the block and the field: `block spell bad, cast.manaCost: -1 is less than 0`. A wrong block makes nothing, and the file's other blocks still load. A VFX's fields are checked on a server too; a client's builder also checks what needs its PNGs |
 | Content ready | What the game could not take, by name: `block status x, onApply[0].applies: this game build's data has no status named "0xdeadbeef" (game build 26430625; a newer or older game build may have it)` |
+
+### A broken block is left out, the mod goes on
+Since 0.2.0-dev.33.31 one bad block costs itself and what needs it, and nothing else of the mod:
+
+- In `blocks/*.json`, a block that names a broken one is left out with it. kiln.log has one error line for each cause, with everything that went with it: `blocks: mod: blocks/a.json: block creature fox: ...; left out with it: pet fox-pet`. A pet that only takes a creature over (`alsoTakes`) stays and does without that one.
+- In code, `Blocks.Define` of a block that needs a left-out one, or a creature, body or animation whose cooked files are not there, returns a handle instead of throwing: `handle.LeftOut` says why (null: the block is there), and naming it in another block leaves that one out too. `Guid`, `Id` and `GameName` are the ones the block has when it is there, so an id you keep or compare stays right, but nothing in the game has them now. `Barber.Wear` and `BodyParts.Wear` with such a handle change nothing and return false with one warning; `CreatureHandle.Spawn`, `Routines.Assign` and `Blocks.MovesStatus` throw an `ArgumentException` that names the block and the reason. A `catch (BlockError)` no longer runs for these: ask `LeftOut`. To put something simpler in its place, define the name again: `if (fox.LeftOut != null) fox = Blocks.Define("fox", simpler);`. A second definition of a name that fails leaves the first one in the game. A mistake in the block your code defines still throws `BlockError`. A station, a loot table, a quest, a dialogue, an affix, an affix pool, a creature visual and a knowledge entry have no such handle: defining one still throws.
+- On a player's computer the cook goes on without an animation or body block that fails (a clip that is not in the file, a model it cannot read, a game graph an update changed), and writes why to `assets/cooked/left-out.json`; the line in kiln.log gives that reason. `kiln cook` and `kiln build` in your project fail as before, and so does `kiln cook` on a server.
+
+In a game you join, the server decides which creatures there are. When your game left out one that the server has, you don't see it or see it without its shape or its movement, nothing tells you at the join, and your own kiln.log has the line about the block.
+
+Ids do not move: a block's id follows from the mod and its name. What a save holds of a left-out block is treated as for any block that is not there ([Ids and renames](#ids-and-renames)): items stay as `[Missing: ...]`, a tamed animal's record is kept, and a world is copied before the save that would drop placed things.
 
 ### Values that loaded in 0.2.0-dev.30.6
 

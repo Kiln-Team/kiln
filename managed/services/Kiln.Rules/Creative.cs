@@ -95,7 +95,7 @@ public static partial class Creative
         var now = RulesRuntime.Fresh(player);
         PredictionHistory.AddForHost(HistoryKind.Mode, player, "(creative on)");
         CreativeServer.Push(player);
-        Tell(player, $"Creative mode is on: {Describe(player, now)}. For throwaway or creative worlds: it grants no levels, XP, skill points or unlocks." +
+        Tell(player, $"Creative mode is on: {Describe(player, now)}. For throwaway or creative worlds: turning it on grants no levels, XP or unlocks (taking Skill Point in the menu grants skill points)." +
                      (flame is not null ? " " + flame : ""));
         return new(true, true, $"Creative mode on for {name}: {Describe(player, now, name + "'s")}" +
                                (now.Denied.Count > 0 ? $" (this server's rules.json denies {string.Join(", ", now.Denied)})" : "") +
@@ -409,6 +409,8 @@ public static partial class Creative
         var player = c.Get<Player>("player").Entity;
         var item = c.Get<ItemInfo>("item");
         if (!Creative.IsOn(player)) c.Fail($"{NameOf(player)} is not in creative mode (/creative on {NameOf(player)}).");
+        // whatever is refused without asking the game fails the command: after "Giving…" the one who ran it hears no more
+        if (CreativeTools.GiveRefusal(player, item.Id, count, level, null, upgrades: 0, gemSlot: false, out _) is { } why) c.Fail(why);
         _ = GiveAndTell(player, item.Id, count, level);
         c.Reply($"Giving {count} x {item.Label} to {NameOf(player)}...");
     }
@@ -416,6 +418,7 @@ public static partial class Creative
     private static async Task GiveAndTell(EntityId player, ItemId item, int count, int? level)
     {
         var session = CreativeNet.Session;
+        var name = NameOf(player);  // the continuation may run off the tick thread
         CreativeResult r;
         try
         {
@@ -425,6 +428,9 @@ public static partial class Creative
         {
             r = new CreativeResult(false, false, e.Message);
         }
+        // a refusal that comes after the reply must stand somewhere: the chat line below is lost without a chat or when the
+        // world closes first
+        if (!r.Ok) RulesRuntime.Log(LogLevel.Warn, $"creative: /creative give {count} x {item} for {name} gave nothing: {r.Message}");
         CreativeNet.Post(() => Tell(player, r.Message), session);
     }
 

@@ -48,6 +48,11 @@ struct RegistryLive {
     // The Gate (DESIGN 3.3): mod id -> 1 for a mod built for the Gate (the stage's order rows); a mod not here is generation 0.
     // A live change composes and binds in its mod's generation.
     std::map<std::string, uint8_t> generations;
+    // The mods of side "server": a live change of theirs to a lore note's texts goes to the joining players too.
+    std::set<std::string> server_mods;
+    // Whether this side can give a registry's game entries their own texts (KILN_CAP_REASON_*, else *why): a client whose text
+    // lookup is not hooked refuses a live text edit as it does the start's. A dedicated server holds and sends them.
+    std::function<uint32_t(const std::string&, std::string*)> text_support;
     // start speed (dev.32 round 3): a data-only start's base holds what its edits change (decoded says which fields); prepare
     // gives the whole one at a first use. Its own sections compose over it; sections naming more prepare the whole base first.
     bool partial_base = false;
@@ -60,6 +65,7 @@ struct RegistryLive {
     // boot back-end wrote them (they change only at the next start).
     std::vector<registry::Refusal> pre_refused;
     std::map<registry::FieldRef, registry::FieldOutcome> boot_fields;
+    std::set<std::string> not_read_logged;  // unread fields already logged once during startup
     // The stage's mapping check (refuse_unmapped), run on every reloaded batch.
     std::function<void(registry::Batch*, std::vector<registry::Refusal>*)> check;
     // The GUID of an entry a mod added (S11 sets registry::model::added_guid: UUIDv5 of "registry:<registry>:<kiln id>").
@@ -216,8 +222,11 @@ bool registry_live_build_report();
 // null_reason (review-abil): for a null read, why it is null (an entry without the field; a timing moment every event of which
 // a list edit sets: "every event of this moment is set by a list edit (<mod>)").
 KilnResult registry_live_read(const std::string& registry, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr);
+                              const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr,
+                              size_t limit = SIZE_MAX);
+// An index past the list's end is NOT_FOUND, on an entry without the list INVALID_ARGUMENT; *out then says how many elements it has.
 RegistryLiveStatus registry_live_status();
+uint64_t registry_live_world();  // status().world alone (status walks every change): asked before each stable view's read. Any thread.
 // fix-gate-writes: the refusal rows (n, reason) of the owner's change: the edits its composition left out (none: not its). A client-only
 // field's skip on a server (registry::CLIENT_ONLY_SKIP_REASON) is no refusal and not among them (review-gate-writes).
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle);
@@ -229,7 +238,10 @@ uint64_t registry_live_prepared_builds();
 // whole at each write). registry_live_gate_register hands them to kiln.internal.gate once per process; the number taken.
 std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Schema& schema);
 size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner service, const registry::Schema& schema);
-void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER);
+// packs_follow (try_ready): the world's data packs apply next, and registry_live_apply adopts the front-ends' definitions then, theirs
+// among them, instead of at the begin and again after the packs (about 0.6 s each in a big mod list). Two kinds of start adopt at once, as
+// without it: one whose replayed packages put stand-ins below the packs, and one with a partial base (its adoption may read the whole base).
+void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER, bool packs_follow = false);
 void registry_live_world_stop();
 void registry_live_owner_gone(KilnOwner owner); // notification thread: mark only, never call the game
 // How the live back-end sizes a game type and locates a member (type_size, field_offset; tests replace them).

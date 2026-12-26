@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "../owner_retire.h"
+#include "compass.h"
 #include "text.h"
 
 namespace kmk {
@@ -70,7 +71,8 @@ void copy_field(char* dst, size_t cap, std::string_view s) {
 
 // The spec's own rules (chapter 04 §4.5 schema). nullptr when it is valid; `out` then holds the normalized record (its
 // text still the caller's bytes) and `key` the key.
-const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key) {
+const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted = nullptr) {
+    if (scale_adjusted) *scale_adjusted = false;
     if (!s.surfaces || (s.surfaces & ~kSurfaceBits)) return "surfaces must be a nonzero mask of MAP (1), COMPASS (2) and WORLD (4)";
     if (!valid_identifier(s.key.ptr, s.key.len)) return "key must be 1 to 64 bytes of [A-Za-z0-9_.:-]";
     if (!std::isfinite(s.position.x) || !std::isfinite(s.position.y) || !std::isfinite(s.position.z)) return "position must be finite";
@@ -90,11 +92,28 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
     Record r;
     if (s.size >= offsetof(KilnMarkerSpec, text_style) + sizeof(s.text_style)) r.text_style = s.text_style;
     if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
-    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+    // the appearance tail: 128 bytes up to scale (kiln#427), 136 with map_scale (kiln#330)
+    if (s.size >= offsetof(KilnMarkerSpecEx, scale) + sizeof(float)) {
         const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
-        if ((ex.appearance & ~15u) || ex.reserved) return "unknown appearance flags or reserved";
+        const bool has_map_scale = s.size >= sizeof(KilnMarkerSpecEx);
+        if (ex.appearance & ~63u) return "unknown appearance flags";
+        if (ex.appearance & KILN_MARKER_APPEAR_MAP_SCALE) {
+            if (!has_map_scale) return "APPEAR_MAP_SCALE needs the record with map_scale";
+            r.map_scale = map_scale_of(ex.map_scale);
+        } else if (has_map_scale) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &ex.map_scale, sizeof bits);
+            if (bits) return "map_scale must be 0 without APPEAR_MAP_SCALE";
+        }
         if (ex.shape > 3) return "shape must be diamond, circle, square or none";
         if ((ex.appearance & KILN_MARKER_APPEAR_BAR) && !finite_in(ex.bar, 0, 1)) return "bar must be finite in [0,1]";
+        uint32_t scale_bits = 0;
+        std::memcpy(&scale_bits, &ex.scale, sizeof scale_bits);
+        if (ex.appearance & KILN_MARKER_APPEAR_SCALE) {
+            r.scale = normalize_scale_f(ex.scale, scale_adjusted);
+        } else if (scale_bits != 0) {
+            return "scale must be 0 without APPEAR_SCALE";
+        }
         r.appearance = ex.appearance;
         r.bar = (ex.appearance & KILN_MARKER_APPEAR_BAR) ? ex.bar : 0;
         r.image = ex.image;
@@ -146,7 +165,6 @@ KilnResult Store::bind(KilnOwner owner, KilnStr ns, uint64_t* generation) {
     if (index < ledger_.size()) {
         if (ledger_[index].bound_to) return KILN_ERR_INVALID_ARGUMENT;  // another live owner holds it
     } else {
-        if (ledger_.size() >= kNamespaces) return KILN_ERR_BUFFER_TOO_SMALL;
         ledger_.push_back(LedgerEntry{std::string(name), 0, 0});
     }
     ledger_[index].bound_to = owner;
@@ -310,12 +328,6 @@ KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMar
     LedgerEntry& ledger = ledger_[b->ledger];
     auto it = b->local.find(key);
     if (it != b->local.end() && it->second.same(rec)) return accepted(r, 0);  // identical: nothing to do, no event
-    if (rec.follow && (it == b->local.end() || !it->second.follow) && local_follows_ >= kLocalFollows)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u local markers follow an entity (the most)", kLocalFollows);
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger.ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     const char* why = nullptr;
     std::string_view interned;
     if (!arena_.intern(rec.text, &ledger.text_charged, &interned, &why)) return refuse(r, KILN_MARKER_FULL, "Full: %s", why);
@@ -351,10 +363,6 @@ KilnResult Store::remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* r
     auto it = b->local.find(k);
     if (it == b->local.end()) return refuse(r, KILN_MARKER_NOT_FOUND, "NotFound: '%s' has no local marker '%.*s'", ledger_[b->ledger].ns.c_str(),
                                             static_cast<int>(k.size()), k.data());
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger_[b->ledger].ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     unfollow(it->second);
     b->local.erase(it);
     --local_total_;
@@ -390,10 +398,6 @@ KilnResult Store::clear_local(KilnOwner owner, KilnMarkerResult* r) {
     if (!epochs_[KILN_WORLD_CLIENT].load()) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no client world");
     const uint32_t n = static_cast<uint32_t>(b->local.size());
     if (!n) return accepted(r, 0);
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger_[b->ledger].ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     for (const auto& [k, rec] : b->local) unfollow(rec);
     b->local.clear();
     local_total_ -= n;
@@ -574,7 +578,9 @@ uint64_t Store::text_charged(std::string_view ns) const {
 
 // ---- the link part: shared validation, the server layers' notes, received records (wire v1) -----------------------------
 
-const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key) { return validate(s, out, key); }
+const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted) {
+    return validate(s, out, key, scale_adjusted);
+}
 
 namespace {
 constexpr uint32_t kReceivedRecords = 512;                 // received records on a client
@@ -626,14 +632,6 @@ bool Store::server_change(KilnOwner owner, uint32_t kind, uint32_t audience, uin
         return false;
     }
     if (counted) {
-        if (b->pending >= kPendingPerPublisher) {
-            if (why) *why = "64 changes of this publisher wait for the next server step";
-            return false;
-        }
-        if (pending_[kRoleServer] >= kPendingPerRole) {
-            if (why) *why = "256 marker changes wait for the next server step";
-            return false;
-        }
         ++b->pending;
         ++pending_[kRoleServer];
     }

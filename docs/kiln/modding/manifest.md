@@ -157,6 +157,11 @@ For example, `kiln:worst-map-controls` can declare `greeneye:unlock-map-markers`
 `kiln:worst-map-hd` remains independent, even if the same archive contains all three. The launcher
 does not follow chains or choose between several settings mods for one gameplay mod.
 
+Players see the pair as one mod: in the launcher's Mods list and Pack Studio, and on the Mods page in the game
+(from Kiln 1.0). The row has the gameplay mod's name and version and names both engines, its settings are the
+ones your package declares, and a part that failed to load is named. Settings whose gameplay mod is missing or
+switched off stay their own row and say which mod to turn on.
+
 <a id="joineffects"></a>
 ## What the mod changes when players join (`joinEffects`, since 0.2.0-dev.32.27)
 A mod that writes into every character that joins (Kindred Flame merges the world's shared progression into them), or
@@ -460,7 +465,14 @@ clear "the server runs <mod> <version>: update the mod" (or "the server does not
 A mod needs no code. Without `entryAssembly` (and `entryType`) Kiln.Host loads the folder as a mod with nothing to run: it has
 its id, version, dependencies, side and a place in the load order, a line in the mod list (`kiln/logs/mods.txt`, the launcher's
 `state/mods.json`) and unloads and reloads like any mod. What the folder holds belongs to it: data packs for kiln.content
-(`content/*.json`, [content.md](../services/content.md#data-packs)), assets for kiln.assets.
+(`content/*.json`, [content.md](../services/content.md#data-packs)), assets for kiln.assets (`assets/assets.json`).
+
+The assets are the exception to "unloads and reloads", for a mod with code too: kiln.assets reads `assets/assets.json`
+when the game or the server starts, not when the mod loads. `unload` leaves what the file registered served until the
+restart, `reload` does not read it again (a changed or added entry applies at the next start), and a mod first loaded
+after the start has none of it. The game may already be using what was served, so Kiln does not take it away under a
+running world. What a mod's code registers through `Assets` (`Assets.LoadManifest` too) does come off at unload. (Read
+from the code; not yet seen on a running server.)
 ```jsonc
 // kiln/mods/pack-only/kiln.mod.json, with kiln/mods/pack-only/content/items.json beside it
 { "id": "pack-only", "version": "1.0.0", "apiVersion": "0.2", "side": "both", "clients": "kiln" }

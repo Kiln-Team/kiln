@@ -1715,6 +1715,18 @@ typedef struct KilnUiApi {
      * wheel has all of them ("Beasts: Wolf: Dismiss"). fn's choice is the same index into `items`. A wheel that is open
      * stays as it is. A mod needs this only to choose its own labels or to build a shorter wheel. */
     bool(KILN_CALL* wheel_rings_shown)(void);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, text_strike) + sizeof(void*) and the
+     * pointer). Inside a draw callback. true begins struck-through text on this thread, false ends it; calls nest, and a
+     * false with none open does nothing. While one is open, kiln.ui's text calls (text, text_colored, text_wrapped,
+     * text_disabled, draw_text, draw_text_in), kiln.ui.theme's text and kiln.render's text and game_text put a bar through
+     * each line they draw, in the text's colour, wrapped lines too. Labels of widgets (buttons, tabs, titles) are not
+     * struck. Measuring is unchanged. What a drawing left open is ended with it. */
+    void(KILN_CALL* text_strike)(bool on);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, outer_window_rect) + sizeof(void*)
+     * and the pointer). Inside a draw callback: position and size, in overlay pixels, of the window being drawn. Inside a
+     * child region (begin_child, a scrolling table) it is the window that holds it, where window_rect gives the region; a
+     * popup is its own window. Zeros outside a draw callback. */
+    void(KILN_CALL* outer_window_rect)(float* x, float* y, float* width, float* height);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name
@@ -1765,9 +1777,12 @@ typedef struct KilnUiTickApi {
  *    (KILN_ERR_NOT_FOUND); before, it (and -1 after a Kiln tab) went into the game's last tab. Recipes listed in a Kiln
  *    subcategory are not also placed automatically.
  *  - tab_add: a new tab (icon copied from the game's tab `icon_from`, -1 = the game's last) holding one unnamed
- *    subcategory with `recipes` (the game heads an unnamed list "Unassorted", as the first list of its own tabs). Since
- *    0.2.0-dev.33.23 a Kiln tab gets one list per subcategory added to it, and a tab with no recipes of its own and at
- *    least one subcategory shows only its subcategories (so every list has a heading).
+ *    subcategory with `recipes`, its first. The game knows a tab's first list by its place and never reads its label:
+ *    it heads it "Unassorted", or with the tab's name alone when the tab has no other list; a list with no recipe to show
+ *    gets no heading (read in the game's code, not yet seen in a running game). Since 0.2.0-dev.33.23 a Kiln tab gets
+ *    one list per subcategory added to it. The unnamed list stays in front of them even without recipes, so that each
+ *    of them has its own heading; an empty one takes none of the menu's subcategory count, and `tabs` leaves it out
+ *    when the tab has subcategories.
  *  - set_add_to (v2): set_add into the Kiln tab `tab` (a handle tab_add gave), wherever it sits; removing that tab
  *    removes it too. KILN_ERR_NOT_FOUND: `tab` is not a tab of tab_add (or was removed).
  *  - remove(tab) takes the subcategories in that tab (set_add_to, and -1 after it) along; when one is another owner's,

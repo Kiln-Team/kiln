@@ -143,6 +143,7 @@ bool ensure_layout() {
     need(take("keen::RenderModel", "meshes", &l.meshes, 8), "keen::RenderModel.meshes");
     need(take("keen::RenderModel", "lods", &l.lods, 8), "keen::RenderModel.lods");
     need(take("keen::RenderModel", "hierarchy", &l.hierarchy, 16), "keen::RenderModel.hierarchy");
+    if (!take("keen::RenderModel", "jointCount", &l.joint_count, 2) || l.joint_count + 2 > l.model_size) l.joint_count = 0;
     need(take("keen::RenderModelMesh", "materialIndex", &l.mesh_material, 4), "keen::RenderModelMesh.materialIndex");
     need(take("keen::RenderModelMesh", "vertexCount", &l.mesh_vertex_count, 4), "keen::RenderModelMesh.vertexCount");
     need(take("keen::RenderModelMesh", "indexCount", &l.mesh_index_count, 4), "keen::RenderModelMesh.indexCount");
@@ -245,6 +246,30 @@ void model_data(KilnModelDescriptor* out) {
         return;
     }
     read_model(copy.data(), copy.size(), l, out);
+}
+
+// The facts of a RenderModel's bytes the game has not loaded: kiln.vfx judges a mod's own cooked file with it at start.
+KilnResult KILN_CALL t_describe(const void* bytes, size_t len, KilnModelDescriptor* out) {
+    if (!bytes || !out || out->size < sizeof(KilnModelDescriptor)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    if (!ensure_layout()) {
+        out->reason = g_layout_state.load() == 2 ? KILN_MODEL_REASON_LAYOUT : KILN_MODEL_REASON_NOT_READY;
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (len > kMaxModelBytes) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return KILN_OK;
+    }
+    ModelLayout l;
+    {
+        std::lock_guard lock(g_mu);
+        l = g_layout;
+    }
+    out->flags |= KILN_MODEL_HAS_MODEL;
+    read_model(static_cast<const uint8_t*>(bytes), len, l, out);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {
@@ -411,7 +436,7 @@ KilnResult KILN_CALL t_status(KilnModelRefStatus* out) {
     return KILN_OK;
 }
 
-const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION}, &t_resolve, &t_generation, &t_status};
+const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION}, &t_resolve, &t_generation, &t_status, &t_describe};
 
 }  // namespace
 
@@ -432,7 +457,7 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
         ref.kind = KILN_MODEL_REF_PROP;
         std::memcpy(ref.key, template_name.ptr, template_name.len);
     }
-    if (!g_api || !g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (mods_world(g_api) == KILN_WORLD_KINDS) return KILN_ERR_WRONG_THREAD;
     KilnModelDescriptor model{};
     model.size = sizeof model;
     const auto rc = t_resolve(&ref, &model);
@@ -446,6 +471,13 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
     std::memcpy(out->local_min, model.local_min, sizeof out->local_min);
     std::memcpy(out->local_max, model.local_max, sizeof out->local_max);
     return KILN_OK;
+}
+
+uint32_t mods_world(const KilnApi* api) {
+    if (!api) return KILN_WORLD_KINDS;
+    if (api->server_world && api->server_world())
+        return api->on_tick_thread && api->on_tick_thread() ? KILN_WORLD_SERVER : KILN_WORLD_KINDS;
+    return api->on_world_thread && api->on_world_thread(KILN_WORLD_CLIENT) ? KILN_WORLD_CLIENT : KILN_WORLD_KINDS;
 }
 
 KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {
@@ -465,13 +497,16 @@ KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]) 
     return KILN_OK;
 }
 
-KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]) {
+KilnResult skeleton(const uint8_t model_guid[16], Skeleton* out) {
     std::vector<uint8_t> copy;
     ModelLayout l;
     const uint32_t reason = model_bytes(model_guid, &copy, &l);
     if (reason == KILN_MODEL_REASON_MODEL_MISSING) return KILN_ERR_NOT_FOUND;
     if (reason != KILN_MODEL_REASON_NONE || !l.ok() || copy.size() < l.model_size) return KILN_ERR_UNAVAILABLE;
-    std::memcpy(out, copy.data() + l.hierarchy, 16);
+    std::memcpy(out->guid, copy.data() + l.hierarchy, 16);
+    uint16_t joints = 0;
+    if (l.joint_count) std::memcpy(&joints, copy.data() + l.joint_count, sizeof joints);
+    out->joints = l.joint_count ? joints : -1;
     return KILN_OK;
 }
 

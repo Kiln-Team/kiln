@@ -126,6 +126,28 @@ Events.On<ItemsReceivedEvent>(e =>
 - Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
   [services/items.md](../services/items.md#replacing-an-item-since-020-dev3211).
 
+### Replacing a whole stack (since 1.0)
+A timer that turns one item into another (food that spoils, ore that rusts) used to `TakeSlot` the stack and then `Give` the
+new one: two transactions, and the player may eat from the stack in between, or the give finds no room after the take. Do it
+in one call: the slot as you read it, the new item and its count.
+
+```csharp
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);   // all of it, if it is still all there
+```
+
+- It runs at the next step in one transaction: the whole stack goes and the new item comes, in that slot first and then in
+  empty slots (never on top of other stacks), or nothing happens. `SlotChanged` when the slot holds another item or another
+  count by then (read it again next time); `NoRoom` when the new count does not fit, with the old stack still there.
+- Plain stacks only: a slot with gear in it is `Invalid`, use `Items.Replace` for one piece of gear. For part of a stack,
+  `Take` and `Give` stay the way.
+- The new item's `ItemsReceivedEvent` is a give's (`Created`, your mod), with no `Replaces`: a plain stack has no ref.
+- Check `Items.StackReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it, and give the old stack
+  back if the give fails). Kiln.TestKit's fake inventory runs it too. Reference:
+  [services/items.md](../services/items.md#replacing-a-stack-since-10).
+
 ### Checked moves
 
 `Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked
@@ -160,6 +182,35 @@ if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player 
   Kiln builds against an older MDK, finds `CheckedMovesAvailable` and `MoveChecked` by reflection and takes a missing
   member as false, as Flamebound Ledger does.
 - The test kit does not model moves: offline, `CheckedMovesAvailable` is false and `MoveChecked` is `Unavailable`.
+
+### One item between a player and a chest
+
+Since 1.0, on the server tick, use `Items.MayAccessChest(actor, chest, checkLocks)` for a chest in either direction.
+Only `Allowed` means yes. Use `Answer` in code and `Reason` for the player. Pass `checkLocks: true` to count an
+`InteractionLock`, including one your mod added. Pass false to handle locks yourself. The read never pays a lock.
+
+Here `actor` is a `Player`, `chest` is an `EntityId`, and `coatSlot` and `bagSlot` are the two selected `SlotId`s.
+Keep the **same** refs and slots from when you showed the choice if the player replies later.
+
+```csharp
+if (!Items.Available || !Capabilities.Is(Items.InventoryKindsCapability)) return;
+if (!Capabilities.Is("items.move")) return;
+var access = Items.MayAccessChest(actor, chest, checkLocks: true);
+if (!access.Allowed || !access.Chest.HasSerial) return;  // show access.Reason, or wait for a serial
+var owner = ((PlayerRef)actor).Entity;
+var coat = Items.Read(chest)?.Slots.FirstOrDefault(s => s.Slot == coatSlot && s.IsGear);
+var bag = Items.Read(actor.Entity)?.Slots.FirstOrDefault(s => s.Slot == bagSlot && s.IsEmpty);
+if (coat is null || bag is null) return;
+MoveResult result = await Items.MoveChestItem(actor, access.Chest, coat, owner, bag);
+if (!result.Succeeded) { /* show result.Message and refresh both inventories on the next tick */ }
+```
+
+To hide this choice on older runtimes, check `Items.ChestMovesAvailable`. To put the coat back, take a fresh
+read and reverse the two owner and slot pairs. The move checks the login, the
+group's inventory right, the chest's life and storage type, and both slot contents in one transaction. It moves
+exactly one item into the selected slot or leaves both inventories alone. It does **not** check the interaction
+lock again. Your mod chooses which chests are in reach and which base or other restrictions to apply.
+See [chest access and moves](../services/items.md#chest-access-and-moves) for refusals and older versions.
 
 ### Moves within one owner
 
@@ -669,7 +720,8 @@ items themselves (`InstanceData`), and build a fresh set from what the player ha
 ## Extra equipment slots
 
 Use `Items.RegisterEquipmentSlot` for one item the player wears, such as a charm or a second ring. Kiln draws
-the slot on the Character tab and shows matching backpack items below it. The server mod declares the slot once
+the slot on the Character tab: in a panel with the matching backpack items below it, or, for a player who uses the
+full-screen Equipment Manager, as a box beside the game's own. The server mod declares the slot once
 during `OnLoad`. Here `charm` is the `ItemId` supplied by your mod's item definition.
 
 ```csharp
@@ -720,6 +772,15 @@ private void RegisterCharm(ItemId charm)
   The panel stands at the left edge of the screen, in the empty strip beside the game's Character page, as wide as
   that strip allows (on a game UI drawn too large for one: the lower left corner).
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
+- Players can choose the full-screen Equipment Manager instead of this panel ([the player's setting](../ui.md#the-players-setting),
+  off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
+  nothing extra for it.
+- With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
+  slot grid left of its tool and ring slots. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
+  A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
+  many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there
+  is none, and the page's button and key still open it. A box makes way for the game's item tooltip.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and
   takes one 8-slot page of the 1024 slots all mods' storages share (128 pages; the Character sheet displays up to 32

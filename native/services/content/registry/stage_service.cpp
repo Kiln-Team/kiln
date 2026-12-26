@@ -44,6 +44,7 @@
 #include "services/kiln_gate_actions.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_launch.h"
+#include "services/kiln_progress.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
@@ -53,6 +54,9 @@
 #include "status_fill.h"
 #include "../../assets/kiln_assets_internal.h"
 #include "game_texts.h"
+#include "base_early.h"
+#include "base_parts.h"
+#include "base_progress_view.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -168,27 +172,30 @@ void pin_whole_served_bases() {
     }
 }
 
-bool write_whole(const fs::path& p, const std::string& text) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-    fs::path tmp = p;
-    tmp += u8".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
-        if (!f) return false;
-    }
-    if (!MoveFileExW(tmp.wstring().c_str(), p.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        fs::remove(tmp, ec);
-        return false;
-    }
+// Every resource of a type as kiln.assets lists it, without what Kiln itself serves as new.
+bool list_game_resources(uint32_t type, std::vector<KilnAssetKey>* out) {
+    const KilnAssetsApi* a = assets();
+    if (!a) return false;
+    size_t n = 0;
+    if (a->resource_list(type, nullptr, 0, &n) != KILN_OK && n == 0) return n == 0;
+    out->resize(n);
+    size_t got = 0;
+    if (a->resource_list(type, out->data(), out->size(), &got) != KILN_OK) return false;
+    out->resize(std::min(got, out->size()));
+    // kiln#198: a drop table kiln.assets serves as new is a mod's added entry (an earlier start of the process put it), never a
+    // game table of the base
+    if (type == kDropTableResourceType)
+        std::erase_if(*out, [a](const KilnAssetKey& k) { return !drop_table_listed(a, k); });
     return true;
 }
+
+bool write_whole(const fs::path& p, const std::string& text) {
+    return base_parts::write_file_atomic(p, text);
+}
 std::optional<std::string> read_whole(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return std::nullopt;
-    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::string out;
+    if (!base_parts::read_file_shared(p, &out)) return std::nullopt;
+    return out;
 }
 fs::path data_root() { return u8(data_dir()) / u8"content" / u8"registry"; }
 // The thread that makes live registry reports' JSON and state/registry.json (Env.post_report). Never destroyed, as the
@@ -593,21 +600,7 @@ Env make_env() {
         v.restart(); // each owned source is a new read generation; the prior stage/ledger source may be released
         pristine_view().restart();
         if (!v.ready(why)) return nullptr;
-        return model::live_source(pristine_view(), [](uint32_t type, std::vector<KilnAssetKey>* out) {
-            const KilnAssetsApi* a = assets();
-            if (!a) return false;
-            size_t n = 0;
-            if (a->resource_list(type, nullptr, 0, &n) != KILN_OK && n == 0) return n == 0;
-            out->resize(n);
-            size_t got = 0;
-            if (a->resource_list(type, out->data(), out->size(), &got) != KILN_OK) return false;
-            out->resize(std::min(got, out->size()));
-            // kiln#198: a drop table kiln.assets serves as new is a mod's added entry (an earlier start of the process put it), never a
-            // game table of the base
-            if (type == kDropTableResourceType)
-                std::erase_if(*out, [a](const KilnAssetKey& k) { return !drop_table_listed(a, k); });
-            return true;
-        });
+        return model::live_source(pristine_view(), &list_game_resources);
     };
     const std::string side = e.side, exe = e.exe_sha256;
     e.regmap = [side, exe](map::RegMap* out, std::vector<std::string>* errs) {
@@ -713,6 +706,57 @@ Env make_env() {
         else if (level == 1) LOGW("%s", line.c_str());
         else if (level < 0) LOGD("%s", line.c_str());
         else LOGI("%s", line.c_str());
+    };
+    const bool is_client = e.side == "client";
+    e.observe_decode = [is_client]() -> std::shared_ptr<void> {
+        const auto* prog = g_api && g_api->service ? static_cast<const KilnProgressApi*>(
+            g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1)) : nullptr;
+        const bool has_v1 = prog && prog->header.size >= offsetof(KilnProgressApi, step) &&
+                            prog->begin && prog->update && prog->end;
+        const bool has_v2 = prog && prog->header.size >= offsetof(KilnProgressApi, mark) + sizeof(void*) &&
+                            prog->step;
+        auto active_step = std::make_shared<std::string>();
+        base_progress_view::DecodeObserver::Callbacks cbs;
+        cbs.langid = GetUserDefaultUILanguage();
+        cbs.read_snapshot = [] { return base_progress::decode_progress().snapshot(); };
+        if (has_v1) {
+            cbs.window_begin = [prog](const std::string& title) -> uint64_t {
+                return prog->begin(KilnStr{title.data(), title.size()});
+            };
+            cbs.window_update = [prog](uint64_t task, const std::string& text, uint64_t done, uint64_t total) {
+                prog->update(task, KilnStr{text.data(), text.size()}, done, total);
+            };
+            cbs.window_end = [prog](uint64_t task) { prog->end(task); };
+        }
+        if (has_v2) {
+            cbs.progress_step = [prog, active_step](const std::string& label, const std::string& detail) {
+                const KilnStr l{label.data(), label.size()};
+                const KilnStr d{detail.data(), detail.size()};
+                if (!active_step->empty()) {
+                    prog->step(KilnStr{active_step->data(), active_step->size()}, l, d, 0, 0);
+                    return;
+                }
+                if (prog->step(KilnStr{"mods", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "mods";
+                } else if (prog->step(KilnStr{"game", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "game";
+                }
+            };
+            cbs.progress_restore = [prog, active_step, is_client]() {
+                if (*active_step == "mods") {
+                    const char* lbl = "Waiting for the game to load the mods";
+                    const char* det = is_client ? "they load in the game's first menu frame" : "they load at the server world's first step";
+                    prog->step(KilnStr{"mods", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{det, std::strlen(det)}, 0, 0);
+                } else if (*active_step == "game") {
+                    const char* lbl = is_client ? "The game is loading its main menu" : "The server is starting its world";
+                    prog->step(KilnStr{"game", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{"", 0}, 0, 0);
+                }
+            };
+        }
+        cbs.log = [](const std::string& line) { LOGI("registry: %s", line.c_str()); };
+        auto obs = std::make_shared<base_progress_view::DecodeObserver>(std::move(cbs));
+        obs->start();
+        return obs;
     };
     return e;
 }
@@ -957,10 +1001,16 @@ KilnResult KILN_CALL t_set_names(KilnOwner owner, KilnRegistryNameFn fn, void* u
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_decode_progress(KilnRegistryDecodeProgress* out) {
+    return base_progress_view::fill_decode_progress(base_progress::decode_progress().snapshot(), out);
+}
+
 const KilnRegistryApi kTable = {
     {sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION},
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
     &t_set_names,  // since 0.2.0-dev.32 (96 bytes)
+    &kc::nc_lore_texts_api,  // since 0.2.0-dev.33.30 (104 bytes)
+    &t_decode_progress,  // since 1.0 (112 bytes)
 };
 
 // The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate
@@ -1183,6 +1233,19 @@ void look_for_other_hooks(bool force) {
     runner().set_hook_lines(std::move(lines));
 }
 
+// The lore notes for the text lookup and LoreNotes (newcontent.cpp): a reading of their own on the caller's thread, one at a
+// time (newcontent holds its catalog lock), its copies dropped when it returns. The view is kept: kiln.assets holds its
+// readiness callback.
+bool read_lore_notes(const map::Aliases& aliases, std::vector<LoreNote>* out, std::string* why) {
+    static kiln::boot_view::LiveView& v = *new kiln::boot_view::LiveView([]() -> const KilnAssetsApi* { return assets(); });
+    v.restart();
+    if (!v.ready(why)) return false;
+    const auto source = model::live_source(v, &list_game_resources);
+    const bool ok = model::lore_notes(*source, aliases, out, nullptr, nullptr, why);
+    source->release();
+    return ok;
+}
+
 // 0.2.0-dev.33.3 F: the composed game entries' own texts go to kiln.content
 // (nc_registry_game_texts), which gives each listed entry's record a text tag of its own on the client world; what this side
 // cannot do is refused by name (each mod that gave a text) and leaves the plan's texts.
@@ -1208,6 +1271,9 @@ GameTextCatalog entry_text_catalog(const std::map<std::string, uint32_t>& nums, 
 
 void hand_game_texts(RegistryLive& in, const LiveHandoff& h) {
     Result* result = &in.result;
+    // a build's pinned lore ids (none today) hold in the text lookup as in the registry
+    if (const map::Aliases& aliases = in.regmap->build.aliases; !aliases.pinned.empty() || !aliases.removed.empty())
+        nc_lore_source([aliases](std::vector<LoreNote>* out, std::string* why) { return read_lore_notes(aliases, out, why); });
     const bool any = h.can_receive_item_texts || h.can_receive_perk_texts || h.can_receive_buff_texts;
     if (any) {
         const bool items = h.can_receive_item_texts, perks = h.can_receive_perk_texts, buffs = h.can_receive_buff_texts;
@@ -1309,6 +1375,7 @@ void hooks_tick() {
 }
 
 void flush_reports() {
+    base_early::global_early_reader().cancel_and_wait(std::chrono::milliseconds(500));
     if (!live_report_builder().flush(std::chrono::milliseconds(1000)))
         LOGW("registry: a live report was still being built at exit (gave up after 1 s)");
     if (!report_writer().flush(std::chrono::milliseconds(2000)))
@@ -1331,6 +1398,14 @@ void bind_service() {
     if (cleanup != KILN_OK) {
         LOGE("registry: owner-retiring notification unavailable (rc %d): the registry service was not registered", cleanup);
         return;  // never retain callbacks into mods without their owner's cleanup
+    }
+    // B3: start reading and parsing the last KBC1 base cache file on a background thread now, beside game init.
+    // Skip if reflection/items are unavailable on this build (stage never decodes without them).
+    if (E.items && E.reflection) {
+        if (const std::string dd = data_dir(); !dd.empty()) {
+            const char* side = (g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT) ? "client" : "server";
+            base_early::global_early_reader().start(u8(dd) / u8"content" / u8"registry", {}, {}, side);
+        }
     }
     static const boothook::Hooks hooks{
         [](const std::vector<boothook::OldDoc>& docs) {
@@ -1423,6 +1498,7 @@ void bind_service() {
     };
     limits::bind(std::move(lenv));
     model::set_hook_values(&limits::base_value);
+    nc_lore_source([](std::vector<LoreNote>* out, std::string* why) { return read_lore_notes({}, out, why); });
     boothook::set(&hooks);
     // the live back-end (registry_live.cpp, S9): now and worldLoad fields as store layers at each world load
     runner().set_live([](const LiveHandoff& h) {
@@ -1436,6 +1512,10 @@ void bind_service() {
         in.old = *h.old;
         in.mods = *h.inputs;
         if (h.generations) in.generations = *h.generations;
+        if (h.sides)
+            for (const auto& [mod, side] : *h.sides)
+                if (side == "server") in.server_mods.insert(mod);
+        in.text_support = &nc_registry_game_text_reason;
         in.partial_base = h.partial_base;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
@@ -1465,6 +1545,7 @@ void bind_service() {
         in.publish_visibility = &nc_registry_publish_visibility;
         if (h.pre_refused) in.pre_refused = *h.pre_refused;
         if (h.boot_fields) in.boot_fields = *h.boot_fields;
+        if (h.not_read_logged) in.not_read_logged = *h.not_read_logged;
         in.check = h.check;
         in.report = h.report;
         in.changed = h.changed;

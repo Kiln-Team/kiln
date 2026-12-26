@@ -140,6 +140,14 @@ internal static unsafe class GameDataSectionStarter
     }
 
     private static bool _blocksStarted;
+    private static bool _initialBlocksChecked;
+
+    private static void FinishContentStep()
+    {
+        // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
+        if (StartProgress.Step("content") == StartProgress.Ok)
+            StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+    }
 
     // A data-only mod's blocks/*.json: nothing else would load Kiln.Blocks for it.
     internal static void StartBlocks()
@@ -150,22 +158,38 @@ internal static unsafe class GameDataSectionStarter
         {
             var t = Type.GetType("Kiln.BlocksStartup, Kiln.Blocks");
             if (t != null) RuntimeHelpers.RunClassConstructor(t.TypeHandle);
-            // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
-            else if (StartProgress.Step("content") == StartProgress.Ok) StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+            else FinishContentStep();
             Backend.Current.Log(0, t != null ? LogLevel.Info : LogLevel.Warn, t != null
                 ? "Kiln.Content: started Kiln.Blocks for a mod's blocks/ folder"
                 : "Kiln.Content: a mod has a blocks/ folder and Kiln.Blocks is not installed");
         }
         catch (Exception e)
         {
+            FinishContentStep();
             try { Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Content: starting Kiln.Blocks: {e.Message}"); } catch { }
         }
     }
 
+    internal static void ResetForTests()
+    {
+        _blocksStarted = false;
+        _initialBlocksChecked = false;
+        Tried.Clear();
+    }
+
     internal static void Tick(ulong step)
     {
-        // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
-        if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
+        // Check once immediately after Mods.LoadAll finishes — even on client main-menu ticks whose step starts at
+        // MenuStepBase (1UL << 40), which previously missed `step < 2000` and waited up to 250 steps (~12 s) before
+        // starting Kiln.Blocks and advancing progress.json to "ready". Keep the early world-step check (`step < 2000 &&
+        // step % 10 == 7`) for server-only blocks mods loaded when a client starts a hosted world after the main-menu
+        // check found none, and keep the 250-step poll for mods hot-loaded later.
+        if (!_blocksStarted && ((!_initialBlocksChecked && Lifecycle.ModsLoaded) ||
+            (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded) || step % 250 == 17))
+        {
+            if (Lifecycle.ModsLoaded) _initialBlocksChecked = true;
+            StartBlocks();
+        }
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
         var table = GameDataNative.Waiting(Content.GD);
         if (table == null) return;
@@ -1290,6 +1314,11 @@ public sealed class GameDataClone
     /// <summary>Perks, buffs: texts per language key ("en", "de", "pt-BR"; "*" = every language).</summary>
     public Dictionary<string, GameDataTexts> Texts { get; init; } = new();
 
+    /// <summary>Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time
+    /// (the data pack's <c>"addEvents"</c>). What is added when the clone is first built stays for this run of the game;
+    /// each entry's <see cref="GameDataEventCopy.Fields"/> can be redefined. Since 1.0.0.</summary>
+    public List<GameDataEventCopy> AddEvents { get; init; } = new();
+
     /// <summary>The clone as the data pack's <c>"add"</c> object.</summary>
     public JsonObject ToJson()
     {
@@ -1319,6 +1348,8 @@ public sealed class GameDataClone
             o["growArrays"] = ga;
         }
         if (StartsOnGround) o["startsOnGround"] = true;
+        if (AddEvents is { Count: > 0 })
+            o["addEvents"] = new JsonArray(AddEvents.Select(e => (JsonNode?)e.ToJson()).ToArray());
         if (!string.IsNullOrEmpty(DisplayName)) o["displayName"] = DisplayName;
         if (!string.IsNullOrEmpty(Description)) o["description"] = Description;
         if (Texts is { Count: > 0 })
@@ -1332,6 +1363,53 @@ public sealed class GameDataClone
                 t[lang] = e;
             }
             o["texts"] = t;
+        }
+        return o;
+    }
+}
+
+/// <summary>
+/// One event a sequence clone gets (<see cref="GameDataClone.AddEvents"/>): a copy of an event of the game, or of another
+/// sequence clone, with everything hanging on it (its lists, strings and references). An event is not made from nothing:
+/// name one that exists, then change what should differ with <see cref="Fields"/>. Since 1.0.0.
+/// </summary>
+public sealed class GameDataEventCopy
+{
+    /// <summary>The event to copy: its type, and which of that type counted from 0 (<c>"SpawnImpact#1"</c>;
+    /// <c>"SpawnImpact"</c> is the first).</summary>
+    public required string Event { get; init; }
+
+    /// <summary>The sub-sequence to copy it from: a name, a sequence's GUID, <c>"&lt;guid&gt;#k"</c>,
+    /// <c>"item:&lt;name&gt;"</c> (the sequence that item casts), another clone's name. Null: the clone's base, the same
+    /// sub-sequence as <see cref="SubSequence"/>.</summary>
+    public string? From { get; init; }
+
+    /// <summary>When it happens, counted from the sub-sequence's start. Null: when the copied event happens.</summary>
+    public TimeSpan? Time { get; init; }
+
+    /// <summary>The clone's sub-sequence it goes into, counted from 0.</summary>
+    public int SubSequence { get; init; }
+
+    /// <summary>Makes the sub-sequence longer when the event would end after it. Without this, a time past the end is
+    /// refused.</summary>
+    public bool Extend { get; init; }
+
+    /// <summary>Values inside the copied event, by path (<c>"duration"</c>, <c>"scaleMod.z"</c>), as a data pack writes
+    /// them. The paths are the names <c>Content.Sequences.Get(name)!.GetJson("events")</c> shows.</summary>
+    public Dictionary<string, JsonNode?> Fields { get; init; } = new();
+
+    internal JsonObject ToJson()
+    {
+        var o = new JsonObject { ["event"] = Event };
+        if (From is not null) o["from"] = From;
+        if (Time is { } t) o["time"] = t.TotalSeconds;
+        if (SubSequence != 0) o["subSequence"] = SubSequence;
+        if (Extend) o["extend"] = true;
+        if (Fields is { Count: > 0 })
+        {
+            var f = new JsonObject();
+            foreach (var (k, v) in Fields) f[k] = v?.DeepClone();
+            o["fields"] = f;
         }
         return o;
     }
@@ -1418,7 +1496,8 @@ internal static unsafe partial class GameDataMissing
         public DateTime LastSeen { get; set; }
     }
 
-    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable (~50 s at 60 Hz).</summary>
+    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable. In steps, not time:
+    /// 50 s with players, two minutes on an empty server, where less changes.</summary>
     internal const ulong SafetyPassEverySteps = 3000;
 
     private readonly struct ProbeState(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
@@ -1630,10 +1709,12 @@ internal static unsafe partial class GameDataMissing
 
     /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines
     /// and has none yet.</summary>
-    internal static void BeforeLoad(Record rec)
+    /// <param name="waitForMods">Leave out what a loaded mod had in the world and has not defined yet.</param>
+    /// <returns>Something was left out so: <see cref="StandInForLoadedMods"/> is due before the game reads the save.</returns>
+    internal static bool BeforeLoad(Record rec, bool waitForMods)
     {
-        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return;
-        StandInPlaced(rec, defs);
+        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return false;
+        var waits = StandInPlaced(rec, defs, waitForMods ? ForWhom.ModsNotLoaded : ForWhom.All);
         var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
         var todo = new List<(Guid Guid, SeenClone Seen)>();
         foreach (var (g, seen) in rec.Clones)
@@ -1641,6 +1722,7 @@ internal static unsafe partial class GameDataMissing
         var before = _placed.Count;
         PlaceAll(todo);
         if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        return waits;
     }
 
     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
@@ -1681,6 +1763,7 @@ internal static unsafe partial class GameDataMissing
                 _lastCount = -1;
                 _lastSignature = 0;
                 _placed.Clear();
+                ClearUnsure();
                 var byGuid = new Dictionary<Guid, GameDataDefinition>();
                 foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
                 var todo = new List<(Guid Guid, SeenClone Seen)>();
@@ -1724,6 +1807,14 @@ internal static unsafe partial class GameDataMissing
         if (step % 25 == 5 && HasServerWorld) MissingStandIns.Listen();
         try
         {
+            if (_handle != 0 && !Kiln.Client.IsClient) MissingStandIns.Tick();
+        }
+        catch (Exception e)
+        {
+            Log(LogLevel.Error, $"stand-ins for the world's placed things failed: {e}");
+        }
+        try
+        {
             PlacedTick(step);
         }
         catch (Exception e)
@@ -1750,7 +1841,7 @@ internal static unsafe partial class GameDataMissing
             }
             if (_world == null) return;
             dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
-            var unsure = _unsure && _unsureTries++ < 5;  // kiln.spawn's template list was read before these were in the game
+            var unsure = ShouldRetryUnsure(out var unsureRetry);  // kiln.spawn's template list was read before these were in the game
             dirty |= unsure;
             var probe = ReadProbe(true, in status);
             var last = _lastProbe;
@@ -1764,7 +1855,10 @@ internal static unsafe partial class GameDataMissing
             }
             var sig = RecordableSignature(defs, out var count);
             if (unsure || count != _lastCount || sig != _lastSignature)
+            {
+                NoteUnsureRetry(unsureRetry);
                 Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            }
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch (Exception e)
@@ -1817,7 +1911,7 @@ internal static unsafe partial class GameDataMissing
         return h;
     }
 
-    private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs)
+    private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs, bool saving = false)
     {
         var now = DateTime.UtcNow;
         var added = 0;
@@ -1826,7 +1920,7 @@ internal static unsafe partial class GameDataMissing
         var placed = 0;
         _updated = rec;
         _live.Clear();
-        _unsure = false;
+        BeginUnsure();
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
@@ -1836,7 +1930,7 @@ internal static unsafe partial class GameDataMissing
             unchecked { sig += EntryHash(d); }
             if (placeable)
             {
-                placed += UpdatePlaced(rec, d, defs, now);
+                placed += UpdatePlaced(rec, d, defs, now, saving);
                 continue;
             }
             var key = d.Guid.ToString("D");
@@ -1854,6 +1948,7 @@ internal static unsafe partial class GameDataMissing
             s.DisplayName = DisplayOf(d.DefinitionJson);
             s.LastSeen = now;
         }
+        FinishUnsure();
         _lastCount = count;
         _lastSignature = sig;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new perk / buff clone(s) recorded ({rec.Clones.Count} in all): kept as placeholders if their mod goes away");

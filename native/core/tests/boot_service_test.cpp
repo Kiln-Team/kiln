@@ -266,6 +266,7 @@ KilnResult KILN_CALL fake_prepare(void* user, const KilnBootPrepareInputV1* in, 
 
 void reset_boot() {
     using namespace kiln::boot_svc;
+    g_snapshot_check.finish();
     g_decided = g_deferred = g_bound = false;
     g_why.clear();
     g_boot_mods.clear();
@@ -284,6 +285,8 @@ void reset_boot() {
         delete r;
     }
     g_self = 0;
+    g_reads = {};
+    g_files_view.release();
     g_exit_code = 0;
     g_late_hold = nullptr;
     g_stop = Stop{};
@@ -620,6 +623,8 @@ void staging_cases() {
     CHECK(B.stage(a, 1, ks("weapons"), ks("w"), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);  // not a boot kind
     // villager combat bodies (since 0.2.0-dev.31.33): a boot kind, lowered to kiln.content's patches collector
     CHECK(B.stage(a, 1, ks("villagerCombat"), ks("sidekicks"), ks(doc), &r) == KILN_OK && r.ok == 1);
+    // gameTree (since 1.0, kiln#389): a boot kind, lowered to kiln.skills' collector
+    CHECK(B.stage(a, 1, ks("gameTree"), ks("layout"), ks(R"({"nodes":[],"edits":[],"labels":[]})"), &r) == KILN_OK && r.ok == 1);
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("[1]"), &r) == KILN_ERR_INVALID_ARGUMENT);   // not an object
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("{"), &r) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.stage(a, 2, ks("items"), ks("k"), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);     // wrong generation
@@ -653,8 +658,8 @@ void staging_cases() {
     // state
     KilnBootOwnerStateV1 s{};
     s.size = sizeof s;
-    // the 96-letter item, the villagerCombat block, "token" and the spell "token"
-    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 4 &&
+    // the 96-letter item, the villagerCombat block, the gameTree block, "token" and the spell "token"
+    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 5 &&
           s.issue_count == 1 && s.generation == 1 && std::string(s.mod_id) == "a");
     CHECK(B.owner_state(ks("nobody"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_NOT_PARTICIPATING);
     KilnBootOwnerStateV1 s_small{};
@@ -1804,6 +1809,67 @@ void gamedata_cases() {
         h.update(std::string(1000000 % 7, 'a'));
         CHECK(kiln::boot_gd::hex_of(h.final()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");  // FIPS 180-2
         CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::Sha256().update(nullptr, 0).final()) ==
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // FIPS 180-4 56-byte (crosses the 55/56 padding boundary) and 112-byte vectors
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) ==
+              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256(
+                  "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")) ==
+              "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1");
+    }
+    {
+        // the processor's SHA instructions and the portable form give the same state, for any number of blocks at any address,
+        // and every length around the 55/56/63/64 padding boundaries gives the same hash in portable form and when split into pieces
+        namespace sb = kiln::sha256_blocks;
+        std::vector<uint8_t> data(64 * 40 + 16);
+        uint32_t seed = 33;
+        for (auto& b : data) seed = seed * 1664525u + 1013904223u, b = static_cast<uint8_t>(seed >> 16);
+#if defined(KILN_SHA256_X86)
+        const bool here = sb::has_x86();
+        std::printf("  sha256: this processor %s SHA instructions\n", here ? "has" : "has no");
+        for (size_t blocks = 0; here && blocks <= 40; ++blocks)
+            for (size_t at = 0; at < 16; at += 5) {
+                uint32_t a[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef}, b[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef};
+                sb::portable(a, data.data() + at, blocks);
+                sb::x86(b, data.data() + at, blocks);
+                CHECK(std::memcmp(a, b, sizeof a) == 0);
+            }
+#endif
+        auto portable_hex = [](const uint8_t* p, size_t n) {
+            std::vector<uint8_t> pad(p, p + n);
+            pad.push_back(0x80);
+            while (pad.size() % 64 != 56) pad.push_back(0);
+            const uint64_t bits = static_cast<uint64_t>(n) * 8;
+            for (int i = 0; i < 8; ++i) pad.push_back(static_cast<uint8_t>(bits >> (56 - i * 8)));
+            uint32_t st[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+            sb::portable(st, pad.data(), pad.size() / 64);
+            std::array<uint8_t, 32> out{};
+            for (int i = 0; i < 8; ++i)
+                for (int j = 0; j < 4; ++j) out[static_cast<size_t>(i * 4 + j)] = static_cast<uint8_t>(st[i] >> (24 - j * 8));
+            return kiln::boot_gd::hex_of(out);
+        };
+        for (size_t len = 0; len <= 135; ++len) {
+            const size_t at = len % 15;
+            const std::string_view slice(reinterpret_cast<const char*>(data.data() + at), len);
+            const std::string ref = portable_hex(data.data() + at, len);
+            CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256(slice)) == ref);
+            for (size_t cut : {0u, 1u, 55u, 56u, 63u, 64u}) {
+                if (cut > len) continue;
+                kiln::boot_gd::Sha256 h;
+                h.update(slice.substr(0, cut)).update(slice.substr(cut));
+                CHECK(kiln::boot_gd::hex_of(h.final()) == ref);
+            }
+        }
+        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        const std::string whole = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(text));
+        CHECK(whole == portable_hex(data.data(), data.size()));
+        for (size_t piece : {1u, 7u, 55u, 56u, 63u, 64u, 65u, 128u, 1000u}) {
+            kiln::boot_gd::Sha256 h;
+            for (size_t i = 0; i < text.size(); i += piece) h.update(text.substr(i, piece));
+            CHECK(kiln::boot_gd::hex_of(h.final()) == whole);
+        }
     }
     {
         Snap c = make_snapshot("gd-sums");
@@ -1832,6 +1898,82 @@ void gamedata_cases() {
         ca = open_author();
         CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
         CHECK(json::parse(read_all(ca, "item:Test_Item_Logs", &rc), nullptr, false)["value"].value("stackSize", 0) == 50 && rc == KILN_OK);
+
+        // Background check lifecycle: between decide() and bound() a checksummed snapshot is PENDING (never transiently AVAILABLE
+        // while still unchecked), a read attempted before bound() still verifies and refuses a damaged snapshot, and bound()
+        // publishes AVAILABLE or UNAVAILABLE.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Damaged checksummed snapshot: PENDING before bound(), a read before bound() cannot see unchecked bytes, and bound() flips to UNAVAILABLE.
+        bytes = c.data.at("items");
+        bytes.replace(bytes.find("\"stackSize\":50"), 14, "\"stackSize\":59");
+        write_text(c.dir / "items.data", bytes);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        {
+            uint64_t gen = 0;
+            CHECK(B.begin_owner(49, ks("a"), 1, &gen) == KILN_OK);
+            need = 99;
+            CHECK(B.read_resource(49, ks("item:Test_Item_Logs"), buf, sizeof buf, &need) == KILN_ERR_UNAVAILABLE && need == 99);
+        }
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "damaged: items.data does not match its checksum"));
+
+        // Repeated decide() while a check may still be running finishes cleanly without racing open().
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Snapshot without checksums stays AVAILABLE right after decide() (no background check needed).
+        flush(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Commit without bound() still finishes a running snapshot check and publishes its final state.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        for (int i = 0; i < 7; ++i)
+            B.collector(50 + i, ks(kiln::boot_svc::kCollectors[i]), &fake_prepare, &t_fake[i]);
+        const auto cr = commit_with(envelope({}));
+        CHECK(cr.status == KILN_BOOT_STATUS_PUBLISHED);
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
     }
     pass_line("BOOT-GAMEDATA-CHECKSUMS a file that does not match index.json's checksum makes the snapshot not ready; no checksums: read as before", f0);
 
@@ -2275,6 +2417,178 @@ static void package_scan_case() {
     pass_line("PKG-BOOT-SCAN package manifests participate in the ordinary boot decision", f0);
 }
 
+// ---- the game's own files (boot_files_eml.h), kiln-eml's reader faked by its C table ----
+struct FakeFiles {
+    std::map<std::string, std::string> results;  // query -> the result; any other query is not found
+    std::string unavailable;                     // why a query of resource: is unavailable
+    int opens = 0, closes = 0, queries = 0;
+    bool refuse_open = false;
+    std::string game, stem, reply;
+} t_files;
+
+void* fake_files_open(const char* game, const char* stem, char* message, size_t capacity) {
+    ++t_files.opens;
+    t_files.game = game;
+    t_files.stem = stem;
+    std::snprintf(message, capacity, "%s",
+                  t_files.refuse_open ? "enshrouded_server.exe's type list could not be read: a new build" : "the installed files");
+    return t_files.refuse_open ? nullptr : &t_files;
+}
+int32_t fake_files_query(void*, const char* query, size_t n, const char** reply, size_t* reply_bytes, size_t* value_bytes) {
+    ++t_files.queries;
+    if (std::string_view(query, n).starts_with("resource:")) {
+        *reply = t_files.unavailable.data();
+        *reply_bytes = t_files.unavailable.size();
+        return 2;
+    }
+    const auto it = t_files.results.find(std::string(query, n));
+    t_files.reply = it == t_files.results.end() ? "not in the game's files" : it->second;
+    *reply = t_files.reply.data();
+    *reply_bytes = t_files.reply.size();
+    *value_bytes = it == t_files.results.end() ? 0 : it->second.size() - (it->second.find("\"value\":") + 8) - 1;
+    return it == t_files.results.end() ? 1 : 0;
+}
+uint64_t fake_files_held(void*) { return 3u << 20; }
+void fake_files_close(void*) { ++t_files.closes; }
+const KilnEmlBootFilesV1 kFakeFiles{sizeof(KilnEmlBootFilesV1), 1, &fake_files_open, &fake_files_query, &fake_files_held, &fake_files_close};
+const KilnEmlBootFilesV1* fake_files() { return &kFakeFiles; }
+const KilnEmlBootFilesV1* no_files() { return nullptr; }
+
+std::string result_of(const std::string& value) {
+    return R"({"resourceId":")" + kGuidItem + R"(","typeHash":"1a2b3c4d","part":0,"value":)" + value + "}";
+}
+
+bool logged(const std::string& part) {
+    for (const auto& line : t_log)
+        if (line.find(part) != std::string::npos) return true;
+    return false;
+}
+size_t times_logged(const std::string& part) {
+    size_t n = 0;
+    for (const auto& line : t_log) n += line.find(part) != std::string::npos;
+    return n;
+}
+
+void game_files_cases() {
+    const auto saved_exe = t_paths.exe, saved_data = t_paths.data;
+    const std::string saved_sha = t_image.sha256;
+    const int f0 = t_fail;
+    const std::string item = result_of(R"({"debugName":"From_Files"})");
+    KilnResult rc = KILN_OK;
+    auto commit = [] {
+        KilnBootCommitResultV1 c{};
+        c.size = sizeof c;
+        B.commit(kHost, 1, &c);
+    };
+    kiln::boot_svc::use_files_reader(&fake_files);
+
+    t_case = "game-files";
+    {  // no snapshot: the game's own files, opened by the first read and closed with the generation
+        const Snap s = make_snapshot("gf-none");  // the .kfc is there; no snapshot is written
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, "reads the game's own files"));
+        CHECK(t_files.opens == 0 && t_files.queries == 0);  // nothing until a mod asks
+        CHECK(read_all(a, "item:From_Files", &rc) == item && rc == KILN_OK);
+        CHECK(t_files.opens == 1 && t_files.queries == 1);  // the size asked and the copy are one decode
+        CHECK(t_files.game == s.game.string() && t_files.stem == "enshrouded_server");
+        CHECK(read_all(a, "item:Nope", &rc).empty() && rc == KILN_ERR_NOT_FOUND);
+        CHECK(logged("boot: reading the game's data from its own files: the installed files"));
+        commit();
+        CHECK(t_files.closes == 1);
+        CHECK(times_logged("boot: OnBoot's game data came from the game's own files (the installed files; 3 MiB held): 1 read(s) answered, "
+                           "1 not found or unavailable") == 1);
+    }
+    {  // the snapshot is the first choice: the files are not opened
+        const Snap s = make_snapshot("gf-snapshot");
+        flush(s);
+        t_files = {};
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, s.key));
+        CHECK(json::parse(read_all(a, "item:Test_Item_Logs", &rc), nullptr, false)["value"]["stackSize"] == 50 && rc == KILN_OK);
+        commit();
+        CHECK(t_files.opens == 0 && logged("boot: OnBoot's game data came from the boot snapshot " + s.key + ": 1 read(s) answered"));
+    }
+    {  // a damaged snapshot gives way to the files
+        const Snap s = make_snapshot("gf-damaged");
+        flush(s);
+        add_checksums(s);
+        write_text(s.dir / "items.data", s.data.at("items") + " ");
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, "items.data does not match its checksum"));
+        CHECK(read_all(a, "item:From_Files", &rc) == item && rc == KILN_OK);
+        CHECK(logged("OnBoot reads the game's own files instead"));
+        commit();
+        CHECK(logged("boot: OnBoot's game data came from the game's own files"));
+    }
+    {  // the files cannot be read: said once, with what the mod gets
+        make_snapshot("gf-refused");
+        t_files = {};
+        t_files.refuse_open = true;
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:From_Files", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(read_all(a, "names:items", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(t_files.opens == 1 && t_files.queries == 0);
+        CHECK(times_logged("could not be read: enshrouded_server.exe's type list could not be read: a new build") == 1);
+        CHECK(logged("every OnBoot read of the game's data in this start answers Unavailable"));
+        CHECK(!logged("game data item:From_Files"));
+        commit();
+        CHECK(logged("came from the game's own files, which could not be read: 0 read(s) answered, 2 not found or unavailable"));
+    }
+    {  // a result over the limit, as the snapshot reader refuses it
+        make_snapshot("gf-limit");
+        t_files = {};
+        t_files.results["item:Huge"] = result_of("{\"x\":\"" + std::string(KILN_BOOT_RESULT_MAX, 'a') + "\"}");
+        t_files.results["names:items"] = result_of("{\"x\":\"" + std::string(KILN_BOOT_RESULT_MAX, 'a') + "\"}");
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:Huge", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(read_all(a, "names:items", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(logged("game data item:Huge: the record is larger than one result may be"));
+        CHECK(logged("game data names:items: the list of names is larger than one result may be"));
+        commit();
+    }
+    {  // a long wait is said while it lasts; thousands of reads for one reason do not fill the log
+        make_snapshot("gf-slow");
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        t_files.unavailable = "enshrouded_server.kfc_resources changed while it was read";
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:From_Files", &rc) == item && !logged("so far"));
+        kiln::boot_svc::g_reads.ms = kiln::boot_svc::g_reads.say_at = 10000;  // as if it had taken the ten seconds
+        CHECK(read_all(a, "item:From_Files", &rc) == item && read_all(a, "item:From_Files", &rc) == item);
+        CHECK(times_logged("boot: OnBoot's reads of the game's data took 10 s so far (1 read(s), the last one of ") == 1);
+        CHECK(times_logged("so far") == 1 && kiln::boot_svc::g_reads.say_at == 20000);  // the next one at twice the time
+        const std::string query = "resource:" + std::string(kGuidItem) + "/1a2b3c4d/0";
+        for (int i = 0; i < 30; ++i) CHECK(read_all(a, query, &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(times_logged("changed while it was read") == 20 && times_logged("(more such reads are only counted)") == 1);
+        const KilnOwner b = 42;  // another mod's first one is still said
+        uint64_t gen = 0;
+        B.begin_owner(b, ks("b"), 1, &gen);
+        CHECK(read_all(b, query, &rc).empty() && times_logged("boot: b: game data resource:") == 1);
+        commit();
+        CHECK(logged("3 read(s) answered, 31 not found or unavailable"));
+    }
+    {  // no reader (kiln-eml not loaded), or no .kfc: unavailable as before, with both reasons
+        make_snapshot("gf-noreader");
+        kiln::boot_svc::use_files_reader(&no_files);
+        open_author();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "kiln boot-snapshot") && row_is(KILN_CAP_UNAVAILABLE, "kiln-eml.dll is not loaded"));
+        kiln::boot_svc::use_files_reader(&fake_files);
+        const Snap s = make_snapshot("gf-nokfc");
+        fs::remove(s.game / "enshrouded_server.kfc");
+        open_author();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "no .kfc beside the executable"));
+    }
+    kiln::boot_svc::use_files_reader(nullptr);
+    reset_boot();
+    t_paths.exe = saved_exe, t_paths.data = saved_data;
+    t_image.sha256 = saved_sha;
+    pass_line("BOOT-GAME-FILES (no snapshot: the game's own files; the snapshot first; a damaged one replaced; failures said)", f0);
+}
+
 int main(int argc, char** argv) {
     t_root = fs::path(argc > 1 ? argv[1] : ".") / "boot-service-test";
     fs::remove_all(t_root);
@@ -2307,6 +2621,7 @@ int main(int argc, char** argv) {
     buffer_cases();
     gamedata_cases();
     resource_list_cases();
+    game_files_cases();
     reset_boot();
     fs::remove_all(t_root);
     std::printf("BOOT SERVICE TESTS %d PASS %d FAIL\n", t_pass, t_fail);

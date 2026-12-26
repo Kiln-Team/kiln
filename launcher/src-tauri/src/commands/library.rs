@@ -52,8 +52,7 @@ mod icon_tests {
 pub async fn library_detect(path: String) -> Result<Detected, Error> {
     blocking(move || {
         let path = std::path::Path::new(&path);
-        kiln_manage::quick::validate_import_path(path)?;
-        library::detect(path)
+        library::detect_in(path, &dirs()?.library())
     }).await
 }
 
@@ -63,14 +62,14 @@ pub async fn library_import(app: AppHandle, paths: Vec<String>) -> Result<TaskId
         return Err(Error::invalid("Nothing to import."));
     }
     let title = match paths.as_slice() {
-        [one] => format!("Import {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
-        many => format!("Import {} items", many.len()),
+        [one] => format!("Importing {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Importing {} items", many.len()),
     };
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     Ok(spawn_task(&app, "library_import", title, move |p| {
         // a file still downloading or being scanned: waited for a few seconds, then said so (as library_add does)
         kiln_manage::quick::wait_until_ready(&paths, p)?;
-        for path in &paths { kiln_manage::quick::validate_import_path(path)?; }
+        for path in &paths { kiln_manage::quick::preflight_import_path(path)?; }
         let r = library::import(&dirs()?, &paths, p)?;
         log_import("library_import", &r);
         to_value(r)
@@ -125,8 +124,8 @@ pub async fn library_add_to(sink: &Sink, game_id: String, paths: Vec<String>) ->
         return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Kiln is not in this game yet: install it first."));
     }
     let title = match paths.as_slice() {
-        [one] => format!("Add {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
-        many => format!("Add {} items", many.len()),
+        [one] => format!("Adding {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Adding {} items", many.len()),
     };
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let a = sink.clone();

@@ -132,8 +132,11 @@ public sealed record Clip
     /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
     /// Since 0.2.0-dev.33.28.</summary>
     public string? BlendCurve { get; init; }
-    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
-    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Takes over the place in the stride: the clip begins as far through as the state before it was through its own,
+    /// instead of at its first picture. While the two are being faded, neither moves on, so use it with no fade or a very
+    /// short one (<see cref="BlendIn"/> under about 0.1; without one it is 0.2). For gaits that change while the body keeps
+    /// running, put them into one state with a blend and change its number. For clips that make the same steps in the same
+    /// order. Since 0.2.0-dev.33.28.</summary>
     public bool? Sync { get; init; }
     /// <summary>On a state of <see cref="AnimationBlock.States"/>: the server's clock says where in its clip it is, so every screen shows the
     /// same place, and it can begin at the same moment as a player's pose. Only for a state that a sequence declared with
@@ -385,7 +388,7 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public string? Model { get; init; }
     /// <summary>The skeleton's name: the model file's name without its extension when left out.</summary>
     public string? Skeleton { get; init; }
-    /// <summary>Its size for each creature that has it (1 = as modelled).</summary>
+    /// <summary>Its size for each creature that has it (1 = as modelled). Known to work up to 20; more is used as written, with a warning.</summary>
     public double? Scale { get; init; }
     /// <summary>Its collision: the first shape for hits, the second for what it bumps into; one shape is both. Every collider mode of the body gets them.</summary>
     public IReadOnlyList<ColliderBlock>? Colliders { get; init; }
@@ -393,6 +396,8 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public IDictionary<Slot, string>? Slots { get; init; }
     /// <summary>Named runtime points on this authored body's animation slots.</summary>
     public IReadOnlyList<BodyPointBlock>? AttachmentPoints { get; init; }
+    /// <summary>Joint-attached combat hit shapes (boxes, capsules, spheres) on this authored body's skeleton, without consuming attachment slots. Since 1.0.</summary>
+    public IReadOnlyList<HitShapeBlock>? HitShapes { get; init; }
     /// <summary>How much room it needs to walk: radius and height in metres, for paths and steps.</summary>
     public BodySize? Size { get; init; }
     /// <summary>Optional visual extents for framing this body, in unscaled root-local metres.</summary>
@@ -515,13 +520,14 @@ public static class AIs
     /// <summary>One that stands where it is put and never starts a fight: guards, townsfolk.</summary>
     public static readonly AIBlock Still = Vukah with { Key = "still", Moves = false, Fights = false };
     /// <summary>A companion that fights at your side: the game's own player-ally fighter (the necromancy gem's skeleton, 20 m sight,
-    /// close engaged distances), running when it has to, without roaming, investigating, fleeing home, calling for help, taunting,
-    /// prowling or idle turns. The brain of villager combat bodies (<see cref="VillagerCombatBlock.Brain"/>, since 0.2.0-dev.31.33).</summary>
+    /// close engaged distances), running when it has to and turning when hit from behind (<see cref="EnemyFeatures.Investigate"/> on,
+    /// without Awareness), without roaming, fleeing home, calling for help, taunting, prowling or idle turns. The brain of villager
+    /// combat bodies (<see cref="VillagerCombatBlock.Brain"/>, since 0.2.0-dev.31.33).</summary>
     public static readonly AIBlock Companion = new()
     {
         Key = "companion", Template = "Player_Companion_Skeleton_Melee_GemOfNecromancy", CallsForHelp = false,
         Enable = EnemyFeatures.Run,
-        Disable = EnemyFeatures.Roaming | EnemyFeatures.RunAround | EnemyFeatures.Patrol | EnemyFeatures.Investigate | EnemyFeatures.FleeHome |
+        Disable = EnemyFeatures.Roaming | EnemyFeatures.RunAround | EnemyFeatures.Patrol | EnemyFeatures.FleeHome |
                   EnemyFeatures.TriggerAlarm | EnemyFeatures.Interact | EnemyFeatures.UseTaunt | EnemyFeatures.Prowl | EnemyFeatures.IdleTurn |
                   EnemyFeatures.SearchForCover | EnemyFeatures.MoveToMarker,
     };
@@ -680,7 +686,8 @@ public sealed record CreatureStats
     public double? Damage { get; init; }
     /// <summary>Its share of experience given, 1 as the game has it.</summary>
     public double? Experience { get; init; }
-    /// <summary>Damage it takes of a kind, 1 as normal, 0 immune.</summary>
+    /// <summary>Damage it takes of a kind, 1 as normal, 0 immune. Known to work up to 10; more is used as written, with a warning. The game itself stops at 100 for
+    /// physical, cutting, piercing and blunt damage.</summary>
     public IDictionary<DamageKind, double> Takes { get; init; } = new Dictionary<DamageKind, double>();
 }
 
@@ -733,6 +740,14 @@ public sealed record CreatureBlock : INpcBlock
     /// content is ready, so it wins over what the blocks set. Only for a body of your own. Since 0.2.0-dev.33.28.</summary>
     [JsonConverter(typeof(TemplateTweakConverter))]
     public FieldValues Tweak { get; init; } = new();
+    /// <summary>Server-only horizontal replication visibility range in metres (since 1.0): how far from each player
+    /// the server keeps this creature's template replicated. Unset or 0 leaves the game's own rule (100 m normal,
+    /// 200 m with <c>farCulling</c>, infinite with <c>alwaysRelevant</c>). Works with older and unmodified clients
+    /// (adds no client requirement). Kiln imposes no upper limit of its own; values above 400 m warn once and run as
+    /// asked (see <c>docs/kiln/modding/limits.md</c> for 256 m cell unload around 258–620 m, volumetric fog around 350 m, and
+    /// per-creature/per-player cost). A <c>creatures.visibilityRange</c> registry edit overrides this value.</summary>
+    [RequiresCapability("world.relevance_range")]
+    public double? VisibilityRange { get; init; }
 }
 
 // --------------------------------------------------------------------------------------------------------- NPCs -----
@@ -769,6 +784,29 @@ public sealed record RosterBlock
     public string? Description { get; init; }
     /// <summary>How far it wanders from where it is placed.</summary>
     public double? RoamingRange { get; init; }
+    /// <summary>Gives this villager a crafting workshop of its own: its own workshop id and menu (listing only its recipes),
+    /// its roster entry (<c>NpcResource.workshopId</c> / <c>workshopLabel</c>), and the cloned template's <c>CraftingInteraction</c>.
+    /// Recipes target the villager by handle or block name (<see cref="RecipeBlock.Station"/>), and <see cref="NpcBlock.Vendor"/>
+    /// wares use this workshop by default. The base villager (such as the Fisher) stays untouched. Not together with
+    /// <see cref="Workshop"/>. Since 1.0.</summary>
+    public bool? OwnWorkshop { get; init; }
+    /// <summary>An existing game workshop's <c>"0x…"</c> id (such as a <c>GameWorkshops</c> constant) for this villager to share,
+    /// instead of its body's default workshop. Not together with <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public string? Workshop { get; init; }
+    /// <summary>The villager's profession / workshop label (such as <c>"Baker"</c>, or one text per language:
+    /// <c>{ "en": "Baker", "de": "Bäcker" }</c>), shown in the crafting menu, Survivors list, Summoning Staff tooltip, and
+    /// "craftsman missing" recipe requirement text. Null: with <see cref="OwnWorkshop"/>, falls back to the villager's own name
+    /// so it does not inherit the base body's label; otherwise keeps the base body's label. Since 1.0.</summary>
+    [JsonConverter(typeof(StationMenuTextConverter))]
+    public UiText? Profession { get; init; }
+    /// <summary>The crafting menu for a villager with <see cref="OwnWorkshop"/>: tabs borrowed from a game workshop
+    /// (<see cref="MenuBlock.Like"/> or <see cref="MenuBlock.Workshop"/>; default: the body's workshop) or the mod's own
+    /// (<see cref="MenuBlock.Tabs"/>). Requires <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public PartRef<MenuBlock>? Menu { get; init; }
+    /// <summary>The preview model shown under the cursor while placing this villager with its summon tool
+    /// (<c>equipment.cursorModel</c>): <c>"item:&lt;name&gt;"</c> (copies that item's placement preview),
+    /// <c>"item:&lt;name&gt;.&lt;field&gt;"</c>, a model GUID, or a <c>.glb</c>/<c>.gltf</c> file in the mod's folder. Since 1.0.</summary>
+    public string? PreviewModel { get; init; }
 }
 
 /// <summary>Where an NPC is put: next to the first player, or at a spot.</summary>
@@ -802,7 +840,7 @@ public sealed record NpcBlock : INpcBlock
     public string? Was { get; init; }
     /// <summary>The body, as a block or the name of one defined once: a game NPC's (<see cref="Bodies.Villager"/>, <see cref="Bodies.Fisher"/>), or an authored roster body (a <see cref="BodyBlock.Model"/> of this mod on the Fisher chassis, with <see cref="Animation"/> and <see cref="Motions"/>), which needs the <c>blocks.npc_body</c> capability.</summary>
     public required PartRef<BodyBlock> Body { get; init; }
-    /// <summary>Give this clone a combat body at startup. Needs a game villager on the player's skeleton,
+    /// <summary>Give this clone a combat body at startup. Needs a supported game villager,
     /// <c>boot: true</c>, <c>side: both</c> and <c>clients: mod</c>. The villager stays a civilian until ordered.
     /// A definition from code takes effect at the next start. See <see cref="NpcCombat"/>.</summary>
     public NpcCombat? Combat { get; init; }

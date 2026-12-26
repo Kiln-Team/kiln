@@ -77,10 +77,13 @@
 #include "instances.h"
 #include "sets.h"
 #include "stations_logic.h"
+#include "../play_clock.h"
 #include "station_water.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_gameplay.h"
 #include "services/kiln_players.h"
+#include "services/kiln_items_inventory_kinds.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include "services/kiln_rules.h"
 #include "services/kiln_stations.h"
 #include "xfer.h"
@@ -125,15 +128,15 @@ constexpr const char* kProgram = "kiln_items_stations";
 // 0.2.0-dev.33.17: no fixed caps on what the world holds or what mods ask for. The action queue, the opted-in output
 // stations and the scans of the world's stations and altars all grow (before: 1024 waiting actions, 4096 opted-in
 // stations, 4096 stations and 64 altars in the whole world). What stays bounded is cost per step, not count: the program
-// runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutSteps.
+// runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutMs.
 constexpr uint32_t kPerStep = 16;
-constexpr uint64_t kTimeoutSteps = 250;      // ~10 s: a request the program did not run is answered DROPPED
+constexpr uint64_t kTimeoutMs = 10000;       // a request the program did not run is answered DROPPED
 constexpr uint64_t kScanEvery = 32;          // steps between scans of the world's stations and altars
 // Not a game limit or a policy: the game's base lists grow (DynamicArrays with a grow function, docs/re/stations.md §1.2).
 // A count read from the game's memory above this is no real base's (it would be more entities than a world holds): the
 // layout was misread, and Kiln refuses the read instead of copying that many entities.
 constexpr uint64_t kImplausibleList = 1u << 20;
-constexpr uint64_t kAfterCraftMaxSteps = 24 * 60 * 60;  // ~1 h of steps: a stop waiting for a cycle's end gives up
+constexpr uint64_t kAfterCraftMaxMs = 60 * 60 * 1000;    // an hour: a stop waiting for a cycle's end gives up
 constexpr uint32_t kRecipeVecInline = KILN_STATIONS_MAX_INPUTS;
 
 template <typename T>
@@ -257,6 +260,7 @@ void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args,
 }
 const KilnWorldApi* g_w = nullptr;
 const KilnPlayersApi* g_players = nullptr;
+const KilnWorldLifetimeInternalApi* g_chest_lifetime = nullptr;
 const KilnKnowledgeApi* g_know = nullptr;
 const KilnGameplayApi* g_gameplay = nullptr;
 
@@ -1042,7 +1046,7 @@ bool source_player(void* bases,uint32_t player,uint32_t* session) {
 
 // Linked sources must be ordinary storage: PayMaterial cannot distinguish a production station's queued inputs
 // from its finished outputs. Query the component directly (not kiln.world), including on the payment worker thread.
-struct SourceContainerJob { uint32_t container; bool ok; };
+struct SourceContainerJob { uint32_t container; bool ok, known = false; };
 void source_container_impl(void* p) {
     auto& j=*static_cast<SourceContainerJob*>(p);
     const uintptr_t world=items_server_world();
@@ -1050,13 +1054,16 @@ void source_container_impl(void* p) {
     PtrSize factory{};
     const auto cr = gf::world::getComponent::call(g_owner, &factory, reinterpret_cast<void*>(world), H_FACTORY, j.container);
     if(gf_check_fault(cr) || !cr.ok())return;
-    if(factory.ptr)return;
+    if(factory.ptr) { j.known = true; return; }
     bool container=false;unsigned long fault=0;
-    j.ok=inventory_matches(world,j.container,KILN_ITEMS_FIND_CONTAINERS,&container,&fault) && container;
+    j.known=inventory_matches(world,j.container,KILN_ITEMS_FIND_CONTAINERS,&container,&fault);
+    j.ok=j.known && container;
 }
-bool source_container(uint32_t container) {
+bool source_container(uint32_t container, bool* known = nullptr) {
     SourceContainerJob job{container,false};unsigned long fault=0;
-    return guard(&source_container_impl,&job,&fault) && job.ok;
+    const bool read = guard(&source_container_impl,&job,&fault);
+    if (known) *known = read && job.known;
+    return read && job.ok;
 }
 
 // The player's record in the bases system: their login and the CanAccessInventories right (the test BaseStockForPlayer
@@ -3598,7 +3605,7 @@ void run_control(const Run& run, Req& q, KilnStationResult* res, bool* keep_wait
                 q.waiting = true;
                 q.start0 = start;
                 q.selected0 = selected;
-                q.waiting_since = current_step();
+                q.waiting_since = kiln::play_clock.ms();
             }
             StopSeen seen;
             seen.present = true;
@@ -3608,12 +3615,12 @@ void run_control(const Run& run, Req& q, KilnStationResult* res, bool* keep_wait
             seen.selected = selected;
             seen.start = start;
             seen.now = g_now.load(std::memory_order_relaxed);
-            switch (waiting_stop_step(&q, seen, current_step() - q.waiting_since, kAfterCraftMaxSteps)) {
+            switch (waiting_stop_step(&q, seen, kiln::play_clock.ms() - q.waiting_since, kAfterCraftMaxMs)) {
             case StopWait::Wait:
                 *keep_waiting = true;
                 return;
             case StopWait::TimedOut:
-                return finish(res, KILN_STATION_TIMED_OUT, "the running cycle did not end within about an hour of steps: nothing written");
+                return finish(res, KILN_STATION_TIMED_OUT, "the running cycle did not end within an hour: nothing written");
             case StopWait::Canceled:
                 return finish(res, KILN_STATION_CANCELED, "the station's recipe was changed to 0x%08x while the stop waited: nothing written",
                               selected);
@@ -3717,25 +3724,27 @@ struct TplCall {
     uintptr_t world;
     uint32_t hash;
     uint32_t entity;
-    const uint8_t* bytes;
+    bool read;
+    uint8_t first;  // the value's first byte, read under the same guard: the game's pointer is not always one to its data
 };
 void tpl_call_impl(void* p) {
     auto* c = static_cast<TplCall*>(p);
-    c->bytes = nullptr;
+    c->read = false;
     if (!c->world || !c->entity) return;
     const auto cr = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(c->world), c->hash, c->entity);
-    if (gf_check_fault(cr) || !cr.ok()) return;
-    c->bytes = static_cast<const uint8_t*>(cr.value);
+    if (gf_check_fault(cr) || !cr.ok() || !cr.value) return;
+    c->first = *static_cast<const uint8_t*>(cr.value);
+    c->read = true;
 }
 
 // The template's canReceiveAreaDeposit when it can be read. A fault, a missing reader or an entity whose archetype lacks
 // the component (GetTemplateComponent answers null: a container only the live crafting-stock overlay lists) leaves the bit
 // unknown, and takes_deposits gives such a container no deposits.
 bool template_deposit(KilnEntity e, bool* on) {
-    TplCall c{items_server_world(), H_STOCK, e, nullptr};
+    TplCall c{items_server_world(), H_STOCK, e, false, 0};
     unsigned long code = 0;
-    if (!guard(&tpl_call_impl, &c, &code) || !c.bytes) return false;
-    *on = c.bytes[0] != 0;
+    if (!guard(&tpl_call_impl, &c, &code) || !c.read) return false;
+    *on = c.first != 0;
     return true;
 }
 
@@ -4767,6 +4776,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnStationRequest* r, Kiln
         for (uint32_t i = 0; i < q.chest_n; ++i) q.chests[i] = r->chests[i];
     }
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         g_incoming.push_back(q);
@@ -4821,6 +4831,7 @@ KilnResult KILN_CALL t_collect(KilnOwner owner, const KilnStationCollect* c, Kil
     q.collect_item = c->item;
     q.collect_flags = c->flags;
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         g_incoming.push_back(q);
@@ -7397,7 +7408,124 @@ void KILN_CALL client_world(const KilnWorldEvent* ev, void*) {
     fill_clear();
 }
 
+// The press's lock rules, as for a screen opened without a press (docs/re/game-ui.md, section 2). No query
+// hook, range test or payment. Never call the helper on a pointer into the game's template: use the checked copy.
+struct ChestLock {
+    uint32_t player, chest, permissions;
+    uint32_t answer = 0; // no answer unless every required read worked
+};
+void chest_lock_impl(void* ptr) {
+    auto& j = *static_cast<ChestLock*>(ptr);
+    auto get = [](const char* name, uint32_t id, PtrSize* out) {
+        const auto r = gf::world::getComponent::call(g_owner, out, reinterpret_cast<void*>(items_server_world()), comp_hash(name), id);
+        return !gf_check_fault(r) && r.ok();
+    };
+    PtrSize dyn{};
+    if (!get("DynamicInteractionLock", j.chest, &dyn)) return;
+    if (!dyn.ptr) { j.answer = KILN_CHEST_ALLOWED; return; }
+    if (!feat("qualified/ui.entity_check") || !feat("ui.entity_check") || !dyn.size) return;
+    if (rd<uint8_t>(dyn.ptr, 0)) { j.answer = KILN_CHEST_ALLOWED; return; } // destroyed
+    if (!g_w || g_w->header.size < sizeof(KilnWorldTemplateReadApi)) return;
+    const auto copy = reinterpret_cast<const KilnWorldTemplateReadApi*>(g_w)->template_read;
+    alignas(16) uint8_t lock[512]{};
+    uint32_t size = 0;
+    if (!copy || copy(j.chest, comp_hash("InteractionLock"), lock, sizeof lock, &size) != KILN_OK || size > sizeof lock) return;
+    // The two sequence references follow all the lock rules. The copy must include the entire input to
+    // the game helpers, including the fields after the last enable byte.
+    int64_t item, used, permission, water, buff, daytime, extinguished, success;
+    if (!cst("ui/entity_check.lock_item", &item) || !cst("ui/entity_check.dyn_used", &used) ||
+        !cst("ui/entity_check.lock_permission", &permission) || !cst("ui/entity_check.lock_water", &water) ||
+        !cst("ui/entity_check.buff_enable", &buff) || !cst("ui/entity_check.daytime_enable", &daytime) ||
+        !cst("ui/entity_check.toggle_extinguished", &extinguished) ||
+        !cst("ui/entity_check.lock_success", &success) || success <= daytime || success > size ||
+        item < 0 || item + 4 > size || used < 0 || static_cast<uint64_t>(used) >= dyn.size ||
+        permission < 0 || permission >= size || water < 0 || water >= size || buff < 0 || buff >= size ||
+        daytime < 0 || daytime >= size) return;
+    const auto denied = [&] { j.answer = KILN_CHEST_LOCKED; };
+    if (rd<uint32_t>(lock, item) && !rd<uint8_t>(dyn.ptr, used)) return denied(); // not paid
+    if ((j.permissions & lock[permission]) != lock[permission]) return denied();
+    if (lock[buff]) {
+        PtrSize buffs{};
+        if (!get("BuffContainer", j.player, &buffs) || !buffs.ptr) return;
+        const auto test = gf::ui::entityCheckBuffLock::call(g_owner, lock, buffs.ptr);
+        if (!test.ok()) return;
+        if (test.value) return denied();
+    }
+    if (lock[daytime]) {
+        const auto* day = singleton("g38_daytime::Daytime");
+        if (!day) return;
+        const auto test = gf::ui::entityCheckDaytimeLock::call(g_owner, lock, day);
+        if (!test.ok()) return;
+        if (test.value) return denied();
+    }
+    PtrSize toggle{};
+    if (!get("ServerToggleState", j.chest, &toggle)) return;
+    if (toggle.ptr) {
+        if (extinguished < 0 || static_cast<uint64_t>(extinguished) >= toggle.size) return;
+        const bool on = rd<uint8_t>(toggle.ptr, 0) && !rd<uint8_t>(toggle.ptr, extinguished);
+        const auto test = gf::ui::entityCheckToggleLock::call(g_owner, lock, on ? 1 : 0);
+        if (!test.ok()) return;
+        if (test.value) return denied();
+    }
+    if (lock[water]) {
+        PtrSize wet{};
+        if (!get("DynamicIsInWaterCheck", j.chest, &wet) || (wet.ptr && !wet.size)) return;
+        if (!wet.ptr || rd<uint8_t>(wet.ptr, 0)) return denied();
+    }
+    j.answer = KILN_CHEST_ALLOWED;
+}
+
 }  // namespace
+
+KilnResult KILN_CALL check_chest(KilnEntity player, KilnEntity chest, uint32_t permissions, uint32_t check_locks, uint32_t* answer) {
+    if (!answer || !player || player > kMaxPlayerEntity || !chest || check_locks > 1) return KILN_ERR_INVALID_ARGUMENT;
+    *answer = 0;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!G.read || !E.read_ok || !items_server_world()) return KILN_ERR_UNAVAILABLE;
+    if (chest <= kMaxPlayerEntity || storage_contains(chest)) return *answer = KILN_CHEST_NOT_STORAGE, KILN_OK;
+    bool known = false;
+    if (!source_container(chest, &known)) {
+        if (!known) return KILN_ERR_UNAVAILABLE;
+        return *answer = KILN_CHEST_NOT_STORAGE, KILN_OK;
+    }
+    if (!check_locks) return *answer = KILN_CHEST_ALLOWED, KILN_OK;
+    ChestLock job{player, chest, permissions};
+    unsigned long fault = 0;
+    if (!guard(&chest_lock_impl, &job, &fault) || !job.answer) return KILN_ERR_UNAVAILABLE;
+    *answer = job.answer;
+    return KILN_OK;
+}
+
+// Inside run_move's guard. The public read is advisory. Only the player's record in this transaction's step
+// can grant the right, with the same login and permission reads the linked-source payment uses.
+int32_t check_chest_move(const KilnItemsChestWitness& w, KilnEntity chest, const char** why) {
+    if (!g_w || !g_w->game_world_session || !g_chest_lifetime || !g_players || !g_players->get ||
+        !G.registered_ok || g_off.load())
+        return *why = "the server cannot verify chest access on this build", KILN_ITEMS_UNAVAILABLE;
+    const auto session = g_w->game_world_session(KILN_WORLD_SERVER);
+    if (!session || (session & 0x0fffffffull) != ((w.chest_serial >> 32) & 0x0fffffffull))
+        return *why = "the chest belongs to an earlier server world", KILN_ITEMS_DROPPED;
+    uint32_t incarnation = 0;
+    const auto rc = g_chest_lifetime->current(chest, &incarnation);
+    if (rc != KILN_OK || !incarnation)
+        return *why = "the chest is gone or its identity cannot be checked", KILN_ITEMS_UNAVAILABLE;
+    if (incarnation != static_cast<uint32_t>(w.chest_serial))
+        return *why = "the chest was replaced", KILN_ITEMS_SLOT_CHANGED;
+    KilnPlayer player{};
+    player.size = sizeof player;
+    if (g_players->get(w.player, &player) != KILN_OK || player.entity != w.player || player.state != KILN_PLAYER_IN_GAME ||
+        !(player.flags & KILN_PLAYER_FROM_RECORDS) || player.handle != w.handle || player.joined_step != w.joined_step)
+        return *why = "the player left or the login changed", KILN_ITEMS_REFUSED;
+    void* bases = g_srv_bases.load(std::memory_order_acquire);
+    uint32_t handle = 0;
+    if (!source_player(bases, w.player, &handle) || !handle || handle != w.handle)
+        return *why = "the player's login could not be confirmed", KILN_ITEMS_REFUSED;
+    if (!player_may_access_impl(bases, w.player))
+        return *why = "the player's group cannot access inventories", KILN_ITEMS_REFUSED;
+    if (storage_contains(chest) || !source_container(chest))
+        return *why = "could not confirm an initialized storage container", KILN_ITEMS_REFUSED;
+    return KILN_ITEMS_DONE;
+}
 
 bool stations_base_stock(std::vector<KilnEntity>* out) { return base_stock_all(out); }
 bool stations_is_factory(KilnEntity e) { return is_factory(e); }
@@ -7638,6 +7766,11 @@ void stations_register(const KilnWorldApi* w) {
         return;
     }
     g_w = w;
+    const auto* lifetime = static_cast<const KilnWorldLifetimeInternalApi*>(g_api->service(
+        str(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
+    if (lifetime && lifetime->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
+        lifetime->header.size >= offsetof(KilnWorldLifetimeInternalApi, current) + sizeof(void*) && lifetime->current)
+        g_chest_lifetime = lifetime;
     if (!G.fill_ok && !G.control) return;
     g_tx = static_cast<uint8_t*>(VirtualAlloc(nullptr, static_cast<SIZE_T>(E.tx_size), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!g_tx) {
@@ -7711,7 +7844,7 @@ void stations_pre(uint64_t step) {
         const bool off = g_off.load() || state == KILN_ITEMS_PROGRAM_NONE;
         // one pass (no fixed queue size since 0.2.0-dev.33.17: erasing one at a time would be quadratic)
         drop_if(
-            &g_ready, [&](const Req& q) { return off || step > q.submitted + kTimeoutSteps; },
+            &g_ready, [&, played = kiln::play_clock.ms()](const Req& q) { return off || played - q.at_ms > kTimeoutMs; },
             [&](const Req& q) {
                 KilnStationResult res = result_base(q);
                 finish(&res, off ? KILN_STATION_UNAVAILABLE : KILN_STATION_DROPPED,

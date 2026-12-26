@@ -122,9 +122,25 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   that (255 at most).
 - **What a player sees is narrower.** `interaction_query_new` (S `0xa9170`, C `0x2ad240`) takes a lit offer as a candidate only
   within 1.25 m of the entity's collision shape (2.5 m round the building spark in build mode): S `0xa4720`, `0xa50f0`,
-  distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. `Offers` measures its range
-  to the entity's position: only on a body that reaches farther than range - 1.25 m from it can a prompt show that is then
-  declined.
+  distance S `0xa44a0`; C `0x2a8410`, `0x2a8de0`, distance C `0x2a8190`. So the margin shows no prompt 2 to 6 m outside the
+  range.
+- **Who picks what a press is for [static]** (server 27410843). Not the client. The server runs `interaction_query_new` itself (flags
+  0): from the player's own `CurrentTransform` (S `0xa931c`; the spark's in build mode, S `0xa936f`) it tests what is near and
+  writes the best into `SelectedTargets`, slot 2 (S `0xa9c0d`; the other callers of the slots' writer S `0x16c010` and of
+  S `0x163de0` name slots 3 to 7, 12 and 14; code that writes the component without them was not looked for). From
+  `PlayerInput` the test takes the camera, for the 35 degrees of view.
+  The press (`player_control_action_sequence` S `0xca800`, S `0xb54b0`) reads the host from that slot (S `0xb5572`) and sends
+  `AcceptOfferedInteractionEvent` with it (S `0xb55be`). The two other senders are the special interactions (S `0xb8d99`, slot 12)
+  and an NPC's (S `0x202ba7`). So a player's press reaches Kiln only from 1.25 m off the entity's body, and what lies side by
+  side or behind a wall is decided before.
+- **The offered mark stays [static]** (server 27410843, S `0xa8c90` read whole; the program lists of sigdb). `interaction_offer`
+  is the only program that writes `ClientInteractionOffer` (`isOffered` at +8, which the HUD's `player_ui` reads) and it runs
+  only on entities with `PlayerInRange`. So the component going off puts nothing out: a prompt, once lit, ends by the
+  candidate's own geometry above. The mark is the entity's, not a player's: it can't be taken back for one of them. Only the
+  pick is the player's own, and the query writes it anew every step.
+- **`Offers` takes a press up to range + 2 m** (since 0.2.0-dev.33.33; before, up to the range), in true metres between the
+  two positions: 1.25 m for the above, the rest for what moves between the pick and the press. A body that reaches `e` m
+  from its position is pressed from at most `e` + 1.25 m, so with a range of `e` no prompt is shown and then declined.
 - **The game's own data** (server 27410843, 12454 templates): every template with an offer has `CheckPlayerInRange`, at 100
   (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
   Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
@@ -139,6 +155,15 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
 | `PickUpProp` | `0x227f50` | | `bool (op, {u32 entity; u8 flag}*, u32 item)` **[dis]** |
 | `BuildFinish` | `0x22a5f0` | `0x224d7c`-area | `(op, InventoryTx*, u32 material, bool success)`: success → commit; failure → inventory rollback **and pending undo-record discard, never voxel rollback**; always UiBuildingEvent {player, material, secondary, **isUndoAction**, success}; op+0x151 is undo, not replay (corrected dev.28 [static] [refl]) |
 | `TerraformImpact` | `0x18e0b0` | `0x1888f0` | impact function `Result* (Result* out, args**, ImpactContext* ctx)`; arg i = `ctx[2] + *(u16*)(ctx[0] + 0xe + (handle_i & 0xffff)*0x18)`; arg0 player u32, arg1 WorldTransform (i64 32.32), arg2 u8 TerraformingType; its own early exit for a missing argument writes `{u8 0x18 @0, u32 0 @4, u8 0 @8}` **[dec] [cap]** |
+
+- **Which cells a building action changed (1.0, `KilnGameplayEvent.box_min`/`box_max`) [static, not run in a game].** None of
+  these calls returns the cells it wrote. A keyed `DismantleBlock2` looks its block up first: the two half-metre grid
+  endpoints of that block are the box. A terraforming call carries its position and a reach (abilities.md, the work box):
+  position +- reach, one metre more for the cell the edge falls in and the next. `PlaceBlueprint` (server 27410843 `0x2294d0`)
+  names the shape item only: its third argument is the item the shape is built from (`0x2308d0`, `0x22f230`), the record's
+  +0x1c the material's (it reads its voxel material, `+0x448`). Kiln.Gameplay reads its `equipment.placementAABBmin/max` when a mod asks. `DismantleBlock` (by transform) names no block
+  and gets no box. That a dig changes nothing outside its reach and a metre (the game's cleanup of cut-off terrain), and that
+  a shape's cells lie within its box as far as it reaches from the placement point, are open: see the lab steps of the lane.
 
 - **Terraforming: whose call it is (since 0.2.0-dev.32.37; server 27235125 S `0x1918e0`, client 27234833 C `0x3f2840`,
   the same bytes) [dis].** `mov r13, [r8 + 0x30]` (S `0x191908`): the impact's iterator context (NativeCtx+0x30). With
@@ -390,3 +415,13 @@ They mark access **before mutation**, carry no old/new bytes and coalesce epochs
 ineligible/server-only components and can be empty without peers; WriteOther alone misses iterator writes.
 They are not a universal every-store change feed. Safe net-change sampling uses borrowed GetComponent values after
 existing WaitWorldJobs S `0x6ca080` / C `0xa2d7d0` (`void(World*)`), already before core Post callbacks.
+
+### The offer id an accept carries **[static]** (server 27410843)
+
+`InteractionOfferRuntime.offerId` (+0x28) is the number of the offer a player accepts. `interaction_offer` (S `0xa8c90`) never
+writes it. The attempt program (S `0xa6840`) takes `AcceptOfferedInteractionEvent` only when the runtime is offered (+0x2d)
+and `offerId` (+0x10 of the event) equals +0x28; on success it stores it in `lastAcceptData.offerId` (+0x24, S `0xa6f59`),
+counts +0x28 up (S `0xa6fb3`, never back to 0) and sends `InteractionAcceptedEvent` with the accepted number (+0x10, S
+`0xa70bf`); else `DeclinedInteraction`. So a runtime that is removed and added again with 0 takes a press that was meant for
+the one before it. `Offers.Replace` starts the new one above the old one's number: the game declines the old press, and Kiln
+ignores an accept of a lower number.

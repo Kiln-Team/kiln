@@ -28,12 +28,13 @@ bool read_of(const std::string& s, Read* r) {
     if (s == "now") return *r = Read::Now, true;
     if (s == "worldLoad") return *r = Read::WorldLoad, true;
     if (s == "restart") return *r = Read::Restart, true;
+    if (s == "never") return *r = Read::Never, true;
     if (s == "unknown") return *r = Read::Unknown, true;
     return false;
 }
 
 const char* read_name(Read r) {
-    return r == Read::Now ? "now" : r == Read::WorldLoad ? "worldLoad" : r == Read::Restart ? "restart" : "unknown";
+    return r == Read::Now ? "now" : r == Read::WorldLoad ? "worldLoad" : r == Read::Restart ? "restart" : r == Read::Never ? "never" : "unknown";
 }
 
 bool is_conv(const std::string& c) {
@@ -109,9 +110,11 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                         : kind == "single" ? EntryKind::Single
                         : kind == "hooks"  ? EntryKind::Hooks
                         : kind == "arrays" ? EntryKind::Arrays
-                                           : EntryKind::Resource;
-    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays")
-        errs->push_back(r + ": entries.kind is resource, array, single, hooks or arrays");
+                        : kind == "loreNotes" ? EntryKind::LoreNotes
+                        : kind == "resources" ? EntryKind::Resources
+                                              : EntryKind::Resource;
+    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays" && kind != "loreNotes" && kind != "resources")
+        errs->push_back(r + ": entries.kind is resource, array, single, hooks, arrays, loreNotes or resources");
     out->entries.resource_type = str(e, "resourceType");
     const bool hooks = out->entries.kind == EntryKind::Hooks;
     if (out->entries.kind == EntryKind::Arrays) {
@@ -156,8 +159,38 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                                         "(\"%.8s\"); an index is no stable name");
                 out->entries.sources.push_back(std::move(s));
             }
+    } else if (out->entries.kind == EntryKind::Resources) {
+        // whole resources of several types: each source says its type, how its entries are named and which ones count
+        if (!out->entries.resource_type.empty()) errs->push_back(r + ": entries of kind resources name their types in sources, not resourceType");
+        const json sources = e.value("sources", json::array());
+        if (!sources.is_array() || sources.empty()) errs->push_back(r + ": entries.sources lists the game sources of kind resources");
+        else
+            for (const json& sj : sources) {
+                static const char* const skeys[] = {"resourceType", "name", "unnamed", "withComponent", "namedBy", "namePrefix"};
+                EntrySource s;
+                s.kind = EntryKind::Resource;
+                if (!sj.is_object()) { errs->push_back(r + ": entries.sources holds objects"); continue; }
+                for (const auto& [k, v] : sj.items())
+                    if (std::none_of(std::begin(skeys), std::end(skeys), [&](const char* x) { return k == x; }))
+                        errs->push_back(r + ": entries.sources: unknown member \"" + k + "\"");
+                s.resource_type = str(sj, "resourceType"), s.name = str(sj, "name"), s.unnamed = str(sj, "unnamed");
+                s.named_by = str(sj, "namedBy"), s.name_prefix = str(sj, "namePrefix");
+                if (s.resource_type.empty() || s.unnamed.find("%.8s") == std::string::npos)
+                    errs->push_back(r + ": each entries.sources item of kind resources names resourceType and an unnamed pattern over its GUID (\"%.8s\")");
+                if (sj.contains("withComponent")) {
+                    const json& wc = sj["withComponent"];
+                    if (!wc.is_array() || wc.empty() || s.resource_type != "keen::ecs::TemplateResource")
+                        errs->push_back(r + ": entries.sources[].withComponent is a list of component types (a template source)");
+                    else
+                        for (const json& c : wc) {
+                            if (c.is_string() && !c.get<std::string>().empty()) s.with_component.push_back(c.get<std::string>());
+                            else errs->push_back(r + ": entries.sources[].withComponent names component types");
+                        }
+                }
+                out->entries.sources.push_back(std::move(s));
+            }
     } else {
-        if (e.contains("sources")) errs->push_back(r + ": entries.sources is for kind arrays");
+        if (e.contains("sources")) errs->push_back(r + ": entries.sources is for kinds arrays and resources");
         if (hooks && !out->entries.resource_type.empty()) errs->push_back(r + ": entries of kind hooks have no resourceType (their values are Kiln's hooks)");
         if (hooks && out->entries.unnamed.empty() && str(e, "unnamed").empty()) errs->push_back(r + ": entries of kind hooks name their one entry (\"unnamed\")");
         if (!hooks && out->entries.resource_type.empty()) errs->push_back(r + ": entries.resourceType names the game's root type");
@@ -168,6 +201,15 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     out->entries.key_member = str(e, "keyMember");
     if (!out->entries.key_member.empty() && out->entries.key != "items") errs->push_back(r + ": entries.keyMember goes with \"key\": \"items\"");
     if (out->entries.kind == EntryKind::Array && out->entries.array.empty()) errs->push_back(r + ": entries.array names the member that holds the entries");
+    if (out->entries.kind == EntryKind::LoreNotes) {  // model::lore_notes reads both; the cache follows both
+        if (out->entries.resource_type != "keen::JournalRegistryResource")
+            errs->push_back(r + ": entries of kind loreNotes read keen::JournalRegistryResource");
+        for (const char* type : {"keen::JournalRegistryResource", "keen::ecs::TemplateResource"}) {
+            EntrySource one;
+            one.resource_type = type;
+            out->entries.sources.push_back(std::move(one));
+        }
+    }
     if (e.contains("withComponent")) {  // template roots only: the entries are the templates holding one of these components
         const json& wc = e["withComponent"];
         if (!wc.is_array() || wc.empty() || out->entries.kind != EntryKind::Resource) errs->push_back(r + ": entries.withComponent is a list of component types (resource entries)");
@@ -191,7 +233,8 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
     static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
-                                        "programs", "meaning", "meaningReason", "needs", "numRange", "live", "row", "format", "signed", "rowBase", "sameAs"};
+                                        "programs", "meaning", "meaningReason", "needs", "numRange", "live", "row", "format", "signed", "rowBase", "sameAs",
+                                        "resourceType", "sortBy"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -214,9 +257,11 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         }
         row.conv = str(j, "conv");
         if (is_kiln_valued(row.conv)) {
-            // G11b: Kiln's own value (items.toolWear), held by a Kiln service: no game member, so no paths; live, of its one registry
+            // G11b / attr-gear / 1.0: Kiln's own value, held by a Kiln service: no game member, so no paths; live, of its one registry
             if (j.contains("paths")) errs->push_back(q + ": a " + row.conv + " row names no game member (no paths)"), ok = false;
-            if (r != "items" || str(j, "backend") != "live") errs->push_back(q + ": a " + row.conv + " row is Kiln's value of items, backend live"), ok = false;
+            const std::string want_reg = row.conv == "visibilityRange" ? "creatures" : row.conv == "fishingCatchCount" ? "fishing" : "items";
+            if (r != want_reg || str(j, "backend") != "live")
+                errs->push_back(q + ": a " + row.conv + " row is Kiln's value of " + want_reg + ", backend live"), ok = false;
         } else if (!j.contains("paths") || !j["paths"].is_array() || j["paths"].empty()) errs->push_back(q + ": paths names the game's members"), ok = false;
         else
             for (const json& p : j["paths"]) {
@@ -224,7 +269,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                 row.paths.push_back(p.get<std::string>());
             }
         if (!is_conv(row.conv)) errs->push_back(q + ": conv \"" + row.conv + "\" is not one of regmap/README.md's conversions"), ok = false;
-        if (!read_of(str(j, "read"), &row.read)) errs->push_back(q + ": read is now, worldLoad, restart or unknown"), ok = false;
+        if (!read_of(str(j, "read"), &row.read)) errs->push_back(q + ": read is now, worldLoad, restart, never or unknown"), ok = false;
         const std::string be = str(j, "backend");
         row.backend = be == "live" ? Backend::Live : be == "boot" ? Backend::Boot : be == "hook" ? Backend::Hook : Backend::None;
         if (be != "live" && be != "boot" && be != "none" && be != "hook") errs->push_back(q + ": backend is live, boot, hook or none"), ok = false;
@@ -292,8 +337,21 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             else
                 row.num_range = true, row.num_lo = nr[0].get<uint32_t>(), row.num_hi = nr[1].get<uint32_t>();
         }
+        if (j.contains("resourceType")) {
+            row.resource_type = str(j, "resourceType");
+            if (out->entries.kind != EntryKind::Resources ||
+                std::none_of(out->entries.sources.begin(), out->entries.sources.end(),
+                             [&](const EntrySource& s) { return s.resource_type == row.resource_type; }))
+                errs->push_back(q + ": resourceType is one of the source types of a kind resources registry"), ok = false;
+        }
+        if (j.contains("sortBy")) {
+            row.sort_by = str(j, "sortBy");
+            if (row.conv != "list" || row.backend != Backend::Boot || row.sort_by.empty())
+                errs->push_back(q + ": sortBy names a member of the elements of a list row of the boot back-end"), ok = false;
+        }
         if (j.contains("needs")) {
-            if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
+            if (!j["needs"].is_array() || (row.conv != "hasComponent" && !(out->entries.kind == EntryKind::Resources && is_kiln_valued(row.conv))))
+                errs->push_back(q + ": needs is the list of component types of a hasComponent row, or of a Kiln-valued row of kind resources"), ok = false;
             else
                 for (const json& c : j["needs"]) {
                     if (!c.is_string() || c.get<std::string>().empty()) errs->push_back(q + ": needs is a list of component types"), ok = false;
@@ -498,6 +556,15 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
         if (p.stem().string() != m.registry) errs->push_back(p.filename().string() + ": the file of registry \"" + m.registry + "\" is " + m.registry + ".json");
         out->registries[m.registry] = std::move(m);
     }
+    // The lore notes have no fields, so nothing of them is mapped or proven on a build: their entries are declared here and
+    // not in regmap/common, whose digest every verified build record is bound to.
+    if (!out->registries.count("lore")) {
+        RegistryMap notes;
+        if (load_common(json{{"regmap", 1}, {"registry", "lore"},
+                             {"entries", {{"kind", "loreNotes"}, {"resourceType", "keen::JournalRegistryResource"}}}},
+                        &notes, errs))
+            out->registries["lore"] = std::move(notes);
+    }
     // J1: Kiln's no-reader list (outside common/, so not in its digest); a bad file explains nothing and names why
     if (const fs::path nr = root / "notread.json"; fs::exists(nr, ec)) {
         json doc;
@@ -592,6 +659,13 @@ std::string RegMap::row_reason(const std::string& registry, const std::string& f
     if (reg == registries.end()) return {};
     const auto row = reg->second.rows.find(field);
     return row != reg->second.rows.end() && row->second.state == RowState::Unproven ? row->second.reason : std::string();
+}
+
+bool RegMap::field_never_read(const std::string& registry, const std::string& field) const {
+    const auto reg = registries.find(registry);
+    if (reg == registries.end()) return false;
+    const auto row = reg->second.rows.find(field);
+    return row != reg->second.rows.end() && row->second.state == RowState::Mapped && row->second.read == Read::Never;
 }
 
 int record_rank(const BuildRecord& r, const std::string& common_digest, bool from_pack) {
@@ -736,6 +810,8 @@ std::vector<std::string> check_routing(const RegistryMap& m) {
         if (row.read == Read::Unknown) {
             if (row.state != RowState::Unproven) out.push_back(q + ": the game's read time is not traced: the row is unproven until it is");
             if (applies == 0) out.push_back(q + ": the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now");
+        } else if (row.read == Read::Never) {
+            if (row.backend == Backend::Hook) out.push_back(q + ": a hook row's read time is now, worldLoad or restart");
         } else {
             const int read = row.read == Read::Now ? 0 : row.read == Read::WorldLoad ? 1 : 2;
             // a live overlay's row: its own read is the template's at the start; the overlay applies a later value now

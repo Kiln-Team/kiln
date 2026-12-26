@@ -126,6 +126,8 @@ uint32_t read32(uintptr_t a) {
 void write32(uintptr_t a, uint32_t v) {
     for (int i = 0; i < 4; ++i) mem[a + i] = uint8_t(v >> (8 * i));
 }
+uint32_t map_entries = 0;                // join_steps_test.cpp: the item registry's count (0: still loading)
+void (*registries_build)() = nullptr;    // join_steps_test.cpp: build_registries succeeds, after this
 }  // namespace fake
 
 namespace kc {
@@ -166,6 +168,7 @@ bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t to) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t) { return nullptr; }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t) { return nullptr; }
 uint32_t fnv1a(const void* p, size_t n) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
@@ -203,9 +206,10 @@ const Entry* Registry::lookup(const std::string& key) const {
 }
 bool read_recipe_stacks(const Entry&, uint32_t, std::vector<KilnContentStack>*) { return false; }
 bool walk_drop_table(uintptr_t, std::vector<DropStackRef>*) { return false; }
-uint32_t map_count(uintptr_t) { return 0; }
+uint32_t map_count(uintptr_t) { return fake::map_entries; }
 void read_drop_stack(uintptr_t, uint32_t, KilnContentStack*) {}
 bool build_registries(uintptr_t, std::string* why) {
+    if (fake::registries_build) return fake::registries_build(), true;
     *why = "not in this test";
     return false;
 }
@@ -426,8 +430,9 @@ std::shared_ptr<const registry::Schema> registry_live_schema() {
 }
 std::vector<RegistrySection> g_staged;  // the sections of the last application
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema*) { g_staged = sections; }
-void registry_live_publish() {}
-void registry_live_world_begin(uint32_t) {}
+size_t g_publishes = 0;
+void registry_live_publish() { ++g_publishes; }
+void registry_live_world_begin(uint32_t, bool) {}
 void registry_live_world_stop() {}
 void drops_table_loaded(const Entry&) {}
 void refs_reset() {}
@@ -1410,6 +1415,7 @@ void gate_reads_wait() {
     fs::remove_all(g_root);
 }
 
+#ifndef KILN_JOIN_STEPS_TEST  // join_steps_test.cpp includes this file's fake game
 int main() {
     level_guard_cases();
     modified_follows_registry_layers();
@@ -1424,3 +1430,4 @@ int main() {
     else std::printf("packreload-test: all checks passed\n");
     return failures ? 1 : 0;
 }
+#endif

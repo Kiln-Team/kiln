@@ -33,6 +33,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.flags": {
+      "comment": "Copies TemplateResource.farCulling (+0x0a) -> TemplateInfo+0xa5, TemplateResource.omitTransformReplication (+0x0b) -> TemplateInfo+0xa7, and alwaysRelevant -> TemplateInfo+0xa4 once at registration. Updating TemplateResource later does not refresh TemplateInfo unless Kiln mirrors the flag byte there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 2048
+          },
+          "pattern": "0F 92 C0 41 88 84 24 {gamedata/tinfo.always_relevant:d32} 0F B6 43 {gamedata/tmplres.far_culling:d8} 41 88 84 24 {gamedata/tinfo.far_culling:d32} 0F B6 43 {gamedata/tmplres.omit_transform:d8} 41 88 84 24 {gamedata/tinfo.omit_transform:d32}"
+        }
+      ]
+    },
     "gamedata/LoadBalancingTable": {
       "comment": "Resident BalancingTable loader, server RVA 0x966da0 / client RVA 0xebef00 (builds 26430253 / 26430625). +0x06 tests the pointer and skips resolving an already-loaded table; +0x7d stores the resolved pair, +0x81 reads its pointer. All three field captures must agree at +0x20. Evidence: dev32 rbal research, Q1 Resident object.",
       "find": [
@@ -92,6 +104,18 @@
             "size": 3072
           },
           "pattern": "4C 8B 45 08 48 8B 55 00 49 C1 E0 {gamedata/tmplinfo.dyn_span_shift:d8} 0F 10 00 41 0F 11 44 24 {gamedata/tmplinfo.dyn_spans:d8} 49 8B 4C 24 {gamedata/tmplinfo.dyn_spans:d8} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.template_spans": {
+      "comment": "Stores the template-value span {entries, count} into TemplateInfo + tmplinfo.tpl_spans and copies count << tpl_span_shift bytes into it: the list CreateEntity fills an entity's template slots from, entries {u16 typeIndex +0, value pointer +8}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "49 C1 E0 {gamedata/tmplinfo.tpl_span_shift:d8} 0F 10 00 41 0F 11 84 24 {gamedata/tmplinfo.tpl_spans:d32} 49 8B 8C 24 {gamedata/tmplinfo.tpl_spans:d32} E8 ?? ?? ?? ??"
         }
       ]
     },
@@ -459,6 +483,12 @@
     "gamedata/tmplinfo.dyn_span_shift": {
       "min_votes": 1
     },
+    "gamedata/tmplinfo.tpl_spans": {
+      "min_votes": 2
+    },
+    "gamedata/tmplinfo.tpl_span_shift": {
+      "min_votes": 1
+    },
     "gamedata/tmap.map": {
       "min_votes": 1
     },
@@ -490,6 +520,21 @@
       "min_votes": 1
     },
     "gamedata/tinfo.world_data": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.always_relevant": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.far_culling": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.omit_transform": {
+      "min_votes": 1
+    },
+    "gamedata/tmplres.far_culling": {
+      "min_votes": 1
+    },
+    "gamedata/tmplres.omit_transform": {
       "min_votes": 1
     }
   },
@@ -656,6 +701,40 @@
       "constants": [
         "gamedata/tmplinfo.dyn_spans",
         "gamedata/tmplinfo.dyn_span_shift"
+      ]
+    },
+    "gamedata.template_flags": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.entry",
+        "@gamedata/RegisterTemplateInfo.flags"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmpl.array",
+        "gamedata/tarr.count",
+        "gamedata/tarr.cap",
+        "gamedata/tinfo.size",
+        "gamedata/tinfo.always_relevant",
+        "gamedata/tinfo.far_culling",
+        "gamedata/tinfo.omit_transform",
+        "gamedata/tmplres.far_culling",
+        "gamedata/tmplres.omit_transform"
+      ]
+    },
+    "world.template_values": {
+      "symbols": [
+        "GetTemplateComponent",
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.template_spans"
+      ],
+      "constants": [
+        "gamedata/tmplinfo.tpl_spans",
+        "gamedata/tmplinfo.tpl_span_shift",
+        "spawn/record.template",
+        "spawn/record.id",
+        "world/registry.templates",
+        "world/storage.entities"
       ]
     }
   }

@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// The pack's own files and the files it links to (each once) are at most this together, as if it carried them.
-pub const MAX_TOGETHER: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_TOGETHER: u64 = crate::mod_size::PACK;
 
 /// One linked mod as an install uses it.
 #[derive(Debug, Clone, Copy)]
@@ -299,7 +299,7 @@ fn tagged(e: Error) -> Error {
 /// [`bring`] of what the Library lacks.
 fn get(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], missing: &[Need], progress: &mut dyn Progress) -> Result<()> {
     if carried_bytes(ix).saturating_add(bytes(needs.iter().map(|n| n.m))) > MAX_TOGETHER {
-        return Err(Error::new(ErrorCode::Refused, "This pack and the mods it links to are larger than Kiln allows (2 GB)."));
+        return Err(Error::new(ErrorCode::Refused, format!("This pack and the mods it links to are larger than Kiln allows ({} GiB).", MAX_TOGETHER >> 30)));
     }
     let Some(source) = current() else { return Err(not_carried(missing.iter().map(|n| cant(dirs, n.m, String::new())).collect())) };
     let gone = source.look(&ix.name, missing, &|| progress.canceled())?;
@@ -326,7 +326,7 @@ fn get(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], missing: &[Need], progre
 
 /// What the linked mods unpack to, together, is more than a pack may unpack to.
 pub(crate) fn unpacks_to_too_much() -> Error {
-    Error::new(ErrorCode::Refused, "The mods this pack links to unpack to more than Kiln allows (4 GB). Nothing was installed.")
+    Error::new(ErrorCode::Refused, format!("The mods this pack links to unpack to more than Kiln allows ({} GiB). Nothing was installed.", MAX_EXPANDED >> 30))
 }
 
 /// What a Library entry takes on the disk (0 for one that isn't there).

@@ -19,7 +19,7 @@ enum: Alpha, Additive
 - `FlattenGrass { get; init; } -> float?` — 0 to 1: how far the grass under the painted part of the image goes down, so that it does not hide the decal.
 - `Length { get; init; } -> float?` — Metres from bottom to top.
 - `Lifetime { get; init; } -> float?` — Seconds it stays, `DecalBlock.FadeOut` included.
-- `MaxSlope { get; init; } -> float?` — Degrees, 5 to 180: how steep a surface may be, against the decal's plane, before nothing is painted on it.
+- `MaxSlope { get; init; } -> float?` — Degrees, 0 to 180 (tested 5 to 180; below 5 warns): how steep a surface may be, against the decal's plane, before...
 - `Metallic { get; init; } -> float?` — 0 to 1.
 - `Normal { get; init; } -> VfxTexture?` — A normal map in your mod's folder: red points right and green to the image's top.
 - `Offset { get; init; } -> Vector3?` — Metres, in the effect's space.
@@ -27,7 +27,7 @@ enum: Alpha, Additive
 - `Roughness { get; init; } -> float?` — 0 (wet, mirror-like) to 1 (matt).
 - `Size { get; init; } -> float?` — Metres across, left to right.
 - `Surfaces { get; init; } -> DecalSurfaces?` — What it may paint.
-- `Texture { get; init; } -> VfxTexture?` — The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096.
+- `Texture { get; init; } -> VfxTexture?` — The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 16384 (tested up to 4096; larger...
 
 ## DecalSurfaces `1.0.0` — What a decal may paint, by the game's own kinds of surface.
 enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, ScatterDecorations, All
@@ -76,7 +76,7 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `static operator ==(MaterialAlphaTest left, MaterialAlphaTest right) -> bool`
 
 ## MaterialBlock — A surface on the game's own shaders.
-- `Albedo { get; init; } -> string?` — Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 4096.
+- `Albedo { get; init; } -> string?` — Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (tested up to 4096; larger warns).
 - `AlphaTest { get; init; } -> MaterialAlphaTest?` — Cut where the albedo's alpha is under this: true is 0.5.
 - `Comment { init; }` — Data files may say it.
 - `ContactShadows { get; init; } -> bool?` — Default true.
@@ -148,7 +148,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `AlignAxis { get; init; } -> Vector3?` `0.2.74` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
 - `Blend { get; init; } -> Blend?` — Default `Blend.Alpha`.
-- `Burst { get; init; } -> int?` — Particles at the start, and at each loop.
+- `Burst { get; init; } -> int?` — Particles at the start, and at each loop, 64 a tick.
 - `Color { get; init; } -> Gradient?` — sRGB over the particle's life.
 - `Comment { init; }` — Data files may say it.
 - `Delay { get; init; } -> float?` — Seconds before the first spawn.
@@ -165,7 +165,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `Lit { get; init; } -> bool?` — Take ambient and sun light through the fog volume.
 - `Loop { get; init; } -> bool?` — Start again after the `ParticleBlock.Duration`, which must be above 0.
 - `Material { get; init; } -> MaterialRef?` — A material of this mod: its albedo as the `ParticleBlock.Texture`, its tint in the `ParticleBlock.Color`, and...
-- `MaxCount { get; init; } -> int?` — Particles alive at once, 1 to 4096.
+- `MaxCount { get; init; } -> int?` — Particles alive at once.
 - `Mesh { get; init; } -> ParticleMesh?` — Default `ParticleMesh.Quad`.
 - `Model { get; init; } -> GameModelRef?` `0.2.61` — A game model to draw for each particle instead of a quad (since 0.2.0-dev.33.3): an item's model...
 - `Orbit { get; init; } -> ParticleOrbit?` `0.2.61` — A circle the model moves around, centred on the particle's path.

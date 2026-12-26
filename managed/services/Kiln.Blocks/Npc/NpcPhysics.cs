@@ -2,6 +2,7 @@
 // Cloth and bone chains on a body's model (docs/kiln/modding/npc-blocks.md#model-physics): the records, the checks a body's are given
 // at Define, the spec hash the cook writes into <stem>.model.json (tools/modelcook/cook/physics.py spec_bytes, byte for byte), and the warning a
 // mod gets while the cook features that write them wait for their game test. Nothing here cooks: a body asks for what its build cooked.
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,7 +22,7 @@ public abstract record ClothColliderBlock;
 /// <param name="X">Its centre.</param>
 /// <param name="Y">Its centre.</param>
 /// <param name="Z">Its centre.</param>
-/// <param name="Radius">Metres, above 0 and at most 8.</param>
+/// <param name="Radius">Metres, above 0 (known to work up to 8 m).</param>
 /// <param name="Joint">The skeleton joint it follows with all its weight (the joint's name, or <c>j&lt;index&gt;</c>). Null: rigid on the model,
 /// which only a model without a skeleton has.</param>
 public sealed record ClothSphereBlock(double X, double Y, double Z, double Radius, string? Joint = null) : ClothColliderBlock;
@@ -49,16 +50,16 @@ public sealed record ModelClothBlock
     /// <summary>One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang, between makes
     /// it heavier and limits its motion. Every connected piece of cloth needs a particle with 1. Required.</summary>
     public IReadOnlyList<double> Pin { get; init; } = [];
-    /// <summary>The whole cloth's mass in kg, [0.001, 100], spread over its particles by the area around each. Default 1.</summary>
+    /// <summary>The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around each. Default 1.</summary>
     public double MassKg { get; init; } = 1;
-    /// <summary>m/s² downwards, [0, 50]. Default 9.81.</summary>
+    /// <summary>m/s² downwards (known to work in [0, 50]). Default 9.81.</summary>
     public double Gravity { get; init; } = 9.81;
-    /// <summary>[0, 0.99]. Default 0.4.</summary>
+    /// <summary>Known to work in [0, 0.99]. Default 0.4.</summary>
     public double Damping { get; init; } = .4;
-    /// <summary>One stiffness for stretch and bend, above 0 and at most 1. Default 0.8.</summary>
+    /// <summary>One stiffness for stretch and bend (known to work in (0, 1]). Default 0.8.</summary>
     public double Stiffness { get; init; } = .8;
-    /// <summary>What it does not pass through. The colliders of all cloth of a model are one list: at most 32 spheres, a capsule counting as two,
-    /// a collider named twice counting once.</summary>
+    /// <summary>What it does not pass through. The colliders of all cloth of a model are one list, a collider named twice counting once.
+    /// Up to 32 spheres work, a capsule counting as two; above that the game uses none of them, and the cook warns.</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
 }
 
@@ -73,26 +74,64 @@ public sealed record ModelChainBlock
     public string RootJoint { get; init; } = "";
     /// <summary>The last joint, below the root.</summary>
     public string TipJoint { get; init; } = "";
-    /// <summary>The mass of one moving joint in kg (not of the chain), [0.001, 100]. Default 1.</summary>
+    /// <summary>The mass of one moving joint in kg (not of the chain), above 0 (known to work in [0.001, 100]). Default 1.</summary>
     public double ParticleMassKg { get; init; } = 1;
-    /// <summary>[0, 0.99]. Default 0.01.</summary>
+    /// <summary>Known to work in [0, 0.99]. Default 0.01.</summary>
     public double Damping { get; init; } = .01;
-    /// <summary>The game's own coefficient, [1, 1000000]. Default 10000.</summary>
+    /// <summary>The game's own coefficient (known to work in [1, 1000000]). Default 10000.</summary>
     public double Stiffness { get; init; } = 10000;
-    /// <summary>The game's own coefficient, [0, 1000000]. Default 5.</summary>
+    /// <summary>The game's own coefficient (known to work in [0, 1000000]). Default 5.</summary>
     public double BendStiffness { get; init; } = 5;
-    /// <summary>Metres, [0, 1] (stored in millimetres). Default 0.</summary>
+    /// <summary>Metres, [0, 65.535] (stored in u16 millimetres; known to work in [0, 1]). Default 0.</summary>
     public double ParticleRadius { get; init; }
-    /// <summary>Spheres the chain does not pass through: a mane against the neck, a tail against the rump. At most 4, each a
-    /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Spheres the chain does not pass through: a mane against the neck, a tail against the rump. Each is a
+    /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Up to 4 work; above that the game uses
+    /// none of them, and the cook warns. Since 0.2.0-dev.33.28.</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
+    /// <summary>How much of the game's gravity pulls the chain, 0 (it floats) to 2.55; the game keeps hundredths. Null: 1. Since
+    /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? GravityScale { get; init; }
+    /// <summary>How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint. Null: no limit. Since
+    /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? AngleLimit { get; init; }
+    /// <summary>How far a joint may move from where the animated pose has it, in metres: one value per joint after the root, up to 7, the
+    /// last standing for those after it (in blocks/*.json also a single number). Null: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not
+    /// yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    [JsonConverter(typeof(NumberOrListConverter))]
+    public IReadOnlyList<double>? Reach { get; init; }
+    /// <summary>How much of the body's own motion the joints take over, 0 to 2. Null: 0.2. Since 0.2.0-dev.33.34, not yet seen in a real
+    /// game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? Inertia { get; init; }
+}
+
+/// <summary>A list of numbers that blocks/*.json may also write as one number.</summary>
+internal sealed class NumberOrListConverter : JsonConverter<IReadOnlyList<double>>
+{
+    public override IReadOnlyList<double> Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
+        reader.TokenType == System.Text.Json.JsonTokenType.Number ? [reader.GetDouble()]
+            : System.Text.Json.JsonSerializer.Deserialize<double[]>(ref reader, options)!;
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<double> value, System.Text.Json.JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var v in value) writer.WriteNumberValue(v);
+        writer.WriteEndArray();
+    }
 }
 
 internal static class NpcPhysics
 {
     internal const string ClothRow = "modelcook.cloth", ChainsRow = "modelcook.chains2";
-    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliderSpheres = 32, MaxChainSpheres = 4;
+    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliders = 255;  // field widths: what the game only ignores is written, and the cook says so
+    private const double MaxParticleRadiusM = 65.535;  // ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
     private const double Weld = 1e-6;
+    // what ChainConfig2's fields hold (tools/modelcook/cook/physics.py)
+    private const double MaxGravityScale = 2.55, MaxInertia = 2;
+    private const int ReachLinks = 7;
     private const string Spec = "kiln-physics-1;";
 
     /// <summary>Whether a capability is held until its game test (a test sets its own).</summary>
@@ -110,6 +149,26 @@ internal static class NpcPhysics
             throw new BlockError(ctx.Block, field, $"{N(v)} is outside {(openLow ? "(" : "[")}{N(lo)}, {N(hi)}]");
     }
 
+    private static void Float32(BlockContext ctx, double v, string field, bool positive = false, bool nonneg = false, double? max = null, string? maxWhy = null, bool reciprocal = false)
+    {
+        if (!double.IsFinite(v) || Math.Abs(v) > float.MaxValue)
+            throw new BlockError(ctx.Block, field, $"{N(v)} does not fit a 32-bit float");
+        if (positive && v <= 0)
+            throw new BlockError(ctx.Block, field, $"{N(v)} must be above 0");
+        if (nonneg && v < 0)
+            throw new BlockError(ctx.Block, field, $"{N(v)} must be 0 or more");
+        if (max is { } hi && v > hi)
+            throw new BlockError(ctx.Block, field, $"{N(v)} is above {N(hi)}" + (maxWhy != null ? $" ({maxWhy})" : ""));
+        if (reciprocal && (!double.IsFinite(1.0 / v) || Math.Abs(1.0 / v) > float.MaxValue))
+            throw new BlockError(ctx.Block, field, $"1 / {N(v)} does not fit a 32-bit float");
+    }
+
+    private static void WarnRange(BlockContext ctx, double v, double lo, double hi, string field, string detail, bool openLow = false)
+    {
+        if ((openLow ? v <= lo : v < lo) || v > hi)
+            ctx.Warn(field, $"{N(v)} is outside {(openLow ? "(" : "[")}{N(lo)}, {N(hi)}]: {detail}");
+    }
+
     /// <summary>The checks of a body's cloth and chains that need no model file (the cook checks the rest against the vertices and the skeleton).</summary>
     internal static void Check(BlockContext ctx, BodyBlock b, string path)
     {
@@ -117,7 +176,7 @@ internal static class NpcPhysics
         var field = Join(path, b.Cloth is { Count: > 0 } ? "cloth" : "chains");
         if (b.Model == null) throw new BlockError(ctx.Block, field, "cloth and chains are cooked into a model of yours: a game body has its own");
         if (b.Scale is { } scale && scale != 1)
-            throw new BlockError(ctx.Block, Join(path, "scale"), $"a body with cloth or chains keeps scale 1 in this version ({N(scale)} given): the game scales the cloth's colliders by the model's own size, not by this");
+            ctx.Warn(Join(path, "scale"), $"a body with cloth or chains is known to work at scale 1 ({N(scale)} given): the game scales cloth colliders by the model's own size, not by body scale, so colliders and simulation may sit wrong");
         var cloth = b.Cloth ?? [];
         if (cloth.Count > MaxClothMeshes) throw new BlockError(ctx.Block, Join(path, "cloth"), $"{cloth.Count} cloth meshes: a model has at most {MaxClothMeshes}");
         var seen = new Dictionary<(int, int), int>();
@@ -144,10 +203,14 @@ internal static class NpcPhysics
             for (var k = 0; k < pin.Count; k++) Range(ctx, pin[k], 0, 1, $"{at}.pin[{k}]");
             if (c.ParticleIds is { } pids && pids.Distinct().Count() != pin.Count)
                 throw new BlockError(ctx.Block, $"{at}.pin", $"{pin.Count} values for {pids.Distinct().Count()} particles (distinct particleIds)");
-            Range(ctx, c.MassKg, .001, 100, $"{at}.massKg");
-            Range(ctx, c.Gravity, 0, 50, $"{at}.gravity");
-            Range(ctx, c.Damping, 0, .99, $"{at}.damping");
-            Range(ctx, c.Stiffness, 0, 1, $"{at}.stiffness", openLow: true);
+            Float32(ctx, c.MassKg, $"{at}.massKg", positive: true, reciprocal: true);
+            WarnRange(ctx, c.MassKg, .001, 100, $"{at}.massKg", "known to work in [0.001, 100] kg; outside that range the cloth solver may blow up or go rigid");
+            Float32(ctx, c.Gravity, $"{at}.gravity");
+            WarnRange(ctx, c.Gravity, 0, 50, $"{at}.gravity", "known to work in [0, 50] m/s^2; negative pulls upward and large values may destabilize the solver");
+            Float32(ctx, c.Damping, $"{at}.damping");
+            WarnRange(ctx, c.Damping, 0, .99, $"{at}.damping", "known to work in [0, 0.99]; outside that range the cloth solver may freeze or destabilize");
+            Float32(ctx, c.Stiffness, $"{at}.stiffness");
+            WarnRange(ctx, c.Stiffness, 0, 1, $"{at}.stiffness", "known to work in (0, 1]; outside that range the cloth solver may collapse or destabilize", openLow: true);
             var cols = c.Colliders ?? [];
             for (var k = 0; k < cols.Count; k++)
             {
@@ -170,12 +233,9 @@ internal static class NpcPhysics
                         throw new BlockError(ctx.Block, cw, "a collider is a ClothSphereBlock or a ClothCapsuleBlock");
                 }
             }
-            if (Spheres(cols) > MaxColliderSpheres)
-                throw new BlockError(ctx.Block, $"{at}.colliders", $"{Spheres(cols)} spheres (a capsule is two): the client takes at most {MaxColliderSpheres}");
             foreach (var x in cols) if (!all.Contains(x)) all.Add(x);
         }
-        if (Spheres(all) > MaxColliderSpheres)
-            throw new BlockError(ctx.Block, Join(path, "cloth"), $"the model's colliders come to {Spheres(all)} spheres (a capsule is two, each collider counted once): the client takes at most {MaxColliderSpheres}");
+        if (all.Count > MaxColliders) throw new BlockError(ctx.Block, Join(path, "cloth"), $"{all.Count} colliders: a model's are counted in 8 bits, at most {MaxColliders}");
         var chains = b.Chains ?? [];
         var pairs = new Dictionary<(string, string), int>();
         for (var i = 0; i < chains.Count; i++)
@@ -188,11 +248,16 @@ internal static class NpcPhysics
             if (pairs.TryGetValue((c.RootJoint, c.TipJoint), out var first))
                 throw new BlockError(ctx.Block, at, $"the chain '{c.RootJoint}' to '{c.TipJoint}' is already declared in {Join(path, $"chains[{first}]")}");
             pairs[(c.RootJoint, c.TipJoint)] = i;
-            Range(ctx, c.ParticleMassKg, .001, 100, $"{at}.particleMassKg");
-            Range(ctx, c.Damping, 0, .99, $"{at}.damping");
-            Range(ctx, c.Stiffness, 1, 1_000_000, $"{at}.stiffness");
-            Range(ctx, c.BendStiffness, 0, 1_000_000, $"{at}.bendStiffness");
-            Range(ctx, c.ParticleRadius, 0, 1, $"{at}.particleRadius");
+            Float32(ctx, c.ParticleMassKg, $"{at}.particleMassKg", positive: true, reciprocal: true);
+            WarnRange(ctx, c.ParticleMassKg, .001, 100, $"{at}.particleMassKg", "known to work in [0.001, 100] kg; outside that range the chain solver may blow up or go rigid");
+            Float32(ctx, c.Damping, $"{at}.damping");
+            WarnRange(ctx, c.Damping, 0, .99, $"{at}.damping", "known to work in [0, 0.99]; outside that range the chain solver may freeze or destabilize");
+            Float32(ctx, c.Stiffness, $"{at}.stiffness");
+            WarnRange(ctx, c.Stiffness, 1, 1_000_000, $"{at}.stiffness", "known to work in [1, 1000000]; values outside that are untested");
+            Float32(ctx, c.BendStiffness, $"{at}.bendStiffness");
+            WarnRange(ctx, c.BendStiffness, 0, 1_000_000, $"{at}.bendStiffness", "known to work in [0, 1000000]; values outside that are untested");
+            Float32(ctx, c.ParticleRadius, $"{at}.particleRadius", nonneg: true, max: MaxParticleRadiusM, maxWhy: "particleRadius is u16 millimetres, at most 65535 mm");
+            WarnRange(ctx, c.ParticleRadius, 0, 1, $"{at}.particleRadius", "known to work in [0, 1] m; larger radii up to 65.535 m (u16 mm) are untested");
             var spheres = c.Colliders ?? [];
             for (var k = 0; k < spheres.Count; k++)
             {
@@ -202,20 +267,35 @@ internal static class NpcPhysics
                 CheckSphere(ctx, s, cw);
                 if (s.Joint is null) throw new BlockError(ctx.Block, $"{cw}.joint", "the joint it follows: a model with chains has a skeleton");
             }
-            if (spheres.Count > MaxChainSpheres)
-                throw new BlockError(ctx.Block, $"{at}.colliders", $"{spheres.Count} spheres: a chain has at most {MaxChainSpheres} (the game skips all of a chain's colliders above that)");
+            CheckTuning(ctx, c, at);
         }
+    }
+
+    /// <summary>The four optional fields of a chain: what its cooked fields can't hold is refused.</summary>
+    internal static void CheckTuning(BlockContext ctx, ModelChainBlock c, string at)
+    {
+        Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
+        Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a joint may bend away from its rest");
+        Held(ctx, c.Inertia, MaxInertia, $"{at}.inertia", "how much of the body's own motion the joints take over");
+        if (c.Reach is not { } reach) return;
+        if (reach.Count is < 1 or > ReachLinks)
+            throw new BlockError(ctx.Block, $"{at}.reach", $"{reach.Count} values: one number, or a list of 1 to {ReachLinks} (one per joint after the root)");
+        for (var i = 0; i < reach.Count; i++) Float32(ctx, reach[i], $"{at}.reach[{i}]", nonneg: true);
+    }
+
+    private static void Held(BlockContext ctx, double? v, double hi, string field, string why)
+    {
+        if (v is { } x && !(x >= 0 && x <= hi)) throw new BlockError(ctx.Block, field, $"{N(x)} is outside [0, {N(hi)}]: {why}");
     }
 
     private static void CheckSphere(BlockContext ctx, ClothSphereBlock s, string at)
     {
         foreach (var (v, f) in new[] { (s.X, "x"), (s.Y, "y"), (s.Z, "z") })
-            if (!double.IsFinite(v)) throw new BlockError(ctx.Block, $"{at}.{f}", $"{N(v)} is not a finite number");
-        Range(ctx, s.Radius, 0, 8, $"{at}.radius", openLow: true);
+            if (!double.IsFinite(v) || Math.Abs(v) > float.MaxValue) throw new BlockError(ctx.Block, $"{at}.{f}", $"{N(v)} is not a finite number");
+        Float32(ctx, s.Radius, $"{at}.radius", positive: true);
+        WarnRange(ctx, s.Radius, 0, 8, $"{at}.radius", "known to work up to 8 m; larger collider radii are untested", openLow: true);
         if (s.Joint is "") throw new BlockError(ctx.Block, $"{at}.joint", "'' is not a joint name (or null for a rigid collider)");
     }
-
-    private static int Spheres(IEnumerable<ClothColliderBlock> cols) => cols.Sum(c => c is ClothCapsuleBlock ? 2 : 1);
 
     // ---- the spec hash: tools/modelcook/cook/physics.py spec_bytes, the same bytes -------------------------------------------
 
@@ -293,24 +373,45 @@ internal static class NpcPhysics
         }
         w.End();
         w.List(chains.Count);
-        foreach (var c in chains)
+        foreach (var c in chains) ChainSpec(w, c);
+        w.End();
+        w.End();
+        return w.Bytes();
+    }
+
+    private static void ChainSpec(SpecWriter w, ModelChainBlock c)
+    {
+        var spheres = c.Colliders ?? [];
+        var tuning = new (string Name, IReadOnlyList<double>? Values, bool IsList)[]
         {
-            var spheres = c.Colliders ?? [];
-            w.List(spheres.Count > 0 ? 8 : 7); // a chain without any is written as before there were any
-            w.Str(c.RootJoint); w.Str(c.TipJoint);
-            w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);
-            if (spheres.Count > 0)
+            ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
+            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false),
+        }.Where(t => t.Values != null).ToArray();
+        // a chain without any of them, spheres or the four fields, is written as before there were any
+        w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);
+        w.Str(c.RootJoint); w.Str(c.TipJoint);
+        w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);
+        if (tuning.Length > 0 || spheres.Count > 0)
+        {
+            w.List(spheres.Count);
+            foreach (var x in spheres)
+                if (x is ClothSphereBlock s) { w.List(5); SphereFields(w, s); w.End(); }
+            w.End();
+        }
+        if (tuning.Length > 0)
+        {
+            w.List(tuning.Length);
+            foreach (var (name, values, isList) in tuning)
             {
-                w.List(spheres.Count);
-                foreach (var x in spheres)
-                    if (x is ClothSphereBlock s) { w.List(5); SphereFields(w, s); w.End(); }
+                w.List(2); w.Str(name);
+                if (isList) w.List(values!.Count);
+                foreach (var v in values!) w.Double(v);
+                if (isList) w.End();
                 w.End();
             }
             w.End();
         }
         w.End();
-        w.End();
-        return w.Bytes();
     }
 
     /// <summary>sha256 of <see cref="SpecBytes"/>, lower-case hex: what the cook writes into <c>&lt;stem&gt;.model.json</c> as <c>physics.spec</c>.</summary>
@@ -320,9 +421,9 @@ internal static class NpcPhysics
     /// block is refused with the build step that is missing. Nothing is cooked while the game runs.</summary>
     internal static void CheckCooked(BlockContext ctx, BodyBlock b, JsonNode side, string model, string path)
     {
-        // a model whose cloth or chains come from assets/physics.json: the body names none, but the game would still scale them by its scale
+        // a model whose cloth or chains come from assets/physics.json: the body names none, but the game still scales colliders by model size
         if (!Has(b) && side["physics"] is not null && b.Scale is { } scale && scale != 1)
-            throw new BlockError(ctx.Block, Join(path, "scale"), $"its model {model} has cloth or chains (from assets/physics.json), so the body keeps scale 1 in this version ({N(scale)} given): the game scales the cloth's colliders by the model's own size, not by this");
+            ctx.Warn(Join(path, "scale"), $"its model {model} has cloth or chains (from assets/physics.json); known to work at scale 1 ({N(scale)} given): the game scales cloth colliders by the model's own size, not by body scale");
         var want = SpecHash(b);
         if (want == null) return;
         var field = Join(path, b.Cloth is { Count: > 0 } ? "cloth" : "chains");
@@ -330,9 +431,9 @@ internal static class NpcPhysics
         try { got = side["physics"]?["spec"]?.GetValue<string>(); }
         catch (Exception e) when (e is InvalidOperationException or FormatException) { }
         if (got == null)
-            throw new BlockError(ctx.Block, field, $"its model {model} was cooked without cloth or chains: they are cooked into the model when the mod builds (kiln build, or kiln cook in the mod's folder), never while the game runs. A body written in C# is not seen by the cook: put it in blocks/*.json, or the model's cloth in assets/physics.json, and build again");
+            throw new BlockError(ctx.Block, field, $"its model {model} was cooked without cloth or chains: they are cooked into the model when the mod builds (kiln build, or kiln cook in the mod's folder), never while the game runs. A body written in C# is not seen by the cook: put it in blocks/*.json, or the model's cloth in assets/physics.json, and build again") { NotHere = true };
         if (!string.Equals(got, want, StringComparison.Ordinal))
-            throw new BlockError(ctx.Block, field, $"its model {model} was cooked with other cloth or chains than this body asks for: build the mod again (kiln build, or kiln cook in the mod's folder)");
+            throw new BlockError(ctx.Block, field, $"its model {model} was cooked with other cloth or chains than this body asks for: build the mod again (kiln build, or kiln cook in the mod's folder)") { NotHere = true };
     }
 
     /// <summary>One warning per mod and row while a body carries what a held cook feature wrote: the mod's build turned the feature on, and

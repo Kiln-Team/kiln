@@ -15,6 +15,9 @@
 //    NetworkRangedWeapon in the client world (the game's GetComponent);
 //  - v2's action-bar hold: the record's actionbarSelection from sigdb client.actionbar_input (its own feature: without it
 //    only that hold is refused), checked against the build's reflection at the first use (resolve_names);
+//  - that hold's page swap: one kiln.hooks mid link in the action-bar update, right after it asks for the swap's action
+//    (sigdb client.actionbar_page, its own feature: without it the hold works and the page can change), put in at the
+//    first action-bar hold;
 //  - v3's play stick: the record's movementStick from sigdb client.movement_input (its own feature: without it only
 //    KILN_GAME_STEP_STICK is refused), checked against the reflection at the first use too, and the plays' done callbacks
 //    under a structured-exception guard (client_game_input_seh.cpp).
@@ -40,11 +43,15 @@
 #include "game_functions/content.g.h"
 #include "game_functions/world.g.h"
 #include "game_functions_host.h"
+#include "hooks_chain.h"
+#include "hooks_internal.h"
+#include "hooks_patch_policy.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_client_game_input.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_input.h"
 #include "service.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -60,6 +67,8 @@ namespace kiln::game_input_seh {
 bool call(KilnGameInputFn fn, KilnGameInputSample* sample, void* user, unsigned long* code);
 bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out, unsigned long* code);
 bool done(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user, unsigned long* code);
+bool decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user,
+             unsigned long* code);
 }  // namespace kiln::game_input_seh
 
 namespace kiln {
@@ -80,6 +89,8 @@ constexpr const char* kCap = "client.game_input";
 constexpr const char* kFeature = "client.game_input_sites";
 constexpr const char* kActionbarCap = "client.actionbar_hold";
 constexpr const char* kActionbarFeature = "client.actionbar_input";
+constexpr const char* kSwapCap = "client.actionbar_page_hold";
+constexpr const char* kSwapFeature = "client.actionbar_page";
 constexpr const char* kStickCap = "client.game_input_stick";
 constexpr const char* kStickFeature = "client.movement_input";
 
@@ -96,6 +107,7 @@ std::atomic<bool> g_live{false};  // the hooks are in: the client Pre reads the 
 int64_t g_actionbar_selection = 0, g_actionbar_value = 0;
 // client.movement_input's two captures (ready_stick; 0: not on this build), checked at the first use
 int64_t g_stick_x = 0, g_stick_y = 0;
+uintptr_t g_swap_query = 0;  // client/ActionbarPageQuery (ready_swap; 0: not on this build)
 
 // ---- the game, guarded ----
 bool read(void* dst, uintptr_t src, size_t n) { return src && guard::copy(dst, src, n); }
@@ -163,7 +175,12 @@ bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* 
     return game_input_seh::call_cond(fn, sample, user, out, &code);
 }
 
-const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond};
+bool call_decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user) {
+    unsigned long code = 0;
+    return game_input_seh::decided(fn, decision, sample, user, &code);
+}
+
+const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond, &call_decided};
 
 bool done_guarded(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user) {
     unsigned long code = 0;
@@ -210,6 +227,21 @@ const KilnUiApi* ui_table() {
     return t;
 }
 
+// kiln.ui.input's movement share, the one thing of a share this service writes (kiln_ui_input.h KILN_UI_SHARE_MOVEMENT)
+void pull_movement_share() {
+    static std::atomic<const KilnUiInputApi*> input{nullptr};
+    const KilnUiInputApi* t = input.load(std::memory_order_acquire);
+    if (!t) {
+        t = static_cast<const KilnUiInputApi*>(
+            api()->service(KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, 1));
+        if (!t || t->header.size < offsetof(KilnUiInputApi, share_movement) + sizeof(void*) || !t->share_movement) return;
+        input.store(t, std::memory_order_release);
+    }
+    float xy[2] = {};
+    const bool on = t->share_movement(xy) == KILN_OK;
+    gi::publish_movement_share(on, xy[0], xy[1]);
+}
+
 bool game_window_focused() {
     const HWND w = GetForegroundWindow();
     DWORD pid = 0;
@@ -236,6 +268,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     gi::publish_gate(f);
+    pull_movement_share();
     gi::client_step();
     if (!f.known && !g_gate_logged) {
         g_gate_logged = true;
@@ -472,6 +505,70 @@ void ready_actionbar() {
     gi::actionbar_unbound(nullptr);
 }
 
+// The page swap's mid link: at the instruction after the action-bar update's question about the swap's action
+// (al = its answer, r12 = the update's context).
+void KILN_CALL on_swap_query(KilnRegisters* r, void*) {
+    const bool fired = (r->rax & 0xff) != 0;
+    if (!gi::swap_query(r->r12, fired, kGame) && fired) r->rax &= ~uintptr_t{0xff};
+}
+
+// The first action-bar hold's install (client_game_input.cpp install_swap): written only when every thread could be
+// checked, else a later hold tries again.
+gi::Install install_swap_hook(const char** why) {
+    if (!hooks::ensure_ready()) {
+        *why = "hooks are not available";
+        return gi::Install::Failed;
+    }
+    hooks::chain::Order o;
+    o.label = "kiln.client.game_input/ActionbarPageQuery";
+    KilnHandle h = 0;
+    uint32_t unchecked = 0;
+    const KilnResult rc = hooks::chain::checked_install_result(
+        hooks::chain::install_mid(0, g_swap_query, o, &on_swap_query, nullptr, &h, &unchecked), unchecked);
+    if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+        KLOG_W("client.game_input: hooking the action bar's page swap was refused: thread(s) could not be checked; a "
+               "later hold tries again");
+        return gi::Install::Again;
+    }
+    if (rc != KILN_OK) {
+        KLOG_E("client.game_input: hooking the action bar's page swap failed (%d); a held action bar can still change "
+               "its page until the game restarts", rc);
+        return gi::Install::Failed;
+    }
+    KLOG_I("client.game_input: the action bar's page swap is hooked (+0x%llx)",
+           static_cast<unsigned long long>(g_swap_query - image().base));
+    return gi::Install::Bound;
+}
+
+// The page swap's sigdb part (client.actionbar_page: the question's place and where the input mapper keeps "a binding is
+// down"), with the action-bar hold ready. Without it the hold works and the page can change.
+void ready_swap() {
+    int64_t mapper = 0, first = 0, stride = 0, pad = 0, down = 0, action = 0, count = 0;
+    if (!sigdb::feature(kSwapFeature) || !sigdb::symbol("client/ActionbarPageQuery", &g_swap_query) || !g_swap_query ||
+        !sigdb::constant("client/swap.mapper", &mapper) || !sigdb::constant("client/action.first", &first) ||
+        !sigdb::constant("client/action.stride", &stride) || !sigdb::constant("client/action.pad", &pad) ||
+        !sigdb::constant("client/action.down", &down) || !sigdb::constant("client/action.swap_page", &action) ||
+        !sigdb::constant("client/action.count", &count)) {
+        KLOG_W("client.game_input: a held action bar can still change its page: sigdb %s is not resolved on this game "
+               "build", kSwapFeature);
+        return;  // the default reason (client_game_input.cpp)
+    }
+    if (gates::is_held(kSwapCap)) {
+        gi::swap_unbound("held by the client gate until its guided client checks pass (kiln.json \"preview\" lifts it)");
+        return;
+    }
+    gi::SwapLayout layout{};
+    const char* bad = nullptr;
+    if (!gi::swap_layout(mapper, first, stride, pad, down, action, count, &layout, &bad)) {
+        KLOG_W("client.game_input: a held action bar can still change its page: %s", bad);
+        gi::swap_unbound(bad);
+        return;
+    }
+    gi::set_swap_layout(layout);
+    gi::swap_unbound(nullptr);
+    gi::set_swap_installer(&install_swap_hook);
+}
+
 // The play stick's sigdb part (client.movement_input: the input sample's stores of movementStick's x and y), with game
 // input ready. Without it only KILN_GAME_STEP_STICK is refused.
 void ready_stick() {
@@ -517,6 +614,7 @@ void ready_producer() {
         return;
     }
     ready_actionbar();
+    ready_swap();
     ready_stick();
     gi::set_installer(&install_producer);
     KLOG_I("client.game_input: ready on this build (input message +0x%llx); hooked at the first use",
@@ -557,6 +655,15 @@ KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step,
     return gi::play_step(env(), play, step, user, out);
 }
 KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
+KilnResult KILN_CALL c_held_in_game(uint32_t* out_held) { return gi::held_in_game(env(), out_held); }
+KilnResult KILN_CALL c_movement(KilnGameInputMovement* out) { return gi::movement(env(), out); }
+KilnResult KILN_CALL c_tap_or_hold(KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                                   KilnGameInputTapHoldFn decided, void* user, KilnHandle* out) {
+    const KilnResult rc = gi::tap_or_hold(env(), owner, cfg, cond, decided, user, out);
+    // the Gate (G15): it changes the local player's input for a mod, as a hold does
+    if (owner) clientgate::client_gate_noted(owner, 1, "kiln.client.game_input tap_or_hold", rc, 0);
+    return rc;
+}
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -569,6 +676,9 @@ const KilnClientGameInputApi kTable = {
     &c_play,
     &c_play_step,
     &c_play_held,
+    &c_held_in_game,
+    &c_movement,
+    &c_tap_or_hold,
 };
 
 bool init() {

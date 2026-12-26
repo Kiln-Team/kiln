@@ -154,6 +154,39 @@ class ByName(Base):
         (p.parent.parent / "blocks" / "m.json").write_text(json.dumps({"format": 1, "materials": {"steel": {"kind": "cutout"}}}))
         self.assertTrue(recipe.needs_cook(p))
 
+    def test_a_cook_made_on_windows_is_known_elsewhere(self):
+        # a Windows cook before 0.2.0-dev.33.30 named its sources "..\\blocks\\m.json": a mod shipped with its cooked files was cooked again on Linux
+        p = self.mod("windows", [dict(self.STEP, material="steel")], {"steel": {}})
+        self.run_recipe(p)
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        blocks = next((p.parent.parent / "blocks").glob("*.json"))
+        self.assertIn("../blocks/" + blocks.name, report["sources"])
+        report["sources"] = {f.replace("/", "\\"): h for f, h in report["sources"].items()}
+        file.write_text(json.dumps(report))
+        self.assertFalse(recipe.needs_cook(p))
+        blocks.write_text(blocks.read_text() + "\n")
+        self.assertTrue(recipe.needs_cook(p))
+
+    def test_a_recipe_written_with_backslashes_is_up_to_date_after_its_cook(self):
+        """On Windows a recipe may say "src\\a.gltf", and the steps of the models the blocks place do. The report names the files with "/": the same
+        files, not new ones, there and where a mod shipped with its cooked files runs."""
+        p = self.mod("backslashes", [dict(self.STEP, materials="gltf", materialMap={"blade": "steel"})], {"steel": {}})
+        doc = json.loads(p.read_text())
+        doc["steps"][0].pop("stem")
+        p.write_text(json.dumps(doc))
+        self.run_recipe(p)
+        self.assertTrue((p.parent.parent / "blocks/frost_sword.materials.json").is_file())
+        self.assertFalse(recipe.needs_cook(p))
+        doc["steps"][0]["gltf"] = doc["steps"][0]["gltf"].replace("/", "\\")
+        p.write_text(json.dumps(doc))
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        self.assertIn("src/frost_sword.gltf", report["sources"])
+        file.write_text(json.dumps(dict(report, recipe_sha256=steps.sha256(p.read_bytes()))))
+        self.assertEqual(recipe.sources_of(recipe.load(p), p), sorted([*report["sources"], "../blocks/frost_sword.materials.json"]))
+        self.assertFalse(recipe.needs_cook(p))
+
     def test_a_game_material_still_works_and_reads_no_blocks(self):
         p = self.mod("g", [dict(self.STEP, material="@mat")])
         self.run_recipe(p)
@@ -357,6 +390,20 @@ class Transparent(Base):
         self.run_recipe(p)
         self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("veil"))
         self.assertFalse(recipe.needs_cook(p))
+
+    def test_a_cook_made_on_windows_is_known_elsewhere(self):
+        # a Windows cook before 1.0 named its sources "..\\blocks\\m.json": a mod shipped with its cooked files was cooked again on Linux
+        p = self.mod("windows", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
+        self.run_recipe(p)
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        self.assertIn("../blocks/m.json", report["sources"])
+        report["sources"] = {f.replace("/", "\\"): h for f, h in report["sources"].items()}
+        file.write_text(json.dumps(report))
+        self.assertFalse(recipe.needs_cook(p))
+        blocks = p.parent.parent / "blocks/m.json"
+        blocks.write_text(blocks.read_text() + "\n")
+        self.assertTrue(recipe.needs_cook(p))
 
     def test_editing_an_external_lod_buffer_invalidates_the_half_stream(self):
         p = self.mod("buffer", [dict(self.STEP, material="veil", lods=["src/low.gltf"])], {"veil": self.VEIL})
@@ -643,6 +690,22 @@ class Mapping(unittest.TestCase):
         self.assertIn("BLEND", w[0])
         self.assertIn("materialMap", w[0])
 
+    def test_large_png_warns_up_to_16384_and_refuses_above(self):
+        def png_header(w, h):
+            def chunk(t, d):
+                return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IEND", b"")
+
+        mat = {"name": "x", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+        for side in (8192, 16384):
+            with self.subTest(side=side):
+                b, w = self.block(mat, [self.data_image(png_header(side, 4))])
+                self.assertEqual(b["albedo"], "assets/cooked/materials/m/i.png")
+                self.assertTrue(any(f"{side}x4" in msg for msg in w), w)
+        for bad in ((32768, 4), (6, 8), (2, 4)):
+            with self.subTest(bad=bad), self.assertRaisesRegex(MB.MaterialError, "power of two"):
+                self.block(mat, [self.data_image(png_header(*bad))])
+
     def test_double_sided_and_uv_scale(self):
         images = [self.data_image()]
         b, _ = self.block({"name": "x", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"scale": [2, 3]}}}}}, images)
@@ -786,7 +849,7 @@ class AgainstTheBuilder(Base):
         self.assertFalse(recipe.needs_cook(p))
 
     def test_a_grid_without_an_admitted_definition_cannot_produce_a_mesh(self):
-        for i, bad in enumerate(({"kind": "transparent"}, dict(Transparent.VEIL, roughness=0.5), dict(Transparent.VEIL, shaderConstants=[1e31]))):
+        for i, bad in enumerate(({"kind": "transparent"}, dict(Transparent.VEIL, roughness=0.5), dict(Transparent.VEIL, shaderConstants=[1e39]))):
             with self.subTest(block=bad):
                 p = self.mod(f"no-grid-{i}", [dict(ByName.STEP, material="veil")], {"veil": bad})
                 report = self.cook(p.parent.parent, expected=1)
@@ -1011,11 +1074,11 @@ class AgainstTheBuilder(Base):
         step = dict(ByName.STEP, material="veil", lods=["src/frost_sword.gltf"], pixelSizes=[0, 0.02])
         for i, (first, second, version) in enumerate([
             ({"kind": "transparent"}, metal, 1), (dict(grid, albedo="a.png"), metal, 1),
-            (dict(grid, shaderConstants=[1.00000001e30]), metal, 1), (grid, metal, 2),
+            (dict(grid, shaderConstants=[1e39]), metal, 1), (grid, metal, 2),
             (dict(metal, shader=None), grid, 1), (dict(metal, roughness=2), grid, 1),
-            (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": 18}), grid, 1),
+            (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": -1}), grid, 1),
             (dict(metal, typo=True), grid, 1), (dict(metal, tint="blue"), grid, 1),
-            (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, 1000001]), grid, 1),
+            (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, -1]), grid, 1),
             (dict(metal, was="grip"), grid, 1),
         ]):
             with self.subTest(first=first, version=version):

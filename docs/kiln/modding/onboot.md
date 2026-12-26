@@ -41,7 +41,8 @@ public override void OnBoot(BootContext boot) { ... }
   `OnBoot`, and unloads it all again. The instance that later gets `OnLoad` is a new one. Nothing you keep in a field or
   a static survives: hand everything over by staging it. What `OnBoot` read (`boot.GameData`) cannot be handed to
   `OnLoad` in memory either: write what you need later into a file of your mod's data folder (`Context.DataDirectory`
-  is the same folder in `OnBoot` and in `OnLoad`; create it first), or read it again through the run-time services.
+  is the same folder in `OnBoot` and in `OnLoad`; create it first, since reading the property in `OnBoot` writes
+  nothing), or read it again through the run-time services.
 - `boot.ModId`, `boot.Generation` (the process's boot generation), `boot.Roles` (where the mod runs: `DedicatedServer`,
   or in a player's game `HostedServer` and `Client` together) and `boot.GameData` (the game's data, read only, below).
 
@@ -71,9 +72,11 @@ defs.DefineJson("items", "frost-token", """{ "name": "Frost Token", "stack": 50 
 - `Ok` means staged, not committed. `Mods.BootState` tells you later whether it made it in.
 
 **The kinds this build stages:** statuses, effects, items, spells, talents, resource patches
-([resource-patches.md](resource-patches.md)), and base rules (`BaseRulesBlock`, since 0.2.0-dev.31:
-[../services/build.md](../services/build.md#base-rules-and-base-limits-since-020-dev31)). Every other kind (creatures, NPCs, materials, props, stations, quests,
-VFX, ...) answers `NotInBootKinds`.
+([resource-patches.md](resource-patches.md)), base rules (`BaseRulesBlock`, since 0.2.0-dev.31:
+[../services/build.md](../services/build.md#base-rules-and-base-limits-since-020-dev31)), villager combat bodies, and
+game-tree layout content (`GameTreeBlock`, since 1.0, kiln#389: nodes, edits, and SKILLS page labels lowered to
+`kiln.skills` and read together with `skills/*.json`). Every other kind (creatures, NPCs, materials, props, stations,
+quests, VFX, ...) answers `NotInBootKinds`.
 
 **Names and limits:** a name is `^[a-z][a-z0-9_.-]{0,95}$`, without `..`. One mod stages at most 4096 definitions; one
 definition is at most 1 MiB as JSON.
@@ -103,8 +106,9 @@ folder matches the server. The other fields of the boot kinds name no file: a mo
 sound or a VFX a name.
 
 ## Reading the game's data
-`boot.GameData.Read(key)` reads one record of the game's data as shipped, from a snapshot made before the start
-([boot-snapshot.md](boot-snapshot.md)): `item:<debugName>`, `template:<debugName>`, `skill:0x<8 hex digits>`,
+`boot.GameData.Read(key)` reads one record of the game's data as shipped, from a snapshot made before the start or,
+since 0.2.0-dev.33.34, where there is none, from the game's own files, as on a rented server
+([boot-snapshot.md](boot-snapshot.md); reading the files is not yet seen in a real game): `item:<debugName>`, `template:<debugName>`, `skill:0x<8 hex digits>`,
 `material:<name>`, `resource:<GUID>/<type hash>/<part>` (any resource of the game, of any type; the type also by its
 qualified name: `resource:<GUID>/keen::SceneResource/0`). It answers `BootDataResult`, with the record as camelCase JSON.
 
@@ -126,7 +130,8 @@ Bulk asset types (animations, meshes, world chunks, effects) are listed but thei
   instead: `item:`, `template:`, `resource:` and the `names:` lists of items, templates and resources answer, `skill:`,
   `material:`, `names:skills` and `names:materials` answer unavailable with the reason
   ([boot-gamedata.md](boot-gamedata.md), "In a ShroudForge kiln-mode start").
-- Without a snapshot of this game build, `mods.boot.game_data` is unavailable and `Read` throws
+- When there is no snapshot of this game build and the game's files cannot be read either (before
+  0.2.0-dev.33.34: whenever there is no snapshot), `mods.boot.game_data` is unavailable and `Read` throws
   `KilnUnavailableException`. The row's reason says what to run.
 - One record is at most 4 MiB; one mod reads at most 16 MiB in all.
 - It shows the game's own values: not another loader's patches, and not resource patches (they are written later).

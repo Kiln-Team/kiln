@@ -9,10 +9,17 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell);
+    private static readonly RiderSizes Sizes = new(SizeOf, WriteSize, line => Backend.Current.Log(0, LogLevel.Info, line));
+    private static readonly RideSeatCoordinator Seats = new(
+        line => Backend.Current.Log(0, LogLevel.Info, line),
+        RiderViews.Tell, RiderViews.Tell, RiderViews.Tell, Sizes, RiderViews.Tell,
+        line => Backend.Current.Log(0, LogLevel.Warn, line));
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
+
+    // A mod that sets a rider's size during a ride means the size they have after it.
+    static RideSeats() => TransformScale.Asked += static (entity, scale) => Seats.Resized(entity, new(scale.X, scale.Y, scale.Z));
 
     /// <summary>Where an admitted rider comes from: a real player (the game's own in-game record) or a kiln.labbot bot
     /// (lab only). kiln.world's admission (attachments.player) decides; this side mirrors it to refuse early.</summary>
@@ -39,9 +46,16 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset) ||
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange <= 0 || !ValidateOffset(seat.Offset) ||
             seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
+        if (seat.BoardingRange > 32f)
+            SoftLimits.WarnOnce("RideSeats.BoardingRange",
+                () => $"RideSeats.Board: BoardingRange {seat.BoardingRange:G} m exceeds the tested 32 m range; boarding from farther away may reach unloaded bodies or unexpected distances",
+                owner);
+        WarnFarOffset(seat.Offset, "RideSeats.Board", owner);
+        if (seat.Slot is { Rest: { } rest } && ValidateOffset(rest))
+            WarnFarOffset(rest, "RideSeats.Board.Slot", owner);
         var frame = ValidateFrame(seat);
         var flight = ValidateFlight(seat.Flight);
         if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
@@ -202,17 +216,34 @@ public static class RideSeats
         TryResolveAdmittedRider(session, out var current) && current == expected;
 #pragma warning restore KILNX001
 
+    internal const float TestedOffsetMetres = 1_000_000f;
+    // Signed 32.32 fixed-point world coordinate width (±2^31 m).
+    internal const float MaxOffsetMetres = 2_147_483_648f;
+
     internal static bool ValidateOffset(AttachmentOffset offset)
     {
         var p = offset.Position;
         var q = offset.Orientation;
         if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) ||
-            MathF.Abs(p.X) > 1_000_000f || MathF.Abs(p.Y) > 1_000_000f || MathF.Abs(p.Z) > 1_000_000f ||
+            MathF.Abs(p.X) >= MaxOffsetMetres || MathF.Abs(p.Y) >= MaxOffsetMetres || MathF.Abs(p.Z) >= MaxOffsetMetres ||
             !float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W))
             return false;
         var norm = Math.Sqrt((double)q.X * q.X + (double)q.Y * q.Y + (double)q.Z * q.Z + (double)q.W * q.W);
         return Math.Abs(norm - 1.0) <= 0.001;
     }
+
+    internal static void WarnFarOffset(AttachmentOffset offset, string api, ModContext? mod = null, object? scope = null, Action<string>? sink = null)
+    {
+        var p = offset.Position;
+        if (MathF.Abs(p.X) > TestedOffsetMetres || MathF.Abs(p.Y) > TestedOffsetMetres || MathF.Abs(p.Z) > TestedOffsetMetres)
+            SayFarOffset(p, api, mod, scope, sink);
+    }
+
+    // On its own: a lambda in WarnFarOffset would cost an allocation in every Move of a rider, warning or not.
+    private static void SayFarOffset(Vector3 p, string api, ModContext? mod, object? scope, Action<string>? sink) =>
+        SoftLimits.WarnOnce($"{api}.Offset",
+            () => $"{api}: offset ({p.X:G}, {p.Y:G}, {p.Z:G}) m exceeds the tested ±1,000,000 m range; far offsets may lose float32 precision or place the rider outside loaded areas",
+            mod, scope, sink);
 
     /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
     /// ended the mod's rides when its unload began. A late call (code of a mod that already unloaded: its own thread, a timer
@@ -272,9 +303,12 @@ public static class RideSeats
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-    public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
-        LiveCaller("RideSeats.Move", out _) is { } owner
-            ? Seats.Move(ride, owner.Owner, to) : new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to)
+    {
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
+        return Seats.Move(ride, owner.Owner, to);
+    }
 
     /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
     /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
@@ -294,6 +328,7 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
         return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
     }
 
@@ -318,6 +353,7 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.SetSlot", out var gone) is not { } owner) return Late(gone, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (slot is { Rest: { } rest } && ValidateOffset(rest)) WarnFarOffset(rest, "RideSeats.SetSlot", owner);
         return Seats.SetSlot(ride, owner.Owner, slot, over.TotalSeconds);
     }
 
@@ -352,12 +388,13 @@ public static class RideSeats
     /// <see cref="FlightLead.Drawn"/> says what it adds.</para></remarks>
     /// <param name="ride">The ride.</param>
     /// <param name="lead">How far, and how this flight leans.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A number is outside of what its property names.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is negative, non-finite, has <see cref="FlightLead.ViewForFullBank"/> at or below zero, or has a <see cref="FlightLead.Pivot"/> outside world coordinate width.</exception>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
     {
         if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
         if (!lead.IsOff && !lead.Sound) throw new ArgumentOutOfRangeException(nameof(lead), lead, null);
+        lead.WarnSoftLimits(owner);
         return Seats.SetFlightLead(ride, owner.Owner, lead);
     }
 
@@ -392,6 +429,9 @@ public static class RideSeats
 
     /// <summary>The body a player sits on in an active ride seat, or null (tick thread).</summary>
     internal static EntityId? BodyOf(EntityId rider) => Seats.BodyOf(rider);
+
+    /// <summary>True when a rider is boarding or seated on <paramref name="body"/> (tick thread).</summary>
+    internal static bool IsBodyRidden(EntityId body) => !Seats.Idle && Seats.HasRider(body);
 
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
@@ -432,9 +472,10 @@ public static class RideSeats
     private static void Pump(in TickInfo tick)
     {
         Seats.Advance(tick.ClockDeltaTime.TotalSeconds, LogFailure);
+        Sizes.Step();
         foreach (var owner in Owners.Keys.ToArray())
             if (!Seats.HasOwner(owner.Owner)) ForgetOwner(owner);
-        if (!Seats.Idle) return;
+        if (!Seats.Idle || !Sizes.Idle) return;
         _tick?.Dispose();
         _tick = null;
         _tickGeneration = -1;
@@ -450,16 +491,22 @@ public static class RideSeats
 
     internal static void RegisterOperatorCommand()
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
         try
         {
-            RegisterOperatorCommand(Seats);
+            AsKiln(static () => RegisterOperatorCommand(Seats));
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
             Backend.Current.Log(0, LogLevel.Warn, $"kiln rides: operator command unavailable: {e.Message}");
         }
+    }
+
+    // Runs it under Kiln's own name, whichever mod's call led here.
+    internal static T AsKiln<T>(Func<T> run)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try { return run(); }
         finally { ModContext.CurrentMod = previous; }
     }
 
@@ -716,6 +763,28 @@ public static class RideSeats
         }
     }
 
+    private static Vector3? SizeOf(EntityId entity) =>
+        World.Available && World.Transform(entity) is { } at ? at.Scale : null;
+
+    // Under Kiln's own name, which kiln.world declares CurrentTransform for (no mod has to): the rider's own mod may be gone.
+    // A write of World.SetTransformScale's kind, but not one of a mod's: nothing keeps it beside the save.
+    private static unsafe Task<string?> WriteSize(EntityId rider, Vector3 size) => AsKiln(() =>
+    {
+        try
+        {
+            var layout = TransformScale.Require();
+            var scale = new Scale3(size.X, size.Y, size.Z);
+            var write = WorldWrites.Submit(WorldWrites.Use("RideSeats", rider), rider, TransformScale.Component, layout.Offset,
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Scale3>(in scale)), whole: false, change: null,
+                who: WorldNative.Name);
+            return write.ContinueWith(static t => t.Result.Ok ? null : t.Result.ToString(), TaskContinuationOptions.ExecuteSynchronously);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return Task.FromResult<string?>(e.Message);
+        }
+    });
+
     private sealed class LiveRide : IRideBinding
     {
         private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
@@ -748,6 +817,7 @@ public static class RideSeats
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _drive = seat.Drive;
             _api = new LiveRideFlightApi(owner.Owner, AsOwner, AsOwner);
+            RiderSize = SizeOf(rider.Id);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
                 _flight = new RideSeatFlightController(seat.Body.Id, flight, _api, _hasCapturedHeading ? _steering.Heading : null);
@@ -757,7 +827,12 @@ public static class RideSeats
         }
 
         public RideCandidate Candidate { get; }
+        public Vector3? RiderSize { get; }
+        public bool? RiderStays => PlayerStates.InputSessionOf(_rider.Id) is not { } now ? null
+            : now.Native.WorldSession == _input.Native.WorldSession && now.Connection == _input.Connection &&
+              now.Native.JoinedStep == _input.Native.JoinedStep;
         public bool IsFlight => _seat.Flight is not null;
+        public bool GroundBlows => _seat.GroundBlows;
         public AttachmentOffset Offset => _seat.Offset;
         public RideSlot? Slot => _seat.Slot;
         public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;

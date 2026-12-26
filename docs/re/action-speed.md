@@ -137,6 +137,25 @@ game's data; there is no rounding difference in Kiln and no phase the clock miss
   1.660 s = 1.1446 (`speed_test` `combo_read`, the bytes extracted with tools/kfc). The greatsword's opportunities are the
   same in server 26430253's data. **[data] [dis]**
 
+### Combo hand-over (since Kiln 1.0)
+Per-player scaling of `keen::actor::SetActionOportunity.followUpTime` without changing the sequence clock or animation
+graph. Static evidence across all 11 pinned client and server builds (26404334..27410843): **[dis] [refl]**
+
+- **Site `speed/FollowUpTime`** (C26 `0x2644E4`, S26 `0x77624`, C27 `0x26C954`, S27 `0x798D4`): inside `actor_basics`
+  (program descriptor flags 0, runs in both server world and client prediction). Immediately after the
+  `SetActionOportunity` branch selects or allocates a `FollowUp` slot (`rbx`), loads `followUpTime` from the event
+  (`mov rax, [rsi + 0x88]`, `keen::Time` in nanoseconds) and copies `triggerContext` (`[rbx + 0x18]` trigger, `[rbx +
+  0x38]` used item), the store `mov [rbx + 0x188], rax` (`48 89 83 88 01 00 00`, 7 bytes, non-RIP-relative, no branch
+  lands inside) writes `FollowUp.localExecutionTime`.
+- **Frame capture `@speed/FollowUpTime.frame`**: earlier in the same function, `speed/fu.actor` (`[rbp - 0x58]` =
+  `Actor*`, `48 89 45 {speed/fu.actor:d8}`) and `speed/fu.ctx` (`[rbp + 0x340]` = `ProgramContext*`,
+  `4C 89 A5 {speed/fu.ctx:d32}`) identify the player entity via `world/CurrentEntityId(ctx)` and the active sequence's
+  used item when the opportunity slot carries none.
+- **No floor or cap:** `scale_follow_up_time` multiplies `int64_t` nanoseconds by any finite factor `>= 0.0` (sentinels
+  left alone, clamped only on `int64` overflow). `actor_basics` is wrapped with `KILN_WORLD_SERVER` and
+  `KILN_WORLD_PREDICTION`; the mid-hook installs lazily on the first non-1.0 combo rule. Checked by
+  `tools/sigport/tests/test_combat_speed.py` and `native/services/combat/tests/speed_test.cpp`.
+
 ## Weapon classes (since 0.2.0-dev.32.9; static + data, server 27054986 and 26430253 / client 26430625 reflection)
 
 - `keen::ItemRegistryResource.weaponCategories` (+0x10 on 27054986) = `BlobArray<keen::WeaponCategoryResource>` (88
@@ -209,8 +228,9 @@ The anchors stay in sigdb as resolve-time proof of that: their rel32 must name t
   and reused by another actor's graph is cleared at that actor's next bind, which happens before each evaluation, and
   entries older than 250 ms are ignored.
 - **Prediction and presentation compare the row's entity with kiln.client's local player.** On a host the ids are
-  shared (kiln_client.h). For a guest, the same id in the prediction and client worlds is unverified in a real game. If
-  it differs, the guest's own swing stays at server timing, which is the documented fallback.
+  shared (kiln_client.h). For a guest, a mod author's report of 2026-12-26 (client 27410447, 0.2.0-dev.33.36,
+  joined to a dedicated server) shows the guest's own melee swings at the raised speed, so the id is the same in the
+  prediction and client worlds there. If it ever differs, the guest's own swing stays at server timing, the fallback.
 - **The register contract differs per exe** (rdi vs rsi). It is captured from the instruction's ModRM
   (`speed/seq.modrm`, fixed 0xA7 / 0x86), and the service accepts only those two bases.
 

@@ -10,7 +10,7 @@ Asked for by Marshall (Living Legends).
 | Layer | Where |
 |---|---|
 | Block | `VillagerCombatBlock` and `NpcBlock.Combat` / `NpcCombat` (Kiln.Blocks, `VillagerCombat.cs`, `Npc/NpcModel.cs`): staged in `OnBoot`, `"villagerCombat"` in `blocks/*.json`, or `"combat"` on an `npcs` block |
-| Bodies | kiln.content's patches collector: `native/services/content/villagercombat.hpp` (the 39 villagers, the brains, the patch), `gamedata_bootpatch.cpp` (prepare, `kc_npc_combat_v1`), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union); kiln.quests: `native/services/quests/native_pack.cpp` (`npc_block_index`), `questpack.cpp` |
+| Bodies | kiln.content's patches collector: `native/services/villager_templates.h` (58 templates), `native/services/content/villagercombat.hpp` (the brains and patch), `gamedata_bootpatch.cpp` (prepare, `kc_npc_combat_v1`), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union); kiln.quests: `native/services/quests/native_pack.cpp` (`npc_block_index`), `questpack.cpp` |
 | Guard | kiln.combat: `native/services/combat/villager_guard.h` (the rules), `combat.cpp` (the hit hook, floors, backstop); table `kiln.combat.villagers` v1 (`native/core/abi/services/kiln_villager_guard.h`) |
 | Targeting | kiln.npcai: civilians with a body are no one's hostile target (`npcai.cpp`, "villager combat bodies") |
 | Downed | Kiln.Creatures: `VillagerDownedPolicy`, `VillagerDownedOutcome` and the driver `VillagerDowning` (`VillagerDowned.cs`) |
@@ -44,10 +44,9 @@ public override void OnBoot(BootContext boot) =>
   made before the game starts, and every client needs the same one. The join check covers the block and what kiln.content
   made of it in that process (row `villagers.combat.body`: the villagers that got a body, or none): a client whose death
   guard was off, and so kept the game's villagers, does not match a server with bodies.
-- **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. This build takes the 39
-  villagers on the player's skeleton: the ten townsfolk, the nine crafters' assistants, the fisher, Mei-Yin, Loraine,
-  the Alchemist's 8k copies and the test and base templates. The crafters with skeletons of their own (Oswald, Cade,
-  Balthazar, Emily, Athalan, Valory, Elio, the Collector) cannot use those moves.
+- **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. Since 1.0, all 58
+  game villager templates can have combat bodies. This includes the 39 on the player's skeleton and the 19
+  templates that use the [eight crafters' skeletons](villager-moves.md#the-eight-crafters).
 - To name a [villager block](../modding/npc-blocks.md#a-combat-body-for-one-villager), use the mod id and original
   block name, for example `"villagers": ["village:tobin"]`. Use the value of `was` after a rename. The block must
   be present at startup and clone one of the supported game villagers. A missing block, an authored model or a
@@ -83,14 +82,19 @@ One resource patch of his template, owned by the first mod that names him:
 - the player's Combat and Solid collider shapes added beside his own Interaction and Steering shapes, mode by mode (a
   collider mode on another bone than the player's keeps his shapes alone), so he can be hit and players can still talk
   to him;
-- the brain's switches: he moves, turns, runs, uses the threat system and goes back to his home zone; no roaming,
-  investigating, fleeing home, alarms, calls for help, taunts, prowling, idle turns, cover search or interaction, no
-  dodges or flanks, never "guard me", and never destroyed after a death sequence;
+- the brain's switches: he moves, turns, runs, uses the threat system, goes back to his home zone and investigates hits from
+  outside his 90° view cone (with `Awareness`, `investigateSetup.useSuspiciousSequence` and
+  `awarenessSetup.checkFriendHitDistance` off, so neither noises nor nearby friend hits pull him off post and no skeleton
+  sequence plays); no roaming, fleeing home, alarms, calls for help, taunts, prowling, idle turns, cover search or
+  interaction, no dodges or flanks, never "guard me", and never destroyed after a death sequence;
 - his `ClientLocomotion.runSpeed` 4.5 (the game's villagers have 6.5, the Vukah 4.5): the speed from which the game plays his
   Run state when the brain lets the game pick his gait, so a fighter faster than about 4.5 m/s runs (his real walk and run
   speeds stay the game's). **Combat is off in the template:** his
   brain fights only once a mod's order turns Combat on for him alone (kiln.creatures' per-creature features), so a body
   never fights by itself, also where a mod's order or Kiln's brain switch is not there.
+
+The body is written into the template Kiln serves, so a mod that replaces that template whole keeps the body (since
+0.2.0-dev.33.33, [assets.md](assets.md)); remove that mod and the body is back at the next start.
 
 His faction (the players' side), home, bed, routine, dialogue and every component of his own stay. No loot, no XP
 source, no fall, drowning or spawn-time components. Health and level are per villager and not saved: Kiln sets them again
@@ -159,8 +163,8 @@ var policy = new VillagerDownedPolicy { Duration = TimeSpan.FromSeconds(30), Rec
 
 | Member | Default | |
 |---|---|---|
-| `Duration` | 20 s | how long he stays down (1 s to 1 h) |
-| `RecoverHealth` | 0.25 | his health when he gets up, a share of his maximum (more than 0, at most 1) |
+| `Duration` | 20 s | how long he stays down (tested 1 s to 1 h; other positive durations warn once) |
+| `RecoverHealth` | 0.25 | his health when he gets up, a share of his maximum (more than 0; tested up to 1, higher values warn once) |
 | `Then` | `GoHome` | `GoHome`: a civilian again, his routine walks him home; `Recover`: he fights on (his order goes on); `StayDown`: down at 1 health until his mod stands him up |
 
 `VillagerDownedPolicy.Default` is Kiln's default: down for 20 s at 1 health, then up at a quarter of his health, as a

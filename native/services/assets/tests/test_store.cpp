@@ -3,12 +3,16 @@
 // (game_handle, game_data, ...). Checks KILN_ASSET_PUT_PIN and the player graph's reservation (kiln_assets.h). No game, no Wine.
 //   test_store            every case, in order (the store is one process-wide state: each case starts where the last one ended)
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -201,7 +205,12 @@ using namespace ka;
 
 std::vector<std::string> g_log;
 std::mutex g_log_mu;
-void KILN_CALL log_line(KilnOwner, int32_t, KilnStr s) { std::lock_guard lock(g_log_mu); g_log.emplace_back(s.ptr, s.len); }
+const char* g_log_throws = nullptr;  // a line with this text runs out of memory
+void KILN_CALL log_line(KilnOwner, int32_t, KilnStr s) {
+    std::lock_guard lock(g_log_mu);
+    g_log.emplace_back(s.ptr, s.len);
+    if (g_log_throws && g_log.back().find(g_log_throws) != std::string::npos) throw std::bad_alloc();
+}
 
 int g_pass = 0, g_fail = 0;
 void check(bool ok, const std::string& what) {
@@ -1402,7 +1411,14 @@ void own_puts() {
 // order among overrides unchanged, and only while the mod that made it has it there.
 void replaced_resources() {
     const uint32_t t = 0x0badf13du;
-    const KilnOwner maker = 221, b = 222, c = 223, again = 224, gen1 = 225;
+    const KilnOwner maker = 221, b = 222, c = 223, again = 224, gen1 = 225, service = 226;
+    // Named as the Gate names them: an owner it does not know is one of Kiln's own, and its puts are layers composed over what it read.
+    set_owner_names([](KilnOwner o) {
+        OwnerNameRec r;
+        r.known = true, r.generation = o == 225 ? 1 : 0, r.mod = o == 221 ? "maker.mod" : o == 222 ? "editor.mod" : "mod" + std::to_string(o);
+        if (o == 226) r.service = true, r.mod = r.label = "kiln.content";
+        return r;
+    });
     const std::string none = "<result " + std::to_string(KILN_ERR_NOT_FOUND) + ">";
     uint32_t next = 1;
     auto fresh_key = [&](const char* game) {
@@ -1487,12 +1503,24 @@ void replaced_resources() {
     put(maker, pinned, "PINNED", KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN);
     check(put(b, pinned, "NO", KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_UNAVAILABLE && read(pinned) == "PINNED", "replaced: a pinned one is refused");
 
+    // A Kiln service's layer composed over such a resource goes with the copy it was made from, as over a game resource.
+    const Key layered = fresh_key(nullptr);
+    put(maker, layered, "MADE", KILN_ASSET_PUT_NEW), put(b, layered, "BY-B", KILN_ASSET_PUT_OVERRIDE);
+    const uint32_t lh = new_handle(layered);
+    check(read(layered) == "BY-B" && put(service, layered, "BY-B+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B+KILN",
+          "replaced: a Kiln layer composed over the override is served");
+    remove(b, layered);
+    check(by_handle(lh) == "MADE" && read(layered) == "MADE", "replaced: and goes with the override it was made from");
+    check(put(service, layered, "MADE+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "MADE+KILN",
+          "replaced: composed over the maker's own copy, it is served in its place");
+    from = g_log.size();
+    check(put(b, layered, "BY-B-AGAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B-AGAIN" &&
+              logged(from, "editor.mod", "whole after the changes of Kiln (kiln.content)"),
+          "replaced: an override put after it is served without Kiln's changes, and kiln.log says so");
+    remove(maker, layered);
+    check(read(layered) == none && !new_handle(layered), "replaced: and nothing of it is left when the maker goes");
+
     // Generations: a new-SDK layer is above an old-SDK one, as for a game resource.
-    set_owner_names([](KilnOwner o) {
-        OwnerNameRec r;
-        r.known = true, r.generation = o == 225 ? 1 : 0, r.mod = o == 221 ? "maker.mod" : o == 222 ? "editor.mod" : "mod" + std::to_string(o);
-        return r;
-    });
     const Key by1 = fresh_key(nullptr), over1 = fresh_key(nullptr);
     put(gen1, by1, "NEW-SDK", KILN_ASSET_PUT_NEW), put(b, by1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE);
     put(gen1, over1, "NEW-SDK", KILN_ASSET_PUT_OVERRIDE), put(b, over1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE), put(maker, over1, "MADE", KILN_ASSET_PUT_NEW);
@@ -1531,7 +1559,7 @@ void replaced_resources() {
     check(logged(from, "maker.mod", "editor.mod") && gets(early) == "EARLY", "replaced: and is served, and said, once the other mod makes it");
     set_owner_names(nullptr);
 
-    for (const KilnOwner o : {maker, b, c, again, gen1}) op_revert_owner(o);
+    for (const KilnOwner o : {maker, b, c, again, gen1, service}) op_revert_owner(o);
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == t; });
 }
 
@@ -1868,6 +1896,133 @@ void late_overrides() {
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == other || key_str(g.first).find("1a7e0000-0000") != std::string::npos; });
 }
 
+#ifdef KILN_ASSETS_HOOK_HANDLES
+// hooks.cpp's two lookups by handle (on_data_before, on_key_of_before; cut out by run.sh) over this store, with the SDK's
+// events reduced to what they use. Another loader further down the chain numbers resources of its own: Enshwick's served
+// handles have the top bit set.
+namespace hooked {
+namespace gf::assets {
+namespace resourceData { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+namespace resourceKeyOf { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+}  // namespace gf::assets
+thread_local bool tl_bypass_data = false, tl_bypass_key_of = false;
+#include "hook_handles.inc"
+
+// What Kiln answers for a handle: nothing (the next one in the chain does), its bytes, or "not available".
+std::string served_as(uint32_t handle) {
+    DataSpan d{reinterpret_cast<const uint8_t*>("?"), 1, 0};
+    gf::assets::resourceData::BeforeEvent ev{&d, handle};
+    on_data_before(ev);
+    if (!ev.answered) return "passed on";
+    return d.data ? std::string(reinterpret_cast<const char*>(d.data), d.size) : "not available";
+}
+bool answers_key_of(uint32_t handle) {
+    KeyOfResult r{};
+    gf::assets::resourceKeyOf::BeforeEvent ev{&r, handle};
+    on_key_of_before(ev);
+    return ev.answered;
+}
+
+void other_loaders_handles(uint32_t type) {
+    const KilnOwner mod = 401;  // an owner no earlier section touched
+    constexpr uint32_t kTheirs = 0x80000001u;  // Enshwick's first served handle
+    const Key ours = key("55555555-6666-7777-8888-999999999999", type), theirs = key("66666666-7777-8888-9999-aaaaaaaaaaaa", type);
+    const auto handle_of = [](const Key& k) {
+        ReadGuard g;
+        const Served* sv = g_res.load()->key(k);
+        return sv ? sv->handle : 0u;
+    };
+    const KilnResult made = put(mod, ours, "KILN-NEW", KILN_ASSET_PUT_NEW);
+    check(made == KILN_OK, "other loaders: Kiln serves a new resource (result " + std::to_string(made) + ")");
+    const uint32_t own = handle_of(ours);
+    check(own >= kSynthBase && served_as(own) == "KILN-NEW" && answers_key_of(own), "other loaders: Kiln answers for its own handle");
+    check(served_as(kTheirs) == "passed on", "other loaders: the data of their handle is theirs to answer, not \"not available\"");
+    check(!answers_key_of(kTheirs), "other loaders: the key of their handle is theirs to answer");
+    check(served_as(own + 1000) == "passed on" && !answers_key_of(own + 1000), "other loaders: a handle Kiln never gave out is not Kiln's");
+
+    // A mod overrides a resource the other loader serves: Kiln answers that handle with the mod's bytes while it does.
+    g_game[theirs] = {kTheirs, "THEIRS"};
+    const KilnResult over = put(mod, theirs, "KILN-OVER", KILN_ASSET_PUT_OVERRIDE);
+    check(over == KILN_OK, "other loaders: an override of their resource (result " + std::to_string(over) + ")");
+    check(served_as(kTheirs) == "KILN-OVER", "other loaders: their handle serves the override");
+    check(!answers_key_of(kTheirs), "other loaders: the key of an overridden handle stays theirs");
+    check(remove(mod, theirs) == KILN_OK && served_as(kTheirs) == "passed on", "other loaders: without the override, theirs again");
+
+    check(remove(mod, ours) == KILN_OK && served_as(own) == "not available" && answers_key_of(own),
+          "other loaders: a handle of Kiln's whose resource is gone is still Kiln's to refuse");
+    // The mod is loaded again: its resource gets a new handle, and the game may still hold the old one.
+    check(put(mod, ours, "KILN-AGAIN", KILN_ASSET_PUT_NEW) == KILN_OK, "other loaders: the same resource once more");
+    const uint32_t again = handle_of(ours);
+    check(again > own && served_as(again) == "KILN-AGAIN" && served_as(own) == "not available",
+          "other loaders: the new handle serves, the old one is still Kiln's to refuse");
+    op_revert_owner(mod);
+    check(served_as(again) == "not available" && answers_key_of(again) && served_as(kTheirs) == "passed on",
+          "other loaders: the handles of a mod that stopped stay Kiln's to refuse");
+    g_game.erase(theirs);
+}
+}  // namespace hooked
+#endif
+
+// Every blob registration goes (the disk cases below admit one content file after another, which a game does once: a
+// blob whose RAM copy an earlier file released cannot be written to the next one).
+void drop_every_blob() {
+    for (const LedgerEntry& e : blob_ledger(nullptr)) op_revert_owner(e.owner);
+}
+// The RAM copies go at admission while other threads are in blob_read (assets.disk_container): every read returns the
+// blob, from the copy or from the file, never freed memory. Run under ThreadSanitizer too (--ebr-only).
+void run_release_race_tests() {
+    struct LockedFile final : disk::File {
+        std::mutex mu;
+        std::vector<uint8_t> at;
+        bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
+            std::lock_guard lock(mu);
+            if (at.size() < off + n) at.resize(off + n);
+            std::memcpy(at.data() + off, p, n);
+            return *err = 0, true;
+        }
+        bool read_at(uint64_t off, uint8_t* p, size_t n, uint32_t* err) override {
+            std::lock_guard lock(mu);
+            if (at.size() < off + n) return *err = 0, false;
+            std::memcpy(p, at.data() + off, n);
+            return *err = 0, true;
+        }
+    };
+    const KilnOwner o = 9100;
+    std::vector<std::pair<KilnContentHash, std::string>> blobs;
+    for (int i = 0; i < 24; ++i) {
+        std::string s(5000 + static_cast<size_t>(i), static_cast<char>('a' + i));  // distinct lengths: distinct host hashes
+        KilnContentHash h{};
+        check(op_blob_add(o, s.data(), s.size(), &h) == KILN_OK, "ram.race: register");
+        blobs.emplace_back(h, std::move(s));
+    }
+    std::atomic<bool> stop{false}, bad{false};
+    std::atomic<uint64_t> reads{0};
+    std::vector<std::thread> readers;
+    for (int t = 0; t < 4; ++t)
+        readers.emplace_back([&] {
+            std::vector<uint8_t> out(8000);
+            while (!stop.load(std::memory_order_relaxed))
+                for (const auto& [h, want] : blobs) {
+                    size_t n = 0;
+                    if (op_blob_read(&h, out.data(), out.size(), &n) != KILN_OK || n != want.size() ||
+                        std::memcmp(out.data(), want.data(), n) != 0)
+                        bad.store(true);
+                    reads.fetch_add(1, std::memory_order_relaxed);
+                }
+        });
+    wait_for([&] { return reads.load() > 200; });
+    auto* box = new disk::Container(std::make_unique<LockedFile>(), "race.dat");
+    std::string why;
+    const bool in = store_disk_admit(box, &why);
+    const uint64_t before = reads.load();
+    wait_for([&] { return reads.load() > before + 200; });
+    stop.store(true);
+    for (auto& t : readers) t.join();
+    check(in && !bad.load(), "ram.race: every read saw the blob while the RAM copies went (" + why + ")");
+    op_revert_owner(o);
+    disk::active().store(nullptr);
+}
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -1879,6 +2034,7 @@ int main(int argc, char** argv) {
         on_resource_system_ready(1);
         run_fast_path_and_ebr_tests();
         replaced_from_threads();
+        run_release_race_tests();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -2264,6 +2420,10 @@ int main(int argc, char** argv) {
     own_puts();
     replaced_resources();
     replaced_from_threads();
+#ifdef KILN_ASSETS_HOOK_HANDLES
+    std::puts("-- 19: handles of other loaders");
+    hooked::other_loaders_handles(other_type);
+#endif
 
     // mel-1211b: the store's side of the I/O ring decision. Every blob registration tells the decision its mod; Kiln's own
     // icons are not counted; and with Kiln's container out of the game's queue (the game kept its own file loading) the UI
@@ -2352,12 +2512,16 @@ int main(int argc, char** argv) {
         struct MemFile final : disk::File {
             std::map<uint64_t, uint8_t> at;  // sparse
             int writes = 0, fail_write_at = -1;
+            bool reads_fail = false;    // the drive refuses every read (error 23: a bad sector)
+            uint64_t ends_at = ~0ull;   // the file is shorter than what was written: a read past here comes up short
             bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
                 if (writes++ == fail_write_at) return *err = 112, false;
                 for (size_t i = 0; i < n; ++i) at[off + i] = p[i];
                 return *err = 0, true;
             }
             bool read_at(uint64_t off, uint8_t* p, size_t n, uint32_t* err) override {
+                if (reads_fail) return *err = 23, false;
+                if (off + n > ends_at) return *err = 0, false;
                 for (size_t i = 0; i < n; ++i) {
                     auto it = at.find(off + i);
                     p[i] = it == at.end() ? 0 : it->second;
@@ -2392,6 +2556,18 @@ int main(int argc, char** argv) {
         KilnContentHash a{}, b{}, c{};
         check(op_blob_add(o, A.data(), A.size(), &a) == KILN_OK && op_blob_add(o, B.data(), B.size(), &b) == KILN_OK,
               "disk: two blobs register before the decision");
+        // the cooks name a model's or a long sound's file twice (a blob entry and the resource's patch blob): one copy
+        const auto ram_of = [&](const KilnContentHash& h) -> const uint8_t* {  // the RAM copy the snapshot hands out; null: none
+            const int64_t at = offset_of(h);
+            ReadGuard g;
+            for (const Extent& e : g_content.load()->extents)
+                if (static_cast<int64_t>(e.offset) == at) return e.data;
+            return nullptr;
+        };
+        const uint8_t* once = ram_of(b);
+        KilnContentHash again{};
+        check(once && op_blob_add(o, B.data(), B.size(), &again) == KILN_OK && ram_of(b) == once,
+              "ram.twice: the same bytes registered again keep the copy Kiln has");
         const int64_t off_a = offset_of(a), off_b = offset_of(b);
         check(off_a >= 0 && off_b > off_a && off_a % static_cast<int64_t>(disk::kAlign) == 0 && off_b % static_cast<int64_t>(disk::kAlign) == 0,
               "disk: each has its own 16 KiB step (" + std::to_string(off_a) + ", " + std::to_string(off_b) + ")");
@@ -2412,6 +2588,7 @@ int main(int argc, char** argv) {
         const bool refused_ok = !store_disk_admit(refused, &why);
         check(refused_ok && disk::active().load() == nullptr && why.find("disk is full") != std::string::npos,
               "disk.admit: a container the disk refuses is not admitted (" + why + ")");
+        check(ram_of(b) != nullptr && read_back(b) == B, "ram.kept: a refused container leaves the RAM copies as they were");
         KilnContentHash d{};
         const int bad_writes = bad->writes;
         check(op_blob_add(o, D.data(), D.size(), &d) == KILN_OK && bad->writes == bad_writes, "disk.admit: later blobs never touch it");
@@ -2421,7 +2598,11 @@ int main(int argc, char** argv) {
         // admission: every registered blob is in the file at its offset before the store switches over
         auto* mem = new MemFile;
         auto* box = new disk::Container(std::unique_ptr<disk::File>(mem), "mem.dat");
+        const auto counted = [] { return nlohmann::json::parse(store_memory_json()).at("cooked").get<uint64_t>(); };
+        const uint64_t counted_before = counted();
         check(store_disk_admit(box, &why) && disk::active().load() == box, "disk.admit: the container is admitted");
+        check(counted_before >= counted() + B.size() + C.size() + D.size() + 4,
+              "ram.released: the memory line counts the freed copies no more (" + std::to_string(counted_before) + " before, " + std::to_string(counted()) + " after)");
         check(mem->bytes(offset_of(b), B.size()) == B && mem->bytes(offset_of(c), C.size()) == C &&
                   mem->bytes(offset_of(d), D.size()) == D && mem->bytes(offset_of(game), 4) == "NEW2",
               "disk.admit: every blob the content map lists is in the file at its offset");
@@ -2435,6 +2616,39 @@ int main(int argc, char** argv) {
         check(op_blob_override(o, &game, "NEW2", 4) == KILN_OK && offset_of(game) > removed &&
                   mem->bytes(removed, 4) == "KEEP", "disk.offsets: a removed registration remains readable after a new put");
         check(!store_disk_admit(box, &why), "disk.admit: a second admission cannot rewrite active extents");
+        // after admission the file is the only copy: nothing is handed out from RAM, and reads come from the file
+        {
+            bool none = true;
+            ReadGuard g;
+            for (const Extent& e : g_content.load()->extents) none = none && !e.data;
+            check(none, "ram.released: no blob keeps a RAM copy once the content file has it");
+        }
+        mem->at[static_cast<uint64_t>(offset_of(b))] = 'x';
+        check(read_back(b) == "x" + B.substr(1), "ram.read: blob_read reads the content file");
+        mem->at[static_cast<uint64_t>(offset_of(b))] = static_cast<uint8_t>(B[0]);
+        {
+            const size_t mark = g_log.size();
+            std::vector<uint8_t> out(256);
+            size_t n = 0;
+            mem->reads_fail = true;
+            const KilnResult bad_drive = op_blob_read(&b, out.data(), out.size(), &n);
+            mem->reads_fail = false, mem->ends_at = static_cast<uint64_t>(offset_of(b));
+            const KilnResult cut = op_blob_read(&b, out.data(), out.size(), &n);
+            mem->ends_at = ~0ull;
+            check(bad_drive == KILN_ERR_INTERNAL && cut == KILN_ERR_INTERNAL && read_back(b) == B,
+                  "ram.read-fails: a read the drive refuses, or a short one, is an error to the caller and only that read");
+            check(lines_with(mark, "content file", "error 23") == 1 && lines_with(mark, "content file", "reading") == 2,
+                  "ram.read-fails: each says which blob and why");
+            size_t need = 0;
+            check(op_blob_read(&b, nullptr, 0, &need) == KILN_ERR_BUFFER_TOO_SMALL && need == B.size(),
+                  "ram.size: the size is asked without a read");
+        }
+        {
+            const int writes_now = mem->writes;
+            const int64_t at = offset_of(b);
+            check(op_blob_add(o, B.data(), B.size(), &again) == KILN_OK && mem->writes == writes_now && offset_of(b) == at,
+                  "ram.twice-disk: the same bytes again are not written again");
+        }
         // after admission: written and read back before the snapshot lists it
         KilnContentHash e{};
         const int writes = mem->writes;
@@ -2499,12 +2713,34 @@ int main(int argc, char** argv) {
         op_revert_owner(o);
         check(offset_of(g) == -1 && mem->bytes(pending, G.size()) == G && mem->bytes(old, 4) == "NEW2",
               "disk.retire: removal of the owner preserves bytes at both old and pending offsets");
+        // no memory while the RAM copies go: the content file is in use by then, so its caller must not see an exception
+        // (it would delete the file under the store)
+        {
+            drop_every_blob();
+            disk::active().store(nullptr);
+            const std::string K = bytes_of('K', 111);
+            KilnContentHash k{};
+            check(op_blob_add(o, K.data(), K.size(), &k) == KILN_OK, "disk.commit: a blob before the admission");
+            auto* late = new disk::Container(std::make_unique<MemFile>(), "late.dat");
+            bool in = false, escaped = false;
+            g_log_throws = "no longer in memory";
+            try {
+                in = store_disk_admit(late, &why);
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            g_log_throws = nullptr;
+            check(in && !escaped && disk::active().load() == late && read_back(k) == K,
+                  "disk.commit: an admitted content file stays, whatever fails after it is in use");
+            op_revert_owner(o);
+        }
 #ifndef KILN_ASSETS_VFX_BASELINE
         // a long sound with the content file on disk: the game reads the file itself; one the disk refuses is said
         {
             bool ok;
             const uint32_t sound_type = type_hash("keen::SoundResource", &ok);
             // a fresh content file (the icon cases above withdrew theirs): a sound registered before it is admitted is said then
+            drop_every_blob();
             disk::active().store(nullptr);
             mem = new MemFile;
             box = new disk::Container(std::unique_ptr<disk::File>(mem), "sound.dat");
@@ -2519,25 +2755,45 @@ int main(int argc, char** argv) {
             check(store_disk_admit(box, &refused_why) &&
                       lines_with(admit_mark, "a0000000-0000-4000-8000-000000000010", "Kiln cannot see the read") == 1,
                   "sound.disk: at admission, one line that Kiln cannot see the game's read of it (" + refused_why + ")");
-            const auto sound_on_disk = [&](const Key& k, const std::string& bytes, bool full) {
+            {
+                const HashK named = content_hash_of(early_bytes.data(), early_bytes.size()), game = game_hash(early_bytes);
+                ReadGuard g;
+                const ContentSnap* cs = g_content.load();
+                check(cs->entries.count(named) && cs->entries.count(game) && cs->entries.at(named) == cs->entries.at(game),
+                      "sound.shares-admit: a copy made before admission shares the blob's place in the file");
+            }
+            const auto sound_on_disk = [&](const Key& k, const std::string& bytes, bool unreadable) {
                 KilnContentHash h{};
                 if (op_blob_add(o, bytes.data(), bytes.size(), &h) != KILN_OK) return false;
-                if (full) mem->fail_write_at = mem->writes;
-                return put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK;
+                mem->reads_fail = unreadable;
+                const bool ok_put = put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK;
+                mem->reads_fail = false;
+                return ok_put;
             };
             const Key told = key("a0000000-0000-4000-8000-000000000011", sound_type);
             size_t mark = g_log.size();
+            const int writes_before = mem->writes;
             check(sound_on_disk(told, take_bytes(80'011, 21), false) && served_hash(told) == game_hash(take_bytes(80'011, 21)) &&
                       store_sound_take(told.g) == KILN_ASSETS_SOUND_UNKNOWN &&
                       lines_with(mark, "a0000000-0000-4000-8000-000000000011", "Kiln cannot see the read") == 1,
                   "sound.disk: served under the game's hash, one line that Kiln cannot see the read");
-            const Key full = key("a0000000-0000-4000-8000-000000000012", sound_type);
+            {
+                const std::string bytes = take_bytes(80'011, 21);
+                const HashK named = content_hash_of(bytes.data(), bytes.size()), game = game_hash(bytes);
+                ReadGuard g;
+                const ContentSnap* cs = g_content.load();
+                check(mem->writes == writes_before + 1 && cs->entries.count(named) && cs->entries.count(game) &&
+                          cs->entries.at(named) == cs->entries.at(game),
+                      "sound.shares: the copy under the game's hash is the blob's own place in the file, written once");
+            }
+            const Key unreadable = key("a0000000-0000-4000-8000-000000000012", sound_type);
             mark = g_log.size();
-            check(sound_on_disk(full, take_bytes(90'013, 22), true) && store_sound_take(full.g) == KILN_ASSETS_SOUND_REFUSED &&
+            check(sound_on_disk(unreadable, take_bytes(90'013, 22), true) && store_sound_take(unreadable.g) == KILN_ASSETS_SOUND_REFUSED &&
                       lines_with(mark, "a0000000-0000-4000-8000-000000000012", "will not play") == 1,
-                  "sound.disk: a full disk refuses the copy: the sound is said and reads refused");
+                  "sound.unreadable: a blob the file will not give back: the sound is said and reads refused");
         }
 #endif
+        drop_every_blob();
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
 
@@ -2547,8 +2803,76 @@ int main(int argc, char** argv) {
     streamed_sounds(manifest);
 #endif
 
-    std::puts("-- 19: overrides put while a world runs, and whose a block is");
+    std::puts("-- 20: overrides put while a world runs, and whose a block is");
     late_overrides();
+    // 21. The host's memory line (kiln_assets_internal.h memory, model_mods): the copies Kiln keeps, by mod and by kind.
+    std::puts("-- 21: the copies Kiln keeps, by mod");
+    {
+        set_owner_names([](KilnOwner o) {
+            OwnerNameRec r;
+            if (o == 301) r.mod = "alpha.mod", r.known = true;
+            if (o == 302) r.mod = r.label = "kiln.vfx.dll", r.known = true, r.service = true;
+            if (o == 303) r.mod = r.label = "kiln.content", r.known = true, r.service = true;
+            return r;
+        });
+        const auto held = [] { return nlohmann::json::parse(store_memory_json()); };
+        const auto of = [](const nlohmann::json& j, const std::string& mod) {
+            for (const auto& m : j.at("mods"))
+                if (m.at(0) == mod) return std::make_pair(m.at(1).get<uint64_t>(), m.at(2).get<uint64_t>());
+            return std::make_pair(uint64_t{0}, uint64_t{0});
+        };
+        const auto hash_for = [](uint32_t size, uint32_t n) { return KilnContentHash{size, 0x18181818u, n, 7u}; };
+        const auto before = held();
+        const std::string mine(1000, 'a'), picture(2000, 'b'), stock(300, 'c');
+        KilnContentHash added{};
+        check(op_blob_add(301, mine.data(), mine.size(), &added) == KILN_OK, "memory: a mod's blob");
+        const KilnContentHash ph = hash_for(2000, 1), sh = hash_for(300, 2);
+        check(op_blob_override(302, &ph, picture.data(), picture.size()) == KILN_OK, "memory: an effect picture kiln.vfx serves");
+        store_blob_for(302, "beta.mod", ph);
+        check(op_blob_override(302, &sh, stock.data(), stock.size()) == KILN_OK, "memory: effect data of kiln.vfx's own");
+        auto now = held();
+        check(now.at("cooked").get<uint64_t>() - before.at("cooked").get<uint64_t>() == 1000 &&
+                  now.at("effects").get<uint64_t>() - before.at("effects").get<uint64_t>() == 2300,
+              "memory: cooked files and effects apart: " + now.dump());
+        check(of(now, "alpha.mod") == std::make_pair(uint64_t{1000}, uint64_t{0}) && of(now, "beta.mod") == std::make_pair(uint64_t{0}, uint64_t{2000}),
+              "memory: each mod's own, effect data of no mod counted for none: " + now.dump());
+        for (const auto& m : now.at("mods"))
+            check(m.at(0).get<std::string>().rfind("kiln.", 0) != 0, "memory: a Kiln service is no mod: " + m.dump());
+        // A model: its name is the game's (keen::RenderModel: debugName, a BlobString, at offset 0).
+        const auto model = [](const std::string& name) {
+            std::string b(8, 0);
+            const int32_t rel = 8;
+            const uint32_t len = static_cast<uint32_t>(name.size());
+            std::memcpy(b.data(), &rel, 4);
+            std::memcpy(b.data() + 4, &len, 4);
+            return b + name;
+        };
+        const Key body = key("a1800000-0000-4000-8000-000000000001", 0x177394c7u), other = key("a1800000-0000-4000-8000-000000000002", 0x177394c7u),
+                  twin = key("a1800000-0000-4000-8000-000000000003", 0x177394c7u), plain = key("a1800000-0000-4000-8000-000000000004", 0x11112222u),
+                  bad = key("a1800000-0000-4000-8000-000000000005", 0x177394c7u);
+        const std::string body_bytes = model("cave_wyrm_body");
+        check(put(301, body, body_bytes, KILN_ASSET_PUT_NEW) == KILN_OK && put(303, other, model("lantern"), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  put(301, plain, model("cave_wyrm_wing"), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  put(301, bad, std::string("\xff\xff\xff\x7f\x10\x00\x00\x00", 8), KILN_ASSET_PUT_NEW) == KILN_OK,
+              "memory: models are put");
+        {
+            RegCtx c;
+            c.mod = "gamma.mod";
+            RegScope scope(c);
+            check(put(304, twin, model("cave_wyrm_body"), KILN_ASSET_PUT_NEW) == KILN_OK, "memory: a second mod's model of the same name");
+        }
+        check(store_model_mods("cave_wyrm_body") == "alpha.mod, gamma.mod", "memory: the mods of a model: " + store_model_mods("cave_wyrm_body"));
+        check(store_model_mods("cave_wyrm_wing").empty(), "memory: a resource that is no model names nobody");
+        check(store_model_mods("lantern").empty() && store_model_mods("cave_wyrm").empty() && store_model_mods("").empty(),
+              "memory: Kiln's own model, a part of a name and no name name nobody");
+        now = held();
+        check(of(now, "alpha.mod").first == 1000 + body_bytes.size() + model("cave_wyrm_wing").size() + 8, "memory: resources count: " + now.dump());
+        op_revert_owner(301);
+        now = held();
+        check(of(now, "alpha.mod").first == 0 && store_model_mods("cave_wyrm_body") == "gamma.mod", "memory: a removed mod's copies are not listed");
+        for (const KilnOwner o : {302, 303, 304}) op_revert_owner(o);
+        set_owner_names(nullptr);
+    }
 
     run_fast_path_and_ebr_tests();
 

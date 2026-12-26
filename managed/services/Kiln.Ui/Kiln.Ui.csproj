@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
+    <InternalsVisibleTo Include="Kiln.Visuals" />
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <InternalsVisibleTo Include="Kiln.Admin" />
@@ -31,6 +32,7 @@
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- the map's right-click menu keeps the game's map sharp behind it (UiWindow.NoBackdrop) -->
     <InternalsVisibleTo Include="Kiln.Map" />
+    <InternalsVisibleTo Include="Kiln.Map.Tests" />
     <!-- the player's "Controller rumble" (LookSettings.Rumble, PlayerLook.RumbleChanged) drives Kiln.Audio's GameRumble -->
     <InternalsVisibleTo Include="Kiln.Audio" />
   </ItemGroup>

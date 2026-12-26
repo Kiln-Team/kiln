@@ -21,6 +21,8 @@
 # kiln-sfi.dll is built with the native build's stamp (its generated kiln_build.h: KILN_BUILD for
 # crates/sfi/kiln-sfi/build.sh), so it exports the stamp of the core it ships with: the core makes it the
 # ShroudForge-dialect owner only then. tools/sfi/sfi_stage.py check refuses a stage where the two differ.
+# KILN_ONE_SOLUTION=0: the managed projects build one after another, a `dotnet build` each, instead of as one solution
+# (tools/package/one_solution.py). A solution build that fails falls back to that by itself, so the failing part is named.
 # KILN_OUT (default <repo>/.out/package) holds the build; the .NET runtime comes from tools/package/fetch-dotnet.sh.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -185,19 +187,33 @@ if ((build)); then
       built emf-lua "$repo/native/build.sh" emf-lua || miss "EMF Lua host failed to build (log: $logs/emf-lua.log)"
     fi
   fi
-  dn "$repo/managed/Kiln.Host/Kiln.Host.csproj" -o "$out/host" >/dev/null
-  for proj in "$repo"/managed/services/*/*.csproj; do
-    [[ -f $proj ]] || continue
-    name=$(basename "$proj" .csproj)
-    built "$name" dn "$proj" -o "$out/host" || miss "managed service $name failed to build (log: $logs/$name.log)"
-  done
-  built Kiln.Game dn "$repo/managed/Kiln.Game/Kiln.Game.csproj" -o "$out/host" || miss "Kiln.Game failed to build (log: $logs/Kiln.Game.log)"
+  # The managed parts: all of them as one solution; when that fails (or KILN_ONE_SOLUTION=0) each project builds alone, as
+  # before, so the failing ones are named (and left out with --allow-missing).
+  if ! python3 -I "$repo/tools/package/one_solution.py" runtime \
+      --to "$out/host" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "$repo"/managed/services/*/*.csproj "$repo/managed/Kiln.Game/Kiln.Game.csproj" \
+      --to "$out/mods/hello" "$repo/mods/samples/Hello/Hello.csproj" \
+      --to "$out/mods/kiln-admin" "$repo/mods/Kiln.Admin/Kiln.Admin.csproj"; then
+    echo "stage: building each managed project alone" >&2
+    dn "$repo/managed/Kiln.Host/Kiln.Host.csproj" -o "$out/host" >/dev/null
+    for proj in "$repo"/managed/services/*/*.csproj; do
+      [[ -f $proj ]] || continue
+      name=$(basename "$proj" .csproj)
+      built "$name" dn "$proj" -o "$out/host" || miss "managed service $name failed to build (log: $logs/$name.log)"
+    done
+    built Kiln.Game dn "$repo/managed/Kiln.Game/Kiln.Game.csproj" -o "$out/host" || miss "Kiln.Game failed to build (log: $logs/Kiln.Game.log)"
+    built Hello dn "$repo/mods/samples/Hello/Hello.csproj" -o "$out/mods/hello" || miss "Hello sample failed to build (log: $logs/Hello.log)"
+    built Kiln.Admin dn "$repo/mods/Kiln.Admin/Kiln.Admin.csproj" -o "$out/mods/kiln-admin" || miss "Kiln.Admin failed to build (log: $logs/Kiln.Admin.log)"
+  fi
   # one Kiln.Game per verified game build: host/game/<side>-<sha12>/ (Kiln.Host picks the running exe's)
   built build-game "$repo/tools/typegen/build-game.sh" "$out/host" || miss "Kiln.Game per game build failed (tools/typegen/build-game.sh; log: $logs/build-game.log)"
-  built Hello dn "$repo/mods/samples/Hello/Hello.csproj" -o "$out/mods/hello" || miss "Hello sample failed to build (log: $logs/Hello.log)"
-  built Kiln.Admin dn "$repo/mods/Kiln.Admin/Kiln.Admin.csproj" -o "$out/mods/kiln-admin" || miss "Kiln.Admin failed to build (log: $logs/Kiln.Admin.log)"
+  # its one build of all variants failed and each was built alone: not an error, but slow, so say it here too
+  grep '^build-game: the one build ' "$logs/build-game.log" >&2 || true
   collect kiln-eml "$bg_eml" || miss "plugin kiln-eml failed to build (log: $logs/kiln-eml.log)"
   bg_eml=""
+  if [[ -x $repo/tools/prepass/native/build.sh ]]; then
+    built kiln-prepass "$repo/tools/prepass/native/build.sh" --windows \
+      || miss "ShroudForge pre-start pass helper kiln-prepass.exe failed to build (log: $logs/kiln-prepass.log)"
+  fi
   # kiln-sfi.dll (crates/sfi, its own workspace and lock) into bin/plugins, and kiln-eml's archive
   # inspector for Linux (build.sh --host; its Windows .exe came with the build above)
   # kiln-sfi.dll exports this build's stamp: the KILN_BUILD the native build generated, passed to its cargo build (one
@@ -319,7 +335,7 @@ if [[ -f $stage/emf/kiln/plugins/kiln-emf.dll ]]; then
     install -m 644 "$repo/licenses/EMF-LICENSE.txt" "$el/EMF-LICENSE.txt"
     install -m 644 "$repo/native/plugins/emf/lua/third_party/lua/LICENSE.txt" "$el/Lua-LICENSE.txt"
     cat > "$el/SOURCE.txt" <<'EOF'
-EMF's Lua host 1.44.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
+EMF's Lua host 1.45.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
 Upstream origin: https://github.com/matenm/emf-enshrouded/tree/v0.6.23/mods/lua and src/lua_host (commit 32f0ac9).
 Lua 5.4.9 (MIT): native/plugins/emf/lua/third_party/lua.
 EOF
@@ -356,6 +372,13 @@ if [[ -d $out/shroudforge-build/shroudforge ]]; then
   done
   mkdir -p "$stage/shroudforge/kiln/plugins"
   rsync -a --delete "$out/shroudforge-build/shroudforge/" "$stage/shroudforge/kiln/plugins/shroudforge/"
+  if [[ -x $repo/tools/prepass/native/build.sh ]]; then
+    if [[ -s $out/prepass/win/bin/kiln-prepass.exe ]]; then
+      install -m 644 "$out/prepass/win/bin/kiln-prepass.exe" "$stage/shroudforge/kiln/plugins/shroudforge/kiln-prepass.exe"
+    else
+      miss "ShroudForge pre-start pass helper: no $out/prepass/win/bin/kiln-prepass.exe (tools/prepass/native/build.sh --windows)"
+    fi
+  fi
 else
   ((build == 0)) || die "ShroudForge build failed to produce shroudforge-runtime.dll"
   miss "ShroudForge runtime: no build in $out/shroudforge-build ($sfsrc/kiln/build.sh)"

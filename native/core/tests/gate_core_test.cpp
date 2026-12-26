@@ -6,6 +6,7 @@
 // notices, sub-owners, layered kinds, actions, events, PENDING writes, the report and the persistence seams.
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 
 #include <algorithm>
 #include <future>
@@ -1629,6 +1630,299 @@ void test_request_session() {
     g.world_started(KILN_WORLD_CLIENT, ++c.session);
     check(g.request(author, &w, &t) == KILN_OK && res(g, t).outcome == KILN_GATE_QUEUED && c.sent == 1 && c.sender == author,
           "request: fresh joined client forwards once under the calling mod");
+}
+
+// A character-keyed kind with fields the binder can apply inside the game's step (KILN_GATE_F_IN_STEP).
+struct Movers {
+    struct Bind {
+        uint32_t bind, field;
+        double lo, hi;
+        uint64_t a;
+    };
+    std::mutex mu;
+    std::vector<Bind> binds;
+    std::map<uint64_t, double> stamina;
+    std::set<uint64_t> away;
+    std::string no_place;  // the reason every ARM is refused with (its hook could not be made), "": taken
+    std::vector<KilnGateFieldDesc> descs;
+    KilnGateKindDesc kind{};
+    uint32_t kind_id = 0, first = 0;
+    bool add(Gate& g, KilnOwner service) {
+        descs = {
+            Creatures::fd("stamina", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, KILN_GATE_F_IN_STEP),
+            Creatures::fd("velocity", 2, Creatures::ALL, KILN_GATE_CADENCE_INLINE, KILN_GATE_F_IN_STEP),
+            Creatures::fd("plain", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, 0),
+        };
+        kind.size = sizeof kind;
+        kind.space = KILN_GATE_SPACE_INST;
+        kind.registry = ks("movers");
+        kind.fields = descs.data();
+        kind.field_count = static_cast<uint32_t>(descs.size());
+        kind.key_kind = KILN_GATE_KEY_CHARACTER;
+        kind.world_kind = KILN_WORLD_SERVER;
+        kind.side = KILN_SIDE_SERVER;
+        kind.hold_point = KILN_GATE_POINT_PRE;
+        kind.user = this;
+        kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+            unsigned long long a = 0;
+            if (std::sscanf(std::string(t.ptr, t.len).c_str(), "c:%llu", &a) != 1) return KILN_ERR_NOT_FOUND;
+            *out = Movers::key(a);
+            return KILN_OK;
+        };
+        kind.format_key = [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+            *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(k->a)));
+            return KILN_OK;
+        };
+        kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            return m->away.count(k->a) ? 2 : 1;
+        };
+        kind.read = [](void* u, const KilnGateKey* k, uint32_t, KilnContentValue* out) -> KilnResult {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            const auto it = m->stamina.find(k->a);
+            *out = vf(it == m->stamina.end() ? 50.0 : it->second);
+            return KILN_OK;
+        };
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            const bool range = w->bind == KILN_GATE_BIND_ARM;
+            if (range && !m->no_place.empty()) {
+                out->outcome = KILN_GATE_REFUSED;
+                std::snprintf(out->reason, sizeof out->reason, "%s", m->no_place.c_str());
+                return KILN_OK;
+            }
+            m->binds.push_back({w->bind, w->field, range || w->value.type == KILN_CV_FLOAT ? w->value.f : 0,
+                                range ? w->hi.f : 0, k->a});
+            if (w->field == 0 && w->bind != KILN_GATE_BIND_ARM && w->bind != KILN_GATE_BIND_DISARM) m->stamina[k->a] = w->value.f;
+            return KILN_OK;
+        };
+        return g.register_kind(service, &kind, &kind_id, &first) == KILN_OK;
+    }
+    static KilnGateKey key(uint64_t a) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, a, 0}; }
+    size_t count(uint32_t bind) {
+        std::lock_guard l(mu);
+        size_t n = 0;
+        for (const auto& b : binds) n += b.bind == bind;
+        return n;
+    }
+    Bind last(uint32_t field) {
+        std::lock_guard l(mu);
+        for (auto it = binds.rbegin(); it != binds.rend(); ++it)
+            if (it->field == field) return *it;
+        return {};
+    }
+    bool armed(uint32_t field, double lo, double hi) {
+        const Bind b = last(field);
+        return b.bind == KILN_GATE_BIND_ARM && b.lo == lo && b.hi == hi;
+    }
+};
+
+struct MoversFixture : Fixture {
+    Movers m;
+    KilnOwner a = 0, b = 0;
+    MoversFixture() {
+        m.add(*g, svc);
+        g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+        a = mod("a"), b = mod("b");
+    }
+    KilnHandle hold_of(KilnOwner o, uint32_t field, uint64_t who, uint32_t kind, double lo, double hi = 0, uint32_t cadence = 0,
+                       uint64_t* ticket = nullptr) {
+        KilnGateHold h = hd(m.first + field, Movers::key(who), kind, vf(lo), vf(hi));
+        h.cadence = cadence;
+        KilnHandle out = 0;
+        return g->hold(o, &h, &out, ticket) == KILN_OK ? out : 0;
+    }
+};
+
+void test_in_step_holds() {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    MoversFixture f;
+    f.turn();
+    check(f.m.binds.empty(), "in step: nothing asked, the binder is told nothing");
+    // a field held inside the step only: armed at the binder, nothing written at the turn
+    uint64_t t = 0;
+    const KilnHandle va = f.hold_of(f.a, 1, 1, KILN_GATE_PIN, 3, 0, 0, &t);
+    f.turn();
+    check(va && f.m.armed(1, 3, 3) && f.m.count(KILN_GATE_BIND_HOLD) == 0, "velocity: armed inside the step, no write at the turn");
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED, "velocity: the hold's ticket is APPLIED");
+    f.turn();
+    check(f.m.count(KILN_GATE_BIND_ARM) == 1, "velocity: armed once, not each turn");
+    // two owners: the later one in load order counts; the older comes back when it ends
+    const KilnHandle vb_ = f.hold_of(f.b, 1, 1, KILN_GATE_PIN, 7);
+    f.turn();
+    check(f.m.armed(1, 7, 7), "two owners: the later in load order counts (7)");
+    f.g->release(f.b, vb_, 0);
+    f.turn();
+    check(f.m.armed(1, 3, 3), "two owners: the older comes back (3)");
+    f.hold_of(f.b, 1, 1, KILN_GATE_MAX, 0, 2);
+    f.turn();
+    check(f.m.armed(1, 2, 2), "a later max lowers the pin (3 -> 2)");
+    f.core.revoke(f.b);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.m.armed(1, 3, 3), "an unloaded owner: the other's hold is what counts again");
+    f.core.revoke(f.a);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.m.last(1).bind == KILN_GATE_BIND_DISARM, "the last owner gone: disarmed, the game's value");
+    check(f.m.count(KILN_GATE_BIND_REVERT) == 0, "velocity: nothing was written, nothing to put back");
+
+    // the refusals
+    const KilnOwner c = f.mod("c");
+    KilnHandle h = 0;
+    uint64_t tk = 0;
+    KilnGateHold step = hd(f.m.first + 1, Movers::key(1), KILN_GATE_PIN, vf(1));
+    step.cadence = KILN_GATE_CADENCE_STEP;
+    check(f.g->hold(c, &step, &h, &tk) != KILN_OK && has(res(*f.g, tk).reason, "inside the game's step only"),
+          "velocity at STEP: refused, held inside the step only");
+    KilnGateHold inl = hd(f.m.first + 2, Movers::key(1), KILN_GATE_PIN, vf(1));
+    inl.cadence = KILN_GATE_CADENCE_INLINE;
+    check(f.g->hold(c, &inl, &h, &tk) == KILN_ERR_UNAVAILABLE && has(res(*f.g, tk).reason, "cannot be held inside the game's step"),
+          "a field that cannot: says so");
+    KilnGateWrite w = wr(f.m.first + 1, Movers::key(1), vf(1), KILN_GATE_OP_SET);
+    uint64_t wt = 0;
+    f.g->write(c, &w, &wt);
+    f.turn();
+    check(has(res(*f.g, wt).reason, "cannot be written") && res(*f.g, wt).outcome == KILN_GATE_REFUSED,
+          "a write of an in-step-only field: refused, use a hold");
+    KilnGateField info{};
+    info.size = sizeof info;
+    KilnGateKey ik{};
+    check(f.g->resolve(ks("movers[c:1].velocity"), &info, &ik) == KILN_OK && (info.flags & KILN_GATE_F_IN_STEP) &&
+              info.cadence == KILN_GATE_CADENCE_INLINE,
+          "a mod can ask: flag IN_STEP, cadence INLINE");
+    check(f.g->resolve(ks("movers[c:1].plain"), &info, &ik) == KILN_OK && !(info.flags & KILN_GATE_F_IN_STEP), "plain: no flag");
+
+    // a field with a turn cadence too: the step gets every hold of it composed, as the turn does
+    f.hold_of(f.a, 0, 1, KILN_GATE_MIN, 0);  // revoked owners take nothing
+    const KilnOwner d = f.mod("d"), e = f.mod("e");
+    const KilnHandle lo = f.hold_of(d, 0, 2, KILN_GATE_MIN, 80);
+    f.turn();
+    check(f.m.last(0).bind == KILN_GATE_BIND_HOLD && f.m.stamina[2] == 80, "stamina at STEP: written at the turn, not armed");
+    const KilnHandle hi = f.hold_of(e, 0, 2, KILN_GATE_MAX, 0, 90, KILN_GATE_CADENCE_INLINE);
+    f.turn();
+    check(f.m.armed(0, 80, 90), "one hold asks for the step: armed with both (80..90)");
+    f.g->release(e, hi, 0);
+    f.turn();
+    check(f.m.last(0).bind == KILN_GATE_BIND_DISARM, "the step hold released: disarmed, the turn holds the other");
+    f.g->release(d, lo, 0);
+    f.turn();
+
+    // held in the step, and checked at every turn as well
+    const KilnHandle both = f.hold_of(d, 0, 4, KILN_GATE_MIN, 80, 0, KILN_GATE_CADENCE_INLINE);
+    f.turn();
+    check(f.m.armed(0, 80, inf) && f.m.stamina[4] == 80, "stamina in the step: armed, and written at the turn");
+    f.m.stamina[4] = 10;  // the game's own doing between two steps
+    f.turn();
+    check(f.m.stamina[4] == 80, "stamina in the step: the turn puts it back too");
+    f.g->release(d, both, 0);
+    f.turn();
+    f.m.stamina[4] = 10;
+    f.turn();
+    check(f.m.stamina[4] == 10, "stamina in the step: released, the turn leaves it");
+
+    // the binder cannot take it into the step (its hook could not be made)
+    f.m.no_place = "gate:unmapped: no place in the step";
+    uint64_t nt = 0, st = 0;
+    const KilnHandle nv = f.hold_of(d, 1, 5, KILN_GATE_PIN, 6, 0, 0, &nt);
+    f.hold_of(d, 0, 5, KILN_GATE_MIN, 70, 0, KILN_GATE_CADENCE_INLINE, &st);
+    f.turn();
+    check(nv && res(*f.g, nt).outcome == KILN_GATE_REFUSED && has(res(*f.g, nt).reason, "no place in the step"),
+          "velocity without its place: REFUSED with the binder's reason, never APPLIED");
+    check(res(*f.g, st).outcome == KILN_GATE_APPLIED && has(res(*f.g, st).reason, "no place in the step") && f.m.stamina[5] == 70,
+          "stamina without its place: applied at the turn, and the result says the step does not keep it");
+    f.m.no_place.clear();
+    uint64_t again = 0;
+    f.hold_of(e, 1, 5, KILN_GATE_MAX, 0, 9, 0, &again);
+    f.turn();
+    check(f.m.armed(1, 6, 6) && res(*f.g, again).outcome == KILN_GATE_APPLIED, "the next hold asks the binder anew, with all of them");
+
+    // a character not in game: armed all the same, for when it is back
+    f.m.away.insert(9);
+    uint64_t at = 0;
+    const KilnOwner g9 = f.mod("g");
+    f.hold_of(g9, 1, 9, KILN_GATE_MIN, 4, 0, 0, &at);
+    f.turn();
+    check(f.m.armed(1, 4, inf) && res(*f.g, at).outcome == KILN_GATE_PENDING, "a character away: armed for when it is back");
+    f.m.away.insert(10);
+    f.m.no_place = "gate:unmapped: no place in the step";
+    uint64_t av = 0, as = 0;
+    f.hold_of(g9, 1, 10, KILN_GATE_MIN, 4, 0, 0, &av);
+    f.hold_of(g9, 0, 10, KILN_GATE_MIN, 70, 0, KILN_GATE_CADENCE_INLINE, &as);
+    f.turn();
+    check(res(*f.g, av).outcome == KILN_GATE_REFUSED && has(res(*f.g, av).reason, "no place in the step"),
+          "a character away, velocity without its place: REFUSED, not told to wait for a hold nobody keeps");
+    check(res(*f.g, as).outcome == KILN_GATE_PENDING, "a character away, stamina without its place: the turn holds it when it is back");
+    f.m.no_place.clear();
+    f.g->config().holds = false;
+    f.hold_of(g9, 1, 9, KILN_GATE_MIN, 5);
+    f.turn();
+    check(f.m.last(1).bind == KILN_GATE_BIND_DISARM, "holds off (the operator's switch): disarmed");
+    f.g->config().holds = true;
+}
+
+void test_declare_in_place() {
+    MoversFixture f;
+    check(f.g->declare_in_place(f.a, ks("movers[*].stamina")) == KILN_OK, "declare: every key");
+    check(f.g->declare_in_place(f.a, ks("movers.stamina")) == KILN_OK, "declare: the same again (no key named) is OK");
+    check(f.g->declare_in_place(f.a, ks("movers[c:5].velocity")) == KILN_OK, "declare: one key");
+    check(f.g->declare_in_place(f.a, ks("movers.nothing")) == KILN_ERR_NOT_FOUND, "declare: no such field");
+    check(f.g->declare_in_place(f.a, ks("")) == KILN_ERR_INVALID_ARGUMENT, "declare: no ref");
+    check(f.g->declare_in_place(0, ks("movers.stamina")) != KILN_OK, "declare: no owner");
+    check(f.m.binds.empty(), "declare: nothing is applied");
+    uint64_t t = 0;
+    f.hold_of(f.b, 0, 1, KILN_GATE_PIN, 10, 0, 0, &t);
+    f.turn();
+    KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_APPLIED && (r.flags & KILN_GATE_RESULT_IN_PLACE) && has(r.reason, "gate:in_place: a"),
+          "another mod holds it: its result says who writes it in place");
+    uint64_t mine = 0;
+    f.hold_of(f.a, 0, 2, KILN_GATE_PIN, 10, 0, 0, &mine);
+    f.turn();
+    check(!(res(*f.g, mine).flags & KILN_GATE_RESULT_IN_PLACE), "its own hold: no note");
+    uint64_t v5 = 0, v6 = 0;
+    f.hold_of(f.b, 1, 5, KILN_GATE_PIN, 1, 0, 0, &v5);
+    f.hold_of(f.b, 1, 6, KILN_GATE_PIN, 1, 0, 0, &v6);
+    f.turn();
+    check((res(*f.g, v5).flags & KILN_GATE_RESULT_IN_PLACE) && !(res(*f.g, v6).flags & KILN_GATE_RESULT_IN_PLACE),
+          "one key declared: only that key");
+    const std::string j = journal(*f.g, "movers[c:1].stamina");
+    check(has(j, R"("inPlace":[{"who":"a")"), "journal: the writer in place is named");
+    check(has(journal(*f.g, "movers[c:77].stamina"), R"("inPlace":[{"who":"a")"), "journal: also where nothing else happened");
+    const std::string rep = report(*f.g);
+    check(has(rep, R"("who":"a","kind":"inPlace")"), "report: among the field's writers, in place");
+    f.core.revoke(f.a);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(!has(report(*f.g), R"("kind":"inPlace")") && !has(journal(*f.g, "movers[c:1].stamina"), "inPlace"),
+          "the owner gone: its declarations are gone");
+    check(f.g->declare_in_place(f.a, ks("movers.stamina")) != KILN_OK, "a revoked owner declares nothing");
+
+    // a claimed field: declared under the claimed name, told to whoever holds the claiming field
+    check(f.g->register_claim(f.svc, ks("creatureState.stamina"), f.m.first,
+                              [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+                                  *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(k->a)));
+                                  return KILN_OK;
+                              },
+                              nullptr) == KILN_OK,
+          "claim: creatureState.stamina is movers'");
+    const KilnOwner c = f.mod("c");
+    check(f.g->declare_in_place(c, ks("creatureState[*].stamina")) == KILN_OK, "declare: the claimed name");
+    uint64_t ct = 0;
+    f.hold_of(f.b, 0, 3, KILN_GATE_PIN, 10, 0, 0, &ct);
+    f.turn();
+    check(res(*f.g, ct).flags & KILN_GATE_RESULT_IN_PLACE, "claim: the holder of the claiming field hears of it");
+
+    // two writers, the name of one inside the other's; one of them with two declarations over the same key
+    const KilnOwner big = f.mod("foobar"), small = f.mod("foo");
+    check(f.g->declare_in_place(big, ks("movers.velocity")) == KILN_OK && f.g->declare_in_place(big, ks("movers[c:12].velocity")) == KILN_OK &&
+              f.g->declare_in_place(small, ks("movers.velocity")) == KILN_OK,
+          "declare: two mods, one field");
+    uint64_t two = 0;
+    f.hold_of(f.b, 1, 12, KILN_GATE_PIN, 1, 0, 0, &two);
+    f.turn();
+    check(std::string(res(*f.g, two).reason).starts_with("gate:in_place: foobar, foo also"),
+          std::string("each writer is named once: ") + res(*f.g, two).reason);
 }
 
 void test_budget_round_robin() {
@@ -3512,6 +3806,140 @@ void test_restored_hold_base() {
     }
 }
 
+void test_float32_holds_and_reverts() {
+    // 1. Two holds over a float32 field + clamped ONCE write: releasing the inner hold triggers check_cell where the outer
+    // hold does not clamp the ONCE value. That must settle c.unheld and the ONCE row's after to float32 (no spurious
+    // re-writes, and if the outer hold later releases with KEEP, unloading the ONCE mod still reverts to the base).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner a = f.mod("once_a"), b = f.mod("hold_b"), c = f.mod("hold_c");
+        const KilnHandle hb = f.hold(b, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.2));
+        const KilnHandle hc = f.hold(c, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.5));
+        f.turn();
+        f.put(a, 1, 1, vf(0.3));
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.2f), "f32 two-holds: clamped ONCE 0.3 stays at 0.2f under hold_b");
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.3f), "f32 two-holds: releasing hold_b exposes ONCE 0.3f under hold_c");
+        const uint64_t writes0 = f.g->stats(0).hold_writes;
+        const uint64_t changes0 = f.g->stats(0).game_changes;
+        for (int i = 0; i < 70; ++i) f.turn();  // past kKeptRetrySteps (64)
+        check(f.g->stats(0).hold_writes == writes0 && f.g->stats(0).game_changes == changes0,
+              "f32 two-holds: no spurious hold re-writes or game_changes after outer hold no longer clamps");
+        f.g->release(c, hc, KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 two-holds: unloading once_a after hold_c KEEP reverts 0.3f back to 1.0 (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 2. Stacked ONCE writes with float32 rounding under a hold: hold_h (max 0.2), once_a writes 0.3 (clamped), once_b writes
+    // 0.1 (below hold_h), hold_h releases, once_b unloads (puts back 0.3 -> stored as 0.3f), then once_a unloads -> must
+    // revert all the way back to 1.0 (not drift on 0.3f vs double 0.3).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner h = f.mod("hold_h"), a = f.mod("once_a"), b = f.mod("once_b");
+        const KilnHandle hh = f.hold(h, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.2));
+        f.turn();
+        f.put(a, 1, 1, vf(0.3));
+        f.turn();
+        f.put(b, 1, 1, vf(0.1));
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.1f), "f32 stacked: once_b 0.1 applied below hold_h");
+        f.g->release(h, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(b);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.3f), "f32 stacked: unloading once_b restores once_a's 0.3f");
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 stacked: unloading once_a reverts 0.3f back to 1.0 (got " + std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 3. ONCE write reverted while a float32 hold remains active: revert_row records kept float32 so next check_cell does no
+    // extra hold_write.
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner h = f.mod("hold_h"), a = f.mod("once_a");
+        f.hold(h, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.4));
+        f.turn();
+        f.put(a, 1, 1, vf(0.2));
+        f.turn();
+        f.core.revoke(a);
+        for (int i = 0; i < 2; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.4f), "f32 revert-under-hold: reverting once_a lands at hold 0.4f");
+        const uint64_t writes0 = f.g->stats(0).hold_writes;
+        f.turn();
+        check(f.g->stats(0).hold_writes == writes0,
+              "f32 revert-under-hold: next check_cell does no redundant hold write (" +
+                  std::to_string(f.g->stats(0).hold_writes - writes0) + ")");
+    }
+    // 4. Persistent float32 hold across restart (restore + remove_absent), game change while held, and away key unload.
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner a = f.mod("hold_a");
+        f.hold(a, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.4));
+        f.turn();
+        kiln::gate::Record saved;
+        f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+        check(saved.hold && saved.last.f == static_cast<double>(0.4f) && saved.base.f == 1.0,
+              "f32 persist: saved hold records float32 last and base 1.0");
+        // Restart with mod absent -> remove_absent reverts 0.4f to 1.0
+        f.g->world_stopping(0);
+        f.g->world_started(0, 2);
+        f.cr.ents[1].stamina = static_cast<double>(0.4f);
+        f.g->remove_absent(saved);
+        f.turn();
+        check(f.cr.get(1).stamina == 1.0, "f32 persist: remove_absent reverts 0.4f back to 1.0");
+        // Restart with mod present -> restore -> game changes value to 0.7 -> hold re-clamps -> revoke reverts to 0.7f
+        f.g->world_stopping(0);
+        f.g->world_started(0, 3);
+        f.cr.ents[1].stamina = static_cast<double>(0.4f);
+        std::string why;
+        f.g->restore(saved, &why);
+        f.turn();
+        f.cr.ents[1].stamina = static_cast<double>(0.7f);
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.4f), "f32 persist: restored hold re-clamps game change 0.7f -> 0.4f");
+        // Key goes away, mod is revoked while away, key returns -> reverts to 0.7f
+        f.cr.away.insert(1);
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        f.cr.away.erase(1);
+        for (int i = 0; i < 35; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.7f),
+              "f32 persist: away revoke returns to game's 0.7f when key is back (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 5. Stacked absent ONCE records with float32 rounding unwind cleanly on restart (r2 base 0.3 == r1 last 0.3).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = static_cast<double>(0.1f);
+        kiln::gate::Record r1{}, r2{};
+        r1.field = f.cr.field(1), r1.key = Creatures::key(1), r1.mod = "mod_a", r1.removal = KILN_GATE_REMOVAL_REVERT;
+        r1.base = vf(1.0), r1.last = vf(0.3);
+        r2.field = f.cr.field(1), r2.key = Creatures::key(1), r2.mod = "mod_b", r2.removal = KILN_GATE_REMOVAL_REVERT;
+        r2.base = vf(0.3), r2.last = vf(static_cast<double>(0.1f));
+        f.g->remove_absent(r1);
+        f.g->remove_absent(r2);
+        f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 absent chain: stacked absent ONCE records unwind through float32 0.3f back to 1.0 (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+}
+
 // G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
 // effort for native-code loaders), and a loader installed beside Kiln (note_loader) as an outside, best-effort row
 void test_g5b_loaders() {
@@ -4666,6 +5094,287 @@ void test_int3_menu_actions() {
     check(local.get(1).health == 110, "the new client does not inherit the stop subscriber's action");
 }
 
+void test_review2_flags_and_restore_holds_only() {
+    struct State {
+        int64_t set_only = 10;
+        double holds_only = 1.0;
+    } st;
+    Fixture f;
+    KilnGateFieldDesc descs[2]{};
+    descs[0].name = ks("setOnly");
+    descs[0].type = KILN_REGISTRY_TYPE_INT;
+    descs[0].applies = KILN_REGISTRY_APPLIES_NOW;
+    descs[0].holds = 1u << KILN_GATE_PIN;
+    descs[0].cadence = KILN_GATE_CADENCE_STEP;
+    descs[0].flags = KILN_GATE_F_SAVED | KILN_GATE_FIELD_SET_ONLY;
+    descs[0].save = KILN_GATE_SAVE_WORLD;
+    descs[0].mapping = KILN_REGISTRY_MAPPED;
+    descs[0].lock_id = 9101;
+    descs[0].min = 0, descs[0].max = 1000;
+
+    descs[1].name = ks("holdsOnly");
+    descs[1].type = KILN_REGISTRY_TYPE_FLOAT;
+    descs[1].applies = KILN_REGISTRY_APPLIES_NOW;
+    descs[1].holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+    descs[1].cadence = KILN_GATE_CADENCE_STEP;
+    descs[1].flags = KILN_GATE_F_SAVED | KILN_GATE_FIELD_SAVE_HOLDS_ONLY;
+    descs[1].save = KILN_GATE_SAVE_WORLD;
+    descs[1].mapping = KILN_REGISTRY_MAPPED;
+    descs[1].lock_id = 9102;
+    descs[1].min = 0, descs[1].max = 1000;
+
+    KilnGateKindDesc kd{};
+    kd.size = sizeof kd;
+    kd.registry = ks("r2flags");
+    kd.space = KILN_GATE_SPACE_INST;
+    kd.side = KILN_SIDE_SERVER;
+    kd.world_kind = KILN_WORLD_SERVER;
+    kd.key_kind = KILN_GATE_KEY_WORLD;
+    kd.hold_point = KILN_GATE_POINT_PRE;
+    kd.fields = descs;
+    kd.field_count = 2;
+    kd.user = &st;
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.read = [](void* u, const KilnGateKey*, uint32_t field, KilnContentValue* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        *out = field == 0 ? vi(s->set_only) : vf(s->holds_only);
+        return KILN_OK;
+    };
+    kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        if (w->field == 0) {
+            s->set_only = w->value.i;
+            out->after = vi(s->set_only);
+        } else {
+            s->holds_only = w->value.f;
+            out->after = vf(s->holds_only);
+        }
+        out->outcome = KILN_GATE_APPLIED;
+        return KILN_OK;
+    };
+    uint32_t kid = 0, first = 0;
+    check(f.g->register_kind(f.svc, &kd, &kid, &first) == KILN_OK, "r2flags kind registers");
+    const KilnOwner m = f.mod("m");
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+
+    // 1. Public resolve() must strip KILN_GATE_FIELD_SAVE_HOLDS_ONLY (and SET_ONLY).
+    KilnGateField rf{};
+    rf.size = sizeof rf;
+    check(f.g->resolve(ks("r2flags[world].holdsOnly"), &rf, nullptr) == KILN_OK &&
+              !(rf.flags & (KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_SAVE_HOLDS_ONLY)),
+          "r2flags: resolve() hides internal SAVE_HOLDS_ONLY and SET_ONLY bits");
+
+    // 2. A SET_ONLY field must STILL export its ONCE record when saving (not aliased as SAVE_HOLDS_ONLY).
+    KilnGateWrite ws = wr(first, wk, vi(42), KILN_GATE_OP_SET);
+    uint64_t ts = 0;
+    check(f.g->write(m, &ws, &ts) == KILN_OK, "r2flags: SET on setOnly queues");
+    f.turn();
+    check(res(*f.g, ts).outcome == KILN_GATE_APPLIED && st.set_only == 42, "r2flags: SET on setOnly applies");
+    bool saved_set_only = false;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.registry == "r2flags" && r.field_name == "setOnly" && !r.hold) saved_set_only = true;
+    });
+    check(saved_set_only, "r2flags: SET_ONLY ONCE record is exported in saved_only for_each_record");
+
+    // 3. A SAVE_HOLDS_ONLY numeric field must accept ADD and MUL (not aliased as SET_ONLY).
+    KilnGateWrite wa = wr(first + 1, wk, vf(2.5), KILN_GATE_OP_ADD);
+    uint64_t ta = 0, tm = 0;
+    check(f.g->write(m, &wa, &ta) == KILN_OK, "r2flags: ADD on holdsOnly queues");
+    f.turn();
+    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && st.holds_only == 3.5,
+          "r2flags: ADD applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, ta).reason) + ")");
+    KilnGateWrite wm = wr(first + 1, wk, vf(2.0), KILN_GATE_OP_MUL);
+    check(f.g->write(m, &wm, &tm) == KILN_OK, "r2flags: MUL on holdsOnly queues");
+    f.turn();
+    check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && st.holds_only == 7.0,
+          "r2flags: MUL applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, tm).reason) + ")");
+
+    // 4. Gate::restore() must refuse an earlier-build ONCE record on a SAVE_HOLDS_ONLY field (so gate_save parks it
+    // instead of adopting and silently dropping it on the next save), while accepting saved holds.
+    kiln::gate::Record once_rec{};
+    once_rec.world_kind = KILN_WORLD_SERVER;
+    once_rec.field = first + 1;
+    once_rec.registry = "r2flags";
+    once_rec.field_name = "holdsOnly";
+    once_rec.mod = "m";
+    once_rec.hold = false;
+    once_rec.base = vf(1.0);
+    once_rec.last = vf(7.0);
+    once_rec.key = wk;
+    std::string why;
+    check(f.g->restore(once_rec, &why) == KILN_ERR_UNAVAILABLE && has(why, "gate:session_only"),
+          "r2flags: Gate::restore refuses ONCE record on SAVE_HOLDS_ONLY field (" + why + ")");
+
+    kiln::gate::Record hold_rec = once_rec;
+    hold_rec.hold = true;
+    hold_rec.hold_kind = KILN_GATE_PIN;
+    hold_rec.lo = hold_rec.hi = vf(3.0);
+    why.clear();
+    check(f.g->restore(hold_rec, &why) == KILN_OK, "r2flags: Gate::restore accepts hold record on SAVE_HOLDS_ONLY field");
+}
+
+void test_review2_revert_row_truncation() {
+    struct TruncState {
+        double v = 15.0;
+    };
+    auto make_kind = [](TruncState* st) {
+        static KilnGateFieldDesc desc{};
+        desc.name = ks("stamina");
+        desc.type = KILN_REGISTRY_TYPE_FLOAT;
+        desc.applies = KILN_REGISTRY_APPLIES_NOW;
+        desc.holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+        desc.cadence = KILN_GATE_CADENCE_STEP;
+        desc.flags = KILN_GATE_F_SAVED;
+        desc.save = KILN_GATE_SAVE_WORLD;
+        desc.mapping = KILN_REGISTRY_MAPPED;
+        desc.lock_id = 9103;
+        desc.min = 0, desc.max = 100000;
+        KilnGateKindDesc kd{};
+        kd.size = sizeof kd;
+        kd.registry = ks("r2trunc");
+        kd.space = KILN_GATE_SPACE_INST;
+        kd.side = KILN_SIDE_SERVER;
+        kd.world_kind = KILN_WORLD_SERVER;
+        kd.key_kind = KILN_GATE_KEY_WORLD;
+        kd.hold_point = KILN_GATE_POINT_PRE;
+        kd.fields = &desc;
+        kd.field_count = 1;
+        kd.user = st;
+        kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+        kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+            *out = vf(static_cast<TruncState*>(u)->v);
+            return KILN_OK;
+        };
+        kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+            auto* s = static_cast<TruncState*>(u);
+            // Integer-backed float field (like playerState.attributes.stamina): truncates to int32 and returns vflt(int).
+            const int32_t iv = static_cast<int32_t>(w->value.f);
+            s->v = static_cast<double>(iv);
+            out->outcome = KILN_GATE_APPLIED;
+            out->after = vf(s->v);
+            return KILN_OK;
+        };
+        return kd;
+    };
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    // 1. Max 12.7 over base 15.0 + ONCE 5.0 -> unload ONCE -> release Max 12.7 must revert to 15.0 with no extra writes.
+    {
+        Fixture f;
+        TruncState st{15.0};
+        KilnGateKindDesc kd = make_kind(&st);
+        uint32_t kid = 0, first = 0;
+        f.g->register_kind(f.svc, &kd, &kid, &first);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        KilnGateHold hb = hd(first, wk, KILN_GATE_MAX, KilnContentValue{}, vf(12.7));
+        KilnHandle hh = 0;
+        f.g->hold(b, &hb, &hh, nullptr);
+        f.turn();
+        KilnGateWrite wa = wr(first, wk, vf(5.0));
+        uint64_t ta = 0;
+        f.g->write(a, &wa, &ta);
+        f.turn();
+        check(st.v == 5.0, "r2trunc Max: ONCE 5.0 applied under Max 12.7");
+        f.core.revoke(a);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(st.v == 12.0, "r2trunc Max: revoking ONCE lands at truncated hold 12.0");
+        const uint64_t hw0 = f.g->stats(KILN_WORLD_SERVER).hold_writes;
+        for (int i = 0; i < 5; ++i) f.turn();
+        check(f.g->stats(KILN_WORLD_SERVER).hold_writes == hw0,
+              "r2trunc Max: no redundant hold_writes after truncating revert (delta=" +
+                  std::to_string(f.g->stats(KILN_WORLD_SERVER).hold_writes - hw0) + ")");
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(st.v == 15.0,
+              "r2trunc Max: releasing Max 12.7 restores base 15.0 (got " + std::to_string(st.v) + ")");
+    }
+    // 2. Min 12.7 over base 10.0 + ONCE 20.0 -> unload ONCE -> release Min 12.7 must revert to 10.0 without looping.
+    {
+        Fixture f;
+        TruncState st{10.0};
+        KilnGateKindDesc kd = make_kind(&st);
+        uint32_t kid = 0, first = 0;
+        f.g->register_kind(f.svc, &kd, &kid, &first);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        KilnGateHold hb = hd(first, wk, KILN_GATE_MIN, vf(12.7));
+        KilnHandle hh = 0;
+        f.g->hold(b, &hb, &hh, nullptr);
+        f.turn();
+        KilnGateWrite wa = wr(first, wk, vf(20.0));
+        uint64_t ta = 0;
+        f.g->write(a, &wa, &ta);
+        f.turn();
+        check(st.v == 20.0, "r2trunc Min: ONCE 20.0 applied above Min 12.7");
+        f.core.revoke(a);
+        const uint64_t hw_before_revoke = f.g->stats(KILN_WORLD_SERVER).hold_writes;
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(st.v == 12.0, "r2trunc Min: revoking ONCE lands at truncated hold 12.0");
+        check(f.g->stats(KILN_WORLD_SERVER).hold_writes == hw_before_revoke,
+              "r2trunc Min: revoking ONCE triggers no redundant check_cell write (delta=" +
+                  std::to_string(f.g->stats(KILN_WORLD_SERVER).hold_writes - hw_before_revoke) + ")");
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(st.v == 10.0,
+              "r2trunc Min: releasing Min 12.7 restores base 10.0 (got " + std::to_string(st.v) + ")");
+    }
+}
+
+void test_review3_non_live_revert_hold_kind() {
+    struct State {
+        double v = 10.0;
+        std::vector<uint32_t> hold_kinds;
+    };
+    State st{};
+    static KilnGateFieldDesc desc{};
+    desc.name = ks("plain");
+    desc.type = KILN_REGISTRY_TYPE_FLOAT;
+    desc.applies = KILN_REGISTRY_APPLIES_NOW;
+    desc.holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+    desc.cadence = KILN_GATE_CADENCE_STEP;
+    desc.flags = KILN_GATE_F_SAVED;
+    desc.save = KILN_GATE_SAVE_WORLD;
+    desc.mapping = KILN_REGISTRY_MAPPED;
+    desc.lock_id = 9104;
+    desc.min = 0, desc.max = 100000;
+    KilnGateKindDesc kd{};
+    kd.size = sizeof kd;
+    kd.registry = ks("r3plain");
+    kd.space = KILN_GATE_SPACE_INST;
+    kd.side = KILN_SIDE_SERVER;
+    kd.world_kind = KILN_WORLD_SERVER;
+    kd.key_kind = KILN_GATE_KEY_WORLD;
+    kd.hold_point = KILN_GATE_POINT_PRE;
+    kd.fields = &desc;
+    kd.field_count = 1;
+    kd.user = &st;
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+        *out = vf(static_cast<State*>(u)->v);
+        return KILN_OK;
+    };
+    kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        if (w->bind == KILN_GATE_BIND_HOLD) s->hold_kinds.push_back(w->hold_kind);
+        s->v = w->value.f;
+        out->outcome = KILN_GATE_APPLIED;
+        out->after = vf(s->v);
+        return KILN_OK;
+    };
+
+    Fixture f;
+    uint32_t kid = 0, first = 0;
+    f.g->register_kind(f.svc, &kd, &kid, &first);
+    const KilnOwner m = f.mod("m");
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    KilnGateHold hp = hd(first, wk, KILN_GATE_PIN, vf(20.0));
+    KilnHandle hh = 0;
+    f.g->hold(m, &hp, &hh, nullptr);
+    f.turn();  // compose_cell BIND_HOLD
+    st.v = 5.0;
+    f.turn();  // check_cell BIND_HOLD
+    check(st.hold_kinds.size() == 2 && st.hold_kinds[0] == 0 && st.hold_kinds[1] == 0,
+          "r3plain: non-LIVE_REVERT field receives hold_kind == 0 on compose_cell and check_cell BIND_HOLD");
+}
+
 }  // namespace
 
 int main() {
@@ -4718,6 +5427,10 @@ int main() {
     test_list_revert_later();
     test_review_saved_hold_base();
     test_restored_hold_base();
+    test_float32_holds_and_reverts();
+    test_review2_flags_and_restore_holds_only();
+    test_review2_revert_row_truncation();
+    test_review3_non_live_revert_hold_kind();
     test_order_generations();
     test_refusals();
     test_binder_owner_revoked();
@@ -4726,6 +5439,8 @@ int main() {
     test_hold_status();
     test_holds_composition();
     test_cadences();
+    test_in_step_holds();
+    test_declare_in_place();
     test_budget_round_robin();
     test_journal_bounds();
     test_same_turn_removal_policy();

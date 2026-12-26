@@ -4639,12 +4639,17 @@ fn full_world_program_slots_and_no_world_write_are_told() {
     let off = finding(&r, "world-writes-off");
     assert_eq!(off.level, Level::Problem);
     assert!(off.text.contains("World.Write was off") && off.text.contains("kiln_world_writes could not be made"), "{}", off.text);
-    assert!(off.text.ends_with("If the world program slots were full too, switch off a mod you do not need."), "{}", off.text);
+    assert!(off.text.ends_with("If the world program slots were full too, update Kiln and your mods: a newer Kiln keeps a slot for this program."), "{}", off.text);
     let full = finding(&r, "world-programs-full");
     assert_eq!(full.level, Level::Warning);
     assert!(full.text.contains("prog_0, prog_1") && full.text.contains("prog_7 and 2 more.") && !full.text.contains("prog_8"), "{}", full.text);
     assert!(full.text.contains("these world programs did not start") && full.text.contains("the mods that use them"), "{}", full.text);
     assert!(r.summary.contains("World.Write was off"), "{}", r.summary);
+    // a world loaded without a mod loses what the mod added: no text sends a player there
+    for text in [&off.text, &full.text] {
+        let low = text.to_lowercase();
+        assert!(!["switch off", "turn off", "take out", "remove", "uninstall", "disable"].iter().any(|w| low.contains(w)), "{text}");
+    }
 
     // one program too many and Kiln's own there: the warning alone
     f.w("kiln/logs/kiln.log", format!("{head}{}", refused(1)));
@@ -7384,4 +7389,60 @@ fn shroudforge_client_log_reasons_keep_their_own_caps() {
     let out = finalize_sf_client_log(&sf, &Redactor::new(Some(HOME), Some("frostling"), None));
     assert_eq!((out.kept, out.startup, out.issues, out.stop), (SF_STARTUP_MAX_LINES + SF_ISSUE_MAX_LINES, SF_STARTUP_MAX_LINES, SF_ISSUE_MAX_LINES, 0));
     assert!(out.notable.as_deref().is_some_and(|n| n.contains("a warning")), "{:?}", out.notable);
+}
+
+#[test]
+fn progress_step_formats_1_0_shroudforge_pass_and_data_decode_cleanly() {
+    let mk = |step: crate::start_progress::ProgressStep| crate::start_progress::Progress {
+        format: 1,
+        pid: 42,
+        kiln: Some("1.0.0".into()),
+        side: Some("client".into()),
+        started: "2026-12-24T12:00:00.000Z".into(),
+        at_ms: 8500,
+        state: "loading".into(),
+        plan: vec!["early-plugins".into(), "mods".into()],
+        steps: vec![step],
+        why: None,
+        world_ms: None,
+    };
+
+    // 1.0 ShroudForge pass inside early-plugins: no duplicate prefix or conflicting early-plugin count (3 of 5).
+    let sf = mk(crate::start_progress::ProgressStep {
+        id: "early-plugins".into(),
+        label: "Running the early plugins".into(),
+        detail: Some("Preparing the game's files: Alpha Stacker, 3 of 14".into()),
+        done: Some(3),
+        total: Some(5),
+        ms: 900,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&sf).as_deref(), Some("Preparing the game's files: Alpha Stacker, 3 of 14"));
+
+    // 1.0 game-data decode on step mods: single clean percentage line.
+    let decode = mk(crate::start_progress::ProgressStep {
+        id: "mods".into(),
+        label: crate::start_progress::DATA_DECODE_LABEL.into(),
+        detail: Some("62 %".into()),
+        done: Some(0),
+        total: Some(0),
+        ms: 4000,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&decode).as_deref(), Some("Reading the game's data after an update: 62 %"));
+
+    // Legacy 33.x detail ("ShroudForge") keeps its existing wording verbatim.
+    let legacy = mk(crate::start_progress::ProgressStep {
+        id: "early-plugins".into(),
+        label: "Running the early plugins".into(),
+        detail: Some("ShroudForge".into()),
+        done: Some(3),
+        total: Some(5),
+        ms: 900,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&legacy).as_deref(), Some("Running the early plugins (ShroudForge, 3 of 5)"));
 }

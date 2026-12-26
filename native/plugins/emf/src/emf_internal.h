@@ -274,6 +274,7 @@ uint32_t server_session();
 const void* component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size);
 void* template_component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size);
 uint32_t type_size(uint32_t qualified_hash);  // the game's reflected size of a keen type, 0 unknown
+uint32_t reflected_type_size(uint32_t qualified_hash);  // kiln.types static .rdata size (safe in on_ready), 0 unknown
 uint32_t fnv1a(std::string_view s);
 
 // ---------------------------------------------------------------------------------------------- ticks -----------
@@ -384,6 +385,8 @@ void wheel_shutdown();
 bool wheel_is_open();                              // a wheel is open (any mod's): window_open is refused meanwhile
 // the Lua host's private wheel table (lua_host/wheel_api.h, an emf::lua::WheelTreeApi): mods.cpp hands it to lua.dll
 const void* wheel_tree_api();
+const void* window_look_api();  // kiln.emf.window, the Lua host's table (lua_host/window_api.h): api_windows.cpp
+const void* script_start_mark_api();  // kiln.emf.start_mark, the crash guard around a script's load: mods.cpp
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();
@@ -509,6 +512,7 @@ void commands_poll_files();  // commands.cpp, on the disk thread: emf_core.ini a
 // ---------------------------------------------------------------------------------------------- status ----------
 void write_status();
 void mark_status_dirty();
+std::string lua_host_status_json();  // JSON object for emf.json "luaHost" when a separate lua host met bundled, else ""
 extern std::string g_stepped_aside;  // why kiln-emf steps aside ("" = it runs)
 
 // ---------------------------------------------------------------------------------------------- strings ---------

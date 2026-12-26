@@ -2,6 +2,7 @@
 """Player states (anicook/playerstates.py) and their merge into the player's graph (anicook/playergraph.py), without game files: a small
 player-like graph written with kfc.animgraph.Nodes and the bundled reflection, the merge run on its bytes, the result decoded and checked
 rule by rule. `python3 -m unittest discover -s tools/animcook/tests`. Nothing is written outside a temp folder."""
+import copy
 import json
 import random
 import subprocess
@@ -61,9 +62,9 @@ class Synth:
     one also entered through local transitions on an overlay and on a list, a state with no overlay of its own, one entered on a list) behind
     the wrapper Staff_Overlay of SM_Ranged_Attack_Additive, entered on an IsOverlayActiveList. `hammer`: how many plain states the hammer
     machine has (it has two more); `overlay_fill`: how many more overlay states SM_Staff_Overlay has (it has four global transitions); `number`: the
-    graph has a node that reads a float input."""
+    graph has a node that reads a float input; `main_fill`: how many more plain states SM_Main has (it has nine global transitions of its own)."""
 
-    def __init__(self, hammer=4, overlay_fill=0, number=False):
+    def __init__(self, hammer=4, overlay_fill=0, number=False, main_fill=0):
         n = self.n = A.Nodes("game")
         if number:
             n._add("FloatParameter", "number", parameterHash={"value": 0x251E8AD4})
@@ -162,6 +163,10 @@ class Synth:
               (main["Sneak_Attack_FullBody"], 0.2, n.id_equals_any("l.sa", SI, [sid("SA.a"), sid("SA.b")])),
               (main["Attack_Skill_Kick_FullBody"], 0.2, n.id_equals("c.kick", SI, sid("Kick"))),
               (main["Melee"], 0.1, self.main_melee_list), (main["Jump"], 0.1, self.main_jump_list)]
+        for i in range(main_fill):
+            nm = f"Main_Fill{i:02d}"
+            main[nm] = n.state(f"s.{nm}", nm, n.pose(f"p.{nm}", self.clip(nm)), "sm.main")
+            mg.append((main[nm], 0.1, n.id_equals(f"c.{nm}", SI, sid(nm))))
         self.t_dr_da = n.transition("t.dr.da", main["DodgeRoll_FullBody"], main["Dodge_Attack_FullBody"], 0.05,
                                     n.id_equals_any("l.dr.da", SI, [sid("DA.a"), sid("DA.b")]))
         self.t_dr_j = n.transition("t.dr.j", main["DodgeRoll_FullBody"], main["Jump"], 0.1, n.id_equals_any("l.dr.j", SI, self.jump_ids))
@@ -261,6 +266,20 @@ def decode(raw):
     return Decoder(TYPES, max_array=1 << 26).decode(TYPES.get(GRAPH), raw)
 
 
+def padded(raw, counted=None, total=None):
+    """The graph `raw` with copies of one of its nodes added: saved poses until it has `counted` of the nodes the game counts in 8 bits,
+    or conditions until it has `total` nodes."""
+    v = decode(raw)
+    nodes = v["nodeDefinitions"]
+    kind, more = ("SaveCachedPose", counted - PG.counted_nodes(nodes)) if counted is not None else ("IdParameterEqualsConstant", total - len(nodes))
+    at = next(i for i, x in enumerate(nodes) if x["value"]["type"] == kind)
+    copies = [copy.deepcopy(nodes[at]) for _ in range(more)]
+    for i, x in enumerate(copies):
+        x["value"]["id"] = {"value": PG.node_id("test", "pad", i)}
+    nodes[at + 1:at + 1] = copies
+    return Encoder(TYPES).encode(TYPES.get(GRAPH), v)
+
+
 def mod(states, name="m", side="both", clients="mod"):
     return PS.parse(json.dumps({"format": 1, "states": states}), name, side, clients)
 
@@ -357,21 +376,23 @@ class Definitions(unittest.TestCase):
 
     def test_wrong_states_are_refused_and_named(self):
         good = {"clip": "x", "like": "Block_FullBody"}
-        bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-low": dict(good, blendIn=-0.1),
+        bad = {"unknown-key": dict(good, colour=1), "blend-huge": dict(good, blendIn=1e300), "blend-low": dict(good, blendIn=-0.1),
                "blend-text": dict(good, blendIn="0.1"), "blend-bool": dict(good, blendIn=True), "loop-text": dict(good, loop="yes"),
                "speed-zero": dict(good, speed=0), "speed-low": dict(good, speed=-1), "speed-huge": dict(good, speed=1e300), "speed-tiny": dict(good, speed=1e-60),
                "no-clip": {"like": "Block_FullBody"}, "empty-clip": dict(good, clip=""), "no-like": {"clip": "x"}, "like-3": dict(good, like="a/b/c"),
                "like-empty-part": dict(good, like="/Block_FullBody"), "not-an-object": [1], "a/b": good, "n" * 65: good}
-        states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False)})
+        states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False), "blend-high": dict(good, blendIn=5.01)})
         m = mod(states)
         by = {s.name: s for s in m.states}
         for name in bad:
             with self.subTest(name=name):
                 self.assertEqual(by[name].status, "refused")
                 self.assertIn(f"mod m, state {name}: ", by[name].reason)
-        for name in ("ok", "n" * 64, "edge"):
+        for name in ("ok", "n" * 64, "edge", "blend-high"):
             self.assertIsNone(by[name].status, by[name].reason)
-        self.assertIn("blendIn", by["blend-high"].reason)
+        self.assertIn("blendIn", by["blend-huge"].reason)
+        self.assertTrue(any("above 5 seconds" in w for w in by["blend-high"].warnings), by["blend-high"].warnings)
+        self.assertEqual(by["edge"].warnings, [])
         self.assertIn("colour", by["unknown-key"].reason)
 
     def test_a_state_twice(self):
@@ -679,16 +700,16 @@ class Rules(Base):
         (gf,) = self.gt_to(inner, PG.node_id("m", "first", "state"))
         self.assertEqual(gf["duration"], PS.f32(0.05), "blendIn inside the nested machine")
         self.assertIn(A.fnv_guid(G.derive("m", "state", "first")), self.values(v, s.n.nid("l.w.ha")), "rule 6 still applies")
-        # full: one free global transition, so one group of 34; the 35th state in mod and name order is refused
+        # one free global transition and more than 34 states: the second level, one machine of nested machines behind that way in
         s, raw = self.synth_raw(31)
         self.assertEqual(s.value_of(s.n.nid("sm.ha"))["numGlobalTransitions"], 33)
         states = self.fill(35, hammer=31)
         out, rep = self.merge(mod(states), raw=raw)
         self.assertEqual(rep["graph"], "merged", rep)
-        last = sorted(states, key=str.encode)[-1]
-        self.refused(rep, last, "is full")
-        self.assertEqual(sum(1 for e in rep["states"] if e["status"] == "live"), 34)
-        self.assertEqual(self.machine(decode(out), "SM_Attack_Hammer_FullBody")["numGlobalTransitions"], 34)
+        self.assertEqual(sum(1 for e in rep["states"] if e["status"] == "live"), 35)
+        v = decode(out)
+        self.assertEqual(self.machine(v, "SM_Attack_Hammer_FullBody")["numGlobalTransitions"], 34)
+        self.assertEqual(self.machine(v, "kiln.nest.SM_Attack_Hammer_FullBody.outer.0")["numGlobalTransitions"], 2)
 
     def test_rule8_nested_states_have_no_local_transitions(self):
         s, raw = self.synth_raw(4)
@@ -798,6 +819,146 @@ class Rules(Base):
         self.assertEqual((out, rep["graph"], rep["bytes"]["before"], rep["bytes"]["after"]), (None, "untouched", len(self.raw), None))
 
 
+class Room(Base):
+    """Rule 8 past what one level of nested machines holds: a second level, and what the game can hold in one graph. The hammer
+    machine of Synth(26) has 28 global transitions of its own, as the game's SM_Main has: 6 free."""
+
+    HA = "SM_Attack_Hammer_FullBody"
+
+    def setUp(self):
+        super().setUp()
+        self.s = Synth(26)
+        self.raw26 = self.s.raw()
+        self.facts.update(self.s.facts)
+        self.assertEqual(self.s.value_of(self.s.n.nid("sm.ha"))["numGlobalTransitions"], 28)
+
+    def fill(self, n, prefix="s"):
+        return {f"{prefix}{i:04d}": {"clip": "x", "like": f"Attack_Hammer_{i % 26:02d}"} for i in range(n)}
+
+    def run_mods(self, *mods, raw=None):
+        out, rep = self.merge(*mods, raw=self.raw26 if raw is None else raw)
+        self.assertEqual(rep["graph"], "merged", rep["reason"])
+        return out, rep
+
+    def live(self, rep):
+        return [(e["mod"], e["name"]) for e in rep["states"] if e["status"] == "live"]
+
+    def under(self, v, debug):
+        """The machines of the states a machine holds, through their wrapper states: its nested machines' debug names."""
+        by = self.by_id(v)
+        out = []
+        for s in self.machine(v, debug)["states"]:
+            pose = by.get(by[s["value"]]["poseResult"]["value"])
+            below = by.get(pose["input"]["value"]) if pose and pose["type"] == "PoseResult" else None
+            if below is not None and below["type"] == "StateMachine":
+                out.append(below["debugName"])
+        return out
+
+    def path(self, v, value):
+        """Which states the machines from the hammer machine down take for the state input `value`, as the game picks them:
+        the first global transition whose condition holds (0x945100), then the same in the machine of that state."""
+        by = self.by_id(v)
+        m, out = self.machine(v, self.HA), []
+        while True:
+            for e in m["globalTransitions"][:m["numGlobalTransitions"]]:
+                c = by[e["conditionNode"]["value"]]
+                got = [x["value"] for x in c.get("values", [])] or [c.get("value", {}).get("value")]
+                if value in got:
+                    break
+            else:
+                return out
+            state = by[e["toState"]["value"]]
+            out.append(state["id"]["value"])
+            below = by.get(by[state["poseResult"]["value"]]["input"]["value"])
+            if below is None or below["type"] != "StateMachine":
+                return out
+            m = below
+
+    def test_204_states_fit_one_level_and_205_take_two(self):
+        out, rep = self.run_mods(mod(self.fill(204)))
+        self.assertEqual((len(self.live(rep)), rep["machines"][0]["nested"]), (204, 6))
+        self.assertNotIn("outer", rep["machines"][0])
+        self.assertEqual(self.under(decode(out), self.HA), [f"kiln.nest.{self.HA}.{i}" for i in range(6)])
+        out, rep = self.run_mods(mod(self.fill(205)))
+        self.assertEqual(len(self.live(rep)), 205)
+        self.assertEqual((rep["machines"][0]["nested"], rep["machines"][0]["outer"]), (7, 1))
+        self.assertEqual(rep["machines"][0]["globalTransitions"], [28, 29])
+        v = decode(out)
+        by = self.by_id(v)
+        outer = f"kiln.nest.{self.HA}.outer.0"
+        self.assertEqual(self.under(v, self.HA), [outer])
+        self.assertEqual(self.under(v, outer), [f"kiln.nest.{self.HA}.{i}" for i in range(7)])
+        self.assertEqual(self.machine(v, f"kiln.nest.{self.HA}.6")["numGlobalTransitions"], 1)
+        nid = lambda *p: PG.node_id("nest", self.HA, *p)  # noqa: E731
+        m = self.machine(v, outer)
+        self.assertEqual(m["id"]["value"], nid("outer", 0, "machine"))
+        self.assertEqual(m["parentStateMachineStateId"]["value"], nid("outer", 0, "wrapper"))
+        self.assertEqual(by[nid("outer", 0, "wrapper")]["parentStateMachineId"]["value"], self.machine(v, self.HA)["id"]["value"])
+        self.assertEqual(m["entryState"]["value"], nid(0, "wrapper"))
+        self.assertEqual(by[nid(6, "wrapper")]["parentStateMachineId"]["value"], m["id"]["value"])
+        self.assertEqual(self.machine(v, f"kiln.nest.{self.HA}.6")["parentStateMachineStateId"]["value"], nid(6, "wrapper"))
+        ids = [A.fnv_guid(G.derive("m", "state", x)) for x in sorted(self.fill(205), key=str.encode)]
+        self.assertEqual(self.values(v, nid("outer", 0, "list")), ids, "the outer way in holds every state below it")
+        for i, name in enumerate(sorted(self.fill(205), key=str.encode)):
+            self.assertEqual(self.path(v, ids[i]), [nid("outer", 0, "wrapper"), nid(i // 34, "wrapper"), PG.node_id("m", name, "state")])
+
+    def values(self, v, nid):
+        return [x["value"] for x in self.by_id(v)[nid]["values"]]
+
+    def test_two_mods_share_480_places_in_any_order(self):
+        a, b = self.fill(269, "a"), self.fill(211, "b")
+        out, rep = self.run_mods(mod(a, "alpha"), mod(b, "beta"))
+        self.assertEqual(len(self.live(rep)), 480)
+        self.assertEqual((rep["machines"][0]["nested"], rep["machines"][0]["outer"]), (15, 1))
+        rng = random.Random(3)
+        ka, kb = list(a), list(b)
+        rng.shuffle(ka)
+        rng.shuffle(kb)
+        again, rep2 = self.run_mods(mod({k: b[k] for k in kb}, "beta"), mod({k: a[k] for k in ka}, "alpha"))
+        self.assertEqual((again, rep2), (out, rep))
+
+    def test_past_6_by_34_by_34_is_refused_with_the_numbers(self):
+        n = 6 * 34 * 34
+        out, rep = self.run_mods(mod(self.fill(n + 2)))
+        self.assertEqual(len(self.live(rep)), n)
+        self.assertEqual((rep["machines"][0]["nested"], rep["machines"][0]["outer"]), (204, 6))
+        for name in (f"s{n:04d}", f"s{n + 1:04d}"):
+            self.refused(rep, name, f"machine {self.HA} is full: 28 global transitions of its own, 6 left, each for up to 34 nested machines of "
+                                    f"34 states ({n} states)")
+
+    def test_the_games_8_bit_count_of_machines_and_saved_poses(self):
+        """0x94c5f6 (client) and 0x785e76 (server) count the places for kept poses in 8 bits: 256 would wrap to none."""
+        # 8 left: seven nested machines and their outer one (238 states) beat six (204)
+        out, rep = self.run_mods(mod(self.fill(480)), raw=padded(self.raw26, counted=247))
+        self.assertEqual(len(self.live(rep)), 238)
+        self.assertEqual(PG.counted_nodes(decode(out)["nodeDefinitions"]), 255)
+        self.refused(rep, "s0238", "the player's graph is full: the game counts its state machines and saved poses in 8 bits")
+        # 6 left: two levels would hold 5 x 34, one level holds 6 x 34
+        out, rep = self.run_mods(mod(self.fill(480)), raw=padded(self.raw26, counted=249))
+        self.assertEqual((len(self.live(rep)), rep["machines"][0]["nested"]), (204, 6))
+        self.assertNotIn("outer", rep["machines"][0])
+        self.refused(rep, "s0204", "the player's graph is full")
+        # none left: states that need no machine of their own still go in, nested ones do not
+        out, rep = self.run_mods(mod(self.fill(5)), raw=padded(self.raw26, counted=255))
+        self.assertEqual(len(self.live(rep)), 5)
+        out, rep = self.run_mods(mod(self.fill(7)), raw=padded(self.raw26, counted=255))
+        self.assertEqual((len(self.live(rep)), rep["machines"][0]["nested"]), (6, 0), "the free ways in, straight")
+
+    def test_the_games_16_bit_node_numbers(self):
+        """0x922170 keeps a node's index in 16 bits: 65536 nodes."""
+        out, rep = self.run_mods(mod(self.fill(40)), raw=padded(self.raw26, total=PG.MAX_NODES - 30))
+        self.assertEqual(len(self.live(rep)), 6)  # 4 nodes each, and 4 for their nested machine
+        self.assertLessEqual(len(decode(out)["nodeDefinitions"]), PG.MAX_NODES)
+        self.refused(rep, "s0006", "the game numbers its nodes in 16 bits")
+        self.refused(rep, "s0039", "the game numbers its nodes in 16 bits")
+
+    def test_validate_refuses_a_graph_the_game_cannot_count(self):
+        v = decode(padded(self.raw26, counted=256))
+        with self.assertRaisesRegex(PG.MergeOff, "state machines and saved poses"):
+            PG.validate(TYPES, decode(self.raw26), v, set(), set(), set(), {x["value"]["id"]["value"] for x in v["nodeDefinitions"]}
+                        - {x["value"]["id"]["value"] for x in decode(self.raw26)["nodeDefinitions"]})
+
+
 class BlendedPoses(Base):
     """Rule 13: a pose of clips mixed by numbers the mod sets."""
     SWAY = {"kind": "pose", "like": "SM_Main/Parry_FullBody",
@@ -859,14 +1020,29 @@ class BlendedPoses(Base):
                "one": (b(clips={"0": "x"}), "two clips or more"), "word": (b(clips={"left": "x", "1": "z"}), "blend: 'left' is not a number"),
                "far": (b(clips={"1e60": "x", "1": "z"}), "blend: '1e60' is not a number"), "same": (b(clips={"1": "x", "+1.0": "z"}), "blend: '+1.0': two clips"),
                "item": (b(clips={"0": 3, "1": "z"}), "blend 0: a clip's name or GUID"), "inner": (b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "blend 0: clips: "),
-               "deep": (dict(self.SWAY, blend=deep), "blends go 4 deep at most"), "three": (dict(self.SWAY, blend=three), "3 numbers of its own (a, b, c)"),
+               "three": (dict(self.SWAY, blend=three), "3 numbers of its own (a, b, c)"),
                "no-pose": ({"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}}, "blend: only a pose"),
                "gone": (b(clips={"0": "nowhere", "1": "x"}), "clip 'nowhere'"), "moves": (b(clips={"0": "y", "1": "x"}), "cannot have root motion")}
-        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=self.SWAY))
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=self.SWAY, deep=dict(self.SWAY, blend=deep)))
         for name, (_, word) in bad.items():
             with self.subTest(name=name):
                 self.refused(rep, name, word)
         self.assertEqual(self.status(rep, "ok")["status"], "live")
+        # 5-deep blend now merges and warns (known to work up to 4 deep)
+        deep_st = self.status(rep, "deep")
+        self.assertEqual(deep_st["status"], "live")
+        self.assertTrue(any("nested more than 4 deep" in w for w in deep_st.get("warnings", [])), deep_st)
+
+    def test_a_blend_too_deep_for_the_pose_stack_is_refused(self):
+        def nest(n):
+            b = {"input": "side", "clips": {"-1": "x", "1": "z"}}
+            for _ in range(n - 1):
+                b = {"input": "side", "clips": {"0": {"blend": b}, "1": "x"}}
+            return dict(self.SWAY, blend=b)
+        v, rep = self.merged({"eight": nest(8), "nine": nest(9)})
+        self.assertEqual(self.status(rep, "eight")["status"], "live")
+        self.refused(rep, "nine", "blends go 8 deep at most")
+        self.assertIsNotNone(self.node(v, "m", "eight", "blend"))
 
     def test_a_field_the_game_renamed_refuses_the_blends_only(self):
         dump = json.loads(json.dumps(TYPES.dump))
@@ -958,6 +1134,162 @@ class TimedPoses(Base):
         with mock.patch.dict(PG.REFS, SampleAnimationClip=()):
             out, rep = self.merge(mod(states), types=TypeDb(dump))
         self.refused(rep, "fall", "has no field progressionPin (renamed?): a pose cannot be placed by the server's clock")
+        self.assertEqual(self.status(rep, "sit")["status"], "live")
+
+
+class SyncPoses(Base):
+    """"sync": a looping pose begins as far through its clip as the one before. The game goes by the flag of the state a change enters in the
+    machine where it happens (measured in the client's code): a state's own inside one machine, a nested machine's wrapper from outside it."""
+    SEAT = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.synth = Synth(main_fill=19, number=True)  # 28 global transitions, as the game's SM_Main has: 6 free; a number for timed poses
+        cls.raw = cls.synth.raw()
+        cls.pristine = decode(cls.raw)
+
+    def poses(self, n, prefix="p", **kw):
+        return {f"{prefix}{i:03d}": dict(self.SEAT, **kw) for i in range(n)}
+
+    def way(self, v, value):
+        """The states the machines take for the state input `value`, from SM_Main down: [(state node, its debug name)]."""
+        by = self.by_id(v)
+        m, out = self.machine(v, "SM_Main"), []
+        while True:
+            for e in m["globalTransitions"][:m["numGlobalTransitions"]]:
+                c = by[e["conditionNode"]["value"]]
+                if value in [x["value"] for x in c.get("values", [])] + [c.get("value", {}).get("value")]:
+                    break
+            else:
+                return out
+            state = by[e["toState"]["value"]]
+            out.append(state)
+            below = by.get(by[state["poseResult"]["value"]]["input"]["value"])
+            if below is None or below["type"] != "StateMachine":
+                return out
+            m = below
+
+    def in_step_on_the_way(self, v, mod_, name):
+        way = self.way(v, PS.State(mod_, name).id)
+        self.assertTrue(way, name)
+        self.assertEqual(way[-1]["id"]["value"], PG.node_id(mod_, name, "state"))
+        return [s["syncStartTime"] for s in way]
+
+    def test_a_pose_begins_in_step(self):
+        states = {"walk": dict(self.SEAT, sync=True, blendIn=0), "sit": self.SEAT}
+        v, rep = self.merged(states)
+        self.assertEqual(self.in_step_on_the_way(v, "m", "walk"), [True])
+        self.assertEqual(self.in_step_on_the_way(v, "m", "sit"), [False])
+        plain, _ = self.merged({"walk": dict(self.SEAT, blendIn=0), "sit": self.SEAT})
+        walk = PG.node_id("m", "walk", "state")
+        changed = [(a["value"]["id"]["value"], sorted(k for k in a["value"] if a["value"][k] != b["value"][k]))
+                   for a, b in zip(plain["nodeDefinitions"], v["nodeDefinitions"]) if a != b]
+        self.assertEqual(changed, [(walk, ["syncStartTime"])], "nothing else of the graph differs")
+        self.assertEqual(self.status(rep, "walk")["status"], "live")
+
+    def test_false_is_the_same_as_no_key(self):
+        out, rep = self.merge(mod({"walk": dict(self.SEAT, sync=False)}))
+        self.assertEqual(out, self.merge(mod({"walk": self.SEAT}))[0])
+        self.assertEqual(rep["graph"], "merged")
+
+    def test_a_long_fade_is_said(self):
+        states = {"long": dict(self.SEAT, sync=True, blendIn=0.3), "short": dict(self.SEAT, sync=True, blendIn=0.1),
+                  "none": dict(self.SEAT, sync=True, blendIn=0), "own": dict(self.SEAT, sync=True), "off": dict(self.SEAT, sync=False, blendIn=0.3),
+                  "seven": dict(self.SEAT, sync=True, blendIn=0.12)}  # 0.12 s: seven pictures
+        _, rep = self.merged(states)
+        for name in states:
+            said = [w for w in self.status(rep, name).get("warnings", []) if "stand still" in w]
+            self.assertEqual(len(said), 1 if name in ("long", "seven") else 0, (name, said))
+        self.assertIn("blendIn 0.3:", self.status(rep, "long")["warnings"][0])
+
+    def fades(self, v, mod_, name):
+        """The seconds each change into the state on its way takes: (by the global transition, by a retrigger)."""
+        entries = {e["toState"]["value"]: e["duration"] for m in v["nodeDefinitions"] if m["value"]["type"] == "StateMachine"
+                   for e in m["value"]["globalTransitions"][:m["value"]["numGlobalTransitions"]]}
+        return [(entries[s["id"]["value"]], s["retriggerBlendDuration"]) for s in self.way(v, PS.State(mod_, name).id)]
+
+    def test_without_a_blend_in_it_has_no_fade(self):
+        v, _ = self.merged({"walk": dict(self.SEAT, sync=True), "slow": dict(self.SEAT, sync=True, blendIn=0.0625), "sit": self.SEAT})
+        self.assertEqual(self.fades(v, "m", "walk"), [(0.0, 0.0)])
+        self.assertEqual(self.fades(v, "m", "slow"), [(0.0625, 0.0625)])
+        neighbour = self.by_id(v)[PG.node_id("m", "sit", "state")]["retriggerBlendDuration"]
+        self.assertGreater(neighbour, 0)
+        self.assertEqual(self.fades(v, "m", "sit")[0][1], neighbour, "a pose without the key keeps its neighbour's")
+
+    def test_a_nested_one_fades_no_longer_than_it_says(self):
+        plain, slow = self.poses(30, "plain", blendIn=0.5), self.poses(3, "slow", sync=True, blendIn=0.0625)
+        for more, want in (({}, 0.0625), ({"walk": dict(self.SEAT, sync=True)}, 0.0)):  # the shortest of a nested machine's poses
+            v, rep = self.merged(dict(plain, **slow, **more))
+            self.assertEqual(rep["machines"][0]["nested"], 2)
+            for name in list(slow) + list(more):
+                self.assertEqual(self.fades(v, "m", name)[0], (want, want), name)
+                self.assertEqual(self.fades(v, "m", name)[1][0], 0.0625 if name in slow else 0.0, name)
+            before, _ = self.merged(self.poses(40, "plain", blendIn=0.5))
+            self.assertEqual(self.fades(v, "m", "plain000"), self.fades(before, "m", "plain000"), "the others' way in is what it was")
+        # two levels: 5 + 2 nested machines, the outer one takes the shortest of both of its own
+        v, _ = self.merged(dict(self.poses(170, "plain"), **self.poses(34, "slow", sync=True, blendIn=0.0625), walk=dict(self.SEAT, sync=True)))
+        self.assertEqual([x[0] for x in self.fades(v, "m", "slow000")], [0.0, 0.0625, 0.0625])
+        self.assertEqual([x[0] for x in self.fades(v, "m", "walk")], [0.0, 0.0, 0.0])
+
+    def test_a_blend_begins_in_step(self):
+        v, _ = self.merged({"sway": dict(BlendedPoses.SWAY, sync=True)})
+        self.assertEqual(self.in_step_on_the_way(v, "m", "sway"), [True])
+
+    def test_what_cannot_begin_in_step_is_said(self):
+        bad = {"once": (dict(self.SEAT, loop=False, sync=True), "sync: a pose placed by the server's clock"),
+               "timed": (dict(self.SEAT, timed=True, sync=True), "sync: a pose placed by the server's clock"),
+               "slash": ({"clip": "x", "like": "Parry_FullBody", "sync": True}, "sync: only a pose"),
+               "slash-off": ({"clip": "x", "like": "Parry_FullBody", "sync": False}, "sync: only a pose"),
+               "word": (dict(self.SEAT, sync="yes"), "sync: true or false"), "one": (dict(self.SEAT, sync=1), "sync: true or false")}
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=dict(self.SEAT, loop=False, sync=False), also=dict(self.SEAT, timed=False, sync=True)))
+        for name, (_, word) in bad.items():
+            with self.subTest(name=name):
+                self.refused(rep, name, word)
+        for name in ("ok", "also"):
+            self.assertEqual(self.status(rep, name)["status"], "live", self.status(rep, name))
+
+    def test_nested_poses_with_and_without_have_their_own_machines(self):
+        states = dict(self.poses(30, "plain"), **self.poses(5, "step", sync=True))
+        v, rep = self.merged(states)
+        self.assertEqual(rep["machines"][0]["nested"], 2, "a change from another nested machine goes by the wrapper's flag")
+        for name, st in states.items():
+            self.assertEqual(self.in_step_on_the_way(v, "m", name), [st.get("sync", False)] * 2, name)
+        self.assertEqual({self.status(rep, n)["status"] for n in states}, {"live"})
+
+    def test_two_levels_keep_them_apart(self):
+        states = dict(self.poses(170, "plain"), **self.poses(35, "step", sync=True))  # 5 + 2 nested machines, 6 free: an outer for each kind
+        v, rep = self.merged(states)
+        self.assertEqual((rep["machines"][0]["nested"], rep["machines"][0]["outer"]), (7, 2))
+        for name, st in states.items():
+            self.assertEqual(self.in_step_on_the_way(v, "m", name), [st.get("sync", False)] * 3, name)
+        self.assertEqual({self.status(rep, n)["status"] for n in states}, {"live"})
+
+    def test_without_a_free_transition_of_its_own_it_is_said(self):
+        s = Synth(main_fill=24)  # one free global transition: the two kinds can't share it
+        out, rep = self.merge(mod(dict(self.poses(30, "plain"), **self.poses(5, "step", sync=True))), raw=s.raw())
+        for name in (f"step{i:03d}" for i in range(5)):
+            self.refused(rep, name, "no room for a pose that begins in the stride")
+        self.assertEqual({self.status(rep, f"plain{i:03d}")["status"] for i in range(30)}, {"live"})
+        out, rep = self.merge(mod(self.poses(5, "step", sync=True)), raw=s.raw())  # alone, they have it
+        self.assertEqual({s["status"] for s in rep["states"]}, {"live"})
+
+    def test_order_does_not_change_a_byte(self):
+        a = dict(self.poses(30, "a"), walk=dict(self.SEAT, sync=True), trot=dict(self.SEAT, sync=True))
+        b = dict(self.poses(5, "b", sync=True), idle=self.SEAT)
+        first = self.merge(mod(a, "alpha"), mod(b, "beta"))
+        again = self.merge(mod(dict(reversed(list(b.items()))), "beta"), mod(dict(reversed(list(a.items()))), "alpha"))
+        self.assertEqual(first[0], again[0])
+        for name, mod_ in (("walk", "alpha"), ("trot", "alpha"), ("a000", "alpha"), ("b000", "beta"), ("idle", "beta")):
+            self.assertEqual(self.status(first[1], name, mod_)["status"], "live", name)  # or both orders would be equal for nothing
+
+    def test_a_game_without_the_field_refuses_these_only(self):
+        dump = json.loads(json.dumps(TYPES.dump))
+        for t in dump["types"]:
+            for f in t.get("fields") or () if t["name"] == PG.full_type("StateMachineState") else ():
+                if f["name"] == "syncStartTime":
+                    f["name"] = "syncStart"
+        out, rep = self.merge(mod({"walk": dict(self.SEAT, sync=True), "sit": self.SEAT}), types=TypeDb(dump))
+        self.refused(rep, "walk", "has no field syncStartTime (renamed?): a pose cannot begin in the stride")
         self.assertEqual(self.status(rep, "sit")["status"], "live")
 
 
@@ -1476,6 +1808,12 @@ class Cli(Base):
                 cooked.unlink()
             with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(animcook._recipe_player_states(args, {}), 1)
+            # a player's cook says it and keeps the rest: one refused state costs no creature of the mod
+            said = io.StringIO()
+            with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(said), \
+                    mock.patch.dict(animcook.os.environ, {animcook.B.LEAVE_OUT: "1"}):
+                self.assertEqual(animcook._recipe_player_states(args, {}), 0, said.getvalue())
+            self.assertIn("player state m/bad: REFUSED", said.getvalue())
 
     def test_recipe_with_and_without_player_states(self):
         rec = self.mod / "assets" / "cook.json"

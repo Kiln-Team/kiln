@@ -345,8 +345,8 @@ private:
     uint64_t fallback_epoch_ = 0;
 };
 // A streamed sound's blob (docs/kiln/services/assets.md "Sound blobs"). The game's sound loader keeps a blob only when the
-// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived,
-// like the blob bytes; sounds with the same bytes share one.
+// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived;
+// sounds with the same bytes share one.
 struct SoundNote {
     Guid16 sound;               // the first SoundResource that named it
     HashK hash;                 // what the resource names, as Kiln serves it
@@ -394,6 +394,10 @@ extern std::atomic<uint16_t> g_container_index;  // Kiln's container index (the 
 extern std::wstring g_container_path;
 
 constexpr uint32_t kSynthBase = 0x70000000u;
+// One past the newest synthetic handle Kiln has given out (kSynthBase: none). Kiln answers lookups only for those: another
+// loader further down the chain numbers resources of its own (Enshwick's served handles have the top bit set).
+extern std::atomic<uint32_t> g_res_synth_end;
+inline bool own_synth(uint32_t h) { return h >= kSynthBase && h < g_res_synth_end.load(std::memory_order_acquire); }
 
 // The player's animation graph, reserved for kiln.playeranim (KILN_ASSET_PUT_PIN in kiln_assets.h): store.cpp refuses every other put.
 constexpr uint32_t kPlayerGraphType = 0xa345050eu;  // keen::anim_graph::runtime_graph::AnimationGraphResource2_0
@@ -488,8 +492,12 @@ void set_owner_names(OwnerNameFn fn);
 using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's generation by its id (assets.cpp: its kiln.mod.json)
 void set_mod_generations(ModGenerationFn fn);
 uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
+int owner_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);  // the same; -1: Kiln's own layer
+void store_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again);  // kiln_assets_internal.h composed_by
+uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key);               // and serves
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
+std::string store_registry_entry(const KilnAssetKey& key);         // the same for a resource's key (kiln_assets_internal.h)
 uint64_t store_registry_generation();                             // moves with every change of a layer
 namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
@@ -577,6 +585,10 @@ KilnResult op_icon_remove(KilnOwner owner, const uint8_t guid[16]);
 int32_t op_icon_state(const uint8_t guid[16]);
 void op_revert_owner(KilnOwner owner);
 std::string store_status_json();
+// What Kiln keeps of what it serves, for the host's memory line (kiln_assets_internal.h memory, model_mods).
+std::string store_memory_json();
+std::string store_model_mods(std::string_view debug_name);
+void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on
 // its registrations are refused (KILN_ERR_REVOKED); what it had registered is reverted, as revert_owner does, by the next
 // store operation or by a cleanup thread the mark starts, whichever takes g_mu first. Until then its bytes may still be
@@ -653,6 +665,9 @@ struct VfxListing {
 VfxListing vfx_listing();
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user);
+uint32_t store_vfx_need_room(uint32_t extra_vfx);
+void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
+void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 // The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
 // effects are listed first. Takes its own lock only.
 void vfx_required_mods(std::set<std::string> mods);

@@ -27,9 +27,9 @@ fn local(source: &ModpackSource) -> Result<(PathBuf, Option<String>), Error> {
 /// Whatever reads, installs, updates, repairs or puts a pack or its mods somewhere runs in it; Pack Studio's test and its
 /// saved file don't: both are made from the maker's own Library, and nothing may be fetched for them.
 pub(crate) fn with_sources<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
-    #[cfg(feature = "self-update")]
+    #[cfg(feature = "mod-updates")]
     return crate::commands::site::with_packs(dirs, quick, f);
-    #[cfg(not(feature = "self-update"))]
+    #[cfg(not(feature = "mod-updates"))]
     {
         let _ = (dirs, quick);
         f()
@@ -157,9 +157,9 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
 pub async fn pack_undo(profile_id: String) -> Result<Profile, Error> {
     blocking(move || {
         let dirs = dirs()?;
-        #[cfg(feature = "self-update")]
+        #[cfg(feature = "mod-updates")]
         return crate::commands::site::with_down(&dirs, |down| pack::undo_unless(&dirs, &profile_id, down));
-        #[cfg(not(feature = "self-update"))]
+        #[cfg(not(feature = "mod-updates"))]
         pack::undo(&dirs, &profile_id)
     })
     .await

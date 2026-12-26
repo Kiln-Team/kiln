@@ -534,7 +534,7 @@ const run = (command, args, options) => new Promise((resolve) => {
   c.on('error', (e) => resolve({ code: 1, out: String(e), stdout }));
 });
 say('building the launcher\'s tests');
-const built = await run('cargo', ['test', '-p', 'kiln-launcher', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
+const built = await run('cargo', ['test', '-p', 'kiln-launcher-lib', '--features', 'mod-updates,runtime-fetch,sfi', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
 let binary = null;
 const errors = [];
 for (const line of built.stdout.split('\n')) {

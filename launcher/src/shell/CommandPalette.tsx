@@ -448,8 +448,12 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
       });
     }
 
-    // Installed library mods: open the mod on Play, its row picked and its inspector open
+    // Installed library mods: open the mod on Play, its row picked and its inspector open. A settings part is in its
+    // mod's entry (the Mods list's pairing), found by either's name or id.
     for (const m of lib.data ?? []) {
+      const key = `${m.kind}/${m.id}`;
+      if (mods.rows.some((r) => r.key === key && r.pairedInto)) continue;
+      const part = mods.rows.find((r) => r.pairedInto === key);
       const name = m.name || m.id;
       items.push({
         id: `mod:${m.kind}:${m.id}`,
@@ -459,13 +463,13 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
         showSub: true,
         desc: m.versions[0]?.version ? `v${m.versions[0].version}` : m.id,
         badge: badge.mod,
-        keywords: `mod ${m.id} ${m.kind}`,
+        keywords: `mod ${m.id} ${m.kind}` + (part ? ` ${part.id} ${part.name}` : ""),
         icon: <ModIcon kind={m.kind} entry={iconRef(m.kind, m, null)} />,
         run: () => go(`/?filter=${encodeURIComponent(name)}&inspect=${encodeURIComponent(`${m.kind}/${m.id}`)}`),
       });
     }
     // Turn a mod in the loaded profile on or off (paired settings companions follow their mod)
-    if (mods.profile && mods.installed) {
+    if (mods.profile && mods.paired && mods.installed) {
       for (const r of mods.rows) {
         if (!r.kind || r.found || r.pairedInto) continue;
         const verb = r.on ? t("newLook.palette.toggleOff") : t("newLook.palette.toggleOn");
@@ -505,7 +509,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     }
 
     return items;
-  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.paired, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentGroup = t("newLook.palette.groupRecent");
   // (33.12 Round 4 E2) a forge secret, typed exactly (in English or the player's language): never in the empty list, never

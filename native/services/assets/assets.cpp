@@ -844,7 +844,7 @@ void load_profile_manifests(const kiln::boot::Input* boot = nullptr, BootPlan* p
     auto one = [&](const std::string& dir) { order.push_back(dir); };
     bool used_profile = false;
     bool scan_dropins = true;  // legacy / no profile: scan kiln/mods
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
         for (uint32_t i = 0; i < n; ++i) {
             KilnProfileMod m{sizeof m};
@@ -1203,8 +1203,86 @@ uint32_t KILN_CALL t_resource_block(const KilnAssetKey* key, const void* data, s
         return KILN_ASSETS_BLOCK_NONE;
     }
 }
+void KILN_CALL t_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again) {
+    try {
+        store_composed_by(key, mods, again);
+    } catch (...) {  // never throws across the table: the log names the service instead
+    }
+}
+uint32_t KILN_CALL t_serves(KilnOwner owner, const KilnAssetKey* key) {
+    try {
+        return store_serves(owner, key);
+    } catch (...) {  // never throws across the table: nothing known to have changed
+        return 1;
+    }
+}
+KilnResult KILN_CALL t_registry_entry(const KilnAssetKey* key, char* out, size_t cap, size_t* out_len) {
+    if (!key || (!out && cap)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        const std::string j = store_registry_entry(*key);
+        if (out_len) *out_len = j.size();
+        if (j.empty()) return KILN_ERR_NOT_FOUND;
+        if (cap < j.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(out, j.c_str(), j.size() + 1);
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+// The buffer protocol of registry_json: *out_len without the 0 at the end; KILN_ERR_BUFFER_TOO_SMALL when cap is not above it.
+KilnResult copy_out(const std::string& text, char* out, size_t cap, size_t* out_len) {
+    if (out_len) *out_len = text.size();
+    if (cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(out, text.c_str(), text.size() + 1);
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_memory(char* out, size_t cap, size_t* out_len) {
+    if (!out && cap) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        return copy_out(store_memory_json(), out, cap, out_len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_model_mods(KilnStr name, char* out, size_t cap, size_t* out_len) {
+    if ((!out && cap) || (!name.ptr && name.len)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        return copy_out(store_model_mods(name.len ? std::string_view(name.ptr, name.len) : std::string_view{}), out, cap, out_len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+void KILN_CALL t_blob_for(KilnOwner owner, KilnStr mod, const KilnContentHash* hash) {
+    if (!hash || !mod.ptr || !mod.len) return;
+    try {
+        store_blob_for(owner, std::string_view(mod.ptr, mod.len), *hash);
+    } catch (...) {  // the blob is served either way: only the account does not know whose it is
+    }
+}
+uint32_t KILN_CALL t_vfx_need_room(uint32_t extra_vfx) {
+    try {
+        return store_vfx_need_room(extra_vfx);
+    } catch (...) {
+        return vfx_capacity();
+    }
+}
+void KILN_CALL t_vfx_data_notify(KilnStr mod, KilnStr id, uint32_t bytes) {
+    try {
+        store_vfx_data_notify(mod.ptr && mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{},
+                              id.ptr && id.len ? std::string_view(id.ptr, id.len) : std::string_view{}, bytes);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user) {
+    try {
+        store_vfx_set_data_sink(fn, user);
+    } catch (...) {
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
-                                              &t_carry_now, &t_carry_scalars, &t_sound_take, &t_resource_late, &t_resource_block};
+                                              &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
+                                              &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }
@@ -1326,7 +1404,7 @@ std::vector<IoRingMod> active_mods() {
             add(id->get<std::string>(), version != j.end() && version->is_string() ? version->get<std::string>() : std::string());
     }
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
-    if (prof && prof->header.size >= sizeof(KilnProfileApi))
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE)
         for (uint32_t kind : {KILN_PROFILE_KIND_NATIVE, KILN_PROFILE_KIND_PLUGIN, KILN_PROFILE_KIND_EMF}) {
             const uint32_t n = prof->count(kind);
             for (uint32_t i = 0; i < n; ++i) {

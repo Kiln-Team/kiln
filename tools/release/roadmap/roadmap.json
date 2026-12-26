@@ -1,6 +1,767 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.36",
+      "date": "2026-12-26",
+      "title": "Large mods start sooner, body parts from mods",
+      "summary": "A patch with bug fixes. Large mods should start much sooner, and body parts from mods should show up.",
+      "patch": true,
+      "features": [
+        {
+          "title": "A character's look from a mod stays saved",
+          "text": "A saved look should no longer get lost when a mod refuses or changes it while the character loads, or when Kiln can't read it.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "The right headings in a mod's crafting tab",
+          "text": "The first heading of a crafting tab that a mod adds should now show its own name instead of \"Unassorted\".",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "A clean stop for servers with ShroudForge mods",
+          "text": "A dedicated server with ShroudForge mods should no longer end with code 1 now and then when it is stopped.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Creatures that a mod takes over can turn again",
+          "text": "A creature that a mod takes over in the middle of a fight should be able to turn again.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Glider steering on a server you joined",
+          "text": "Where a mod turns on steering with the movement keys, your own game should no longer pull the glider's nose back.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "A clearer text about shared keys",
+          "text": "The key bindings page now says to change a shared key in the list.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "The start beside Ultimate ASI Loader",
+          "text": "The game should no longer end at the start when Ultimate ASI Loader is in the game folder.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Starting with large mods",
+          "text": "The game, a server and the launcher's Play should start much sooner with large mods.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Longer and shorter arms, legs and bodies",
+          "text": "A mod that changes them should now really show it. Until now the lengths were saved but never drawn.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts from mods",
+          "text": "Parts that a mod adds in places of their own, such as a tail, should now show up on your character.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod keys after typing",
+          "text": "Keys that belong to mods should no longer stop working after you close a Kiln window while typing in it.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Skill points in the creative menu",
+          "text": "Taking Skill Point should now give you skill points to spend.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rumble on a wired DualSense",
+          "text": "A long rumble should play to its end, and the game's own haptics should keep working after it. Found and measured by zetsubou-io.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pictures and shapes in the world",
+          "text": "What a mod places in the world should no longer trail behind when you turn or move.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Safe ground for pets",
+          "text": "Pets should no longer be put on tar, lava or deadly fog when there is safe ground close by.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Getting off a tilted creature",
+          "text": "It should no longer put you into the ground for a moment.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "More that mods can use",
+          "text": "Among others: rules for how many altars count for a base, bait for wild animals, and a check whether a body fits in a place.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.35",
+      "date": "2026-12-25",
+      "title": "Less memory with large mods",
+      "summary": "Kiln should need less memory with large mods, and its log says where the memory goes. It also warns when a world gets too big to save.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Worlds that get too big to save",
+          "text": "From 70 % of the room the game has for a save, the log says how full it is and what helps.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Linux servers that hang while stopping",
+          "text": "Once the world is saved, such a server is ended after 30 seconds with a clean exit.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Mod progress after leaving a server",
+          "text": "Progress from other worlds is kept when the last copy from a server missed your game.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Commands in a world's first seconds",
+          "text": "A command that takes an item says when the game's items are not read yet.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "The first ride and the first crater",
+          "text": "After a start, they should no longer hold the server for a moment.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A mod's own models in effects",
+          "text": "They should show from the first start of the game, without a restart.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A main menu that froze with many effects",
+          "text": "Effects are no longer built a second time when the game starts.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Less memory on Windows 11",
+          "text": "Kiln no longer keeps a second copy of mods' models, pictures and sounds in memory.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Less memory for large mods",
+          "text": "A mod's package leaves memory once it is unpacked, on the PC and on the server.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Joining a server with many mods",
+          "text": "The game should stand still for less time while the mods load.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Where the memory goes",
+          "text": "The log says once a minute what the game, Kiln and the mods use, and how much is free.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.34",
+      "date": "2026-12-25",
+      "title": "Mods change your character's body, and darker nights",
+      "summary": "Mods can add parts, bones, movements and new proportions to your character, make nights darker and read the game's data on rented servers. Several faults are repaired too.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Your character's body",
+          "text": "Mods can add body parts in new places, bones that swing, movements of their own, and longer, shorter, thicker or thinner limbs. Experimental.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Darker nights",
+          "text": "Mods can set how much light a night has. Torches, lanterns and spells should stay as bright as before.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Game data on rented servers",
+          "text": "Mods that read the game's data while the server starts work without any preparation.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Pet orders and pet lists",
+          "text": "Orders to a pet from your own game were refused, and a mod's pet list and taming progress often stayed empty.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The server's command list",
+          "text": "Players who joined a server often had no list of its commands.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Faster servers on Linux",
+          "text": "A dedicated server on Linux should run at close to full speed with players online on many more machines.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Wind and weather for mods",
+          "text": "Mods can ask how the clouds drift and what the weather is at a place.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts follow your head",
+          "text": "Eyebrows, hair and heads from mods take the shape of your character's head.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge mods",
+          "text": "They no longer all switch off a few seconds after the start.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mounts in deep tar",
+          "text": "A mount no longer runs backwards because it bumps into its own rider.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.33",
+      "date": "2026-12-25",
+      "title": "Safer extra storage, and mods make changed copies of game data",
+      "summary": "A bug-fix patch: items in the extra storage, servers with Enshwick mods, and mods that change the same part of the game.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Items in your extra storage",
+          "text": "Items that never made it into your own copy are set aside when you come back from another server, and an admin can give them back.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Servers with Enshwick mods",
+          "text": "Dedicated servers could crash, hang or start without recipes. Kiln also brings Enshwick 1.0.0.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods that change the same part of the game",
+          "text": "A mod that replaces a part of the game no longer hides what other mods add to it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Copies of buffs",
+          "text": "A value a mod sets on its copy of a buff changes that copy only. By matenm.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Prompts on large creatures",
+          "text": "A prompt at the end of a large body takes your press.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Animation states of their own",
+          "text": "Mods can give creatures and villagers new animation states, made on each PC from its own game.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.32",
+      "date": "2026-12-24",
+      "title": "Hits land again next to mods that react to hits",
+      "summary": "A quick fix for 33.31, where most hits did nothing next to some mods.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Hits next to mods that react to hits",
+          "text": "In 33.31 most hits of enemies and players did nothing while a mod that changes, stops or watches hits was installed. They land again.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Names of mods' items",
+          "text": "An item could show up without its name when several things asked for it at once right after the start. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.31",
+      "date": "2026-12-24",
+      "title": "Safer worlds, character previews and more player animations",
+      "summary": "A bug-fix patch: worlds are safer when the power goes out, 3D previews of a character should show up, and mods have far more room for player animations.",
+      "patch": true,
+      "features": [
+        {
+          "title": "A power cut during a restore or a profile switch",
+          "text": "No world file goes missing any more. A cut profile switch is put right at the next start, and what you played in between is backed up.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Profiles and backups keep your worlds",
+          "text": "A linked save folder gets its worlds back, a restore after a cut switch stays, and a profile's kept worlds are backed up before they are replaced.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Server restores after a power cut",
+          "text": "A restore that was stopped is taken back at the next start through Kiln, and before-restore folders are on the Backups list.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Blocks that mods place for a while",
+          "text": "A running server's backup is made again when their list was rewritten meanwhile, and the list is kept after a crash.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "3D previews of a character",
+          "text": "Previews in mods should now show the character. Until now they stayed empty.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Player rules stay with their player",
+          "text": "A mod's rules for one player could land on another when somebody joined. Extreme building, digging and glide numbers are held at a maximum.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Buffs from mods on Windows",
+          "text": "On some Windows starts, none of the buffs and other status effects that mods add were working. They should now be there every time.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod villagers keep their look",
+          "text": "A player whose game took long to load into a server could see them with a random face and clothes. The server now waits for the game.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Recipes beside mods that make the list longer",
+          "text": "Kiln now follows a longer recipe list at a workshop, so recipes from mods show up there again.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rented servers can be changed again",
+          "text": "Since 33.30 the launcher refused every change when a mod on the server was no longer in your Library in that version.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "A character's extra storage on busy servers",
+          "text": "One lost message could leave it missing after joining. Kiln asks for it again and gives the game the full 15 seconds to answer.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Guards, villagers and creatures from mods",
+          "text": "Guards turn to a hit from behind, a sleeping villager given something to do gets up at once, and a creature with its AI switched off stops walking.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Missing items in a new world",
+          "text": "A new world you host no longer warns about items that belong to your other worlds.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Room for far more player animations",
+          "text": "Mods can add about 5,700 states in all, up from 204. Each one costs memory for every player in view.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Settings a server can read",
+          "text": "The launcher marks the mod settings that the server you play on can read.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Start progress",
+          "text": "The progress line of a start no longer jumps back or ends too early.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Gate reads, lore texts and chat commands",
+          "text": "Factions and pet orders are read by name, fraction holds end cleanly, lore texts go back with their mod, and two commands with one name are named in the log.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Cooks run when they must",
+          "text": "kiln cook no longer skips a cook that is owed, and glTF pictures above 4096 pixels cook with a warning.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "Test kit",
+          "text": "A test with its own backend no longer makes later tests fail. By matenm.",
+          "area": "tools",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.30",
+      "date": "2026-12-24",
+      "title": "Items of a switched-off mod stay, and the game starts faster",
+      "summary": "A bug-fix patch: items of a mod you switched off stay in your chests, the game starts faster with mods, and Kiln warns mod authors where it used to refuse.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Items of a switched-off mod stay in your chests",
+          "text": "In worlds you host yourself they show as \"[Missing: ...]\" and come back when the mod is on again. Before, only bags, gear and dedicated servers were covered.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The game's data is kept between starts",
+          "text": "Kiln does not read all of the game's data again at every start.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "ShroudForge mods are prepared at install",
+          "text": "The launcher prepares them in the background, not at the game's start.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Several mods get ready at the same time",
+          "text": "Small ones first. It stays quiet in the background and uses the whole PC when you press Play. Mods with animations get ready much faster.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Lua mods stay on",
+          "text": "A Lua mod is no longer switched off because the game had to wait for a slow disk, and an old separate copy of \"Lua Scripts\" no longer stops Lua mods.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Player storage stays on when a server shuts down",
+          "text": "A shutdown right after a player logged out no longer switches it off for everyone else.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln's windows with ReShade on Linux",
+          "text": "Kiln recognises ReShade that was set up with LeShade.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Status effects on servers with very many mods",
+          "text": "Kiln reserves the memory for them at the start, for an older Wine too.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Taming costs and pets",
+          "text": "The cost of a taming that ended while you were away comes back to you, and a pet waits for the ground around you to load.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Other models on living creatures",
+          "text": "Mods can change how a living creature looks in players' games. Kiln never switched this on there before.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Moving cameras set by a server",
+          "text": "Cameras that follow speed, look ahead or tilt reach the player. Kiln refused them since 33.28.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Lore notes",
+          "text": "Mods can change the title and text of the game's lore notes. Experimental.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Rented servers on Pterodactyl panels",
+          "text": "A missing folder no longer stops the server page, an upload that breaks off no longer leaves a damaged file, and damaged files from before are found and sent again.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "ShroudForge settings from a newer version",
+          "text": "Settings that Kiln's ShroudForge doesn't know are skipped and kept. Before, one of them stopped every ShroudForge and EML mod.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Files of mods in the launcher",
+          "text": "Missing files are put back, files you edited are kept and named, and a mod that stops the game's start is named.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Map page",
+          "text": "A slider for chest levels, filters you reset in one click, and smoother moving and zooming.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "More French",
+          "text": "465 more texts in the launcher, by alizaza51p-spec (#419).",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "kilnctl in the Docker image",
+          "text": "It is the version Kiln updated itself to, not the older one of the image.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln warns instead of refusing",
+          "text": "When a number is only larger than what we have tried, mod authors get a warning, and the docs say what is known to work.",
+          "area": "api",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.29",
+      "date": "2026-12-23",
+      "title": "Room for large mods, and mods get ready in the background",
+      "summary": "A bug-fix patch: large mods no longer use up the memory that saves need, mods get ready while you do other things, and there is more room for mods' effects and creatures.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Large mods leave room for saves",
+          "text": "Kiln kept every mod package in one memory area of 512 MB, together with what mods save. With several hundred MB of mods it ran full: stutter, stopped mods, mod data that could not be saved. The limit is gone, and Kiln says on screen when mod data can't be saved.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods get ready when you install them",
+          "text": "The launcher prepares big creature and effect mods in the background, not when the game starts. If you press Play before it is done, it finishes the rest first.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Item data stays after an early world save",
+          "text": "If the world saved in the first seconds after you joined and you left soon after, what mods keep on your items could be set aside. It stays now.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Item data stays on its own item",
+          "text": "A value a mod keeps on an item can no longer end up on a similar item of the same player.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Effect Room",
+          "text": "Up to 2,485 effects from mods instead of 437. Kiln makes the room only when your mods need it.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Creature Room",
+          "text": "About 3,930 creature and prop templates from mods instead of 546, and as many attacks, hurt and death animations as mods bring.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Status effects on servers with many mods",
+          "text": "Under Wine, Kiln could fail to find memory for mods' status effects, and no mod could add any. It now looks in more places.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Doors and containers with a condition",
+          "text": "Doors, containers and props from mods that need an item or a time of day can be placed again.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Data pack rules at a server's first start",
+          "text": "Rules that name one of the game's settings now work from the first start on.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets come back after you log in",
+          "text": "A pet comes back even if the land around you is still loading.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Prompts come up in time",
+          "text": "Prompts from mods appear at the distance the mod asked for. Before, you had to stand about 2 m closer.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Large stacks move whole",
+          "text": "Moving part of a large stack moves the whole amount. Before, a mod's move stopped after 128 items. Thanks to TerconTercon for the report (#415).",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "A small stutter every 8 seconds is gone",
+          "text": "Kiln did a check of about 12 ms that often.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creature mods with their own animations on Windows",
+          "text": "A mod with its own animations beside the game's could not be prepared there.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "The launcher's first start keeps your settings",
+          "text": "If you had used Kiln without the launcher, its first profile started with default key bindings, HUD layout and mod settings. It takes yours along now. Thanks to matenm for the report.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Looks of packaged mods in the Editor",
+          "text": "The Editor's 3D preview shows the looks of mods installed as a .kiln file. Before, it read only mods that lie in a folder of their own.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Small launcher fixes",
+          "text": "A native mod you turned off by hand stays off, \"Play anyway\" isn't asked again on a slow disk, and the empty More button is gone.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln's overlay under CrossOver",
+          "text": "Kiln's in-game overlay works under CrossOver on a Mac, tried by tomcool420 in four set-ups (#413). The game itself needs patched graphics libraries there.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Two mods with the same id",
+          "text": "A perk or action sequence whose id another mod already has is refused, and the log names both mods. Before, the second replaced the first.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "For mod authors",
+          "text": "Kiln sets no memory limit of its own any more, creatures with their own model steps are cooked once, and a render texture ends with its world.",
+          "area": "api",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.28",
       "date": "2026-12-23",
       "title": "Ride and fly on creatures, more room for effects",
@@ -9039,28 +9800,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.29",
-      "status": "next",
-      "title": "More places for effects",
-      "summary": "The next patch: more places for mods' effects, and fixes from players' reports as each is reviewed.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Effect Room",
-          "text": "The game has a fixed number of places for effects, shared by all mods. Kiln would make room for more, so that several mods with many effects fit together.",
-          "area": "core"
-        },
-        {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
-          "area": "core",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "1.0.0",
-      "status": "planned",
+      "status": "next",
       "title": "A mod API that stays",
       "summary": "Kiln 1.0 ends early access and freezes the C# mod API: a mod built for 1.0 keeps working on every later 1.x. New for players: item data that travels with a character, mod updates from the launcher with undo, and villagers that walk to places and work.",
       "note": "Test builds come to the beta channel first. No date yet.",
@@ -9267,11 +10008,6 @@
           "gamePending": true
         },
         {
-          "title": "Placed baits",
-          "text": "Mods can put an animal's favourite bait down for it. Seen with wild dogs on a dedicated server and in a hosted world. Experimental.",
-          "area": "api"
-        },
-        {
           "title": "Free cameras the player's aim follows",
           "text": "A mod's free camera can take the player's aim along.",
           "area": "api",
@@ -9293,6 +10029,24 @@
           "text": "The newest hold counts, and when it ends the one before comes back. A mod's holds end when it unloads, and an admin tool can end everyone's.",
           "area": "api",
           "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Fishing and creature visibility",
+          "text": "Mods can change the wait for a bite, catch size, fishing spots, rods and bait. They can also set how far away a server sends creatures to players. Fishing changes and drawing creatures beyond 200 metres still need a game check.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "More actions through the Gate",
+          "text": "Mods can play voice lines, queue narration, set a local marker, send a marker to a player, remove their own UI provider and choose which gear the Gem Forge shows. These requests still need a game check.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Plugin cleanup on Windows",
+          "text": "At a normal exit on Windows, Kiln now calls a plugin’s cleanup handler by default after the task pool stops taking work. The exit sequence passed in a Windows test program. The game’s own quit still needs a check.",
+          "area": "core",
           "gamePending": true
         },
         {

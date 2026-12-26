@@ -276,11 +276,12 @@ pub async fn mod_install_close(token: u64) -> Result<(), Error> {
 #[tauri::command]
 pub async fn mod_install_restart(app: AppHandle, link: String) -> Result<(), Error> {
     let link = ModLink::parse(&link).ok_or_else(|| Error::invalid("That is not a link to a mod."))?;
+    let update = super::update::linked()?;
     // from here this launcher reads no more of the inbox: the link is the next one's
     PAUSED.store(true, Ordering::SeqCst);
     let restarted = blocking(dirs).await
         .and_then(|d| links::queue(&d, &link.url()))
-        .and_then(|file| crate::selfupdate::restart(&app).inspect_err(|_| {
+        .and_then(|file| update.restart(&app).inspect_err(|_| {
             let _ = std::fs::remove_file(&file);
         }));
     PAUSED.store(false, Ordering::SeqCst);

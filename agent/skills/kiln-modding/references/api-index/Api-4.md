@@ -1,16 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## Mod — Base class of a Kiln mod.
-- `Context { get; } -> ModContext` — The mod's view of Kiln.
-- `Log { get; } -> Logger` — Shortcut for `Context.Log`.
-- `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
-- `virtual OnLoad() -> void` — Called once after the mod is loaded.
-- `virtual OnRegistry(RegistryContext context) -> void` `1.0.0` — Authors registry edits at the declared points (default: GameStart).
-- `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
-- `Text(string key, params object?[] args) -> string` — A text of the mod, in the game's language (`Game.Language`): `Text("shop.buy")`, `Text("shop.price", 12)` for `{0}`...
-- `TextIn(string language, string key, params object?[] args) -> string` — Like `Mod.Text` in another language (e.g. one a player chose in your own settings).
-- `WorldConfig<T>(string? name = null) -> WorldConfig<T>` — The mod's settings for the world that is open: `WorldConfig<MySettings>().Value.Difficulty`.
-
 ## ModChangelogEntry `0.2.50` — One version's notes from the mod's `kiln.mod.json "changelog"`.
 - `ModChangelogEntry(string Version, string? Date, IReadOnlyList<string> Notes)`
 - `Date { get; init; } -> string?` — The release day as written (`yyyy-MM-dd`); null when the entry has none.
@@ -21,7 +10,7 @@
 - `Value { get; } -> T` — The running values.
 
 ## ModContext — Everything a mod gets from Kiln.
-- `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use.
+- `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use: since 0.2.0-dev.33.35 the first read of this...
 - `EmfLua { get; } -> EmfLua` `0.2.64` — Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.
 - `Files { get; } -> ModFiles` `0.2.47` — Read-only mod-relative files, for folder and package installs alike.
 - `GameLog { get; } -> GameLogEvents` — Lines of the game's own log, delivered on the tick thread.
@@ -32,7 +21,7 @@
 - `Messages { get; } -> ModMessages` — Inter-mod messages sent to this mod with `Mods.Send` (Forge's InterModComms).
 - `Scheduler { get; } -> Scheduler` — Run work on the tick thread from anywhere; await the next tick.
 - `Tasks { get; } -> KilnTasks` `0.2.10` — Run heavy work off the tick, on Kiln's own worker threads, attributed to this mod (`KilnTasks`).
-- `Tick { get; } -> TickEvents` — Server-world tick events (24.5 Hz on a dedicated server).
+- `Tick { get; } -> TickEvents` — Server-world tick events (up to 60 a second; about 24.5 on an empty dedicated server).
 
 ## ModDependency — A dependency declared in `kiln.mod.json`.
 - `ModDependency(string Id, string VersionRange, bool Optional)`
@@ -110,6 +99,9 @@
 - `Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) -> LibrarySubscription` — Listen for a declared provider's facts.
 - `World { get; } -> LibraryWorld` — Capture a token for this owner and current role.
 
+## ModLoader `1.0.0` — Which mod loader runs a mod Kiln knows about.
+enum: Unknown, Kiln, Native, Plugin, Emf, Eml, ShroudForge, Set, Greeneye, Flame, Shroudtopia, Enshwick, ShroudLink, Ember, DllMod
+
 ## ModLocale — A mod's strings in the languages it ships: one JSON file per language in `locales/` beside `kiln.mod.json` (`en.json`, `de.json`, `pt-BR.json`).
 - `Directory { get; } -> string` — The `locales` folder (it need not exist).
 - `const Fallback = "en" -> string` — The language every other falls back to.
@@ -148,8 +140,12 @@
 - `const ApiVersion = "1.0.0" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
+- `static FindKnown(string id, ModLoader? loader = null) -> KnownModInfo?` `1.0.0` — Finds a mod Kiln sees across any loader (or restricted to `loader`).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
+- `static IsEnabled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed and switched on for this process.
+- `static IsInstalled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed on disk, whether switched on or off.
 - `static IsLoaded(string id) -> bool` — True when the mod with this id is loaded.
+- `static Known { get; } -> IReadOnlyList<KnownModInfo>` `1.0.0` — Every mod Kiln sees across every loader (Kiln, native, plugins, EMF, EML, ShroudForge, SET, Greeneye, Flame...
 - `static Load(string folder, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static LoadAsync(string folder) -> Task<ModOperationResult>` — Loads a mod folder or `.kiln` filename beneath `kiln/mods/` at the start of the next step.
 - `static Reload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
@@ -157,8 +153,11 @@
 - `static RuntimeApiVersion { get; } -> string` — The Kiln mod API version of the Kiln that is running (for example `0.2.37`); a manifest's `apiVersion` is checked...
 - `static Send(string targetId, string method, object? payload = null) -> bool` — Sends an inter-mod message (Forge's `InterModComms.sendTo`).
 - `static Side { get; } -> ModSide` — The side this process runs as (from the core: dedicated server or client).
+- `static SkippedStarts { get; } -> IReadOnlyList<SkippedStart>` `1.0.0` — The mods Kiln skips on this side because the game crashed in their start, or because their start was cut off twice...
+- `static TryAgain(string kind, string id) -> bool` `1.0.0` — "Try again" for one of `Mods.SkippedStarts`: takes it off the list, so it starts at the next start.
 - `static Unload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static UnloadAsync(string id) -> Task<ModOperationResult>` — Unloads a mod (and its dependents) at the start of the next step.
+- `static VersionOf(string id, ModLoader? loader = null) -> string?` `1.0.0` — The declared version of `id` (optionally for `loader`), or null when the mod is not known or declares no version.
 
 ## ModSide — Where a mod runs.
 enum: Server, Client, Both
@@ -481,6 +480,14 @@ enum: Booting, Starting, Running, Stopping, Idle
 
 ## ServerWaitHandler — Runs on the thread that waits (the server loop, once a pass): `waitNanoseconds` is what the loop picked; set it to change it.
 - `Invoke(ref long waitNanoseconds) -> void`
+
+## SkippedStart `1.0.0` — A mod Kiln does not start because the game crashed in its last start, or because its start was cut off twice in a row (`SkippedStart.CrashSeen` says which).
+- `CrashSeen { get; } -> bool` — True: Kiln saw the game crash in that start.
+- `Id { get; } -> string` — The mod's id within its kind.
+- `Kind { get; } -> string` — Whose mod it is, as Kiln wrote it down: `"kiln"`, `"native"`, `"dllmod"`, `"greeneye"`, `"emf"`, `"set"`, `"flame"`...
+- `Loader { get; } -> ModLoader` — The loader, or `ModLoader.Unknown` for a kind of a native host's own.
+- `Name { get; } -> string` — The mod's display name; may be empty.
+- `Since { get; } -> DateTimeOffset?` — When the start that did not return began (UTC), when known.
 
 ## SubscribeAttribute — Marks a method of a `Mod` (or of an object passed to `Events.Register`) as an event handler.
 - `SubscribeAttribute(EventPriority priority = EventPriority.Normal)` — Marks the method as a handler that runs at `priority`.

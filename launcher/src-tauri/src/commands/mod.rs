@@ -39,12 +39,12 @@ pub mod cook_ahead;
 pub mod data_folder;
 pub mod updates;
 /// Installing mod updates (direct builds only).
-#[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
+#[cfg(feature = "mod-updates")] // the Nexus Mods build installs no mod updates
 pub mod mod_updates;
-#[cfg(feature = "self-update")]
+#[cfg(feature = "mod-updates")]
 pub mod mod_install;
 /// kiln.nexus as a source of mod updates (direct builds only).
-#[cfg(feature = "self-update")]
+#[cfg(feature = "mod-updates")]
 pub(crate) mod site;
 pub mod vendor;
 pub mod community;
@@ -143,6 +143,8 @@ pub const NAMES: &[&str] = &[
     "launch_progress",
     "launch_end",
     "launch_health_log",
+    "launch_crash_skips",
+    "launch_try_again",
     "logs_list",
     "logs_read",
     "logs_follow",
@@ -159,6 +161,7 @@ pub const NAMES: &[&str] = &[
     "saves_restore",
     "saves_delete",
     "saves_slots",
+    "saves_old_copies",
     "saves_archives",
     "saves_archive",
     "saves_archive_slots",
@@ -525,7 +528,7 @@ pub const NAMES: &[&str] = &[
 mod tests {
     #[test]
     fn names_match_commands_ts() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/api/commands.ts")).unwrap();
+        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/api/commands.ts")).unwrap();
         let start = ts.find("export const COMMANDS = [").expect("COMMANDS in commands.ts");
         let end = start + ts[start..].find("] as const").unwrap();
         let listed: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();

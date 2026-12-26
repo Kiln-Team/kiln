@@ -5,6 +5,7 @@ Run a Kiln-modded Enshrouded dedicated server in Docker with coordinated SteamCM
 - Image: `registry.frostdev.io/kiln/server:latest`
 - Tags: `latest`, `dev`, `beta`, and pinned release tags such as `0.2.0-dev.32.33`
 - Base stack: Ubuntu 24.04, SteamCMD, pinned `GE-Proton11-11` Wine (`Graphics=null`), [`kilnctl`](kilnctl.md), and the Kiln server runtime
+- Wine comes unmodified from [GE-Proton11-11](https://github.com/GloriousEggroll/proton-ge-custom/tree/GE-Proton11-11), which has its source and build steps (LGPL 2.1 or later). Parts that a server without graphics doesn't need are left out. The image says the same in `/usr/share/doc/ge-proton/README`
 
 Enshrouded's own game files (`enshrouded_server.exe` and `.kfc`) are never baked into the container image. SteamCMD downloads and updates app `2278520` inside your persistent `/data` mount at runtime.
 
@@ -55,7 +56,7 @@ You can expose `/data/mods` and `/data/config` over SFTP/SMB separately from `/d
 
 Game patches often change native offsets before Kiln finishes testing build support. By default (`KILN_HOLD_UNSUPPORTED_GAME_UPDATE=true`):
 
-1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists. A Kiln an install left partly installed (it stopped before it finished, or the container stopped while it ran) is installed again even at the same version: `kilnctl run` does not start such a folder. Without the feed (offline), with `UPDATE_ON_START=false` (then nothing else is checked or updated), and when the channel's release is older than it (a pinned `KILN_VERSION` is installed as asked), it is installed again at the version it had, from the bundles the image has at hand (staged under `/data/state/kiln/bundles` or baked in); a newer one when that version is not at hand, never an older one. `KILN_ENABLE=false` starts the server without Kiln, and the partly installed Kiln does not keep it from starting.
+1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists. Running `kilnctl` in the container uses the updated binary automatically, and when the container image itself is older than the installed Kiln the log warns once so you know to pull a newer image for Wine and container script updates. A Kiln an install left partly installed (it stopped before it finished, or the container stopped while it ran) is installed again even at the same version: `kilnctl run` does not start such a folder. Without the feed (offline), with `UPDATE_ON_START=false` (then nothing else is checked or updated), and when the channel's release is older than it (a pinned `KILN_VERSION` is installed as asked), it is installed again at the version it had, from the bundles the image has at hand (staged under `/data/state/kiln/bundles` or baked in); a newer one when that version is not at hand, never an older one. `KILN_ENABLE=false` starts the server without Kiln, and the partly installed Kiln does not keep it from starting.
 2. It queries SteamCMD (`+app_info_print 2278520 +quit`) for the public branch `buildid` without touching live game files.
 3. If the remote Steam `buildid` matches a verified build in Kiln's server build support or published build packs:
    - stops the running server cleanly (if running),
@@ -334,9 +335,14 @@ If you already run `mornedhels/enshrouded-server` with an existing data volume:
 3. Keep your existing `PUID`, `PGID`, `QUERY_PORT`, `SERVER_NAME`, `SERVER_SLOT_COUNT`, `SERVER_PASSWORD`, and `BACKUP_CRON` environment variables (Enshrouded uses a single UDP port via `QUERY_PORT`, default `15637`, so legacy `GAME_PORT` / `15636` is no longer needed or read). If you mount an existing `enshrouded_server.json`, `SERVER_CONFIG_MODE=merge` preserves all existing `gameSettings` and `userGroups`.
 4. Start the container with `docker compose up -d`. Kiln automatically deploys onto the existing server directory without wiping `savegame/` or `enshrouded_server.json`.
 
-## Kernel `ntsync` performance boost (Linux 6.14+)
+## Server speed: `fsync` and `ntsync`
 
-If your Docker host runs Linux 6.14 or newer with the `ntsync` kernel module loaded (`/dev/ntsync` present), uncomment `devices: ["/dev/ntsync:/dev/ntsync"]` in `compose.yml`. When the container detects read/write access to `/dev/ntsync`, it automatically sets `require_ntsync = true` in the generated `kilnctl` instance config; otherwise it falls back cleanly with `require_ntsync = false` unless `REQUIRE_NTSYNC=true` is explicitly forced.
+With players online, the server needs one of two fast paths from the host's kernel. Without either it is slow: 10 to 30 steps a second with one player in our tests, instead of up to 60.
+
+- **fsync** (since 0.2.0-dev.33.34) needs nothing from you: Linux 5.16 or newer on the host, and Docker 20.10.18 or newer. An older Docker's security filter refuses the kernel call it uses (`futex_waitv`), and so may another runtime's or a hosting panel's. `WINEFSYNC=0` turns it off.
+- **ntsync** needs Linux 6.14 or newer with the `ntsync` module loaded (`/dev/ntsync` exists on the host). Uncomment `devices: ["/dev/ntsync:/dev/ntsync"]` in `compose.yml`; the server then uses it instead of fsync.
+
+The container's log says which one a start uses: `Wine uses fsync`, `Wine uses ntsync (/dev/ntsync)`, or a warning that the server will be slow, with the reason. The server starts either way.
 
 ## Day-to-day CLI helpers
 
@@ -439,8 +445,9 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `ALLOW_UNVERIFIED_GAME_BUILD` | `false` | Allow Steam update/start even without a verified Kiln build record |
 | `UPDATE_CRON`, `UPDATE_CHECK_INTERVAL_MIN` | empty, `0` | Background UTC cron or polling interval for coordinated updates |
 | `KILN_POLICY`, `KILN_SAMPLES`, `KILN_ENABLE` | `ask` (`any` if unverified allowed), `false`, `true` | `kilnctl` build policy, sample mod deployment, and Kiln enable switch |
-| `REQUIRE_NTSYNC` | `auto` | `auto` (use `/dev/ntsync` if RW), `true`, or `false` |
-| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds |
+| `WINEFSYNC` | `1` | `0` runs Wine without fsync ([server speed](#server-speed-fsync-and-ntsync)) |
+| `REQUIRE_NTSYNC` | `auto` | Read only by a `kilnctl` older than 0.2.0-dev.33.34 (a pinned `KILN_VERSION`): `true` refuses a start without `/dev/ntsync` |
+| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds. A game that hangs after its save is complete on disk is ended earlier, and the log then says "the world is saved" ([A stop that hangs](kilnctl.md#a-stop-that-hangs), since 0.2.0-dev.33.35) |
 | `SERVER_CONFIG_MODE` | `merge` | `merge`, `env`, or `file` |
 | `SERVER_NAME`, `SERVER_IP`, `SERVER_SLOT_COUNT`, `QUERY_PORT` | `Kiln Enshrouded Server`, `0.0.0.0`, `16`, `15637` | Core server metadata, bind IP, slots (`MAX_PLAYERS`/`SERVER_SLOTS` aliases), and single UDP game/query port |
 | `SERVER_PASSWORD`, `USER_GROUPS`, `GAME_SETTINGS_*` | unset | Password (`Friend` group), custom JSON `userGroups`, and game rule overrides |

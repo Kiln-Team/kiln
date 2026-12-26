@@ -158,10 +158,12 @@ the field. The game's own VFX take their own parameters the same way ([blocks.md
 
 ### Model particles
 
-Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. On the first start
-and after a game update it shows a soft round glow. Set `"fallbackTexture": "vfx/lantern.png"` on the particle
-to show your own sprite instead. Once the client has learned the model in a world, it draws the model from the
-next game start. Use `FallbackTexture` in C#.
+Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. Your mod's own
+template or item with a model your mod ships ([a shape of your own](model-presentation.md#a-shape-of-your-own)) draws
+from the first start (since 0.2.0-dev.33.35; not yet seen in a real game). Any other model, the game's among them, shows
+a soft round glow on the first start and after a game update: once the client has learned it in a world, it draws it from
+the next game start. Set `"fallbackTexture": "vfx/lantern.png"` on the particle to show your own sprite until then. Use
+`FallbackTexture` in C#.
 
 ### Your own particle code
 Advanced: `"shader": {"file": "shaders/build/swirl.spv", "constants": [...]}` runs your own HLSL hooks on spawn, every tick and before drawing,
@@ -169,7 +171,7 @@ linked into Kiln's sprite at start with loop counters and restricted memory acce
 module can't be used, Kiln's sprite draws the particle and kiln.log says why.
 
 ## Textures
-A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 2048. Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
+A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 16384 (sizes above 2048 warn: one picture then takes a good part of the [texture pool](#effect-textures) all mods share). Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
 
 **Smoke and dust have to be big and dense, and a picture of their own helps.** The glow is good for things that give off light. All its fade is in its alpha and little of it is solid (half or more only across the middle quarter of the quad's width, a tenth on average), so a small, dark `"blend": "alpha"` smoke made of it is very faint. Seen in the game by a mod author, at noon against the sky: with a picture, 0.1 to 0.42 m and `alpha` up to 0.4 is still only a faint grey smudge; without one, 0.28 to 0.95 m, `alpha` up to 0.8, a lighter grey and `"lit": false` is a clear dark-grey column. So make smoke larger and denser first, give it a PNG, white with alpha over most of its width, and don't count on the part that starts inside a body, which is hidden:
 ```jsonc
@@ -202,7 +204,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 
 | Field | Means | Default |
 |---|---|---|
-| `texture` | a PNG with alpha, power of two on both sides, 4 to 4,096. Needed | |
+| `texture` | a PNG with alpha, power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns). Needed | |
 | `normal` | a normal map: red points right, green to the image's top | flat |
 | `color`, `alpha` | a tint and a factor on the image's alpha | white, 1 |
 | `size`, `length` | metres across and from bottom to top | 1, `size` |
@@ -211,7 +213,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `rotation` | degrees about the surface's normal, a number or `[min, max]`; the angle is picked from the place the decal starts at, so every player sees the same one for a `PlayAt`. A decal that follows an entity (`PlayOn`) can lie at another angle on each player's screen | 0 |
 | `offset` | `[x, y, z]` in the effect's space | 0 |
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
-| `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
+| `maxSlope` | degrees, 0 to 180 (tested 5 to 180; below 5 warns): the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
 | `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
 | `flattenGrass` | 0 to 1: how far the grass under the painted part of the image goes down, so it doesn't cover the decal. A pixel at least half opaque counts as painted. 0 leaves the grass alone | 1; 0 when `surfaces` leaves out `terrain` |
 
@@ -224,7 +226,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 - **Several.** Each play is a decal of its own, and they blend. The newest is on top, above the game's own.
 - **One block may hold several decals**, and particles and a light beside them: the splash and the pool in one effect.
 - **Images.** Blocks that differ only in `color` share the image. About 1.4 MB of video memory for a 1,024 px image, 0.35 MB for 512 px, streamed as textures are.
-- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals still draw, without the grass going down, and the log says so.
+- **Turned off.** A player (including a player hosting a world, for their own screen) can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for; a dedicated server has no `kiln.vfx` and only relays plays to Kiln clients. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals built without flattening still draw (if detected only at the late check, already-built flattening effects are refused), and `vfx.decals` and the log say so.
 
 ## Attach it
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
@@ -324,9 +326,14 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
-| Entries in one VFX | 55 | | 2 per particle block, 1 for a light, 1 for a decal |
+| Entries in one VFX | 64: an effect with more ends the game, so Kiln refuses it. Warns above 55. The parameter data must fit in 64 KiB | 55 in its largest | 2 per particle block, 1 for a light, 1 for a decal: at most 32 particle blocks (31 with a light) |
 | Decals on screen | 1,024 | the game's own count | the renderer draws no more |
-| Particles alive in one block | 4,096 | | |
+| Particles alive in one block | warns above 4,096, an error above 798,914 | 20,000 in its largest | derived `maxCount` stays at 4,096 unless set explicitly |
+
+**Many particles.** The game keeps the particles of all effects that play in one store of 64 MiB. A particle takes 76 bytes of it (84 with a `model`), and an effect
+takes the room for its whole `maxCount` when it starts, times each copy that plays. An effect that finds no room does not show, whoever's it is: one with
+`maxCount` 100,000 takes a ninth of the store. 798,914 is the most that could ever fit, and
+an effect whose blocks together need more than the whole store is an error.
 
 **More than 437 VFX.** The game makes its VFX table for 2,048. When the mods of a start need more than that, Kiln (0.2.0-dev.33.29 or newer) makes it for 4,096 while the game loads; otherwise the table stays the game's own. So a mod or a mod list past 437 new VFX should say `"kiln": ">=0.2.0-dev.33.29"` in its `dependencies`. The room is 437, and a mod that doesn't fit is refused as a whole, where the larger table is off: on a game build Kiln has not checked it on, when the game's table did not come out as Kiln asked, or when the player sets `{"expandedRoom": false}` in `kiln/config/vfx.json`. `Capabilities.Why("vfx.expanded_room")` and kiln.log say which. Nobody has seen an effect past the game's own 2,048 in a running game yet, so check yours in a client before you rely on it.
 
@@ -349,6 +356,9 @@ Keep your textures small; every player pays for them in graphics memory. A textu
 
 | PNG | In the pool |
 |---|---|
+| 16384 × 16384 (warns) | 341 MiB |
+| 8192 × 8192 (warns) | 85 MiB |
+| 4096 × 4096 (warns) | 21 MiB |
 | 2048 × 2048 | 5.4 MiB |
 | 1024 × 1024 | 1.4 MiB |
 | 512 × 512 | 0.38 MiB |
@@ -372,7 +382,7 @@ The game's store also has room for only 2,048 effects at once. Where Kiln made t
 VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
 4 MiB stay: past about 3.5 MiB of the mods' effect data not all stays loaded, the rest loads when it first plays, and the line says how much.
 
-You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
+You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). A [boot copy of a game effect](resource-patches.md#resource-copies-since-10) (`resourceCopies` / `ResourceCopyBlock`) takes one VFX table slot and is counted in this effect data store too, while sharing the base effect's textures with no second texture slot. An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
 
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
@@ -396,7 +406,7 @@ In `kiln.log`, at the game's start:
 vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
 vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
-The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
+The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 0 is outside 1..798914`. A wrong block registers nothing, and the file's other blocks still load.
 
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 

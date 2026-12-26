@@ -242,6 +242,7 @@ static void test_usage(const uint8_t known[16]) {
     check(core_usage(&u) == KILN_ERR_INVALID_ARGUMENT, "usage: too small");
     ticks(2);
     const uint32_t before = use().effects;
+    check(use().effects_peak == before, "usage: the peak starts with the world, from what Kiln read");
     KilnVfx h[3];
     for (KilnVfx& one : h) {
         KilnVfxPlay p = at(known);
@@ -256,11 +257,37 @@ static void test_usage(const uint8_t known[16]) {
     ticks(3);
     const KilnVfxUsage after = use();
     check(after.effects == before && after.instances_peak >= playing.instances && after.simulating_peak >= playing.simulating &&
-              after.effects_peak >= playing.effects,
+              after.effects_peak == playing.effects,
           "usage: the counts fall, the peaks stay");
     std::this_thread::sleep_for(std::chrono::milliseconds(2200));
     u.size = sizeof u;
     check(core_usage(&u) == KILN_ERR_UNAVAILABLE, "usage: stale after two seconds without an update");
+}
+
+// The numbers as a running game has them, and every one that does not fit answers nothing.
+static void test_pool_use() {
+    PoolRead r;
+    r.live = 312, r.chunks = 1, r.chunk = 8192, r.inst = 290, r.inst_cap = 8192, r.sim = 41, r.sim_cap = 1024;
+    PoolUse u;
+    check(pool_use(r, &u) && u.effects == 312 && u.effects_max == 8192 && u.instances == 290 && u.instances_max == 8192 &&
+              u.simulating == 41 && u.simulating_max == 1024,
+          "pools: read as they are");
+    PoolRead full = r;
+    full.live = 8192, full.inst = 8192, full.sim = 1024;
+    check(pool_use(full, &u), "pools: full ones are answered too");
+    const auto refused = [&r](auto change) {
+        PoolRead x = r;
+        change(x);
+        PoolUse out;
+        out.effects = 77;
+        return !pool_use(x, &out) && out.effects == 77;
+    };
+    check(refused([](PoolRead& x) { x.chunks = 0; }) && refused([](PoolRead& x) { x.chunk = 0; }) &&
+              refused([](PoolRead& x) { x.chunks = 1ull << 40, x.chunk = 1ull << 40; }) && refused([](PoolRead& x) { x.live = 8193; }) &&
+              refused([](PoolRead& x) { x.inst_cap = 0; }) && refused([](PoolRead& x) { x.inst = 8193; }) &&
+              refused([](PoolRead& x) { x.sim_cap = 0; }) && refused([](PoolRead& x) { x.sim_cap = 8193; }) &&
+              refused([](PoolRead& x) { x.sim = 1025; }),
+          "pools: a number that does not fit answers nothing, out untouched");
 }
 
 // ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
@@ -968,6 +995,14 @@ static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16]
     check(core_set_param(other, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: and it cannot be set either");
     core_stop(other, 1);
 
+    // age above 1,000,000 s passes through without clamping (warned once)
+    const float big_age = 2'000'000.f;
+    const KilnVfx ancient = play(built, -1, &big_age);
+    sim_advance(5 * s);
+    ticks(1);
+    check(core_get_param(ancient, age, kFloat, &f, 4) == KILN_OK && close_to(f, 2'000'005.f), "age: above 1,000,000 s is not clamped");
+    core_stop(ancient, 1);
+
     // a game VFX is not Kiln's: an `age` of its own would be left alone
     const KilnVfx game = play(known2, -1, nullptr);
     check(core_get_param(game, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_set_param(game, age, kFloat, &nine, 4) == KILN_OK,
@@ -1094,6 +1129,47 @@ static void test_data_store(const uint8_t built[16]) {
     sim_set_hold_limit(UINT32_MAX);
 }
 
+static void test_draw_distance(const uint8_t* id, const uint8_t* unknown) {
+    const auto idle = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == idle, "draw distance: no table access without a user");
+    KilnVfxCullingInfo s{};
+    s.size = sizeof s;
+    check(core_get_culling(1, unknown, &s) == KILN_ERR_NOT_FOUND, "draw distance: unloaded effect");
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held, "draw distance: read before setting");
+    const auto game = s.shown;
+    check(core_set_culling(0, id, 1, 2) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 2, 1) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 1, NAN) == KILN_ERR_INVALID_ARGUMENT, "draw distance: invalid pairs and owner");
+    check(core_set_culling(1, id, 1, 2) == KILN_OK, "draw distance: request");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 1 && s.shown.max_m == 2 &&
+          s.held && s.own && s.game.max_m == game.max_m, "draw distance: original and shown");
+    const auto writes = sim_culling_writes();
+    core_culling_frame(nullptr);
+    check(sim_culling_writes() == writes, "draw distance: no repeated writes");
+    core_set_culling(2, id, 3, 4);
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 3 && s.mine.min_m == 1 && s.wanted.max_m == 4,
+          "draw distance: newest wins, first owner still knows its pair");
+    core_culling_retire(2);
+    check(core_set_culling(2, id, 1, 2) == KILN_ERR_REVOKED, "draw distance: no late call can reoccupy the stack");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.max_m == 2, "draw distance: retirement reveals first");
+    check(core_clear_culling(1, id) == KILN_OK, "draw distance: release");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: exact restoration");
+    const auto released = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == released, "draw distance: idle again");
+    core_set_culling(3, id, 5, 6);
+    core_culling_frame(nullptr);
+    core_world_ended();
+    check(core_get_culling(3, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: world stop restores the pair");
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
@@ -1112,6 +1188,7 @@ int main(int argc, char** argv) {
     check(s0.flags == 0 && s0.updates == 0, "no game: status is all off");
 
     core_set_game(sim_game());
+    test_draw_distance(known, unknown);
     KilnVfxStatus s1 = status();
     check((s1.flags & KILN_VFX_SIM) && (s1.flags & KILN_VFX_HAS_GUARD) && (s1.flags & KILN_VFX_HAS_PLAY) && s1.registered == kSimKnown, "sim: status");
     check(core_is_registered(known) == 1 && core_is_registered(unknown) == 0, "is_registered: known and unknown");
@@ -1500,14 +1577,23 @@ int main(int argc, char** argv) {
     ticks(1);
     check(status().live == 0, "all stopped: live count 0");
 
-    // ---- too many ----
+    // ---- many live handles (past 16,384: warns once per owner and keeps admitting) ----
     auto p21 = at(known, -1);
+    const size_t logs_before_flood = [&] { std::lock_guard lk(g_log_mu); return g_log.size(); }();
     std::vector<KilnVfx> flood;
-    for (int i = 0; i < 17000; ++i) {  // footprints and blood add up: room for thousands, and a bound on a mod that never stops
+    for (int i = 0; i < 17000; ++i) {
         const KilnVfx h = core_play(10, &p21);
         if (h) flood.push_back(h);
     }
-    check(flood.size() == 16384, "the 16,385th live handle is refused");
+    check(flood.size() == 17000, "handles past 16,384 are admitted without refusal");
+    const size_t flood_warns = [&] {
+        std::lock_guard lk(g_log_mu);
+        size_t n = 0;
+        for (size_t i = logs_before_flood; i < g_log.size(); ++i)
+            if (g_log[i].first == KILN_LOG_WARN && g_log[i].second.find("16384") != std::string::npos) ++n;
+        return n;
+    }();
+    check(flood_warns == 1, "crossing 16,384 live handles warns once per owner");
     core_stop_owner(10, 1);
     ticks(30);
     check(status().live == 0, "the flood stops");
@@ -1579,6 +1665,7 @@ int main(int argc, char** argv) {
     core_set_build_hooks(nullptr, nullptr, nullptr);
 
     test_usage(known);
+    test_pool_use();
     test_move(known);
     test_param_reads(known, known2);
     test_param_sizes(known2);

@@ -161,15 +161,18 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
 - **Held refunds, the mod's opt-in** (`HoldRefunds` above zero, owner decision 11-27: no refund for a player who left
   unless the mod opts in). When the owner is not in game as the attempt ends (they left, or left while the refund was on
   its way), Kiln submits nothing into the session that is gone and holds the refunds (`TamingRefund.Held`, in
-  `Progress.Refunds` and the end event). Once the same character (the same Steam id and character id, never another
-  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories.
-  Kiln records the character from the server at the start, even when a mod passes only an account. If the server could
-  not identify the paying character, the refund stays held until expiry or world end. Kiln calls
+  `Progress.Refunds` and the end event). Once the same character (the same character id, and the same Steam id whenever
+  both are known, falling back to the character id when Kiln does not know the Steam id — never another character of the
+  account or another Steam account) is in game again in the same server world, Kiln gives them into that session's
+  inventories. Kiln records the character from the server at the start, even when a mod passes only an account. If the
+  server could not identify the paying character, Kiln logs a warning and the refund stays held until expiry or world
+  end. Kiln calls
   `ItemCosts.Refund(receipt, requestId, holder)` and posts `TamingRefundsReturnedEvent` with the receipts. The game
   picks a slot when the original one is unavailable in the new session. A full inventory (or a session that was gone after
   all) keeps the refund held and it is tried again, each try under a request id of its own (kiln.item_costs answers an id
   it settled from its record, so the same id would only bring the first refusal back), 2, 4, 8, ... seconds apart up to
-  a minute; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, its `Cause` one of the
+  a minute; the end of the hold or of the world forfeits it (clearing `TamingRefund.Held` on the attempt, logging a
+  warning on expiry, and posting `TamingRefundsForfeitedEvent`, its `Cause` one of the
   constants `TamingRefundsForfeitedEvent.Expired` and `.WorldEnded`). Held refunds live in a store, Kiln.Taming's own in
   the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
   save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the
@@ -187,7 +190,9 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
   hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
   restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time
-  it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). Across starts without
+  its taming mod, a held refund stays set aside in the world's save (`owner_missing`) and comes back when the mod
+  returns (since 1.0; 0.2.0-dev.33.28 and older drop it at a start without the mod). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
   in a later session: the tool is another item entity then (the receipt says `StaleSelection`). A known limit: a taming
   mod removed while it holds refunds keeps its last list (Kiln.Taming's later writes for it are refused), so if it is
@@ -297,6 +302,16 @@ Server mods can change `tameable`, `tamingSteps` and `favoriteBait` in the [crea
 Changes apply to animals already in the world. Enabling taming requires a creature with the game's pet interaction
 and farm animal support. The favourite must name a bait template. `PlaceBait` reads the animal's current settings on
 each call. See [the taming research](../../re/taming.md) for the field mappings.
+
+**Placement** (`taming.native_bait`, KILNX002). An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln
+probes the ground `distance` metres ahead (default 2.5) and places the bait 5 cm above the hit; where the ground ray
+finds no voxel data yet (`NotLoaded`, or the step's ray budget is spent), Kiln casts it again once a step for up to a
+second from where the animal is then, charged to the calling mod. Both paths use the animal's current favourite and
+three-dimensional sensor range. Kiln observes a pending placement for 15 seconds of simulation and returns the bait id
+only once the animal's own sensor selects that exact entity, or none with a logged reason (`NotSensed`, `OtherBait`,
+`BaitGone`, `OutOfRange`, `NoGround`). Cleanup removes only Kiln's own unclaimed pending spawn; a pickup, another
+animal's adoption, a chosen bait, and reused entity ids are left alone. Runs on the server world's thread (dedicated
+server or hosted world); throws in the main menu or a joined game.
 
 **Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
 petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new

@@ -101,7 +101,8 @@ use, read-only from Steam's files (never writes Steam's configuration or the pre
 - the launch options (`userdata/*/config/localconfig.vdf`): `VAR=value` words before `%command%` are the environment
   (`WINEDLLOVERRIDES` is added to Kiln's `mshtml=;dinput8=n,b`; `WINEPREFIX`, `DISPLAY`, `LD_PRELOAD` are left out),
   words after it are arguments, wrappers (`gamemoderun`) are left out; all noted in the console.
-The server then runs under `<build>/files/bin/wine` like a kilnctl instance; without `steam.exe` it loads the
+The server then runs under `<build>/files/bin/wine` like a kilnctl instance, with fsync as Proton's own script has it
+(since 0.2.0-dev.33.34; `PROTON_NO_FSYNC=1` or `WINEFSYNC=0` in the launch options turns it off); without `steam.exe` it loads the
 `steamclient64.dll` next to it, like a SteamCMD install. Valve's own Proton builds are made for Steam's runtime
 container; their wine is run directly too (works for GE-Proton; untested for Valve's).
 
@@ -491,7 +492,9 @@ list's right-click menu have Open folder for a server on this PC.
       `PlayerRules.SkillCost` (Kiln.Rules), edits a skill node's `Cost` through the registry (`SkillNodeEntry`), or
       edits the skills' `costs`; read from its JSON and DLLs (a `.kiln`'s
       entries, never extracted). Removing or switching off such a mod asks first: "Players whose skill trees rely on
-      this mod's cheaper skills will have their whole tree reset by the game when they next join." "Keep the mod" is
+      this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come
+      back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead."
+      ([what a Kiln 1.0 server does](../services/skills.md#a-tree-over-its-skill-points-since-100)) "Keep the mod" is
       the first button; with other mods in the change, "Keep <mod>, remove the rest".
     - `changesCharacters`: the mod changes characters (or, since 0.2.0-dev.32.27, the world) when players join; the
       text is what it does. The mod says so itself with `joinEffects` in its `kiln.mod.json`
@@ -596,15 +599,27 @@ list's right-click menu have Open folder for a server on this PC.
   server runs: consistent, right after a save) and kilnctl tarballs (`<backup_dir>/<id>-savegame-<stamp>.tar.gz`,
   savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the backup is unpacked
   and checked first; then the current save, Kiln's records of the world and every other file of `kiln/data` the backup
-  replaces move to `<backup_dir>/before-restore-<stamp>/`, all of it or nothing. The records are exchanged with the save,
+  replaces move to `<backup_dir>/before-restore-<stamp>/`, all of it or nothing. Since 0.2.0-dev.33.31 that folder is on
+  the list too ("before restore") and is restored the same way, and a restore that a power cut or a closed Kiln cut short
+  is taken back: the next start through the launcher or `kilnctl`, restore, backup, update or world reset first puts back
+  what was there and says so, and what is in its place by then goes to a `before-restore` folder of its own. A world whose
+  save files changed after the cut (the server was started without Kiln, or files were changed by hand) stays as it is, and
+  so does one Kiln cannot tell about (by the files' contents): the line then names the `before-restore` folder on the list
+  with what was there before the restore. The exception is a new world the game made because it found none, saved for ten
+  minutes at most: that one gives way to the world from before. (`<server folder>/.kiln-restore.json` is
+  there while a restore moves files. If what it put aside cannot be found, the start is refused and says which disk or
+  folder is missing, unless the world's files changed since.) The records are exchanged with the save,
   also when the backup lacks them: `kiln/data/worlds`, and with a tarball `worldtables/worlds`, `kiln.build/regions`,
-  `kiln.build/transient`, `kiln.terrain` and `spawn` too. While running, a Kiln.Saves backup is staged
+  `kiln.build/transient`, `kiln.terrain` and `spawn` too. A Kiln.Saves backup does not include `kiln.build/transient` or
+  `spawn` (use a stopped-server tarball when those must travel); restoring one leaves them as they are and says so. While running, a Kiln.Saves backup is staged
   for the next start (`backup_restore`); tarballs need a stopped server. Steam servers keep tarballs in
   `<data>/backups/servers/<id>/`, never inside the Steam library. Since 0.2.0-dev.32.9 a third kind, marked "before
   mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
   ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
   It is restored only with the server stopped, file by file and all or nothing, after a backup of what it replaces
-  (listed as `before-restore-<stamp>`). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
+  (listed as `before-restore-<stamp>`); since 1.0 it also carries `kiln.build/transient` and `spawn` under `worldFiles`
+  (setting replaced or extra live files aside as `<name>.before-restore-<stamp>`, while older backups without
+  `worldFiles` leave them alone and say so). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
   `<server>/kiln/backups/new-build/<stamp>-<build>/`, made by Kiln's core at the first start of a server build it has no
   verified record of, whoever started the server
   ([dedicated-servers.md](../dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)),
@@ -726,6 +741,13 @@ deleted under that name (`may_delete_stored`); never in the game folder itself. 
 whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
 refused with the reason; place those by hand.
 
+**Mods that run at start** (`"boot": true`) on a rented server can read the game's data then. Nobody can run
+`kiln boot-snapshot` there, and a Kiln of 0.2.0-dev.33.34 or newer on the server needs no snapshot (it reads the game's
+own files; [../modding/boot-snapshot.md](../modding/boot-snapshot.md)). When a change puts such a mod on a server with an
+older Kiln and no snapshot in `kiln/data/boot-gamedata`, the plan warns, names the mods and the server's version, and can
+be written all the same (`Plan.bootOldKiln`). The manifest does not say whether a mod reads game data at start, so the
+warning says "if"; it is not shown when Kiln's version on the server is unknown.
+
 **How a change works** (no second copy of the Mods page's logic):
 1. A pull brings the mirror `<data>/servers/rented/<id>/mirror` to the host's state: `kiln/mods`, `kiln/native`,
    `kiln/eml/mods`, `kiln/disabled`, `kiln/kept-mod-files`, `mods`, and the single files `kiln/.install.json`,
@@ -796,7 +818,9 @@ control connection reached (a PASV reply's address is ignored), binary, the data
 connection's TLS session (vsftpd's `require_ssl_reuse`, FileZilla Server's session resumption). Listings: MLSD where the
 server has it, else `LIST -a`/`LIST` in the Unix or DOS form, and the dot names the mod logic reads asked for by name
 on servers that hide them. An upload or download that breaks off goes on where the host's copy stopped (REST/APPE,
-SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole); a transfer or
+SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole, and so does an
+SFTP server that no longer has exactly those bytes once the file is open: Pterodactyl's empties every file it opens to
+write, 0.2.0-dev.33.30); a transfer or
 listing is tried up to 6 times with pauses of 2, 5, 10, 20 and 40 s once a data connection of the session went through
 (SFTP: always), anything else 3 times with 1 and 3 s (6 once the host then limited the session, and every operation 6
 times from the start of a session whose server the host limited last time); FTP's 421, 425, 426, 450 and 451 answers
@@ -811,6 +835,20 @@ one data connection (FileZilla opens one per file too); FileZilla gets through s
 again after a pause and moving failed files to its "Failed transfers" list. A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
 a refused one asks for the password; over SFTP the server's methods are asked first, so the password is sent once
 (as a password, or as the answer to a prompt). The speed limit caps both directions.
+
+**Files an older launcher left damaged** (`rented::mend`, 0.2.0-dev.33.30). Up to 0.2.0-dev.33.29 a broken SFTP upload
+went on at the offset there too: the file has its size, zeros up to where the first try broke off, and the right bytes
+after that. Kiln's own files (over one write, 32 KB) whose receipt says they stay are looked at (their first 4 KB) at
+the first Kiln plan of a server and whenever the version that is there is installed again; those that begin with zeros
+are sent again, and `host.json`'s `whole` keeps that none was found. Mods: every plan except a backup put back compares
+the mirror's copies the launcher placed (its markers and the receipt) with the Library's; one that is the Library's
+with zeros at its beginning goes up again with that change, and the plan names it. Files placed or changed by hand are
+never among them, and a server that says it is OpenSSH (which keeps the bytes) is not asked about Kiln's files.
+
+**A game folder that isn't there** (0.2.0-dev.33.30): Pterodactyl's server answers a listing of a missing folder with
+the general failure, so such an answer is followed by one stat, and "no such file" there means the folder is missing.
+When the game folder itself is missing, the page says so, nothing is planned and the last copy of the players' settings
+stays; an interrupted change waits in its journal then, and while the game folder is empty.
 
 **The page's errors** say what was being done (0.2.0-dev.32.18): "Could not reach the server" only when the
 connection itself failed (`network`, `timeout`); otherwise "The server's files could not be read" (a status read),
@@ -842,7 +880,8 @@ journal, leftovers), `tests/rented.rs` (the whole flow on a folder host, Kiln fr
 against local SFTP (password, key), FTPS explicit and implicit and FTP servers (`tools/rented-test/run.sh`: Debian's
 openssh-server and vsftpd in a container on 127.0.0.1, removed after), `tests/rented_ftp.rs` (a small FTP server in
 the test on 127.0.0.1: one passive port, a name filter, refused data connections and a passive port that stops
-answering, each counted rather than timed; no Docker), `launcher/unit/rented.test.ts`,
+answering, each counted rather than timed; no Docker), `tests/rented_wings.rs` (a small SFTP server in the test that
+answers as Pterodactyl's does), `launcher/unit/rented.test.ts`,
 `launcher/tests/rented-server.spec.ts`.
 
 ## Remote Kiln servers (control port)

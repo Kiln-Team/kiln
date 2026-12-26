@@ -28,10 +28,17 @@ Two things to know before anything else:
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
 | `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
 | `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
+| `Queries.ReadCells(world, from, sizeX, sizeY, sizeZ)` | `queries.cells` | since 1.0: the half-metre cells of a box, all or nothing ([The cells themselves](#the-cells-themselves-and-what-is-loaded-since-10)) |
+| `Queries.IsAreaLoaded(world, center, radius = 16)` | `queries.cells` | since 1.0: whether the ground of a square is loaded; null when not known |
 | `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since 1.0: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-10)) |
+| `Queries.CollidersInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: entities whose physics collider overlaps the axis-aligned box, nearest origin first ([Colliders and props](#colliders-and-props-since-10)) |
+| `Queries.CollidersInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: collider entities overlapping the sphere's enclosing box whose origin is within `radius`, nearest first |
+| `Queries.PropsInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props whose physics collider overlaps the box, nearest first |
+| `Queries.PropsInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props overlapping the enclosing box whose origin is within `radius`, nearest first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
 | `Queries.RayUsage()` | none | since 1.0: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-10)) |
 
@@ -54,7 +61,7 @@ A ray result (`VoxelRayResult`) is one of:
 
 | `Ok` | `Hit` | Meaning |
 |---|---|---|
-| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, material id, raw voxel |
+| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, the kind of surface (`Material`, a hash) and the raw voxel (its low byte is the cell's material id) |
 | `true` | `null` | the whole segment was read and is clear |
 | `false` | `null` | nothing is known; `Reason` says why |
 
@@ -272,7 +279,7 @@ query budget. Requests without exclusions continue to check origins normally.
 
 The default `RequiredCoverage` is `FullClearance`. `BodyPlacementCoverage.Sampled` checks entity origins as well as five support rays and five headroom rays. The centre and four corners each need a voxel floor within 0.5 m. A prop alone cannot supply voxel support. The full voxel check reads every loaded half-metre cell touched by the body. A saturated read, unloaded page or world change can leave this coverage incomplete. The native shape query can detect an intersecting prop even when its origin lies outside the body.
 
-An empty physics query requires independent evidence about the streamed terrain, scene cells and shape registration. `ColliderResidencyUnverified` means the required region could not be shown resident. `ColliderRegistrationUnverified` means the game has loaded the region but the build lacks qualification for the source of every intersecting shape. Either result withholds `EntityColliders` and the full candidate. A successful whole-voxel check still appears in `Coverage`. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
+An empty physics query still requires the touched terrain tiles and scene chunks to stay resident before and after the check: `ColliderResidencyUnverified` withholds `EntityColliders` and the full candidate (while a successful whole-voxel check still appears in `Coverage`). Once residency holds and the engine's physics overlap finds no contact, `EntityColliders` and the full candidate now succeed with `Reason` set to `RegisteredCollidersOnly` (not yet seen in a real game for public mod callers). That note reminds callers what registered-only physics can miss: a shape whose entity originates in an unloaded neighbouring scene part, or an entity born on the same step whose collider registers on the next step (`docs/re/collider-registration.md`). Ask again a step later (`RevalidateBodyPlacement`) if a just-spawned or newly streamed body matters. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
 ten rays from the shared ray budget. All callers share one origin scan and, independently, one volume check per step. Since 0.2.0-dev.33.28 Kiln's own rider recovery has a volume check of its own beside it, so a rescue and a landing don't wait for each other.
@@ -294,7 +301,8 @@ after a change or delay and at the actual placement boundary. A sampled candidat
 ## Paths
 
 `Queries.RequestPath`, `FindPath` and `CanReach` ask the game's own path search (the one its creatures use) for a
-**walking** route between two points at most 200 m apart. Nothing is moved: the answer is a copy of the route's points
+**walking** route between two points at most 200 m apart (`Queries.MaxPathDistance`). Longer single-shot routes are not
+built in this version: walk longer trips in legs of at most 200 m. Nothing is moved: the answer is a copy of the route's points
 as they were at the step the game answered. It arrives some server steps later (four to six observed for a short walk).
 The native queue no longer imposes an implicit deadline (0.2.0-dev.32.23, mod API 0.2.47); cancel managed requests when their
 answer is no longer needed. Older native runtimes time out after both 10 seconds and 150 server steps.
@@ -342,7 +350,8 @@ while the request waits, the request ends `OwnerGone`.
 not `Ok` for everything else: "not known" is not "no".
 
 **Limits.** The native 8-per-owner/32-global and 8-creates-per-step policies are removed (0.2.0-dev.32.23, mod API 0.2.47).
-The unchanged managed wrapper still normalizes requests to 200 m, 16 m clearance and 65535 iterations. Its legacy
+The managed wrapper keeps `Queries.MaxPathDistance = 200` m (longer single-shot routes are not built in this version;
+split longer trips into legs of at most 200 m), 16 m clearance and 65535 iterations. Its legacy
 polling contract retains a 4096-point TRUNCATED answer, rather than treating a long result as a broken service;
 extended native consumers can read the whole route. The space a route needs is `HorizontalSpace` and `VerticalSpace`, in metres as the game's
 query takes them (0.5 and 2 by default). `PathQueryChangedEvent` follows each request (`Created -> Queued`,
@@ -369,8 +378,8 @@ The server's water simulation, read only: is this point under water, and how dee
 | `Queries.WaterDepth(at, maxRise = 4)` | whether `at` is under water and how far the water reaches above it, looked up to `maxRise` metres (nonnegative and within the game coordinate range) |
 | `Queries.WaterArea(center, halfExtent, spacing, maxRise = 0)` | the same over a square grid round `center` at the centre's height, row by row along X then Z, as many points as one .NET array can hold; it stops at the first refusal and keeps the points read before it |
 
-The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, about 2 cm
-steps: 0.25 m steps, the last one halved four times). `SurfaceFound` false with `Wet` and a rise means the water goes
+The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, lower bound
+in ~1 mm steps: 0.25 m steps, the last one halved eight times). `SurfaceFound` false with `Wet` and a rise means the water goes
 on above the rise (`Depth` is the rise). `Depth` is 0 when dry or with no rise. The old `MaxWaterRise` and `MaxWaterPoints` constants are obsolete and no longer enforced. There is **no flow**: nothing in the code
 Kiln follows reads the water's direction or speed, so Kiln reports none.
 
@@ -552,6 +561,36 @@ ball of 4 m over 64 m half a million, which is no question for every frame).
 **How.** Native table `kiln.queries.cells` v1 (`services/kiln_queries.h`), a second table of kiln.queries: it reads
 through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own
 readers take), asks whether a tile is loaded first, and writes nothing. A fault turns `queries.cells` off for the process.
+
+### The cells themselves, and what is loaded (since 1.0)
+
+`Queries.ReadCells` gives the half-metre cells of a box (at most 128 a side, 64 m) for a mod with its own idea of the
+ground: a free place to put somebody, a slice for its own picture of a cave, where a material lies. All or nothing: with
+one cell of the box not loaded the answer is `NotLoaded` and there are no cells.
+
+`Queries.IsAreaLoaded(world, center, radius)` says whether the ground of a square is there, without copying a cell: true,
+false, or **null when that can't be known** (the world is not there, the square leaves the world, `queries.cells` is off).
+
+```csharp
+// Wait for the ground round the goal, then find the first free cell above its lowest one.
+if (!Capabilities.Is("queries.cells")) return;
+if (Queries.IsAreaLoaded(WorldKind.Client, goal, radius: 8) != true) return; // not yet, or not known: ask again later
+var cells = Queries.ReadCells(WorldKind.Client, goal with { Y = goal.Y - 2 }, 1, 16, 1);
+if (!cells.Ok) return;
+for (var y = 0; y < cells.SizeY; y++)
+    if ((cells[0, y, 0] & 0xff) == 0) // the low byte is the material, 0 is nothing
+    {
+        Mark(cells.Origin with { Y = cells.Origin.Y + y * cells.CellSize });
+        break;
+    }
+```
+
+A cell is the material in the low byte (1 to 127 terrain, 128 and up a building's block) and how full it is in the high
+byte; `cells[x, y, z]` counts from `Origin`, the low corner of the first cell. Nothing is kept between calls and the cost
+grows with the box: each answer is two bytes of new memory for each cell, 4 MB for the largest, and while a box is read
+other questions about the same world's cells wait (`GroundHeight` and `ShapeCast` too, also another mod's). So read a large
+box in slices over several frames. How long the largest takes in a running game has not been measured. On a player joined to someone else's server both answer from what that player's own game has streamed
+in: a far place is not loaded there, which says nothing about what the server has. The server needs no mod for it.
 
 ## The playable area and the shroud (kiln#142 G2)
 
@@ -736,6 +775,78 @@ and also when `queries.crops` is off and Kiln cannot tell.
 Make a `CropResult` (`new CropResult(entity, CropPart.Stage, null) { Crop = root, Stage = stage, StageLevel = 3 }`) and a
 `CropStageEvent` (`new CropStageEvent(result, CropStageCause.Grew)`) to call your handler.
 
+## Colliders and props (since 1.0)
+
+`Queries.CollidersInBox`, `Queries.CollidersInSphere`, `Queries.PropsInBox` and `Queries.PropsInSphere` query the game's
+own broad-phase physics scene instead of scanning every loaded entity in the world. Their cost scales with the colliders
+overlapping the queried region rather than total world population, unlike `Queries.EntitiesInSphere` /
+`Queries.EntitiesInBox` (which walk every loaded entity's origin) and `Build.PropsOverlapping` (which inspects prop
+bounds across the loaded world). Those older calls keep their exact meaning.
+For the props a straight line passes through, see
+[`Build.RaycastProps`](prop-geometry-and-attachments.md#a-line-against-props-since-10).
+
+```csharp
+if (!Capabilities.Is("queries.collider_volume")) return;
+var near = Queries.PropsInSphere(center, radius: 8.0);
+if (near.Ok)
+    foreach (var prop in near.Entities)
+        Log.Info($"prop {prop}");
+```
+
+- **Box vs sphere.** `CollidersInBox` and `PropsInBox` test a closed axis-aligned box (`center` and `halfExtents`, each
+  axis from 0 to `Queries.MaxColliderExtent` = 256 m). `CollidersInSphere` and `PropsInSphere` query the enclosing box
+  in the broad phase and filter overlapping candidates by distance to `center` (radius from 0 to `Queries.MaxColliderExtent`),
+  sorted nearest first and capped at `max` (1 to 4096). `Truncated` is true when more entities matched than `max` or
+  the native scratch buffer held.
+- **`PropsIn*` vs `CollidersIn*`.** `CollidersIn*` returns every entity with a registered collider in the region,
+  including creatures and players. `PropsIn*` resolves multi-part collider hits to their root prop once and omits
+  players (`EntityId.IsPlayer`), creatures, NPCs, pickups (`TemplateKind`) and entities carrying `Movement` or `Faction`
+  (traps, nests, training dummies).
+- **Registered-collider scope.** Only entities that register a physics collider in the server's physics scene appear
+  here. Non-colliding decorative entities, triggers and unloaded regions are not returned; use `EntitiesInSphere` /
+  `EntitiesInBox` when you need origin-based discovery regardless of colliders.
+- **Dense bases and scratch truncation.** The native broad-phase scratch buffer starts at 1,024 contacts and grows to
+  4,096 and up to **16,384 contacts** on the tick thread. In an exceptionally dense base that exceeds 16,384 overlapping
+  contacts in one queried box, `kiln.queries` logs one warning per server session and returns partial results with
+  `Ok = true`, `Reason = null` and `Truncated = true`.
+- **Entities dying during iteration.** `Entities` is a snapshot captured during the call. Destroying or killing entities
+  while iterating over `result.Entities` never invalidates the loop; check `World.Exists(entity)` before acting on an
+  entity that an earlier iteration may have removed.
+- **Thread, callers, budget and older runtimes.** Server tick thread only, outside world programs, wrap stages and
+  system hooks (same rule as rays). Any live mod (and Kiln's own server services) may call them; a late call from a mod
+  that already unloaded returns `Ok = false`, `Reason = "OwnerRetired"` without throwing. Uses no voxel rays; charges
+  the caller's Gate frame budget for the number of overlapping collider entities examined (minimum 1), refusing with
+  `Ok = false`, `Reason = "FrameBudget"` if exceeded. Server-only, so vanilla and 0.2.0-dev.33.x clients are unaffected.
+  On an older native `kiln.queries` (table size below 232 bytes) or a build where `queries.collider_volume` is off, the
+  calls throw `KilnUnavailableException` naming `queries.collider_volume`. Verified by native and managed unit tests;
+  dense-base live server profiling has not been run yet.
+
+## Entities with a component (since 1.0)
+
+A mod that asks which creatures are near a point, again and again, wants only a few of the entities there.
+`Queries.EntitiesInSphere` reads the position of every entity in the world, which takes milliseconds in a wood.
+`Queries.EntitiesInSphereWith` starts from the entities that have one component and reads only theirs.
+
+```csharp
+if (!Capabilities.Is("queries.overlap_origins")) return;
+var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
+if (near.Ok)
+    foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
+        Log.Info($"near: {mover}");
+```
+
+- **The same answer** as `EntitiesInSphere` with the others left out: the same order, `exclude`, `max`, `Total` and
+  `Truncated`.
+- **The component** is one the entity itself has, named as for `World.Find` (`"Movement"` is `keen::ecs::Movement`).
+  What only its template lists doesn't count, as with `World.Has`. A name the world doesn't know gives an empty list,
+  so check the spelling.
+- **Cost.** One pass over the game's entity map to find who has the component, then a position read for each of those
+  only. The pass was measured at 0.43 ms for 2,800 entities, a one-time check included; the whole call has not been timed
+  in a wood in the game yet. Your mod's Gate frame budget is charged one read for each position.
+- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A late call from a mod that already unloaded
+  returns `Ok = false`, `Reason = "OwnerRetired"`. A sphere only. Players need nothing new. A `kiln.queries` older than
+  1.0 throws `KilnUnavailableException`.
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -751,6 +862,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
 | `queries.shroud`, `queries.playable_bounds` | the game's shroud sampler and reset-box setter resolved: `ShroudAt`, `PlayableBounds` |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
+| `queries.collider_volume` | since 1.0: broad-phase physics collider and prop overlap queries (`CollidersInBox`, `CollidersInSphere`, `PropsInBox`, `PropsInSphere`) and the collider phase of `CheckBodyPlacement`; requires the qualified physics scene query on this build |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |
 | `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
@@ -792,6 +904,14 @@ written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a 
 `refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
 world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
 ([Who used it](#who-used-it-since-10)).
+Since 1.0 also `colliders_by(owner, &request, out, capacity, &result)` at offset 224 (table size 232): queries the
+server's broad-phase physics scene for unique entities whose colliders overlap the box or sphere in
+`KilnQueryEntityRequest` (extents at most `KILN_QUERY_COLLIDER_MAX_EXTENT` = 256 m), writing ids into `out` sorted
+nearest first and counts/status into `KilnQueryEntityResult`. Tick thread, outside programs; requires
+`queries.collider_volume` ([Colliders and props](#colliders-and-props-since-10)).
+Since 1.0 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
+`entities_by` over the entities that have the per-entity component `component`
+([Entities with a component](#entities-with-a-component-since-10)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)

@@ -12,7 +12,9 @@
 // test plugs a wired DualSense into a controller slot (PlugDualSense) and plays its touchpad (Touch), and the samples follow
 // native/services/ui/dualsense.h's Feed: one per change, edges never merged, a release flagged RESET at a focus loss, a
 // world change and an unplug, with held clicks suppressed until release on the same port. Reconnecting starts fresh.
-// Its rumble slots answer UNAVAILABLE (no motors).
+// Its rumble slots answer UNAVAILABLE (no motors), and so do the trigger effects a mod sets. The trigger effect
+// that the game requests is modelled (1.0.0, issue 401; native/services/ui/game_triggers.h): changes are recorded only while
+// there is a listener.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -46,20 +48,38 @@ internal sealed class UiInputFakeState
     public readonly List<UiNative.TouchSample> Samples = [];  // the last 256, as kiln.ui.input keeps
     public ulong Seq, DroppedUpto;
 
+    // the trigger effect that the game requests, and its recorded changes (the last 64, as kiln.ui.input keeps)
+    public (uint Effect, uint Setting) GameTrigger = (0, 1);
+    public readonly List<UiNative.GameTrigger> GameTriggerChanges = [];
+    public ulong GameTriggerSeq;
+
     public static uint Id(uint vk, int controller) => (vk & 0xFFFF) | ((uint)controller << 16);
+
+    // input shares (GameInput.Share), oldest first
+    public sealed class Share
+    {
+        public ulong Handle, Owner;
+        public UiNative.Share Values;  // Why is not kept here: the pointer is the call's
+        public string Why = "";
+        public nint End, User;
+        public long Taken;
+    }
+
+    public readonly List<Share> Shares = [];
 }
 
 internal sealed unsafe class UiInputFake : IKitFake
 {
     public const string Service = "kiln.ui.input";
     public const string OwnedRow = "ui.input.owned", PadRow = "ui.input.pad_state", TouchRow = "ui.pad_touch";
-    public const int TouchKept = 256;
+    public const int TouchKept = 256, GameTriggersKept = 64;
     public const uint Keys = 1, Mouse = 2, Pointer = 4, Pad = 8;
 
     private static UiNative.InputTable* _table;
     // process-wide, as in the service: subscriptions are a mod's, a handle is never used twice
     private static readonly object Shared = new();
     private static readonly List<(ulong Handle, uint Sources, nint Fn, nint User)> Subs = [];
+    private static readonly HashSet<ulong> GameTriggerListeners = [];  // game_trigger_listen's handles
     private static ulong _nextHandle = 0x5100;
     // the press being offered on this thread, so that a disown inside its own call gives it up once taken (input_own.cpp)
     [ThreadStatic] private static (ulong Sub, uint Id, bool Disowned) _offering;
@@ -72,7 +92,7 @@ internal sealed unsafe class UiInputFake : IKitFake
         {
             var t = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));  // process lifetime
             // the whole table (0.2.0-dev.33.3): the v1 functions, rumble slots that answer UNAVAILABLE (no motors here) and the
-            // touchpad
+            // touchpad; since 1.0.0 the trigger slots
             t->Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 };
             t->SubscribeOwned = &SubscribeOwned;
             t->Unsubscribe = &Unsubscribe;
@@ -87,12 +107,26 @@ internal sealed unsafe class UiInputFake : IKitFake
             t->GameRumble = &GameRumble;
             t->TouchStatusFn = &TouchStatusOf;
             t->TouchRead = &TouchRead;
+            t->ShareTake = &ShareTake;
+            t->ShareSet = &ShareSet;
+            t->ShareEnd = &ShareEndOf;
+            t->ShareList = &ShareList;
+            t->ShareMovement = &ShareMovement;
+            t->TriggerPlay = &TriggerPlay;
+            t->TriggerGet = &TriggerGet;
+            t->TriggerStop = &TriggerStop;
+            t->TriggerStopOwner = &TriggerStopOwner;
+            t->TriggerStateFn = &TriggerStateOf;
+            t->GameTriggerListen = &GameTriggerListen;
+            t->GameTriggerUnlisten = &GameTriggerUnlisten;
+            t->GameTriggerRead = &GameTriggerRead;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OwnedRow, PadRow]);
+        FakeTables.Features([OwnedRow, PadRow, PadTriggers.GameCapability]);
         FakeTables.Session(TouchRow, false, "no wired DualSense connected");
         FakeTables.Offline(PadRumble.UsbCapability, "the test kit has no motors");
+        FakeTables.Offline(PadTriggers.UsbCapability, "the test kit has no triggers");
     }
 
     internal static void RefreshTouch(KilnHarness harness)
@@ -107,32 +141,39 @@ internal sealed unsafe class UiInputFake : IKitFake
     // a mod of an earlier harness has retired: its subscriptions went with it; a harness starts with no press held
     public void Start(KilnHarness harness)
     {
-        lock (Shared) Subs.Clear();
+        GameTriggerPump.ResetForTests(manualTick: true);
+        lock (Shared) { Subs.Clear(); GameTriggerListeners.Clear(); }
         PadTouchPump.ResetForTests(manualTick: true);  // its touch samples are numbered from 1 again
         RefreshTouch(harness);
     }
 
-    public void BeforeStep(KilnHarness harness, ulong step) { }
+    // the client step that asks each share's Update for its values
+    public void BeforeStep(KilnHarness harness, ulong step) => GameInputShare.RunUpdates();
 
     public void End(KilnHarness harness)
     {
-        lock (Shared) Subs.Clear();
+        GameTriggerPump.ResetForTests();
+        lock (Shared) { Subs.Clear(); GameTriggerListeners.Clear(); }
         PadTouchPump.ResetForTests();
         FakeTables.Session(TouchRow, false, "no wired DualSense connected");
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
         rows.Add(new CoverageRow("Owned key, mouse and controller presses; the controllers' view", CoverageKind.RecordingFake,
-            [Service, OwnedRow, PadRow, TouchRow],
+            [Service, OwnedRow, PadRow, TouchRow, PadTriggers.GameCapability],
             "KeyInput.Listen with KeyListenFlags.Own (and Pointer, Mouse, Pad) and PadInput on the kit's kiln.ui.input: a test " +
             "plays presses (KilnHarness.Input.Down, Repeat, Up), a focus loss, a world change and a press the game saw after all " +
             "(Leak), and reads what reached the game (Game) and Kiln's other key handlers (Others); the ownership rules are the " +
             "native ones (native/services/ui/tests/own_parity.json runs on both). SetPad and Unplug set what the game's last " +
-            "poll of a controller read. PlugDualSense, Touch and UnplugDualSense play a wired DualSense's touchpad for " +
-            "PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
-            "focus loss, a world change and an unplug. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
+            "poll of a controller read, and SetDualSense the same for a wired DualSense. PlugDualSense, Touch and " +
+            "UnplugDualSense play a wired DualSense's touchpad for PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
+            "focus loss, a world change and an unplug. GameInput.Share and GameInput.Shares (since 1.0; a client-side " +
+            "harness, a server one takes nothing): who wins and the filters as listed, each kiln.Step() asks every share's " +
+            "Update, and KilnHarness.Input.EndShares, FocusLost and WorldChange play the game's ends; what the game reads " +
+            "under a share is not modelled. SetGameTrigger sets the trigger effect that the game requests, for " +
+            "PadTriggers.OnGameEffect. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
             "key and Escape ahead of the owners, the key subscribers' and bindings' own answers (Others take nothing), the " +
-            "cursor, the DualSense's HID reports, its rumble, the merging of moves not read yet and the quiet while the game " +
+            "cursor, the DualSense's HID reports, its rumble, the trigger effects a mod sets, the merging of moves not read yet and the quiet while the game " +
             "window is in the back."));
 
     internal static UiInputFakeState? State =>
@@ -259,8 +300,137 @@ internal sealed unsafe class UiInputFake : IKitFake
         return keep;
     }
 
+    // ---- input shares (1.0): who holds what and the ends; the game's side of a share is not modelled ----
+
+    private const uint ShareSticksAndTriggers = 1 | 2 | 4 | 8, SharePad = 32, ShareMouse = 64, ShareMove = 128;
+    private static ulong _nextShare = 0x7100;
+
+    /// <summary>Ends the shares <paramref name="why"/> (kiln_ui_input.h KILN_UI_SHARE_END_*) ends and tells them.</summary>
+    internal static void EndShares(KilnHarness harness, uint why)
+    {
+        var st = KitFakes.State<UiInputFakeState>(harness);
+        List<UiInputFakeState.Share> ended;
+        lock (st.Lock)
+        {
+            ended = why switch
+            {
+                3 => st.Shares.Where(s => (s.Values.What & (SharePad | ShareMouse)) != 0).ToList(),
+                5 => st.Shares.Where(s => (s.Values.What & ShareMouse) != 0).TakeLast(1).ToList(),
+                6 => st.Shares.Where(s => (s.Values.What & SharePad) != 0).TakeLast(1).ToList(),
+                _ => [.. st.Shares],
+            };
+            st.Shares.RemoveAll(ended.Contains);
+        }
+        foreach (var s in ended)
+            if (s.End != 0) ((delegate* unmanaged[Cdecl]<ulong, uint, void*, void>)s.End)(s.Handle, why, (void*)s.User);
+    }
+
+    private static bool Valid(UiNative.Share* s) => s != null && s->Size >= (uint)sizeof(UiNative.Share) && s->What != 0 &&
+                                                    (s->What & ~255u) == 0 && s->Reserved == 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareTake(ulong owner, UiNative.Share* values, delegate* unmanaged[Cdecl]<ulong, uint, void*, void> end,
+                                 void* user, ulong* out_)
+    {
+        if (out_ != null) *out_ = 0;
+        if (!Valid(values) || out_ == null) return FakeTables.InvalidArgument;
+        // as the native side: a server has no input to share
+        if (KitBackend.Instance.Harness is { Options.Side: HarnessSide.DedicatedServer }) return FakeTables.Unavailable;
+        if (State is not { } st) return FakeTables.Unavailable;
+        var share = new UiInputFakeState.Share
+        {
+            Owner = owner,
+            Values = *values,
+            Why = values->Why.Len == 0 ? "" : System.Text.Encoding.UTF8.GetString(values->Why.Ptr, (int)Math.Min(values->Why.Len, 63)),
+            End = (nint)end,
+            User = (nint)user,
+            Taken = Environment.TickCount64,
+        };
+        share.Values.Why = default;
+        lock (st.Lock)
+        {
+            share.Handle = ++_nextShare;
+            st.Shares.Add(share);
+        }
+        *out_ = share.Handle;
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareSet(ulong handle, UiNative.Share* values)
+    {
+        if (!Valid(values)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.Unavailable;
+        lock (st.Lock)
+        {
+            if (st.Shares.Find(s => s.Handle == handle) is not { } share) return FakeTables.NotFound;
+            share.Values = *values;
+            share.Values.Why = default;
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareEndOf(ulong handle)
+    {
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock) return st.Shares.RemoveAll(s => s.Handle == handle) > 0 ? FakeTables.Ok : FakeTables.NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareList(UiNative.ShareInfo* items, uint itemSize, uint cap, uint* count)
+    {
+        if (count == null || (items == null && cap != 0) || (items != null && itemSize < (uint)sizeof(UiNative.ShareInfo)))
+            return FakeTables.InvalidArgument;
+        *count = 0;
+        if (State is not { } st) return FakeTables.Ok;
+        lock (st.Lock)
+        {
+            *count = (uint)st.Shares.Count;
+            // per channel the newest decides; a whole pad is above every stick and trigger
+            var deciding = new uint[st.Shares.Count];
+            uint taken = st.Shares.Any(s => (s.Values.What & SharePad) != 0) ? ShareSticksAndTriggers : 0u;
+            for (var i = st.Shares.Count - 1; i >= 0; i--)
+            {
+                deciding[i] = st.Shares[i].Values.What & ~taken;
+                taken |= st.Shares[i].Values.What;
+            }
+            for (var i = 0; i < st.Shares.Count && i < cap; i++)
+            {
+                var s = st.Shares[i];
+                var v = s.Values;
+                var info = (UiNative.ShareInfo*)((byte*)items + i * itemSize);
+                *info = new UiNative.ShareInfo
+                {
+                    Size = (uint)sizeof(UiNative.ShareInfo), What = v.What, Deciding = deciding[i], Handle = s.Handle, Owner = s.Owner,
+                    LeftX = v.LeftX, LeftY = v.LeftY, RightX = v.RightX, RightY = v.RightY, LeftTrigger = v.LeftTrigger,
+                    RightTrigger = v.RightTrigger, MouseLook = v.MouseLook, MoveX = v.MoveX, MoveY = v.MoveY,
+                    AgeMs = (ulong)Math.Max(0, Environment.TickCount64 - s.Taken),
+                };
+                var bytes = System.Text.Encoding.UTF8.GetBytes(s.Why);
+                for (var b = 0; b < bytes.Length && b < 63; b++) info->Why[b] = bytes[b];
+            }
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareMovement(float* xy)
+    {
+        if (xy == null) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (st.Shares.LastOrDefault(s => (s.Values.What & ShareMove) != 0) is not { } share) return FakeTables.NotFound;
+            xy[0] = share.Values.MoveX;
+            xy[1] = share.Values.MoveY;
+        }
+        return FakeTables.Ok;
+    }
+
     internal static void FocusLost(KilnHarness harness)
     {
+        EndShares(harness, 1);
         var st = KitFakes.State<UiInputFakeState>(harness);
         var notes = new List<(ulong, UiNative.OwnedInput)>();
         lock (st.Lock)
@@ -277,11 +447,22 @@ internal sealed unsafe class UiInputFake : IKitFake
 
     internal static void WorldChange(KilnHarness harness)
     {
+        EndShares(harness, 2);
         var st = KitFakes.State<UiInputFakeState>(harness);
         var notes = new List<(ulong, UiNative.OwnedInput)>();
+        bool listening;
+        lock (Shared) listening = GameTriggerListeners.Count != 0;
         lock (st.Lock)
         {
             st.Generation++;
+            if (st.GameTrigger.Effect != 0)
+            {
+                st.GameTrigger = (0, st.GameTrigger.Setting);
+                if (listening) RecordGameTrigger(st, st.GameTrigger);
+            }
+            // As in GameRequests.world, retain the last state without inventing another release.
+            if (!listening) st.GameTriggerChanges.Clear();
+            else if (st.GameTriggerChanges.Count > 1) st.GameTriggerChanges.RemoveRange(0, st.GameTriggerChanges.Count - 1);
             foreach (var (id, c) in st.Claims.OrderBy(p => p.Key))
                 if (!c.Orphan && c.Gen != st.Generation)
                 {
@@ -290,6 +471,7 @@ internal sealed unsafe class UiInputFake : IKitFake
                 }
         }
         Deliver(notes);
+        if (listening) GameTriggerPump.Pump();
     }
 
     internal static void Leak(KilnHarness harness, uint vk, int controller)
@@ -478,6 +660,99 @@ internal sealed unsafe class UiInputFake : IKitFake
             }
         *written = n;
         return FakeTables.Ok;
+    }
+
+    // ---- adaptive triggers (1.0.0): the kit has no triggers; a test sets the effect that the game requests ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TriggerPlay(ulong owner, UiNative.Trigger* t, ulong* handle)
+    {
+        if (handle != null) *handle = 0;
+        return t == null || handle == null ? FakeTables.InvalidArgument : FakeTables.Unavailable;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TriggerStop(ulong handle) => FakeTables.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TriggerGet(ulong handle, UiNative.Trigger* request) =>
+        request == null || request->Size < (uint)sizeof(UiNative.Trigger) ? FakeTables.InvalidArgument : FakeTables.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint TriggerStopOwner(ulong owner) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TriggerStateOf(uint controller, UiNative.TriggerState* out_) =>
+        out_ == null || out_->Size < (uint)sizeof(UiNative.TriggerState) || controller > 3
+            ? FakeTables.InvalidArgument : FakeTables.Unavailable;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GameTriggerListen(ulong owner, ulong* handle)
+    {
+        if (handle == null) return FakeTables.InvalidArgument;
+        *handle = 0;
+        if (FakeTables.Off(PadTriggers.GameCapability) || State is not { } st) return FakeTables.Unavailable;
+        bool first;
+        lock (Shared)
+        {
+            first = GameTriggerListeners.Count == 0;
+            GameTriggerListeners.Add(*handle = ++_nextHandle);
+        }
+        // As in the game: the first request after a listener comes is recorded, even without a change.
+        if (first) lock (st.Lock) RecordGameTrigger(st, st.GameTrigger);
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GameTriggerUnlisten(ulong handle)
+    {
+        lock (Shared) return GameTriggerListeners.Remove(handle) ? FakeTables.Ok : FakeTables.NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GameTriggerRead(ulong after, UiNative.GameTrigger* out_, uint itemSize, uint cap, uint* written)
+    {
+        if (written == null) return FakeTables.InvalidArgument;
+        *written = 0;
+        if ((out_ == null && cap > 0) || itemSize < (uint)sizeof(UiNative.GameTrigger)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.Ok;
+        uint n = 0;
+        lock (st.Lock)
+            foreach (var w in st.GameTriggerChanges)
+            {
+                if (n >= cap) break;
+                if (w.Seq <= after) continue;
+                var copy = w;
+                if (n == 0 && w.Seq > after + 1) copy.Flags |= UiNative.GameTriggerGap;
+                *(UiNative.GameTrigger*)((byte*)out_ + (nuint)n * itemSize) = copy;
+                ++n;
+            }
+        *written = n;
+        return FakeTables.Ok;
+    }
+
+    /// <summary>The game requests this effect from now on (HarnessInput.SetGameTrigger).</summary>
+    internal static void SetGameTrigger(UiInputFakeState st, uint effect, uint setting)
+    {
+        bool listening;
+        lock (Shared) listening = GameTriggerListeners.Count != 0;
+        lock (st.Lock)
+        {
+            if (st.GameTrigger == (effect, setting)) return;
+            st.GameTrigger = (effect, setting);
+            if (listening) RecordGameTrigger(st, st.GameTrigger);
+        }
+    }
+
+    // Call under st.Lock.
+    private static void RecordGameTrigger(UiInputFakeState st, (uint Effect, uint Setting) trigger)
+    {
+        if (st.GameTriggerChanges.Count >= GameTriggersKept) st.GameTriggerChanges.RemoveAt(0);
+        st.GameTriggerChanges.Add(new UiNative.GameTrigger
+        {
+            Size = (uint)sizeof(UiNative.GameTrigger), Effect = trigger.Effect, Setting = trigger.Setting, Seq = ++st.GameTriggerSeq,
+            TimeMs = (ulong)Environment.TickCount64,
+        });
     }
 
     // One report of the touchpad at controller (dualsense.h Feed.report with the game window in front); true when it was

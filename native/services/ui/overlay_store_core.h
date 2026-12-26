@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -202,6 +203,7 @@ private:
     std::map<Hash, uint64_t> by_hash_;
     std::unordered_map<uint64_t, Texture> textures_;
     std::unordered_map<uint64_t, Handle> handles_;
+    std::set<KilnOwner> oversized_warned_;
     uint64_t next_id_ = 0;
     uint64_t white_ = 0;  // the built-in 1x1 white texture: plain colour, and what a slot shows once its image is gone
 
@@ -214,7 +216,7 @@ private:
     std::vector<SlotWait> waiting_slots_;
     uint32_t slots_ = 0;
     uint64_t full_until_ = 0, no_image_until_ = 0;
-    bool full_ = false, full_said_ = false, no_image_said_ = false, too_large_said_ = false, no_copy_said_ = false;
+    bool full_ = false, full_said_ = false, no_image_said_ = false, too_large_said_ = false, no_copy_said_ = false, no_memory_said_ = false;
     uint32_t copies_failed_ = 0;  // frames in a row in which no image found room
 
     Frame frame_{};

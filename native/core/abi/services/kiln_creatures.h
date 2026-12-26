@@ -91,7 +91,11 @@ enum {
                                   chasing a target farther than this from homeZonePosition. Per entity and optional: the
                                   game's spawners give it to their creatures and Kiln to a villager's combat body;
                                   KILN_ERR_UNAVAILABLE for a creature without it. Older cores answer INVALID_ARGUMENT */
-    KILN_CF_COUNT = 15,
+    KILN_CF_TOP_SPEED = 15,    /* number (m/s, >= 0): the fastest it goes over the ground: its sprint is this, and no other
+                                  speed is above it (KILN_CF_SPEED multiplies the result). Kept in a jump. get: -1 when no
+                                  owner set one. An owner's layer only (set with owner 0: INVALID_ARGUMENT); every layer
+                                  goes when the creature dies. Older cores answer INVALID_ARGUMENT (since 1.0) */
+    KILN_CF_COUNT = 16,
 };
 
 typedef struct KilnCreatureValue {
@@ -418,6 +422,58 @@ typedef struct KilnCreatureScreenGraph {
     uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
+/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since 1.0; capability
+ * creatures.animation_time). "Clip" is what the game's graph nodes RelevantAnimTimeRatio look at: from the graph's root
+ * through layers (their base), containers, cached poses, choices and state machines (the state they are in) to the first
+ * clip or number blend (docs/re/animation-graph-time.md). */
+#define KILN_CLIP_TIME_UNKNOWN 0u     /* never answered by a call */
+#define KILN_CLIP_TIME_KNOWN 1u       /* share, node and flags say where it is */
+#define KILN_CLIP_TIME_NO_CREATURE 2u /* no such entity in this world, or no such world */
+#define KILN_CLIP_TIME_NO_GRAPH 3u    /* it has no animation graph, or the graph's data is not loaded */
+#define KILN_CLIP_TIME_NOT_RUN_YET 4u /* its graph was not evaluated yet (the first step after a spawn) */
+#define KILN_CLIP_TIME_NO_CLIP 5u     /* what plays has no clip to be far into: an empty pose, a still one, a bare transition */
+#define KILN_CLIP_TIME_INSIDE_STEP 6u /* asked from inside the world's step (a program or wrap), or while its graph was evaluated */
+#define KILN_CLIP_TIME_UNREADABLE 7u  /* a check failed; kiln.log names it once */
+#define KILN_CLIP_TIME_UNAVAILABLE 8u /* this build or this process cannot (the capability row says why) */
+#define KILN_CLIP_TIME_F_LOOPS 1u  /* at its end it begins again */
+#define KILN_CLIP_TIME_F_FADING 2u /* a state machine on the way is in a transition: this is the incoming state's */
+#define KILN_CLIP_TIME_F_LENGTH 4u /* `length` is known */
+typedef struct KilnCreatureClipTime {
+    uint32_t size;   /*  0  in: sizeof(KilnCreatureClipTime) */
+    uint32_t status; /*  4  KILN_CLIP_TIME_* */
+    float share;     /*  8  how far into the clip, 0 to 1; a number blend's, of the blend as a whole. 0 unless KNOWN */
+    float length;    /* 12  seconds it takes at speed 1 (a blend: its items' lengths mixed); 0 without F_LENGTH */
+    uint32_t state;  /* 16  the state id the graph is asked for; 0: none, or not read */
+    uint32_t node;   /* 20  the graph's id of the clip or blend that counts; 0 unless KNOWN */
+    uint32_t flags;  /* 24  KILN_CLIP_TIME_F_* */
+} KilnCreatureClipTime; /* 28 bytes */
+
+/* Noise event emission & heard-noise readback (since 1.0, kiln#425). */
+#define KILN_NOISE_SNEAKING 1u /* bit 0 of KilnCreatureNoiseRequest.flags: NoiseEventFlag::IsSneaking */
+typedef struct KilnCreatureNoiseRequest {
+    uint32_t size;     /*  0  in: sizeof(KilnCreatureNoiseRequest) */
+    KilnEntity source; /*  4  who made the noise (0 = anonymous; sender tags copied from EntityTagContainer if present) */
+    KilnVec3 position; /*  8  world position in metres */
+    float range;       /* 32  audible range in metres (> 0, finite) */
+    float awareness;   /* 36  awareness added to listeners (>= 0, finite; game default 0.1f) */
+    uint32_t flags;    /* 40  KILN_NOISE_* */
+    uint32_t reserved; /* 44  must be 0 */
+} KilnCreatureNoiseRequest; /* 48 bytes */
+
+#define KILN_CREATURE_NOISE_HEARD 1u            /* creature has heard at least one noise */
+#define KILN_CREATURE_NOISE_LATEST_SUSPICION 2u /* noise is the most recent suspicious event in awarenessData */
+#define KILN_CREATURE_NOISE_HAS_REACT_POS 4u    /* react_position is non-zero */
+#define KILN_CREATURE_NOISE_SOURCE_GONE 8u      /* recorded noiseEntityId no longer exists (source returned as 0) */
+typedef struct KilnCreatureLastNoise {
+    uint32_t size;                /*  0  in: sizeof(KilnCreatureLastNoise) */
+    uint32_t flags;               /*  4  KILN_CREATURE_NOISE_* */
+    KilnEntity source;            /*  8  DynamicEnemy01BehaviorState.noiseEntityId (0 if anonymous, unset, or gone) */
+    uint32_t reserved;            /* 12  0 */
+    KilnVec3 position;            /* 16  DynamicEnemy01BehaviorState.lastNoisePosition (metres) */
+    KilnVec3 react_position;      /* 40  DynamicEnemy01BehaviorState.reactToNoisePosition (metres) */
+    int64_t last_suspicious_time; /* 64  DynamicEnemy01BehaviorState.awarenessData.lastSuspiciousPositionUpdate (ns) */
+} KilnCreatureLastNoise; /* 72 bytes */
+
 /* Animation state holds (appended: check header.size): per-owner animation graph state overrides for server-world
  * entities (used by VillagerCombat for downed poses). An After stage on locomotion_animation writes
  * ServerAnimationGraphInput.animationStateId (and bumps retriggerCount once per requested retrigger) strictly before
@@ -446,6 +502,90 @@ enum {
     KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
 };
 
+/* ---- since 1.0: joint-attached creature hit shapes (kiln.creatures table appended after graph_screen_get) ---- */
+typedef struct KilnHitShapePartDesc {
+    uint32_t size;          /*  0  set to sizeof(KilnHitShapePartDesc) */
+    KilnEntity part_entity; /*  4  spawned child collider entity */
+    uint16_t joint_index;   /*  8  skeleton joint index (0..65535) */
+    uint8_t enabled;        /* 10  initial enabled state (0 or 1) */
+    uint8_t reserved;       /* 11 */
+    float damage_factor;    /* 12  finite >= 0 (1.0 default) */
+    float rest_pos[3];      /* 16  model-space rest-pose fallback position (unscaled metres) */
+    float rest_rot[4];      /* 28  model-space rest-pose fallback quaternion x,y,z,w */
+    char name[64];          /* 44  optional NUL-terminated UTF-8 name (empty = unnamed) */
+} KilnHitShapePartDesc;     /* 108 bytes */
+
+typedef struct KilnHitShapePartState {
+    uint32_t size;          /*  0  set to sizeof(KilnHitShapePartState) */
+    KilnEntity part_entity; /*  4  child collider entity */
+    uint16_t joint_index;   /*  8  skeleton joint index */
+    uint8_t enabled;        /* 10  desired enabled state (0 or 1) */
+    uint8_t active;         /* 11  1 if part entity exists and its collider toggle is currently on */
+    float damage_factor;    /* 12  damage multiplier */
+    char name[64];          /* 16  NUL-terminated UTF-8 name (empty if unnamed) */
+} KilnHitShapePartState;    /* 80 bytes */
+
+typedef struct KilnHitShapesStatus {
+    uint32_t size;          /*  0  set to sizeof(KilnHitShapesStatus) */
+    uint8_t available;      /*  4  1: ExportJoints + handle lookup + ECS program ready */
+    uint8_t hook_installed; /*  5  1: ExportJoints after hook currently installed */
+    uint8_t reserved[2];    /*  6 */
+    uint32_t creatures;     /*  8  tracked creatures with custom hit shapes */
+    uint32_t parts;         /* 12  tracked child hit-shape entities */
+    uint64_t exports;       /* 16  custom joint export calls completed */
+} KilnHitShapesStatus;      /* 24 bytes */
+
+/* ---- circle orders (since 1.0) ----
+ * The game's enemy AI can fly (or walk) a creature round a circle (its Circling state), and a fight uses the same circle
+ * where the creature's template says so (the Young Dragon's does). A circle order writes that circle's values: the creature
+ * keeps its own AI, animations and attacks, and every player sees it, with Kiln or without. A flyer on the ground takes off
+ * first. A Combat feature layer (KILN_CF_FEATURES_ON, _OFF) set while an order holds fire counts from the order's end on. */
+enum {
+    KILN_CIRCLE_RADIUS = 1u,     /* `radius` is given; else the creature's own radius (its fight may change it) */
+    KILN_CIRCLE_HEIGHT = 2u,     /* `height` is given (metres above the centre); else its own */
+    KILN_CIRCLE_DIRECTION = 4u,  /* `direction` is given; else its own */
+    KILN_CIRCLE_HOLD_FIRE = 8u,  /* it leaves its fight (after the attack it is in) and starts none while ordered */
+};
+typedef struct KilnCreatureCircleOrder {
+    uint32_t size;
+    uint32_t flags;       /* KILN_CIRCLE_* */
+    KilnEntity around;    /* a living entity whose position is the centre, followed; 0: `center` */
+    uint32_t reserved;
+    KilnVec3 center;      /* metres; unused with `around` */
+    float radius;         /* metres, 0 or more */
+    float height;         /* metres above the centre */
+    uint32_t direction;   /* the game's two ways round: 0 left, 1 right */
+    uint32_t reserved2;
+} KilnCreatureCircleOrder;
+
+enum {
+    KILN_CIRCLE_PHASE_NONE = 0,     /* no order */
+    KILN_CIRCLE_PHASE_CIRCLING = 1, /* its AI is on the ordered circle */
+    KILN_CIRCLE_PHASE_FIGHTING = 2, /* it fights (no hold fire): the circle counts where its fight uses it */
+    KILN_CIRCLE_PHASE_WAITING = 3,  /* it can't now; `detail` says why */
+};
+enum {
+    KILN_CIRCLE_I_ORDERED = 1u,
+    KILN_CIRCLE_I_CIRCLING = 2u,          /* its AI is in the Circling state now, ordered or by itself */
+    KILN_CIRCLE_I_FLYING = 4u,
+    KILN_CIRCLE_I_FIGHT_USES_CIRCLE = 8u, /* its template fights from the circle */
+    KILN_CIRCLE_I_HOLD_FIRE = 16u,
+    KILN_CIRCLE_I_TARGET_LOST = 32u,      /* the one it circles is gone, for good: the last known place stays the centre */
+};
+typedef struct KilnCreatureCircleState {
+    uint32_t size;
+    uint32_t flags;       /* KILN_CIRCLE_I_* */
+    uint32_t phase;       /* KILN_CIRCLE_PHASE_* */
+    uint32_t direction;
+    KilnOwner owner;      /* whose order; 0 without one */
+    KilnEntity around;
+    float radius;         /* the creature's circle now, ordered or its own */
+    KilnVec3 center;
+    float height;
+    uint32_t ai_state;    /* keen::enemy01::State */
+    char detail[96];      /* English, NUL-terminated; "" when nothing to say */
+} KilnCreatureCircleState;
+
 typedef struct KilnCreaturesApi {
     KilnServiceHeader header; /* { sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION } */
 
@@ -472,7 +612,8 @@ typedef struct KilnCreaturesApi {
                                  uint32_t* out_count);
 
     /* ---- private template copies (tick) ----
-     * component: template component short name ("Enemy01BehaviorState"); path: reflection path inside it
+     * component: template component short name ("Enemy01BehaviorState"; one that exists per entity only, such as
+     * "Health", has no template value: KILN_ERR_UNAVAILABLE); path: reflection path inside it
      * ("aggroSetup.viewRange", "combatSetup.cooldownGroups[0].cooldown", "enabledFeatures"), or the same with the
      * component in front ("Enemy01BehaviorState.aggroSetup.viewRange", component then empty). value: text (numbers,
      * true/false, enum names, flag names "A|B" or "+A -B", GUIDs, keen::Time in seconds).
@@ -779,6 +920,56 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* graph_input_show)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, KilnStr* out_reason);
     KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
     KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);
+
+    /* ---- since 1.0: joint-attached creature hit shapes (appended; check header.size >= 576) ----
+     * Drives child collider entities from arbitrary skeleton joints without consuming AttachmentSlots, applies
+     * per-shape damage factors in kiln.combat, follows live creature scale changes, and toggles shapes by name.
+     * Tick thread except hit_shapes_status (any thread). */
+    KilnResult(KILN_CALL* hit_shapes_bind)(KilnOwner owner, KilnEntity parent, const KilnHitShapePartDesc* parts, uint32_t count);
+    KilnResult(KILN_CALL* hit_shapes_unbind)(KilnEntity parent);
+    KilnResult(KILN_CALL* hit_shapes_set_enabled)(KilnEntity parent, KilnStr name, uint8_t enabled, uint32_t* out_matched);
+    KilnResult(KILN_CALL* hit_shapes_get)(KilnEntity parent, KilnHitShapePartState* out, uint32_t capacity, uint32_t* out_count);
+    KilnResult(KILN_CALL* hit_shapes_status)(KilnHitShapesStatus* out);
+
+    /* ---- since 1.0 (kiln#425): emit game NoiseEvent & read back enemy01's last heard noise (check header.size >= 592) ----
+     * make_noise: tick thread, server world. Queues keen::ecs::NoiseEvent for kiln_creatures_noise's next sim step;
+     *   enemy01 and wildlife consume it through the game's own hearing, range, sleeping, weather and occlusion rules.
+     *   When request->source is non-zero, copies up to the event's tag capacity from the sender's EntityTagContainer
+     *   template component on the tick thread. KILN_OK; KILN_ERR_INVALID_ARGUMENT (null/short/non-finite or out-of-range
+     *   position/range<=0/awareness<0/unknown flags/non-zero reserved); KILN_ERR_WRONG_THREAD; KILN_ERR_UNAVAILABLE
+     *   (no active server world, noise program inactive, or NoiseEvent reflection unavailable).
+     * last_noise: tick thread, server world. Reads DynamicEnemy01BehaviorState's lastNoisePosition, reactToNoisePosition,
+     *   noiseEntityId, and awarenessData.lastSuspiciousEventType/lastSuspiciousPositionUpdate via reflection. Entities
+     *   without DynamicEnemy01BehaviorState (wildlife, villagers) or unheard enemies return KILN_OK with flags == 0.
+     *   KILN_ERR_NOT_FOUND when the entity does not exist or there is no server world; KILN_ERR_UNAVAILABLE when
+     *   reflection is missing; KILN_ERR_WRONG_THREAD off tick. */
+    KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
+    KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
+
+    /* ---- since 1.0: circle orders (appended; check header.size >= 616) ----
+     * circle_set: `owner`'s order on `entity` (the newest order on a creature wins and the earlier one is gone). It lasts
+     *   until circle_stop, release_owner, the creature's death or despawn, or the world's end. A kiln.creature_control lease
+     *   or an AI switched off later makes it wait. KILN_ERR_UNAVAILABLE: the creature cannot
+     *   take it (no enemy AI, dead, its AI off, another driver), with the reason in `out_reason` (static text);
+     *   KILN_ERR_NOT_FOUND, KILN_ERR_INVALID_ARGUMENT, KILN_ERR_REVOKED, KILN_ERR_WRONG_THREAD.
+     * circle_stop: ends `owner`'s order; the creature's own circle values and switches come back and its AI goes on.
+     *   KILN_ERR_NOT_FOUND: no order of this owner there.
+     * circle_get: the creature's circle as it is now, with or without an order. KILN_ERR_UNAVAILABLE: no enemy AI.
+     * Tick thread, server world. */
+    KilnResult(KILN_CALL* circle_set)(KilnOwner owner, KilnEntity entity, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
+    KilnResult(KILN_CALL* circle_stop)(KilnOwner owner, KilnEntity entity);
+    KilnResult(KILN_CALL* circle_get)(KilnEntity entity, KilnCreatureCircleState* out);
+
+    /* ---- since 1.0: where in its clip a creature is (appended; check header.size >= 632) ----
+     * graph_time_get: the server's creature. Tick thread, server world, between world steps.
+     * graph_screen_time_get: this screen's creature, by the id the client knows it by. The client world's thread, between
+     *   its steps. The two worlds play their graphs on their own clocks: draw by the screen's.
+     * Both fill `out` whole and return KILN_OK; out->status says whether there is a number, and why not. Reads only:
+     * nothing is hooked, followed or kept, before or after a call. KILN_ERR_INVALID_ARGUMENT: entity 0, out NULL or
+     * out->size too small; KILN_ERR_WRONG_THREAD: another thread (from inside a program or wrap on any thread the answer
+     * is KILN_CLIP_TIME_INSIDE_STEP instead). */
+    KilnResult(KILN_CALL* graph_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
+    KilnResult(KILN_CALL* graph_screen_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -793,7 +984,19 @@ static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreatu
 static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreaturesApi.graph_input_hold (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
-static_assert(sizeof(KilnCreaturesApi) == 536, "KilnCreaturesApi ends after graph_screen_get (append rows after it; managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreaturesApi.hit_shapes_bind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreaturesApi) == 632, "KilnCreaturesApi ends after graph_screen_time_get (append rows after it)");
+static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
+static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
+              "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");
+static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72,
+              "KilnCreatureNoise* layouts (managed mirror: Kiln.Creatures/Noise.cs)");
+static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24,
+              "KilnHitShape* layouts (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");
 static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Info)");
 #endif

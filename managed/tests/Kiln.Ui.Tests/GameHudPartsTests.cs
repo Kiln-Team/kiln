@@ -99,6 +99,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     {
         Assert.Equal(48, sizeof(GameHudNative.Part));
         Assert.Equal(24, sizeof(GameHudNative.PartEdit));
+        Assert.Equal(56, sizeof(GameHudNative.PlayHideTable));
         Assert.Equal(40, sizeof(GameHudNative.PartsTable));
         Assert.Equal(24, sizeof(GameHudNative.Table));
         for (var i = 0; i < GameHudNative.PartCount; i++) Assert.True(Enum.IsDefined((GameHudPart)i));
@@ -380,6 +381,62 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Compass).Flags);
         Assert.True(Ui.GameHud.Parts[(int)GameHudPart.Compass].IsHidden);
+    }
+
+    [Fact]
+    public void EquipmentHudReleasesOnlyItsOwnTemporaryHides()
+    {
+        FakeGameHud.SeeTheHud();
+        using var other = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        using var visit = EquipmentHud.Acquire();
+        Assert.NotNull(visit);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Hotbar).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Quests).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Crosshair).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Buffs).Flags);
+        Assert.False(Has(GameHudPart.Vitals));
+        Assert.False(Has(GameHudPart.Shroud));
+        Assert.False(Has(GameHudPart.Oxygen));
+        visit.Dispose();
+        visit.Dispose();
+        Tick();
+        Assert.True(Has(GameHudPart.Hotbar));
+        Assert.False(Has(GameHudPart.Quests));
+        Assert.False(Has(GameHudPart.Crosshair));
+        Assert.False(Has(GameHudPart.Buffs));
+        other.Dispose();
+        Tick();
+        Assert.False(Has(GameHudPart.Hotbar));
+    }
+
+    [Fact]
+    public void EquipmentRespectsSavedBuffVisibilityAndMissingHudService()
+    {
+        Owner("editor");
+        Running();
+        Plan();
+        var lease = Begin();
+        Assert.True(lease.SetHidden(Part(GameHudPart.Buffs), true));
+        Assert.True(lease.Apply());
+        Tick();
+        HudLayouts.Flush();
+        var file = Path.Combine(_dir, HudLayouts.FileName);
+        var saved = File.ReadAllBytes(file);
+        using (var visit = EquipmentHud.Acquire())
+        {
+            Assert.NotNull(visit);
+            Tick();
+            Assert.True(Has(GameHudPart.Hotbar));
+        }
+        Tick();
+        Assert.False(Has(GameHudPart.Hotbar));
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Buffs).Flags);
+        HudLayouts.Flush();
+        Assert.Equal(saved, File.ReadAllBytes(file));
+        FakeGameHud.Fault();
+        Tick();
+        Assert.Null(EquipmentHud.Acquire());
     }
 
     [Fact]

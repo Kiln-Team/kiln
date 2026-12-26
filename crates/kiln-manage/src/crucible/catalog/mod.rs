@@ -197,7 +197,7 @@ impl<'a> Client<'a> {
             files,
             keys: keys::production(),
             cache: Cache::new(dirs),
-            version: crate::VERSION.to_string(),
+            version: crate::version().to_string(),
             clock: Box::new(system_clock),
             elsewhere: None,
         }

@@ -1282,8 +1282,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             UiNative.DragOverride = drag;
             _pointer = new UiNative.Pointer { Flags = UiNative.PointerValid, X = owner.X + 2, Y = owner.Y + 2 };
             var (book, hovered, _, _, _) = Draw(page, cell);
-            // French puts a space before the colon (fr.json "{owner} : {action}"): the tip is the locale's, not a fixed ": "
-            Assert.Contains(book.Concat(hovered), t => t.Text == name + " : Find item");
+            // French puts a no-break space before the colon (fr.json): the tip is the locale's, not a fixed ": "
+            Assert.Contains(book.Concat(hovered), t => t.Text == name + "\u00a0: Find item");
         }
         finally
         {
@@ -1760,9 +1760,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         page.SearchForTests("air time");
         Assert.Equal([loop.Id, boost.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
 
-        // an action's description is still not searched
+        // an action's own name finds it, and only it
         page.SearchForTests("corkscrew");
-        Assert.Empty(page.ShownForTests);
+        Assert.Equal([loop.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
     }
 
     [Fact]

@@ -38,16 +38,31 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
   11-16 and Proton Experimental (12-22) all 252 to 254 entries of winevulkan's resolver tables are the exported addresses,
   and both loader functions jump to or call the exported `LoadLibraryExW`. Why CrossOver differs is not known for certain;
   an ARM64EC build of Wine's libraries has exactly such 16-byte export stubs **[hyp]**.
+- **A real Vulkan loader in the prefix** (a player's two reports, KR-ZK2Q: Proton Experimental 11.0-20261221 and Proton
+  11.0-3, ReShade added with LeShade): a native `vulkan-1.dll` in `system32` that the prefix loads in place of Wine's.
+  LeShade sets a Vulkan game up that way (`scripts_core/script_vulkan.py` at its commit `e204f2d0d5`): LunarG's runtime
+  1.4.341.0 into `system32`, ReShade's layer and the override `vulkan-1=native` into the prefix's registry, no launch
+  option. All 14 addresses Kiln hooked in both `kiln.log`s are exports of that loader, at the same places in the file.
+  Its exports are its own trampolines, `vkGetInstanceProcAddr(NULL, "vkCreateInstance")` hands out its own export (so
+  the CrossOver test says no), and `vkGetDeviceProcAddr` hands out the driver's or a layer's functions, not the
+  exports. Hooks on the exports alone saw that game's instance, device and surface, never its swapchain or a present,
+  and nothing of Kiln's drew. Kiln tells it by where the export of `vkCreateInstance` lies (not in `winevulkan.dll`;
+  `vk_hooks.h` `WineVulkan`) and takes the Windows way below. Checked with that loader on Wine 9.0 with a software
+  driver (`test-load-hook-wine.sh`, `KILN_TEST_VULKAN_LOADER`): the device's `vkCreateSwapchainKHR` and
+  `vkQueuePresentKHR` differ from the exports there, and are the exports with Wine's own `vulkan-1.dll`. The same file
+  (same places) is a Windows player's loader, where Kiln draws with these hooks. Not seen in the game under Wine.
+  Valve's Proton brings no such loader: the `vulkan-1.dll` of Experimental 11.0-20261221 is Wine's forwarder. An older
+  Proton rebuilds a newer one's prefix, loader and override gone, so that switch alone can bring the windows back.
 - **Windows (Khronos loader 1.4.309, checked on a real PC 2026-11-06):** the same probe-then-reload happens at the same
   base. The loader's exports are `jmp` thunks into its own image, so "the first byte is a jump" can't tell a fresh
   image from a hooked one (0.2.0-dev.10 kept dead hooks and never saw the real device). kiln.ui hooks the loader's
   exports (`vkCreateInstance`, `vkCreateDevice`, `vkDestroyDevice`, `vkGetDeviceQueue(2)`, the swapchain functions,
   `vkQueuePresentKHR`, `vkCreateWin32SurfaceKHR`) and wraps `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr`, whose
   lookups hand out Kiln's functions; those call the exports' original code, so no call passes Kiln twice. The game
-  takes its device functions from the exports. The checked export is `vkGetInstanceProcAddr` there (checking another
-  export than the hooked one re-hooked on every load and recursed until the stack overflowed: the 0.2.0-dev.10 start
-  crash). Steam's overlay is an ordinary implicit layer there and patches nothing. EMF warns that RTSS restores
-  vulkan-1's code after start; not seen yet.
+  takes its device functions from `vkGetDeviceProcAddr` (the loader case above shows it), not from the exports. The
+  checked export is `vkGetInstanceProcAddr` there (checking another export than the hooked one re-hooked on every load
+  and recursed until the stack overflowed: the 0.2.0-dev.10 start crash). Steam's overlay is an ordinary implicit layer
+  there and patches nothing. EMF warns that RTSS restores vulkan-1's code after start; not seen yet.
 
 ### How kiln.ui draws
 1. `kiln_plugin_main` (before the game's entry point): IAT patches for `SetCursorPos` / `ClipCursor` (below), and an
@@ -201,11 +216,22 @@ Used by kiln.render (`sigdb/symbols/client.d/render.json`, feature `render.camer
 - **Spaces:** left-handed, x east, y up, z north ([models.md](models.md)); `kiln.rules` rotates (0, 0, 1) by the
   camera's quaternion for the view direction (its glide pitch), which fixes the forward axis.
 - **Not in it:** `player_camera_transform` (`0x2b7900`) adds camera shake (a glider wobble) to the render camera only.
-- **Threads:** written on the main thread; presents run on the render thread, typically a frame behind. kiln.render
-  copies the camera and its metadata under a mutex; readers try the mutex once and return unavailable on contention
-  rather than waiting on the render thread.
-- **Still open:** final-camera overlay alignment and lag while turning. The input snapshot is not the final
-  shaken renderer snapshot; changing a horizontal/vertical interpretation cannot fix that distinction.
+- **Frame order and threads (verified statically on client 27410447):** one thread (`0x914bf0`) runs the whole frame:
+  `BeginFrame` (`0x909d20`), app update (`0x880c20`, where input writer `0x3b3ed0` / `render/client.CameraWritten`
+  `0x3b4108` runs *before* the client world's update moves the camera, and the renderer then selects its post-update,
+  post-shake pose `0x882177`/`0x88218e` -> `0x8822aa..0x8822d4` at `renderer + 0x46a8b8`), app render (`0x866330` ->
+  `0x867a90` -> `0x868410` -> `0x866630`, which builds the scene view from `[renderer + 0x46a8b8..0x46a8ff]` at
+  `0x8666e8..0x86672d` and `0x866e44..0x866ebc` -> `0x867e50` -> `0xf7df0` -> `0x12dd40` `"render_renderView"`, then
+  stores the projection descriptor and hits `camera/VisualFrameReady` at `0x86740f`), and `EndFrame` (`0x10384e0` ->
+  `0x10383f0` -> `0x10149c0` -> `CmdExecute` -> `vkQueuePresentKHR` `0x101563a`). Because `CameraWritten` runs before
+  the client update, using it alone puts overlays one frame behind while moving or turning and uses the fixed input FOV.
+- **Final-camera overlay alignment:** `kiln.render` (`native/services/ui/render.cpp`) also observes
+  `camera/VisualFrameReady` (`camera.rendered_snapshot`) on the live client world's renderer, reading its pose, aspect,
+  near, far and vertical FOV and stamping the snapshot with `vk_presents()` before `EndFrame` presents. Inside
+  `hk_present` (`g_presents` incremented first), `render.cpp` selects the rendered snapshot when
+  `stamp + 1 == vk_presents()` and fresh, keeping `distance` from `ClientPlayerInput.camera` and falling back to it
+  otherwise. Not yet seen in a real game; covered by host tests (`render_host_test.cpp`). kiln.render copies under a
+  mutex; readers try the mutex once and never block the frame thread.
 
 ## Camera control and final renderer selection (dev.28; server 26430253 / client 26430625)
 

@@ -1,5 +1,44 @@
 # Registry (Kiln.Registry): part 3 of 3
 
+## Registry.RegistryAbilityHit `1.0.0` — The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first.
+- `Duration { get; set; } -> TimeSpan` — How long the impact this hit spawns lives, in seconds (a swing's hit volume, a slam's area); 0: its impact's own...
+- `Index { get; } -> int` — The element's index in its list.
+- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
+
+## Registry.RegistryAbilityImpulse `1.0.0` — The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path...
+- `Duration { get; set; } -> TimeSpan` — How long the push lasts, in seconds (at least 0.01 s, whatever is set): the game spreads the push over it as a speed.
+- `Index { get; } -> int` — The element's index in its list.
+- `Oriented { get; } -> Registry.RegistryAbilityPushOriented` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it...
+- `Time { get; set; } -> TimeSpan` — When this impulse starts, in seconds from the ability's start.
+- `Upright { get; } -> Registry.RegistryAbilityPushUpright` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character...
+
+## Registry.RegistryAbilityNoise `1.0.0` — The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first.
+- `Index { get; } -> int` — The element's index in its list.
+- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
+
+## Registry.RegistryAbilityPushOriented `1.0.0` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres.
+- `X { get; set; } -> double` — Its x part, in metres (sideways).
+- `Y { get; set; } -> double` — Its y part, in metres (up).
+- `Z { get; set; } -> double` — Its z part, in metres (forward).
+
+## Registry.RegistryAbilityPushUpright `1.0.0` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres.
+- `X { get; set; } -> double` — Its x part, in metres (sideways).
+- `Y { get; set; } -> double` — Its y part, in metres (up).
+- `Z { get; set; } -> double` — Its z part, in metres (forward).
+
+## Registry.RegistryAbilityRelease `1.0.0` — The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release...
+- `Chance { get; set; } -> double` — The chance this release spawns at all, from 0 to 1, rolled once each time its moment comes (0.2: one time in five)...
+- `Consume { get; set; } -> bool` — Whether each thing this release spawns uses up one of the item the ability spends (the arrow a bow shot fires, the...
+- `Count { get; } -> Registry.RegistryAbilityReleaseCount` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max...
+- `ForbiddenSkill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) that stops this release: a character who has it unlocked never spawns it; null: no...
+- `Index { get; } -> int` — The element's index in its list.
+- `Skill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) the character must have unlocked for this release to spawn; null: no such condition.
+- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
+
+## Registry.RegistryAbilityReleaseCount `1.0.0` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max, picked anew each time; a max at or below min always...
+- `Max { get; set; } -> int` — The most things this release spawns, 0 to 255; at or below min the count is always min.
+- `Min { get; set; } -> int` — The fewest things this release spawns, 0 to 255.
+
 ## Registry.RegistryAbilityShake `1.0.0` — The ability's camera shakes in the game's order: index i in a field path (shakes[1].time) is the i-th camera shake, and shakes[0] is the first.
 - `Index { get; } -> int` — The element's index in its list.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
@@ -95,6 +134,7 @@ enum: Enemy, Wildlife, Animal, Villager
 - `static SetTexts(this Registry.RegistryEntries<Registry.BuffEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the buffs `pattern` selects, as `RegistryEntryOperations.SetTexts` does for items.
 - `static SetTexts(this Registry.RegistryEntries<Registry.ItemEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Sets the name or description of one item by exact ID during GameStart Alter or Final.
 - `static SetTexts(this Registry.RegistryEntries<Registry.ItemEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the items `pattern` selects (an id or a glob), in the alter or final pass: items...
+- `static SetTexts(this Registry.RegistryEntries<Registry.LoreEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Replaces the title (`RegistryTexts.Name`) and the text (`RegistryTexts.Description`) of one lore note, wherever the...
 - `static SetTexts(this Registry.RegistryEntries<Registry.PerkEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Sets the name or description of one perk by exact ID during GameStart Alter or Final.
 - `static SetTexts(this Registry.RegistryEntries<Registry.PerkEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the perks `pattern` selects, as `RegistryEntryOperations.SetTexts` does for items.
 
@@ -118,6 +158,7 @@ enum: None, MeleeWeapon, Tool, BuildTool, MidRangeWeapon, RangeWeapon, Arrow, Sp
 - `Mine { get; } -> Json.Nodes.JsonNode?` — The value the calling mod's last edit of the field gave it (what its op made of the value beneath), as registry.json...
 - `Refused { get; } -> string?` — Why the stage refused the calling mod's edit (Kiln words, the reason registry.json and kiln.log give...
 - `Registry { get; } -> string` — The registry (`items`, `balance`).
+- `SaveNote { get; } -> string?` — What this field's edit can do to existing saves (`registry.json`'s `saves` note, for both mapped and raw fields)...
 - `Winner { get; } -> string?` — The mod whose value is in force; null when none of the mods' is (the game's own value, or an older path's, stands).
 - `Won { get; } -> bool` — True when the calling mod's value is the one in force.
 
@@ -249,6 +290,7 @@ enum: Sint32, Uint32, Float, Time, Bool, Enum, Reference, Scaled, Other
 - `Drops { get; } -> Registry.RegistryEntries<Registry.DropTableEntry>` — Drop tables, by Kiln id.
 - `Entries(string registry) -> Registry.RegistryEntries<Registry.RegistryEntry>` — Any registry of `RegistrySchema` by name (`"items"`, or one a later schema adds), its fields by Kiln path: the same...
 - `Final(Action<Registry.RegistryStage> edits) -> void` — Authors final edits, once in the final automatic pass.
+- `Fishing { get; } -> Registry.RegistryEntries<Registry.FishingEntry>` — Fishing: the game's catches, fishing spots and spawn tables, by Kiln id.
 - `Fog { get; } -> Registry.FogEntry` — Volumetric fog on this client (game:fog).
 - `Impacts { get; } -> Registry.RegistryEntries<Registry.ImpactEntry>` — Impacts (projectiles and areas: what an ability or a creature spawns that hits or acts by itself), by Kiln id: the...
 - `Intro { get; } -> Registry.IntroEntry` — The timing of the start-up logos and the main menu's fade-in on this player's game (game:intro), in seconds...
@@ -257,6 +299,7 @@ enum: Sint32, Uint32, Float, Time, Bool, Enum, Reference, Scaled, Other
 - `Limits { get; } -> Registry.LimitsEntry` — Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's...
 - `Loot { get; } -> Registry.RegistryEntries<Registry.ItemLootEntry>` — Item loot rules, by Kiln id.
 - `LootRules { get; } -> Registry.LootRulesEntry` — The singleton world-wide loot rules (game:loot): the rarity weights of random rolls whose table sets none.
+- `Lore { get; } -> Registry.RegistryEntries<Registry.LoreEntry>` — The game's lore notes, by Kiln id: replace a note's title and text with SetTexts.
 - `MapMarkerLooks { get; } -> Registry.RegistryEntries<Registry.MapMarkerLookEntry>` — How the map treats each kind of map marker on this player's game, by Kiln id (game:marker_\<the kind's 32-bit id in...
 - `MapZoom { get; } -> Registry.MapZoomEntry` — The map's zoom levels on this player's game (game:map_zoom): each level's scale, written in place; client-authored.
 - `Materials { get; } -> Registry.RegistryEntries<Registry.BuildingMaterialEntry>` — The game's building materials, by Kiln id (game:building_\<cell id - 128 in hex>): what digging each one takes...
@@ -280,7 +323,7 @@ enum: Sint32, Uint32, Float, Time, Bool, Enum, Reference, Scaled, Other
 - `static implicit operator Registry.RegistryText(string text) -> Registry.RegistryText` — The text in every language.
 - `IsEmpty { get; } -> bool` — Whether no language has a text.
 - `Languages { get; } -> IReadOnlyDictionary<string, string>` — The texts by language key, lower case (`"*"`: every language).
-- `const MaxBytes = 4096 -> int` — The longest text, in UTF-8 bytes (kiln.content's longest name).
+- `const MaxBytes = 4096 -> int` — The longest name or description of an item, a perk or a buff, in UTF-8 bytes (kiln.content's longest name).
 - `this[string language] { get; set; } -> string?` — The text of a language key (null: none of its own).
 
 ## Registry.RegistryTexts `1.0.0` — Name and description for a registry addition or an exact stock entry that supports text edits.

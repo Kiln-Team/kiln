@@ -179,6 +179,12 @@ public sealed record AreaBlock
     public required float Radius { get; init; }
     /// <summary>Whom the area reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the area also take its damage: <see cref="PropTargets.None"/> (default, creatures only),
+    /// <see cref="PropTargets.Props"/> (crates, barrels, pots, furniture; leaves crops and wild plants alone), or
+    /// <see cref="PropTargets.PropsAndPlants"/>. Hits run through the game's own damage path credited to the caster, so Flame Altar
+    /// base permissions and destructible rules apply as they do for a player's own swing. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one in the area gets.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
     /// <summary>A VFX where the area is, once. A game VFX with a <c>radius</c> parameter draws at <see cref="Radius"/> unless its parameters say otherwise (since 0.2.0-dev.32.37; by name only when
@@ -186,6 +192,33 @@ public sealed record AreaBlock
     /// <see cref="VfxRef.Size"/> and <see cref="VfxRef.Tint"/> change any VFX that has a size or a colour.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
+}
+
+/// <summary>Which destructible props an area effect also hits in addition to creatures (since 1.0). Default:
+/// <see cref="None"/> (creatures only, preserving prior behaviour). Hits run through the game's own damage path credited
+/// to the caster, so Flame Altar base permissions and destructible rules match a player's own tool or weapon swing.</summary>
+public enum PropTargets
+{
+    /// <summary>Do not hit props (creatures only). The default.</summary>
+    None = 0,
+    /// <summary>Hit breakable props (crates, barrels, pots, furniture) while leaving crops and wild plants
+    /// (templates carrying <c>SpawnTime</c>) untouched.</summary>
+    Props = 1,
+    /// <summary>Hit breakable props, crops and wild plants alike.</summary>
+    PropsAndPlants = 2,
+}
+
+/// <summary>Plain-English display names for <see cref="PropTargets"/>. Since 1.0.</summary>
+public static class PropTargetNames
+{
+    /// <summary>Plain-English label for <paramref name="targets"/> (never null or empty).</summary>
+    public static string DisplayName(this PropTargets targets) => targets switch
+    {
+        PropTargets.None => "None",
+        PropTargets.Props => "Props",
+        PropTargets.PropsAndPlants => "Props and plants",
+        _ => targets.ToString(),
+    };
 }
 
 /// <summary>Who an <see cref="EffectBlock"/> is for.</summary>
@@ -488,8 +521,15 @@ public sealed record StatusBlock : IBlock, ITweakable
     public AbsorbBlock? Absorbs { get; init; }
 
     /// <summary>What it stops whoever has it doing: <see cref="StatusControl.Root"/> (no moving) or <see cref="StatusControl.Stun"/> (a creature stands and does
-    /// nothing; a player is rooted). Since 0.2.0-dev.32.37.</summary>
+    /// nothing; a player also has their actions held and cut after the game's player stun stagger unless <see cref="StunPlayers"/> is false). Since 0.2.0-dev.32.37.</summary>
     public StatusControl Controls { get; init; } = StatusControl.None;
+
+    /// <summary>With <see cref="Controls"/> = stun: whether the stun also holds a player's actions. True: full player stun.
+    /// As it starts, the player plays the game's trap stagger (<see cref="Flinch.TrapStun"/>, about 1.1 s); for as long as
+    /// the status lasts they can't move, glide, dodge, build, attack, cast, block or use items, and whatever of these they
+    /// were doing is cut (a glide too, so a player stunned in the air falls). False: roots players only, as before 1.0.
+    /// Null: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (kiln.log says so). Since 1.0.0.</summary>
+    public bool? StunPlayers { get; init; }
 
     /// <summary>A player who has it is invisible while it lasts: the game's own invisibility (<c>Players.SetInvisible</c>), so every client sees
     /// the player disappear, including their own. This hides the body, armour, weapons and attached effects and mutes player sounds.
@@ -497,6 +537,10 @@ public sealed record StatusBlock : IBlock, ITweakable
     /// (its time, a removal, <see cref="BreakOnAction"/>), the player's death or leaving, and the mod's unload. A creature is not touched.
     /// Since 0.2.0-dev.32.37.</summary>
     public bool Invisible { get; init; }
+
+    /// <summary>With <see cref="Invisible"/>, outline the player on their own screen only.
+    /// Use #rrggbbaa, where alpha is the strength, for example #92c9ff40. Since 1.0.</summary>
+    public string? InvisibleOutline { get; init; }
 
     /// <summary>A player who has it is no one's target while it lasts: <c>Combat.Shelter</c> (enemies lose track of them and pick another
     /// target, and no creature's hit or debuff lands on them). It ends as <see cref="Invisible"/> does. A creature is not touched.
@@ -569,7 +613,9 @@ public enum StatusControl
     /// <summary>No moving: the holder's movement speed goes down by all of it (<c>move-speed: -1</c>). It can still turn, attack and cast.</summary>
     Root = 1,
     /// <summary>A creature stands and does nothing while it lasts: its AI is held off through Kiln.CreatureControl (a hold starts once its current action has
-    /// ended), after the game's long stun as it starts. A player is rooted (the game has no hold for a player's input yet).</summary>
+    /// ended), after the game's long stun as it starts. A player (since 1.0.0, when <see cref="StatusBlock.StunPlayers"/> is on) plays the game's trap stagger
+    /// instead and has all their <see cref="PlayerActions"/> held, the running ones cut, until the status ends; with
+    /// <see cref="StatusBlock.StunPlayers"/> off (the 0.x default) a player is rooted only.</summary>
     Stun = 2,
 }
 
@@ -595,6 +641,11 @@ public sealed record HitsDealtBlock
     /// statuses and abilities, these included): <c>HitDealtOptions.CountKilnHits</c>. Then the trigger's own damage counts as a hit dealt, so bound it with
     /// <see cref="Hits"/> or <see cref="Consume"/>. JSON <c>"countKilnHits": true</c>.</summary>
     public bool CountKilnHits { get; init; }
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Checked via the
+    /// game's <c>Movement</c> component. JSON <c>"targets": "creatures"</c>. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>Whether a status is a buff or a debuff.</summary>

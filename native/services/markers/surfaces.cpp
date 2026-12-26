@@ -24,6 +24,7 @@
 
 #include "services/kiln_caps.h"
 #include "services/kiln_content.h"
+#include "services/kiln_ui_gamehud.h"
 
 #include "game_rows.h"
 
@@ -214,9 +215,11 @@ struct GameSnapshotUpdater {
 #include "services/kiln_ui.h"
 
 #include "compass.h"
+#include "compass_control.h"
 #include "glue.h"
 #include "map_hits.h"
 #include "map_list.h"
+#include "pin_size.h"
 #include "select.h"
 #include "visibility.h"
 #include "world_label.h"
@@ -477,6 +480,7 @@ uint8_t* ui_data(uint64_t epoch) {
 
 const KilnRenderApi* g_render = nullptr;
 const KilnUiApi* g_uiapi = nullptr;
+const KilnUiGameHudApi* g_gamehud = nullptr;
 bool g_ui_status = false;  // kiln.ui's status() is in its table
 
 void read_view(View* v) {
@@ -573,20 +577,22 @@ void post_hits(const std::vector<uint32_t>& order) {
 }
 
 void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
-    if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return;
+    if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return row_sizes().publish(g_layout, nullptr, 0);
     uint8_t* ui = ui_data(epoch);
-    if (!ui) return;
+    if (!ui) return row_sizes().publish(g_layout, nullptr, 0);
     g_maprows.clear();
     const bool text_on = g.sw->map_text.load();  // issue 160: a NativeTooltip row's text (the arena's bytes) in its entry
     for (uint32_t i : order) {
         const Record& rec = g_rows[i].rec;
         // issue 162: the pin colour nearest to its Rgba, with markers.map_color on
         g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on, rec.rgba, g_color_on));
+        if ((rec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) && rec.map_scale > 0) g_maprows.back().scale = rec.map_scale;
     }
     AppendCall c{ui, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()), 0, ListState::Ok};
     if (!guarded_append(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
     g_keep.set(epoch, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()));
+    row_sizes().publish(g_layout, g_maprows.data(), g_maprows.size());  // kiln#330: which rows the draw sizes
     // issue 163: which record each row is, for the game's Remove on one of them
     g_keep_refs = nullptr;
     if (g_delete_on.load() && !g_keep.rows.empty()) {
@@ -989,7 +995,7 @@ struct Drawable {
     uint32_t text_style = 0;
     uint8_t show_icon = 1;
     uint32_t appearance = 0, shape = 0;
-    float bar = 0;
+    float bar = 0, scale = 1.0f;
     KilnHandle image = 0;
     std::string text;
 };
@@ -1043,6 +1049,10 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
     if (g_uiapi->screen(&sc) != KILN_OK || !sc.available || sc.ui_state != KILN_UI_STATE_PLAY ||
         (sc.hud_screen != KILN_UI_HUD_INGAME && sc.hud_screen != KILN_UI_HUD_TEXT_CHAT))
         return;
+    if (sc.hud_screen == KILN_UI_HUD_INGAME && !f->menu_open && g_gamehud) {
+        uint8_t hidden = 0;
+        if (g_gamehud->play_hidden(nullptr, &hidden) == KILN_OK && hidden) return;
+    }
     KilnRenderCamera c{};
     c.size = sizeof c;
     double fwd[3];
@@ -1061,10 +1071,10 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
         if (!g_render->world_to_screen(p, f->width, f->height, out)) continue;  // behind the near plane
         const double dx = p[0] - c.position[0], dy = p[1] - d.height - c.position[1], dz = p[2] - c.position[2];
         draw_world_label(*g_render, out[0], out[1], scale, d.rgba, d.text, d.text_style, d.show_icon != 0,
-                         d.appearance, d.bar, d.image, d.shape, std::sqrt(dx * dx + dy * dy + dz * dz));
+                         d.appearance, d.bar, d.image, d.shape, std::sqrt(dx * dx + dy * dy + dz * dz), d.scale);
     }
     if (!s->compass.empty()) {
-        const Strip st = strip_of(f->width, scale);
+        const Strip st = strip_of(f->width, scale, static_cast<float>(compass_control().scale()));
         std::array<CompassItem, kCompassBudget> items;
         size_t count = 0;
         for (const Drawable& d : s->compass) {
@@ -1078,6 +1088,7 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
                 d.rgba,
                 d.text,
                 std::sqrt(dx * dx + dy * dy + dz * dz),
+                d.scale,
             };
         }
         draw_compass_strip(*g_render, st, items.data(), count);
@@ -1143,6 +1154,7 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
         d.text_style = r.rec.text_style;
         d.show_icon = r.rec.show_icon;
         d.appearance = r.rec.appearance; d.bar = r.rec.bar; d.image = r.rec.image; d.shape = r.rec.shape;
+        d.scale = (r.rec.appearance & KILN_MARKER_APPEAR_SCALE) && r.rec.scale > 0.0f ? r.rec.scale : 1.0f;
         d.text.assign(r.rec.text.data(), r.rec.text.size());
         Segment seg;
         for (int k = 0; k < 3; ++k) seg.from[k] = d.from[k], seg.to[k] = d.to[k];
@@ -1330,11 +1342,13 @@ KilnEntity local_player() {
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity", "markers.map_pin_size"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
     if (g_render && g_render->header.size < offsetof(KilnRenderApi, outline)) g_render = nullptr;
+    const auto* hud = static_cast<const KilnUiGameHudApi*>(g.api->service(str(KILN_UI_GAMEHUD_SERVICE), KILN_UI_GAMEHUD_VERSION));
+    g_gamehud = hud && hud->header.size >= sizeof(KilnUiGameHudApi) && hud->play_hidden ? hud : nullptr;
     g_uiapi = static_cast<const KilnUiApi*>(g.api->service(str(KILN_UI_SERVICE), KILN_UI_VERSION));
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
     map_setup();
@@ -1343,6 +1357,7 @@ void surfaces_ready() {
     delete_setup();
     update_map_row();
     game_setup(steps_setup());
+    pin_size_setup();
     drawn_setup();
     for (const char* name : {kCompass, kWorld}) {
         if (g_drawn_ok)
@@ -1376,6 +1391,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         map_hits().clear();
         reset_game_rows();
         // the frame callback draws nothing from here; the lease goes
+        compass_control().set_hidden(0);
         publish_frame(nullptr);
         g_drawn_at.clear();
         set_lease(false);
@@ -1384,6 +1400,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
 
 void surfaces_client_post(std::vector<Note>* notes) {
     if (g.side != KILN_SIDE_CLIENT) return;
+    pin_size_client_post();
     g_keep.begin_post();  // post_map keeps what it writes at this Post
     g_keep_refs = nullptr;
     uint64_t epoch = 0;
@@ -1396,6 +1413,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     update_nameplates_row();
     g.store->snapshot_client(&g_rows);
     if (g_rows.empty() && !g_vis.size() && !g_appended.n) {
+        if (compass_control().hidden() != 0) compass_control().set_hidden(0);
         map_hits().publish({}, ++g_hits_step);
         if (g_lease) {
             publish_frame(nullptr);
@@ -1424,9 +1442,25 @@ void surfaces_client_post(std::vector<Note>* notes) {
             v.cap[kSurfMap] = g.sw->map.load();
         }
     }
+    bool limit_active = false;
+    if (compass_control().has_limit()) {
+        const CompassLimitState lim = compass_control().limit();
+        limit_active = lim.active;
+        if (lim.active) {
+            v.compass_has_max_count = (lim.flags & KILN_MARKER_COMPASS_MAX_COUNT) != 0;
+            v.compass_max_count = lim.max_count;
+            v.compass_has_max_distance = (lim.flags & KILN_MARKER_COMPASS_MAX_DISTANCE) != 0;
+            v.compass_max_distance = lim.max_distance;
+            v.compass_has_keep_priority = (lim.flags & KILN_MARKER_COMPASS_KEEP_PRIORITY) != 0;
+            v.compass_keep_priority = lim.keep_priority_at_least;
+        }
+    }
     candidates(g_rows, &g_cand);
     std::vector<uint32_t> order[3];
-    admit(v, g_cand, &g_adm, order);
+    uint32_t hidden = 0;
+    admit(v, g_cand, &g_adm, order, &hidden);
+    const uint32_t next_hidden = limit_active ? hidden : 0;
+    if (compass_control().hidden() != next_hidden) compass_control().set_hidden(next_hidden);
     g_vis.step(epoch, g_rows, g_adm, notes);
     post_map(epoch, order[kSurfMap]);
     post_hits(order[kSurfMap]);

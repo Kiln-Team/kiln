@@ -6,6 +6,20 @@ using System.Reflection.PortableExecutable;
 
 namespace Kiln.Host;
 
+/// <summary>Parts of Kiln that do something in the game only once an installed mod uses them. The client reads' bits are
+/// native/services/client_reads_internal.h's.</summary>
+[Flags]
+internal enum KilnUses : uint
+{
+    None = 0,
+    Character = 1,
+    OtherPlayers = 2,
+    Weather = 4,
+    ClientReads = Character | OtherPlayers | Weather,
+    Overlays = 8,
+    All = ClientReads | Overlays,
+}
+
 // Optional native service access: Kiln.Host must not acquire a reference to Kiln.Gameplay.
 internal static class GameplayBuildDemand
 {
@@ -54,20 +68,80 @@ internal static class GameplayBuildDemand
         if (demand != null) demand();
     }
 
-    private static bool NamesOverlays(MetadataReader metadata)
+    // Reads of the game client that follow the game only for a mod (1.0; native/services/client_reads_internal.h): the
+    // character this player plays (kept from the main menu on, so a mod's first call would come too late), the other
+    // players and the weather at the player. Each service takes the bits it knows; a dedicated server has neither table.
+    internal static unsafe void DemandClientReads(IHostServices host, uint reads)
     {
+        foreach (var service in (ReadOnlySpan<string>)["kiln.internal.client_reads.characters", "kiln.internal.client_reads.time"])
+        {
+            var table = (byte*)host.Service(service, 1);
+            if (table == null || *(uint*)table < 8 + sizeof(nint)) continue;
+            var demand = *(delegate* unmanaged[Cdecl]<uint, void>*)(table + 8);
+            if (demand != null) demand(reads);
+        }
+    }
+
+    internal static void Demand(IHostServices host, KilnUses uses)
+    {
+        if ((uses & KilnUses.Overlays) != 0) DemandOverlays(host);
+        if ((uses & KilnUses.ClientReads) != 0) DemandClientReads(host, (uint)(uses & KilnUses.ClientReads));
+    }
+
+    // Every call of these members names the type: as its receiver or in its signature.
+    private static KilnUses UsesOf(MetadataReader metadata)
+    {
+        var uses = KilnUses.None;
         foreach (var handle in metadata.TypeReferences)
         {
             var type = metadata.GetTypeReference(handle);
-            if (metadata.StringComparer.Equals(type.Name, "OverlayLayer") && metadata.StringComparer.Equals(type.Namespace, "Kiln"))
-                return true;
+            if (!metadata.StringComparer.Equals(type.Namespace, "Kiln")) continue;
+            uses |= metadata.GetString(type.Name) switch {
+                "OverlayLayer" => KilnUses.Overlays,
+                "LocalCharacter" => KilnUses.Character,                // Client.TryGetCharacter
+                "ClientPlayer" => KilnUses.OtherPlayers,               // Client.TryGetOtherPlayers
+                "ClientWeather" or "LocalWeather" => KilnUses.Weather,
+                _ => KilnUses.None,
+            };
         }
-        return false;
+        return uses;
     }
 
-    /// <summary>Whether a loaded mod assembly uses overlays; one whose metadata cannot be read counts as using them.</summary>
-    internal static unsafe bool UsesOverlays(Assembly assembly) =>
-        !assembly.TryGetRawMetadata(out var blob, out var length) || NamesOverlays(new MetadataReader(blob, length));
+    /// <summary>What a loaded mod assembly uses of <see cref="KilnUses"/>; one whose metadata cannot be read counts as using
+    /// everything.</summary>
+    internal static unsafe KilnUses UsesOf(Assembly assembly) =>
+        assembly.TryGetRawMetadata(out var blob, out var length) ? UsesOf(new MetadataReader(blob, length)) : KilnUses.All;
+    // kiln.internal.world.rides (kiln_world_rides_internal.h): an admitted mod boards riders, so kiln.world puts a ride's
+    // code hooks in at the server's start instead of in the first ride's step.
+    internal static unsafe void ExpectRiders(IHostServices host)
+    {
+        var table = (byte*)host.Service("kiln.internal.world.rides", 1);
+        if (table == null || *(uint*)table < 8 + sizeof(nint) || *(uint*)(table + 4) != 1) return;
+        var expect = *(delegate* unmanaged[Cdecl]<void>*)(table + 8);
+        if (expect != null) expect();
+    }
+
+    // Reads what the demand pass left unread: it stops reading a mod once it needs every group, so a helper may not have
+    // been seen (MetadataPass.BoardsRiders, DamagesTerrain). An unreadable file says nothing: the first use then pays.
+    internal static void LookForFirstUses(IEnumerable<string> entries, MetadataPass pass)
+    {
+        var shared = Path.GetDirectoryName(typeof(ModManager).Assembly.Location)!;
+        foreach (var entry in entries)
+        {
+            try
+            {
+                foreach (var dll in Directory.GetFiles(Path.GetDirectoryName(entry)!, "*.dll"))
+                {
+                    if (pass.BoardsRiders && pass.DamagesTerrain) return;
+                    var name = Path.GetFileName(dll);
+                    if (name.StartsWith("Kiln.", StringComparison.Ordinal) && File.Exists(Path.Combine(shared, name))) continue;
+                    try { pass.References(dll); }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }  // only a head start: nothing here may keep a mod or the server from starting
+        }
+    }
 
     // Cache only metadata, not dependency closure: exports differ between admitted mods. A changed identity is read
     // again. Bounds make uncertain/oversized input conservative demand, never evidence that no hooks are needed.
@@ -77,8 +151,12 @@ internal static class GameplayBuildDemand
         private readonly Dictionary<Identity,string[]?> _cache=new();
         private long _bytes;
         internal int AssembliesRead { get; private set; }
-        /// <summary>An assembly read in this pass uses character overlays, or could not be read.</summary>
-        internal bool UsesOverlays { get; set; }
+        /// <summary>What the assemblies read in this pass use; everything when one could not be read.</summary>
+        internal KilnUses Uses { get; set; }
+        /// <summary>An assembly read so far calls Kiln.RideSeats.Board, the way a mod seats a rider on a creature.</summary>
+        internal bool BoardsRiders { get; private set; }
+        /// <summary>An assembly read so far calls Kiln.Terrain.Damage.</summary>
+        internal bool DamagesTerrain { get; private set; }
         internal string[] References(string path)
         {
             path=Path.GetFullPath(path);
@@ -94,7 +172,8 @@ internal static class GameplayBuildDemand
                 using var stream=File.OpenRead(path);
                 using var pe=new PEReader(stream);
                 var refs=pe.HasMetadata ? ReadReferences(pe.GetMetadataReader()) : [];
-                if (pe.HasMetadata && NamesOverlays(pe.GetMetadataReader())) UsesOverlays = true;
+                if (pe.HasMetadata) Uses |= UsesOf(pe.GetMetadataReader());
+                if(pe.HasMetadata) NoteCalls(pe.GetMetadataReader());
                 info.Refresh();
                 if(!info.Exists || info.Length!=key.Length || info.LastWriteTimeUtc.Ticks!=key.Written || info.CreationTimeUtc.Ticks!=key.Created)
                     throw new IOException("assembly changed during gameplay metadata pass: "+path);
@@ -107,6 +186,26 @@ internal static class GameplayBuildDemand
             _cache.Values.Where(v => v is not null).SelectMany(v => v!).Distinct(StringComparer.Ordinal).ToArray();
         private static string[] ReadReferences(MetadataReader metadata) => metadata.AssemblyReferences
             .Select(h=>metadata.GetString(metadata.GetAssemblyReference(h).Name)).ToArray();
+        // The calls whose first use Kiln prepares for at the server's start, by the names the assembly refers to. A row an
+        // obfuscator broke ends the look: the demand above comes from the references alone and must not change with it.
+        private void NoteCalls(MetadataReader metadata)
+        {
+            try
+            {
+                foreach (var handle in metadata.MemberReferences)
+                {
+                    var member = metadata.GetMemberReference(handle);
+                    if (member.Parent.Kind != HandleKind.TypeReference) continue;
+                    var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+                    if (!metadata.StringComparer.Equals(type.Namespace, "Kiln")) continue;
+                    if (metadata.StringComparer.Equals(type.Name, "RideSeats") && metadata.StringComparer.Equals(member.Name, "Board"))
+                        BoardsRiders = true;
+                    else if (metadata.StringComparer.Equals(type.Name, "Terrain") && metadata.StringComparer.Equals(member.Name, "Damage"))
+                        DamagesTerrain = true;
+                }
+            }
+            catch (Exception) { }
+        }
     }
 
     // Startup demand must precede the first world even on dedicated servers, whose ordinary OnLoad runs at Pre.
@@ -135,7 +234,7 @@ internal static class GameplayBuildDemand
             foreach (var name in pass.References(path))
             {
                 demand |= GroupsForReference(name);
-                if(demand==31 && pass.UsesOverlays) return demand;   // nothing more to find
+                if(demand==31 && pass.Uses==KilnUses.All) return demand;   // nothing more to find
                 if (name != Path.GetFileName(name) || name.Contains('\\')) continue;
                 // Match the loader: shared Kiln.* assemblies are provided by the host, not the mod's own folder.
                 if (name.StartsWith("Kiln.", StringComparison.Ordinal) &&
@@ -154,6 +253,7 @@ internal sealed partial class ModManager
 {
     internal void PrepareGameplayHooks()
     {
+        using var timed = StartTimes.Measure(_host.Log, "looking at the mod packages again and reading the mods' references");
         if (PackageContentBootstrap.TakePrepared() is { } prepared) _packages = prepared;
         PreparePackageFiles();
         // Zero is an ABI-pinned announcement, not demand. Old tables ignore it through the size-checked adapter.
@@ -189,14 +289,24 @@ internal sealed partial class ModManager
             {
                 _host.Log(LogLevel.Warn, $"mod {manifest.Id}: gameplay preflight could not read assembly references: {e.Message}; conservatively requesting all hook groups before the world");
                 // Unknown metadata must not discard demand or defer building protection until the next world.
-                metadata.UsesOverlays = true;
+                metadata.Uses = KilnUses.All;
                 var owner = _host.OwnerCreate("mod:" + manifest.Id);
                 try { GameplayBuildDemand.Request(_host, owner); }
                 finally { _host.OwnerRevoke(owner); }
             }
         }
-        if (metadata.UsesOverlays) GameplayBuildDemand.DemandOverlays(_host);
+        GameplayBuildDemand.Demand(_host, metadata.Uses);
         _bootReferences = metadata.ReferencedNames();
         _host.Log(LogLevel.Info,$"gameplay pre-world demand: {metadata.AssembliesRead} assemblies read in {timer.Elapsed.TotalMilliseconds:F1} ms");
+        // After the names and the line above: looking for first uses may read a helper more.
+        var read = metadata.AssembliesRead;
+        timer.Restart();
+        GameplayBuildDemand.LookForFirstUses(admitted.Where(c => c.Manifest.HasCode)
+            .Select(c => Path.Combine(c.Directory, c.Manifest.EntryAssembly)), metadata);
+        if (metadata.BoardsRiders) GameplayBuildDemand.ExpectRiders(_host);
+        Kiln.FirstUse.TerrainDamage = metadata.DamagesTerrain;  // read by Kiln.Abilities' start, before the mods load
+        if (metadata.BoardsRiders || metadata.DamagesTerrain || metadata.AssembliesRead != read)
+            _host.Log(LogLevel.Info, $"first uses to prepare at the start: RideSeats.Board {(metadata.BoardsRiders ? "yes" : "no")}, " +
+                $"Terrain.Damage {(metadata.DamagesTerrain ? "yes" : "no")} ({metadata.AssembliesRead - read} more assemblies read in {timer.Elapsed.TotalMilliseconds:F1} ms)");
     }
 }

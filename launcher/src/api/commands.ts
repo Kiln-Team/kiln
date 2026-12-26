@@ -911,6 +911,8 @@ export interface LibraryVersion {
   /** An add-on (kiln_manage::addons::AddonFor): files for another mod's folder in the game, with no mod of their own.
    *  `id` is that mod's Library id (same kind), `folder` where activation puts the files with it. Absent: a mod. */
   addonFor?: AddonFor | null;
+  /** It changes the game outside Kiln (kiln_manage::outside_mods): the name its warning says. A warning only. */
+  outside?: string | null;
 }
 export interface AddonFor {
   id: string;
@@ -1038,6 +1040,8 @@ export interface ImportReport {
   notes: { path: string; text: string }[];
   /** The display name of every entry in `imported` and `existing`, by `<kind>/<id>`. */
   names: Record<string, string>;
+  /** Which of them change the game outside Kiln (kiln_manage::outside_mods), by name; absent: none. */
+  outside?: string[];
 }
 /** library_add's result (kiln_manage::quick::AddReport): what the library took, and what reached the profile. */
 export interface AddedMod {
@@ -1325,8 +1329,14 @@ export interface NativeJson {
     init?: { export?: string; result?: number | null; fault?: string | null; ms?: number } | null;
   }[];
 }
+export interface StopCause {
+  modId?: string | null;
+  name?: string | null;
+  message: string;
+}
 export interface StoppedStart {
   kind: "roster" | "boot-mod" | "content"; reason: string; mods: string[]; names: string[]; advice: string; utc: string; exitCode: number; pid: number;
+  causes?: StopCause[];
 }
 /** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.15). */
 export interface CapabilitiesJson {
@@ -1370,6 +1380,22 @@ export interface BootState {
    *  "failed at the last start" finding reads the same files). */
   failed?: StartFailure[];
   preferSystem32?: PreferSystem32 | null;
+}
+/** One mod Kiln's crash guard skips (`launch_crash_skips`; kiln_manage::crash_skips): the game crashed in its start, or its
+ *  start was cut off twice. With `keptBy` it is started all the same. */
+export interface CrashSkip {
+  /** `client` or `server`: whose list it is on. */
+  side: string;
+  /** kiln | native | dllmod | greeneye | emf | flame | shroudtopia | shroudlink | set */
+  kind: string;
+  id: string;
+  /** The mod's display name, else its id. */
+  name: string;
+  since: string;
+  /** `crashed` (Kiln saw the game crash) or `cut-off` (cut off twice, and Kiln saw no crash). */
+  why: string;
+  /** Not skipped, because this world could lose these things of it ("3ad85aea: Big Forge"). */
+  keptBy?: string;
 }
 /** kiln.log's error lines of the run that wrote boot.json (`launch_state.log`). */
 export interface LogErrors {
@@ -1625,6 +1651,14 @@ export interface SaveArchive {
   files: number;
   bytes: number;
   manifestSha256: string;
+  /** (0.2.0-dev.33.33) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
+   *  there and into no save slot. */
+  fromOldCopies?: boolean;
+}
+/** (0.2.0-dev.33.33) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
+export interface OldSaveCopies {
+  folder: string;
+  count: number;
 }
 export interface ArchiveSlotResult {
   archive: SaveArchive;
@@ -1642,12 +1676,18 @@ export interface SlotOccupancy {
   targetDirLabel: string;
   steamCloud: boolean;
 }
+export interface SaveRestoreResult {
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
+}
 export interface RestoreArchiveResult {
   archiveId: string;
   restoredSlot: string;
   restoredFiles: string[];
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export type SaveOwner = { kind: "shared" } | { kind: "profile"; profileId: ProfileId };
 export type SeedMode = "copy-current" | "empty" | "keep-existing";
@@ -1674,6 +1714,7 @@ export interface SetIsolationResult {
   status?: ProfileSavesStatus | null;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
 }
 export type TransferScope = "kiln-only" | "full";
 export interface TransferProfileMeta {
@@ -1731,6 +1772,8 @@ export interface TransferImportResult {
   overwrittenFiles: number;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export interface EditorSaveFile {
   path: string;
@@ -2071,8 +2114,10 @@ export interface ServerBackup {
    *  records; restored with the server stopped). (0.2.0-dev.32.14) "new-build": made by Kiln's core at the first start of a
    *  server build it has no verified record of, before any mod ran (the same contents, restored the same way).
    *  (0.2.0-dev.33.23) "missing-content": made by Kiln's core before the first save of a world loaded without things from mods
-   *  it was saved with (that world and Kiln's records of it, restored the same way). */
-  source: "kilnctl" | "kiln" | "mods-off" | "new-build" | "missing-content";
+   *  it was saved with (that world and Kiln's records of it, restored the same way).
+   *  (0.2.0-dev.33.31) "replaced": what a restore of a tarball or a Kiln.Saves backup put aside (restored with the server
+   *  stopped). */
+  source: "kilnctl" | "kiln" | "mods-off" | "new-build" | "missing-content" | "replaced";
 }
 /** (dev.32.37) What server_world_reset did (kiln_manage::server::reset::WorldReset). */
 export interface WorldReset {
@@ -2582,9 +2627,10 @@ export const runtimeOld = () => call<OldRuntime[]>("runtime_old");
 /** Each file is looked at again first; what stayed is in the answer, not an error. */
 export const runtimeRemoveOld = (files: Pick<OldRuntime, "file" | "stamp">[]) => call<RuntimesRemoved>("runtime_remove_old", { files });
 export const runtimeStatus = (gameId: GameId) => call<InstallState>("runtime_status", { gameId });
-/** Task result: InstallReceipt. */
-export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}) =>
-  call<TaskId>("runtime_install", { gameId, version, options });
+/** Task result: InstallReceipt. `forStart`: the install a start needs before its cook: it waits for a cook of the game
+ *  that runs (canceled meanwhile: `detail.kind` `waiting_for_cook`); any other install is refused after ten seconds. */
+export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}, forStart = false) =>
+  call<TaskId>("runtime_install", { gameId, version, options, forStart });
 export interface UninstallResult {
   removed: number;
   restored: string[];
@@ -3052,6 +3098,8 @@ export interface FoundMod {
   /** (0.2.0-dev.33.12, kiln#317) A found Kiln mod's validated `settingsFor`, read as the Library reads its own copies;
    *  absent when it declares none (or one the Library ignores). The mod list pairs it only when unambiguous. */
   settingsFor?: SettingsFor;
+  /** It changes the game outside Kiln (as LibraryVersion.outside): the name its warning says. A warning only. */
+  outside?: string;
 }
 export interface OwnLoader { engine: string; name: string; kinds: ModKind[]; file: string }
 export interface FoundReport {
@@ -3067,7 +3115,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3103,7 +3151,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, embervale-toolkit. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, embervale-toolkit, emf-lua-host. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3500,6 +3548,11 @@ export const launchState = (gameId: GameId) => call<BootState>("launch_state", {
 export const launchPrestart = (gameId: GameId) => call<PreStart | null>("launch_prestart", { gameId });
 /** The error lines behind Mod Health's count (kiln#344): null in the same cases as `launch_state.log`. */
 export const launchHealthLog = (gameId: GameId) => call<HealthLog | null>("launch_health_log", { gameId });
+/** (1.0) The mods Kiln's crash guard leaves out of this game's or server's starts; empty for a remote server. */
+export const launchCrashSkips = (target: LogTarget) => call<CrashSkip[]>("launch_crash_skips", { target });
+/** (1.0) Takes one mod off that list: the next start of the game starts it. False when it is not on it. */
+export const launchTryAgain = (target: LogTarget, side: string, kind: string, id: string) =>
+  call<boolean>("launch_try_again", { target, side, kind, id });
 /** Play was pressed (before the cook): the launcher times the start's own steps from now. */
 export const launchBegin = (gameId: GameId, mode: LaunchMode) => call<void>("launch_begin", { gameId, mode });
 /** What the start is doing now (null: nothing to show). */
@@ -3589,9 +3642,10 @@ export const savesList = (gameId: GameId) => call<SaveSlot[]>("saves_list", { ga
 export const savesBackups = (gameId: GameId) => call<SaveBackup[]>("saves_backups", { gameId });
 export const savesBackup = (gameId: GameId, note: string | null = null, expectedWorlds?: string[]) =>
   call<SaveBackup>("saves_backup", { gameId, note, expectedWorlds });
-export const savesRestore = (gameId: GameId, backupId: string) => call<null>("saves_restore", { gameId, backupId });
+export const savesRestore = (gameId: GameId, backupId: string) => call<SaveRestoreResult>("saves_restore", { gameId, backupId });
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
+export const savesOldCopies = (gameId: GameId) => call<OldSaveCopies[]>("saves_old_copies", { gameId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });
 export const savesArchive = (gameId: GameId, path: string, name: string, note: string | null, freeSlot: boolean) =>
   call<ArchiveSlotResult>("saves_archive", { gameId, path, name, note, freeSlot });
@@ -3970,12 +4024,12 @@ export const COMMANDS = [
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
   "config_list", "config_open_folder", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
-  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
+  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log", "launch_crash_skips", "launch_try_again",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
-  "saves_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
+  "saves_slots", "saves_old_copies", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
@@ -4086,6 +4140,8 @@ export interface KilnEvents {
   "kiln://datapack-link": { count: number };
   /** "Install with Kiln" links for one .kiln mod wait in `mod_links` (commands/mod_link.rs). */
   "kiln://mod-link": { count: number };
+  /** (0.2.0-dev.33.31) Files the system handed the launcher wait in `mod_package_files` (shell/modFiles.ts). */
+  "kiln://mod-files": Record<string, never>;
   /** Live status feed updates (status_feed.rs): new release metadata, pack index updates, or announcements. */
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */
@@ -4470,8 +4526,9 @@ export interface OwnPack {
   profile: ProfileId;
   profileName: string;
   /** Mods that differ between that profile and the version shown (empty: the same mods at the same versions).
-   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. */
-  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null }[];
+   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. `settingsFor`: it is the
+   *  settings part of that mod (one mod with it, a line of its own where its versions say something the mod's do not). */
+  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null; settingsFor?: SettingsFor }[];
 }
 /** What "Update your profile from the pack" did (crucible_own_update's task result). */
 export interface OwnUpdateResult {

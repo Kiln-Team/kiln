@@ -203,6 +203,7 @@ struct EntityEffective {
     bool               has_any_equipment = false;              // an equipment slot, or a body part/hair/beard ITEM or HIDE
     bool               has_body_colors = false;               // skin, eyebrow or eye colours
     bool               has_hair_colors = false;               // a hair or beard gradient
+    bool               has_body_mask_item = false;            // custom hair or body-part ITEM (arms visuals.body_masks)
     KilnVisualOverride slots[KILN_VISUAL_SLOT_COUNT]{};
     KilnVisualColors   colors[KILN_VISUAL_SLOT_COUNT]{};    // the winner's colours (zero without KILN_VISUAL_FLAG_COLORS)
 };
@@ -212,6 +213,7 @@ struct Snapshot {
     uint32_t                   active_entries = 0;
     uint32_t                   body_color_entities = 0;   // entities with has_body_colors (the colour tap arms on > 0)
     uint32_t                   hair_color_entities = 0;   // entities with has_hair_colors (the gradient tap arms on > 0)
+    uint32_t                   body_mask_entities = 0;    // entities with has_body_mask_item (body_masks hooks arm on > 0)
     std::vector<EntityEffective> entities; // sorted by entity_id
 
     const EntityEffective* find(uint32_t entity_id) const;
@@ -247,6 +249,24 @@ struct EquipmentPending {
     EntityEffective ov{};
     uint32_t        orig_hide_mask = 0;
     uint32_t        orig_blend_mask = 0;
+    // What the character's parts in mods' places hide and raise (body_places.cpp); placed_only: they are all there is.
+    bool            placed_only = false;
+    uint32_t        placed_hides = 0;
+    uint32_t        placed_fits = 0;
+    uint32_t        placed_entity = 0;
+
+    // Takes the parts' masks out, for a second finish_equipment_visuals after this one. False: there are none.
+    bool take_placed(EquipmentPending* out) {
+        out->active = false;
+        if (!active || !(placed_hides | placed_fits)) return false;
+        *out = {};
+        out->active = out->placed_only = true;
+        out->placed_hides = placed_hides;
+        out->placed_fits = placed_fits;
+        out->placed_entity = placed_entity;
+        placed_hides = placed_fits = 0;
+        return true;
+    }
 };
 
 // Kiln-owned copies of a real keen::ItemInfo with itemColorCombinationSetup replaced, one per (colour set, item registry),
@@ -303,18 +323,19 @@ private:
     std::atomic<ClockFn>                   clock_;
 };
 
+class Store;
 // Preview colours. The equipment screen's paper doll and kiln.preview draw each worn piece from an appearance record that
 // the game's AppearancePrefix makes from the resolved slots' item and dye *ids* (a dye copy never reaches it). The
 // ResolveEquipmentVisuals hook leaves, per thread, the colours it drew into slots; the AppearancePrefix hook then calls
 // apply_preview_colors with the record buffer and the array it was given. A slot is patched only when the array is the one
-// that resolve filled, its item and dye pointers are still the ones it left, and its record draws a model. The stash is used
+// that resolve filled, its item and dye pointers are still the ones it left, the colours still win, and its record draws a model. The stash is used
 // once (and every resolve on the thread starts it empty), so a preview that did not come from a coloured resolve is never
 // touched. Body tints (layout.preview_body_count > 0): the entity's skin, eyebrow and eye colours (the ones
 // Store::apply_body_colors draws in the world) go to the body records 0..preview_body_count-1 that draw a model and that
 // the producer already gave colours (its flag set: it had a CharacterSetup), each colour the entity sets and no other.
 // Returns the number of records patched. Allocates nothing.
-uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
-                              const void* selections);
+uint32_t apply_preview_colors(const Store& store, const VisualLayout& layout, const VisualMemOps& mem,
+                              uintptr_t out_records, const void* selections);
 // Drops this thread's stash without writing (the call that follows the resolve was not AppearancePrefix's).
 void discard_preview_colors();
 
@@ -351,6 +372,17 @@ public:
     void       get_counts(uint32_t* out_entities, uint32_t* out_entries) const;
     uint32_t   active_count() const { return active_count_.load(std::memory_order_acquire); }
 
+    // Parts in mods' places hide body parts and raise fits beside the overrides: asked per character in the resolve.
+    // Set once, before the hooks arm.
+    using PlacedMasksFn = bool (*)(uint32_t entity_id, uint32_t* hides, uint32_t* fits, void* user);
+    // `added` is told afterwards which of those slots only the parts hide: nothing the character wears does.
+    using PlacedAddedFn = void (*)(uint32_t entity_id, uint32_t slots, void* user);
+    void set_placed_masks(PlacedMasksFn fn, void* user, PlacedAddedFn added = nullptr) {
+        placed_masks_user_ = user;
+        placed_added_ = added;
+        placed_masks_.store(fn, std::memory_order_release);
+    }
+
     void       set_hook_status(bool eq_installed, bool glider_installed, const char* detail);
     KilnResult status(KilnVisualsStatus* out) const;
 
@@ -385,6 +417,10 @@ public:
                              uint32_t* in_out_handle) const;
     uint32_t body_color_entities() const { return body_color_entities_.load(std::memory_order_acquire); }
     uint32_t hair_color_entities() const { return hair_color_entities_.load(std::memory_order_acquire); }
+    uint32_t body_mask_entities() const { return body_mask_entities_.load(std::memory_order_acquire); }
+
+    // Current colours and other effective entries for one entity, from one snapshot.
+    bool copy_entity_effective(uint32_t entity_id, EntityEffective* out) const;
 
     // Copies all entities with at least one equipment-slot override from the current RCU snapshot.
     void copy_equipment_entities(std::vector<EntityEffective>* out) const;
@@ -414,7 +450,6 @@ private:
     void store_entry_locked(KilnOwner owner, const KilnVisualOverride& e, const KilnVisualColors* colors, bool* changed);
     void rebuild_and_publish_locked();
     void reclaim_retired_locked();
-    bool copy_entity_effective(uint32_t entity_id, EntityEffective* out) const;
     bool copy_effective_slot(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out, KilnVisualColors* out_colors) const;
 
     mutable std::mutex                                              mu_;
@@ -426,6 +461,10 @@ private:
     std::atomic<uint32_t>             active_count_{0};
     std::atomic<uint32_t>             body_color_entities_{0};
     std::atomic<uint32_t>             hair_color_entities_{0};
+    std::atomic<uint32_t>             body_mask_entities_{0};
+    std::atomic<PlacedMasksFn>        placed_masks_{nullptr};
+    void*                             placed_masks_user_ = nullptr;
+    PlacedAddedFn                     placed_added_ = nullptr;
     mutable std::atomic<uintptr_t>    hazards_[kHazardSlots]{};
     mutable std::atomic<uint32_t>     hazard_cursor_{0};
 

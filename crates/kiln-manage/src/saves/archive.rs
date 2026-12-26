@@ -4,9 +4,11 @@
 //! and restore into an open (or explicitly confirmed) slot with clean slot ID remapping.
 
 use super::{
-    BackupReason, CHARACTER_ITEMS, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
-    files_of, kiln_restore_folder, new_build_lock, prune_in, restore_files, restore_path, rfc3339, stamp,
-    with_kiln_world_dirs,
+    BackupReason, CHARACTER_ITEMS, RestoreInstall, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile,
+    backup_into, backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of, is_old_copy,
+    is_old_copy_dir, kiln_restore_folder, new_build_lock, normalize_world_id, path_key, prune_in, remove_stale_partials,
+    restore_files_with_aside, restore_path, rfc3339, stamp, verify_transient_pairs, with_kiln_world_dirs,
+    world_file_id, world_file_restore_folder,
 };
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -124,6 +126,10 @@ pub struct SaveArchive {
     pub files: u32,
     pub bytes: u64,
     pub manifest_sha256: String,
+    /// (0.2.0-dev.33.33) The files came out of a `migrated` folder ([`super::OLD_COPIES_FOLDER`]): a save of the game's
+    /// old format, which goes back there and nowhere else. Worked out from `source_subdir` when listed, never written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_old_copies: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +139,14 @@ pub struct ArchiveManifest {
     #[serde(flatten)]
     pub archive: SaveArchive,
     pub entries: Vec<ArchiveEntry>,
+    /// (1.0.0) Per-world Kiln files (`kiln-transient`, `kiln-spawn`) archived with a world slot. Present even when
+    /// empty (`Some([])`) on world archives made since 1.0.0; absent (`None`) on older archives and character archives.
+    /// Kept outside `entries` and `manifest_sha256` so 33.x still verifies and restores the archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_files: Option<Vec<ArchiveEntry>>,
+    /// (1.0.0) SHA-256 digest of `world_files`, verified alongside `manifest_sha256`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_files_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +182,13 @@ pub struct RestoreArchiveResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_id: Option<String>,
     pub steam_cloud_warning: bool,
+    /// True when a world archive made by an earlier Kiln had no `worldFiles` list, so existing
+    /// `kiln.build/transient` and `spawn` files were left as they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world_files_omitted: bool,
+    /// Host paths of live world files moved aside as `<name>.before-restore-<stamp>` during this restore.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub world_files_aside: Vec<String>,
 }
 
 // ---- slot identification & SV2C metadata ----
@@ -413,11 +434,11 @@ fn collect_kiln_sidecars(
                         continue;
                     }
                     let sub_path = e.path();
-                    let ft = std::fs::symlink_metadata(&sub_path)?.file_type();
-                    if ft.is_symlink() {
+                    let md = std::fs::symlink_metadata(&sub_path)?;
+                    if crate::util::is_link_path(&sub_path, &md) {
                         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked Kiln data: {}", sub_path.display())));
                     }
-                    if ft.is_dir() {
+                    if md.file_type().is_dir() {
                         let d = SaveDir { label: label.into(), path: sub_path, steam_id: None, recursive: true };
                         for (rel, abs) in files_of(&d)? {
                             out.push((label.to_string(), format!("{name}/{rel}"), abs));
@@ -443,11 +464,11 @@ fn collect_kiln_sidecars(
                         continue;
                     }
                     let path = e.path();
-                    let ft = std::fs::symlink_metadata(&path)?.file_type();
-                    if ft.is_symlink() {
+                    let md = std::fs::symlink_metadata(&path)?;
+                    if crate::util::is_link_path(&path, &md) {
                         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked Kiln data: {}", path.display())));
                     }
-                    if ft.is_file() {
+                    if md.file_type().is_file() {
                         out.push((label.to_string(), name, path));
                     }
                 }
@@ -481,11 +502,11 @@ fn collect_kiln_sidecars(
                             continue;
                         }
                         let path = e.path();
-                        let ft = std::fs::symlink_metadata(&path)?.file_type();
-                        if ft.is_symlink() {
+                        let md = std::fs::symlink_metadata(&path)?;
+                        if crate::util::is_link_path(&path, &md) {
                             return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked Kiln data: {}", path.display())));
                         }
-                        if ft.is_file() {
+                        if md.file_type().is_file() {
                             out.push(("kiln-characters".into(), format!("{folder}{name}"), path));
                         }
                     }
@@ -497,14 +518,14 @@ fn collect_kiln_sidecars(
                             continue;
                         }
                         let path = e.path();
-                        let ft = std::fs::symlink_metadata(&path)?.file_type();
-                        if ft.is_symlink() {
+                        let md = std::fs::symlink_metadata(&path)?;
+                        if crate::util::is_link_path(&path, &md) {
                             return Err(Error::new(
                                 ErrorCode::Refused,
                                 format!("refusing symlinked Kiln data: {}", path.display()),
                             ));
                         }
-                        if ft.is_file() {
+                        if md.file_type().is_file() {
                             out.push(("kiln-characters".into(), format!("{folder}{name}"), path));
                         }
                     }
@@ -517,6 +538,34 @@ fn collect_kiln_sidecars(
     Ok(out)
 }
 
+/// Collects per-world Kiln files (`kiln-transient` `.bin`/`.log`, `kiln-spawn` `.json`) for a world slot.
+fn collect_world_files_for_slot(
+    install: &GameInstall,
+    kind: ArchiveKind,
+    format: SlotFormat,
+    slot_key: &str,
+    entity_guid: Option<&str>,
+) -> Result<Vec<(String, String, PathBuf)>> {
+    if install.kind != GameKind::Client || kind != ArchiveKind::World {
+        return Ok(Vec::new());
+    }
+    let mut ids = BTreeSet::new();
+    if let Some(g) = entity_guid
+        && let Some(id) = normalize_world_id(g)
+    {
+        ids.insert(id);
+    }
+    if format == SlotFormat::LegacyHex
+        && let Some(id) = normalize_world_id(slot_key)
+    {
+        ids.insert(id);
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    collect_world_files(Some(&install.path), &[], Some(&ids), true)
+}
+
 // ---- slot discovery ----
 
 struct GroupedSlot {
@@ -527,13 +576,18 @@ struct GroupedSlot {
     files: Vec<(String, String, PathBuf, u64, SystemTime)>,
 }
 
-fn scan_grouped_slots(saves: &[SaveDir]) -> Result<Vec<GroupedSlot>> {
+/// The save files of `saves` grouped into worlds and characters: the ones the game loads, or (`old`) the old copies in
+/// its `migrated` folders.
+fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> {
     let mut map: BTreeMap<(String, String, String), GroupedSlot> = BTreeMap::new();
     for d in saves {
         if is_kiln_dir_label(&d.label) {
             continue;
         }
         for (rel, abs) in files_of(d)? {
+            if is_old_copy(d, &rel) != old {
+                continue;
+            }
             let (sub, file) = split_rel(&rel);
             let sub = sub.to_string();
             let file_name = file.to_string();
@@ -584,6 +638,8 @@ fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSave
         None
     };
     let sidecars = collect_kiln_sidecars(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
+    let world_files = collect_world_files_for_slot(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
+    let kiln_total = sidecars.len() + world_files.len();
     let total_size: u64 = g.files.iter().map(|f| f.3).sum();
     let newest = g.files.iter().map(|f| f.4).max().unwrap_or(UNIX_EPOCH);
     let id = format!("{}:{}:{}", g.dir.label, g.subdir, g.id.slot_key);
@@ -605,18 +661,46 @@ fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSave
         steam_cloud: g.dir.steam_id.is_some(),
         entity_guid,
         display_name,
-        has_kiln_data: !sidecars.is_empty(),
-        kiln_data_files: sidecars.len() as u32,
+        has_kiln_data: kiln_total > 0,
+        kiln_data_files: kiln_total as u32,
     })
 }
 
 pub fn list_slots_in(install: &GameInstall, saves: &[SaveDir]) -> Result<Vec<LogicalSaveSlot>> {
-    let groups = scan_grouped_slots(saves)?;
+    let groups = scan_grouped_slots(saves, false)?;
     groups.iter().map(|g| to_logical_slot(install, g)).collect()
 }
 
 pub fn list_slots(install: &GameInstall) -> Result<Vec<LogicalSaveSlot>> {
     list_slots_in(install, &super::save_dirs(install)?)
+}
+
+/// (0.2.0-dev.33.33) A `migrated` folder that holds saves of the old format, and how many worlds and characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldSaveCopies {
+    pub folder: String,
+    pub count: u32,
+}
+
+/// The `migrated` folders of `saves` that hold saves of the old format, by path. Empty when there are none.
+pub fn old_copies_in(saves: &[SaveDir]) -> Result<Vec<OldSaveCopies>> {
+    let mut folders: BTreeMap<PathBuf, u32> = BTreeMap::new();
+    for g in scan_grouped_slots(saves, true)? {
+        let mut folder = g.dir.path.clone();
+        for part in g.subdir.split('/') {
+            folder.push(part);
+            if is_old_copy_dir(part) {
+                break;
+            }
+        }
+        *folders.entry(folder).or_default() += 1;
+    }
+    Ok(folders.into_iter().map(|(folder, count)| OldSaveCopies { folder: folder.display().to_string(), count }).collect())
+}
+
+pub fn old_copies(install: &GameInstall) -> Result<Vec<OldSaveCopies>> {
+    old_copies_in(&super::save_dirs(install)?)
 }
 
 // ---- archive storage ----
@@ -640,9 +724,10 @@ pub fn archive_dir(dirs: &DataDirs, install: &GameInstall, archive_id: &str) -> 
     check_archive_id(archive_id)?;
     let dir = archives_root(dirs, install).join(archive_id);
     crate::engine_mods::refuse_symlink_path(&dirs.backups(), &dir)?;
-    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
-        || !std::fs::symlink_metadata(dir.join(ARCHIVE_JSON))
-            .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+    let archive_json = dir.join(ARCHIVE_JSON);
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !crate::util::is_link_path(&dir, &m))
+        || !std::fs::symlink_metadata(&archive_json)
+            .is_ok_and(|m| m.is_file() && !crate::util::is_link_path(&archive_json, &m))
     {
         return Err(Error::not_found(format!("no save archive {archive_id} for {}", install.id)));
     }
@@ -734,6 +819,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
     if m.entries.is_empty() {
         return Err(Error::new(ErrorCode::Schema, format!("archive {} contains no files", m.archive.id)));
     }
+    let mut verified_sv2c_worlds: BTreeSet<String> = BTreeSet::new();
     for e in &m.entries {
         backup_relative(&e.dir)?;
         if e.dir.contains('/') {
@@ -766,6 +852,97 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
                 format!("archive {}: {}/{} failed integrity verification", m.archive.id, e.dir, e.rel),
             ));
         }
+        if e.role == "slot"
+            && m.archive.kind == ArchiveKind::World
+            && let Some(guid) = read_sv2c_guid(&p)
+            && let Some(id) = normalize_world_id(&guid)
+        {
+            verified_sv2c_worlds.insert(id);
+        }
+    }
+    if m.world_files.is_none() && m.world_files_sha256.is_some() {
+        return Err(Error::new(
+            ErrorCode::Schema,
+            format!("archive {} has worldFilesSha256 without worldFiles", m.archive.id),
+        ));
+    }
+    if let Some(wf) = &m.world_files {
+        if m.archive.kind != ArchiveKind::World {
+            return Err(Error::new(
+                ErrorCode::Schema,
+                format!("archive {} is not a world archive and cannot carry worldFiles", m.archive.id),
+            ));
+        }
+        let want_wf = m.world_files_sha256.as_deref().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Schema,
+                format!("archive {} is missing worldFilesSha256", m.archive.id),
+            )
+        })?;
+        let got_wf = compute_manifest_sha256(wf);
+        if !want_wf.eq_ignore_ascii_case(&got_wf) {
+            return Err(Error::new(
+                ErrorCode::HashMismatch,
+                format!("archive {} worldFiles checksum mismatch", m.archive.id),
+            ));
+        }
+        let mut allowed_worlds = BTreeSet::new();
+        if !verified_sv2c_worlds.is_empty() {
+            if let Some(g) = &m.archive.entity_guid
+                && let Some(id) = normalize_world_id(g)
+                && !verified_sv2c_worlds.contains(&id)
+            {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} entityGuid does not match the archived world file", m.archive.id),
+                ));
+            }
+            allowed_worlds.extend(verified_sv2c_worlds);
+        } else if let Some(g) = &m.archive.entity_guid
+            && let Some(id) = normalize_world_id(g)
+        {
+            allowed_worlds.insert(id);
+        }
+        if m.archive.slot_format == SlotFormat::LegacyHex
+            && let Some(id) = normalize_world_id(&m.archive.original_slot)
+        {
+            allowed_worlds.insert(id);
+        }
+        let mut seen_wf = BTreeSet::new();
+        for e in wf {
+            backup_relative(&e.dir)?;
+            backup_relative(&e.rel)?;
+            let Some(wid) = world_file_id(&e.dir, &e.rel) else {
+                return Err(Error::new(ErrorCode::Schema, format!("bad archive world file {}/{}", e.dir, e.rel)));
+            };
+            if e.role != e.dir || world_file_restore_folder(&e.role).is_none() {
+                return Err(Error::new(ErrorCode::Schema, format!("bad archive world file {}/{}", e.dir, e.rel)));
+            }
+            if !allowed_worlds.contains(&wid) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} world file {}/{} does not belong to this world", m.archive.id, e.dir, e.rel),
+                ));
+            }
+            if !seen_wf.insert((e.dir.clone(), e.rel.to_ascii_lowercase())) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} has duplicate world file {}/{}", m.archive.id, e.dir, e.rel),
+                ));
+            }
+            let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
+            let md = std::fs::symlink_metadata(&p)?;
+            if !md.file_type().is_file() {
+                return Err(Error::new(ErrorCode::Refused, format!("archive world file is not a regular file: {}", e.rel)));
+            }
+            let (got_sha, got_size) = hash::sha256_file(&p)?;
+            if got_size != e.size || !got_sha.eq_ignore_ascii_case(&e.sha256) {
+                return Err(Error::new(
+                    ErrorCode::HashMismatch,
+                    format!("archive {}: {}/{} failed integrity verification", m.archive.id, e.dir, e.rel),
+                ));
+            }
+        }
     }
     Ok(m)
 }
@@ -787,8 +964,9 @@ pub fn list_archives(dirs: &DataDirs, install: &GameInstall) -> Result<Vec<SaveA
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let Ok(m) = read_manifest_from(&e.path()) else { continue };
+        let Ok(mut m) = read_manifest_from(&e.path()) else { continue };
         if m.archive.game_id == install.id && m.archive.id == name {
+            m.archive.from_old_copies = is_old_copy_dir(&m.archive.source_subdir);
             out.push(m.archive);
         }
     }
@@ -841,7 +1019,7 @@ pub fn archive_slot_in(
     }
     crate::game::check_install_id(&install.id)?;
     let req_path = Path::new(path);
-    if std::fs::symlink_metadata(req_path).is_ok_and(|m| m.file_type().is_symlink()) {
+    if std::fs::symlink_metadata(req_path).is_ok_and(|m| crate::util::is_link_path(req_path, &m)) {
         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked save path: {}", req_path.display())));
     }
     let _lock = backup_lock(dirs, install)?;
@@ -852,19 +1030,21 @@ pub fn archive_slot_in(
             "Quit Enshrouded before archiving and freeing a save slot.",
         ));
     }
+    // a profile switch that was cut short would bring back what this frees, or archive the other profile's world
+    super::profile_saves::recover_pending_locked(dirs, install, saves, running)?;
 
-    let groups = scan_grouped_slots(saves)?;
+    let groups = scan_grouped_slots(saves, false)?;
     let group = groups
         .into_iter()
         .find(|g| g.files.iter().any(|(_, _, abs, _, _)| same_host_path(abs, req_path)))
         .ok_or_else(|| Error::not_found(format!("no archivable world or character save at {path}")))?;
 
     // Reject symlinks anywhere along the target save directory or its slot files.
-    if std::fs::symlink_metadata(&group.dir.path)?.file_type().is_symlink() {
+    if crate::util::is_link_path(&group.dir.path, &std::fs::symlink_metadata(&group.dir.path)?) {
         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked save folder: {}", group.dir.path.display())));
     }
-    for (_, _, abs, _, _) in &group.files {
-        crate::engine_mods::refuse_symlink_path(&group.dir.path, abs)?;
+    for (rel, _, _, _, _) in &group.files {
+        restore_path(&group.dir.path, rel)?;
     }
 
     let entity_guid = read_sv2c_guid(&group.files[0].2);
@@ -878,6 +1058,7 @@ pub fn archive_slot_in(
 
     let root = archives_root(dirs, install);
     crate::durable::ensure_dir(&root)?;
+    remove_stale_partials(&root);
     let now = SystemTime::now();
     let id = next_archive_id(&root, now, name);
     let partial = root.join(format!(".{id}.partial"));
@@ -887,6 +1068,7 @@ pub fn archive_slot_in(
     std::fs::create_dir_all(&partial)?;
 
     let mut entries: Vec<ArchiveEntry> = Vec::new();
+    let mut world_file_entries: Vec<ArchiveEntry> = Vec::new();
     // Remember active slot files `(abs_path, basename, expected_size, expected_sha256)` for pre-delete verification.
     let mut active_files: Vec<(PathBuf, String, u64, String)> = Vec::new();
 
@@ -925,15 +1107,68 @@ pub fn archive_slot_in(
                 sha256,
             });
         }
+        for attempt in 1..=3 {
+            world_file_entries.clear();
+            let world_file_sources = collect_world_files_for_slot(
+                install,
+                group.id.kind,
+                group.id.format,
+                &group.id.slot_key,
+                entity_guid.as_deref(),
+            )?;
+            let mut copied_wf = Vec::new();
+            let wf_res = (|| -> Result<()> {
+                for (_i, (label, rel, abs)) in world_file_sources.iter().enumerate() {
+                    backup_relative(label)?;
+                    backup_relative(rel)?;
+                    #[cfg(test)]
+                    super::tests::check_fault(super::tests::RestoreStep::BackupWrite(_i))?;
+                    let dst = partial.join(label).join(rel);
+                    let (size, sha256) = copy_verified(abs, &dst)?;
+                    crate::durable::flush_file(&dst)?;
+                    copied_wf.push((label.clone(), rel.clone(), abs.clone(), size, sha256.clone()));
+                    world_file_entries.push(ArchiveEntry {
+                        role: label.clone(),
+                        dir: label.clone(),
+                        rel: rel.clone(),
+                        source: abs.display().to_string(),
+                        size,
+                        sha256,
+                    });
+                }
+                verify_transient_pairs(&copied_wf)
+            })();
+            match wf_res {
+                Ok(()) => break,
+                Err(e) if e.code == ErrorCode::HashMismatch && attempt < 3 => {
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_TRANSIENT));
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_SPAWN));
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(e),
+            }
+        }
         Ok(())
     })();
 
     if let Err(e) = stage_res {
+        #[cfg(test)]
+        if super::tests::is_power_cut(&e) {
+            return Err(e);
+        }
         let _ = std::fs::remove_dir_all(&partial);
         return Err(e);
     }
 
     let manifest_sha256 = compute_manifest_sha256(&entries);
+    let (world_files, world_files_sha256) = if group.id.kind == ArchiveKind::World {
+        let sha = compute_manifest_sha256(&world_file_entries);
+        (Some(world_file_entries), Some(sha))
+    } else {
+        (None, None)
+    };
+    let wf_count = world_files.as_ref().map_or(0, Vec::len);
+    let wf_bytes: u64 = world_files.as_ref().map_or(0, |v| v.iter().map(|e| e.size).sum());
     let note = note.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let mut archive = SaveArchive {
         id: id.clone(),
@@ -951,21 +1186,36 @@ pub fn archive_slot_in(
         note,
         // Record `freed_slot = false` until active slot files are actually verified & removed.
         freed_slot: false,
-        has_kiln_data: !sidecars.is_empty(),
-        files: entries.len() as u32,
-        bytes: entries.iter().map(|e| e.size).sum(),
+        has_kiln_data: !sidecars.is_empty() || wf_count > 0,
+        files: (entries.len() + wf_count) as u32,
+        bytes: entries.iter().map(|e| e.size).sum::<u64>() + wf_bytes,
         manifest_sha256,
+        from_old_copies: false,
     };
-    let mut manifest = ArchiveManifest { format: 1, archive: archive.clone(), entries };
+    let mut manifest = ArchiveManifest {
+        format: 1,
+        archive: archive.clone(),
+        entries,
+        world_files,
+        world_files_sha256,
+    };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
     json.push(b'\n');
 
     let publish_res = (|| -> Result<()> {
+        #[cfg(test)]
+        super::tests::check_fault(super::tests::RestoreStep::BackupManifest)?;
         crate::durable::replace(&partial.join(ARCHIVE_JSON), &json)?;
         crate::durable::flush_tree(&partial)?;
+        #[cfg(test)]
+        super::tests::check_fault(super::tests::RestoreStep::BackupPublish)?;
         crate::durable::rename_dir(&partial, &final_dir)
     })();
     if let Err(e) = publish_res {
+        #[cfg(test)]
+        if super::tests::is_power_cut(&e) {
+            return Err(e);
+        }
         let _ = std::fs::remove_dir_all(&partial);
         return Err(e);
     }
@@ -1038,6 +1288,16 @@ pub fn archive_slot_in(
 // ---- slot occupancy & remapping ----
 
 fn resolve_target_dir<'a>(saves: &'a [SaveDir], archive: &SaveArchive) -> Result<&'a SaveDir> {
+    // An old copy goes back to where it came from or stays in the archive: anywhere else (Steam's remote/ has no sub
+    // folders) a file of its name is a save the game loads.
+    if is_old_copy_dir(&archive.source_subdir) {
+        return saves
+            .iter()
+            .find(|d| d.label == archive.source_dir_label && d.recursive && !is_kiln_dir_label(&d.label))
+            .ok_or_else(|| {
+                Error::new(ErrorCode::Refused, "The folder this old copy came from is not there, so it stays in the archive.")
+            });
+    }
     if let Some(d) = saves.iter().find(|d| d.label == archive.source_dir_label && !is_kiln_dir_label(&d.label)) {
         return Ok(d);
     }
@@ -1137,6 +1397,22 @@ fn existing_files_in_slot(dir: &SaveDir, subdir: &str, slot_key: &str) -> Result
     Ok(out)
 }
 
+/// The first file of an archived old copy whose place in the `migrated` folder holds something else. Nothing there is
+/// ever written over: the game reads none of it, so neither copy is worth the other.
+fn other_old_copy(dir: &SaveDir, m: &ArchiveManifest) -> Result<Option<String>> {
+    for e in m.entries.iter().filter(|e| e.role == "slot") {
+        let file = split_rel(&e.rel).1;
+        let there = restore_path(&dir.path, &join_rel(&m.archive.source_subdir, file))?;
+        match std::fs::symlink_metadata(&there) {
+            Ok(md) if md.is_file() && md.len() == e.size && hash::sha256_file(&there)?.0.eq_ignore_ascii_case(&e.sha256) => {}
+            Ok(_) => return Ok(Some(file.to_string())),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(None)
+}
+
 pub fn slot_options_in(
     dirs: &DataDirs,
     install: &GameInstall,
@@ -1148,8 +1424,10 @@ pub fn slot_options_in(
     let target_dir = resolve_target_dir(saves, &m.archive)?;
     let subdir = effective_subdir(target_dir, &m.archive);
     let mut cands = candidate_slots(m.archive.kind, m.archive.slot_format);
-    // Include the archive's original slot only if it was a custom legacy 8-hex id outside the standard 10.
-    if m.archive.slot_format == SlotFormat::LegacyHex
+    if is_old_copy_dir(&m.archive.source_subdir) {
+        // an old copy has no slot of the game to go to, only the place it came from
+        cands = vec![(m.archive.original_slot.clone(), m.archive.original_slot_index, m.archive.original_slot.clone())];
+    } else if m.archive.slot_format == SlotFormat::LegacyHex
         && !cands.iter().any(|(k, _, _)| k.eq_ignore_ascii_case(&m.archive.original_slot))
     {
         cands.insert(0, (m.archive.original_slot.clone(), m.archive.original_slot_index, m.archive.original_slot.clone()));
@@ -1157,14 +1435,18 @@ pub fn slot_options_in(
 
     let mut out = Vec::new();
     for (slot_key, slot_index, file) in cands {
-        let existing = existing_files_in_slot(target_dir, subdir, &slot_key)?;
+        let existing = if is_old_copy_dir(&m.archive.source_subdir) {
+            other_old_copy(target_dir, &m)?.into_iter().collect()
+        } else {
+            existing_files_in_slot(target_dir, subdir, &slot_key)?.into_iter().map(|(f, _)| f).collect::<Vec<_>>()
+        };
         let is_original = slot_key.eq_ignore_ascii_case(&m.archive.original_slot);
         out.push(SlotOccupancy {
             slot_key,
             slot_index,
             file,
             occupied: !existing.is_empty(),
-            existing_file: existing.first().map(|(f, _)| f.clone()),
+            existing_file: existing.into_iter().next(),
             is_original,
             recommended: false,
             target_dir_label: target_dir.label.clone(),
@@ -1253,6 +1535,24 @@ fn remap_legacy_kiln_rel(
             }
             rel.to_string()
         }
+        WORLD_FILE_TRANSIENT => {
+            if let Some(ext) = rel.strip_prefix(&archive.original_slot).filter(|e| e.eq_ignore_ascii_case(".bin") || e.eq_ignore_ascii_case(".log")) {
+                return format!("{target_slot}{ext}");
+            }
+            let low = rel.to_ascii_lowercase();
+            if let Some(ext) = low.strip_prefix(&archive.original_slot.to_ascii_lowercase()).filter(|e| *e == ".bin" || *e == ".log") {
+                return format!("{target_slot}{ext}");
+            }
+            rel.to_string()
+        }
+        WORLD_FILE_SPAWN => {
+            if let Some(stem) = rel.strip_suffix(".json").or_else(|| rel.strip_suffix(".JSON"))
+                && stem.eq_ignore_ascii_case(&archive.original_slot)
+            {
+                return format!("{target_slot}.json");
+            }
+            rel.to_string()
+        }
         _ => rel.to_string(),
     }
 }
@@ -1296,21 +1596,28 @@ pub fn restore_archive_in(
             "Quit Enshrouded before restoring an archived save.",
         ));
     }
+    // a profile switch that was cut short would take the restored world out of its slot again
+    super::profile_saves::recover_pending_locked(dirs, install, saves, running)?;
 
     let dir = archive_dir(dirs, install, archive_id)?;
     // Verify EVERY archived file before touching any live file.
     let m = verify_archive_dir(&dir)?;
     let target_dir = resolve_target_dir(saves, &m.archive)?;
-    if std::fs::symlink_metadata(&target_dir.path)?.file_type().is_symlink() {
+    if crate::util::is_link_path(&target_dir.path, &std::fs::symlink_metadata(&target_dir.path)?) {
         return Err(Error::new(
             ErrorCode::Refused,
             format!("refusing symlinked target save folder: {}", target_dir.path.display()),
         ));
     }
     let subdir = effective_subdir(target_dir, &m.archive);
+    let old_copy = is_old_copy_dir(&m.archive.source_subdir);
 
     let chosen_slot = match target_slot {
+        Some(s) if old_copy && !s.trim().eq_ignore_ascii_case(&m.archive.original_slot) => {
+            return Err(Error::invalid("An old copy goes back where it came from, not into another slot."));
+        }
         Some(s) => validate_target_slot(m.archive.kind, m.archive.slot_format, s)?,
+        None if old_copy => m.archive.original_slot.clone(),
         None => {
             let opts = slot_options_in(dirs, install, saves, archive_id)?;
             opts.into_iter()
@@ -1325,7 +1632,13 @@ pub fn restore_archive_in(
         }
     };
 
-    let existing_in_slot = existing_files_in_slot(target_dir, subdir, &chosen_slot)?;
+    if old_copy && let Some(file) = other_old_copy(target_dir, &m)? {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            format!("{subdir} already has a different {file}. Kiln doesn't replace it, so this old copy stays in the archive."),
+        ));
+    }
+    let existing_in_slot = if old_copy { Vec::new() } else { existing_files_in_slot(target_dir, subdir, &chosen_slot)? };
     if !existing_in_slot.is_empty() && !allow_overwrite {
         return Err(Error::new(
             ErrorCode::Conflict,
@@ -1335,13 +1648,19 @@ pub fn restore_archive_in(
         ));
     }
 
-    let mut plan: Vec<(PathBuf, PathBuf, String, u64)> = Vec::new();
+    let mut plan: Vec<RestoreInstall> = Vec::new();
+    let mut asides: Vec<PathBuf> = Vec::new();
     let mut restored_files: Vec<String> = Vec::new();
     let mut targets = BTreeSet::new();
     let mut planned_slot_targets: BTreeSet<PathBuf> = BTreeSet::new();
     let mut will_overwrite_any = !existing_in_slot.is_empty();
 
     for e in &m.entries {
+        // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
+        // game folder, which the characters and worlds of today use: those stay.
+        if old_copy && e.role != "slot" {
+            continue;
+        }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
         let target = if e.role == "slot" {
             let remapped_rel = remap_slot_rel(
@@ -1353,6 +1672,9 @@ pub fn restore_archive_in(
             )?;
             let target = restore_path(&target_dir.path, &remapped_rel)?;
             restored_files.push(split_rel(&remapped_rel).1.to_string());
+            if old_copy && std::fs::symlink_metadata(&target).is_ok() {
+                continue; // the same file is there already (other_old_copy)
+            }
             planned_slot_targets.insert(target.clone());
             target
         } else if let Some(kiln_rel) = kiln_restore_folder(&e.role) {
@@ -1364,16 +1686,70 @@ pub fn restore_archive_in(
         if std::fs::symlink_metadata(&target).is_ok() {
             will_overwrite_any = true;
         }
-        let key = if cfg!(windows) {
-            target.to_string_lossy().to_lowercase()
-        } else {
-            target.to_string_lossy().into_owned()
-        };
+        let key = path_key(&target);
         if !targets.insert(key) {
             return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
         }
-        plan.push((src, target, e.sha256.clone(), e.size));
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
     }
+
+    // An old copy claims no world's files either: those there are today's, as Kiln's other records are.
+    let world_files_omitted = if m.archive.kind == ArchiveKind::World && !old_copy {
+        match &m.world_files {
+            Some(wf) => {
+                let mut world_ids = BTreeSet::new();
+                if let Some(g) = &m.archive.entity_guid
+                    && let Some(id) = normalize_world_id(g)
+                {
+                    world_ids.insert(id);
+                }
+                for e in &m.entries {
+                    if e.role == "slot"
+                        && let Ok(src) = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))
+                        && let Some(guid) = read_sv2c_guid(&src)
+                        && let Some(id) = normalize_world_id(&guid)
+                    {
+                        world_ids.insert(id);
+                    }
+                }
+                if m.archive.slot_format == SlotFormat::LegacyHex
+                    && let Some(id) = normalize_world_id(&chosen_slot)
+                {
+                    world_ids.insert(id);
+                }
+                for e in wf {
+                    let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
+                    let kiln_rel = world_file_restore_folder(&e.role)
+                        .ok_or_else(|| Error::new(ErrorCode::Schema, format!("unknown archive world file role {:?}", e.role)))?;
+                    let remapped_rel = remap_legacy_kiln_rel(&m.archive, &e.role, &e.rel, &chosen_slot);
+                    if let Some(id) = world_file_id(&e.dir, &remapped_rel) {
+                        world_ids.insert(id);
+                    }
+                    let target = restore_path(&install.path, &format!("{kiln_rel}/{remapped_rel}"))?;
+                    if std::fs::symlink_metadata(&target).is_ok() {
+                        will_overwrite_any = true;
+                    }
+                    let key = path_key(&target);
+                    if !targets.insert(key) {
+                        return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
+                    }
+                    plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: true });
+                }
+                if !world_ids.is_empty() {
+                    for (_, _, live_path) in collect_world_files(Some(&install.path), &[], Some(&world_ids), true)? {
+                        if !targets.contains(&path_key(&live_path)) {
+                            will_overwrite_any = true;
+                            asides.push(live_path);
+                        }
+                    }
+                }
+                false
+            }
+            None => true,
+        }
+    } else {
+        false
+    };
 
     // Back up current saves whenever any occupied slot or existing sidecar will be touched.
     let backup_id = if will_overwrite_any {
@@ -1394,7 +1770,7 @@ pub fn restore_archive_in(
         ));
     }
 
-    restore_files(&plan).map_err(|e| match &backup_id {
+    let world_files_aside = restore_files_with_aside(&plan, &asides).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-restore backup: {bid}", e.message)),
         None => e,
     })?;
@@ -1422,6 +1798,8 @@ pub fn restore_archive_in(
         restored_files,
         backup_id,
         steam_cloud_warning: target_dir.steam_id.is_some(),
+        world_files_omitted,
+        world_files_aside,
     })
 }
 

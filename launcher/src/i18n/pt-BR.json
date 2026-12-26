@@ -1182,6 +1182,7 @@
       "zoneNamePlaceholder": "Nome da zona",
       "ownersMore": "Donos…",
       "noMapData": "Ainda não há dados do mapa: o launcher os prepara a partir do seu jogo instalado (Preparando a arte do jogo, na barra superior).",
+      "noMapDataNeedsClient": "Ainda não há dados do mapa: instale o Enshrouded ou adicione-o em Configurações → Jogos para que o launcher possa prepará-los.",
       "loadingMarkers": "Carregando os marcadores…",
       "showAll": "Mostrar tudo",
       "hideAll": "Ocultar tudo",
@@ -1189,6 +1190,25 @@
       "hideFound": "Ocultar achados",
       "chestLevel": "Nível do baú",
       "chestLevelTo": "até",
+      "chestLevelMin": "Nível mínimo do baú",
+      "chestLevelMax": "Nível máximo do baú",
+      "resetChestLevelTip": "Redefinir nível do baú para 5–50",
+      "showFoundTip": "Mostrar marcadores marcados como achados",
+      "activeFiltersLabel": "Filtros ativos do mapa",
+      "filterChestLevelRange": "Nível do baú {min}–{max}",
+      "filterChestLevelSingle": "Nível do baú {level}",
+      "filterHiddenCount": "ocultos: {n}",
+      "filterFoundHidden": {
+        "one": "{count:N0} achado oculto",
+        "other": "{count:N0} achados ocultos"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} de {total} visíveis)",
+      "markersHiddenNote": {
+        "one": "{count:N0} marcador nas categorias ativadas está oculto pelos filtros ativos.",
+        "other": "{count:N0} marcadores nas categorias ativadas estão ocultos pelos filtros ativos."
+      },
+      "finderChestLevelNote": "Filtrado para nível do baú {range}.",
       "toggleGroup": "Mostrar ou ocultar o grupo inteiro",
       "mapLook": "Visual do mapa",
       "contourEvery": "Curvas de nível a cada",
@@ -3958,7 +3978,7 @@
         "keepThose": "Manter {names}, remover o resto",
         "addOthers": "Adicionar só os outros",
         "costsTitle": "{name} muda os custos de habilidades",
-        "costsText": "Jogadores cujas árvores de habilidades dependem das habilidades mais baratas deste mod terão a árvore inteira redefinida pelo jogo na próxima vez que entrarem.",
+        "costsText": "Jogadores cujas árvores de habilidades dependem das habilidades mais baratas deste mod perderão, na próxima vez que entrarem, os níveis de habilidade que não puderem mais pagar. Os pontos são devolvidos. Se o servidor usar um Kiln anterior ao 1.0, o jogo redefinirá a árvore inteira.",
         "charsTitle": "{name} muda personagens quando os jogadores entram",
         "charsText": "Ele faz isso com o personagem de cada jogador na próxima vez que entrar neste servidor.",
         "worldTitle": "{name} muda o mundo quando os jogadores entram",
@@ -4249,7 +4269,9 @@
         "stoppedHint": "Um servidor rodando mantém esses arquivos abertos: pare-o antes e inicie de novo depois.",
         "write": "Gravar no servidor",
         "written": "Gravado no servidor",
-        "restartHost": "Reinicie o servidor pelo painel da hospedagem para carregar a mudança."
+        "restartHost": "Reinicie o servidor pelo painel da hospedagem para carregar a mudança.",
+        "bootOldKilnTitle": "Alguns mods podem precisar de um Kiln mais recente neste servidor",
+        "bootOldKiln": "Estes mods iniciam junto com o servidor: {mods}. Se eles lerem os dados do jogo nesse momento, o Kiln deste servidor ({kiln}) não consegue fornecê-los, e partes desses mods podem não funcionar. Atualize o Kiln no servidor para {needs} ou mais recente, antes ou depois de gravar esta alteração."
       },
       "drop": {
         "title": "Adicionar mods ao servidor",
@@ -4669,7 +4691,14 @@
         "downloaded": "{name} baixado",
         "deleteTitle": "Excluir este backup?",
         "more": "Mais para {name}",
-        "failed": "O backup não terminou"
+        "failed": "O backup não terminou",
+        "reason": {
+          "scheduled": "agendado",
+          "startup": "ao iniciar o servidor",
+          "shutdown": "ao parar o servidor",
+          "update": "antes de uma atualização",
+          "import": "importado"
+        }
       },
       "settings": {
         "title": "Configurações",
@@ -6408,6 +6437,8 @@
     "missingContentFirst": "Instale os mods com que este mundo foi salvo antes de restaurá-lo: um início sem eles faz as coisas deles se perderem de novo.",
     "local": "local",
     "restored": "Restaurado",
+    "worldFilesOmitted": "Este backup mais antigo não incluía blocos temporários nem listas de entidades geradas, então os atuais foram mantidos como estavam.",
+    "worldFilesAside": "Os arquivos anteriores do mundo foram guardados à parte como *.before-restore-* em {folder}.",
     "deleteAsk": "Excluir este backup?",
     "backedUp": "Backup feito",
     "backUpTitle": "Backup dos saves",
@@ -6622,6 +6653,14 @@
     "mods": "Mods"
   },
   "shell": {
+    "outside": {
+      "mark": "Altera o jogo fora do Kiln",
+      "text": {
+        "one": "{mods} altera o jogo diretamente, em lugares que o Kiln e os mods dele também usam. Enquanto estiver ativado, alguns recursos do Kiln ou outros mods podem parar de funcionar, e uma atualização do jogo pode quebrá-lo. O Kiln não dá passagem para ele. Você pode continuar usando; se algo der problema, teste primeiro sem ele. Melhor ainda: peça ao autor uma versão para o Kiln.",
+        "other": "{mods} alteram o jogo diretamente, em lugares que o Kiln e os mods dele também usam. Enquanto estiverem ativados, alguns recursos do Kiln ou outros mods podem parar de funcionar, e uma atualização do jogo pode quebrá-los. O Kiln não dá passagem para eles. Você pode continuar usando; se algo der problema, teste primeiro sem eles. Melhor ainda: peça aos autores versões para o Kiln."
+      },
+      "ask": "Como pedir uma versão para o Kiln"
+    },
     "serverNav": {
       "serverCharacters": "Personagens",
       "groupRun": "Execução",
@@ -6669,7 +6708,8 @@
       "emfLoaderNotNeeded": "O Kiln ignora o carregador do EMF porque executa os mods do EMF diretamente.",
       "emfBackedUp": "O Kiln guardou uma cópia do carregador do EMF. Seus mods do EMF e suas configurações continuam no lugar.",
       "emfListDisabled": "O Kiln desativou o carregador do EMF em {file} sem excluir os arquivos. Para restaurar a entrada para outro carregador, remova o comentário adicionado no início da linha.",
-      "emfListFull": "O Kiln não alterou {file} para que os outros mods continuem carregando. O carregador do EMF é ignorado ao iniciar o jogo."
+      "emfListFull": "O Kiln não alterou {file} para que os outros mods continuem carregando. O carregador do EMF é ignorado ao iniciar o jogo.",
+      "shroudforgeTwice": "{id} está ativado duas vezes neste perfil, como mod do Kiln e como mod do ShroudForge, então age duas vezes. Desative a entrada do ShroudForge."
     },
     "dataFolderText": {
       "listAnd": "{list} e {last}",
@@ -6838,7 +6878,13 @@
       "sfStepMods": "executando os mods",
       "sfStepVerify": "verificando os dados do jogo preparados",
       "sfStepWrite": "gravando os dados do jogo",
-      "sfStepSave": "salvando o resultado"
+      "sfStepSave": "salvando o resultado",
+      "sfPassMod": "Preparando os arquivos do jogo: {mod}, {current} de {total}",
+      "sfPassCount": "Preparando os arquivos do jogo: {current} de {total}",
+      "sfPassCommit": "Preparando os arquivos do jogo: gravando os dados do jogo",
+      "sfPassPreparing": "Preparando os arquivos do jogo",
+      "dataDecode": "Lendo os dados do jogo após uma atualização: {pct} %",
+      "dataDecodeStep": "Lendo os dados do jogo após uma atualização"
     },
     "appShell": {
       "thanksgiving": "Feliz Dia de Ação de Graças",
@@ -6898,7 +6944,22 @@
       "bootData": "Dados do jogo para mods OnBoot",
       "notCookedTitle": "Mods não foram processados",
       "startsAnyway": "{error} O jogo inicia mesmo assim.",
-      "bootDataNotMade": "Os dados do jogo para mods OnBoot não foram criados"
+      "currentTitle": "{name} já foi processado",
+      "currentDetail": "Os arquivos foram feitos para este jogo e esta versão do mod, então não há nada a processar.",
+      "cookAnyway": "Processar mesmo assim",
+      "bootDataNotMade": "Os dados do jogo para mods OnBoot não foram criados",
+      "taskMulti": "Processando {active} mods ({done} de {total} prontos)",
+      "taskMultiFailed": "Processando {active} mods ({done} de {total} prontos, {failed} com erro)",
+      "taskOneOf": "Processando {name} ({n} de {total})",
+      "taskWaiting": "Aguardando outras tarefas do launcher",
+      "taskPausedRunning": "Pausado enquanto o jogo está aberto",
+      "taskPausedStarting": "Pausado enquanto o jogo está iniciando",
+      "taskPausedSteam": "Pausado enquanto o Steam atualiza o jogo",
+      "taskDone": "Processados: {count}",
+      "taskDoneFailed": "Processados: {done}, com erro: {failed} ({names})",
+      "prepNextStartCount": "Preparando mods para o próximo início: {done} de {total}",
+      "prepNextStart": "Preparando mods para o próximo início",
+      "prepNextStartDone": "Mods preparados para o próximo início"
     },
     "catalogInstall": {
       "findGameFirst": "Encontre o Enshrouded em Jogar primeiro.",
@@ -7397,6 +7458,8 @@
       "roster": "Estes mods adicionam à lista de Sobreviventes mais NPCs do que o jogo comporta.",
       "contentNames": "O Kiln não conseguiu montar os NPCs e missões destes mods, então nenhum mundo foi carregado: {names}",
       "content": "O Kiln não conseguiu montar os NPCs e missões dos mods, então nenhum mundo foi carregado.",
+      "bootModNames": "Um mod não conseguiu concluir a preparação do jogo, então nenhum mundo foi carregado: {names}",
+      "bootMod": "Um mod não conseguiu concluir a preparação do jogo, então nenhum mundo foi carregado.",
       "reasonNames": "{reason} ({names})",
       "review": "Revisar estes mods"
     },
@@ -7559,6 +7622,7 @@
       "noSettings": "Esta configuração não tem opções.",
       "synced": "Sincronizado",
       "syncedTitle": "Enviado aos clientes do Kiln",
+      "serverReads": "O servidor em que você joga pode ler esta configuração.",
       "restart": "Reiniciar",
       "restartTitle": "Vale após reiniciar",
       "pending": "Pendente",
@@ -7588,6 +7652,76 @@
       "stepFailed": "Etapa {n} de {count} falhou",
       "stepCanceled": "Etapa {n} de {count} cancelada",
       "stepsDone": "Todas as etapas concluídas"
+    },
+    "taskTitles": {
+      "installingKilnBare": "Instalando o Kiln",
+      "installingKiln": "Instalando o Kiln {version}",
+      "installingKilnOn": "Instalando o Kiln {version} em {server}",
+      "updatingKiln": "Atualizando o Kiln de {from} para {to}",
+      "repairingKiln": "Reparando o Kiln {version}",
+      "uninstallingKiln": "Desinstalando o Kiln",
+      "rollingBack": "Voltando para {version}",
+      "preparingGameArt": "Preparando a arte do jogo",
+      "preparingCharacterArt": "Preparando a arte do personagem",
+      "extractingMapArt": "Extraindo a arte do mapa",
+      "importingEditorArt": "Importando a arte do editor",
+      "importingMapAssets": "Importando recursos do mapa",
+      "cookingMods": "Processando mods",
+      "cookingModsBackground": "Processando mods em segundo plano",
+      "cookingMod": "Processando {name}",
+      "bootSnapshot": "Preparando dados do jogo para mods OnBoot",
+      "updatingLauncher": "Atualizando o launcher",
+      "switchingToBeta": "Mudando para a beta",
+      "switchingToRelease": "Voltando para a versão estável",
+      "movingDataFolder": "Movendo a pasta de dados",
+      "removingOldDataFolder": "Removendo a pasta de dados antiga",
+      "removingUnfinishedCopy": "Removendo a cópia inacabada",
+      "signingInNexus": "Entrando no Nexus Mods",
+      "addingFromNexus": "Adicionando do Nexus Mods",
+      "updatingPack": "Atualizando um pacote",
+      "applyingPackUpdate": "Aplicando atualização do pacote",
+      "savingPackFile": "Salvando o pacote como arquivo",
+      "checkingPack": "Verificando o pacote",
+      "makingTestInstance": "Criando a instância de teste",
+      "buildingServerPack": "Montando o pacote do servidor",
+      "checkingServerPack": "Verificando o pacote do servidor",
+      "importingOne": "Importando {name}",
+      "importingItems": "Importando {count} itens",
+      "addingOne": "Adicionando {name}",
+      "addingItems": "Adicionando {count} itens",
+      "addingModsTo": "Adicionando mods a {server}",
+      "readingDrop": "Lendo os arquivos soltos para {server}",
+      "readingSettings": "Lendo as configurações de {server}",
+      "readingOne": "Lendo {name}",
+      "readingItems": "Lendo {count} itens",
+      "downloadingFrom": "Baixando um mod de {host}",
+      "downloadingOne": "Baixando {name}",
+      "planningKiln": "Planejando o Kiln {version} em {server}",
+      "planningChange": "Planejando uma alteração em {server}",
+      "writingTo": "Gravando em {server}",
+      "installingModpackFrom": "Instalando modpack de {url}",
+      "installingModpack": "Instalando modpack {name}",
+      "starting": "Iniciando {server}",
+      "stopping": "Parando {server}",
+      "restarting": "Reiniciando {server}",
+      "backingUp": "Fazendo backup de {server}",
+      "resettingWorld": "Redefinindo o mundo de {server}",
+      "puttingBackMods": "Restaurando mods em {server}",
+      "removingModsFrom": "Removendo {count} mods de {server}",
+      "buildingModpack": "Montando modpack {name}",
+      "creatingServer": "Criando servidor {name}",
+      "installingPack": "Instalando um pacote",
+      "syncingModsTo": "Sincronizando mods para {server}",
+      "updatingServerSteam": "Atualizando {server} (SteamCMD)",
+      "checkingServerFiles": "Verificando os arquivos de {server} (SteamCMD)",
+      "restoringOn": "Restaurando {name} em {server}",
+      "downloadingPathFrom": "Baixando {name} de {server}",
+      "removingOneFrom": "Removendo {name} de {server}",
+      "removingOne": "Removendo {name}",
+      "switchingOn": "Ativando {name}",
+      "switchingOff": "Desativando {name}",
+      "puttingBackBackup": "Restaurando o backup {name}",
+      "noChanges": "Sem alterações"
     },
     "toast": {
       "times": " ({count} vezes)",
@@ -7882,7 +8016,12 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Requer Kiln 33.10+",
     "needsKilnTip": "Este mundo pode precisar de mais memória para construções. O Kiln {version} ou mais recente amplia essa memória automaticamente. Por padrão, jogadores sem o Kiln não podem entrar.",
-    "backupsCount": "Backups ({count})"
+    "backupsCount": "Backups ({count})",
+    "oldCopies": {
+      "one": "{count} cópia antiga, de antes de o jogo mudar o formato de salvamento. O jogo não a carrega.",
+      "other": "{count} cópias antigas, de antes de o jogo mudar o formato de salvamento. O jogo não as carrega."
+    },
+    "oldCopiesOpen": "Abrir pasta"
   },
   "ticks": {
     "now": "agora",
@@ -9517,6 +9656,12 @@
       },
       "modPart": "Parte do corpo de um mod",
       "partHidden": "Oculta",
+      "placeNone": "Nada",
+      "colours": "Cores",
+      "colourOwn": "A do personagem",
+      "colourAnother": "Outra cor",
+      "regionsHidden": "O jogo também esconde: {names}. Esta imagem não.",
+      "gearHides": "Roupas e equipamentos podem esconder isso no jogo.",
       "races": "Raças",
       "partGame": "A do jogo",
       "pending": "Inicie o jogo uma vez para o Kiln ler as aparências de {mods}.",
@@ -9545,7 +9690,7 @@
       "gameSize": "Tamanho normal",
       "height": "Altura",
       "width": "Largura",
-      "widthSaved": "Largura (apenas salva)",
+      "widthHelp": "A largura aparece com o Kiln {version} ou mais novo; versões anteriores mostram só a altura. Esta prévia não a mostra.",
       "widthFollows": "Segue a altura",
       "play": "Tocar voz",
       "presetHint": "Uma predefinição muda todas as partes.",
@@ -10234,6 +10379,8 @@
       "liveNone": "Nenhum mod grava ou trava um valor ao vivo.",
       "liveRow": "Chaves: {keys} · mudanças feitas pelo jogo: {changes}",
       "writer": "{kind} · {generation} · chaves: {keys} · ao remover: {removal}",
+      "writerRemoved": "mod removido, não está mais ativo",
+      "writerInPlace": "no passo do jogo, pelo próprio código · {generation}",
       "once": "gravação única",
       "action": "ação",
       "list": "mudança de lista",
@@ -10379,7 +10526,10 @@
       "originalSlot": "Slot original",
       "archived": "Arquivado",
       "size": "Tamanho"
-    }
+    },
+    "oldCopySlot": "Cópia antiga: {slot}",
+    "oldCopyRestoreNote": "Esta é uma cópia antiga da pasta {folder}. Ela volta para lá, não para um slot, e o jogo não a carrega.",
+    "oldCopyExists": "A pasta {folder} já tem outro arquivo {file}, diferente. O Kiln não o substitui, então esta cópia antiga continua arquivada."
   },
   "profileSaves": {
     "title": "Saves do perfil",
@@ -10548,6 +10698,16 @@
     "blocked": "Agora não: {why}",
     "skippedLabel": "O que o Kiln Doctor não conseguiu verificar",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} altera o jogo fora do Kiln",
+          "other": "{mods} alteram o jogo fora do Kiln"
+        },
+        "text": {
+          "one": "{mods} altera o jogo diretamente, em lugares que o Kiln e os mods dele também usam. Enquanto estiver ativado, alguns recursos do Kiln ou outros mods podem parar de funcionar, e uma atualização do jogo pode quebrá-lo. O Kiln não dá passagem para ele. Você pode continuar usando; se algo der problema, teste primeiro sem ele. Melhor ainda: peça ao autor uma versão para o Kiln.",
+          "other": "{mods} alteram o jogo diretamente, em lugares que o Kiln e os mods dele também usam. Enquanto estiverem ativados, alguns recursos do Kiln ou outros mods podem parar de funcionar, e uma atualização do jogo pode quebrá-los. O Kiln não dá passagem para eles. Você pode continuar usando; se algo der problema, teste primeiro sem eles. Melhor ainda: peça aos autores versões para o Kiln."
+        }
+      },
       "mod-cook": {
         "title": "O Kiln não conseguiu preparar os recursos dos mods",
         "text": "Pode haver modelos, animações ou sons ausentes ou desatualizados em {mods}. Em Mods, abra o menu do mod e escolha “Processar de novo”. O Kiln também tenta de novo ao iniciar o jogo."
@@ -10678,6 +10838,13 @@
         "sequence": "Sequências de ação: restam {sequenceLeft} de {sequenceOf}.",
         "sequenceUsers": "Quem mais usa sequências de ação: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Modelos faltando: o jogo não tinha espaço para eles",
+        "text": "O jogo guarda os modelos que carregou, os dele e os dos mods, em um único bloco de memória de vídeo. O tamanho é definido ao iniciar, conforme a memória da placa de vídeo (de 400 a 600 MB). Não havia espaço para um modelo, por isso ele falta no jogo.",
+        "model": "O primeiro que ficou de fora: {model}.",
+        "mod": "Ele é do mod {mod}.",
+        "models": "Modelos sem espaço até agora: {models}."
+      },
       "effect-textures": {
         "title": "Efeitos invisíveis: não há espaço para as texturas",
         "text": "O jogo guarda as texturas de todos os efeitos em um único bloco de memória de vídeo, e nem todas couberam. Alguns efeitos, do jogo ou de um mod, ficam invisíveis.",
@@ -10728,6 +10895,26 @@
         "allUsersAdmin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows). Essa configuração vale para todos os usuários, então só um administrador pode mudá-la.",
         "allUsersCompatTitle": "Há configurações de compatibilidade do Windows ativas para {programs} (todos os usuários)",
         "allUsersCompat": "Todos os usuários têm {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. Elas valem para todos os usuários, então só um administrador pode mudá-las."
+      },
+      "emf-lua-host": {
+        "title": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "text": "Seu perfil tem \"{name}\" ({version}), que o Kiln ignora ({detail}). Em vez dele, o Kiln usa o próprio host Lua ({bundledVersion}). Remova \"{name}\" do perfil em Jogar, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "skippedProfileTitle": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "skippedProfile": "Seu perfil tem \"{name}\" ({version}), que o Kiln ignora ({detail}). Em vez dele, o Kiln usa o próprio host Lua ({bundledVersion}). Remova \"{name}\" do perfil em Jogar, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "skippedDropinTitle": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "skippedDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que o Kiln ignora ({detail}). Em vez dele, o Kiln usa o próprio host Lua ({bundledVersion}). Mova {path} para fora de emf/mods, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "usedNewerProfileTitle": "{name} {version} separado está em uso no lugar do host Lua do Kiln.",
+        "usedNewerProfile": "Seu perfil tem \"{name}\" ({version}), que o Kiln executa no lugar do host Lua integrado ({bundledVersion}) ({detail}). Remova \"{name}\" do perfil em Jogar para voltar ao host Lua integrado do Kiln.",
+        "usedNewerDropinTitle": "{name} {version} separado está em uso no lugar do host Lua do Kiln.",
+        "usedNewerDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que o Kiln executa no lugar do host Lua integrado ({bundledVersion}) ({detail}). Mova {path} para fora de emf/mods para voltar ao host Lua integrado do Kiln.",
+        "keptProfileTitle": "A cópia separada {name} {version} continua em uso junto ao host Lua do Kiln.",
+        "keptProfile": "Seu perfil tem \"{name}\" ({version}), que continua em uso junto ao host Lua integrado do Kiln ({bundledVersion}) ({detail}). Remova \"{name}\" do seu perfil em Jogar para usar o host Lua integrado do Kiln.",
+        "keptDropinTitle": "A cópia separada {name} {version} continua em uso junto ao host Lua do Kiln.",
+        "keptDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que continua em uso junto ao host Lua integrado do Kiln ({bundledVersion}) ({detail}). Mova {path} para fora de emf/mods para usar o host Lua integrado do Kiln.",
+        "usedForcedProfileTitle": "{name} {version} separado está forçado por kiln.json.",
+        "usedForcedProfile": "Seu perfil tem \"{name}\" ({version}), e kiln/kiln.json força o uso dele no lugar do host Lua integrado do Kiln ({bundledVersion}) ({detail}). Se os mods Lua pararem de funcionar após uma atualização do jogo, remova \"{name}\" do perfil em Jogar ou volte emf.luaHost para auto em kiln/kiln.json.",
+        "usedForcedDropinTitle": "{name} {version} separado está forçado por kiln.json.",
+        "usedForcedDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, e kiln/kiln.json força o uso dele no lugar do host Lua integrado do Kiln ({bundledVersion}) ({detail}). Se os mods Lua pararem de funcionar após uma atualização do jogo, mova {path} para fora de emf/mods ou volte emf.luaHost para auto em kiln/kiln.json."
       }
     },
     "steps": {
@@ -10754,7 +10941,8 @@
         "shroudforgeOffServer": "Remova a pasta colocada manualmente de {mods} de mods/ no servidor.\nAdicione o mod por “Adicionar mods” para que o Kiln coloque sua própria cópia ativada e reinicie o servidor."
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
-      "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, desative ou remova um dos mods que mais usam e inicie de novo.",
+      "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, atualize o Kiln e seus mods e inicie de novo. Se continuar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
+      "model-room": "Feche o jogo e abra de novo: o bloco começa vazio.\nPode ajudar ter menos montarias, criaturas e peças de construção diferentes por perto ao mesmo tempo.\nAtualize seus mods: uma versão mais nova pode usar modelos menores.\nSe os modelos continuarem faltando, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-textures": "Feche o jogo e abra de novo. O que não coube é carregado outra vez.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
@@ -10764,7 +10952,13 @@
         "kept": "Instale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nInicie de novo pelo Kiln."
       },
       "voxel-store": "Feche aplicativos que consomem muita memória (como navegadores ou outros jogos) antes de carregar mundos grandes para o Kiln ter RAM livre suficiente.\nSe você definiu um teto manual, abra {config} e aumente {setting} (ou defina como 0 para usar a RAM disponível automaticamente).",
-      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade."
+      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade.",
+      "emf-lua-host": {
+        "skippedDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use o host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "usedNewerDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use o host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "keptDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use seu host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "usedForcedDropin": "Feche o jogo.\nAbra kiln/kiln.json e volte emf.luaHost para auto (ou remova a opção), ou mova {path} para fora de emf/mods.\nInicie o jogo novamente pelo Kiln."
+      }
     },
     "change": {
       "move": "Move {file} para os backups do Kiln Doctor.",
@@ -11018,7 +11212,7 @@
       "serverMods": "Removidos: {names}",
       "backedUp": "Eles vão para os backups do launcher: Desfazer na página Mods do servidor os devolve.",
       "byHand": "Também mods que alguém colocou no servidor à mão.",
-      "skillCosts": "Jogadores cujas árvores de habilidades dependem das habilidades mais baratas de um mod removido terão a árvore inteira redefinida pelo jogo na próxima vez que entrarem.",
+      "skillCosts": "Jogadores cujas árvores de habilidades dependem das habilidades mais baratas de um mod removido perderão, na próxima vez que entrarem, os níveis de habilidade que não puderem mais pagar. Os pontos são devolvidos. Se o servidor usar um Kiln anterior ao 1.0, o jogo redefinirá a árvore inteira.",
       "changesCharacters": "Adiciona mods que mudam personagens quando os jogadores entram.",
       "replaceByHand": "Substitui mods que alguém colocou no servidor à mão (eles vão para os backups do launcher).",
       "doctorRestoreEml": "O Kiln guarda {file} nos backups do Doctor, restaura o arquivo a partir de {backupFile} e confere novamente os dois arquivos do jogo com os dados do Steam.",
@@ -11296,7 +11490,7 @@
     },
     "last": {
       "kicker": "Jogado por último",
-      "world": "Mundo {n}",
+      "world": "Slot de mundo {n}",
       "played": "Jogado: {ago}",
       "joined": "Entrou: {ago}",
       "joinedServer": "Entrou em {server}: {ago}",
@@ -11429,6 +11623,7 @@
       "changed": "Seus mods mudaram nesse meio-tempo.",
       "gone": "O perfil ou a nova versão não existe mais.",
       "disk": "O Kiln não conseguiu gravar os arquivos. Veja se o disco não está cheio.",
+      "space": "O Kiln precisa de {needed} de espaço livre em disco, mas há apenas {free} disponíveis.",
       "canceled": "Você cancelou.",
       "unknown": "Não entrou.",
       "stops": "{other} pararia de funcionar, então nada mudou."
@@ -11574,5 +11769,23 @@
       "unknownFit": "O Kiln não sabe dizer se {name} {version} serve para este servidor."
     },
     "whereHint": "O Kiln procura lá versões mais novas e baixa de lá quando atualiza o mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "O Kiln está pulando {count} mod",
+      "other": "O Kiln está pulando {count} mods"
+    },
+    "why": "O Kiln tenta um mod de novo quando os arquivos dele mudam.",
+    "crashed": "O jogo travou enquanto ele iniciava.",
+    "cutOff": "O início dele foi interrompido duas vezes: o jogo travou, foi fechado ou encerrado.",
+    "label": "Mods que o Kiln está pulando",
+    "tryAgain": "Tentar de novo",
+    "nextStart": "{mod} será iniciado de novo na próxima vez que o jogo iniciar.",
+    "gone": "{mod} não está mais na lista de mods pulados.",
+    "keptTitle": {
+      "one": "{count} mod interrompe o início do jogo, mas um mundo precisa dele",
+      "other": "{count} mods interrompem o início do jogo, mas um mundo precisa deles"
+    },
+    "kept": "Sem ele, um mundo poderia perder coisas: {world}. Atualize o mod ou desative-o; o Kiln copia o mundo antes."
   }
 }

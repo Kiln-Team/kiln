@@ -51,9 +51,9 @@ public sealed record VfxBlock : IBlock
 /// <summary>What spawns and how it looks. It needs a <see cref="Burst"/> or a <see cref="Rate"/>.</summary>
 public sealed record ParticleBlock
 {
-    /// <summary>Particles at the start, and at each loop. 0 to 65535.</summary>
+    /// <summary>Particles at the start, and at each loop, 64 a tick. More than 65535 warns, and a burst ends at 1048576.</summary>
     public int? Burst { get; init; }
-    /// <summary>Particles per second. At most 64 spawn per tick.</summary>
+    /// <summary>Particles per second. At most 64 spawn per tick: more than about 3840 a second warns.</summary>
     public float? Rate { get; init; }
     /// <summary>Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none.</summary>
     public float? Duration { get; init; }
@@ -64,7 +64,7 @@ public sealed record ParticleBlock
     /// <summary>What the emitter's clock follows. <see cref="ParticleTime.Speed"/>: the play's <c>speed</c> parameter, so <see cref="Delay"/>, <see cref="Duration"/>, <see cref="Rate"/>,
     /// bursts and loops run at half pace at speed 0.5. How long a particle lives doesn't change. Default <see cref="ParticleTime.Real"/>. Since 1.0.</summary>
     public ParticleTime? Time { get; init; }
-    /// <summary>Particles alive at once, 1 to 4096. Derived when left out.</summary>
+    /// <summary>Particles alive at once. Derived when left out, at most 4096 then. More than 4096 warns, and 798914 is the most the game has room for.</summary>
     public int? MaxCount { get; init; }
     /// <summary>Seconds a particle lives: a number, or <c>(min, max)</c>. Default 1.</summary>
     public VfxRange? Lifetime { get; init; }
@@ -228,7 +228,7 @@ public sealed record LightBlock
 /// draws 1,024 decals at once, its own included. Since 1.0.</summary>
 public sealed record DecalBlock
 {
-    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096. Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
+    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
     public VfxTexture? Texture { get; init; }
     /// <summary>A normal map in your mod's folder: red points right and green to the image's top. Default flat.</summary>
     public VfxTexture? Normal { get; init; }
@@ -256,7 +256,7 @@ public sealed record DecalBlock
     public float? Roughness { get; init; }
     /// <summary>0 to 1. Default 0.</summary>
     public float? Metallic { get; init; }
-    /// <summary>Degrees, 5 to 180: how steep a surface may be, against the decal's plane, before nothing is painted on it. Default 66, as the game's; full strength up to about 37. 180: every side.</summary>
+    /// <summary>Degrees, 0 to 180 (tested 5 to 180; below 5 warns): how steep a surface may be, against the decal's plane, before nothing is painted on it. Default 66, as the game's; full strength up to about 37. 180: every side.</summary>
     public float? MaxSlope { get; init; }
     /// <summary>What it may paint. Default everything but <see cref="DecalSurfaces.Characters"/>.</summary>
     [JsonConverter(typeof(DecalSurfacesConverter))] // on the property: the options' converter for enums would win over one on the type
@@ -528,6 +528,22 @@ internal sealed class Vec3Converter : JsonConverter<Vector3>
     {
         w.WriteStartArray();
         w.WriteNumberValue(v.X); w.WriteNumberValue(v.Y); w.WriteNumberValue(v.Z);
+        w.WriteEndArray();
+    }
+}
+
+internal sealed class QuatConverter : JsonConverter<Quaternion>
+{
+    public override Quaternion Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        var a = JsonSerializer.Deserialize<float[]>(ref r, o);
+        return a is { Length: 4 } ? new Quaternion(a[0], a[1], a[2], a[3]) : throw new JsonException("takes [x, y, z, w]");
+    }
+
+    public override void Write(Utf8JsonWriter w, Quaternion v, JsonSerializerOptions o)
+    {
+        w.WriteStartArray();
+        w.WriteNumberValue(v.X); w.WriteNumberValue(v.Y); w.WriteNumberValue(v.Z); w.WriteNumberValue(v.W);
         w.WriteEndArray();
     }
 }

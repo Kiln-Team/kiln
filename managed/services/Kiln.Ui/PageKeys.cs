@@ -275,7 +275,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // Under a filter a change can take the selected action's row from the list (its last conflict is gone, its keys are the
-    // defaults again), and under a search too (its mod changed or cleared the context label the term found, kiln#332). A
+    // defaults again), and under a search too (its mod changed the name or the context label the term found, kiln#332). A
     // keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on nothing: it goes to
     // the next row that is left, or to the filter when none is (the first one when only the search is on: never into the
     // search box, whose text field would take the keyboard). The mouse needs no focus: only the wish to give it back to the
@@ -904,7 +904,7 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
-    /// <summary>What an empty list says: the search found no mod, no shortcut is what the one filter lists, none is both
+    /// <summary>What an empty list says: the search found no mod and no action, no shortcut is what the one filter lists, none is both
     /// filters', or none is the search's and the filters'.</summary>
     internal static string EmptyText(string search, bool conflictsOnly, bool changedOnly) => KilnText.T(
         !conflictsOnly && !changedOnly ? "keyspage.no_match"
@@ -922,7 +922,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // The search over the list: the mods whose name has the term (any case) stay, each with its bindings, and of the other mods
-    // the bindings whose context label has it (KeysModel.Filter, kiln#332); empty shows every one.
+    // the bindings whose name or context label has it (KeysModel.Filter, kiln#332); empty shows every one.
     // Esc in the box clears a term and then leaves the box (kiln.ui's search field), and while it has the keyboard the shell's
     // keys wait (Draw): what is typed is text, never a binding's key (UiEngine.Key lets no press through to bindings or a
     // capture while a text field has the keyboard), and a capture that was listening ends instead of taking the first letter.
@@ -1236,23 +1236,28 @@ internal sealed class PageKeys : IKilnPage
         var cy = (y0 + y1) / 2;
         if (listening)
         {
-            var t = KilnText.T("keyspage.listening");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Gold, TextAlign.Center);
+            CellWords(d, KilnText.T("keyspage.listening"), cx, cy, x1 - x0 - d.U(12), UiToken.Gold);
             return item.Focused;
         }
         if (!selectable)
         {
             // an EMF mod's key is a keyboard key; the menu opens from the pause menu on a controller
-            var t = KilnText.T(a.Emf is not null || a.ClickModifier || a.Window is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
+            CellWords(d, KilnText.T(a.Emf is not null || a.ClickModifier || a.Window is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu"),
+                cx, cy, x1 - x0 - d.U(12), UiToken.Muted);
             return item.Focused;
         }
         // a text kiln-emf does not read as a key shows as it is
         if (a.Emf is not null && a.Key.IsNone && text.Face.Length > 0 && keyboard) Keycap(d, text.Face, cx, cy, x1 - x0 - d.U(12));
         else KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
         return item.Focused;
+    }
+
+    // Kiln's own words in a cell ("Unbound", "Listening…"): a longer translation is smaller, then cut, never over the cell's edge.
+    private static void CellWords(SystemDraw d, string words, float cx, float cy, float room, UiToken ink)
+    {
+        var size = TextFit.SizeFor(d.Measure(words, GameTextStyle.UiControl, 19).W, room, 19, 15);
+        var (_, th) = d.Measure(words, GameTextStyle.UiControl, size);
+        d.Text(cx, cy - th / 2, d.Fit(words, GameTextStyle.UiControl, size, room), GameTextStyle.UiControl, size, ink, TextAlign.Center);
     }
 
     // Long stick names can crowd out the actual button, especially at large text sizes.
@@ -1273,9 +1278,7 @@ internal sealed class PageKeys : IKilnPage
     {
         if (k.IsNone)
         {
-            var t = KilnText.T("keyspage.unbound");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Sub, TextAlign.Center);
+            CellWords(d, KilnText.T("keyspage.unbound"), cx, cy, room, UiToken.Sub);
             return;
         }
         if (k.IsPad)

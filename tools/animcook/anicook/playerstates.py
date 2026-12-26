@@ -21,6 +21,9 @@ Since 0.2.0-dev.33.28 as well: a pose with "loop": false plays once and holds it
 server sets. Both are placed by the server's clock: a number, start_id(), says at which moment of it the clip began, and the clip reads
 another, progress_id(), the seconds since then, which Kiln writes right before the graph is evaluated.
 
+Since 0.2.0-dev.33.31: a looping pose with "sync": true begins as far through its clip as the pose before it was through its own (the
+game's syncStartTime; playergraph rule 15), so a walk gives way to a run without a jump in the step.
+
 Ids: the state's GUID is derive(mod, "state", name) (Kiln.Blocks' BlockIds rule); its id in the graph is FNV-1a-32 of the GUID's 16
 bytes. A clip given by name is derive(mod, "clip", name), a clip written as a GUID is that GUID. A number of the mod's own is the FNV-1a-32 of
 derive(mod, "input", name), as in a creature's graph.
@@ -37,14 +40,23 @@ from kfc.animgraph import fnv_guid
 from .graphgen import ENGINE_FLOATS, derive, progress_id, start_id
 
 FORMAT = 1
+SYNC_FADE = 0.1  # seconds: a longer blendIn on a pose with "sync" is said (the legs stand still that long); without the key it has no fade
+STANDS_STILL = ("sync: blendIn {:g}: while the two are faded neither moves on, so the legs stand still that long; use no fade or a very short one "
+                "(under about 0.1 s)")
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync", "villagers")
 BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
-BLEND_MAX = 5.0  # seconds
+BLEND_MAX = 5.0  # seconds known to work; longer blends warn, never refuse
 SMOOTHING = 0.2  # a blend's default, as a creature's graph has it
-BLEND_DEPTH = 4  # blends in one another: the game's own graphs go three deep
+BLEND_DEPTH = 4  # known-to-work nesting (the game's own graphs go three deep); deeper warns
+# Deeper is refused. All mods share the player's graph, and the game stacks its poses in 131,072 bytes without looking at the end (posestack.py):
+# 26 poses for the player's 102 joints. Counted on the game's graph (12-24, saved poses where they are first used), 4 lie there when SM_Main is
+# worked out and 8 at the deepest machine (SM_Attack_Staff_FullBody). A machine keeps one while a state of it is worked out, two when one of its
+# changes takes no time: the machine itself and the nested ones, two at most (playergraph rule 8), 6 together. A blend N deep takes N + 1. At 8
+# deep that is 19 in SM_Main and 23 at the deepest, and one more where the neighbour's pose lays the clip over another.
+BLEND_DEPTH_MOST = 8
 GAME_FLOATS = dict(ENGINE_FLOATS, groundSpeed=0x251EA4F4)  # the game's numbers by name, as Kiln.PlayerAnim's GraphInputId has them
 POSE_NUMBERS = 2  # numbers of its own a pose reads: the places of the game's that the player's graph never reads (playergraph.SPARE_FLOATS)
 BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*", re.A)  # as a creature's graph writes a value
@@ -128,9 +140,14 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
-        self.pose = self.timed = False
+        self.pose = self.timed = self.sync = self.villagers = False
         self.blend = None
         self.status = self.reason = None
+        self.warnings = []
+
+    def warn(self, text):
+        if text not in self.warnings:
+            self.warnings.append(text)
 
     def clips(self):
         """[(reference, GUID)] of every clip the state plays."""
@@ -161,6 +178,12 @@ class State:
             out["numbers"] = [{"name": name, "id": f"0x{number:08x}"} for name, number in self.numbers()]
         if self.timed:
             out["start"] = f"0x{start_id(self.id):08x}"
+        if self.sync:
+            out["sync"] = True
+        if self.villagers:
+            out["villagers"] = True
+        if self.warnings:
+            out["warnings"] = list(self.warnings)
         return out
 
 
@@ -223,8 +246,10 @@ def _check_blend(st, value, at, depth):
         if isinstance(what, str) and what:
             items.append((v, what, clip_guid(st.mod, what)))
         elif isinstance(what, _Pairs) and [k for k, _ in what] == ["blend"]:
+            if depth >= BLEND_DEPTH_MOST:
+                return None, f"{here}: blends go {BLEND_DEPTH_MOST} deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end"
             if depth >= BLEND_DEPTH:
-                return None, f"{here}: blends go {BLEND_DEPTH} deep at most"
+                st.warn(f"blend: nested more than {BLEND_DEPTH} deep (the game's own graphs go 3 deep; deeper blends stack more poses against the 131,072-byte pose stack)")
             inner, why = _check_blend(st, what[0][1], here, depth + 1)
             if why:
                 return None, why
@@ -274,10 +299,13 @@ def _check_state(st, value):
             problems.append(f"like {like!r}: State or Machine/State")
     if "blendIn" in d:
         v = d["blendIn"]
-        if not _number(v) or not 0 <= v <= BLEND_MAX:
-            problems.append(f"blendIn: seconds from 0 to {BLEND_MAX:g}")
+        fv = game_float(v) if _number(v) and v >= 0 else None
+        if fv is None:
+            problems.append("blendIn: 0 seconds or more (a float32)")
         else:
-            st.blend_in = f32(v)
+            st.blend_in = fv
+            if fv > BLEND_MAX:
+                st.warn(f"blendIn: above {BLEND_MAX:g} seconds (known to work from 0 to {BLEND_MAX:g}; longer blends are untested)")
     if "loop" in d:
         if not isinstance(d["loop"], bool):
             problems.append("loop: true or false")
@@ -301,6 +329,20 @@ def _check_state(st, value):
             problems.append("timed: a pose that plays once is always placed by the server's clock")
         else:
             st.timed = d["timed"] or st.timed
+    if "sync" in d:
+        if not isinstance(d["sync"], bool):
+            problems.append("sync: true or false")
+        elif not st.pose:
+            problems.append("sync: only a pose (\"kind\": \"pose\") begins in the stride of the pose before it")
+        elif d["sync"] and st.timed:
+            problems.append("sync: a pose placed by the server's clock (\"timed\", or \"loop\": false) has its place in its clip from the clock: "
+                            "it can't also begin in the stride")
+        else:
+            st.sync = d["sync"]
+            if st.sync and "blendIn" not in d:
+                st.blend_in = 0.0
+            elif st.sync and st.blend_in is not None and st.blend_in > game_float(SYNC_FADE):
+                st.warn(STANDS_STILL.format(st.blend_in))
     if st.timed and "speed" in d:
         problems.append("speed: a pose placed by the server's clock plays its clip as fast as it is cooked")
     if "speed" in d:
@@ -315,6 +357,11 @@ def _check_state(st, value):
             problems.append("speed: a number above 0 (a float32)")
         else:
             st.speed = f32(v)
+    if "villagers" in d:
+        if not isinstance(d["villagers"], bool):
+            problems.append("villagers: true or false")
+        else:
+            st.villagers = d["villagers"]
     return problems
 
 

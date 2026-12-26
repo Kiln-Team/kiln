@@ -79,41 +79,52 @@ public sealed class VillagerCombatTests
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(self) ?? "" })
             for (var d = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); d != null; d = d.Parent)
-                if (File.Exists(Path.Combine(d.FullName, "native/services/content/villagercombat.hpp"))) return d.FullName;
-        throw new DirectoryNotFoundException("native/services/content/villagercombat.hpp not found");
+                if (File.Exists(Path.Combine(d.FullName, "native/services/villager_templates.h"))) return d.FullName;
+        throw new DirectoryNotFoundException("native/services/villager_templates.h not found");
     }
 
     [Fact]
-    public void Supported_player_skeleton_villagers_match_native_villagercombat_header()
+    public void Supported_villagers_match_native_villagercombat_header()
     {
-        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native/services/content/villagercombat.hpp"));
+        var header = File.ReadAllText(Path.Combine(RepoRoot(), "native/services/villager_templates.h"));
         var block = System.Text.RegularExpressions.Regex.Match(header, @"kVillagers\[\]\s*=\s*\{(?<body>.*?)\};",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.True(block.Success);
-        var entries = System.Text.RegularExpressions.Regex.Matches(block.Groups["body"].Value, @"\{""game:([^""]+)"",\s*""([0-9a-f-]+)"",\s*""([^""]+)""\}");
-        Assert.Equal(39, entries.Count);
+        var entries = System.Text.RegularExpressions.Regex.Matches(block.Groups["body"].Value, @"\{""game:([^""]+)"",\s*""([0-9a-f-]+)"",\s*""([^""]+)""(?:, &\w+)?\}");
+        Assert.Equal(58, entries.Count);
         foreach (System.Text.RegularExpressions.Match m in entries)
         {
             Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[3].Value), m.Groups[3].Value);
             Assert.True(VillagerCombatBlock.SupportsTemplate(m.Groups[2].Value), m.Groups[2].Value);
         }
-        Assert.False(VillagerCombatBlock.SupportsTemplate("NPC_Workshop_Blacksmith01"));
+        Assert.True(VillagerCombatBlock.SupportsTemplate("NPC_Workshop_Blacksmith01"));
         Assert.False(VillagerCombatBlock.SupportsTemplate("Enemy_Vukah_Melee"));
     }
 
     [Fact]
-    public void The_companion_premade_fights_without_roaming_investigating_fleeing_calling_or_taunting()
+    public void The_companion_premade_fights_without_roaming_fleeing_calling_or_taunting_and_keeps_investigate()
     {
         var c = AIs.Companion;
         Assert.Equal("companion", c.Key);
         Assert.Equal("Player_Companion_Skeleton_Melee_GemOfNecromancy", c.Template);
         Assert.Contains(c, AIBlock.All);
         var off = AiLowering.Disabled(c);
-        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.Investigate, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
+        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
                      EnemyFeatures.TriggerAlarm, EnemyFeatures.Interact, EnemyFeatures.UseTaunt, EnemyFeatures.Prowl, EnemyFeatures.IdleTurn })
             Assert.True((off & f) == f, $"{f} is off");
+        Assert.True((off & EnemyFeatures.Investigate) == EnemyFeatures.None, "Investigate stays on so hits from behind turn the companion");
         Assert.True((AiLowering.Enabled(c) & EnemyFeatures.Run) == EnemyFeatures.Run, "it runs to keep up");
         Assert.Equal(EnemyFeatures.None, AiLowering.Enabled(c) & off);
+    }
+
+    [Fact]
+    public void A_mod_listing_its_own_disabled_features_on_companion_keeps_its_exact_list()
+    {
+        // C# record override replaces Disable completely (including explicitly disabling Investigate or clearing all disables).
+        var explicitOff = AIs.Companion with { Disable = EnemyFeatures.Investigate | EnemyFeatures.Roaming };
+        Assert.Equal(EnemyFeatures.Investigate | EnemyFeatures.Roaming | EnemyFeatures.CallForHelp, AiLowering.Disabled(explicitOff));
+        var noneOff = AIs.Companion with { Disable = EnemyFeatures.None, CallsForHelp = null };
+        Assert.Equal(EnemyFeatures.None, AiLowering.Disabled(noneOff));
     }
 
     // ---- downed villagers (VillagerDowned.cs) over a fake guard ----
@@ -576,6 +587,11 @@ public sealed class VillagerCombatTests
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { RecoverHealth = 0 }));
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { RecoverHealth = double.NaN }));
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { Then = (VillagerDownedOutcome)7 }));
+        // Values beyond the tested 1 s..1 h and (0, 1] are accepted with a warning, and RecoverHealth > 1 caps cleanly at max health (W27).
+        var widePolicy = new VillagerDownedPolicy { Duration = TimeSpan.FromMilliseconds(500), RecoverHealth = 1e12 };
+        VillagerDowning.SetPolicy(gunther, widePolicy);
+        Assert.Equal(widePolicy, VillagerDowning.PolicyOf(gunther));
+        VillagerDowning.SetPolicy(gunther, null);
         Assert.Same(VillagerDownedPolicy.Default, VillagerDowning.PolicyOf(gunther));
         Assert.Equal(TimeSpan.FromSeconds(20), VillagerDownedPolicy.Default.Duration);
         Assert.Equal(0.25, VillagerDownedPolicy.Default.RecoverHealth);

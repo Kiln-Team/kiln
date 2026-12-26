@@ -69,7 +69,7 @@ JSON sections: `props`, `stations`, and for parts `placements`, `comforts`, `pro
 | `PlacementBlock` | `On` (`Surface.Floor`, `Wall`, `Ceiling`, or several: the first is tried first), `InBase`, `Size` (metres), `Snap`, `Water`, `Fog`, `Consumed` |
 | `ComfortBlock` | `Amount`, `Category` (`ComfortCategory`), `Range` (metres, 5), `Warmth` (1) |
 | `ProcessingBlock` | `Slots` (1..64), `GoesOutInRain`, `Running` (`Vfx`, `Sound`) |
-| `MenuBlock` | `Like`: the station whose menu it opens; `Tabs`: tabs, sets and headings of its own (a workshop of its own, since 0.2.0-dev.31) |
+| `MenuBlock` | `Like`: the station whose menu it opens, or `Workshop` (since 1.0): any game workshop `"0x…"` id; `Tabs`: tabs, sets and headings of its own (a workshop of its own, since 0.2.0-dev.31) |
 
 All take `Name`, `Description` and `Was`. A field left out is what the block starts from.
 
@@ -171,9 +171,9 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
   (another mod's recipe at this station). Two recipes that make the same thing are fine with two keys. The menu lists
   exactly what it names, once each: a recipe it doesn't name stays valid but is not shown. A name that matches no recipe
   at this workshop, or two, is a mistake.
-- **Tabs, sets, headings.** At most 15 tabs, 28 sets in a tab and 512 recipes in a tab. The first set of a tab has no
-  heading (the game shows the tab's name there). A menu needs at least one tab and a tab at least one set: a menu that lists
-  nothing is one tab with one empty set (an empty set is fine; whether the game shows such a tab is for the game to say). Texts are a string (every language) or a map of languages (at most 35, `"en"`, `"de"`, ...), 1 to
+- **Tabs, sets, headings.** At most 15 tabs, 28 sets in a tab and 512 recipes in a tab. The first set of a tab takes no
+  heading: the game shows the tab's name there, with "Unassorted" after it when the tab has more sets. For a tab of headings only, leave the first set empty (read in the game's code, not yet seen in a real game).
+  A menu needs at least one tab and a tab at least one set: a menu that lists nothing is one tab with one empty set (an empty set is fine; whether the game shows such a tab is for the game to say). Texts are a string (every language) or a map of languages (at most 35, `"en"`, `"de"`, ...), 1 to
   4,096 bytes each.
 - **Icons.** `IconFromTab`: the icon of that tab (from 0) of the menu it is `Like`, as the game has it; -1 (the default)
   is its first. A tab the game's menu does not have is refused when a player's game builds the menu: the menu is then
@@ -181,7 +181,8 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
 - **Only a workshop of its own.** Tabs on a station that shares its kind's workshop are refused: the game's own stations
   keep the game's own menus on every player's game.
 - **More than one layout.** `StationMenus.Define(station, new StationMenuDefinition { Key = "forge.winter", Tabs = [...] })`
-  on the tick thread puts a layout of code over the block's (another mod may do it for your station too). The newest
+  (or `StationMenus.DefineForNpc(villager, ...)` since 1.0 for a villager with `RosterBlock.OwnWorkshop`)
+  on the tick thread puts a layout of code over the block's (another mod may do it for your station or villager too). The newest
   wins; `Registration.Dispose()` takes it off and the one before shows again. Defining the same layout again changes
   nothing. A refusal comes back as `Ok = false` with a reason: `PendingContent` (a recipe it names is not registered
   yet; the block's own menu is retried with the next content), `ContentSyncDisabled` (the server does not send its
@@ -189,10 +190,12 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
   `StationMenuDefinitionChangedEvent` follows every change; on a game client `StationMenuAppliedEvent` says when the
   game built the menu (or refused it, with the reason).
 - **Read it back** (API contract, section 5; since 1.0). On the tick thread, `StationMenus.Find(key)` gives the calling
-  mod's layer of that key as `StationMenus.Define` took it: a `StationMenuLayer` with the station, the definition (a
+  mod's layer of that key as `StationMenus.Define` or `StationMenus.DefineForNpc` took it: a `StationMenuLayer` with
+  `Station` (or `Npc` for a villager layer, the other null), the definition (a
   copy, as written: a recipe the store left out later is still listed), its `DefinitionId` and the `Generation` the
   store took it at. Null when the mod has none of that key: never defined (an `Ok = false` changed nothing), disposed,
-  or the mod unloaded. `StationMenus.Layers(station)` lists every mod's layers over a station in the order the store
+  or the mod unloaded. `StationMenus.Layers(station)` and `StationMenus.LayersForNpc(villager)` list every mod's layers
+  over a station or villager in the order the store
   took them, the last lying over the others; a layer of a mod that unloaded leaves the list with it. These are the mods'
   code layers only: the block's own tabs, the `kiln:stationMenus` registry and, on a joined game, the server's menus
   can still change what the menu shows.
@@ -347,11 +350,11 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 | `closed` | the clip of the closed pose |
 | `lid`, or `front` and `back` | a way it opens: `open` and `close` play once, `opened` is held while it is open. A door with `Opens` set to one side needs only that way |
 | `leaf` | doors: the joint the solid part follows |
-| `blend` | seconds one clip fades into the next (default 0.3) |
+| `blend` | seconds one clip fades into the next (default 0.3; above 60 s Kiln warns). The way out of an `open` or `close` clip takes at most that clip's length |
 
 `tools/animcook/samples/make_furniture.py` in Kiln's repository writes a chest, a door and a double door with a recipe for all three: `python3 make_furniture.py mod <folder>`.
 
-**3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint has to be where the game's door hangs its leaf, or the door would block beside the one you see. Kiln checks it (15 cm, 5 degrees) and tells you the right place.
+**3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint should sit where the game's door hangs its leaf, or the solid collider can block beside the door you see. Kiln checks it against the tested tolerance (15 cm, 5 degrees, 0.1 scale), warns with the right place if it sits farther away, and still applies your door ([limits](limits.md#known-to-work-and-above-it)).
 - The game's wooden door (the default): the joint at **(0.75, 1.516, 0)** in glTF's axes, metres, with no rotation. The leaf goes from there towards -x, and its solid part is 1.8 x 2.5 x 0.2 m.
 - A bone from Blender usually has a rotation. Then add an empty child bone at that place with no rotation, and name it in `leaf`.
 - A double door (`Like` one of the game's) has two solid leaves, so name a joint for each: `"leaf": { "FootL": "HingeL", "FootR": "HingeR" }`. The names are the game's; the message of a missing one says which your starter has. Where they hang depends on the starter:
@@ -363,7 +366,7 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 
 A chest has nothing to line up: its solid part is the game chest's and stands still.
 
-**All or nothing.** Kiln shows your model and your animation together, or neither. When something does not fit, the block still works, looks and moves as the game's chest or door it starts from, and the mod's log says what is wrong and what to do. Nothing shows your model with a lid that is stuck, or a door that looks open and blocks.
+**All or nothing.** Kiln shows your model and your animation together, or neither. When something is missing or incompatible, the block still works, looks and moves as the game's chest or door it starts from, and the mod's log says what is wrong and what to do. A still leaf joint or a leaf resting outside the tested tolerance warns and still cooks/applies as asked.
 
 Good to know:
 - `Visual.Model` is then only the picture: the ghost while placing, the icon and the item on the ground. `Visual.Like` picks the game's chest or door to start from, and its collision stays.
@@ -603,7 +606,7 @@ A surface has six layers: `Side`, `Top` and `Bottom` are the faces of a block, `
 
 On the surface: `Bevel` (metres, 0.01), `EdgeCurve` (0 to 1: 1 a hard edge), `NoiseRange` (where the noise layer starts and covers all, 0.33 to 0.75), `EdgeOnlySide` (true), `Mapping` (`Default`, `Wood`; a roof is always a roof), `Decoration` (a game material whose edge decoration it shows, or `"none"`). A surface whose `Side` names a game material starts from all of that material's look, decoration included.
 
-PNGs are in your mod's folder, a power of two on both sides, 4 to 4096; maps of one layer may differ in size. Each client cooks them at start, the first time, and keeps them in `kiln/data/surfaces/cache`. The game has room for about 2,200 new streamed textures for all mods together, materials' too; a surface past that is refused by name and its material looks like Rough Stone. A map shared by layers or materials counts once.
+PNGs are in your mod's folder, a power of two on both sides, 4 to 16384 (above 4096 warns: heavy on memory and cook time); maps of one layer may differ in size. Numeric knobs (`normal.strength`, `emissive.strength`, `emissive.exposure`, `emissive.gi`, `tiling`, `displacement`, `bevel`, `edgeCurve`, `noiseRange`) outside the game's usual ranges warn and still cook; scalar maps (`roughness`, `metallic`, `reflectance`, `height`, `ao`) stay 0 to 1 because they pack into 8-bit UNORM textures. Each client cooks them at start, the first time, and keeps them in `kiln/data/surfaces/cache`. The game has room for about 2,200 new streamed textures for all mods together, materials' too; a surface past that is refused by name and its material looks like Rough Stone. A map shared by layers or materials counts once.
 
 **Its block's icon.** A new material's block item shows a block of its surface, drawn by each client at start from the side and top albedo. `Icon` (`"icon"`) gives a PNG of your own, or `"item:<name>"` for a game item's.
 

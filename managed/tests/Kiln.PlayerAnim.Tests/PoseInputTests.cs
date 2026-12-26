@@ -178,6 +178,39 @@ public sealed unsafe class PoseInputTests
     }, size: (uint)sizeof(Native.Table) - 3 * (uint)sizeof(nint));
 
     [Fact]
+    public void A_request_that_waits_for_an_action_of_the_games_says_so() => Run((kiln, mod) =>
+    {
+        const string waits = "the character is playing an action of the game's own; this starts when that ends";
+        (_active, _playing) = (new(999, 1, 6), true); // the game's own action
+        var (first, second) = kiln.As(mod, () =>
+            (PlayerAnimStates.RequestPose(Rider, "sway").Lease!, PlayerAnimStates.RequestPose(Rider, "fall").Lease!));
+        kiln.Step(3);
+        kiln.As(mod, () =>
+        {
+            Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (first.Status, first.Reason));
+            // The other one waits for the first, not for the game.
+            Assert.Equal((AnimationPlaybackStatus.Waiting, (string?)null), (second.Status, second.Reason));
+        });
+
+        (_active, _playing) = (default, false);
+        kiln.Step(2);
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Playing, (string?)null), (first.Status, first.Reason)));
+
+        _active = new(999, 2, 7); // the game cuts in while it plays, and it waits again
+        _playing = true;
+        kiln.Step(2);
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (first.Status, first.Reason)));
+
+        kiln.As(mod, () =>
+        {
+            ActorAnimations.Release(first);
+            Assert.Equal((AnimationPlaybackStatus.Released, (string?)null), (first.Status, first.Reason));
+        });
+        kiln.Step();
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (second.Status, second.Reason)));
+    });
+
+    [Fact]
     public void A_pose_that_plays_once_keeps_its_start_when_it_comes_back() => Run((kiln, mod) =>
     {
         _clock = 5_000_000_000;
@@ -443,11 +476,39 @@ public sealed unsafe class PoseInputTests
         {
             (new PlayerAnimPose("seat") { Clip = "sit", Loop = false }, ",\"loop\":false}}"),
             (new PlayerAnimPose("seat") { Clip = "sit", Timed = true }, ",\"timed\":true}}"),
+            (new PlayerAnimPose("seat") { Clip = "sit", Sync = false }, "}}"),
         })
         {
             Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, pose).Status);
             Assert.EndsWith("\"blendIn\":0.15" + tail, _json);
         }
+    });
+
+    // The native side reads this text in test_service.cpp and puts the graph its player-states.json twin puts.
+    [Fact]
+    public void A_synced_pose_is_written_as_the_file_writes_it() => Run((kiln, mod) =>
+    {
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("walk") { Clip = "x", Sync = true }).Status);
+        Assert.Equal("{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"walk\",\"pose\":{\"clip\":\"x\",\"like\":\"SM_Main/Parry_FullBody\"," +
+            "\"kind\":\"pose\",\"blendIn\":0,\"sync\":true}}", _json);
+    });
+
+    [Fact]
+    public void Only_a_synced_pose_has_no_fade_of_its_own()
+    {
+        var walk = new PlayerAnimPose("walk") { Clip = "x" };
+        Assert.Equal(0.15f, walk.BlendIn);
+        Assert.Equal(0f, (walk with { Sync = true }).BlendIn);
+        Assert.Equal(0.15f, new PlayerAnimPose("walk") { BlendIn = 0.15f, Sync = true }.BlendIn); // what the author says counts,
+        Assert.Equal(0.05f, new PlayerAnimPose("walk") { Sync = true, BlendIn = 0.05f }.BlendIn); // in either order
+        Assert.Equal(0.3f, (walk with { BlendIn = 0.3f, Sync = false }).BlendIn);
+    }
+
+    [Fact]
+    public void A_state_says_whether_it_begins_in_the_stride() => Run((kiln, mod) =>
+    {
+        Assert.False(PlayerAnimStates.Find(ModId, "seat")!.Sync);
+        Assert.True(PlayerAnimStates.Find(ModId, "walk-synced")!.Sync);
     });
 
     [Fact]
@@ -475,8 +536,17 @@ public sealed unsafe class PoseInputTests
         Refused(Sway with { Blend = new PlayerAnimBlend { Input = "side" } }, "sway-mod/sway: blend: a blend mixes two clips or more");
         Assert.Equal("declare player poses inside this mod's OnBoot",
             kiln.As(mod, () => PlayerAnimStates.DefinePlayerPose(Frame(), new PlayerAnimPose("seat") { Clip = "sit" })).Reason);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = 6 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = -1 }));
         Assert.Throws<ArgumentException>(() => Declare(kiln, mod, Sway with { Name = "a/b" }));
+        // blendIn above 5 and blends 5 to 8 deep are forwarded (native merge warns)
+        _defineRc = 0; _report = "";
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, Sway with { BlendIn = 6 }).Status);
+        var deep = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
+        for (var i = 0; i < 7; i++)
+            deep = new PlayerAnimBlend { Input = "side", Clips = { ["1"] = "right" }, Nested = { ["0"] = deep } };
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("deep-sway") { Blend = deep }).Status);
+        deep = new PlayerAnimBlend { Input = "side", Clips = { ["1"] = "right" }, Nested = { ["0"] = deep } };
+        Refused(new PlayerAnimPose("deep-sway") { Blend = deep }, TooDeep);
     });
 
     [Fact]
@@ -495,13 +565,16 @@ public sealed unsafe class PoseInputTests
         Assert.Equal("", _json);
     });
 
+    private const string TooDeep =
+        "blend 0 0 0 0 0 0 0 0: blends go 8 deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end";
+
     [Fact]
     public void A_blend_that_holds_itself_is_refused() => Run((kiln, mod) =>
     {
         var blend = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
         blend.Nested["0"] = blend;
         var answer = Declare(kiln, mod, new PlayerAnimPose("sway") { Blend = blend });
-        Assert.Equal((PlayerAnimStateStatus.Refused, "blend 0 0 0 0: blends go 4 deep at most"), (answer.Status, answer.Reason));
+        Assert.Equal((PlayerAnimStateStatus.Refused, TooDeep), (answer.Status, answer.Reason));
         Assert.Equal("", _json);
     });
 
@@ -569,6 +642,7 @@ public sealed unsafe class PoseInputTests
         state->Kind = (uint)PlayerAnimStateKind.Pose;
         *(Str*)((byte*)state + 32) = mod;
         *(Str*)((byte*)state + 48) = name;
+        if (Encoding.UTF8.GetString(name.Ptr, (int)name.Len) == "walk-synced") state->Sync = 1;
         return 0;
     }
 

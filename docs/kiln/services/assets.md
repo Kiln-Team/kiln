@@ -49,7 +49,9 @@ item data too. The server's game data has no `keen::RenderModel`, so meshes only
 
 ## Mod layout: `assets/assets.json`
 A mod folder may hold `assets/assets.json`, loaded natively at boot (before the game's UI builds) for every mod in the
-load order, and also loadable from code with `Assets.LoadManifest(dir)`. Paths are relative to the `assets/` folder;
+load order, and also loadable from code with `Assets.LoadManifest(dir)`. The load at boot is the only one Kiln makes: its
+entries stay served when the mod is unloaded and the file is not read again at a reload
+([mods of data only](../modding/manifest.md#mods-of-data-only)). Paths are relative to the `assets/` folder;
 subfolders are allowed; absolute paths and `..` are rejected.
 
 ```json
@@ -146,8 +148,8 @@ public override void OnLoad()
 - If Kiln cannot read the game's list for a type, `Assets.ListResources` throws `KilnUnavailableException`
   (native `resource_list` returns `KILN_ERR_UNAVAILABLE` with count zero). Earlier versions could silently
   list just the keys added by mods. A readable list with no keys still succeeds.
-- Everything a mod registers is owned by it and reverted when it unloads (`Assets.RemoveIcon/RemoveResource/RemoveBlob`
-  do it sooner). Calls may be made from any thread; game lookups are thread-safe reads.
+- Everything a mod's code registers is owned by it and reverted when it unloads (`Assets.RemoveIcon/RemoveResource/RemoveBlob`
+  do it sooner; what `assets/assets.json` registered at boot stays, above). Calls may be made from any thread; game lookups are thread-safe reads.
 - Since 0.2.0-dev.28 a native owner the core revokes (a plugin whose `kiln_plugin_main` failed, say) loses its resources,
   blobs and icons without anyone calling `revert_owner`: from the revocation on its registrations are refused
   (`KILN_ERR_REVOKED`), and what it had registered is taken off moments later, by kiln.assets' next call or its own
@@ -243,9 +245,26 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
   `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
-  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers keep their place (0).
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX, and since 0.2.0-dev.33.33 its reskins of game
+  materials) that mod's; Kiln's own layers are 0, except the composed ones below.
   The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
   new-SDK layer sits above old-SDK ones.
+- **What Kiln composes into a resource** (since 0.2.0-dev.33.33). A Kiln service that reads the served copy, changes it and
+  puts it back (kiln.content's resource patches, restart registry fields and villager bodies, the quest pack, kiln.skills'
+  tree, kiln.worldtables, kiln.surfaces) takes the generation of the copy it read and is served right above it, so a mod's
+  whole copy does not hide those changes, whatever that mod's generation (before, a mod built for the Gate did). Composed
+  over the game's own copy it is generation 0, as before. It holds its source's bytes, so it goes with them: the mod removed,
+  unloaded or reloaded, or its copy put again with other bytes, and Kiln's changes to that resource are served again from the
+  next start; the skill tree's from the next world load. One kiln.log line per removal names the resources and the mods whose
+  changes went. A copy that is gone between the read and the put is never served: that put is refused
+  (`KILN_ERR_UNAVAILABLE`).
+- **A mod's whole copy put after Kiln's changes** (while the game runs) is a later layer like any other: it is served when it
+  is of the same or a newer generation, and kiln.log names the resource, that mod and the mods whose changes it hides. A copy
+  made from the served one (read it, change it, put it back) has them: nothing is said.
+- **Two mods replacing one resource whole**: kiln.log names it once per start (type, its name where it has one, id), which
+  mod is served and which is not, in the words of the registry's conflict line; not when the served copy has everything the
+  other changed (a patch made for both mods). Nothing is refused.
+- Each of these three kinds of line comes at most five times in a start, then one line says that there are more.
 - **Ids**: `game:<kind>/<resource id>[/<part>]` for what the game has (kinds: model, texture, material, sound, vfx, animation,
   impactProgram, icon, uiImage; `game:resource.<type hash>/<id>` for any other resource), `<mod>:...` for what a mod adds,
   `game:blob/<size>-<h0>-<h1>-<h2>` for a content blob, `<mod>:<kind>/<name>` for a reference a Kiln service declared (a
@@ -322,11 +341,13 @@ byte[]? off = Assets.ReadResidentBlob(hash);               // the same from a wo
   `blob_read_resident`), which never asks the game for anything. It reads a **resident** blob: a live registration
   (`assets.json`, `AddBlob`/`OverrideBlob`, a native caller), resident from the moment it is made, or a game blob the
   content index the game has already opened lists. Resident is not "in memory": a game blob's bytes (that blob's only)
-  are read from its container file on the calling thread, which on a hard disk the game is loading from can take a
-  while, so keep it off a frame. Once the game has opened its index the answer is `ReadBlob`'s; before that a game blob
-  is not resident and the answer is **null**, as for a hash no blob has: try again later (the `AssetsCatalogChangedEvent`
-  with reason `Ready` says the index became readable). It throws `KilnUnavailableException("assets.content")` without
-  kiln.assets or with one older than 0.2.0-dev.29.15. The test kit models it: `KilnHarness.Assets.IndexReady = false`
+  are read from its container file on the calling thread, and a registration's from
+  [Kiln's content file](windows-content-and-controller.md) where that is in use (Windows 11). On a hard disk the game
+  is loading from that can take a while, so keep either read off a frame and don't repeat it every tick. Once the game
+  has opened its index the answer is `ReadBlob`'s; before that a game blob is not resident and the answer is **null**,
+  as for a hash no blob has: try again later (the `AssetsCatalogChangedEvent` with reason `Ready` says the index
+  became readable). It throws `KilnUnavailableException("assets.content")` without kiln.assets or with one older than
+  0.2.0-dev.29.15. The test kit models it: `KilnHarness.Assets.IndexReady = false`
   hides the game's blobs from it, not from `ReadBlob`.
 - **Budgets.** 1,000,000 entries and 64 MiB per snapshot, 128 MiB for every snapshot held, 64 open at once. Over a budget
   the result is `Ok = false` with `Info.Status = LimitExceeded` and the reason; nothing is opened. The server build
@@ -668,6 +689,12 @@ timeout.
   `assets.json` entry for it is refused at boot with a kiln.log line naming the key, and `Assets.Override` /
   `Assets.Register` throw `ArgumentException`. Add states in `assets/player-states.json` instead
   ([playeranim.md](playeranim.md)). `KILN_ASSET_PUT_PIN` is for native services only; kiln.playeranim is its one caller.
+- **The villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) is not reserved: a mod may serve its own copy of it.
+  Since 0.2.0-dev.33.33 kiln.playeranim makes its merge from the served bytes and pins it. The pin is taken over the mod's
+  copy because it was made from the copy served at that moment (a pin made from anything else is refused as before); the mod's
+  registration stays beneath it, and Registry Conflicts does not call the two rivals. The pin is there only in a start where
+  a mod uses villager combat or villager states. In such a start the graph is settled before play, so a mod brings its own
+  copy as a file of its package, not with `Assets.Override` from code: that one comes after the pin and is refused.
 - **No save impact**: nothing is written to the game's files or the save; mod resources exist only while the mod runs.
   A removed mod's resources come off; items that referenced only a mod's resources fall back to the vanilla look/name.
 - The merged content map the game is handed, and the per-type key lists it is given, are kept for the session: the game holds on to them.

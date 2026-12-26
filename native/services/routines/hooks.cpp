@@ -12,12 +12,17 @@
 //                           active villager suspends its routine until the owner resumes it (chapter 16g §4.3); the
 //                           game decides for it from that moment. Commands the game ignores change nothing.
 //   SleepCheck(ctx)         the game's own check (it puts the villager to bed when it says yes) runs exactly once for
-//                           a villager the service does not own, a suspended one, and one whose task is the game's own
-//                           choice or Sleep. For a task of the plan that is not Sleep (Idle, Roam, Sit, Inspect) the
-//                           keep-awake prefix runs instead and the answer is no: the marks and the one flag write of
-//                           the game's own "no" path, no setter, no state, decision or failure count touched (chapter
-//                           16g §4.1). Inside one decision the check runs once: a second call (a Sleep the game did not
-//                           allow, then a vanilla fallback whose chooser asks again) gets the first call's answer.
+//                           a villager the service does not own, a suspended one, one whose task is the game's own
+//                           choice or Sleep, and an undecided one whose current window wants Vanilla or Sleep. For an
+//                           awake task of the plan (Idle, Roam, Sit, Inspect, GoTo, Job) — and before the first
+//                           decision when the current window wants one — the keep-awake prefix runs instead and the
+//                           answer is no: the marks and the one flag write of the game's own "no" path, no setter, no
+//                           state, decision or failure count touched (chapter 16g §4.1); before the first decision, a
+//                           pre-existing Sleep is finished through FinishState(0) (FinishTask -> bedside teleport ->
+//                           DecideTask) and a pre-existing trip to bed (FindBed, or GoToTarget with WantsSleep) is
+//                           ended through DecideTask so the plan starts promptly. Inside one decision the check runs
+//                           once: a second call (a Sleep the game did not allow, then a vanilla fallback whose chooser
+//                           asks again) gets the first call's answer.
 //   Holds (since 0.2.0-dev.31.33): a villager Kiln holds (Follow, GoTo with a hold) is owned like an assigned one with
 //                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
 //                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
@@ -77,6 +82,8 @@ struct Auth {
     // since 1.0: the update's own command list while ProcessCommands walks one with a kept command instead
     const uint8_t* own_list = nullptr;
     bool swapped = false;
+    // since 1.0: invocation serial of a travel walk whose FinishState(1) is running right now (0 = none; a decision inside it is after that walk)
+    uint64_t walk_failed = 0;
 };
 thread_local Auth t_auth;
 // Inside the game's ProcessCommands on this thread: a SetState now is a command the worker took (Reset or GoTo).
@@ -221,6 +228,11 @@ uint8_t Engine::state_of(void* ctx) const noexcept {
     return dyn ? read<uint8_t>(dyn, layout.dyn_state) : 0;
 }
 
+uint8_t Engine::decision_of(void* ctx) const noexcept {
+    const void* dyn = read<const void*>(ctx, layout.ctx_dynamic);
+    return dyn ? read<uint8_t>(dyn, layout.dyn_decision) : 0;
+}
+
 // Since 0.2.0-dev.32.3 (Living Legends #51, KILN_ROUTINES_HOLD_KEEP_HOME): his home as this worker call starts, read
 // through the context's ActiveNpcStateSaved record, which must be the one this step's Pre saw; a zero home (the game's
 // "none", which its Start fills) is not kept. A mod's Villager.SetHome (kiln.world, between updates) and a Reset of an
@@ -361,6 +373,7 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
         stats.stale.fetch_add(1, std::memory_order_relaxed);
         return WorkerAction::Pass;
     }
+    slot->runtime->native_state = read<uint8_t>(dyn, layout.dyn_state);
     if (slot->skip_worker) {
         // another brain moves him this step: the game's worker stays out (the record is left as it was)
         stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
@@ -381,6 +394,7 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
 
 void Engine::on_worker_after(void* ctx, bool owned) {
     if (!owned) return;
+    if (t_auth.slot && t_auth.ctx == ctx) t_auth.slot->runtime->native_state = state_of(ctx);
     // The walker can clear its target after SleepCheck. Record that before the next Pre can judge proximity.
     if (deciding(t_auth, ctx)) {
         auto& rt = *t_auth.slot->runtime;
@@ -449,6 +463,24 @@ void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
         }
     }
 
+    // Since 1.0: a travel task whose walk just failed or dropped its point. The game goes from a failed Roam (or an Idle
+    // after a dropped target) on to the next decision in the same worker call, also inside its FinishState, so Pre never gets
+    // to judge that walk: refused here, with Unreachable for a dropped point or what Pre worked out from where he stands, and
+    // the fallback runs once. A place that moved since the walk was aimed is walked to again.
+    const bool walk_failed = t_auth.walk_failed != 0 && t_auth.walk_failed == rt.invocation;
+    t_auth.walk_failed = 0;
+    const bool dropped = rt.walk == static_cast<uint8_t>(Walk::Dropped);
+    const bool failed = walk_failed || rt.walk == static_cast<uint8_t>(Walk::Failed) || dropped;
+    if (failed && travels(rt.task) && rt.state == TaskState::Started) {
+        const Place* p = slot.place(rt.window);
+        if (p && p->set && p->serial == rt.aim_serial) {
+            rt.push(TaskState::Refused, dropped ? Reason::Unreachable : p->failed);
+            rt.skip_window = rt.window;
+            rt.walk = static_cast<uint8_t>(Walk::None);
+            rt.walking = false;
+        }
+    }
+
     // What the last decision started and nothing closed: the game's own choice has no end the hooks can name, so a
     // new decision is its end; a task of the plan that was still running was taken over by something else.
     if (running(rt)) rt.push(rt.task == Kind::Vanilla ? TaskState::Completed : TaskState::Suspended,
@@ -464,6 +496,8 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
     Runtime& rt = *slot.runtime;
     rt.invocation = invocations_.fetch_add(1, std::memory_order_relaxed) + 1;
     rt.stop_walk = false;
+    rt.walk = static_cast<uint8_t>(Walk::None);
+    rt.walking = false;
     rt.window = window;
     rt.task = kind;
     rt.state = TaskState::None;
@@ -497,8 +531,6 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
             // Since 1.0: the window's place as Pre resolved it for him. None: refused with why (the fallback runs once).
             // There already: he stands (Pre makes it the arrival, or the job's work). Else the game's own walk there.
             const Place* p = slot.place(window);
-            rt.walk = static_cast<uint8_t>(Walk::None);
-            rt.walking = false;
             if (!p || !p->set) {
                 started = false, refused = p ? p->refusal : Reason::PlaceMissing;
                 break;
@@ -614,14 +646,25 @@ void Engine::on_set_state(void* ctx, uint8_t state) {
     on_set_state_after(ctx, state, frame);
 }
 
-Engine::FinishFrame Engine::on_finish_state_before(void* ctx) {
+Engine::FinishFrame Engine::on_finish_state_before(void* ctx, uint8_t condition) {
     const Auth a = t_auth;
     const bool watch = deciding(a, ctx) && !a.choosing;
-    return FinishFrame{a.slot, a.ctx, watch, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
+    FinishFrame frame{a.slot, a.ctx, watch, false, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
+    if (watch) {
+        const Runtime& rt = *a.slot->runtime;
+        if (condition == 1 && frame.before == native::Roam && travels(rt.task) && rt.state == TaskState::Started && rt.walking &&
+            t_auth.walk_failed != frame.invocation) {
+            t_auth.walk_failed = frame.invocation;
+            frame.set_walk_failed = true;
+        }
+    }
+    return frame;
 }
 
-void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame) {
+void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame, bool ran) {
     if (!frame.watch) return;
+    if (frame.set_walk_failed && t_auth.walk_failed == frame.invocation) t_auth.walk_failed = 0;  // what follows in this call goes by Runtime::walk
+    if (!ran) return;
     Runtime& rt = *frame.slot->runtime;
     // The game's FinishState can enter DecideTask at once (its SetState runs the new state's enter): the plan then chose
     // the next task inside this call, and this finish belongs to the task before it, which that decision closed.
@@ -633,7 +676,8 @@ void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFra
     if (rt.state != TaskState::Started || rt.task == Kind::Vanilla || rt.task == Kind::None) return;
     if (travels(rt.task)) {
         // Since 1.0: the game's walk under a travel task ended: Roam's walker reached its point (FinishState(0), Roam to
-        // Idle) or failed (FinishState(1)). Only noted: Pre judges the arrival from where the server has him.
+        // Idle) or failed (FinishState(1)). Only noted: Pre judges it from where the server has him, or the next decision
+        // does when the game asks before that (choose()).
         if (frame.before == native::Roam && rt.walking) {
             rt.walk = static_cast<uint8_t>(condition == 0 ? Walk::Arrived : Walk::Failed);
             rt.walking = false;
@@ -651,7 +695,7 @@ void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFra
 }
 
 bool Engine::on_finish_state(void* ctx, uint8_t condition) {
-    const FinishFrame frame = on_finish_state_before(ctx);
+    const FinishFrame frame = on_finish_state_before(ctx, condition);
     const bool moved = game.finish_state_next(ctx, condition);
     on_finish_state_after(ctx, condition, frame);
     return moved;
@@ -712,7 +756,27 @@ bool Engine::on_sleep_check(void* ctx) {
         return false;
     }
     switch (a.slot->runtime->task) {
-        case Kind::None:
+        case Kind::None: {
+            // Before the first decision (Assign, Replace, Resume or a restart's Restore): check what the plan wants at
+            // this minute. Vanilla or Sleep leaves the game's check alone (a sleeper stays in bed). An awake task keeps
+            // him awake so the game cannot send him to bed before DecideTask, and wakes a pre-existing Sleep (through
+            // FinishState(0) -> FinishTask, so a bed still teleports him beside it) or ends a trip to bed (FindBed, or
+            // GoToTarget with WantsSleep -> DecideTask, avoiding FinishTask's SleepAnimFinish error when no sleep
+            // sequence ran) so the routine starts promptly instead of waiting for wakeUpTime.
+            const void* time = read<const void*>(ctx, layout.ctx_time);
+            const int32_t minute = time ? minute_of(read<int64_t>(time, layout.time_now)) : 0;
+            const Kind wanted = a.slot->plan->task_at(a.slot->plan->select(minute));
+            if (wanted == Kind::Vanilla || wanted == Kind::Sleep) return game.sleep_check_next(ctx);
+            const uint8_t state = state_of(ctx);
+            if (state == native::Sleep) {
+                stats.got_up.fetch_add(1, std::memory_order_relaxed);
+                game.finish_state(ctx, 0);
+            } else if (state == native::FindBed || (state == native::GoToTarget && decision_of(ctx) == native::WantsSleep)) {
+                stats.got_up.fetch_add(1, std::memory_order_relaxed);
+                game.set_state(ctx, native::DecideTask);
+            }
+            break;
+        }
         case Kind::Vanilla:
         case Kind::Sleep: return game.sleep_check_next(ctx);
         case Kind::GoTo:

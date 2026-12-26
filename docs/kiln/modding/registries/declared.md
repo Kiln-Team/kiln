@@ -98,6 +98,7 @@ and `select` take a declared registry's name too.
 | `kiln:itemCosts` | what each registered pet definition's revive charges (`<mod>:<pet>.revive`): its item (`game:<name>`, a mod's `<mod>:<name>`) and count; a definition whose revive is off has none, a cost whose item is not readable yet comes once it is | read-only: a definition is its mod's choice |
 | `kiln:toolFamilies` | every building tool family kiln.tools accepted (`kiln:tool_<tool item id, 8 hex digits>`): its tool and pool items' 32-bit ids, how many materials the pool holds, what its two actions do | read-only: a family is its mod's definition |
 | `kiln:clearance` | where a server world runs, the measured path clearance each registered pet definition's pets walk with (measured on the row's game build, which need not be the running one; Kiln.Pets' choice: the server's file, then the defining mod's, then Kiln's shipped profiles; a creature's profile before a body's; the body still as measured): a creature profile by `<creature id>[.s<scale x 100>]`, a body profile by `kiln:body_<16 hex digits of the SHA-256 of its scale and measured body>`, with the scale, the game build, both spaces, whether it is a body profile and its source (`server`, `mod`, `kiln`); a pet with no measured profile has none | read-only: a profile is a calibration's result |
+| `kiln:bodyPlaces` | where a character can wear a part: the game's 15 body slots (`game:<slot>`) and every place a mod makes (`<mod>:<place>`, a `bodyPlaces` block), with how many mod parts go there; since 0.2.0-dev.33.34, not yet seen in a real game | read-only: a place is its mod's definition |
 
 Their schemas are `schema/registry/kiln/*.json`. Kiln's services are their binders: a block's or a layout's own values are the
 base, every mod's edits compose on top, and the service takes the result (kiln.log names what it changed: "rarity rolls:
@@ -116,12 +117,19 @@ the row. Each pet still uses the calibration selected for its own definition.
 
 ## Limits
 
-512 fields and 65,536 entries per declared registry, 256 declared registries per process, 64 files per mod, 1 MiB per
-declaration, 16 MiB per entries document, 32 levels of nesting. Kiln holds at most 1,048,576 values of one declared
-registry (every entry's fields with their defaults, a list's elements one each): a declaration's or a binder's entries past
-that are refused, and entries other mods add past it are left out (kiln.log and registry.json's declared rows say how many).
-A mod holds at most 256 live changes at once (revert one first), and every mod's together at most 64 MiB of IR. A
-declaration whose ref names a registry nobody declares is left out of the stage, and kiln.log says so. A changed
+Hard caps (refused): 65,536 entries per declared registry, 64 files per mod folder, 1 MiB per declaration, 16 MiB per
+entries document, 32 levels of nesting, and 64 MiB of live IR across all mods. Kiln holds at most 1,048,576 values of
+one declared registry (every entry's fields with their defaults, a list's elements one each): a declaration's or a
+binder's entries past that are refused, and entries other mods add past it are left out (kiln.log and registry.json's
+declared rows say how many). Single list values, single list operations and `fixedLength` stay capped at 4,096 in the IR.
+
+Tested soft bounds (warned, not refused): doc/unit/since texts above 4,096 UTF-8 bytes, more than 512 fields per
+declared registry, `maxItems` above 4,096 (composed lists grow via appends up to `maxItems`), more than 256 declared
+registries per process (warns once per mod; `state/registry.json` lists at most 2,000 declared rows), and more than 256
+live changes held by one owner (warns once per owner, bounded by the 64 MiB total live IR cap). See
+[Known to work, and above it](../limits.md#known-to-work-and-above-it).
+
+A declaration whose ref names a registry nobody declares is left out of the stage, and kiln.log says so. A changed
 declaration takes effect at the next start. A binder's entries given
 after the stage recompose the registry with the stage's edits and the live changes; an edit refused at the stage because
 the binder's entry was not there yet applies once the entry comes, and registry.json then shows it applied (its field

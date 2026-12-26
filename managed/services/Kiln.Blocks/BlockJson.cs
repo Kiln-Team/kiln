@@ -16,7 +16,7 @@ internal static class BlockJson
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
         AllowOutOfOrderMetadataProperties = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new Vec3Converter(), new NativeRefJsonConverter() },
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new Vec3Converter(), new QuatConverter(), new NativeRefJsonConverter() },
     };
 
     /// <summary>The strict options every block is read with (Kinds/KindJson.cs clones them per registered kind).</summary>
@@ -154,8 +154,29 @@ internal static class BlockJson
                 foreach (var p in doc.RootElement.EnumerateObject())
                 {
                     if (p.Name is "format" or "comment" or "$schema") continue;
-                    // resource patches are not blocks: kiln.content reads this section itself, in a boot generation (docs/kiln/modding/resource-patches.md)
+                    // resource patches and copies are not blocks: kiln.content reads these sections itself, in a boot generation (docs/kiln/modding/resource-patches.md)
                     if (p.Name is "resourcePatches" or "baseRules" or "villagerCombat") continue;  // baseRules (0.2.0-dev.31), villagerCombat (0.2.0-dev.31.33): kiln.content's too
+                    if (p.Name == "resourceCopies")
+                    {
+                        if (p.Value.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (var entry in p.Value.EnumerateObject())
+                            {
+                                if (entry.Value.ValueKind != JsonValueKind.Object) continue;
+                                if (!entry.Value.TryGetProperty("resource", out var resEl) || resEl.ValueKind != JsonValueKind.String || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
+                                if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String || typeEl.GetString() is not { Length: > 0 } copyType) continue;
+                                Guid copyGuid;
+                                if (entry.Value.TryGetProperty("guid", out var gEl))
+                                {
+                                    if (gEl.ValueKind != JsonValueKind.String || !Guid.TryParse(gEl.GetString(), out copyGuid)) continue;
+                                }
+                                else
+                                    copyGuid = ResourceCopies.DeriveGuid(mod.Id, entry.Name, copyType);
+                                mod.ResourceCopies[entry.Name] = (copyGuid, baseGuid, copyType);
+                            }
+                        }
+                        continue;
+                    }
                     // other mods' stats this mod's UI blocks show (dossier 09 §4.3): a declared type, not a permission
                     if (p.Name == "statImports")
                     {
@@ -318,9 +339,17 @@ internal static class BlockJson
         mod.DataLoaded = true;
         var n = 0;
         var selected = new HashSet<string>();
+        var failed = new List<(string Name, string Message)>();
         foreach (var entry in data.Entries)
         {
             var (file, section, name) = (entry.File, entry.Section, entry.Name);
+            void Left(string message, string why, string? needs = null, string? label = null)
+            {
+                mod.Broken[name] = new(label ?? $"{section} {name}", why, needs);
+                lock (mod.Errors) mod.Errors.Add(message);
+                mod.ReportDirty = true;
+                failed.Add((name, message));
+            }
             each?.Invoke(section, name);
             if (entry.ShadowedMaterial || entry.KeepFirstMaterial && selected.Contains(name)) continue;
             try
@@ -332,20 +361,21 @@ internal static class BlockJson
             }
             catch (JsonException e)
             {
-                Fail(mod, $"{file}: {section}.{name}{(e.Path is { Length: > 1 } p ? p[1..] : "")}: {e.Message}");
+                Left($"{file}: {section}.{name}{(e.Path is { Length: > 1 } p ? p[1..] : "")}: {e.Message}", e.Message);
             }
             catch (BlockError e)
             {
-                Fail(mod, $"{file}: {e.Message}");
+                // "creature fox": the error's own label, without what a part written in place adds to it
+                Left($"{file}: {e.Message}", e.Message, e.Needs, e.Block.EndsWith(" " + name, StringComparison.Ordinal) ? e.Block : null);
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
             {
-                Fail(mod, $"{file}: {section}.{name}: {e.Message}");
+                Left($"{file}: {section}.{name}: {e.Message}", e.Message);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 // anything else of this one block is its error too: the mod's other blocks and files still load
-                Fail(mod, $"{file}: {section}.{name}: {e.GetType().Name}: {e.Message}");
+                Left($"{file}: {section}.{name}: {e.GetType().Name}: {e.Message}", $"{e.GetType().Name}: {e.Message}");
             }
             finally
             {
@@ -356,6 +386,7 @@ internal static class BlockJson
                     mod.Pending.TryRemove(name, out _);
             }
         }
+        LeftOutBlocks.Say(mod, failed);
         return n;
     }
 
@@ -469,8 +500,8 @@ internal static class BlockJson
                 // define.cpp uses kHuge for scales and checks the raw number before converting constants to floats.
                 if (block.UvScale is { U: > 1e6f } or { V: > 1e6f } || block.Emissive?.Strength > 1e6f || block.Dissolve?.NoiseTiling > 1e6f)
                     return Reject("uvScale, emissive.strength and dissolve.noiseTiling must be at most 1000000");
-                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => Math.Abs(x.GetDouble()) > 1e30))
-                    return Reject("shaderConstants: expected numbers within -1e30..1e30");
+                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => !float.IsFinite((float)x.GetDouble())))
+                    return Reject("shaderConstants: expected finite float32 numbers");
                 Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
                 return claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
             }
@@ -661,10 +692,17 @@ internal static class BlocksStartup
         }
     }
 
+    // ticks since every mod's OnLoad ran, until the first data pass
+    private static int _ticksLoaded;
+
     private static void OnTick(ulong step)
     {
-        if (step % 10 != 3) return;
+        // The first data pass runs on the third tick after Mods.LoadAll instead of waiting up to 10 steps for `step % 10 == 3`,
+        // so a client reaches "ready" right when the main menu draws; two ticks stay for a mod that defines what its data
+        // names in its own first tick, as a server's start always left them (step 3). Afterwards only % 10 == 3.
+        if (step % 10 != 3 && (_finished || !Lifecycle.ModsLoaded || ++_ticksLoaded < 3)) return;
         ToolFamilyRegistry.Retry();
+        BodyPlaceRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
         _reloads ??= Events.On<ModReloadedEvent>(Reloaded);
         BlockRuntime.WriteReports();
@@ -672,6 +710,7 @@ internal static class BlocksStartup
         AbilityRuntime.Subscribe();
         EffectActions.Subscribe();
         PlayerTriggers.Subscribe();
+        BoneClipStates.Subscribe();
         RoutineRuntime.Start(fromTick: true);
         RoutineSaves.Tick();
         RoutineTravelDriver.Tick();
@@ -739,8 +778,20 @@ internal static class BlocksStartup
     /// then, the rest at the data pass, after its code defined what they name).</param>
     internal static void CompileLoaded(string? except = null)
     {
-        if (!Mods.All.Any(m => Due(m) && m.Id != except)) return;
-        if (!_counted)
+        if (!Mods.All.Any(m => Due(m) && m.Id != except))
+        {
+            // Mods.LoadAll may have entered step "content" for a mod that is no longer due by the first pass
+            // (e.g. retired or unloaded before the first tick): still finish "content" -> "game" once.
+            if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due))
+            {
+                _finished = true;
+                if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
+                    StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
+            }
+            return;
+        }
+        var reportStart = except == null;
+        if (reportStart && !_counted)
         {
             _counted = true;
             try
@@ -767,14 +818,15 @@ internal static class BlocksStartup
                     DoneLoads.Remove(m.Id);
                     continue;
                 }
-                var n = BlockJson.LoadMod(mod, m.Directory, (section, name) => Report($"{m.Id}: {section} {name}"));
+                var n = BlockJson.LoadMod(mod, m.Directory,
+                    reportStart ? (section, name) => Report($"{m.Id}: {section} {name}") : null);
                 BlocksBridge.Log(LogLevel.Info, $"blocks: {m.Id}: {n} block(s) from blocks/*.json, {mod.Errors.Count} error(s)");
             }
         }
         finally
         {
             // every mod of the start attempted (none due any more): the content step is over, "game" begins
-            if (!_finished && !Mods.All.Any(Due))
+            if (reportStart && !_finished && !Mods.All.Any(Due))
             {
                 _finished = true;
                 if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
@@ -802,6 +854,9 @@ internal static class BlocksStartup
         }
     }
 
+    /// <summary>A test drives the service tick directly.</summary>
+    internal static void TickForTests(ulong step) => OnTick(step);
+
     /// <summary>A test starts the process's start again.</summary>
-    internal static void ResetStartForTests() => (_counted, _finished, _done, _total) = (false, false, 0, 0);
+    internal static void ResetStartForTests() => (_counted, _finished, _done, _total, _ticksLoaded) = (false, false, 0, 0, 0);
 }

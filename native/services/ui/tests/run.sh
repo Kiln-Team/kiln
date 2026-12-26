@@ -14,10 +14,26 @@ bash "$here/run-window-state.sh"
 bash "$here/run-window-hover.sh"
 # table_sort_specs, the sort of a sortable table's headers (ui.TableSort(), kiln#392)
 bash "$here/run-table-sort.sh"
+# struck-through text (text_strike, ui.Strikethrough())
+bash "$here/run-text-strike.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
 bash "$here/test-hud-panels.sh"
+# kiln.ui.activity: what the player is doing, as one answer (activity_core.h): plain logic
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" \
+    "$here/activity_core_test.cpp" -o "$out/activity_core_test"
+# activity.cpp itself over a fake KilnApi: nothing runs until a mod reads, unknown where it cannot tell, leaving a world
+# empties what was sampled. A copy beside no ui.h, so the stand-ins of activity_host/ serve its includes.
+mkdir -p "$out/activity_host"
+cp "$here/../activity.cpp" "$here/../activity_core.h" "$here/../hud_screens.h" "$out/activity_host/"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/activity_host" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$out/activity_host" "$here/activity_test.cpp" -o "$out/activity_test"
+"$out/activity_test"
+"$out/activity_core_test"
+# kiln.ui.input shares: who holds what of the game's input, who wins, every way one ends (input_share.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "$here/input_share_test.cpp" -o "$out/input_share_test"
+"$out/input_share_test"
 # Kiln's graphics tools: the frame cap's pacing, kiln.json "graphics", the DLSS render size, when they step aside, NGX's
 # parameter slots (frame_pacer.h, graphics_settings.h, graphics_aside.h, ngx_param.h): plain logic
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/graphics_test.cpp" -o "$out/graphics_test"
@@ -121,6 +137,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_images_sigdb_test.py"
+# kiln.ui.native (native_pass_core.h, Kiln 1.0): zero-cost idle, ordering, all widgets, fault/exception unwind,
+# 17-hint SmallDynamicArray guard, self-retiring owner, thread discipline, recorded lists (ASan/UBSan + TSan + bench)
+bash "$here/native_pass_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_pass_sigdb_test.py"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"
@@ -179,6 +199,10 @@ fi
 # (vk_present.h, inbox 80)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_present_test.cpp" -o "$out/vk_present_test"
 "$out/vk_present_test"
+# Vulkan hook classification (vk_hooks.h): re-hooking after a reload, and which hooks go in under Wine (its own
+# vulkan-1.dll, CrossOver's, a real Vulkan loader)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_hooks_test.cpp" -o "$out/vk_hooks_test"
+"$out/vk_hooks_test"
 # imgui.ini read and written on its own thread, never on the present call (ini_file.h, inbox 50)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/ini_file_test.cpp" -o "$out/ini_file_test"
 "$out/ini_file_test"

@@ -60,6 +60,7 @@ struct FieldSpec {
     size_t max_items = 0;                // a list: at most this many (0 = no limit)
     size_t min_items = 0;                // a list: at least this many (0: it may be empty; the schema's minItems, gen::kListMins)
     std::vector<std::string> enum_values;
+    bool open_enum = false;  // unreflected raw enum (TreeSource): validated against reflection at write time
     bool read_only = false;
     Applies applies = Applies::Restart;
     std::string ref;  // an id (or a list of ids): the registry its ids name (the schema's "ref"); a reference the stage checks
@@ -238,11 +239,13 @@ using TextSet = std::map<std::string, std::string>;
 using TextSlots = std::map<std::string, TextSet>;  // slot ("name", "description") -> its texts
 inline constexpr const char* kTextSlots[] = {"name", "description"};
 constexpr size_t kMaxTextBytes = 4096;   // one text (kiln.content's longest name)
+// A lore note's title or body has no limit of its own: only what one batch of edits holds (KILN_REGISTRY_MAX_IR_BYTES).
+constexpr size_t kMaxLoreTextBytes = 16u * 1024 * 1024;
 constexpr size_t kMaxTextLanguages = 64;
 // A slot's value as an edit writes it: "text" (every language: "*") or {"<language>": "text", ...}. Keys are made lower case with
-// '_' as '-' ("pt_BR" is "pt-br"); a key is "*" or 2..12 of a-z, 0-9 and '-'. A text is not empty and at most kMaxTextBytes.
+// '_' as '-' ("pt_BR" is "pt-br"); a key is "*" or 2..12 of a-z, 0-9 and '-'. A text is not empty and at most max_bytes.
 // false + *err: why not (slot names the place).
-bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err);
+bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err, size_t max_bytes = kMaxTextBytes);
 json text_set_json(const TextSet& t);  // the inverse: a lone "*" as a plain text, else the object
 
 enum class ListOp : uint8_t { None, Clear, Append, Remove, Replace };
@@ -274,6 +277,15 @@ struct ElementRef {
     uint32_t index = 0;
     std::string leaf;  // "count"; empty: the whole element
 };
+
+// One indexed element of a list, for reads ("costs[0].mana", "entries[22]", "perks[1]"): strict non-negative whole-number
+// index (1..9 digits), one level of list, no wildcard "*" or empty "[]". false + *err: malformed, wildcard, or nested.
+bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err);
+// "costs has 1 element, no element 5"
+std::string no_element(const std::string& list, size_t count, size_t index);
+// Extracts the element named by `elem` from a list Value. false + *why: out of range (names the element count) or not a list.
+// An omitted optional leaf of a Struct element yields Value{} (JSON null) and returns true.
+bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why);
 
 struct Edit {
     uint32_t n = 0;  // ordinal in its batch

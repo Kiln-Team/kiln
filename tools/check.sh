@@ -22,7 +22,8 @@
 #           (schema/registry/kiln) and holds the tree to the previous non-beta release tag, KILN_REGISTRY_BASELINE or an
 #           offline export in KILN_REGISTRY_BASELINE_DIR. Only legacy format 1 on 0.x may skip a missing baseline,
 #           so a rewritten ids.lock.json cannot drop an id, a history step or a stable contract; and
-#           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only)
+#           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only);
+#           tools/registrygen/declared_gen.py --check: Kiln's declared registries are compiled in as they are in the schemas
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
 #   usage   tools/launcher/test_usage_names.py (a second): launcher/src-tauri/usage/names.json, the only names the
 #           launcher's usage message may hold, is what tools/launcher/usage_names.py makes from the tree
@@ -90,6 +91,10 @@
 #           report carries (the mods' own logs and their .log.old, the overlay start guard, the game's GPU lines, XHL-Core's host
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
+#   crates  kiln-manage and kilnctl compile with the features the release builds them with, each alone (`cargo check`): the
+#           library without features, the runtime-pack example, kilnctl. A build of several packages at once turns every
+#           package's features on for all of them, which hides a module that needs a feature it does not ask for (12-23,
+#           cook_ahead). About two minutes; no cargo on this machine = SKIPPED
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
 #           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
 #           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
@@ -191,6 +196,7 @@ t=$SECONDS
 rm -f "$work/registry-freeze.log"
 if python3 -I "$repo/tools/registrygen/registrygen.py" --check --release-baseline >"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/tests/test_freeze.py" >"$work/registry-freeze.log" 2>&1 &&
+   python3 -I "$repo/tools/registrygen/declared_gen.py" --check >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/views_check.py" --root "$repo" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/typegen/equip_bonus.py" --check >>"$work/registry.log" 2>&1; then
@@ -468,6 +474,25 @@ else
     grep -E '^relay zipcheck|panicked|^error' "$work/relay.log" | head -10
     result relay FAILED $((SECONDS - t)) "the relay's zip check refused a real report, or did not run (log: $work/relay.log)"
     failed+=(relay)
+  fi
+fi
+
+# crates: each build of the release on its own features (see the header)
+if ! command -v cargo >/dev/null; then
+  result crates SKIPPED 0 "no cargo on this machine: kiln-manage was not compiled feature by feature"
+else
+  t=$SECONDS bad=()
+  : >"$work/crates.log"
+  for args in "-p kiln-manage --lib" "-p kiln-manage --features runtime-pack --example runtime-pack" "-p kilnctl"; do
+    read -ra argv <<<"$args"
+    (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
+  done
+  if ((${#bad[@]})); then
+    grep -E '^(error|AssertionError)' "$work/crates.log" | sort | uniq -c | head -10
+    result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
+    failed+=(crates)
+  else
+    result crates OK $((SECONDS - t)) "kiln-manage without features and with runtime-pack, kilnctl"
   fi
 fi
 

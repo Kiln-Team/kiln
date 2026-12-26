@@ -7,7 +7,7 @@ import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "embervale-toolkit"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "embervale-toolkit", "emf-lua-host"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -46,6 +46,12 @@ describe("Kiln Doctor", () => {
       expect(cooked.title).toBe(table["doctor.finding.mod-cook.title"]);
       expect(cooked.text).toContain("kiln-storage-terminal");
       expect(cooked.text).not.toContain("{");
+      const room = doctorWords((key, ...values) => fill(table[key], values, tag),
+        { id: "model-room-full", check: "model-room", level: "warning", title: "", text: "",
+          args: { model: "cave_wyrm_body", mod: "Big Mod", models: "3" } });
+      expect(room.title, name).toBe(table["doctor.finding.model-room.title"]);
+      for (const part of ["cave_wyrm_body", "Big Mod", "3"]) expect(room.text, name).toContain(part);
+      expect(room.text, name).not.toContain("{");
       const mixed = doctorWords((key, ...values) => fill(table[key], values, tag),
         { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "", args: {
           reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak",
@@ -184,6 +190,49 @@ describe("Kiln Doctor", () => {
         expect(text, name + " count=" + count).toContain(details);
         expect(text, name + " count=" + count).not.toContain("Backend text");
         expect(text, name + " count=" + count).not.toContain("{");
+      }
+      for (const reason of ["skippedProfile", "skippedDropin", "usedNewerProfile", "usedNewerDropin", "keptProfile", "keptDropin", "usedForcedProfile", "usedForcedDropin"]) {
+        const dropin = reason.endsWith("Dropin");
+        const finding = {
+          id: "emf-lua-host",
+          check: "emf-lua-host" as const,
+          level: (reason.startsWith("usedNewer") ? "info" : "warning") as "info" | "warning",
+          title: "Backend title",
+          text: "Backend English",
+          args: {
+            reason,
+            name: "Lua Scripts",
+            version: reason.startsWith("usedNewer") ? "1.44.0" : "1.43.0",
+            bundledVersion: "1.43.0",
+            detail: "PlayerState (96 vs 104)",
+            path: "emf/mods/lua",
+          },
+          fix: dropin
+            ? { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, steps: ["Backend English step"], token: "tok" }
+            : { kind: "page" as const, changes: [], lines: [], undo: false, gameClosed: false, page: "/", steps: [], token: "tok" },
+        };
+        const tLocal = (key: string, ...values: unknown[]) => fill(table[key], values, tag);
+        const lh = doctorWords(tLocal, finding);
+        expect(lh.title, name + " lh " + reason).toContain("Lua Scripts");
+        expect(lh.title, name + " lh " + reason).not.toContain("Backend title");
+        expect(lh.title, name + " lh " + reason).not.toContain("{");
+        expect(lh.title, name + " lh " + reason).not.toContain("\u2014");
+        expect(lh.text, name + " lh " + reason).toContain("PlayerState (96 vs 104)");
+        expect(lh.text, name + " lh " + reason).toContain("1.43.0");
+        expect(lh.text, name + " lh " + reason).not.toContain("Backend English");
+        expect(lh.text, name + " lh " + reason).not.toContain("{");
+        expect(lh.text, name + " lh " + reason).not.toContain("\u2014");
+        if (dropin) {
+          expect(lh.text, name + " lh dropin path " + reason).toContain("emf/mods/lua");
+          const steps = doctorSteps(tLocal, finding);
+          expect(steps.length, name + " lh steps " + reason).toBeGreaterThan(0);
+          expect(steps.join("\n"), name + " lh step path " + reason).toContain("emf/mods/lua");
+          for (const s of steps) {
+            expect(s, name + " lh step " + reason).not.toContain("Backend English step");
+            expect(s, name + " lh step " + reason).not.toContain("{");
+            expect(s, name + " lh step " + reason).not.toContain("\u2014");
+          }
+        }
       }
     }
   });

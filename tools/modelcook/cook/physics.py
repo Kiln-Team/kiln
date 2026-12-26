@@ -22,12 +22,14 @@ reads a single vertex, and a model that both name is refused rather than one of 
   Every connected piece of cloth needs a particle with pin 1.
 - `massKg`: the whole cloth's mass, spread over the particles by the area around each.
 - `colliders`: spheres and capsules the cloth does not pass through, in the model's bind pose, metres, glTF axes; on
-  one named joint (`joint`) or rigid. The colliders of all cloth entries of a model are the model's one list: at most
-  32 spheres, a capsule counting as two.
+  one named joint (`joint`) or rigid. The colliders of all cloth entries of a model are the model's one list. Above
+  32 spheres (a capsule counts as two) the game uses none of them: the cook warns.
 - A chain runs from `rootJoint` (the first joint that swings: its parent stays animated) to `tipJoint` along the
   skeleton, 2 to 8 joints, no branches.
-- A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's, at
-  most 4 per chain (the game skips them all above that, and reads no capsules).
+- A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's.
+  Above 4 per chain the game uses none of them: the cook warns. It reads no capsules.
+- A chain's `gravityScale`, `angleLimit`, `reach` and `inertia` (since 0.2.0-dev.33.34) set what the cook otherwise
+  leaves at the values of CONFIG (cook/chains.py). A chain that gives none of them is written and hashed as before.
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -40,10 +42,12 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 FORMAT = 1
 FILE = "assets/physics.json"
 
-# Ranges (docs/kiln/modding/models.md#physics: the v1 tuning surface). Closed intervals unless the name says open.
+# Known-to-work ranges (docs/kiln/modding/models.md#physics): values outside these warn, never refuse, as long as the format can hold them.
 MASS_KG = (0.001, 100.0)
 GRAVITY = (0.0, 50.0)
 CLOTH_DAMPING = (0.0, 0.99)
@@ -54,6 +58,9 @@ CHAIN_STIFFNESS = (1.0, 1_000_000.0)
 CHAIN_BEND = (0.0, 1_000_000.0)
 CHAIN_RADIUS = (0.0, 1.0)
 
+FLT_MAX = 3.4028234663852886e38  # keen::float32 field width
+MAX_PARTICLE_RADIUS_M = 65.535  # ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
+
 CLOTH_DEFAULTS = {"massKg": 1.0, "gravity": 9.81, "damping": 0.4, "stiffness": 0.8}
 CHAIN_DEFAULTS = {"particleMassKg": 1.0, "damping": 0.01, "stiffness": 10000.0, "bendStiffness": 5.0, "particleRadius": 0.0}
 
@@ -62,10 +69,14 @@ MAX_CLOTH_MESHES = 255  # RenderModelMesh.clothMeshIndex is a u8, 0 meaning "not
 MAX_PARTICLES = 65535  # skinnedVertexIndices and renderSimulationVertexIndices are u16
 MAX_RENDER_VERTICES = 65535
 MAX_PHASES = 65535  # the runtime's phase indices are u16
-MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules, after the client expands capsules (client 0xe7360)
+MAX_COLLIDERS = 255  # a collider instance's sphereIndices and capsuleIndices are u8
+MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules; above it the client uses none of them (client 0xe7360): said, not refused
 MAX_ID = 2**31 - 1  # Kiln.Blocks' ModelClothBlock.ParticleIds are ints
 CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more overruns it (client 0xe7e30)
-MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3), and capsules are never uploaded
+MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3): said, not refused. Capsules are never uploaded
+MAX_GRAVITY_SCALE = 2.55  # ChainConfig2.gravityScale is a u8 of hundredths
+MAX_INERTIA = 2.0  # ChainConfig2.linearInertia* is a u16 reading 0 to 2
+REACH_LINKS = 7  # ChainConfig2.motionRadius has one place per joint after the root
 WELD_M = 1e-6  # welded seam copies agree in bind position within this
 MIN_AREA = 1e-12  # m^2: a triangle at or below it is degenerate (the fabric's rule)
 
@@ -136,12 +147,24 @@ class Chain:
     particle_radius: float = CHAIN_DEFAULTS["particleRadius"]
     colliders: tuple = ()
     where: str = field(default="", compare=False)
+    gravity_scale: float | None = None  # these four: None = not given, the game's usual value (cook/chains.py CONFIG)
+    angle_limit: float | None = None
+    reach: tuple | None = None
+    inertia: float | None = None
+    from_set: bool = field(default=False, compare=False)  # a bone set's swing line: written only into models with weight on it
+
+    def tuning(self):
+        """[(field, value)] of the optional fields that are given, in the order the spec hash writes them."""
+        given = (("gravityScale", self.gravity_scale), ("angleLimit", self.angle_limit),
+                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia))
+        return [(k, v) for k, v in given if v is not None]
 
     def to_json(self):
         out = {"rootJoint": self.root_joint, "tipJoint": self.tip_joint, "particleMassKg": self.particle_mass_kg, "damping": self.damping,
                "stiffness": self.stiffness, "bendStiffness": self.bend_stiffness, "particleRadius": self.particle_radius}
         if self.colliders:  # left out when there are none, as before there were any
             out["colliders"] = [c.to_json() for c in self.colliders]
+        out.update(self.tuning())  # and these, the same way
         return out
 
 
@@ -247,20 +270,39 @@ def _int(v, where, lo=0, hi=MAX_ID):
     return v
 
 
-def _num(v, where, rng, open_low=False):
+def _float(v, where):
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise PhysicsError(f"{where}: {v!r} is not a number")
-    v = float(v)
+    try:
+        return float(v)
+    except OverflowError:  # a whole number no double holds
+        return math.inf if v > 0 else -math.inf
+
+
+def _num(v, where, rng, open_low=False):
+    v = _float(v, where)
     lo, hi = rng
     if not math.isfinite(v) or (v <= lo if open_low else v < lo) or v > hi:
         raise PhysicsError(f"{where}: {v!r} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]")
     return v
 
 
-def _coord(v, where):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
-        raise PhysicsError(f"{where}: {v!r} is not a finite number")
-    return float(v)
+def _f32(v, where, positive=False, nonneg=False, max_val=None, max_why=None, reciprocal=False):
+    """A finite float32 value; refuses only what the format cannot hold or what divides by zero."""
+    v = _float(v, where)
+    if not math.isfinite(v) or abs(v) > FLT_MAX:
+        raise PhysicsError(f"{where}: {v!r} does not fit a 32-bit float")
+    if positive and v <= 0:
+        raise PhysicsError(f"{where}: {v!r} must be above 0")
+    if nonneg and v < 0:
+        raise PhysicsError(f"{where}: {v!r} must be 0 or more")
+    if max_val is not None and v > max_val:
+        raise PhysicsError(f"{where}: {v!r} is above {max_val:g}" + (f" ({max_why})" if max_why else ""))
+    if reciprocal:
+        inv = 1.0 / v
+        if not math.isfinite(inv) or abs(inv) > FLT_MAX:
+            raise PhysicsError(f"{where}: 1 / {v!r} does not fit a 32-bit float")
+    return v
 
 
 def _name(v, where, optional=False):
@@ -288,8 +330,8 @@ def parse_sphere(v, where, typed=True):
     """A sphere collider ({"type": "sphere", ...}), or an end of a capsule (typed=False: no "type", as Kiln.Blocks' ClothCapsuleBlock.A and B)."""
     allowed = ("type", "x", "y", "z", "radius", "joint") if typed else ("x", "y", "z", "radius", "joint")
     _keys(v, where, allowed, ("x", "y", "z", "radius"))
-    return Sphere(_coord(v["x"], _at(where, "x")), _coord(v["y"], _at(where, "y")), _coord(v["z"], _at(where, "z")),
-                  _num(v["radius"], _at(where, "radius"), COLLIDER_RADIUS_OPEN_LOW, open_low=True), _name(v.get("joint"), _at(where, "joint"), optional=True))
+    return Sphere(_f32(v["x"], _at(where, "x")), _f32(v["y"], _at(where, "y")), _f32(v["z"], _at(where, "z")),
+                  _f32(v["radius"], _at(where, "radius"), positive=True), _name(v.get("joint"), _at(where, "joint"), optional=True))
 
 
 def parse_collider(v, where):
@@ -335,13 +377,11 @@ def parse_cloth(v, where):
     if not isinstance(cols, list):
         raise PhysicsError(f"{_at(where, 'colliders')}: a list of spheres and capsules")
     cols = tuple(parse_collider(c, f"{_at(where, 'colliders')}[{i}]") for i, c in enumerate(cols))
-    if expanded_spheres(cols) > MAX_COLLIDER_SPHERES:
-        raise PhysicsError(f"{_at(where, 'colliders')}: {expanded_spheres(cols)} spheres (a capsule is two): the client takes at most {MAX_COLLIDER_SPHERES}")
     return Cloth(mesh=_int(v["mesh"], _at(where, "mesh")), primitive=_int(v["primitive"], _at(where, "primitive")), pin=pin, particle_ids=ids,
-                 mass_kg=_num(v.get("massKg", CLOTH_DEFAULTS["massKg"]), _at(where, "massKg"), MASS_KG),
-                 gravity=_num(v.get("gravity", CLOTH_DEFAULTS["gravity"]), _at(where, "gravity"), GRAVITY),
-                 damping=_num(v.get("damping", CLOTH_DEFAULTS["damping"]), _at(where, "damping"), CLOTH_DAMPING),
-                 stiffness=_num(v.get("stiffness", CLOTH_DEFAULTS["stiffness"]), _at(where, "stiffness"), CLOTH_STIFFNESS_OPEN_LOW, open_low=True),
+                 mass_kg=_f32(v.get("massKg", CLOTH_DEFAULTS["massKg"]), _at(where, "massKg"), positive=True, reciprocal=True),
+                 gravity=_f32(v.get("gravity", CLOTH_DEFAULTS["gravity"]), _at(where, "gravity")),
+                 damping=_f32(v.get("damping", CLOTH_DEFAULTS["damping"]), _at(where, "damping")),
+                 stiffness=_f32(v.get("stiffness", CLOTH_DEFAULTS["stiffness"]), _at(where, "stiffness")),
                  colliders=cols, where=where)
 
 
@@ -354,24 +394,47 @@ def parse_chain_colliders(v, where):
         if isinstance(c, dict) and c.get("type") == "capsule":
             raise PhysicsError(f"{at}.type: a chain collides with spheres only, the game reads no capsule for it: use two or more spheres")
         out.append(parse_collider(c, at))
-    if len(out) > MAX_CHAIN_SPHERES:
-        raise PhysicsError(f"{where}: {len(out)} spheres: a chain has at most {MAX_CHAIN_SPHERES} (the game skips all of a chain's colliders above that)")
     return tuple(out)
 
 
+def _held(v, where, hi, why):
+    """A value of 0 to `hi`, which is all its field holds."""
+    v = _float(v, where)
+    if not math.isfinite(v) or not 0 <= v <= hi:
+        raise PhysicsError(f"{where}: {v:g} is outside [0, {hi:g}]: {why}")
+    return v
+
+
+def _reach(v, where):
+    """One number for every link, or one per link from the root; the last stands for the links after it."""
+    values = v if isinstance(v, list) else [v]
+    if not 1 <= len(values) <= REACH_LINKS:
+        raise PhysicsError(f"{where}: {len(values)} values: one number, or a list of 1 to {REACH_LINKS} (one per joint after the root)")
+    return tuple(_f32(x, f"{where}[{i}]" if isinstance(v, list) else where, nonneg=True) for i, x in enumerate(values))
+
+
 def parse_chain(v, where):
-    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders"), ("rootJoint", "tipJoint"))
+    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders",
+                     "gravityScale", "angleLimit", "reach", "inertia"), ("rootJoint", "tipJoint"))
     root, tip = _name(v["rootJoint"], _at(where, "rootJoint")), _name(v["tipJoint"], _at(where, "tipJoint"))
     if root == tip:
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
     return Chain(root, tip,
-                 particle_mass_kg=_num(v.get("particleMassKg", CHAIN_DEFAULTS["particleMassKg"]), _at(where, "particleMassKg"), MASS_KG),
-                 damping=_num(v.get("damping", CHAIN_DEFAULTS["damping"]), _at(where, "damping"), CHAIN_DAMPING),
-                 stiffness=_num(v.get("stiffness", CHAIN_DEFAULTS["stiffness"]), _at(where, "stiffness"), CHAIN_STIFFNESS),
-                 bend_stiffness=_num(v.get("bendStiffness", CHAIN_DEFAULTS["bendStiffness"]), _at(where, "bendStiffness"), CHAIN_BEND),
-                 particle_radius=_num(v.get("particleRadius", CHAIN_DEFAULTS["particleRadius"]), _at(where, "particleRadius"), CHAIN_RADIUS),
+                 particle_mass_kg=_f32(v.get("particleMassKg", CHAIN_DEFAULTS["particleMassKg"]), _at(where, "particleMassKg"), positive=True, reciprocal=True),
+                 damping=_f32(v.get("damping", CHAIN_DEFAULTS["damping"]), _at(where, "damping")),
+                 stiffness=_f32(v.get("stiffness", CHAIN_DEFAULTS["stiffness"]), _at(where, "stiffness")),
+                 bend_stiffness=_f32(v.get("bendStiffness", CHAIN_DEFAULTS["bendStiffness"]), _at(where, "bendStiffness")),
+                 particle_radius=_f32(v.get("particleRadius", CHAIN_DEFAULTS["particleRadius"]), _at(where, "particleRadius"), nonneg=True,
+                                      max_val=MAX_PARTICLE_RADIUS_M, max_why="particleRadius is u16 millimetres, at most 65535 mm"),
                  colliders=parse_chain_colliders(v.get("colliders", []), _at(where, "colliders")),
-                 where=where)
+                 where=where,
+                 gravity_scale=None if v.get("gravityScale") is None else _held(v["gravityScale"], _at(where, "gravityScale"), MAX_GRAVITY_SCALE,
+                                                                                "the game keeps it as a byte of hundredths"),
+                 angle_limit=None if v.get("angleLimit") is None else _held(v["angleLimit"], _at(where, "angleLimit"), 180.0,
+                                                                            "degrees a joint may bend away from its rest"),
+                 reach=None if v.get("reach") is None else _reach(v["reach"], _at(where, "reach")),
+                 inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
+                                                                     "how much of the body's own motion the joints take over"))
 
 
 def parse_model(key, v, source, where=None):
@@ -401,10 +464,59 @@ def parse_model(key, v, source, where=None):
             raise PhysicsError(f"{c.where}: the chain {c.root_joint!r} to {c.tip_joint!r} is already declared in {pairs[(c.root_joint, c.tip_joint)]}")
         pairs[(c.root_joint, c.tip_joint)] = c.where
     mp = ModelPhysics(key, cloth, chains, source, where)
+    if len(mp.colliders()) > MAX_COLLIDERS:
+        raise PhysicsError(f"{_at(where, 'cloth')}: {len(mp.colliders())} colliders: a model's are counted in 8 bits, at most {MAX_COLLIDERS}")
+    return mp
+
+
+def ignored(mp):
+    """What the game will not use of a model's physics, as warnings: it is written as asked, and the game leaves it out."""
+    said = []
     n = expanded_spheres(mp.colliders())
     if n > MAX_COLLIDER_SPHERES:
-        raise PhysicsError(f"{_at(where, 'cloth')}: the model's colliders come to {n} spheres (a capsule is two, each collider counted once): the client takes at most {MAX_COLLIDER_SPHERES}")
-    return mp
+        said.append(f"{_at(mp.where, 'cloth')}: the model's colliders come to {n} spheres (a capsule is two, each collider counted once): above {MAX_COLLIDER_SPHERES} the game "
+                    "uses none of them, so the cloth passes through the model")
+    for c in mp.chains:
+        if len(c.colliders) > MAX_CHAIN_SPHERES:
+            said.append(f"{c.where}.colliders: {len(c.colliders)} spheres: above {MAX_CHAIN_SPHERES} the game uses none of them, so the chain passes through the model")
+    return said
+
+
+def _check_range(said, where, v, rng, detail, open_low=False):
+    lo, hi = rng
+    if (v <= lo if open_low else v < lo) or v > hi:
+        said.append(f"{where}: {v:g} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]: {detail}")
+
+
+def range_warnings(mp):
+    """Values outside the known-to-work ranges: written as asked, warned so authors know what is untested."""
+    said = []
+    for c in mp.cloth:
+        _check_range(said, _at(c.where, "massKg"), c.mass_kg, MASS_KG, "known to work in [0.001, 100] kg; outside that range the cloth solver may blow up or go rigid")
+        _check_range(said, _at(c.where, "gravity"), c.gravity, GRAVITY, "known to work in [0, 50] m/s^2; negative pulls upward and large values may destabilize the solver")
+        _check_range(said, _at(c.where, "damping"), c.damping, CLOTH_DAMPING, "known to work in [0, 0.99]; outside that range the cloth solver may freeze or destabilize")
+        _check_range(said, _at(c.where, "stiffness"), c.stiffness, CLOTH_STIFFNESS_OPEN_LOW, "known to work in (0, 1]; outside that range the cloth solver may collapse or destabilize", open_low=True)
+        for i, col in enumerate(c.colliders):
+            cw = f"{_at(c.where, 'colliders')}[{i}]"
+            if isinstance(col, Sphere):
+                _check_range(said, _at(cw, "radius"), col.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
+            else:
+                _check_range(said, f"{cw}.a.radius", col.a.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
+                _check_range(said, f"{cw}.b.radius", col.b.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
+    for c in mp.chains:
+        _check_range(said, _at(c.where, "particleMassKg"), c.particle_mass_kg, MASS_KG, "known to work in [0.001, 100] kg; outside that range the chain solver may blow up or go rigid")
+        _check_range(said, _at(c.where, "damping"), c.damping, CHAIN_DAMPING, "known to work in [0, 0.99]; outside that range the chain solver may freeze or destabilize")
+        _check_range(said, _at(c.where, "stiffness"), c.stiffness, CHAIN_STIFFNESS, "known to work in [1, 1000000]; values outside that are untested")
+        _check_range(said, _at(c.where, "bendStiffness"), c.bend_stiffness, CHAIN_BEND, "known to work in [0, 1000000]; values outside that are untested")
+        _check_range(said, _at(c.where, "particleRadius"), c.particle_radius, CHAIN_RADIUS, "known to work in [0, 1] m; larger radii up to 65.535 m (u16 mm) are untested")
+        for i, col in enumerate(c.colliders):
+            _check_range(said, f"{_at(c.where, 'colliders')}[{i}].radius", col.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
+    return said
+
+
+def warnings(mp):
+    """All cook warnings for one model's physics: what the game ignores and values outside known-to-work ranges."""
+    return ignored(mp) + range_warnings(mp)
 
 
 def parse(doc, source=FILE):
@@ -440,7 +552,8 @@ def merge(*parts):
 # count>:<bytes>; n; null, l<count>[<items>]. A model is l2[cloth, chains]; a cloth entry l9[mesh, primitive, particleIds|n, pin, massKg,
 # gravity, damping, stiffness, colliders]; a sphere l6[s"sphere", x, y, z, radius, joint|n]; a capsule l3[s"capsule", end a, end b], an end
 # l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius], and l8
-# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any.
+# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives gravityScale, angleLimit, reach or inertia is
+# l9: the seven, the list of its spheres (l0 when none) and a list of l2[name, value] of the given ones in that order (reach: a list).
 
 SPEC = "kiln-physics-1;"
 
@@ -473,8 +586,15 @@ def spec_bytes(mp):
     cloth = [[c.mesh, c.primitive, list(c.particle_ids) if c.particle_ids is not None else None, list(c.pin), c.mass_kg, c.gravity, c.damping, c.stiffness,
               [["sphere"] + _sphere_spec(x) if isinstance(x, Sphere) else ["capsule", _sphere_spec(x.a), _sphere_spec(x.b)] for x in c.colliders]]
              for c in mp.cloth]
-    chains = [[c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius]
-              + ([[_sphere_spec(x) for x in c.colliders]] if c.colliders else []) for c in mp.chains]
+    chains = []
+    for c in mp.chains:
+        row = [c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius]
+        spheres, tuning = [_sphere_spec(x) for x in c.colliders], [list(x) for x in c.tuning()]
+        if tuning:
+            row += [spheres, tuning]
+        elif spheres:
+            row.append(spheres)
+        chains.append(row)
     out = bytearray(SPEC.encode())
     _spec([cloth, chains], out)
     return bytes(out)

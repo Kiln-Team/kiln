@@ -36,7 +36,11 @@ void difficulty_preset_types();  // the real root/preset/settings layout, reflec
 std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
 // 0.2.0-dev.32.2 (client-looks): the client's UI bundle's difficulty options (the game's member names) and their steps
 extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
+void marker_types();  // keen::MapMarkerRegistryResource in the game's layout
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 }  // namespace kc
 
@@ -135,8 +139,9 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     expect(server, "registry.items.maxStack", KILN_CAP_REASON_NONE, "applies: worldLoad");
     expect(server, "registry.balance.levelCap", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.inputs.count", KILN_CAP_REASON_NONE, "applies: now");
-    // a refused field: its name, why in one clause, that edits stay refused, when it would apply. Nothing said twice.
-    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "items.fuel.burnTime: no game code reads an item's burn time");
+    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(server, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(server, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NONE, "not read by this game build");
     expect(server, "registry.recipes.unlock", KILN_CAP_REASON_WRONG_SIDE, "client");
     // dev.32: the skills and stations registries' rows, and recipes.station now that it names a stations id
     expect(server, "registry.skills", KILN_CAP_REASON_NONE, "verified");
@@ -155,6 +160,10 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     expect(server, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
     expect(client, "registry.difficultyUi", KILN_CAP_REASON_NONE, "verified");
     expect(client, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(client, "registry.difficultyUi.durability", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.difficultyUi.worldRefreshTime", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.fog.height.density", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
+    expect(client, "registry.fog.height.extinction", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
     const auto missing_client_unlock = run("client", kClientExe, [](map::RegMap& rm) {
         rm.build.rows.erase("recipes.unlock");
     });
@@ -193,10 +202,23 @@ void registry_caps(const std::string& dir, const std::string& repo) {
           "the committed notread.json lists exact rows of this fixture's exes, never a perks.damage family");
     auto unproven_on_build = [](std::initializer_list<const char*> rows) {
         return [rows](map::RegMap& rm) {
-            for (const char* q : rows) rm.build.rows[q] = map::BuildRow::Unproven;
+            for (const char* q : rows) {
+                rm.build.rows[q] = map::BuildRow::Unproven;
+                const std::string s(q);
+                const size_t dot = s.find('.');
+                if (dot != std::string::npos)
+                    if (auto r = rm.registries.find(s.substr(0, dot)); r != rm.registries.end())
+                        if (auto f = r->second.rows.find(s.substr(dot + 1)); f != r->second.rows.end())
+                            f->second.state = map::RowState::Unproven;
+            }
         };
     };
-    const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
+    const auto unread = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"})(rm);
+        auto& lateral = rm.registries.at("movement").rows.at("slide.lateralAcceleration");
+        lateral.state = map::RowState::Unproven;
+        lateral.reason = "no game code reads the slide values on this build, so an edit of them would change nothing";
+    });
     expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
     const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
     check(detail == "items.fuel.burnTime: no game code reads it on this game build, so an edit would change nothing; edits stay refused; applies: worldLoad",
@@ -269,7 +291,7 @@ void registry_caps(const std::string& dir, const std::string& repo) {
         for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) ++n;
         return n;
     };
-    constexpr uint32_t kNotRead = KILN_CAP_REASON_NOT_APPLICABLE, kMissing = KILN_CAP_REASON_SYMBOL_MISSING;
+    constexpr uint32_t kMissing = KILN_CAP_REASON_SYMBOL_MISSING;
     size_t builds = 0;
     for (const std::string side : {"server", "client"})
         for (const auto& e : std::filesystem::directory_iterator(std::filesystem::path(repo) / side)) {
@@ -306,24 +328,21 @@ void registry_caps(const std::string& dir, const std::string& repo) {
             check(row.state == KILN_CAP_UNAVAILABLE && row.reason == reason && row.detail.find(says) != std::string::npos,
                   std::string(side) + " " + q + ": its state, reason and words: " + row.detail);
         };
-        refused("items.fuel.burnTime", kNotRead, "never reads its burn time");
+        const char* unread_detail = "not read by this game build (edits are taken and logged once)";
+        expect(rows, "registry.items.fuel.burnTime", KILN_CAP_REASON_NONE, unread_detail);
         for (const char* field : {"downhillAcceleration", "downhillFactor", "lateralAcceleration", "maxUphillSpeed", "uphillAcceleration"})
-            refused(std::string("movement.slide.") + field, kNotRead, "no game code reads the slide values");
-        refused("movement.slope.steepFloor", kMissing, "the game reads this angle");
-        refused("perks.damage.healing", on_server ? kNotRead : kMissing, on_server ? "the server never reads this share" : "only shows it in a perk's tooltip");
+            expect(rows, (std::string("registry.movement.slide.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
+        expect(rows, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
+        expect(rows, "registry.perks.damage.healing", KILN_CAP_REASON_NONE, "applies: worldLoad");
         for (const char* field : {"wood", "stone", "metal", "explosion"})
-            refused(std::string("perks.damage.") + field, kNotRead, on_server ? "the server never reads this share" : "the client's tooltip leaves it out");
+            expect(rows, (std::string("registry.perks.damage.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
         refused("difficultyPresets.fishingDifficulty", kMissing, "each player has their own");
         for (const char* field : {"durability", "worldRefreshTime"}) {
-            if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never reads this list");
+            if (!on_server) expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
             else expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_WRONG_SIDE, "client only");
         }
-        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"}) {
-            const Row& row = rows.at(std::string("registry.abilities.costs.") + field);
-            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing &&
-                      row.detail.rfind(std::string("abilities.costs[].") + field + ": no lab round trip of it on this build yet; edits stay refused; ", 0) == 0,
-                  std::string(side) + " abilities.costs." + field + ": not shown to work: " + row.detail);
-        }
+        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"})
+            expect(rows, (std::string("registry.abilities.costs.") + field).c_str(), KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
         for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
     }
 
@@ -441,6 +460,7 @@ TreeView world() {
     TreeView v;
     auto item = [&](int n, const std::string& name, int stack) {
         v.add("keen::ItemInfo", g(n), {{"itemId", 1000 + n}, {"objectId", g(n)}, {"debugName", name}, {"maxStackSize", stack}, {"rarity", "Common"},
+                                       {"fuelSetup", {{"burnTime", 15.0}, {"isSet", true}}},
                                        {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
     };
     item(1, "Material_T1_Wood_Logs", 10);
@@ -690,6 +710,130 @@ void stock_perk_buff_stage(const std::string& dir) {
     run("server", "keen::BuffTypeCollectionResource", 0, false);
     run("client", "", 0, false, false);
     run("server", "", 0, false, false);
+}
+
+// The lore notes (33.30): an entry is its two texts and nothing else. No field of one is proven on a build and a journal page
+// has no GUID; the start still takes the texts and hands them on. One note of the journal, one that is only an object in the world.
+void lore_stage(const std::string& dir) {
+    auto run = [&](const std::string& side, const std::string& mod_side) {
+        TreeView view = world();
+        view.add("keen::JournalRegistryResource", g(911),
+                 {{"collections", json::array({{{"isTutorial", false}, {"loreCategory", 2}, {"entryId", {{"value", 50}}}, {"name", 950},
+                                                {"entries", json::array({{{"entryId", {{"value", 0x1a2b3c4d}}}, {"name", 111}, {"text", 222}}})}}})}});
+        view.add("keen::ecs::TemplateResource", g(912),
+                 {{"name", "Signpost"}, {"components", json::array({{{"$type", "LoreReading"}, {"entryName", g(913)},
+                                                                     {"description", g(914)}}})}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.exe_sha256 = side == "client" ? kClientExe : kExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            rm->build.verified = false;  // texts alone write nothing: no proven record is needed
+            return ok;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
+            return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
+        };
+        std::map<std::string, uint32_t> caps;
+        e.report_cap = [&](const std::string& name, uint32_t state, uint32_t, const std::string&) {
+            caps[name] = state;
+            return KILN_OK;
+        };
+        e.data = [](const Schema& schema) {
+            return stage::read_sections("words", "1", {{"content/words.json", R"({"registry":{"alter":[
+                {"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"New Title"},"description":{"en":"New Body"}},
+                {"registry":"lore","select":"game:lore_signpost","gameTexts":true,"description":"Plaque"},
+                {"registry":"lore","select":"game:lore_sign","gameTexts":true,"description":"Nothing"}]}})"}}, schema);
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"words","version":"1","side":")" + mod_side + R"(","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        const auto report = json::parse(files.report);
+        const std::string at = side + " with a " + mod_side + " mod: ";
+        check(caps.count("registry.lore") && caps.at("registry.lore") == KILN_CAP_AVAILABLE, at + "registry.lore is there");
+        check(caps.count("registry.lore.game_texts") &&
+                  caps.at("registry.lore.game_texts") == (side == "client" ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE),
+              at + "its texts show on a game client");
+        check(live.can_receive_lore_texts == (side == "client"), at + "only a client takes a server's lore texts");
+        size_t journal = 0, plaque = 0;
+        for (const auto& row : live.game_text_rows) {
+            check(row.registry == "lore" && row.num, at + "a lore row has its number");
+            check(row.broadcast == (mod_side == "server"), at + "only a server-only mod's texts go over content sync");
+            if (row.id == "game:lore_1a2b3c4d") journal += row.num == 0x1a2b3c4d && row.guid.empty();
+            if (row.id == "game:lore_signpost") plaque += row.guid == g(912) && row.slot == "description";
+        }
+        check(journal == 2 && plaque == 1 && live.game_text_rows.size() == 3,
+              at + "the journal page's two texts and the plaque's body are handed on: " + report["refused"].dump());
+        const std::string refused = report["refused"].dump();
+        check(report["refused"].size() == 1 && refused.find("game:lore_sign ") != std::string::npos &&
+                  refused.find("game:lore_signpost") != std::string::npos,
+              at + "a note the game lacks is refused and names the one meant: " + refused);
+        return report.contains("bootSync") ? report["bootSync"] : json();
+    };
+    const auto a = run("server", "both"), b = run("client", "both");
+    check(a == b && a.is_object() && a.at("fields").contains("lore.game_texts"), "client and server compare the same lore inputs: " + a.dump() + b.dump());
+    run("server", "server");
+    // A plain string ("*") takes every earlier language over in bootSync too, and lore texts changed after the start stay
+    // in registry.json (the start's decisions on the other registries' texts would wipe them).
+    auto boot_override = [&](const std::string& extra_lang) {
+        TreeView view = world();
+        view.add("keen::JournalRegistryResource", g(911),
+                 {{"collections", json::array({{{"isTutorial", false}, {"loreCategory", 2}, {"entryId", {{"value", 50}}}, {"name", 950},
+                                                {"entries", json::array({{{"entryId", {{"value", 0x1a2b3c4d}}}, {"name", 111}, {"text", 222}}})}}})}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = "client";
+        e.exe_sha256 = kClientExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errors);
+            rm->build.verified = false;
+            return ok;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t { return KILN_CAP_REASON_NONE; };
+        e.data = [extra_lang](const Schema& schema) {
+            auto rows = stage::read_sections("first", "1", {{"content/a.json",
+                R"({"registry":{"alter":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"A",")" + extra_lang + R"(":"B"}}]}})" }}, schema);
+            auto second = stage::read_sections("second", "1", {{"content/b.json",
+                R"({"registry":{"alter":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"All"}]}})"}}, schema);
+            rows.insert(rows.end(), second.begin(), second.end());
+            return rows;
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"first","version":"1","side":"both","registry":true},{"mod":"second","version":"1","side":"both","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        const auto start_report = json::parse(files.report);
+        if (extra_lang == "de") {
+            check(live.report && live.result, "the lore edit hands off a live report");
+            if (live.report && live.result) {
+                Result with_live = *live.result;
+                auto& gt = with_live.game_texts[{"lore", "game:lore_1a2b3c4d"}];
+                gt.texts["description"]["*"] = "Live body";
+                gt.by["description"]["*"] = "live_mod";
+                gt.mods.push_back("live_mod");
+                live.report(std::move(with_live), true);
+                const auto updated = json::parse(files.report);
+                check(updated.contains("gameTexts") && updated["gameTexts"].dump().find("Live body") != std::string::npos,
+                      "live lore changes stay in registry.json: " + updated.value("gameTexts", json()).dump());
+                live.report(Result(*live.result), false);
+                const auto reverted = json::parse(files.report);
+                check(reverted.contains("gameTexts") && reverted["gameTexts"].dump().find("Live body") == std::string::npos,
+                      "reverted live lore changes leave registry.json: " + reverted.value("gameTexts", json()).dump());
+            }
+        }
+        return start_report.at("bootSync");
+    };
+    const auto sync_de = boot_override("de"), sync_fr = boot_override("fr");
+    check(sync_de.at("values") == sync_fr.at("values") && sync_de.at("fields").at("lore.game_texts") == sync_fr.at("fields").at("lore.game_texts"),
+          "a plain-string override clears earlier languages in bootSync too: " + sync_de.dump() + " vs " + sync_fr.dump());
 }
 
 void client_only_stage(const std::string& dir) {
@@ -946,6 +1090,382 @@ void map_marker_looks_stage(const std::string& dir) {
             kinds.push_back({{"markerId", id}, {"isFastTravelDestination", fast}, {"canBeFiltered", true}});
         v.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", kinds}}}});
     });
+}
+
+// Raw game paths of a registry whose fields are read at the start (the Advanced tier): the stage plans them on the entry's
+// resource and the boot back-end writes them beside the registry's own fields; what cannot be written is refused by name.
+void raw_paths_at_start(const std::string& dir) {
+    kc::rbtest::marker_types();
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}};
+    const char* kType = "keen::MapMarkerRegistryResource";
+    const std::string kEntry = "game:marker_a17072be";
+    const size_t at = 0x40 + 80 * 2;  // marker_bytes' element of that kind
+    struct Start {
+        json report;
+        std::vector<uint8_t> markers;  // the marker resource as the boot back-end left it
+        size_t planned = 0;            // the raw paths the stage planned
+        KilnResult base_rc = KILN_ERR_UNAVAILABLE, eff_rc = KILN_ERR_UNAVAILABLE;
+        std::string base_read, eff_read;
+    };
+    // each mod's edits (alter), in load order
+    auto run = [&](const std::string& side, const std::vector<json>& mods,
+                   const std::function<void(stage::Runner&, const stage::LiveHandoff&, Start&)>& after = {}) {
+        TreeView view = world();
+        json values = json::array();
+        for (size_t i = 0; i < kinds.size(); ++i)
+            values.push_back({{"markerId", kinds[i].first}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
+                              {"iconDisplaySize", 48.0 + static_cast<double>(i)}});
+        view.add(kType, "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", values}}}});
+        json materials = json::array();
+        for (int i = 0; i < 5; ++i) materials.push_back({{"extinction", 0.5}, {"densityScale", 0.4}, {"noiseBlend", 0.0}});
+        view.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c",
+                 {{"materials", materials}, {"rainExtinction", 0.00095}, {"snowExtinction", 0.0018}, {"blizzardExtinction", 0.0018},
+                  {"heightFogMaterial", {{"extinction", 0.15}, {"densityScale", 0.0012}}}, {"dangerousBarrierFogMaterial", {{"extinction", 0.35}}},
+                  {"deadlyBarrierFogMaterial", {{"extinction", 0.5}}}});
+        Files files;
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.schema = generated_schema();
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = side;
+            // The fixture maps every row. Model a build that refuses this path even through a raw edit.
+            rm->build.rows["fog.height.density"] = map::BuildRow::Unproven;
+            return ok;
+        };
+        e.data = [mods](const Schema& schema) {
+            std::vector<stage::Env::DataFile> out;
+            for (size_t i = 0; i < mods.size(); ++i) {
+                auto one = stage::read_sections("m" + std::to_string(i), "1", {{"content/a.json", json{{"registry", {{"alter", mods[i]}}}}.dump()}}, schema);
+                out.insert(out.end(), one.begin(), one.end());
+            }
+            return out;
+        };
+        stage::Runner runner(std::move(e));
+        stage::LiveHandoff live;
+        runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+        json order = json::array();
+        for (size_t i = 0; i < mods.size(); ++i) order.push_back({{"mod", "m" + std::to_string(i)}, {"version", "1"}, {"side", "both"}, {"registry", true}});
+        runner.set_order(order.dump());
+        const auto boot = runner.run({});
+        Start s;
+        s.markers = kc::rbtest::marker_bytes(kinds);
+        std::vector<stage::BootOutcome> outcomes;
+        std::vector<std::string> notes;
+        for (const auto& r : boot) {
+            for (const auto& f : r.fields) s.planned += is_raw_field(f.field.field);
+            if (r.type == kType) {
+                boothook::write(r.key, r.type, &s.markers, r, &outcomes, &notes);
+                continue;
+            }
+            for (const auto& f : r.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        }
+        runner.finish(outcomes);
+        s.report = json::parse(files.report);
+        if (after) after(runner, live, s);
+        return s;
+    };
+    auto raw = [&](const std::string& id, const char* path, const json& op, const char* registry = "mapMarkerLooks") {
+        return json{{"registry", registry}, {"select", id}, {"raw", {{path, op}}}};
+    };
+    auto size_of = [&](const std::vector<uint8_t>& b) {
+        float v = 0;
+        std::memcpy(&v, b.data() + at + 0x3c, 4);
+        return v;
+    };
+    auto row_of = [](const json& report, const char* list, const std::string& field) -> json {
+        for (const json& r : report.value(list, json::array()))
+            if (r.value("field", "") == field) return r;
+        return json();
+    };
+    const std::vector<uint8_t> game = kc::rbtest::marker_bytes(kinds);
+
+    // one raw path beside one of the registry's own fields, and readback of both base and effective values
+    std::string mixed_read;
+    KilnResult mixed_rc = KILN_ERR_UNAVAILABLE;
+    const Start one = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28),
+                                                  json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.base_rc = runner.read(0, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.base_read);
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                              mixed_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:iconDisplaySize", &mixed_read);
+                          });
+    check(one.markers[at + 0x18] == 0 && one.report["counts"]["refused"] == 0,
+          "the entry was matched and its own field written, with nothing refused: " + one.report["refused"].dump());
+    check(one.planned == 1 && size_of(one.markers) == 28.0f,
+          "the raw path is planned and written on the entry's resource: planned=" + std::to_string(one.planned) +
+              " size=" + std::to_string(size_of(one.markers)));
+    std::vector<uint8_t> want = game;
+    const float small = 28.0f;
+    std::memcpy(want.data() + at + 0x3c, &small, 4);
+    want[at + 0x18] = 0;
+    check(one.markers == want, "that entry's size and flag, and nothing else: " + std::to_string(size_of(one.markers)));
+    check(one.base_rc == KILN_OK && json::parse(one.base_read).get<double>() == 50.0,
+          "base read of raw path gives the archive value: " + one.base_read);
+    check(one.eff_rc == KILN_OK && json::parse(one.eff_read).get<double>() == 28.0,
+          "effective read of written raw path gives 28: " + one.eff_read);
+    check(mixed_rc == KILN_OK && json::parse(mixed_read).get<double>() == 28.0,
+          "effective read of mixed-case raw path gives 28: " + mixed_read);
+    const json row = row_of(one.report, "fields", "iconDisplaySize");
+    check(one.report["counts"]["refused"] == 0 && row.is_object() && row.value("raw", false) && row.value("applies", "") == "restart" &&
+              row["result"].get<double>() == 28.0 && row.value("winner", "") == "m0",
+          "registry.json says what the game holds: " + one.report["fields"].dump());
+
+    // two mods, in load order: a value, then a change of it
+    const Start two = run("client", {json::array({raw(kEntry, "iconDisplaySize", 30)}), json::array({raw(kEntry, "iconDisplaySize", {{"mul", 2}})})});
+    check(size_of(two.markers) == 60.0f && two.report["counts"]["refused"] == 0, "x2 over 30: " + std::to_string(size_of(two.markers)));
+
+    // a value the member cannot hold: refused by name, with what to use instead, and not reported as in effect
+    const Start bad = run("client", {json::array({raw(kEntry, "markerId", -1)})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:markerid", &s.eff_read);
+                          });
+    const json no = row_of(bad.report, "refused", "markerId");
+    const std::string why = no.is_object() ? no.value("reason", "") : std::string();
+    check(bad.markers == game && no.is_object() && no.value("registry", "") == "mapMarkerLooks" && no.value("id", "") == kEntry &&
+              no.value("raw", false) && why.find("mapMarkerLooks[" + kEntry + "]: raw path \"markerId\"") == 0 &&
+              why.find("resource patch") != std::string::npos,
+          "a path that cannot be written: refused by registry, entry and path: " + bad.report["refused"].dump());
+    check(row_of(bad.report, "fields", "markerId").is_null(), "and no field row claims it: " + bad.report["fields"].dump());
+    check(bad.eff_rc == KILN_OK && json::parse(bad.eff_read).get<uint64_t>() == kinds[2].first,
+          "effective read of refused raw path stays at the game value: " + bad.eff_read);
+
+    // a single edit with one valid raw path and one out-of-range raw path: atomic, no half-written entry, one refusal
+    const Start atomic = run("client", {json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                          {"raw", {{"iconDisplaySize", 28}, {"markerId", -1}}}}})},
+                             [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                                 s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                             });
+    check(atomic.markers == game && atomic.report["counts"]["refused"] == 1 &&
+              row_of(atomic.report, "fields", "iconDisplaySize").is_null() && row_of(atomic.report, "fields", "markerId").is_null() &&
+              atomic.eff_rc == KILN_OK && json::parse(atomic.eff_read).get<double>() == 50.0,
+          "multi-path raw edit with one bad path leaves no half-written entry and emits one refusal: size=" +
+              std::to_string(size_of(atomic.markers)) + " refused=" + atomic.report["refused"].dump() +
+              " fields=" + atomic.report["fields"].dump());
+
+    // an earlier valid mod stays intact when a later mod's multi-path raw edit fails on another path
+    const Start keep_earlier = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28)}),
+                                              json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                                {"raw", {{"iconDisplaySize", 99}, {"markerId", -1}}}}})});
+    const json kept_row = row_of(keep_earlier.report, "fields", "iconDisplaySize");
+    check(size_of(keep_earlier.markers) == 28.0f && keep_earlier.report["counts"]["refused"] == 1 &&
+              kept_row.is_object() && kept_row["result"].get<double>() == 28.0 && kept_row.value("winner", "") == "m0" &&
+              row_of(keep_earlier.report, "fields", "markerId").is_null(),
+          "earlier valid raw edit survives when a later multi-path raw edit fails: size=" +
+              std::to_string(size_of(keep_earlier.markers)) + " fields=" + keep_earlier.report["fields"].dump());
+
+    // a raw path covered by an unproven boot field (fog.height.density) must not bypass the mapping check
+    const Start unproven_raw = run("client", {json::array({raw("game:fog", "heightFogMaterial.densityScale", 0.5, "fog")})});
+    check(unproven_raw.report["counts"]["refused"] == 1 && row_of(unproven_raw.report, "fields", "height.density").is_null(),
+          "raw edit covered by unproven fog.height.density is refused, not planned: " + unproven_raw.report["fields"].dump() +
+              " refused=" + unproven_raw.report["refused"].dump());
+
+    // the player's own game's registry: a dedicated server skips the path and says so
+    const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});
+    const json sk = row_of(away.report, "skipped", "iconDisplaySize");
+    check(away.planned == 0 && away.report["counts"]["refused"] == 0 && away.report["counts"].value("skipped", 0) == 1 &&
+              sk.is_object() && sk.value("raw", false),
+          "a server leaves the client's registry alone: " + away.report.dump().substr(0, 600));
+
+    // a registry of the game's code (hooks) takes no raw paths: refused by name, and never suppresses bootSync
+    const Start hooks = run("server", {json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                                    raw("game:limits", "anything", 1, "limits")})});
+    const std::string hwhy = hooks.report["refused"].is_array() && !hooks.report["refused"].empty() ? hooks.report["refused"][0].value("reason", "") : std::string();
+    check(hooks.planned == 0 && hooks.report["counts"]["refused"] == 1 &&
+              hwhy.find("limits[game:limits]") != std::string::npos && hwhy.find("\"anything\"") != std::string::npos &&
+              hwhy.find("use its Kiln fields") != std::string::npos,
+          "limits: refused by registry, entry, path and alternative: " + hooks.report["refused"].dump());
+    check(hooks.report.contains("bootSync") && hooks.report["bootSync"].is_object() &&
+              hooks.report["bootSync"]["fields"].contains("balance.levelCap"),
+          "refused raw edit on raw-refused limits must not suppress bootSync: " + hooks.report.value("bootSync", json()).dump());
+
+    // the join: a shared registry's raw value is compared like its fields, a player's own registry's is not
+    auto shared = [&](const json& seed, const json& size) {
+        return std::vector<json>{json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                              raw("game:balance", "genericWeaponSeed", seed, "balance"), raw(kEntry, "iconDisplaySize", size)})};
+    };
+    const json a = run("client", shared(12, 28)).report, b = run("client", shared(14, 28)).report, c = run("client", shared(12, 29)).report;
+    check(a.contains("bootSync") && a["bootSync"].is_object() && a["bootSync"]["fields"].contains("balance.raw") &&
+              !a["bootSync"]["fields"].contains("mapMarkerLooks.raw"),
+          "a join compares balance's raw value, never the map looks': " + a.value("bootSync", json()).dump());
+    check(a["bootSync"]["values"] != b["bootSync"]["values"] && a["bootSync"]["fields"]["balance.raw"] != b["bootSync"]["fields"]["balance.raw"],
+          "another raw value of a shared registry is a difference");
+    check(a["bootSync"] == c["bootSync"], "the player's own registry's raw value changes nothing of the join");
+}
+
+// Written unmapped start-time raw edits in balance, difficulty, movement, and world produce saves notes in registry.json
+// and ONE startup warning line per mod and registry (bounded paths), while mapped/failed raw edits and the other six
+// start-time registries (fog, mapMarkerLooks, mapZoom, intro, difficultyUi, difficultyPresets) produce neither.
+void raw_start_save_notes_and_log(const std::string& dir) {
+    TreeView view = world();
+    view.values[kBalance]["rawA"] = 1;
+    view.values[kBalance]["rawB"] = 1;
+    view.values[kBalance]["rawC"] = 1;
+    view.values[kBalance]["rawD"] = 1;
+    view.values[kBalance]["rawE"] = 1;
+    view.values[kBalance]["rawFail"] = 1;
+    view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             {{"customBound", 1.0}, {"presets", json::array({{{"presetId", "Default"}, {"presetRaw", 1.0}}})},
+              {"customUi", 1}, {"customIntro", 1}, {"customZoom", 1}});
+    view.types["keen::FbUiBundle"].push_back("46e14df6-fb8f-4f66-9463-e23b9e19e48e");
+    view.add("keen::ecs::TemplateResource", g(701),
+             {{"name", "1_Player"}, {"customMove", 1.0}, {"components", json::array({{{"$type", "PlayerLocomotion"}}})}});
+    view.add("keen::SceneResource", "509feadb-4c60-425f-9c7c-deeefd9b6920", {{"customWorld", 10}});
+    view.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c", {{"customFog", 1.0}});
+    view.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a",
+             {{"mapMarkers", {{"keys", json::array()}, {"values", json::array({{{"markerId", 0xa17072beu}, {"iconDisplaySize", 50.0}}})}}}});
+
+    Files files;
+    files.data["ids-client-" + kClientExe + ".json"] = "{}";
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.side = "client", e.exe_sha256 = kClientExe;
+    e.schema = generated_schema();
+    auto load = e.regmap;
+    e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+        const bool ok = load(rm, errors);
+        rm->side = "client";
+        return ok;
+    };
+    e.data = [](const Schema& schema) {
+        const json mod_a = json::array({
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawA", 2}, {"rawB", 2}, {"rawC", 2}, {"rawD", 2}, {"rawE", 2}}}},
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawFail", 9}}}},
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"playerLevelCap", 60}}}},
+            {{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"customBound", 2.0}}}},
+            {{"registry", "movement"}, {"select", "game:1_player"}, {"raw", {{"customMove", 2.0}}}},
+            {{"registry", "world"}, {"select", "game:world"}, {"raw", {{"customWorld", 20}}}},
+            {{"registry", "fog"}, {"select", "game:fog"}, {"raw", {{"customFog", 2.0}}}},
+            {{"registry", "mapMarkerLooks"}, {"select", "game:marker_a17072be"}, {"raw", {{"iconDisplaySize", 28.0}}}},
+            {{"registry", "difficultyPresets"}, {"select", "game:default"}, {"raw", {{"presetRaw", 2.0}}}},
+            {{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"raw", {{"customUi", 2}}}},
+            {{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"customIntro", 2}}}},
+            {{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"raw", {{"customZoom", 2}}}},
+        });
+        const json mod_b = json::array({
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawA", 3}}}},
+        });
+        auto a = stage::read_sections("mod-a", "1", {{"content/a.json", json{{"registry", {{"alter", mod_a}}}}.dump()}}, schema);
+        auto b = stage::read_sections("mod-b", "1", {{"content/b.json", json{{"registry", {{"alter", mod_b}}}}.dump()}}, schema);
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    stage::Runner runner(std::move(e));
+    runner.set_order(R"([{"mod":"mod-a","version":"1","side":"both","registry":true},{"mod":"mod-b","version":"1","side":"both","registry":true}])");
+    const auto boot = runner.run({});
+    std::vector<stage::BootOutcome> outcomes;
+    for (const auto& r : boot)
+        for (const auto& f : r.fields) {
+            if (f.field.field == "raw:rawfail") outcomes.push_back({f.field, false, {}, "simulated raw boot failure"});
+            else outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        }
+    runner.finish(outcomes);
+    const json rep = json::parse(files.report);
+    std::set<std::string> save_fields;
+    std::string errs;
+    for (const auto& n : rep.value("saves", json::array())) {
+        if (n.value("class", "") != "rawStart") continue;
+        save_fields.insert(n.value("field", ""));
+        if (n.value("decision", "") != "warn") errs += "non-warn decision on " + n.dump() + "; ";
+    }
+    const std::set<std::string> want_fields = {
+        "balance[game:balance].rawA", "balance[game:balance].rawB", "balance[game:balance].rawC",
+        "balance[game:balance].rawD", "balance[game:balance].rawE", "difficulty[game:difficulty].customBound",
+        "movement[game:1_player].customMove", "world[game:world].customWorld",
+    };
+    if (save_fields != want_fields) errs += "rawStart saves fields mismatch: " + rep.value("saves", json::array()).dump() + "; ";
+    int raw_log_lines = 0;
+    bool has_a_bal = false, has_b_bal = false, has_a_diff = false, has_a_move = false, has_a_world = false;
+    for (const std::string& l : files.log) {
+        if (l.find("registry: saves: mod ") == std::string::npos) continue;
+        ++raw_log_lines;
+        if (l.rfind("1 registry: saves: mod ", 0) != 0) errs += "raw save log line not warn level: " + l + "; ";
+        if (l.find("back up") == std::string::npos) errs += "raw save log line missing backup guidance: " + l + "; ";
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in balance (") != std::string::npos &&
+            l.find("and 1 more") != std::string::npos) has_a_bal = true;
+        if (l.find("mod mod-b wrote raw path") != std::string::npos && l.find("in balance (") != std::string::npos) has_b_bal = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in difficulty (") != std::string::npos) has_a_diff = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in movement (") != std::string::npos) has_a_move = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in world (") != std::string::npos) has_a_world = true;
+    }
+    if (raw_log_lines != 5) errs += "expected exactly 5 mod+registry raw save log lines, got " + std::to_string(raw_log_lines) + "; ";
+    if (!has_a_bal || !has_b_bal || !has_a_diff || !has_a_move || !has_a_world)
+        errs += "missing expected per-(mod,registry) bounded raw save log line; ";
+    // Verify no per-field rawStart log line leaked into kiln.log.
+    for (const std::string& l : files.log)
+        if (l.find("registry: saves: balance[game:balance].raw") != std::string::npos)
+            errs += "unexpected per-field raw save log line: " + l + "; ";
+    check(errs.empty(), errs);
+}
+
+// A typed restart field whose boot write failed (or whose written value differs from composed):
+// preparing a deferred full base must not revive the failed write or overwrite the boot-written value.
+void failed_typed_restart_in_deferred_base(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    files.data["ids-server-" + kExe + ".json"] = "{}";
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.prepare_live = true;
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+            {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+            {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+    };
+    e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+    stage::Runner runner(std::move(e));
+    stage::LiveHandoff live;
+    runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+    runner.set_order(R"([{"mod":"m","version":"1"}])");
+    const auto boot = runner.run({});
+    check(!boot.empty(), "stage planned the typed balance edits");
+    const FieldRef cap{"balance", "game:balance", "levelCap"};
+    const FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+    check(live.partial_base && bool(live.prepare), "data-only start defers the full base");
+    stage::LiveData full, full2;
+    std::string why;
+    check(live.prepare(&full, &why), "deferred full base prepares: " + why);
+    check(live.prepare(&full2, &why), "deferred full base prepares a second time: " + why);
+    std::string errs;
+    for (const auto* prepared : {&full, &full2}) {
+        if (prepared->result.fields.count(cap)) errs += "failed levelCap came back in deferred full base; ";
+        if (!prepared->result.fields.count(sp) || !(prepared->result.fields.at(sp).result == Value::integer(7)))
+            errs += "succeeded skillPointsPerLevel did not keep 7 in deferred full base; ";
+    }
+    std::string got_cap, got_sp;
+    if (runner.read(2, "balance", "game:balance", "levelCap", &got_cap) != KILN_OK || got_cap != "50")
+        errs += "read(levelCap)=" + got_cap + " (want 50); ";
+    if (runner.read(2, "balance", "game:balance", "skillPointsPerLevel", &got_sp) != KILN_OK || got_sp != "7")
+        errs += "read(skillPointsPerLevel)=" + got_sp + " (want 7); ";
+    // Full-live start (not data-only): handoff carries the same failed/adjusted outcomes without deferred prepare.
+    {
+        Files full_files;
+        full_files.data["ids-server-" + kExe + ".json"] = "{}";
+        auto fe = env_of(&view, &full_files, dir, nullptr);
+        fe.prepare_live = true;
+        fe.data = [](const Schema& schema) {
+            return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+                {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+                {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+        };
+        fe.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+        stage::Runner full_runner(std::move(fe));
+        stage::LiveHandoff full_live;
+        full_runner.set_live([&full_live](const stage::LiveHandoff& h) { full_live = h; });
+        full_runner.set_order(R"([{"mod":"m","version":"1","registry":true}])");
+        const auto fboot = full_runner.run({});
+        if (fboot.empty()) errs += "full-live start did not plan typed balance edits; ";
+        full_runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+        if (full_live.partial_base || bool(full_live.prepare)) errs += "full-live start unexpectedly deferred base; ";
+        if (!full_live.result) errs += "full-live handoff missing result; ";
+        else {
+            if (full_live.result->fields.count(cap)) errs += "full-live handoff revived failed levelCap; ";
+            if (!full_live.result->fields.count(sp) || !(full_live.result->fields.at(sp).result == Value::integer(7)))
+                errs += "full-live handoff lost adjusted skillPointsPerLevel=7; ";
+        }
+    }
+    check(errs.empty(), errs);
 }
 
 // EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
@@ -1338,7 +1858,16 @@ void boot_sync(const std::string& dir) {
 void one_start(const std::string& dir) {
     TreeView view = world();
     Files files;
-    stage::Runner r(env_of(&view, &files, dir, &sections));
+    auto env = env_of(&view, &files, dir, &sections);
+    auto base_rm = env.regmap;
+    env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r(std::move(env));
     std::function<void(const Result&, bool)> live_report;
     const Result* live_result = nullptr;
     r.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
@@ -1419,7 +1948,16 @@ void one_start(const std::string& dir) {
     TreeView view2 = world();
     Files files2;
     files2.data = files.data;
-    stage::Runner r2(env_of(&view2, &files2, dir, &sections));
+    auto env2 = env_of(&view2, &files2, dir, &sections);
+    auto base_rm2 = env2.regmap;
+    env2.regmap = [base_rm2](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm2(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r2(std::move(env2));
     const auto boot2 = r2.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
     r2.finish({{boot2.at(0).fields.at(0).field, true, Value::integer(60), ""}});
     bool hit = false;
@@ -2306,6 +2844,390 @@ void bridge_difficulty_presets(const std::string& dir) {
     check(report.find("difficultyPresets.presetId is read-only") != std::string::npos, "the presetId edit is refused with the read-only reason");
 }
 
+// Raw enum writes by name (reflected LiveSource and unreflected TreeSource) and shared-resource conflict lines across
+// registries that share a game resource (difficulty / difficultyPresets on GameSettingsPresetsResource; difficultyUi /
+// intro / mapZoom on FbUiBundle).
+void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
+    kc::rbtest::difficulty_preset_types();
+    kc::rbtest::ui_bundle_types();
+    auto put = [](std::vector<uint8_t>& bytes, size_t at, auto value) { std::memcpy(bytes.data() + at, &value, sizeof value); };
+    auto make_presets_bytes = [&] {
+        std::vector<uint8_t> data(0x128 + 4 * 0x98, 0xa5);
+        put(data, 0x120, int32_t{8});
+        put(data, 0x124, uint32_t{4});
+        const uint8_t order[] = {3, 0, 1, 2};  // Survival, Default, Relaxed, Hard (Hard is at index 3)
+        for (size_t i = 0; i < 4; ++i) {
+            const size_t at = 0x128 + i * 0x98;
+            put(data, at, order[i]);
+            put(data, at + 8, float(1 + order[i]));
+            put(data, at + 12, float(10 + order[i]));
+            put(data, at + 8 + 0x2c, uint8_t{0});  // tombstoneMode = AddBackpackMaterials
+            put(data, at + 8 + 0x78, int64_t{1800000000000});
+        }
+        return data;
+    };
+    struct BytesView final : kiln::boot_view::BaseView {
+        std::vector<uint8_t> data;
+        KilnAssetKey key{};
+        const char* source() const override { return "live"; }
+        bool ready(std::string*) override { return true; }
+        std::string digest() override { return kiln::boot_gd::hex_of(kiln::boot_gd::sha256(std::string(data.begin(), data.end()))); }
+        KilnResult tree(std::string_view, size_t, size_t, uint64_t, std::string*, size_t*, size_t*, std::string*) override { return KILN_ERR_UNAVAILABLE; }
+        KilnResult bytes(const KilnAssetKey& k, size_t, std::string* out, std::string* why) override {
+            if (k.type != key.type || std::memcmp(k.guid, key.guid, 16)) return *why = "not the test resource", KILN_ERR_NOT_FOUND;
+            out->assign(data.begin(), data.end());
+            return KILN_OK;
+        }
+        void release() override {}
+    };
+    auto run_live = [&](const std::string& side, const std::string& res_type, const std::string& res_guid,
+                        const std::vector<uint8_t>& bytes, const std::vector<std::pair<std::string, json>>& mods) {
+        BytesView view;
+        view.data = bytes;
+        view.key = key_of(res_guid, res_type);
+        Files files;
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        stage::Env e = env_of(nullptr, &files, dir, nullptr);
+        e.side = side;
+        e.schema = generated_schema();
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = side;
+            return ok;
+        };
+        e.source = [&](std::string*) {
+            return model::live_source(view, [&](uint32_t type, std::vector<KilnAssetKey>* out) {
+                if (type == view.key.type) out->push_back(view.key);
+                return true;
+            });
+        };
+        e.data = [mods](const Schema& schema) {
+            std::vector<stage::Env::DataFile> out;
+            for (const auto& [name, edits] : mods) {
+                auto one = stage::read_sections(name, "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+                out.insert(out.end(), one.begin(), one.end());
+            }
+            return out;
+        };
+        e.folders = [mods] {
+            std::vector<std::pair<std::string, std::string>> out;
+            for (const auto& [name, _] : mods) out.emplace_back(name, "1");
+            return out;
+        };
+        stage::Runner runner(std::move(e));
+        json order = json::array();
+        for (const auto& [name, _] : mods) order.push_back({{"mod", name}, {"version", "1"}, {"side", "both"}, {"registry", true}});
+        runner.set_order(order.dump());
+        const auto boot = runner.run({});
+        auto copy = view.data;
+        std::vector<stage::BootOutcome> outcomes;
+        std::vector<std::string> notes;
+        for (const auto& r : boot) boothook::write(r.key, r.type, &copy, r, &outcomes, &notes);
+        runner.finish(outcomes);
+        return std::make_pair(json::parse(files.report), copy);
+    };
+
+    const std::string kPresetsType = "keen::GameSettingsPresetsResource";
+    const std::string kPresetsGuid = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    const std::vector<uint8_t> presets_base = make_presets_bytes();
+    constexpr size_t kHardSettings = 0x128 + 3 * 0x98 + 8;
+
+    // 1a. LiveSource: raw enum changed to another name (case-insensitive) composes and writes the enum byte.
+    {
+        const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
+                                          {{"mod-a", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                   {"raw", {{"presets[3].settings.tombstoneMode", "notombstone"}}}}})}});
+        check(rep["counts"]["refused"] == 0, "live raw enum set to another valid name succeeds: " + rep["refused"].dump());
+        check(copy[kHardSettings + 0x2c] == 2, "live raw enum wrote NoTombstone (2) into presets[3].settings.tombstoneMode");
+        json got;
+        std::string why;
+        check(model::bytes_member(copy.data(), copy.size(), kPresetsType, "presets[3].settings.tombstoneMode", &got, &why) && got == "NoTombstone",
+              "live raw enum round-trips as NoTombstone: " + why);
+    }
+    // 1b. LiveSource: raw enum under array registry difficultyPresets changed to another valid name.
+    {
+        const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
+                                          {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"},
+                                                                   {"raw", {{"settings.tombstoneMode", "Everything"}}}}})}});
+        check(rep["counts"]["refused"] == 0 && copy[kHardSettings + 0x2c] == 1,
+              "live raw enum under difficultyPresets wrote Everything (1): " + rep["refused"].dump());
+    }
+    // 1c. LiveSource: invalid raw enum name is refused naming the valid values and leaves bytes unchanged.
+    {
+        const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
+                                          {{"mod-a", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                   {"raw", {{"presets[3].settings.tombstoneMode", "NotAValidMode"}}}}})}});
+        const std::string why = rep["refused"].is_array() && !rep["refused"].empty() ? rep["refused"][0].value("reason", "") : "";
+        check(rep["counts"]["refused"] == 1 && copy == presets_base && why.find("NoTombstone") != std::string::npos,
+              "invalid live raw enum name is refused naming valid names: " + rep["refused"].dump());
+    }
+    // 1d. TreeSource (decoded tree without reflection enum tables): valid enum name writes, invalid enum name is refused on write.
+    {
+        auto run_tree = [&](const char* enum_val) {
+            TreeView view = world();
+            json presets = json::array();
+            for (const char* pid : {"Survival", "Default", "Relaxed", "Hard"})
+                presets.push_back({{"presetId", pid}, {"settings", {{"playerHealthFactor", 1.0}, {"tombstoneMode", "AddBackpackMaterials"}}}});
+            view.add(kPresetsType, kPresetsGuid, {{"presets", presets}});
+            Files files;
+            files.data["ids-server-" + kExe + ".json"] = "{}";
+            auto e = env_of(&view, &files, dir, nullptr);
+            e.schema = generated_schema();
+            e.data = [enum_val](const Schema& schema) {
+                return stage::read_sections("m0", "1",
+                                            {{"content/a.json",
+                                              json{{"registry",
+                                                    {{"alter",
+                                                      json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                    {"raw", {{"presets[3].settings.tombstoneMode", enum_val}}}}})}}}}
+                                                  .dump()}},
+                                            schema);
+            };
+            stage::Runner runner(std::move(e));
+            runner.set_order(json::array({{{"mod", "m0"}, {"version", "1"}, {"side", "both"}, {"registry", true}}}).dump());
+            const auto boot = runner.run({});
+            auto copy = presets_base;
+            std::vector<stage::BootOutcome> outcomes;
+            std::vector<std::string> notes;
+            for (const auto& r : boot) boothook::write(r.key, r.type, &copy, r, &outcomes, &notes);
+            runner.finish(outcomes);
+            return std::make_pair(json::parse(files.report), copy);
+        };
+        const auto [ok_rep, ok_copy] = run_tree("NoTombstone");
+        check(ok_rep["counts"]["refused"] == 0 && ok_copy[kHardSettings + 0x2c] == 2,
+              "TreeSource raw enum writes NoTombstone (2) via reflection on boot: " + ok_rep["refused"].dump());
+        const auto [ci_rep, ci_copy] = run_tree("notombstone");
+        check(ci_rep["counts"]["refused"] == 0 && ci_copy[kHardSettings + 0x2c] == 2,
+              "TreeSource lowercase raw enum writes canonical NoTombstone (2) via reflection on boot: " + ci_rep["refused"].dump());
+        const auto [bad_rep, bad_copy] = run_tree("NotAValidMode");
+        check(bad_rep["counts"]["refused"] == 1 && bad_copy == presets_base,
+              "TreeSource invalid raw enum is refused on write and leaves bytes intact: " + bad_rep["refused"].dump());
+        const auto [hex_rep, hex_copy] = run_tree("0x99");
+        const std::string hex_why = hex_rep["refused"].is_array() && !hex_rep["refused"].empty() ? hex_rep["refused"][0].value("reason", "") : "";
+        check(hex_rep["counts"]["refused"] == 1 && hex_copy == presets_base && hex_why.find("NoTombstone") != std::string::npos,
+              "TreeSource unknown hex raw enum (0x99) is refused naming valid names and leaves bytes intact: " + hex_rep["refused"].dump());
+    }
+    // 1e. LiveSource: previously working integer/float raw edits give identical bytes, including an enum holding an unnamed integer.
+    {
+        auto unnamed_base = presets_base;
+        unnamed_base[kHardSettings + 0x2c] = 9;  // not in TombstoneMode {0, 1, 2}: decodes as integer 9
+        const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, unnamed_base,
+                                          {{"mod-a", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                   {"raw", {{"presets[3].settings.tombstoneMode", 2},
+                                                                            {"presets[3].settings.playerManaFactor", 42.5}}}}})}});
+        auto expected = unnamed_base;
+        expected[kHardSettings + 0x2c] = 2;
+        put(expected, kHardSettings + 4, 42.5f);
+        check(rep["counts"]["refused"] == 0 && copy == expected,
+              "unnamed integer enum and float raw edits stay byte-identical to before: " + rep["refused"].dump());
+    }
+
+    // 2a. Shared-resource conflict: difficultyPresets typed (mod-a) vs difficulty raw (mod-b) on presets[3].settings.playerHealthFactor.
+    {
+        const auto [rep, copy] = run_live(
+            "server", kPresetsType, kPresetsGuid, presets_base,
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
+        float written_hp = 0;
+        std::memcpy(&written_hp, copy.data() + kHardSettings, 4);
+        check(rep["counts"]["refused"] == 0 && written_hp == 3.5f, "raw edit ran after typed edit and wrote 3.5: " + rep["refused"].dump());
+        const json conflicts = rep.value("conflicts", json::array());
+        check(rep["counts"]["conflicts"] == 1 && conflicts.size() == 1, "one shared-resource conflict reported: " + conflicts.dump());
+        if (conflicts.size() == 1) {
+            const json& c = conflicts[0];
+            const std::string text = c.value("text", "");
+            check(c.value("kind", "") == "overridden" && c.value("field", "") == "difficultyPresets[game:hard].playerHealthFactor" &&
+                      c.value("winner", "") == "mod-b" && c.value("loser", "") == "mod-a" && c.value("certainty", "") == "certain" &&
+                      !c.value("raw", false) && text.find("mod-b") != std::string::npos && text.find("mod-a") != std::string::npos &&
+                      text.find("raw path \"presets[3].settings.playerHealthFactor\"") != std::string::npos,
+                  "conflict line names the typed field, both mods and the raw path: " + c.dump());
+        }
+    }
+    // 2b. Relative raw edit under difficulty composes on typed difficultyPresets edit and reports composedOn naming both mods.
+    {
+        const auto [rep, copy] = run_live(
+            "server", kPresetsType, kPresetsGuid, presets_base,
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                     {"raw", {{"presets[3].settings.playerHealthFactor", {{"mul", 2}}}}}}})}});
+        float written_hp = 0;
+        std::memcpy(&written_hp, copy.data() + kHardSettings, 4);
+        const json conflicts = rep.value("conflicts", json::array());
+        check(rep["counts"]["refused"] == 0 && written_hp == 5.0f && conflicts.size() == 1 && conflicts[0].value("kind", "") == "composedOn" &&
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
+              "relative raw edit over typed edit writes 5.0 and emits composedOn naming both mods: " + conflicts.dump());
+    }
+    // 2c. Non-overlapping preset index (presets[2] = Relaxed vs difficultyPresets[game:hard] = presets[3]) emits no conflict.
+    {
+        const auto [rep, _] = run_live(
+            "server", kPresetsType, kPresetsGuid, presets_base,
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[2].settings.playerHealthFactor", 3.5}}}}})}});
+        check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 0,
+              "disjoint preset indices do not false-conflict: " + rep["conflicts"].dump());
+    }
+    // 2d. Same mod editing both difficultyPresets typed and difficulty raw emits no two-mod conflict.
+    {
+        const auto [rep, _] = run_live(
+            "server", kPresetsType, kPresetsGuid, presets_base,
+            {{"same-mod", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}},
+                                       {{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                        {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
+        check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 0,
+              "same mod across both registries emits no two-mod conflict: " + rep["conflicts"].dump());
+    }
+    // 2e. Multi-row raw chain [mul 2, set 4.0] over typed 2.5: absolute set overrides typed value -> overridden (not composedOn).
+    {
+        const auto [rep, copy] = run_live(
+            "server", kPresetsType, kPresetsGuid, presets_base,
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                     {"raw", {{"presets[3].settings.playerHealthFactor", {{"mul", 2}}}}}}})},
+             {"mod-c", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                     {"raw", {{"presets[3].settings.playerHealthFactor", 4.0}}}}})}});
+        float written_hp = 0;
+        std::memcpy(&written_hp, copy.data() + kHardSettings, 4);
+        const json conflicts = rep.value("conflicts", json::array());
+        bool found_cross = false;
+        for (const json& c : conflicts)
+            if (c.value("field", "") == "difficultyPresets[game:hard].playerHealthFactor")
+                found_cross = c.value("kind", "") == "overridden" && c.value("winner", "") == "mod-c" && c.value("loser", "") == "mod-a";
+        check(rep["counts"]["refused"] == 0 && written_hp == 4.0f && found_cross,
+              "raw chain [mul 2, set 4.0] over typed 2.5 writes 4.0 and reports overridden (not composedOn): " + conflicts.dump());
+    }
+
+    // 3. Shared-resource conflicts on keen::FbUiBundle across difficultyUi, intro, and mapZoom (client side).
+    const std::string kUiType = "keen::FbUiBundle";
+    const std::string kUiGuid = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    const std::vector<uint8_t> ui_base = kc::rbtest::ui_bundle_bytes();
+    // 3a. intro.logoFade (typed, mod-a) vs difficultyUi raw preGame.startUpSequence.logoFadeDuration (mod-b).
+    {
+        const auto [rep, _] = run_live(
+            "client", kUiType, kUiGuid, ui_base,
+            {{"mod-a", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"field", "logoFade"}, {"op", 0.5}}})},
+             {"mod-b", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"},
+                                     {"raw", {{"preGame.startUpSequence.logoFadeDuration", 0.2}}}}})}});
+        const json conflicts = rep.value("conflicts", json::array());
+        check(rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "intro[game:intro].logoFade" &&
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
+              "difficultyUi raw vs intro typed reports conflict naming both mods: " + conflicts.dump());
+    }
+    // 3b. difficultyUi.enemyDamage (typed list, mod-a) vs mapZoom raw difficultySettings.settingValues.enemyDamage.steps[0] (mod-b).
+    {
+        const auto [rep, _] = run_live(
+            "client", kUiType, kUiGuid, ui_base,
+            {{"mod-a", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"field", "enemyDamage"},
+                                     {"op", json::array({0.5, 1.0, 2.0})}}})},
+             {"mod-b", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"},
+                                     {"raw", {{"difficultySettings.settingValues.enemyDamage.steps[0]", 0.25}}}}})}});
+        const json conflicts = rep.value("conflicts", json::array());
+        check(rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "difficultyUi[game:difficulty_ui].enemyDamage" &&
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
+              "mapZoom raw element vs difficultyUi typed list reports conflict naming both mods: " + conflicts.dump());
+    }
+    // 3c. mapZoom levels[0].scale (typed element, mod-a) vs intro raw menu.map.zoomConfigs[0].zoomScale (mod-b) conflicts;
+    //     levels[1].scale vs zoomConfigs[0].zoomScale does not false-conflict.
+    {
+        const auto [hit_rep, _] = run_live(
+            "client", kUiType, kUiGuid, ui_base,
+            {{"mod-a", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[0].scale"}, {"op", 12.0}}})},
+             {"mod-b", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
+        const json conflicts = hit_rep.value("conflicts", json::array());
+        check(hit_rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "mapZoom[game:map_zoom].levels" &&
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
+              "intro raw vs mapZoom typed levels[0].scale reports conflict naming both mods: " + conflicts.dump());
+
+        const auto [miss_rep, _2] = run_live(
+            "client", kUiType, kUiGuid, ui_base,
+            {{"mod-a", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[1].scale"}, {"op", 9.0}}})},
+             {"mod-b", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
+        check(miss_rep["counts"]["refused"] == 0 && miss_rep["counts"]["conflicts"] == 0,
+              "mapZoom levels[1].scale vs intro raw zoomConfigs[0].zoomScale does not false-conflict: " + miss_rep["conflicts"].dump());
+    }
+
+    // 4. Scale check: 40 mods and 1,028 fields on one shared BootResource finish quickly with exact conflicts and zero refusals.
+    {
+        constexpr size_t kPresets = 256;
+        std::vector<uint8_t> big(0x128 + kPresets * 0x98, 0xa5);
+        put(big, 0x120, int32_t{8});
+        put(big, 0x124, static_cast<uint32_t>(kPresets));
+        const uint8_t first4[] = {3, 0, 1, 2};
+        for (size_t i = 0; i < kPresets; ++i) {
+            const size_t at = 0x128 + i * 0x98;
+            put(big, at, i < 4 ? first4[i] : static_cast<uint8_t>(i));
+            put(big, at + 8, 1.0f);
+            put(big, at + 12, 10.0f);
+            put(big, at + 8 + 0x2c, uint8_t{0});
+            put(big, at + 8 + 0x78, int64_t{1800000000000});
+        }
+        std::vector<std::pair<std::string, json>> mods;
+        mods.reserve(40);
+        for (int m = 0; m < 40; ++m) mods.emplace_back("mod-" + std::to_string(m), json::array());
+        const char* typed_ids[] = {"game:survival", "game:default", "game:relaxed", "game:hard"};
+        for (int i = 0; i < 4; ++i)
+            mods[0].second.push_back({{"registry", "difficultyPresets"}, {"select", typed_ids[i]}, {"field", "playerHealthFactor"}, {"op", 2.0 + i * 0.1}});
+        for (size_t i = 0; i < kPresets; ++i) {
+            const size_t owner = 1 + (i % 39);
+            const std::string p = "presets[" + std::to_string(i) + "].settings.";
+            mods[owner].second.push_back(
+                {{"registry", "difficulty"},
+                 {"select", "game:difficulty"},
+                 {"raw", {{p + "playerHealthFactor", 3.0}, {p + "playerManaFactor", 12.0}, {p + "tombstoneMode", "NoTombstone"}, {p + "dayTimeDuration.value", 900000000000LL}}}});
+        }
+        BytesView view;
+        view.data = big;
+        view.key = key_of(kPresetsGuid, kPresetsType);
+        Files files;
+        files.data["ids-server-" + kExe + ".json"] = "{}";
+        stage::Env e = env_of(nullptr, &files, dir, nullptr);
+        e.side = "server";
+        e.schema = generated_schema();
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = "server";
+            return ok;
+        };
+        e.source = [&](std::string*) {
+            return model::live_source(view, [&](uint32_t type, std::vector<KilnAssetKey>* out) {
+                if (type == view.key.type) out->push_back(view.key);
+                return true;
+            });
+        };
+        e.data = [mods](const Schema& schema) {
+            std::vector<stage::Env::DataFile> out;
+            for (const auto& [name, edits] : mods) {
+                auto one = stage::read_sections(name, "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+                out.insert(out.end(), one.begin(), one.end());
+            }
+            return out;
+        };
+        e.folders = [mods] {
+            std::vector<std::pair<std::string, std::string>> out;
+            for (const auto& [name, _] : mods) out.emplace_back(name, "1");
+            return out;
+        };
+        stage::Runner runner(std::move(e));
+        json order = json::array();
+        for (const auto& [name, _] : mods) order.push_back({{"mod", name}, {"version", "1"}, {"side", "both"}, {"registry", true}});
+        runner.set_order(order.dump());
+        const auto boot = runner.run({});
+        auto copy = view.data;
+        std::vector<stage::BootOutcome> outcomes;
+        std::vector<std::string> notes;
+        for (const auto& r : boot) boothook::write(r.key, r.type, &copy, r, &outcomes, &notes);
+        const auto t0 = std::chrono::steady_clock::now();
+        runner.finish(outcomes);
+        const auto finish_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("cross-registry shared resource finish (40 mods, 1028 fields): %lld ms\n", static_cast<long long>(finish_ms));
+        const json rep = json::parse(files.report);
+        check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 4 && rep["counts"]["fields"] == 1028 && finish_ms < 5000,
+              "40-mod 1028-field shared resource finishes with exact 4 conflicts and 0 refusals (" + std::to_string(finish_ms) + " ms): " +
+                  rep["counts"].dump());
+    }
+}
+
 // ---- dev.32 R3c: a boot patch's component edits are old-path writes of storage.craftingStock (EMBER's copy of the Magic
 // chest's crafting stock onto a chest: true; a remove: false), below the registry, named in registry.json ----
 void old_component_writes(const std::string& dir) {
@@ -2529,10 +3451,21 @@ bool g_guard_available = true;
 int g_guard_calls = 0;
 int g_level_calls = 0;
 bool g_level_available = true;
+bool g_unproven_fuel = false;
 PlanStart plan_start(const std::string& dir, Files* files, TreeView* view, const std::string& order = R"([{"mod":"bigmod","version":"2.0.0"}])",
                      bool world_refusal = false, bool with_callback = false) {
     PlanStart out;
     stage::Env env = env_of(view, files, dir, &stacks);
+    if (g_unproven_fuel) {
+        auto base_rm = env.regmap;
+        env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+            if (!base_rm(rm, errs)) return false;
+            auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+            row.state = map::RowState::Unproven;
+            row.reason = "synthetic unproven";
+            return true;
+        };
+    }
     env.stack_guard = [](std::string* why) {
         ++g_guard_calls;
         if (!g_guard_available) *why = "not on this build";
@@ -2617,10 +3550,12 @@ void plans_link_the_last_good_plan(const std::string& dir) {
     json idx2 = json::parse(files.data["plans/index.json"]);
     check(c.report["plan"]["previous"] == hb && idx2["good"]["plan"] == hb && idx2["world"]["plan"] == plan_hash(c),
           "a world with a refusal is not a good plan (the last good one stays): " + idx2.dump());
-    // a refused edit at the stage also keeps the plan from being good (fuel.burnTime: no game code reads it on this build, so it stays unproven)
+    // a refused edit at the stage also keeps the plan from being good (synthetically unproven field)
     g_stacks = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "fuel.burnTime", "op": 0.5}]}})";
+    g_unproven_fuel = true;
     TreeView v6 = world();
     plan_start(dir, &files, &v6);
+    g_unproven_fuel = false;
     check(json::parse(files.data["plans/index.json"]).value("good", json::object()).value("plan", "") == hb, "a start with a refused edit is not a good plan");
 }
 
@@ -5327,6 +6262,158 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(writers == 1 && !late, "registry.json drops the reverted live layer: " + std::to_string(writers) + " writer(s)");
 }
 
+// Finding 16: Runner::read (views 0, 1, 2) on indexed list elements and leaves, added/modified entries, out-of-range,
+// nested lists, malformed indices, and added raw map keys (items.configs.0x727d7f78 via staminaCost).
+void indexed_list_and_map_reads(const std::string& dir) {
+    TreeView view = world();
+    // Give the balance table a plain int list (experienceNeedPerLevel -> xpPerLevel), wood logs an empty impactValues map,
+    // and add an ability with a PayUsageCost event (mana 100, stamina absent).
+    view.values[kBalance]["experienceNeedPerLevel"] = json::array({100, 250, 500});
+    view.values[g(1)]["impactValues"] = json::object();
+    view.add("keen::actor::ActorSequenceResource", g(700),
+             {{"resourceId", g(700)},
+              {"subSequences", json::array({{{"name", "Updraft_Skill"}, {"length", 2.0},
+                  {"events", json::array({{{"$type", "PayUsageCost"}, {"time", 0.1},
+                      {"ignoreCostMask", json::array({"Stamina"})},
+                      {"impactValues", {{"0xaf236ece", {{"$config", "Sint32ImpactConfig"}, {"value", 100}}}}}}})}}})}});
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.entry_support = [](const std::string& reg, bool add, std::string*) { return add && reg == "drops"; };
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("listmod", "1.0", {{"content/lists.json", R"({"registry": {
+            "add": [
+                {"registry": "drops", "entry": "add", "id": "listmod:bonus_table", "like": "game:chest_a",
+                 "fields": {"entries": [{"item": "game:plank", "count": {"min": 4, "max": 9}, "chance": 0.5, "weight": 2.0}]}}
+            ],
+            "alter": [
+                {"registry": "drops", "select": "game:chest_a", "field": "entries",
+                 "list": {"append": [{"item": "game:material_t1_wood_logs", "count": {"min": 7, "max": 7}, "chance": 0.25, "weight": 1.0}]}},
+                {"registry": "items", "select": "game:material_t1_wood_logs", "field": "staminaCost", "op": 7},
+                {"registry": "balance", "select": "game:balance", "field": "xpPerLevel[1]", "op": 300}
+            ]}})" }}, schema);
+    };
+    stage::Runner r(std::move(e));
+    // Verify view 1 (StateView::get) in Alter (post-Add view) and Final (post-Alter view).
+    uint64_t sub_h = 0;
+    bool alter_ran = false, final_ran = false;
+    check(r.subscribe_stage(77, "reader", [&](Stage st, const View&) {
+        std::string v;
+        if (st == Stage::Alter) {
+            alter_ran = true;
+            KilnResult rc = r.read(1, "drops", "game:chest_a", "entries[0].item", &v);
+            check(rc == KILN_OK && v == R"("game:plank")", "view 1 Alter reads base struct list leaf: " + v);
+            v.clear();
+            rc = r.read(1, "drops", "game:chest_a", "entries[1].count.min", &v);
+            check(rc == KILN_ERR_UNAVAILABLE && v.find("entries has 1 element, no element 1") != std::string::npos,
+                  "view 1 Alter does not see Alter appends yet: " + v);
+            rc = r.read(1, "drops", "listmod:bonus_table", "entries[0].count.max", &v);
+            check(rc == KILN_OK && v == "9", "view 1 Alter reads added entry list leaf: " + v);
+            rc = r.read(1, "abilities", "game:updraft_skill", "costs[0].mana", &v);
+            check(rc == KILN_OK && v == "100", "view 1 Alter reads abilities costs[0].mana: " + v);
+        } else if (st == Stage::Final) {
+            final_ran = true;
+            KilnResult rc = r.read(1, "drops", "game:chest_a", "entries[1].count.min", &v);
+            check(rc == KILN_OK && v == "7", "view 1 Final reads appended struct list leaf: " + v);
+            rc = r.read(1, "balance", "game:balance", "xpPerLevel[1]", &v);
+            check(rc == KILN_OK && v == "300", "view 1 Final reads modified plain list element: " + v);
+        }
+        return true;
+    }, &sub_h) == KILN_OK, "subscribe reader");
+    r.set_order(R"([{"mod":"listmod","version":"1.0","registry":true},{"mod":"reader","version":"1.0","registry":true}])");
+    const auto boot = r.run([](model::Model&) { return std::vector<OldWrite>{}; });
+    std::vector<stage::BootOutcome> outcomes;
+    for (const auto& res : boot)
+        for (const auto& f : res.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+    r.finish(outcomes);
+    check(alter_ran && final_ran, "alter and final callbacks ran");
+
+    std::string out;
+    auto rd_ok = [&](uint32_t vw, const char* reg, const char* id, const char* field, size_t lim = SIZE_MAX) {
+        out.clear();
+        return r.read(vw, reg, id, field, &out, lim);
+    };
+    // Resolved (view 2) & base (view 0) indexed struct list leaves
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].mana") == KILN_OK && out == "100", "view 2 costs[0].mana: " + out);
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].stamina") == KILN_OK && out == "null", "view 2 absent optional cost leaf reads null: " + out);
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].ignore") == KILN_OK && out == R"(["stamina"])", "view 2 costs[0].ignore flags: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].item") == KILN_OK && out == R"("game:material_t1_wood_logs")", "view 2 appended drop entries[1].item: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].count.min") == KILN_OK && out == "7", "view 2 appended drop entries[1].count.min: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].chance") == KILN_OK && std::fabs(std::stod(out) - 0.25) < 1e-6, "view 2 appended drop entries[1].chance: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1]") == KILN_OK && json::parse(out)["count.min"] == 7, "view 2 whole struct element entries[1]: " + out);
+    // Base (view 0) has only element 0; element 1 is out of range there
+    check(rd_ok(0, "drops", "game:chest_a", "entries[0].item") == KILN_OK && out == R"("game:plank")", "view 0 base entries[0].item: " + out);
+    check(rd_ok(0, "drops", "game:chest_a", "entries[1].item") == KILN_ERR_UNAVAILABLE &&
+              out.find("entries has 1 element, no element 1") != std::string::npos, "view 0 out-of-range index: " + out);
+    // Added entry's list element
+    check(rd_ok(2, "drops", "listmod:bonus_table", "entries[0].item") == KILN_OK && out == R"("game:plank")", "added entry entries[0].item: " + out);
+    check(rd_ok(2, "drops", "listmod:bonus_table", "entries[0].count.max") == KILN_OK && out == "9", "added entry entries[0].count.max: " + out);
+    // Plain list indexed element (modified by another mod in view 2, original in view 0)
+    check(rd_ok(2, "balance", "game:balance", "xpPerLevel[1]") == KILN_OK && out == "300", "view 2 plain list xpPerLevel[1]: " + out);
+    check(rd_ok(0, "balance", "game:balance", "xpPerLevel[1]") == KILN_OK && out == "250", "view 0 plain list xpPerLevel[1]: " + out);
+    // Out of range on resolved entry vs unknown entry
+    check(rd_ok(2, "drops", "game:chest_a", "entries[99].item") == KILN_ERR_UNAVAILABLE &&
+              out.find("entries has 2 elements, no element 99") != std::string::npos, "view 2 out-of-range reports UNAVAILABLE with count: " + out);
+    check(rd_ok(2, "drops", "game:no_such_table", "entries[0].item") == KILN_ERR_NOT_FOUND, "unknown entry still reports NOT_FOUND");
+    {   // an entry without the list has no element of it (its value is none, not another kind)
+        ElementRef first;
+        first.on = true, first.list = "costs", first.index = 0;
+        Value el;
+        std::string none;
+        check(!extract_element(Value{}, first, &el, &none) && none == "costs has 0 elements, no element 0", "no list, no element: " + none);
+    }
+    // Nested list, malformed indices, wildcard, empty brackets, non-list indexed -> INVALID_ARGUMENT
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].ignore[0]") == KILN_ERR_INVALID_ARGUMENT, "nested list index rejected");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[0].item[0]") == KILN_ERR_INVALID_ARGUMENT, "nested scalar index rejected");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[-1].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[abc].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[*].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "items", "game:material_t1_wood_logs", "maxStack[0]") == KILN_ERR_INVALID_ARGUMENT,
+          "malformed, wildcard, empty, and non-list indices rejected");
+    // Limit measurement applies to the indexed element (fits even if the whole list is larger)
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].count.min", 1) == KILN_OK && out == "7",
+          "indexed element measured on its own text against limit");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].item", 4) == KILN_ERR_BUFFER_TOO_SMALL,
+          "indexed element over limit refused");
+    // Added raw map key via its named field (items.staminaCost = 7 -> items.configs.0x727d7f78 == 7)
+    check(rd_ok(2, "items", "game:material_t1_wood_logs", "configs.0x727d7f78") == KILN_OK && std::fabs(std::stod(out) - 7.0) < 1e-6,
+          "view 2 added raw map key via staminaCost cover: " + out);
+    check(rd_ok(0, "items", "game:material_t1_wood_logs", "configs.0x727d7f78") == KILN_OK && out == "null",
+          "view 0 absent raw map key reads null: " + out);
+}
+
+
+void unread_field_logged_once(const std::string& dir) {
+    TreeView view = world();
+    view.values[g(1)]["fuelSetup"] = {{"burnTime", 30.0}, {"isSet", true}};
+    view.values[g(2)]["fuelSetup"] = {{"burnTime", 15.0}, {"isSet", true}};
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("fuelmod", "1", {{"content/fuel.json", R"({"registry":{"alter":[
+            {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":60},
+            {"registry":"items","select":"game:plank","field":"fuel.burnTime","op":90}]}})"}}, schema);
+    };
+    stage::Runner runner(std::move(e));
+    runner.set_order(R"([{"mod":"fuelmod","version":"1"}])");
+    std::set<std::string> handed;
+    runner.set_live([&](const stage::LiveHandoff& h) {
+        if (h.not_read_logged) handed = *h.not_read_logged;
+    });
+    runner.run({});
+    runner.finish({});
+    const auto report = json::parse(files.report);
+    check(report.at("refused").empty(), "never-read mapped edits are accepted, not refused: " + report["refused"].dump());
+    check(report.at("fields").size() == 2, "both items compose their fuel.burnTime edits: " + report["fields"].dump());
+    size_t notices = 0;
+    for (const std::string& line : files.log)
+        if (line.rfind("1 ", 0) == 0 && line.find("items.fuel.burnTime") != std::string::npos &&
+            line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "items.fuel.burnTime logs once even across two edited entries, got " + std::to_string(notices));
+    check(handed.count("items.fuel.burnTime") == 1, "handoff records items.fuel.burnTime so live backend does not repeat it");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     const std::string repo = argc > 2 ? argv[2] : "regmap";  // the repository's own folder: the committed rows and reasons
@@ -5348,6 +6435,7 @@ int main(int argc, char** argv) {
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"stock_text_stage", [&] { stock_text_stage(dir); }},
         {"stock_perk_buff_stage", [&] { stock_perk_buff_stage(dir); }},
+        {"lore_stage", [&] { lore_stage(dir); }},
         {"registry_caps", [&] { registry_caps(dir, repo); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
@@ -5371,6 +6459,10 @@ int main(int argc, char** argv) {
         {"archive_journal_shared_resources", [&] { archive_journal_shared_resources(dir); }},
         {"effect_replay", [&] { effect_replay(dir); }},
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
+        {"raw_paths_at_start", [&] { raw_paths_at_start(dir); }},
+        {"raw_enum_and_shared_resource_conflicts", [&] { raw_enum_and_shared_resource_conflicts(dir); }},
+        {"raw_start_save_notes_and_log", [&] { raw_start_save_notes_and_log(dir); }},
+        {"failed_typed_restart_in_deferred_base", [&] { failed_typed_restart_in_deferred_base(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},
@@ -5382,7 +6474,9 @@ int main(int argc, char** argv) {
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
-        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
+        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
+        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }},
+        {"unread_field_logged_once", [&] { unread_field_logged_once(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {

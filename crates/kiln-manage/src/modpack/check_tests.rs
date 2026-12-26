@@ -155,7 +155,7 @@ fn unsafe_paths_hash_mismatches_and_unlisted_entries_are_errors() {
 fn a_zip_bomb_and_too_many_entries_are_refused() {
     let d = tmp("bomb");
     let a = kiln("a", &[], json!({}));
-    // one entry that unpacks past 512 MiB (a few hundred KB packed); the index lists it inside the mod
+    // Refuse from the directory alone, without generating or inflating several GiB.
     let p = d.join("bomb.kilnpack");
     {
         let ix = index(&[&a], None, json!({}));
@@ -166,16 +166,21 @@ fn a_zip_bomb_and_too_many_entries_are_refused() {
         w.start_file("mods/kiln/a/kiln.mod.json", o).unwrap();
         w.write_all(&a.files[0].1).unwrap();
         w.start_file("mods/kiln/a/zeros.bin", o).unwrap();
-        let chunk = vec![0u8; 1 << 20];
-        for _ in 0..513 {
-            w.write_all(&chunk).unwrap();
-        }
+        w.write_all(b"x").unwrap();
+        w.start_file("mods/kiln/a/more.bin", o).unwrap();
+        w.write_all(b"y").unwrap();
         w.finish().unwrap();
+        let mut bytes = std::fs::read(&p).unwrap();
+        let entries: Vec<_> = bytes.windows(4).enumerate().filter(|(_, x)| *x == b"PK\x01\x02").map(|(i, _)| i).collect();
+        for i in &entries[2..] {
+            bytes[i + 24..i + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
+        }
+        std::fs::write(&p, bytes).unwrap();
     }
     assert!(std::fs::metadata(&p).unwrap().len() < 4 << 20);
     let r = check(Input::Pack(&p), &opts(&d)).unwrap();
     assert!(!r.ok);
-    assert!(r.findings.iter().any(|f| f.message.contains("512 MiB")), "{:?}", r.findings);
+    assert!(r.findings.iter().any(|f| f.message.contains("4096 MiB")), "{:?}", r.findings);
     std::fs::remove_file(&p).ok();
     // more entries than a pack may have: refused from the end record, before the zip's table is built
     let many = d.join("many.kilnpack");
@@ -340,6 +345,34 @@ fn the_stored_form_is_assembled_and_checked() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// Since 0.2.0-dev.33.31 the game leaves one broken block out and loads the mod's other blocks, and `kiln lint` calls
+/// such a block an error (KL314, KL327). The pack check warns: it must not refuse what the game only leaves a block out of.
+/// A file the lint refuses for itself is an error as before.
+#[test]
+fn a_layer_block_the_game_would_leave_out_warns_and_does_not_refuse_the_pack() {
+    let d = tmp("leftout");
+    let a = kiln("a", &[("content/x.json", &content(json!({"format": 1, "items": {"X": {"weight": 1}}})))], json!({}));
+    let gltf = content(json!({"asset": {"version": "2.0"}, "animations": [{"name": "Idle"}]}));
+    let blocks = content(json!({"format": 1,
+        "vfx": {"spark": {"light": {"radius": 2}}},
+        "effects": {"good": {"vfx": "spark"}, "bad": {"vfx": "spork"}},
+        "animations": {"fox-moves": {"clips": "models/fox.gltf", "idle": "Idle", "walk": "Wlak"}}}));
+    let layered = |tag: &str, blocks: &[u8]| {
+        let layer = kiln("pack.test-pack", &[("blocks/a.json", blocks), ("models/fox.gltf", &gltf)], json!({"loadAfter": ["a"]}));
+        let p = d.join(format!("{tag}.kilnpack"));
+        whole(&p, &index(&[&a], Some(&layer), json!({})), &[&a], Some(&layer), &[]);
+        check(Input::Pack(&p), &opts(&d)).unwrap()
+    };
+    let r = layered("left-out", &blocks);
+    assert!(r.ok && r.complete, "{:#?}", r.findings);
+    for code in [crate::lint::codes::BLOCK_REF, crate::lint::codes::BLOCK_COOK] {
+        assert!(codes(&r, Level::Warning).iter().any(|c| c == code), "{code}: {:#?}", r.findings);
+    }
+    let broken = layered("broken", &content(json!({"format": 1, "effects": {"bad": {"vfx": 5}}})));
+    assert!(!broken.ok, "{:#?}", broken.findings);
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn identification_order_and_flags() {
     let mk = |id: &str, hash: &str, credit: Option<Value>| -> PackMod {
@@ -491,7 +524,7 @@ fn code_is_found_in_a_folder_mod_a_bare_package_and_a_nested_package() {
 fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
     let d = tmp("nested-bad");
     let good = kiln("good", &[("Good.dll", &managed_dll())], json!({}));
-    // garbage, a package whose bytes were damaged (its CRC fails) and one whose central directory declares 2 GiB entries
+    // garbage, a package whose bytes were damaged (its CRC fails) and one whose central directory declares 3 GiB entries
     let junk = kiln("junk", &[], json!({}));
     let (junk_w, junk_h) = wrapped(&junk, b"not a zip at all".to_vec());
     let cut = kiln("cut", &[("Cut.dll", &managed_dll())], json!({}));
@@ -507,7 +540,7 @@ fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
     let cd = (0..huge_bytes.len() - 4).filter(|&i| huge_bytes[i..i + 4] == *b"PK\x01\x02").collect::<Vec<_>>();
     assert!(!cd.is_empty());
     for at in cd {
-        huge_bytes[at + 24..at + 28].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+        huge_bytes[at + 24..at + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
     }
     let (huge_w, huge_h) = wrapped(&huge, huge_bytes);
     // a package inside a package: listed, never opened
@@ -528,7 +561,7 @@ fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
         assert_eq!((f[0].level, f[0].file.clone()), (Level::Error, Some(format!("{id}.kiln"))), "{id}: {:?}", f[0]);
         assert!(mod_of(&r, id).code.managed.is_empty(), "{id}");
     }
-    assert!(finding("huge")[0].message.contains("512 MiB"), "refused from its central directory: {:?}", finding("huge"));
+    assert!(finding("huge")[0].message.contains("4096 MiB"), "refused from its central directory: {:?}", finding("huge"));
     let o = finding("outer");
     assert_eq!((o.len(), o[0].level, o[0].file.as_deref()), (1, Level::Note, Some("outer.kiln/inner.kiln")), "{o:?}");
     assert_eq!(mod_of(&r, "outer").code.managed, ["outer.kiln/Outer.dll"]);
@@ -1665,16 +1698,16 @@ fn a_file_from_kiln_nexus_that_is_missing_or_not_what_the_index_says_is_an_error
 fn a_pack_that_links_holds_to_the_limits_of_one_that_carries() {
     let d = tmp("pointed-limits");
     let files = d.join("files");
-    let mods: Vec<Mod> = (0..5).map(|n| kiln(&format!("m{n}"), &[("content/a.txt", &[b'a'; 4096])], json!({}))).collect();
+    let mods: Vec<Mod> = (0..13).map(|n| kiln(&format!("m{n}"), &[("content/a.txt", &[b'a'; 4096])], json!({}))).collect();
     let mut ix = index(&mods.iter().collect::<Vec<_>>(), None, json!({}));
     for (i, m) in mods.iter().enumerate() {
         let file = site_zip(&files, &m.files);
-        // five files of 512 MiB are more than a pack may be: said once, before one is read
-        point(&mut ix, i, char::from(b'a' + i as u8), &(file.0, MAX_FILE));
+        // thirteen files of 10 GiB are more than a pack may be: said once, before one is read
+        point(&mut ix, i, char::from(b'a' + i as u8), &(file.0, crate::mod_size::SITE_FILE));
     }
     let r = check_stored(&d, &ix, &[]);
     assert_eq!(codes(&r, Level::Error), ["size"], "{:#?}", r.findings);
-    assert!(r.findings[0].message.contains("at most 2 GiB"), "{:?}", r.findings[0]);
+    assert!(r.findings[0].message.contains(&format!("at most {} GiB", MAX_PACK >> 30)), "{:?}", r.findings[0]);
 
     // what the files unpack to counts for all of them together, and nothing stays behind
     let file = files.join(ix["mods"][0]["source"]["sha256"].as_str().unwrap());

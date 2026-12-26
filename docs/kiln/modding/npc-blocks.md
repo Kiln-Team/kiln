@@ -197,7 +197,8 @@ handoff needs two consecutive samples from the same body and transition.
 ### Body
 `Model`, `Skeleton`, `Scale`, `Slots` (the game's attachment slots on your joints: where gear hangs and where hits come from), `Size` (radius and height,
 for paths) and `Colliders` (a capsule or sphere for hits and one for what it bumps into; one shape is both). Its bounds for culling are the model's.
-`Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
+`Scale` is known to work up to 20: a larger one is used as you write it, with a warning at load. The same goes for `Takes` in the creature's `Stats` above 10; the
+game itself stops at 100 for physical, cutting, piercing and blunt damage. `Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
 
 #### Named attachment points
 
@@ -224,7 +225,55 @@ Read the case-sensitive `AttachmentPoints` dictionary from the `CreatureHandle` 
 Each resolved point carries its graph, skeleton, slot, joint and offset. Use it with a parent on that graph and the animated-slot path.
 The point's origin is the animated joint. Its local axes are the cooked game-space joint axes. The model's frame uses +X right,
 +Y up and +Z forward, and individual joints can turn relative to that frame. Supply `OffsetMetres(currentParentScale)` to convert
-the offset once for the unit-scale animated frame. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
+the offset once for the unit-scale animated frame. A [creature visual](creature-attachments.md#choose-a-point-and-fit-the-model)
+on a named point needs that very graph, not a copy of it under another guid. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
+
+#### Joint-attached hit shapes (since 1.0)
+
+`hitShapes` places combat hit boxes, capsules (aligned along the joint's local X axis by default), and spheres directly
+on any joints of an authored body's skeleton without consuming any of the 36 attachment slots. Multiple shapes may share
+a joint and a creature may declare as many parts as it needs (for example a long body with a tail, eight limbs and claws,
+or a shelled body whose shell counts differently from its head). A body without `hitShapes` stays unchanged.
+
+```json
+{
+  "model": "models/creature.glb",
+  "hitShapes": [
+    { "joint": "shell", "shape": "box", "center": [0, 0.3, 0], "halfSize": [0.9, 0.5, 1.1], "name": "shell", "damageFactor": 0.25 },
+    { "joint": "head", "shape": "capsule", "radius": 0.35, "halfLength": 0.45, "name": "head", "damageFactor": 2.0 },
+    { "joint": "claw_L", "shape": "sphere", "radius": 0.25, "name": "guard", "damageFactor": 0, "enabled": false }
+  ]
+}
+```
+
+Each entry takes `joint`, `shape` (`box`, `capsule`, or `sphere`), optional `center` (metres in unscaled joint-local
+game axes), `halfSize` (box) or `radius` (capsule/sphere) plus optional `halfLength` (capsule), optional `orientation`
+quaternion `[x, y, z, w]`, optional free `name` (multiple shapes may share a name), optional `damageFactor` (default 1,
+any finite value `>= 0`), and optional initial `enabled` (default `true`). Shapes follow both the body's initial scale
+and runtime scale changes, sync parent faction changes (such as taming), snap cleanly across teleports, and despawn with
+the creature on death, distance despawn, or world close without ever being saved to the world or counted in spawn tracking
+or creature queries. If the mod unloads while creatures live, their child shapes stay active (and any disabled shapes are
+re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
+
+**Damage order and hooks.** `damageFactor` multiplies the hit's damage **after** the creature's resistances
+(`DamageSusceptibility`) and armour, rounded half-away-from-zero, and **before** `EntityHurtEvent` handlers run. When a
+single swing, shot, or blast touches several shapes, the game keeps one hit (the largest factored damage, or the first on
+a tie) — never double damage. `damageFactor: 0` deals 0 damage when no `EntityHurtEvent` handler runs, and still raises
+`EntityHurtEvent` with `Amount = 0` so a handler can override it. Heals pass through unchanged, and bodies without
+`hitShapes` compute identically to before.
+
+**Server authority, hosted worlds, and clients.** All combat hit detection (arrows, melee swings, spells, and area
+blasts) runs on the server world — both on a dedicated server and in a hosted world's in-process server. Because
+`hitShapes` requires an authored `model`, connecting clients already load the mod (`clients: "mod"`) and receive the
+replicated child collider entities (`ClientCollider`) for cursor/reticle alignment. On a game build where the joint-export
+hook is unavailable, Kiln logs one warning, keeps the body's root combat collider intact instead of stripping it, and
+spawns no child hit shapes so creatures remain fightable.
+
+Read the static definitions from `CreatureHandle.HitShapes`, and toggle or inspect live shapes on a spawned creature with
+`CreatureHitShapes.SetEnabled`, `CreatureHitShapes.IsEnabled`, `CreatureHitShapes.Get` (or the `CreatureRef` extensions
+`SetHitShapeEnabled`, `IsHitShapeEnabled`, `GetHitShapes`). Hits report `HitShapeName` and `HitShapeDamageFactor` on
+`EntityHurtEvent`, `EntityKnockbackEvent`, and `EntityDamagedEvent`; `EntityHurtEvent` handlers can still change `Amount`
+or cancel (including when `damageFactor` is `0`).
 
 #### Visual bounds
 
@@ -258,12 +307,35 @@ content is ready and wins). The game's creature stays as it is, so no resource p
 In C#: `AddComponents = ["SlopeAlignment"]`, `Tweak = { ... }`. A graph with [`feet`](animations.md#foot-solvers) brings `GenericFeetIKComponent` by itself.
 A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
 Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
+Template-level replication flags written through `tweak` (`farCulling`, `omitTransformReplication`) are mirrored into the
+live world's `TemplateInfo` automatically ([gamedata.md](../services/gamedata.md#what-follows-a-change)), so setting
+`"farCulling": true` on an authored creature takes effect at 200 m without extra work.
+
+### Visibility range (`visibilityRange`, since 1.0)
+Set `VisibilityRange` on a `CreatureBlock` (JSON `"visibilityRange": 350`, in metres) to control how far horizontally
+the server replicates that creature to players. Server-only (`clients` stays `none` on a game body) and works with
+unmodified and older clients. `0` or omitted leaves the game's own rule (100 m normal, 200 m with `farCulling`, or
+infinite with `alwaysRelevant`). A `creatures.visibilityRange` registry edit takes precedence over a block's value.
+Read back the active range for a template with `World.GetTemplateVisibilityRange`, or for a live creature with
+`CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`.
+
+Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
+creature × player pairs log one warning per world, while running as asked. `visibilityRange` does not keep creatures
+alive past the game's own lifetime limits (scene-placed creatures still unload with their 256 m cell once all four
+corners are over 258 m from every player — roughly 258–620 m depending on position in the cell — and
+`ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; `World.KeepAreaLoaded` without a player
+keeps scene cells and prevents despawn, but does not keep 128 m voxel tiles or flight running; dynamically spawned
+creatures survive cell unloads, but once their 256 m cell unloads — roughly 258–620 m from every player — the server's
+area sleeps so AI and flight pause). Volumetric fog fades contrast around 350 m, and keeping many creatures replicated far away scales replication
+bandwidth and client animation CPU by creature count × players (50 far creatures × 16 players can use roughly
+1.2–3.8 MB/s server upload and 1.5–4 ms/frame on each client;
+[limits](limits.md#known-to-work-and-above-it), [world.md](../services/world.md#per-template-visibility-range-since-10)).
 
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them
 on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)); since
-0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, at most 4). Like every body with files,
+0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, up to 4 work). Like every body with files,
 it is written in blocks/*.json:
 ```json
 "bodies": { "caped": { "model": "models/caped.glb",
@@ -288,11 +360,11 @@ new BodyBlock
   from blocks/*.json or `assets/physics.json`, with the same values. A body without `Cloth` and `Chains` asks nothing (its model may have cloth from
   physics.json).
 - **One place per model.** A model's physics come from one body or from physics.json, never both.
-- **Scale 1.** A body with cloth or chains keeps `Scale` unset or 1 (the game scales the cloth's colliders by the model's own size).
+- **Scale 1 (known to work).** A body with cloth or chains is known to work with `Scale` unset or 1; other scales warn and load as asked (the game scales cloth colliders by the model's own size, not by body scale).
 - **On, not yet confirmed in a game** (since 0.2.0-dev.31): the cook writes them with no switch; guided check `16e-cc16e` is still open. Should a
   release hold the cook features again, the cook writes them only with `"experimental": ["modelcook.cloth"]` (and `"modelcook.chains2"`) in
   `assets/cook.json`, and a mod with such a body logs one warning (`Blocks.Warnings`) while the game reports the row held.
-- **Chains need the body's own skeleton**, and no clip of it may animate a swinging joint; a cloth vertex may not be weighted to one.
+- **Chains need the body's own skeleton**; clips animating a swinging joint, cloth vertices weighted to a swinging joint, and tuning values outside the known-to-work ranges warn and cook as asked.
 - A game NPC body keeps its own physics (`Cloth` and `Chains` are refused there: "a game body has its own").
   Authored roster bodies have a separate [boot-publication contract](#authored-roster-bodies-and-motions); authoring
   cloth or chains is not evidence that the roster body can yet be built or rendered.
@@ -395,7 +467,8 @@ Behaviour = Behaviours.None with
 ```
 
 Then a candidate is seen only when `Queries.VoxelLineOfSight` ([services/queries.md](../services/queries.md)) says
-the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear. Terrain and building voxels
+the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear (offsets outside ±32 m warn,
+and voxel rays still stop at 256 m). Terrain and building voxels
 block it; props and other creatures do not. A candidate whose line could not be checked (the area is not loaded, the
 step's shared ray budget is used up, `queries.line_of_sight` is off) is **not seen**: a brain that asked for walls never
 gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `Occluded`, `NotLoaded`,
@@ -404,7 +477,7 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (how far from its home it chases a target: [The leash](npc-ai.md#the-leash)), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (how far from its home it chases a target: [The leash](npc-ai.md#the-leash); `Sight`, `Aggro`, and `Leash` are known to work up to 1,000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his
@@ -494,6 +567,71 @@ villagers do (the body's own when not set).
 
 A `quests/*.json` of the mod's own that names the same NPC wins over both. Players need the mod.
 
+### A workshop, profession label, and preview model of its own (since 1.0)
+
+Set `OwnWorkshop = true` (`"ownWorkshop": true` in `blocks/*.json`) on `RosterBlock` to give a cloned villager a crafting workshop and menu of its own, leaving the base NPC (such as the Fisher) unchanged. Put the villager in `blocks/*.json` with `"clients": "mod"` in `kiln.mod.json` so it is active on the first start on both dedicated servers and clients:
+
+```jsonc
+{
+  "format": 1,
+  "npcs": {
+    "baker": {
+      "name": "Bram",
+      "body": "fisher",
+      "roster": {
+        "ownWorkshop": true,
+        "profession": { "en": "Baker", "de": "Bäcker" },
+        "menu": { "like": "kitchen" },
+        "previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"
+      }
+    }
+  },
+  "items": {
+    "sourdough": {
+      "name": "Sourdough Loaf",
+      "recipe": { "station": "baker", "needs": { "Material_T1_Plant_Fibre": 2 } }
+    }
+  }
+}
+```
+
+The same shape works in C# (written to the data folder for the next start):
+
+```csharp
+var baker = Blocks.Define("baker", new NpcBlock
+{
+    Name = "Bram",
+    Body = Bodies.Fisher,
+    Roster = new RosterBlock
+    {
+        OwnWorkshop = true,
+        Profession = UiText.Of(("en", "Baker"), ("de", "Bäcker")),
+        Menu = new MenuBlock { Like = StationKind.Kitchen },
+        PreviewModel = "item:NPC_Townsfolk_Male_Villager_01_Blacksmith",
+    },
+});
+Blocks.Define("sourdough", new ItemBlock
+{
+    Name = "Sourdough Loaf",
+    Recipe = new RecipeBlock
+    {
+        Station = baker,                          // handle or "baker" (cross-mod: "my-mod:baker"); instant, no Seconds needed
+        Needs = { ["Material_T1_Plant_Fibre"] = 2 },
+    },
+});
+```
+
+Any item, tool (such as a glider), weapon, shield, or armor block can point `Recipe.Station` at the villager by handle or name (`"baker"`, or `"my-mod:baker"` from another mod). That one `OwnWorkshop` field does all three steps: gives the villager its own deterministic workshop and client crafting menu (marked as an NPC workshop with the summon tool's portrait and profession label so craftsman requirements work), updates the villager's roster entry, and points the cloned villager's crafting interaction at that workshop.
+
+- **Profession label (`RosterBlock.Profession`):** localized like `UiText` (a plain string or `{ "en": "...", "de": "..." }`). Omitting it with `OwnWorkshop = true` defaults to the villager's own localized name so it never shows the base body's label (`"Fisher"`).
+- **Menu tabs (`RosterBlock.Menu`):** borrows tabs and icons from a game menu (`MenuBlock.Like`, or any game workshop id via `MenuBlock.Workshop`, defaulting to the body's workshop), or defines custom tabs with `MenuBlock.Tabs` (recipes named by `RecipeBlock.MenuKey`) and run-time overlays via `StationMenus.DefineForNpc` / `StationMenus.LayersForNpc` (`StationMenus.Find` reads both station and villager layers).
+- **Vendor wares (`NpcBlock.Vendor`):** when `VendorBlock.Workshop` is omitted and `RosterBlock.OwnWorkshop` is `true`, vendor wares register at the villager's own workshop instead of the base body's.
+- **Sharing a game workshop (`RosterBlock.Workshop`):** pass an existing non-zero game `"0x…"` id (mutually exclusive with `OwnWorkshop = true`) to share that workshop as before.
+- **Placement preview model (`RosterBlock.PreviewModel`):** sets the summon tool's placement ghost (`equipment.cursorModel` / `equipment.cursorSkinnedModel`) to `"item:<name>"`, `"item:<name>.<field>"`, a model GUID, or a `.glb`/`.gltf` file in the mod's folder (`kiln cook` picks up `.glb`/`.gltf` paths from `blocks/*.json` automatically).
+- **Reads:** `NpcHandle` exposes `HasOwnWorkshop`, `WorkshopId`, `WorkshopGuid`, `Profession`, `ProfessionDisplayName` (never null or empty), `ProfessionDisplayNameIn(language)`, `WorkshopLabelTag`, and `PreviewModel`. At runtime, `Knowledge.Npcs` exposes `Workshop`, `WorkshopLabelTag`, `WorkshopLabel`, `WorkshopLabelSource`, and `WorkshopLabelIn(language)`.
+- **Players without the mod and saves without the mod:** an NPC block requires `clients: mod` (every player's game builds roster entries and cloned templates at start). Removing the mod from a save leaves the villager with no stand-in (Kiln backs up the world before first save and logs the missing villager; crafted items and summon tools in inventories get item placeholders and restore when the mod returns); a manual station with `OwnWorkshop` keeps a stand-in built from its vanilla starter template.
+- **Not yet tried in a running game:** villager own workshops, localized profession labels in the Survivors list and Summoning Staff tooltip, craftsman-missing recipe tooltips, and placement preview ghosts are verified by static client/server analysis and automated boot-build/host tests, and have not yet been checked in a live client or dedicated server.
+
 ### A combat body for one villager
 
 Set `combat` on the NPC to give just that clone the ability to fight. This example leaves the original
@@ -515,7 +653,8 @@ An empty `"combat": {}` uses the companion brain and sword and shield. The
 [brain and styles](../services/villager-bodies.md#which-villagers-can-fight) are the same as on a
 `VillagerCombatBlock`. The clone stays a civilian until a mod [orders it](../services/villager-combat.md).
 
-Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
+Use a game villager such as `Bodies.Villager` or `Bodies.Fisher`. Since 1.0, you can also use one of
+[the eight crafters](../services/villager-moves.md#the-eight-crafters), for example `"body": { "template": "NPC_Workshop_Blacksmith01" }`.
 An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
 has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
 

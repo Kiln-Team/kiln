@@ -189,7 +189,7 @@ fn declared(manifest: &KilnManifest, kind: ModKind) -> Option<Declared> {
 }
 
 fn newer_helps(range: &VersionRange, has: &SemVersion) -> bool {
-    semver::update_helps(range, has, crate::VERSION, |v| range.satisfies_kiln(v))
+    semver::update_helps(range, has, crate::version(), |v| range.satisfies_kiln(v))
 }
 
 fn older_only(range: &VersionRange, has: &SemVersion) -> bool {

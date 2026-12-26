@@ -47,10 +47,10 @@ void table() {
         check(std::string(v.id).rfind("game:", 0) == 0, std::string(v.id) + ": ids are creatures registry ids, game:<template name>");
         check(std::string(v.guid).size() == 36, std::string(v.id) + ": a template GUID");
     }
-    check(n == 39, "phase 1 is the 39 villager templates on the player's skeleton (graph 402df515)");
+    check(n == 58, "39 player-skeleton templates and 19 using the eight crafters' graphs");
     check(find_villager(kGunther) && std::string(find_villager(kGunther)->guid) == kGuntherGuid, "Gunther by his id");
     check(find_villager("game:Townsfolk_Male_villager_01_GuntherGaleforth") != nullptr, "ids are matched without case");
-    check(find_villager("game:npc_workshop_blacksmith01") == nullptr, "a crafter is not a phase-1 villager");
+    check(find_villager("game:npc_workshop_blacksmith01") != nullptr, "a crafter by id");
 }
 
 void parsing() {
@@ -72,12 +72,16 @@ void parsing() {
     check(has(refused({{"villagers", kGunther}}), "a list"), "villagers is a list");
     check(has(refused({{"villagers", {kGunther, kGunther}}}), "twice"), "a villager named twice");
     check(has(refused({{"villagers", {"game:nobody"}}}), "game:nobody"), "an unknown villager is named");
-    check(has(refused({{"villagers", {"game:npc_workshop_blacksmith01"}}}), "skeleton of their own"), "a crafter: phase 2");
+    for (const auto& v : kVillagers) {
+        std::string why;
+        check(parse({{"villagers", {v.id}}, {"styles", {"unarmed", "swordAndShield", "hammer", "dualDaggers", "greatsword"}}}, &b, &why),
+              std::string("all combat styles on ") + v.id);
+    }
     check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "an absent Kiln NPC block");
     Clones clones;
     check(add_clone(clones, "legends:gunther", "NPC_Workshop_Fisher_Trader"), "a game villager block");
     check(add_clone(clones, "legends:byguid", "e7666cd3-e530-4f9d-9586-519e4ab969dc"), "a game villager block by GUID");
-    check(!add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
+    check(add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
     check(!add_clone(clones, "legends:bad,block", "NPC_Workshop_Fisher_Trader"), "no ambiguous outcome ids");
     std::string err;
     check(parse({{"villagers", {"legends:gunther","legends:byguid","game:npc_workshop_fisher_trader"}}}, &b, &err, &clones) &&
@@ -109,6 +113,11 @@ void patching() {
                           "DamageMod", "Strength", "Dexterity", "Intelligence", "HealthBar"})
         check(copy.contains(c) && copy[c] == kCompanion, std::string(c) + " comes from the companion's template");
     check(copy.contains("HitReactionBehavior") && copy["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions");
+    check(copy.contains("RangedWeapon") && copy["RangedWeapon"] == kPlayerGuid &&
+              p.at("set").at("RangedWeapon.shallPlayerTurnTowardsTarget") == true,
+          "combat bodies aim the game's projectile at SelectedTargets");
+    check(!copy.contains("PlayerInput") && !copy.contains("ServerCursor") && !copy.contains("NetworkRangedWeapon"),
+          "no player input, cursor or new network component");
     for (const char* c : {"RandomLoot", "RandomLootContainer", "ExperienceSource", "FallDamage", "Oxygen", "OxygenState", "SpawnTime", "Faction",
                           "ColliderResourceComponent", "CurrentTransform", "LifeTime", "PacifiedState"})
         check(!copy.contains(c), std::string("no ") + c + ": no loot, no XP, no falls or drowning; his own colliders and side stay");
@@ -119,8 +128,12 @@ void patching() {
     check(member(p, "addComponents") == json({"EnemySettings"}) && !copy.contains("EnemySettings"), "an EnemySettings of his own, zeroed");
     for (const auto& [path, value] : member(p, "set").items()) check(path.rfind("EnemySettings", 0) != 0, "the body sets no chase leash itself: " + path);
     const json& set = member(p, "set");
-    check(set["Enemy01BehaviorState.enabledFeatures"] == json({"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run"}),
-          "no roaming, investigate, flee, alarm, taunt, prowl or interaction; and no Combat: a mod's order turns it on for him alone");
+    check(set["Enemy01BehaviorState.enabledFeatures"] == json({"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run", "Investigate"}),
+          "Investigate stays on so hits from outside the 90-degree cone turn him toward the attacker (Awareness stays off); no roaming, flee, alarm, taunt, prowl or interaction, and no Combat until a mod's order");
+    check(set["Enemy01BehaviorState.investigateSetup.useSuspiciousSequence"] == false,
+          "no suspicious sequence in Investigate (skips sub-state 1, uses PathWalker and Turn_* states present in graph 402df515)");
+    check(set["Enemy01BehaviorState.awarenessSetup.checkFriendHitDistance"] == 0,
+          "friend hits do not set Investigate's urgent flag while Awareness is off");
     check(set["Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration"] == false, "the enemy brain never destroys him after a death");
     check(set["Enemy01BehaviorState.guardSetup.canGuardPlayer"] == false, "no \"guard me\"");
     check(set["Enemy01BehaviorState.dodgingSetup.isEnabled"] == false && set["Enemy01BehaviorState.flankingSetup.isEnabled"] == false,

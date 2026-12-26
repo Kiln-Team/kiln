@@ -547,7 +547,25 @@ public sealed unsafe partial class UiDraw
         }
     }
 
-    /// <summary>Position and size of the current window in pixels.</summary>
+    /// <summary>Position and size of the window being drawn, in pixels, also inside a child region: inside
+    /// <c>UiKit.BeginBody</c>, <see cref="BeginChild"/> or a scrolling table it is the window around it, where
+    /// <see cref="WindowRect"/> gives the region. A popup is its own window. (0, 0, 0, 0) without the game's UI; on a
+    /// kiln-ui before 1.0 it is <see cref="WindowRect"/>. Since 1.0.</summary>
+    public (float X, float Y, float Width, float Height) OuterWindowRect
+    {
+        get
+        {
+            if (!UiNative.HasGameUi) return (0, 0, 0, 0);
+            var f = UiNative.OuterRectSlot;
+            if (f == null) return WindowRect;
+            float x = 0, y = 0, w = 0, h = 0;
+            f(&x, &y, &w, &h);
+            return (x, y, w, h);
+        }
+    }
+
+    /// <summary>Position and size of the current window in pixels. Inside a child region (<c>UiKit.BeginBody</c>,
+    /// <see cref="BeginChild"/>) it is the region's; <see cref="OuterWindowRect"/> is the window's.</summary>
     public (float X, float Y, float Width, float Height) WindowRect
     {
         get
@@ -994,8 +1012,25 @@ public sealed partial class UiWindow : IDisposable
             if (value) Placer.Opened();  // before _open: the render thread's first frame of this open is always its appearing one
             _open = value;
             UiEngine.Recount();
+            if (!value) EndShare();
         }
     }
+
+    // The input share tied to this window (GameInputShareOptions.Window): it ends when the window closes or goes.
+    private GameInputShare? _share;
+    internal GameInputShare? InputShare => Volatile.Read(ref _share);
+
+    internal void Attach(GameInputShare share)
+    {
+        var was = Interlocked.Exchange(ref _share, share);
+        if (was != null && !ReferenceEquals(was, share)) was.Dispose();  // one share a window
+        if (!share.Active) Detach(share);                               // ended while it was taken
+        else if (Disposed || !_open) share.Dispose();                   // closed while it was taken
+    }
+
+    internal void Detach(GameInputShare share) => Interlocked.CompareExchange(ref _share, null, share);
+
+    internal void EndShare() => Volatile.Read(ref _share)?.Dispose();
 
     /// <summary>Opens the window (<see cref="Open"/> = true).</summary>
     public void Show() => Open = true;
@@ -1049,6 +1084,7 @@ public sealed partial class UiWindow : IDisposable
         if (_open == open) return;
         _open = open;
         UiEngine.Recount();
+        if (!open) EndShare();
     }
 }
 

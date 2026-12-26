@@ -147,7 +147,7 @@
       "type": "object",
       "required": ["op"],
       "properties": {
-        "op": { "enum": ["model", "visual", "worn"], "x-kiln-message": "modelcook steps are \"model\", \"visual\" or \"worn\" (a sound step needs \"tool\": \"soundcook\")" },
+        "op": { "enum": ["model", "visual", "worn", "region", "boneSet", "boneClip"], "x-kiln-message": "modelcook steps are \"model\", \"visual\", \"worn\", \"region\", \"boneSet\" or \"boneClip\" (a sound step needs \"tool\": \"soundcook\")" },
         "tool": { "$ref": "#/$defs/stepTool" }
       },
       "allOf": [
@@ -160,11 +160,12 @@
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "gltf": { "$ref": "#/$defs/path" },
-              "lods": { "type": "array", "items": { "$ref": "#/$defs/path" }, "description": "Coarser files, coarsest last. The cook refuses more than 8 LODs: no game model has more." },
+              "lods": { "type": "array", "items": { "$ref": "#/$defs/path" }, "description": "Coarser files, coarsest last. Up to 8 LODs are known to work; the cook warns above 8." },
               "pixelSizes": { "type": "array", "items": { "type": "number", "minimum": 0 }, "description": "One per LOD: 0 first, then rising." },
               "base": { "type": "string", "x-kiln-cook-base": "keen::RenderModel", "description": "A game model: the default materials. Optional when material, materialMap or materials is given." },
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
               "attach": { "$ref": "#/$defs/attach" },
+              "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0, "description": "Stored in the model; only cloth uses it. Default: the base's or game skeleton's value, else 1. It doesn't resize the model." },
               "bounds": {
                 "type": "object",
@@ -201,10 +202,46 @@
               "attach": { "$ref": "#/$defs/attach" },
               "materials": { "type": "object", "additionalProperties": { "$ref": "#/$defs/materialRef" }, "description": "glTF material name, or \"*\" for every one -> a game material, or a material block of this mod by name. One it leaves out becomes a block of its own." },
               "skeleton": { "type": "string", "minLength": 1, "description": "Default @player." },
+              "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0 }
             },
             "x-kiln-unknownKeys": "warning",
             "x-kiln-unknownKeysMessage": "unknown key in a worn step (modelcook ignores it)"
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "boneSet" } }, "required": ["op"] },
+          "then": {
+            "description": "Bones of the mod's own on the player's skeleton, for a set written in code. A \"boneSets\" entry of a blocks/*.json needs no step. <out>/<name>.kbones.",
+            "required": ["name", "model"],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The set's name: mod:name in the game." },
+              "model": { "$ref": "#/$defs/modPath", "description": "The glTF file: the player's 102 bones and the mod's own below them." },
+              "swing": { "type": "array", "items": { "type": "object" }, "description": "Lines of the set's own bones that swing by themselves, each as physics.json writes a chain." },
+              "was": { "type": "string", "description": "The set's former name, after a rename." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a boneSet step (modelcook ignores it)"
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "boneClip" } }, "required": ["op"] },
+          "then": {
+            "description": "A clip for the player's bones or a bone set's, from one animation of a glTF. A \"boneClips\" entry of a blocks/*.json needs no step. <out>/<name>.kbclip.",
+            "required": ["name", "gltf"],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The clip's name: mod:name in the game." },
+              "gltf": { "$ref": "#/$defs/modPath", "description": "The animated glTF file, made from `kiln skeleton player` (with the set's bones for a set)." },
+              "animation": { "type": "string", "minLength": 1, "description": "Which animation, when the file has several." },
+              "set": { "type": "string", "minLength": 1, "description": "The bone set whose bones it moves: a name under \"boneSets\"." },
+              "bones": { "oneOf": [ { "type": "array", "items": { "type": "string" } }, { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } } ], "description": "The bones and groups it moves, each 1 or with a weight. Left out: every bone the animation moves." },
+              "keepsDirection": { "type": "array", "items": { "type": "string" }, "description": "Bones of the player's that keep the direction the game gave them." },
+              "loop": { "type": "boolean", "description": "Default true." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a boneClip step (modelcook ignores it)"
           }
         },
         {
@@ -223,6 +260,39 @@
             "x-kiln-unknownKeys": "warning",
             "x-kiln-unknownKeysMessage": "unknown key in a visual step (modelcook ignores it)"
           }
+        },
+        {
+          "if": { "properties": { "op": { "const": "region" } }, "required": ["op"] },
+          "then": {
+            "description": "A region of the player's body that a mod can hide: for every game model of the slot `of`, the skin that closes the part, as <out>/<model guid>.<shape guid>.region, made on the player's computer from their game's files. A \"bodyRegions\" block in blocks/*.json needs no step. Since 0.2.0-dev.33.34, not yet seen in a real game.",
+            "required": ["name", "of"],
+            "anyOf": [ { "required": ["volumes"] }, { "required": ["model"] }, { "required": ["bone"] } ],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "minLength": 1, "description": "The region's name, as a look's hidesRegions has it." },
+              "of": {
+                "type": "string", "x-kiln-caseInsensitive": true, "description": "The body part slot whose models the region is cut from.",
+                "enum": ["Head", "Hair", "EyeBrow", "Beard", "Neck", "Collar", "Chest", "Waist", "Crotch", "UpperArms", "LowerArms", "Hands", "UpperLegs", "LowerLegs", "Feet"]
+              },
+              "volumes": {
+                "type": "array", "minItems": 1,
+                "description": "Ellipsoids in the rest pose of `kiln skeleton player`: metres, y up, +z forward.",
+                "items": {
+                  "type": "object", "required": ["center", "radii"],
+                  "properties": {
+                    "center": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    "radii": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 3, "maxItems": 3 },
+                    "mirror": { "type": "boolean", "description": "Also the other side of the body (x negated)." }
+                  },
+                  "x-kiln-unknownKeys": "warning"
+                }
+              },
+              "model": { "$ref": "#/$defs/modPath", "description": "A closed glTF mesh in the same space: what is inside it." },
+              "bone": { "type": "string", "minLength": 1, "description": "A bone of the player, or a group of them (\"Head\", \"Legs\"): everything weighted at least half to it." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a region step (modelcook ignores it)"
+          }
         }
       ]
     },
@@ -233,6 +303,8 @@
         "comment": {},
         "animation": { "type": "string", "description": "The glTF animation's name. Default: the clip's key. Not with \"from\"." },
         "from": { "type": "string", "minLength": 1, "description": "Rework a clip instead of sampling glTF: @input (one of the game's clips, an input of type keen::JointAnimation) or the key of a clip an earlier entry or step made. The operations run in this order, whatever the order of the keys: trim, reverse, speed, mirror, blend, offset." },
+        "fromSkeleton": { "type": "string", "minLength": 1, "description": "The skeleton \"from\" was made for, when it is not the step's: @input (keen::ModelHierarchyResource) or an earlier skeleton step. The operations run on it, then the clip is moved onto the step's skeleton." },
+        "retarget": { "$ref": "#/$defs/animRetarget", "description": "With \"fromSkeleton\": how the two skeletons pair (map, byName, translate, scale). Between two game skeletons, joints pair by their stored names." },
         "trim": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[start, end]: keeps that span, in seconds of the source." },
         "reverse": { "type": "boolean", "description": "Plays it backwards." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "The length divided by this (2 plays twice as fast), sampled again at 60 frames a second." },
@@ -433,10 +505,11 @@
         {
           "if": { "properties": { "op": { "const": "graph" } }, "required": ["op"] },
           "then": {
-            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves.",
+            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.33, \"from\" and \"add\": one of the game's graphs with states of yours added.",
             "required": ["name", "skeleton"],
-            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["furniture"] } ],
-            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] } ] },
+            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["furniture"] }, { "required": ["from", "add"] } ],
+            "dependentRequired": { "from": ["add"], "add": ["from"] },
+            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] }, { "required": ["from", "furniture"] } ] },
             "allOf": [ { "not": { "required": ["furniture"], "anyOf": [ { "required": ["states"] }, { "required": ["entry"] }, { "required": ["raw"] }, { "required": ["flightRoles"] }, { "required": ["feet"] } ] },
                          "x-kiln-message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet" },
                        { "not": { "required": ["furniture", "layers"], "properties": { "layers": { "type": "array", "contains": { "type": "object", "required": ["states"] } } } },
@@ -451,6 +524,26 @@
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
               "furniture": { "$ref": "#/$defs/furniture" },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, furniture, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
+              "add": {
+                "type": "object",
+                "minProperties": 1,
+                "description": "With \"from\": new state name -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.33.",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["like", "clip"],
+                  "properties": {
+                    "comment": {},
+                    "like": { "type": "string", "minLength": 1, "description": "A state of the graph, \"State\", \"Machine/State\" or \"Machine/State#2\" as animcook.py graph-states lists them: yours is asked for by its own id the way that one is, from the states that one is entered from, and goes on the way it does." },
+                    "clip": { "type": "string", "minLength": 1, "description": "A clip an earlier step of this recipe made, or an input of type keen::JointAnimation." },
+                    "blendIn": { "type": "number", "minimum": 0, "description": "Seconds faded into the state. Default: the other state's; 0 with sync." },
+                    "loop": { "type": "boolean", "description": "Default: the clip's." },
+                    "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Default: the other state's." },
+                    "sync": { "type": "boolean", "default": false, "description": "Takes over the place in the stride: begins as far through its clip as the state before it was. While the two are faded neither moves on." }
+                  },
+                  "additionalProperties": false
+                }
+              },
               "feet": {
                 "type": "object",
                 "description": "The game's own foot solver on the graph, and the legs it needs: kiln-blocks.schema.json's animationFeet, where each setting is listed. Not for a raw graph. Since 0.2.0-dev.33.28.",
@@ -496,7 +589,7 @@
                     "id": { "type": "string", "description": "A given state id: a GUID or 0x<hash>. Default: follows from the mod and the state's name." },
                     "blendIn": { "type": "number", "minimum": 0, "default": 0.2 },
                     "blendCurve": { "enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "default": "Linear", "description": "How the weight of the fade into this state goes over blendIn." },
-                    "sync": { "type": "boolean", "default": false, "description": "Begins as far through its clip as the state before it was." },
+                    "sync": { "type": "boolean", "default": false, "description": "Takes over the place in the stride: begins as far through its clip as the state before it was. While the two are faded neither moves on, so use it with blendIn 0 or very short (under about 0.1)." },
                     "restart": { "type": "boolean", "default": true },
                     "timed": { "type": "boolean", "default": false, "description": "The server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or root motion." },
                     "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends." },
@@ -559,7 +652,7 @@
             { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
           ]
         },
-        "blend": { "type": "number", "minimum": 0, "maximum": 60, "default": 0.3, "description": "Seconds one clip fades into the next." }
+        "blend": { "type": "number", "minimum": 0, "default": 0.3, "description": "Seconds one clip fades into the next. Tested up to 60 s; larger warns." }
       },
       "additionalProperties": false
     },
@@ -718,12 +811,14 @@
     },
     "anchor": {
       "type": "object",
-      "description": "{\"native\": \"getSelf\", \"nth\": 0, \"section\": \"code\"}, {\"pc\": 13}, or {\"label\": \"start\"|\"end\"}.",
+      "description": "{\"native\": \"getSelf\", \"nth\": 0, \"section\": \"code\"}, {\"pc\": 13}, {\"pc\": 120, \"to\": 125} (or {\"from\": 120, \"to\": 125}, inclusive base pc range), or {\"label\": \"start\"|\"end\"|\"<name>\"}.",
       "properties": {
         "native": { "type": "string" },
         "nth": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "const": "all" }] },
         "pc": { "type": "integer", "minimum": 0 },
-        "label": { "enum": ["start", "end"] },
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "label": { "type": "string", "minLength": 1 },
         "section": { "enum": ["code", "shutdown"] }
       },
       "minProperties": 1
@@ -736,13 +831,14 @@
     },
     "edit": {
       "type": "object",
-      "description": "tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, streams, stack.",
+      "description": "tools/impact/impact/patch.py: set, config, var, swap, label, insert, replace, remove, streams, stack.",
       "properties": {
         "comment": {},
         "set": { "type": "string" }, "value": {},
         "config": { "type": "string" }, "id": {},
         "var": { "type": "string" },
         "swap": { "type": "string" }, "with": { "type": "string" }, "nth": {}, "section": { "enum": ["code", "shutdown"] },
+        "label": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$" }, "at": { "$ref": "#/$defs/anchor" }, "pc": { "type": "integer", "minimum": 0 },
         "insert": { "$ref": "#/$defs/code" }, "before": { "$ref": "#/$defs/anchor" }, "after": { "$ref": "#/$defs/anchor" },
         "replace": { "$ref": "#/$defs/anchor" }, "code": { "$ref": "#/$defs/code" },
         "remove": { "$ref": "#/$defs/anchor" },
@@ -751,10 +847,11 @@
       },
       "anyOf": [
         { "required": ["set", "value"] }, { "required": ["config"] }, { "required": ["var"] }, { "required": ["swap", "with"] },
+        { "required": ["label"], "anyOf": [{ "required": ["at"] }, { "required": ["pc"] }] },
         { "required": ["insert"], "anyOf": [{ "required": ["before"] }, { "required": ["after"] }] },
         { "required": ["replace", "code"] }, { "required": ["remove"] }, { "required": ["streams"] }, { "required": ["stack"] }
       ],
-      "x-kiln-message": "an edit is one of {set, value}, {config}, {var}, {swap, with}, {insert, before|after}, {replace, code}, {remove}, {streams}, {stack}",
+      "x-kiln-message": "an edit is one of {set, value}, {config}, {var}, {swap, with}, {label, at|pc}, {insert, before|after}, {replace, code}, {remove}, {streams}, {stack}",
       "x-kiln-unknownKeys": "warning"
     },
     "impact": {

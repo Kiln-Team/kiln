@@ -112,6 +112,7 @@ export interface GiveResult {
   requested: number;
   stacks: number;
   status: string;
+  message?: string;
 }
 export interface ItemHit {
   id: number;
@@ -336,6 +337,8 @@ export interface ConfigEntry {
   /** `[Personal("why")]` (server-locked settings): the author's hint that this is the player's own choice (null/absent:
    *  none; "": no reason given). Only a hint. */
   personal?: string | null;
+  /** `[Personal(ServerReads = true)]`: the player's game sends this setting's value to the server it joins. */
+  serverReads?: boolean;
 }
 export interface ConfigFile {
   id: string;

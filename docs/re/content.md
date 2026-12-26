@@ -256,12 +256,17 @@ docs/kiln/services/content.md "New items and recipes".
 - `workshop::WorkshopRegistry`: a game hash map at `+0x40` (bits `+0x48`, capacity `+0x50`, keys `+0x68`, values `+0x80`,
   count `+0x94`) of inline `keen::WorkshopResource` records (0x38 B). **[rt]** lab server 26430253: capacity 256, 51
   records; Kiln's records go in at 52.. and the server runs on.
-- `unlocked_recipes_ui` (`0x31b730`) skips a recipe whose workshop has no registry record; with one, the recipe goes into a
-  per-workshop list in a growable map (`+0x2240`, `0x2febb0`).
-- So kiln.content gives a station's own workshop a registry record (a copy of its menu workshop's, named after the station's
-  item) and an entry of its own in the menu configuration's workshops and trees (copied arrays; the tree takes the tabs and
-  subcategories of the menu workshop that its recipes are placed in), and the station's template points
-  `CraftingInteraction.workshopId` at it.
+- `unlocked_recipes_ui` (`0x31b730`; `0x31fafb..0x31fd40` on client `27410447`) skips a recipe whose workshop has no
+  registry record; with one, `ignoreInJournalUi` (`+0x01`) separates journal-visible workshops (`+0x60`) from ignored
+  ones (`+0xb8`, suppressing "new" journal badges for mod workshops that have no journal page), and when `isNpc` (`+0x00`)
+  is set it scans `NpcRegistry::GetAll` for a non-assistant matching `npc.workshopId == wid` and evaluates its
+  `unlockRequirement`. Recipe requirement tooltips (`0xd02c0c..0xd034c9` on client `27410447`) draw `WorkshopResource.item`
+  (`+0x1c`) and format the craftsman-missing text with `WorkshopResource.name` (`+0x18`). Server `WorkshopRegistry::Find`
+  (`0x942750` on server `27410843`) has zero callers.
+- So kiln.content gives a station's or villager's own workshop a client registry record (a copy of its menu workshop's,
+  with `isNpc = 1` for NPC workshops, `ignoreInJournalUi = 1`, `item`/`itemRef` from `stationItem`, and `name` from
+  `workshopNameTag` or `stationItem`'s name) and an entry of its own in the menu configuration's workshops and trees, and
+  the template points `CraftingInteraction.workshopId` (and `Crafting.workshopId`) at it.
 - "Special item acquired!" (`hudStrings.messages.specialLootAcquired`, FbUiBundle `+0x4380`): the pickup notice
   (`0xc22c80`) shows it for an item with item tag `dbb7fc02-04c8-43ad-acc3-0fa22233d71d` (`0xd53370` walks
   `ItemInfo.tags`, `+0x5e0`) when the stack's flag at `+0x39` is set, and for a Legendary weapon or gem. 151 game items
@@ -484,6 +489,15 @@ Lane research-loot-rolls (12-07), the disassembly of `0x1ab520`, `0x16ccb0`, `0x
   never reads it (the kill does, docs/re/creatures.md 6), and the lab confirmed it (Lab 2 above); `loot.slotsCap` on storage and creatures reads
   `InventorySetup.availableSlotCount` (read-only; a creature template has none, so it reads null there). Kiln refuses nothing about a
   minimum above the cap (mechanism, not policy); `kiln lint` KL409 points at an absolute minimum or floor above 8.
+
+**Emptying or refreshing a placed container (server 27410843, static).** `random_loot_on_interaction` 0x1ae7c0 asks
+0x16f460 for the loot version of the container's node (`SceneLootNodeId.id`, else `RandomLootContainer.parentNodeId`): one
+byte; node 0 answers version 1 without a lookup, an unknown node or a system not ready refuses. It goes on only when that
+version differs from `RandomLootContainer.spawnedLootVersion` (0x1aea73..0x1aea7a); the important items, the kept default
+stacks (`DefaultInventory.keepOnRandomLoot`, 0x19f040) and the random roll (0x1700c0) all come after that test. So a
+container with node 0 and `spawnedLootVersion` 1 never fills from it, and `DefaultInventory.applied` 1 stops
+`default_inventory`. Kiln's `PropLoot.None` writes exactly these; `PropLoot.Fresh` writes version 0 and a node. Not yet
+watched in a game.
 
 ### 8.4c What a container's drop table fills with: level, node and tier groups **[dis] [data] [refl]** (server 41bef056, build 27235125)
 kiln#244 (a level 50 enemy's fixed drops came out tier 1 at item level 5). Static analysis of the server exe (capstone over
@@ -822,7 +836,7 @@ Limits found by defining many blocks at once (whole lab mod set, server 26430253
 | Template clones | about 730 (12,269 game templates, table of 13,000); since 0.2.0-dev.33.29 about 4,100 on that build | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*`, so Kiln swaps in a 16,384-record block while it is still empty (docs/re/gamedata.md "Templates") | `the world's template table is full (16384 of 16384)` |
 | New items | 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the map has no room left (count 8192 of 16384)` |
 | New recipes | about 1,550 (4,096 at the load factor) | the same | `the map has no room left (count 4096 of 8192)` |
-| Recipes at one workshop | 512 in all | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
+| Recipes at one workshop | 512 in all; a mod that rewrites the loader's numbers makes the lists longer, and Kiln takes them from the running code (`native/services/recipe_list.h`) | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
 | Buff clones | 1,024 | Kiln's own: the buff collection's header is rebuilt for each clone defined while the world runs (once per turn at world load), so more costs near memory quadratically | `Kiln's buff collection is full (1024 clones)` |
 
 Items, weapons and armor use no template. A wand attack or a spell uses two, a station one, so templates run out first for spells, and a workshop's list for crafted gear.

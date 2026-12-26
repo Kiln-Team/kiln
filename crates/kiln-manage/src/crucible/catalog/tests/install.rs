@@ -159,7 +159,7 @@ fn a_version_for_an_older_kiln_is_said_to_be_that() {
     w.publish(New { api: "~0.2.70", ..new("beds", "1.0.0", &["bed"]) });
     for slug in ["lamps", "bells", "beds"] {
         let (view, plan) = w.view(slug, None);
-        assert!(view.row == Row::OlderKiln { has: crate::VERSION.into() } && plan.groups.is_empty(), "{slug}: {view:?}");
+        assert!(view.row == Row::OlderKiln { has: crate::version().into() } && plan.groups.is_empty(), "{slug}: {view:?}");
     }
     // a record that doesn't say it: the window does once the file is here
     w.publish(New { kiln: Some("<0.1"), unsaid: true, ..new("rugs", "1.0.0", &["rug"]) });

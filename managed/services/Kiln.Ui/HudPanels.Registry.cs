@@ -80,7 +80,7 @@ internal static partial class HudPanels
         {
             rect = panel.Geometry.Rect;
             scale = panel.Geometry.Scale;
-            visible = panel.IsVisible;
+            visible = panel.IsVisible && !GameHudPlayHide.ShouldHideKilnOverlay(_screen, MenuHost.None);
             arranging = _editor != null;
             frame = panel.Frame;
             return panel.NativeOwner != 0 && panel.Live && scale > 0 && frame == _frame;
@@ -422,12 +422,15 @@ internal static partial class HudPanels
     {
         lock (Gate)
         {
-            if (Entries.Count == 0) return [];
-            var boxes = new List<UiRect>();
+            if (Entries.Count == 0) return Array.Empty<UiRect>();
+            List<UiRect>? boxes = null;
             foreach (var p in Entries.Values)
-                if ((includeLines || p.Group == null) && p.Live && (p.IsVisible || p.PreviewDrawn))
-                    boxes.Add(p.Geometry.Rect);
-            return boxes;
+            {
+                if ((!includeLines && p.Group != null) || !p.Live || !(p.IsVisible || p.PreviewDrawn)) continue;
+                var rect = !p.PreviewDrawn && p.Occupied is { } occupied ? occupied : p.Geometry.Rect;
+                if (rect.Width > 0 && rect.Height > 0) (boxes ??= new List<UiRect>()).Add(rect);
+            }
+            return boxes ?? (IReadOnlyList<UiRect>)Array.Empty<UiRect>();
         }
     }
 }

@@ -33,7 +33,7 @@ public sealed unsafe class PlayerFlightTests
         public uint NextDriveResult = (uint)FlightResult.Accepted;
         public CreatureControlNative.FlightReadingReply NextReading;
         public CreatureControlNative.LandingCheckReply NextCheck;
-        public int ReadRc = CreatureControlNative.Ok;
+        public int ReadRc = CreatureControlNative.Ok, DriveRc = CreatureControlNative.Ok;
         public uint? PreResult, PreTakeOff, PreFlags;  // what read_flight found in the caller's struct
         public int Total => TakeOffCalls + DriveCalls + ReadCalls + CheckCalls + LandCalls + CancelCalls;
     }
@@ -57,7 +57,7 @@ public sealed unsafe class PlayerFlightTests
         _stub.DriveCalls++;
         _stub.LastVelocity = *v;
         *result = _stub.NextDriveResult;
-        return CreatureControlNative.Ok;
+        return _stub.DriveRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -168,10 +168,10 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(32, sizeof(CreatureControlNative.FlightBody));
         Assert.Equal(80, sizeof(CreatureControlNative.FlightTakeOffCommand));
         Assert.Equal(80, sizeof(CreatureControlNative.FlightContact));
-        Assert.Equal(104, sizeof(CreatureControlNative.FlightVelocityCommand));
+        Assert.Equal(136, sizeof(CreatureControlNative.FlightVelocityCommand));
         Assert.Equal(40, sizeof(CreatureControlNative.FlightLandingCommand));
         Assert.Equal(48, sizeof(CreatureControlNative.LandingCheckReply));
-        Assert.Equal(304, sizeof(CreatureControlNative.FlightReadingReply));
+        Assert.Equal(384, sizeof(CreatureControlNative.FlightReadingReply));
         Assert.Equal(152, sizeof(CreatureControlNative.LandingTable));
         Assert.Equal(200, sizeof(CreatureControlNative.PlayerFlightTable));
 
@@ -182,6 +182,8 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(60, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Look)));
         Assert.Equal(72, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Attitude)));
         Assert.Equal(88, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Pivot)));
+        Assert.Equal(104, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.Place)));
+        Assert.Equal(128, (int)Marshal.OffsetOf<CreatureControlNative.FlightVelocityCommand>(nameof(CreatureControlNative.FlightVelocityCommand.MaxSpeed)));
         Assert.Equal(16, (int)Marshal.OffsetOf<CreatureControlNative.FlightLandingCommand>(nameof(CreatureControlNative.FlightLandingCommand.Site)));
         Assert.Equal(40, (int)Marshal.OffsetOf<CreatureControlNative.LandingCheckReply>(nameof(CreatureControlNative.LandingCheckReply.Step)));
 
@@ -196,6 +198,10 @@ public sealed unsafe class PlayerFlightTests
             (nameof(CreatureControlNative.FlightReadingReply.Landing), 104), (nameof(CreatureControlNative.FlightReadingReply.LandingBroken), 152),
             (nameof(CreatureControlNative.FlightReadingReply.Attitude), 160), (nameof(CreatureControlNative.FlightReadingReply.Body), 176),
             (nameof(CreatureControlNative.FlightReadingReply.Contact), 208), (nameof(CreatureControlNative.FlightReadingReply.Pivot), 288),
+            (nameof(CreatureControlNative.FlightReadingReply.Ahead), 304), (nameof(CreatureControlNative.FlightReadingReply.AheadAttitude), 328),
+            (nameof(CreatureControlNative.FlightReadingReply.AheadSeconds), 344),
+            (nameof(CreatureControlNative.FlightReadingReply.Place), 352), (nameof(CreatureControlNative.FlightReadingReply.MaxSpeed), 376),
+            (nameof(CreatureControlNative.FlightReadingReply.Walk), 380),
         };
         foreach (var (field, at) in reading)
             Assert.Equal(at, (int)Marshal.OffsetOf<CreatureControlNative.FlightReadingReply>(field));
@@ -229,7 +235,9 @@ public sealed unsafe class PlayerFlightTests
         {
             ["KilnFlightReading.commandstep"] = "command_step", ["KilnFlightReading.takeoff"] = "take_off",
             ["KilnFlightReading.landingbroken"] = "landing_broken",
+            ["KilnFlightReading.aheadattitude"] = "ahead_attitude", ["KilnFlightReading.aheadseconds"] = "ahead_seconds",
             ["KilnFlightVelocity.velocity"] = "velocity_x", ["KilnFlightVelocity.look"] = "look_x",
+            ["KilnFlightVelocity.maxspeed"] = "max_mps", ["KilnFlightReading.maxspeed"] = "max_mps",
         };
 
         Compare<CreatureControlNative.FlightReadingReply>("KilnFlightReading");
@@ -430,7 +438,7 @@ public sealed unsafe class PlayerFlightTests
         {
             var velocity = new Vector3(90, -40, 3);
             Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(velocity, new Vector3(0, 0, 1))));
-            Assert.Equal(104u, _stub.LastVelocity.Size);
+            Assert.Equal(136u, _stub.LastVelocity.Size);
             Assert.Equal(0u, _stub.LastVelocity.Flags);
             Assert.Equal(velocity, _stub.LastVelocity.Velocity);
             Assert.Equal(new Vector3(0, 0, 1), _stub.LastVelocity.Look);
@@ -485,9 +493,74 @@ public sealed unsafe class PlayerFlightTests
 
             _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(-16, 16, 16) });
             Assert.Equal(new Vector3(-16, 16, 16), _stub.LastVelocity.Pivot);
-            foreach (var bad in new[] { new Vector3(0, 16.01f, 0), new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(0, 16.01f, 0) });
+            Assert.Equal(new Vector3(0, 16.01f, 0), _stub.LastVelocity.Pivot);
+            foreach (var bad in new[] { new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = bad }));
         });
+    });
+
+    [Fact]
+    public void A_place_goes_with_its_greatest_speed() => OnStub(kiln =>
+    {
+        kiln.Run(() =>
+        {
+            var place = new WorldPosition(5000.25, 31, -2);
+            var order = new FlightVelocity(default, Vector3.UnitX) { Place = place, MaxMetresPerSecond = 12 };
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
+            var sent = _stub.LastVelocity;
+            Assert.Equal((4u, 12f, Vector3.Zero), (sent.Flags, sent.MaxSpeed, sent.Velocity));
+            Assert.Equal((place.X, place.Y, place.Z), (sent.Place.X, sent.Place.Y, sent.Place.Z));
+
+            // without a speed there is none; an attitude and a pivot go along
+            _ = CreatureControl.DriveFlightVelocity(Authority,
+                order with { MaxMetresPerSecond = null, Attitude = Quaternion.Identity, Pivot = Vector3.UnitY });
+            Assert.Equal((7u, 0f, Vector3.UnitY), (_stub.LastVelocity.Flags, _stub.LastVelocity.MaxSpeed, _stub.LastVelocity.Pivot));
+
+            // a speed without a place limits nothing and isn't sent
+            _ = CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, default) { MaxMetresPerSecond = 3 });
+            Assert.Equal((0u, 0f), (_stub.LastVelocity.Flags, _stub.LastVelocity.MaxSpeed));
+
+            foreach (var bad in new[]
+            {
+                order with { MetresPerSecond = new Vector3(0, 0, 0.001f) }, order with { MaxMetresPerSecond = 0 },
+                order with { MaxMetresPerSecond = -1 }, order with { MaxMetresPerSecond = float.NaN },
+                order with { Place = new WorldPosition(double.NaN, 0, 0) },
+                order with { Place = new WorldPosition(0, 0, double.PositiveInfinity) },
+            })
+                Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, bad));
+        });
+    });
+
+    [Fact]
+    public void An_order_can_stay_on_the_ground() => OnStub(kiln =>
+    {
+        kiln.Run(() =>
+        {
+            var order = new FlightVelocity(new Vector3(3, 0, 1), Vector3.UnitX) { StayOnGround = true };
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Equal(8u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Attitude = Quaternion.Identity });
+            Assert.Equal(9u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority,
+                new FlightVelocity(default, Vector3.UnitX) { StayOnGround = true, Place = new WorldPosition(1, 2, 3), MaxMetresPerSecond = 4 });
+            Assert.Equal(12u, _stub.LastVelocity.Flags);
+
+            // A service from before the flag refuses it: the order isn't carried out, and nothing throws.
+            _stub.DriveRc = CreatureControlNative.InvalidArgument;
+            Assert.Equal(FlightResult.Unavailable, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { StayOnGround = false }));
+        });
+
+        foreach (var (sent, read) in new (uint, FlightWalk)[]
+                 {
+                     (0, FlightWalk.None), (1, FlightWalk.OnGround), (2, FlightWalk.ComingDown), (3, FlightWalk.Ledge),
+                     (4, FlightWalk.TooSteep), (5, FlightWalk.Water), (6, FlightWalk.Unknown), (99, FlightWalk.Unknown),
+                 })
+        {
+            _stub.NextReading = new CreatureControlNative.FlightReadingReply { Size = 384, Step = 7, Walk = sent };
+            kiln.Run(() => Assert.Equal(read, CreatureControl.ReadFlight(Authority).Walk));
+        }
     });
 
     private static Quaternion Sent(CreatureControlNative.FlightVelocityCommand c) =>
@@ -505,7 +578,16 @@ public sealed unsafe class PlayerFlightTests
             Landing = Check(1, flags: 1, x: 8, step: 75),
         };
         var tilted = Quaternion.CreateFromYawPitchRoll(0.3f, -0.6f, 0.9f);
-        _stub.NextReading = Tilted(_stub.NextReading, tilted);
+        var next = Tilted(_stub.NextReading, tilted);
+        var ahead = Quaternion.CreateFromYawPitchRoll(0.4f, -0.5f, 0.7f);
+        next.Flags |= CreatureControlNative.ReadingHasAhead;
+        next.Ahead = new() { X = 4.5, Y = 5, Z = 6 };
+        next.AheadSeconds = 0.05f;
+        next.Flags |= CreatureControlNative.ReadingHasPlace;
+        next.Place = new() { X = 7, Y = 8.5, Z = 9 };
+        next.MaxSpeed = 6;
+        (next.AheadAttitude[0], next.AheadAttitude[1], next.AheadAttitude[2], next.AheadAttitude[3]) = (ahead.X, ahead.Y, ahead.Z, ahead.W);
+        _stub.NextReading = next;
         var read = kiln.Run(() => CreatureControl.ReadFlight(Authority));
         Assert.Equal((uint)FlightResult.NotReady, _stub.PreResult);  // the caller's struct says nothing yes before the call
         Assert.Equal((uint)FlightResult.NotReady, _stub.PreTakeOff);
@@ -528,6 +610,11 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(new WorldPosition(8, 2, 3), read.Landing.Site);
         Assert.Equal(75ul, read.Landing.Step);
         Assert.Equal(tilted, read.Attitude);
+        Assert.Equal(new WorldPosition(4.5, 5, 6), read.PositionAhead);
+        Assert.Equal(ahead, read.AttitudeAhead);
+        Assert.Equal(0.05f, read.SecondsAhead);
+        Assert.Equal(new WorldPosition(7, 8.5, 9), read.Place);
+        Assert.Equal(6f, read.MaxMetresPerSecond);
         // what was read goes back into an order as it is
         var order = new FlightVelocity(read.Velocity, default) { Attitude = read.Attitude };
         Assert.Equal(FlightResult.Accepted, kiln.Run(() => CreatureControl.DriveFlightVelocity(Authority, order)));
@@ -549,6 +636,9 @@ public sealed unsafe class PlayerFlightTests
         });
         Assert.Equal((FlightPhase.Airborne, 7ul, 3f), (first.Phase, first.Step, first.Height));
         Assert.True(CreatureControl.InFlight(first));
+        // without the flag there is no place ahead, whatever the bytes say
+        Assert.Equal((null, null, 0f), (first.PositionAhead, first.AttitudeAhead, first.SecondsAhead));
+        Assert.Equal((null, null), (first.Place, first.MaxMetresPerSecond));
         Assert.Equal(0, garbage);
         Assert.Equal(default, failed);
     });
@@ -559,6 +649,8 @@ public sealed unsafe class PlayerFlightTests
     [InlineData(FlightPhase.Airborne, FlightResult.LandingAborted, 1ul, true)]
     [InlineData(FlightPhase.Landing, FlightResult.NotReady, 1ul, true)]
     [InlineData(FlightPhase.Falling, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Suspended, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Suspended, FlightResult.NotStarted, 1ul, false)]  // the engine flies it by itself
     [InlineData(FlightPhase.Airborne, FlightResult.NotStarted, 1ul, false)]  // the engine flies it by itself
     [InlineData(FlightPhase.Grounded, FlightResult.NotStarted, 1ul, false)]
     [InlineData(FlightPhase.TimedOut, FlightResult.NotReady, 1ul, false)]
@@ -567,6 +659,35 @@ public sealed unsafe class PlayerFlightTests
     public void A_flight_of_Kilns_is_under_way_only_between_its_take_off_and_its_touch_down(FlightPhase phase, FlightResult result,
         ulong step, bool under) =>
         Assert.Equal(under, CreatureControl.InFlight(new FlightReading { Phase = phase, Result = result, Step = step }));
+
+    [Fact]
+    public void Suspended_flight_marshals_phase_result_and_zero_velocity_and_preserves_33_28_callers() => OnStub(kiln =>
+    {
+        _stub.NextDriveResult = (uint)FlightResult.Accepted;
+        _stub.NextReading = new CreatureControlNative.FlightReadingReply
+        {
+            Phase = (uint)FlightPhase.Suspended,
+            Result = (uint)FlightResult.NotReady,
+            TakeOff = (uint)FlightResult.NotReady,
+            Step = 42,
+            CommandStep = 42,
+            Velocity = Vector3.Zero,
+            Commanded = Vector3.Zero,
+            Height = -1,
+            Flags = CreatureControlNative.ReadingVelocityDriven | CreatureControlNative.ReadingHasProfile,
+            Profile = new() { Horizontal = 20, Climb = 4, Acceleration = 12, Ceiling = float.PositiveInfinity },
+        };
+        var (drive, read) = kiln.Run(() => (
+            CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(20, 0, 0), Vector3.UnitX)),
+            CreatureControl.ReadFlight(Authority)));
+        // Old-style 0.2.0-dev.33.28-33.30 callers compare DriveFlightVelocity with Accepted; suspension is surfaced on ReadFlight.
+        Assert.Equal(FlightResult.Accepted, drive);
+        Assert.Equal(FlightPhase.Suspended, read.Phase);
+        Assert.Equal(FlightResult.NotReady, read.Result);
+        Assert.Equal(Vector3.Zero, read.Velocity);
+        Assert.Equal(Vector3.Zero, read.CommandedVelocity);
+        Assert.True(CreatureControl.InFlight(read));
+    });
 
     [Fact]
     public void A_reading_tells_the_body_and_the_last_contact() => OnStub(kiln =>
@@ -793,8 +914,8 @@ public sealed unsafe class PlayerFlightTests
             var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
             foreach (var wrong in new[]
             {
-                default, body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { Radius = float.NaN },
-                body with { From = new(0, 16.1f, 0) }, body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
+                default, body with { Radius = -0.1f }, body with { Radius = float.NaN }, body with { Radius = float.PositiveInfinity },
+                body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
             })
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wrong }));
             Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(float.NaN, 0, 0), default)));
@@ -809,6 +930,17 @@ public sealed unsafe class PlayerFlightTests
             Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)3 }));
         });
         Assert.Equal(0, _stub.Total);
+        // FlightBody values beyond the tested bounds (±16 m ends, 0.05..8 m radius) pass through with a warning (W17).
+        kiln.Run(() =>
+        {
+            var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
+            foreach (var wide in new[] { body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { From = new(0, 16.1f, 0) } })
+            {
+                Assert.Equal(FlightResult.Accepted, CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wide }).Result);
+                Assert.Equal(wide.Radius, _stub.LastTakeOff.Body.Radius);
+                Assert.Equal(wide.From, _stub.LastTakeOff.Body.From);
+            }
+        });
     });
 
     [Fact]
@@ -992,6 +1124,40 @@ public sealed unsafe class PlayerFlightTests
         _stub.NextState = State(FlightPhase.Landing, FlightResult.Accepted);  // what the service says once the stop is sent
         var state = kiln.Run(() => CreatureControl.CancelLanding(Authority));
         Assert.Equal((FlightPhase.Landing, FlightResult.NotReady), (state.Phase, state.Result));
+    });
+
+    [Fact]
+    public void Stale_landing_broken_is_not_re_reported_across_Airborne_Suspended_Airborne_while_Landing_Suspended_Airborne_keeps_it() => OnBroker((kiln, read) =>
+    {
+        var seen = new List<FlightPhaseChangedEvent>();
+        using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
+        _ = Leased(kiln);
+        kiln.Step(3);
+
+        // 1. Landing breaks off over water -> reported once as Landing -> Airborne (Water).
+        read(FlightPhase.Airborne, LandingRefusal.Pending);
+        read(FlightPhase.Landing, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Water);
+        // 2. Later while Airborne, native still retains f->broken = Water across Suspended -> Airborne:
+        //    must NOT re-report Water as a fresh broken landing!
+        read(FlightPhase.Suspended, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Water);
+        // 3. Entering Suspended directly from Landing and breaking off on resume: MUST report Blocked!
+        read(FlightPhase.Landing, LandingRefusal.Pending);
+        read(FlightPhase.Suspended, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Blocked);
+
+        var none = LandingRefusal.None;
+        Assert.Equal(new (FlightPhase, FlightPhase, LandingRefusal)[]
+        {
+            (FlightPhase.Airborne, FlightPhase.Landing, none),
+            (FlightPhase.Landing, FlightPhase.Airborne, LandingRefusal.Water),
+            (FlightPhase.Airborne, FlightPhase.Suspended, none),
+            (FlightPhase.Suspended, FlightPhase.Airborne, none),
+            (FlightPhase.Airborne, FlightPhase.Landing, none),
+            (FlightPhase.Landing, FlightPhase.Suspended, none),
+            (FlightPhase.Suspended, FlightPhase.Airborne, LandingRefusal.Blocked),
+        }, seen.Select(e => (e.Before, e.After, e.Refusal)));
     });
 
     [Fact]

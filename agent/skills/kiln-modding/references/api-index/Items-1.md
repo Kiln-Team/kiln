@@ -3,6 +3,16 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
 enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
+## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
+enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
+
+## ChestAccessCheck `1.0.0` — A server tick's answer about one chest.
+- `Allowed { get; } -> bool` — True only when all requested checks passed.
+- `Answer { get; } -> ChestAccessAnswer` — The answer to test in code.
+- `Chest { get; } -> EntityRef` — On success the storage owner for `Items.MoveChestItem`, otherwise `EntityRef.None`.
+- `DisplayName { get; } -> string` — The answer in words.
+- `Reason { get; } -> string` — The reason in words.
+
 ## ClientEquip `0.2.52` — One queued client equip (`ClientItems.Equip`).
 - `Cancel() -> bool` — Cancels the equip while it is still queued.
 - `From { get; } -> SlotId` — The source slot asked to equip.
@@ -320,6 +330,44 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
 - `Level { get; } -> int` — The equipped item's level, zero when unknown.
 
+## FishCaughtEvent `1.0.0` — A player's catch is about to be handed out: change `FishCaughtEvent.Count`, or cancel so that nothing is handed out.
+- `BaseCount { get; } -> int` — The game's own count: 1.
+- `Count { get; set; } -> int` — How many the player gets: the registry value and the rules applied, then yours.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; } -> ItemId` — The item caught.
+- `Kind { get; } -> FishingCatch` — A fish, a boot, or treasure.
+- `Player { get; } -> EntityId` — Who caught it.
+- `SpawnTable { get; } -> Guid` — The spawn table the catch was rolled from (the `game:table_*` entries of the `fishing` registry are these tables)...
+
+## Fishing `1.0.0` — How many items a catch gives.
+- `static Available { get; } -> bool` — True when catch rules and `FishCaughtEvent` work here: kiln.items found the game's catch handout on this build, can...
+- `static CatchRules() -> IReadOnlyList<FishingRuleInfo>` — Every catch rule in effect, of every mod.
+- `static SetCatchRule(FishingRule rule) -> FishingCatchRule` — Sets a rule for how many items a catch gives.
+
+## FishingCatch `1.0.0` — What a catch is, as the game tells its catch templates apart.
+enum: Other, Fish, Boot, Treasure
+
+## FishingCatches `1.0.0` — The catches a `FishingRule` is for.
+enum: None, Fish, Boot, Treasure, Other, All
+
+## FishingCatchRule `1.0.0` — A catch rule that is set.
+- `Dispose() -> void` — Takes the rule away.
+- `Rule { get; } -> FishingRule` — What the rule does.
+
+## FishingRule `1.0.0` — How many items a catch hands out.
+- `FishingRule(double Factor = 1, FishingCatches Catches = FishingCatches.Fish, int Add = 0, int? Count = null, EntityId Player = default(EntityId), ItemId Item = default(ItemId))`
+- `Add { get; init; } -> int` — Added after the factor; may be negative.
+- `Catches { get; init; } -> FishingCatches` — Which catches: fish only unless said otherwise.
+- `Count { get; init; } -> int?` — The count itself, whatever the factors say.
+- `Factor { get; init; } -> double` — Multiplies the count: 3 is three fish per catch.
+- `Item { get; init; } -> ItemId` — Only catches of this item.
+- `Player { get; init; } -> EntityId` — Only this player's catches.
+
+## FishingRuleInfo `1.0.0` — One rule in effect, of any mod.
+- `FishingRuleInfo(FishingRule Rule, string ModId)`
+- `ModId { get; init; } -> string` — Whose it is; "kiln" when no loaded mod's.
+- `Rule { get; init; } -> FishingRule` — What it does.
+
 ## FuelChange — One container a water write changed.
 - `FuelChange()`
 - `FuelChange(EntityId Container, ItemId Item, SlotId Slot, int Before, int After, int Max)`
@@ -468,3 +516,17 @@ enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dro
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
+
+## GearResult `0.2.12` — The result of a gear write.
+- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
+- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
+- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
+- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
+- `Item { get; init; } -> ItemInstanceRef` — The item.
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
+- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
+- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
+- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
+- `Status { get; init; } -> GearStatus` — The outcome.
+- `Steps { get; init; } -> int` — Sim steps between the call and the write.

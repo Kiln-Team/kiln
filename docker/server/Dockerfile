@@ -140,7 +140,15 @@ RUN set -eux; \
     test -x "$ge_root/files/bin/wine"; \
     test -x "$ge_root/files/bin/wineserver"; \
     test -f "$ge_root/files/lib/wine/x86_64-windows/mscoree.dll"; \
-    printf 'ge:%s\n' "$ge_dir" > /opt/kiln/wine-spec
+    printf 'ge:%s\n' "$ge_dir" > /opt/kiln/wine-spec; \
+    test -f /usr/share/common-licenses/LGPL-2.1; \
+    mkdir -p /usr/share/doc/ge-proton; \
+    printf '%s\n' \
+      "This image contains Wine from ${GE_PROTON_TAG}, unmodified; parts a server without graphics does not need are left out." \
+      "Wine is under the GNU Lesser General Public License, version 2.1 or later (/usr/share/common-licenses/LGPL-2.1)." \
+      "Its source, with the patches and how to build it: https://github.com/GloriousEggroll/proton-ge-custom/tree/${GE_PROTON_TAG}" \
+      "GE-Proton's own licence files are in $ge_root." \
+      > /usr/share/doc/ge-proton/README
 
 # Install kilnctl + Kiln server runtime bundle (from staged .artifacts or verified frostdev.io downloads)
 COPY .artifacts /tmp/build-artifacts
@@ -151,6 +159,7 @@ RUN set -eux; \
     KILN_VERSION="$KILN_VERSION" \
     KILN_FEED_URL="$KILN_FEED_URL" \
     KILN_DOWNLOADS_BASE="$KILN_DOWNLOADS_BASE" \
+    KILNCTL_DEST=/opt/kiln/bin/kilnctl \
     ARTIFACTS_DIR=/tmp/build-artifacts \
     /tmp/fetch-artifacts.sh; \
     rm -rf /tmp/build-artifacts /tmp/fetch-artifacts.sh
@@ -159,6 +168,7 @@ RUN set -eux; \
 COPY scripts/kiln_docker /opt/kiln/docker/kiln_docker
 COPY scripts/_cli_env.sh /opt/kiln/docker/_cli_env.sh
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/kilnctl /usr/local/bin/kilnctl
 COPY scripts/kiln-backup /usr/local/bin/kiln-backup
 COPY scripts/kiln-update /usr/local/bin/kiln-update
 COPY scripts/kiln-sync /usr/local/bin/kiln-sync
@@ -166,6 +176,7 @@ COPY scripts/kiln-cmd /usr/local/bin/kiln-cmd
 COPY scripts/kiln-healthcheck /usr/local/bin/kiln-healthcheck
 RUN chmod 0755 \
       /usr/local/bin/entrypoint.sh \
+      /usr/local/bin/kilnctl \
       /usr/local/bin/kiln-backup \
       /usr/local/bin/kiln-update \
       /usr/local/bin/kiln-sync \

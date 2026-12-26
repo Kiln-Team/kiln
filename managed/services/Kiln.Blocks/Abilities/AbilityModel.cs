@@ -36,6 +36,9 @@ public sealed record AroundBlock : PlacedDelivery
     public required float Radius { get; init; }
     /// <summary>Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the area also take its damage (default <see cref="PropTargets.None"/>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one around the caster gets.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
 }
@@ -50,6 +53,9 @@ public sealed record ConeBlock : PlacedDelivery
     public float Angle { get; init; } = 60;
     /// <summary>Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the cone also take its damage (default <see cref="PropTargets.None"/>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>Where its <see cref="PlacedDelivery.Vfx"/> shows, in metres along the aim from the hand (0 to <see cref="Range"/>), facing the aim.
     /// Null: the cone's middle for a game VFX that draws at a radius of its own (an area VFX, drawn at the cone's half-width there), else the
     /// hand. A breath, a spray or a beam-like VFX suits the hand; an area VFX (a storm, a pool) needs to be put out in the cone, or it plays on
@@ -71,6 +77,9 @@ public sealed record BeamBlock : PlacedDelivery
     public float Width { get; init; } = 1;
     /// <summary>Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props along the beam also take its damage (default <see cref="PropTargets.None"/>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one along the line gets, at every hit.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
     /// <summary>How long it keeps hitting, turning with the caster. 0: one hit, along the aim it was cast at. A channel lasts while it is held: leave it 0.</summary>
@@ -115,7 +124,7 @@ public sealed record ZoneBlock : PlacedDelivery
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool FollowsGround { get; init; }
     /// <summary>With <see cref="FollowsGround"/>: how far above or below the line, in metres, the ground under a stretch is looked for
-    /// (0.5 to 32; null: <see cref="DefaultGroundOffset"/>). Since 0.2.0-dev.33.23.</summary>
+    /// (known to work from 0.5 to 32, at most 254.75; null: <see cref="DefaultGroundOffset"/>). Since 0.2.0-dev.33.23.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public float? MaxGroundOffset { get; init; }
     /// <summary>The metres above or below a line that follows the ground it looks for the ground, when <see cref="MaxGroundOffset"/> is not given.
@@ -160,6 +169,9 @@ public sealed record ZoneBlock : PlacedDelivery
     public float AimRange { get; init; } = 50;
     /// <summary>Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the zone also take its damage at each hit (default <see cref="PropTargets.None"/>). Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one in the place gets, at every hit.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
 }

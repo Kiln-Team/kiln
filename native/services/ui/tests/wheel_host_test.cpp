@@ -7,6 +7,7 @@
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <future>
@@ -28,8 +29,23 @@ static uint64_t g_now = 1000;
 static bool g_attached = true, g_swapchain = true;
 static bool g_held[256];
 static std::vector<std::string> g_errors;
+static std::vector<std::pair<int, std::string>> g_logs;
 uint64_t now_ms() { return g_now; }
-void logf(int, const char*, ...) {}
+void logf(int level, const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g_logs.emplace_back(level, buf);
+}
+static std::vector<KilnOwner> g_log_owners;  // of the lines written in a mod's name
+static void KILN_CALL log_as(KilnOwner owner, int32_t level, KilnStr text) {
+    g_log_owners.push_back(owner);
+    g_logs.emplace_back(level, std::string(text.ptr, text.len));
+}
+static const KilnApi g_fake_api = [] { KilnApi a{}; a.size = sizeof a; a.log = log_as; return a; }();
+const KilnApi* g_api = &g_fake_api;
 void set_error(const char* fmt, ...) { g_errors.push_back(fmt); }
 bool fail_open_allocation = false;
 KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; static std::atomic<KilnHandle> h{1}; return h++; }
@@ -951,6 +967,40 @@ int main() {
         }
         g_results.clear();
         kui::g_rings = true;
+
+        // U05: wheel_open_tree warns once per owner when a title (> 64 B) or label (> 256 B) is cut; wheel_open stays silent
+        {
+            kui::g_logs.clear();
+            kui::g_log_owners.clear();  // cases above cut labels too
+            const std::string long_title(80, 'T');
+            const std::string long_label(300, 'L');
+            const KilnUiWheelItem cut_items[] = {{KilnStr{long_label.data(), long_label.size()}, -1, 0}, {S("Short"), -1, 0}};
+            KilnUiWheelTree ct = t;
+            ct.title = KilnStr{long_title.data(), long_title.size()};
+            ct.items = cut_items;
+            ct.count = 2;
+            ct.hold_key = 0;
+            CHECK(kui::wheel_open_tree(19, &ct, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            CHECK(kui::wheel_open_tree(19, &ct, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            size_t title_warns = 0, label_warns = 0;
+            for (const auto& [lvl, msg] : kui::g_logs) {
+                if (lvl == KILN_LOG_WARN && msg.find("title") != std::string::npos && msg.find("64") != std::string::npos) ++title_warns;
+                if (lvl == KILN_LOG_WARN && msg.find("label") != std::string::npos && msg.find("256") != std::string::npos) ++label_warns;
+            }
+            CHECK(title_warns == 1 && label_warns == 1);
+            CHECK((kui::g_log_owners == std::vector<KilnOwner>{19, 19}));  // in the mod's name
+            // wheel_open is untouched (no truncation warning logged)
+            kui::g_logs.clear();
+            const KilnStr flat_items[] = {KilnStr{long_label.data(), long_label.size()}};
+            KilnUiWheel flat = def(flat_items, 1);
+            flat.title = KilnStr{long_title.data(), long_title.size()};
+            CHECK(kui::wheel_open(20, &flat, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            size_t flat_warns = 0;
+            for (const auto& [lvl, msg] : kui::g_logs)
+                if (lvl == KILN_LOG_WARN) ++flat_warns;
+            CHECK(flat_warns == 0);
+            kui::wheel_owner_retired(19);
+        }
     }
 
     // ---- the overlay turned off with a wheel open: cancelled once, the input released ----

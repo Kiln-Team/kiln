@@ -18,20 +18,28 @@
 #include "game_functions/preview.g.h"
 #include "game_functions/visuals.g.h"
 #include "game_functions/world.g.h"
+#include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_creature_model.h"
 #include "services/kiln_types.h"
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
 
 #include "attachment_visibility.h"
 #include "body_attach.h"
+#include "body_masks.h"
 #include "body_physics.h"
+#include "body_places.h"
+#include "body_regions.h"
 #include "body_scale.h"
+#include "bone_layer.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
 #include "model_ref.h"
+#include "own_pose_service.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
+#include "services/kiln_own_bones.h"
 #include "visuals_core.h"
 
 namespace {
@@ -55,11 +63,11 @@ struct DrawState {
     std::atomic<bool> ready{false};
     std::atomic<bool> faulted{false};
     bool bound = false;
-    KilnHandle cap_sub = 0;
     gf::Subscription hook;
     kav::VisibilityPlan plan;
 };
 DrawState& g_draw = *new DrawState();
+std::atomic<KilnHandle> g_world_cap_sub{0};  // kiln.caps: on_world_cap_changed
 
 constexpr uintptr_t kMinUserAddr = 0x10000; // kiln-game-value: not a game value: Win64 null-guard page floor
 constexpr size_t    kEqStackCap = 16;
@@ -72,6 +80,10 @@ struct EquipmentFrame {
 };
 thread_local EquipmentFrame t_eq_stack[kEqStackCap]{};
 thread_local size_t         t_eq_depth = 0;
+// The parts' masks of the resolve on_equipment_after just finished, for on_equipment_placed. That one runs last: kiln.preview
+// (at 100) pictures the character from the same masks, without the parts, so it has to read them before the parts' own go in.
+thread_local EquipmentFrame t_eq_placed{};
+constexpr int32_t kEqPlacedOrder = 1000;  // kiln-game-value: not a game value: its place among the AFTER subscribers
 thread_local uint64_t       t_preview_epoch = 0;
 
 struct VisualHookSubs {
@@ -83,6 +95,7 @@ struct VisualHookSubs {
     bool colors_layout_ok = false;
     bool armed = false;
     gf::Subscription preview_after;
+    gf::Subscription eq_placed;
     gf::Subscription eq_after;
     gf::Subscription eq_before;
     gf::Subscription glider_mid;
@@ -600,9 +613,11 @@ void KILN_CALL visual_entities_program(KilnProgramCtx* ctx, uint64_t* iter, Kiln
 void on_equipment_before(gf::visuals::resolveEquipmentVisuals::BeforeEvent& ev) {
     const uint64_t ep = g_eq_arm_epoch.load(std::memory_order_acquire);
     t_preview_epoch = 0;
+    t_eq_placed.pending.active = false;
     if (t_eq_depth > 0 && t_eq_stack[t_eq_depth - 1].epoch != ep) t_eq_depth = 0;
     if (t_eq_depth >= kEqStackCap) return;
     kvis::EquipmentPending pending{};
+    kpl::places_caller(ev.caller());
     if (g_store.prepare_equipment_visuals(
             g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
             static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, &pending) &&
@@ -634,16 +649,32 @@ void on_equipment_after(gf::visuals::resolveEquipmentVisuals::AfterEvent& ev) {
         return;
     }
     if (top.out_slots != ev.outSlots || top.params != ev.params || top.caller != ev.caller()) return;
-    const kvis::EquipmentPending pending = top.pending;
+    kvis::EquipmentPending pending = top.pending;
     t_eq_stack[--t_eq_depth] = EquipmentFrame{};
     // Unwinding (the game's resolve threw or faulted): its out slots hold no result to finish (main's single hook never
     // reached its after-part then either). The frame is popped above, so the stack stays paired.
     if (!pending.active || ev.cancelled() || ev.unwinding()) return;
+    if (pending.take_placed(&t_eq_placed.pending)) {
+        t_eq_placed.out_slots = ev.outSlots;
+        t_eq_placed.params = ev.params;
+        t_eq_placed.caller = ev.caller();
+        t_eq_placed.epoch = ep;
+    }
     g_store.finish_equipment_visuals(
         g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
         static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, pending);
     t_preview_epoch = ep;
     log_color_cap_refusals();
+}
+
+void on_equipment_placed(gf::visuals::resolveEquipmentVisuals::AfterEvent& ev) {
+    if (!t_eq_placed.pending.active) return;
+    if (t_eq_placed.epoch == g_eq_arm_epoch.load(std::memory_order_acquire) && t_eq_placed.out_slots == ev.outSlots &&
+        t_eq_placed.params == ev.params && t_eq_placed.caller == ev.caller() && !ev.cancelled() && !ev.unwinding())
+        g_store.finish_equipment_visuals(
+            g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
+            static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, t_eq_placed.pending);
+    t_eq_placed.pending.active = false;
 }
 
 // preview.appearancePrefix AFTER (out records, out blend mask, CharacterSetup, selections, item and preset registries): the
@@ -659,7 +690,7 @@ void on_appearance_prefix_after(gf::preview::appearancePrefix::AfterEvent& ev) {
         return;
     }
     t_preview_epoch = 0;
-    (void)kvis::apply_preview_colors(g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
+    (void)kvis::apply_preview_colors(g_store, g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
 }
 
 void on_resolve_spawn_entity_mid(gf::visuals::resolveSpawnEntity::tap_resolveMid::ModifyEvent& ev) {
@@ -746,12 +777,15 @@ void sync_body_hooks_locked(bool force_disarm) {
 void sync_visual_hooks(bool force_disarm = false) {
     std::lock_guard lk(g_subs.mu);
     sync_body_hooks_locked(force_disarm);
-    const bool want = !force_disarm && g_subs.ready && g_store.active_count() > 0;
+    kbm::body_masks_sync(!force_disarm && g_subs.ready && g_store.body_mask_entities() > 0);
+    const bool want =
+        !force_disarm && g_subs.ready && (g_store.active_count() > 0 || kpl::places_masks_wanted());
     if (want == g_subs.armed) return;
     if (!want) {
         // Disarm before before after so an in-flight call can finish matching its after, then preview and glider.
         g_subs.eq_before.reset();
         g_subs.eq_after.reset();
+        g_subs.eq_placed.reset();
         g_subs.preview_after.reset();
         g_subs.glider_mid.reset();
         g_subs.armed = false;
@@ -776,16 +810,22 @@ void sync_visual_hooks(bool force_disarm = false) {
             }
         }
         // Subscribe after before before so an in-flight call can never leave t_eq_stack unmatched.
-        g_subs.eq_after = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_after>(
-            g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
+        g_subs.eq_placed = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_placed>(
+            g_owner, kEqPlacedOrder, 0, "visuals/ResolveEquipmentVisuals");
+        if (g_subs.eq_placed) {
+            g_subs.eq_after = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_after>(
+                g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
+        }
         if (g_subs.eq_after) {
             g_subs.eq_before = gf::visuals::resolveEquipmentVisuals::before<&on_equipment_before>(
                 g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
         }
         if (!g_subs.eq_after || !g_subs.eq_before) {
-            const KilnResult rc = !g_subs.eq_after ? g_subs.eq_after.status() : g_subs.eq_before.status();
+            const KilnResult rc = !g_subs.eq_placed ? g_subs.eq_placed.status()
+                                  : !g_subs.eq_after ? g_subs.eq_after.status() : g_subs.eq_before.status();
             g_subs.eq_before.reset();
             g_subs.eq_after.reset();
+            g_subs.eq_placed.reset();
             g_subs.preview_after.reset();
             g_subs.can_eq = false;  // g_layout untouched (read by in-flight bodies): these hooks are never armed again
             if (g_subs.can_preview) {
@@ -869,9 +909,11 @@ void update_attachment_draw_cap() {
     }
 }
 
-void KILN_CALL on_attachment_cap_changed(const KilnCapRow* row, uint32_t, void*) {
-    if (row && row->name.ptr && std::string_view(row->name.ptr, row->name.len) == "world.ecs_read")
-        update_attachment_draw_cap();
+// visuals.attachment_draw and visuals.creature_model need kiln.world's entity reads.
+void KILN_CALL on_world_cap_changed(const KilnCapRow* row, uint32_t, void*) {
+    if (!row || !row->name.ptr || std::string_view(row->name.ptr, row->name.len) != "world.ecs_read") return;
+    update_attachment_draw_cap();
+    kcm::creatures_update();
 }
 
 KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, const KilnVisualsAttachmentHide* rows,
@@ -891,6 +933,11 @@ KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, cons
     } else if (!g_draw.hook && count) {
         g_draw.hook = AttachmentDraw::modify<&on_attachment_draw>(
             g_owner, 0, 0, "visuals/AttachmentHideCall", &disable_attachment_draw);
+        if (g_draw.hook.status() == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+            // Not now: a game thread could not be checked and nothing was written. The next list tries again.
+            g_draw.plan.clear();
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (!g_draw.hook) {
             g_draw.faulted.store(true, std::memory_order_release);
             g_draw.ready.store(false, std::memory_order_release);
@@ -909,6 +956,9 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kpl::places_retire(owner);
+    kbl::layer_retire(owner);
+    kop::retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -944,6 +994,9 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kpl::places_retire(owner);
+    kbl::layer_retire(owner);
+    kop::retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -975,6 +1028,21 @@ KilnResult KILN_CALL api_get_effective_ex(uint32_t entity_id, uint32_t slot, Kil
     return g_store.get_effective_ex(entity_id, slot, out, out_colors);
 }
 
+// Parts in mods' places: body_places.cpp keeps them. A part that hides body parts or raises fits needs the equipment hook.
+KilnResult KILN_CALL api_placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
+                                          uint32_t row_size) {
+    const KilnResult rc = kpl::placed_part_defs(owner, defs, count, row_size);
+    if (rc == KILN_OK) sync_visual_hooks();
+    return rc;
+}
+
+KilnResult KILN_CALL api_placed_parts(KilnOwner owner, uint32_t entity_id, const KilnVisualsPlacedPart* parts, uint32_t count,
+                                      uint32_t row_size, const uint8_t* regions, uint32_t region_count) {
+    const KilnResult rc = kpl::placed_parts(owner, entity_id, parts, count, row_size, regions, region_count);
+    if (rc == KILN_OK) sync_visual_hooks();
+    return rc;
+}
+
 const KilnVisualsApi kVisualsTable = {
     {sizeof(KilnVisualsApi), KILN_VISUALS_VERSION},
     &api_set,
@@ -996,20 +1064,21 @@ const KilnVisualsApi kVisualsTable = {
     &kcm::creature_models,  // creature_model.cpp
     &kcm::creature_model_state,
     &kcm::model_guid,
+    &api_placed_part_defs,  // parts in mods' places: body_places.cpp
+    &api_placed_parts,
+    &kpl::placed_part_state,
 };
 
 void KILN_CALL on_unload(void*) {
-    KilnHandle cap_sub = 0;
+    const KilnHandle cap_sub = g_world_cap_sub.exchange(0);
+    if (cap_sub && g_caps && g_caps->unsubscribe) (void)g_caps->unsubscribe(cap_sub);
     {
         std::lock_guard lock(g_draw.mu);
         g_draw.bound = false;
         g_draw.ready.store(false, std::memory_order_release);
         g_draw.plan.clear();
         g_draw.hook.reset();
-        cap_sub = g_draw.cap_sub;
-        g_draw.cap_sub = 0;
     }
-    if (cap_sub && g_caps && g_caps->unsubscribe) (void)g_caps->unsubscribe(cap_sub);
     {
         std::lock_guard lk(g_subs.mu);
         g_subs.ready = false;
@@ -1029,7 +1098,12 @@ void KILN_CALL on_unload(void*) {
     kcm::creatures_unload();
     kbs::body_unload();
     kba::attach_unload();
+    kbm::body_masks_unload();
     kbp::physics_unload();
+    kbr::regions_unload();
+    kpl::places_unload();
+    kbl::layer_unload();
+    kop::unload();
     kiln::retire::shut_down();
 }
 
@@ -1057,6 +1131,10 @@ void KILN_CALL on_ready(void*) {
     kba::attach_ready(g_caps, g_world);  // body-width-attach: held items on unevenly scaled bodies (client only)
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     kcm::creatures_ready(g_caps);
+    kop::ready(g_caps, g_world);  // bones of mods' own (client only)
+    kbl::layer_ready(g_caps, g_world);  // bone clips, turns by code and body proportions (client only)
+    kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
+    kbr::regions_ready(g_caps, kpl::places_drawn());  // hidden body regions (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1070,19 +1148,19 @@ void KILN_CALL on_ready(void*) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                    "need client state, validated world reads and the attachment layout");
     } else {
-        {
-            std::lock_guard lock(g_draw.mu);
-            g_draw.bound = true;
-            g_draw.faulted.store(false, std::memory_order_release);
-        }
-        KilnHandle sub = 0;
-        if (g_caps && g_caps->subscribe && g_caps->subscribe(g_owner, &on_attachment_cap_changed, nullptr, &sub) == KILN_OK) {
-            std::lock_guard lock(g_draw.mu);
-            g_draw.cap_sub = sub;
-        }
-        update_attachment_draw_cap();
+        std::lock_guard lock(g_draw.mu);
+        g_draw.bound = true;
+        g_draw.faulted.store(false, std::memory_order_release);
     }
+    // kiln.world turns world.ecs_read on in its own on_ready, after this one (services are made ready in file-name
+    // order). Subscribed first and decided after, so a change cannot fall between the two.
+    KilnHandle cap_sub = 0;
+    if (g_caps && g_caps->subscribe && g_caps->subscribe(g_owner, &on_world_cap_changed, nullptr, &cap_sub) == KILN_OK)
+        g_world_cap_sub.store(cap_sub);
+    update_attachment_draw_cap();
+    kcm::creatures_update();
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    kbm::body_masks_ready(g_caps, types);
 
     const bool have_common_syms =
         gf::world::currentEntityId::is_resolved() && gf::content::itemRegistryFind::is_resolved();
@@ -1505,7 +1583,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\",\"" KILN_CREATURE_MODEL_SERVICE "\",\"" KILN_OWN_BONES_SERVICE "\",\"" KILN_BONE_LAYER_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1518,7 +1596,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kcm::creatures_init(api, owner, &mem_current_entity_id);
     kbs::body_init(api, owner);
     kba::attach_init(api, owner);
+    kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
+    kop::init(api, owner);
+    kbl::layer_init(api, owner);
+    kpl::places_init(api, owner);
+    kbr::regions_init(api, owner);
+    g_store.set_placed_masks(&kpl::places_masks, nullptr, &kpl::places_added);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");
@@ -1539,5 +1623,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "visuals: kiln.internal.model_ref could not be registered; model references resolve nowhere");
     if (kbp::physics_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
+    if (kcm::creatures_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.creature_model could not be registered; an unchanged creature is logged without the reason");
+    if (kop::pose_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.own_bones could not be registered; mods' own bones don't move");
+    if (kbl::layer_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.bone_layer could not be registered; characters' bones stay the game's");
     return KILN_OK;
 }

@@ -114,7 +114,7 @@ internal sealed unsafe class BootGameData(KilnBootApi* table, ulong author) : IR
                 case KilnAbi.ErrInvalidArgument: throw new ArgumentException($"\"{key}\" is not a game-data query (item:, template:, skill:0x..., material:, resource:, names:<kind>)", nameof(key));
                 default:
                     if (!Kiln.Capabilities.Is("mods.boot.game_data")) throw ServiceCaps.Unavailable("mods.boot.game_data");
-                    return new BootDataResult(false, $"Unavailable: kiln.boot could not answer {key} (rc {rc}): a type the view cannot decode, or the budget is spent", null);
+                    return new BootDataResult(false, $"Unavailable: kiln.boot could not answer {key} (rc {rc}): a type the view cannot decode, or the budget is spent (kiln.log says why)", null);
             }
         }
     }
@@ -174,6 +174,7 @@ internal static unsafe class BootPhase
                 log(LogLevel.Warn, $"boot: the generation is {Name(st.Status)} already; Kiln.Host does not commit it");
                 return [];
             }
+            using var timed = StartTimes.Measure(log, "the boot phase (the boot mods' files and OnBoot)");
             var session = new BootSession(t, host, st.Generation, mods, log);
             session.RunAuthors();
             session.Commit();
@@ -684,8 +685,15 @@ internal sealed partial class ModManager
         uint gameplayRequested = 0;
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
+        // the crash guard: written down until OnBoot returns; a mod it skips stays out of this boot
+        if (BeginStart(manifest, sourceDirectory, source?.Package, out var startMark) is { } skipped)
+        {
+            // for a required boot mod this is the line the start stops with, so it says what to do too
+            why = $"its OnBoot did not run: the mod is {skipped}. Update it, press Try again in the launcher, or switch it off";
+            return false;
+        }
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
-            if (GameplayBuildDemand.UsesOverlays(assembly)) GameplayBuildDemand.DemandOverlays(_host);
+            GameplayBuildDemand.Demand(_host, GameplayBuildDemand.UsesOf(assembly));
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
@@ -701,6 +709,7 @@ internal sealed partial class ModManager
             var instance = (Kiln.Mod)Activator.CreateInstance(type)!;
             var context = HostAccess.CreateContext(Info(manifest, sourceDirectory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
             if (source is not null) { context.Files = ContentFiles(source); context.Files.Register(); }
+            context.MakesDataDirectory = false;  // reading DataDirectory in OnBoot writes nothing into the game folder
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             HostAccess.Bind(instance, context);
@@ -733,7 +742,9 @@ internal sealed partial class ModManager
         }
         finally
         {
+            EndStart(startMark);
             alc.Unload();
+            ModCodeRan();
         }
     }
 

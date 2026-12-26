@@ -89,6 +89,11 @@ pub struct CookOptions {
     /// The tools, and everything they start, run behind what else the computer does: Linux nice 19 and the idle I/O
     /// class (macOS nice 19), Windows the below-normal priority class. A background cook ([`crate::cook_ahead`]).
     pub low_priority: bool,
+    /// Ignore the local per-model cache (`KILN_MODEL_CACHE=0`): `kiln cook --no-cache`.
+    pub no_cache: bool,
+    /// An animation or body block that fails is left out and the rest is cooked (`KILN_COOK_LEAVE_OUT` for the cook
+    /// tools): a player's cooks, the launcher's and the background one. An author's cook fails on it.
+    pub leave_out: bool,
 }
 
 /// Why a strict [`cook_folder`] stopped: `code` is `kiln cook`'s error code.
@@ -275,10 +280,11 @@ struct Tree {
     own_group: bool,
 }
 
-/// This process behind everything else: nice 19, on Linux the idle I/O class too, and the end of the launcher ends it
-/// (a tool of a background cook must not go on writing after the launcher closed). What it starts inherits the first two.
+/// This process behind everything else: nice 19, on Linux the idle I/O class too (macOS: throttled disk I/O), and the
+/// end of the launcher ends it (a tool of a background cook must not go on writing after the launcher closed). What it
+/// starts inherits the CPU and I/O priorities.
 #[cfg(unix)]
-fn lower_priority() {
+pub(crate) fn lower_priority() {
     // SAFETY: plain system calls on this process; what they answer is not needed.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
@@ -288,6 +294,16 @@ fn lower_priority() {
             const IOPRIO_IDLE: libc::c_int = 3 << 13;
             libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            const IOPOL_TYPE_DISK: libc::c_int = 0;
+            const IOPOL_SCOPE_PROCESS: libc::c_int = 0;
+            const IOPOL_THROTTLE: libc::c_int = 3;
+            unsafe extern "C" {
+                fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
+            }
+            setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
         }
     }
 }
@@ -613,8 +629,20 @@ fn with_replaced(mut cmd: Command, replaced: Option<&Path>) -> Command {
     cmd
 }
 
+/// A cook tool's command that goes on without a block that fails, when it may (tools/animcook/anicook/blocks.py
+/// `leaving_out`). Set or cleared: never what this program was started with.
+fn with_leave_out(mut cmd: Command, leave_out: bool) -> Command {
+    cmd.env_remove("KILN_COOK_SKIP");
+    if leave_out {
+        cmd.env("KILN_COOK_LEAVE_OUT", "1");
+    } else {
+        cmd.env_remove("KILN_COOK_LEAVE_OUT");
+    }
+    cmd
+}
+
 /// Recipes with sound steps the blocks made, so that deleting the last sound block also removes its steps.
-fn has_sound_blocks(dir: &Path) -> bool {
+pub fn has_sound_blocks(dir: &Path) -> bool {
     let has_sounds = std::fs::read_dir(dir.join("blocks")).into_iter().flatten().flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "json") && read_jsonc(&e.path()).is_some_and(|d| d.get("sounds").is_some()));
     has_sounds || read_jsonc(&dir.join("assets/cook.json")).is_some_and(|d| d.get("blockSounds").is_some())
@@ -763,6 +791,197 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
     r
 }
 
+/// Resolves `rel` (a report's `out` or `sources` path, relative to `base_dir`) inside `mod_dir`, refusing absolute
+/// paths, traversal above `mod_dir`, or any symlink along the way (including before a `..`).
+fn resolve_in_mod(mod_dir: &Path, base_dir: &Path, rel: &str) -> Option<PathBuf> {
+    if rel.is_empty() || rel.starts_with('/') || rel.starts_with('\\')
+        || rel.as_bytes().get(1) == Some(&b':') || Path::new(rel).is_absolute()
+    {
+        return None;
+    }
+    let base_rel = base_dir.strip_prefix(mod_dir).ok()?;
+    let mut parts: Vec<String> = Vec::new();
+    for c in base_rel.components() {
+        match c {
+            std::path::Component::Normal(s) => parts.push(s.to_string_lossy().into_owned()),
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    let build = |parts: &[String]| {
+        let mut p = mod_dir.to_path_buf();
+        for seg in parts {
+            p.push(seg);
+        }
+        p
+    };
+    crate::engine_mods::refuse_symlink_path(mod_dir, &build(&parts)).ok()?;
+    for seg in rel.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                crate::engine_mods::refuse_symlink_path(mod_dir, &build(&parts)).ok()?;
+                parts.pop()?;
+            }
+            other => parts.push(other.to_owned()),
+        }
+    }
+    let target = build(&parts);
+    crate::engine_mods::refuse_symlink_path(mod_dir, &target).ok()?;
+    Some(target)
+}
+
+/// Whether the sources recorded in a cook report are still present and unchanged relative to `base_dir` (the recipe's
+/// folder). `modelcook`, `animcook` and `impact` record `"sources": { path: sha256 | null }`; `soundcook` records
+/// `"sources": [ { "file": path, "sha256": sha256 } ]`.
+///
+/// Paths outside `mod_dir` or through a symlink are not resolved here (the cook tool's own `--check` already verified
+/// them if the tool is still active), so they keep the report active instead of silently dropping receipt/version checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourcesState {
+    Current,
+    Stale,
+    Doubt,
+}
+
+fn report_sources_state(mod_dir: &Path, base_dir: &Path, sources: &serde_json::Value) -> SourcesState {
+    let check_file = |rel: &str, want: Option<&str>| -> SourcesState {
+        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return SourcesState::Current };
+        let ok = match want {
+            Some(want) => crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want)),
+            None => !p.exists(),
+        };
+        if ok { SourcesState::Current } else { SourcesState::Stale }
+    };
+    match sources {
+        serde_json::Value::Object(map) => {
+            let mut state = SourcesState::Current;
+            for (rel, val) in map {
+                let s = if val.is_null() {
+                    check_file(rel, None)
+                } else if let Some(h) = val.as_str() {
+                    check_file(rel, Some(h))
+                } else {
+                    return SourcesState::Doubt;
+                };
+                if s == SourcesState::Stale {
+                    state = SourcesState::Stale;
+                }
+            }
+            state
+        }
+        serde_json::Value::Array(arr) => {
+            let mut state = SourcesState::Current;
+            for entry in arr {
+                let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else {
+                    return SourcesState::Doubt;
+                };
+                if check_file(rel, Some(want)) == SourcesState::Stale {
+                    state = SourcesState::Stale;
+                }
+            }
+            state
+        }
+        _ => SourcesState::Doubt,
+    }
+}
+
+/// Whether the outputs recorded in a cook report are still present and intact on disk.
+fn report_outputs_current(mod_dir: &Path, base_dir: &Path, out_dir: &Path, tool: &str, outputs: &serde_json::Value) -> bool {
+    let Some(arr) = outputs.as_array() else { return false };
+    let root = if tool == "impact" { out_dir } else { base_dir };
+    arr.iter().all(|entry| {
+        let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
+        let Some(p) = resolve_in_mod(mod_dir, root, rel) else { return false };
+        crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ActiveReport {
+    tool: String,
+    kiln: Option<String>,
+    tool_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ActiveReports {
+    Current(Vec<ActiveReport>),
+    /// Something about the recipe or one of its reports could not be verified: when in doubt, cook.
+    Doubt,
+}
+
+/// The cook tools that wrote a current report for `recipe` (whose `top_tool` is `recipe`'s `"tool"`, default
+/// `"modelcook"`): each report whose `ok` is true, whose `recipe_sha256` matches `recipe`'s bytes now, whose recorded
+/// `sources` still match on disk, and whose recorded `outputs` are intact. Returns [`ActiveReports::Doubt`] whenever
+/// the recipe, output folder, or an existing report cannot be verified so `kiln cook` never skips in doubt.
+///
+/// When a recipe's top tool has no steps of its own (every step belongs to a dispatched tool, or `steps` is empty),
+/// the top tool writes neither a report nor a receipt: only the dispatched tools that ran do. Checking receipts and
+/// Kiln/tool versions against the tools that actually have current reports avoids re-cooking on an empty top tool while
+/// still catching a missing or stale receipt, version mismatch, or corrupt report.
+fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> ActiveReports {
+    let Ok(recipe_bytes) = std::fs::read(recipe) else { return ActiveReports::Doubt };
+    let recipe_sha = crate::hash::sha256_hex(&recipe_bytes);
+    let doc = read_jsonc(recipe);
+    let default_out = if top_tool == "impact" { "../assets/cooked/impact" } else { "cooked" };
+    let out_str = doc.as_ref().and_then(|d| d["out"].as_str()).unwrap_or(default_out);
+    let base_dir = recipe.parent().unwrap_or(mod_dir);
+    let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return ActiveReports::Doubt };
+
+    let mut candidates: Vec<(&str, PathBuf)> = vec![(top_tool, out_dir.join("cook-report.json"))];
+    if top_tool != "impact" {
+        for (other, _, _) in crate::cooktools::TOOLS {
+            if other != top_tool && other != "impact" {
+                candidates.push((other, out_dir.join(format!("cook-report.{other}.json"))));
+            }
+        }
+    }
+    let mut active = Vec::new();
+    for (tool, report_path) in candidates {
+        match std::fs::symlink_metadata(&report_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return ActiveReports::Doubt,
+            Ok(_) => {}
+        }
+        if crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).is_err() {
+            return ActiveReports::Doubt;
+        }
+        let Ok(bytes) = std::fs::read(&report_path) else { return ActiveReports::Doubt };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return ActiveReports::Doubt };
+        let Some(rec_sha) = v["recipe_sha256"].as_str() else { return ActiveReports::Doubt };
+        if !rec_sha.eq_ignore_ascii_case(&recipe_sha) {
+            continue;
+        }
+        if v["ok"].as_bool() != Some(true) {
+            return ActiveReports::Doubt;
+        }
+        match report_sources_state(mod_dir, base_dir, &v["sources"]) {
+            SourcesState::Stale => continue,
+            SourcesState::Doubt => return ActiveReports::Doubt,
+            SourcesState::Current => {}
+        }
+        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &out_dir, tool, &v["outputs"]) {
+            return ActiveReports::Doubt;
+        }
+        active.push(ActiveReport {
+            tool: tool.to_string(),
+            kiln: v["kiln"].as_str().map(str::to_owned),
+            tool_id: v["tool_id"].as_str().map(str::to_owned),
+        });
+    }
+    ActiveReports::Current(active)
+}
+
+/// The Kiln and tool versions recorded in `assets/cooked/cook-report.looks.json`, or `None` if corrupt/unverifiable.
+fn looks_report_meta(mod_dir: &Path) -> Option<(Option<String>, Option<String>)> {
+    let report_path = mod_dir.join("assets/cooked/cook-report.looks.json");
+    crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).ok()?;
+    let bytes = std::fs::read(&report_path).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    (v["ok"].as_bool() == Some(true)).then(|| (v["kiln"].as_str().map(str::to_owned), v["tool_id"].as_str().map(str::to_owned)))
+}
+
 /// The steps of [`cook_folder_watched`], the folder's lock held. `replaced`: [`SetAside::replaced`] of a clean cook.
 fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Option<&Path>, on_line: &mut dyn FnMut(bool, &str), stop: &dyn Fn() -> bool)
               -> std::result::Result<CookReport, CookStop> {
@@ -778,10 +997,9 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
     // a game with Kiln loads only cooked files its receipts list: a recipe with none there is cooked, whatever its own
     // check says (files cooked before receipts existed, or for another game)
     let receipts_needed = opts.game.as_deref().filter(|g| g.join(crate::paths::game::KILN).is_dir());
-    let unreceipted = |recipe: &Path, tool: &str| receipts_needed.is_some_and(|g| {
-        let rel = recipe.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-        !receipts_of(g, dir).iter().any(|(_, x)| x.tool == tool && x.recipe == rel)
-    });
+    let kiln_range = crate::manifest::read_kiln(dir).ok().and_then(|m| m.kiln_range().map(str::to_owned));
+    let tools_version = tools.version();
+    let tools_id = tools.tool_id();
 
     // 1. sound blocks
     match sound_blocks_watched(tools, dir, opts, replaced, &mut |l| tell(false, l, &mut text), stop) {
@@ -816,14 +1034,69 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             results.push(entry(Some(false), None, None, Some(msg)));
             continue;
         };
-        let no_receipt = !opts.force && unreceipted(r, &tool);
-        let needed = (opts.force && !opts.check) || no_receipt || {
+        let mut no_receipt = false;
+        let mut newer_kiln = false;
+        let mut version_changed = false;
+        let mut doubt = false;
+        let needed = if opts.force && !opts.check {
+            true
+        } else {
             let mut chk = tools.command(&tool).expect("the tool's script was found above");
             chk.arg(verb).arg(r).arg("--check");
-            !run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok)
+            let check_ok = run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok);
+            if !check_ok {
+                true
+            } else {
+                let rel = r.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                let receipts = receipts_needed.map(|g| receipts_of(g, dir));
+                match recipe_reports(dir, r, &tool) {
+                    ActiveReports::Doubt => {
+                        doubt = true;
+                        true
+                    }
+                    ActiveReports::Current(active) => {
+                        for rep in &active {
+                            let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == rep.tool && x.recipe == rel));
+                            if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
+                                no_receipt = true;
+                            }
+                            let cooked_by = rec.and_then(|(_, x)| x.kiln.as_deref()).or(rep.kiln.as_deref());
+                            if kiln_range.as_deref().is_some_and(|kr| asks_newer_kiln_than(kr, cooked_by, tools_version.as_deref())) {
+                                newer_kiln = true;
+                            }
+                            if let Some(tv) = tools_version.as_deref()
+                                && (rep.kiln.as_deref() != Some(tv) || rec.is_some_and(|(_, x)| x.kiln.as_deref() != Some(tv)))
+                            {
+                                version_changed = true;
+                            }
+                            if let Some(tid) = tools_id.as_deref()
+                                && (rep.tool_id.as_deref() != Some(tid) || rec.is_some_and(|(_, x)| x.tool_id.as_deref() != Some(tid)))
+                            {
+                                version_changed = true;
+                            }
+                        }
+                        if let Some(all) = &receipts {
+                            let npc_missing_receipt = !active.is_empty()
+                                && dir.join("assets/cooked/npc-bodies.v1.json").is_file()
+                                && !all.iter().any(|(_, x)| x.tool == "npc-bodies" && as_made(dir, x));
+                            let npc_receipt_stale = all.iter().any(|(_, x)| x.tool == "npc-bodies" && !as_made(dir, x));
+                            if npc_missing_receipt || npc_receipt_stale {
+                                no_receipt = true;
+                            }
+                        }
+                        no_receipt || newer_kiln || version_changed
+                    }
+                }
+            }
         };
         if no_receipt && !opts.check {
             tell(false, &format!("kiln: {}: no receipt of this game lists its files: cooked again, so the game loads them", r.display()), &mut text);
+        } else if doubt && !opts.check {
+            tell(false, &format!("kiln: {}: cook report could not be verified: cooked again", r.display()), &mut text);
+        } else if newer_kiln && !opts.check {
+            tell(false, &format!("kiln: {}: cooked by an older Kiln than this mod asks for: cooked again", r.display()), &mut text);
+        } else if version_changed && !opts.check {
+            tell(false, &format!("kiln: {}: cooked by another Kiln or tool version: cooked again", r.display()), &mut text);
         }
         if opts.check {
             tell(false, &format!("{}: {}", r.display(), if needed { "cook needed" } else { "up to date" }), &mut text);
@@ -839,6 +1112,10 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             continue;
         }
         let mut cmd = with_replaced(with_receipt(tools.command(&tool).expect("the tool's script was found above")), replaced);
+        if opts.no_cache {
+            cmd.env("KILN_MODEL_CACHE", "0");
+        }
+        cmd = with_leave_out(cmd, opts.leave_out);
         match &opts.game {
             Some(g) => {
                 cmd.arg("--game").arg(g);
@@ -885,52 +1162,96 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         let mut probe_cmd = tools.script_command(script);
         probe_cmd.arg("looks").arg(dir).arg("--check");
         if let Ok((probe, said, _)) = run_step(&mut probe_cmd, opts.limits.step, opts.low_priority, stop) {
-            let needed = (opts.force && !opts.check) || !probe.ok || (!opts.force && unreceipted(&dir.join("assets/cook.json"), "modelcook.looks"));
             if said.contains("no looks") {
                 no_looks = true;
                 if opts.strict && list.is_empty() {
                     tell(false, "no cook recipes (*/cook.json) in this project, and no looks with files in blocks/*.json", &mut text);
                 }
-            } else if opts.check {
-                tell(false, &format!("{} (looks): {}", where_.display(), if needed { "cook needed" } else { "up to date" }), &mut text);
-                all_ok &= !needed;
-                results.push(entry(None, None, Some(needed), None));
-            } else if !needed {
-                if !quiet {
-                    tell(false, &format!("{} (looks): up to date", where_.display()), &mut text);
-                }
-                results.push(entry(Some(true), Some(false), None, None));
-            } else if let Some(game) = &opts.game {
-                let mut cmd = with_replaced(with_receipt(tools.script_command(script)), replaced);
-                cmd.arg("--game").arg(game).arg("looks").arg(dir).arg("--update-manifest");
-                // a model's GUID follows from the mod's id: a project whose kiln.mod.json is made by the build says it
-                if let Some(id) = opts.mod_id.as_deref().filter(|id| !id.is_empty() && !dir.join("kiln.mod.json").is_file()) {
-                    cmd.arg("--mod").arg(id);
-                }
-                tell(false, &format!("kiln: cooking the looks of {}", where_.display()), &mut text);
-                let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, opts.low_priority, stop, &mut |e, l| tell(e, l, &mut text)) {
-                    Ok(end) => {
-                        if let Some(why) = &end.stopped {
-                            tell(false, &format!("kiln: {} (looks): {why}", where_.display()), &mut text);
-                        }
-                        end.ok
-                    }
-                    Err(e) if opts.strict => return Err(fail("tool_missing", format!("cannot run {cmd:?}: {e}"))),
-                    Err(e) => {
-                        tell(false, &format!("kiln: cannot run the cook tool: {e}"), &mut text);
-                        false
-                    }
-                };
-                all_ok &= ok;
-                results.push(entry(Some(ok), Some(true), None, None));
             } else {
-                let msg = format!("{} (looks): the cook reads your installed game; none found (--game or KILN_GAME)", where_.display());
-                if opts.strict {
-                    return Err(fail("not_found", msg));
+                let mut no_receipt = false;
+                let mut newer_kiln = false;
+                let mut version_changed = false;
+                let mut doubt = false;
+                let needed = if (opts.force && !opts.check) || !probe.ok {
+                    true
+                } else if let Some((report_kiln, report_tool_id)) = looks_report_meta(dir) {
+                    let receipts = receipts_needed.map(|g| receipts_of(g, dir));
+                    let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == "modelcook.looks" && x.recipe == "assets/cook.json"));
+                    if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
+                        no_receipt = true;
+                    }
+                    let cooked_by = rec.and_then(|(_, x)| x.kiln.as_deref()).or(report_kiln.as_deref());
+                    if kiln_range.as_deref().is_some_and(|kr| asks_newer_kiln_than(kr, cooked_by, tools_version.as_deref())) {
+                        newer_kiln = true;
+                    }
+                    if let Some(tv) = tools_version.as_deref()
+                        && (report_kiln.as_deref() != Some(tv) || rec.is_some_and(|(_, x)| x.kiln.as_deref() != Some(tv)))
+                    {
+                        version_changed = true;
+                    }
+                    if let Some(tid) = tools_id.as_deref()
+                        && (report_tool_id.as_deref() != Some(tid) || rec.is_some_and(|(_, x)| x.tool_id.as_deref() != Some(tid)))
+                    {
+                        version_changed = true;
+                    }
+                    no_receipt || newer_kiln || version_changed
+                } else {
+                    doubt = true;
+                    true
+                };
+                if no_receipt && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): no receipt of this game lists its files: cooked again, so the game loads them", where_.display()), &mut text);
+                } else if doubt && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): cook report could not be verified: cooked again", where_.display()), &mut text);
+                } else if newer_kiln && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): cooked by an older Kiln than this mod asks for: cooked again", where_.display()), &mut text);
+                } else if version_changed && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): cooked by another Kiln or tool version: cooked again", where_.display()), &mut text);
                 }
-                tell(false, &format!("kiln: warning: {msg}"), &mut text);
-                all_ok = false;
-                results.push(entry(Some(false), None, None, Some(msg)));
+                if opts.check {
+                    tell(false, &format!("{} (looks): {}", where_.display(), if needed { "cook needed" } else { "up to date" }), &mut text);
+                    all_ok &= !needed;
+                    results.push(entry(None, None, Some(needed), None));
+                } else if !needed {
+                    if !quiet {
+                        tell(false, &format!("{} (looks): up to date", where_.display()), &mut text);
+                    }
+                    results.push(entry(Some(true), Some(false), None, None));
+                } else if let Some(game) = &opts.game {
+                    let mut cmd = with_leave_out(with_replaced(with_receipt(tools.script_command(script)), replaced), opts.leave_out);
+                    if opts.no_cache {
+                        cmd.env("KILN_MODEL_CACHE", "0");
+                    }
+                    cmd.arg("--game").arg(game).arg("looks").arg(dir).arg("--update-manifest");
+                    // a model's GUID follows from the mod's id: a project whose kiln.mod.json is made by the build says it
+                    if let Some(id) = opts.mod_id.as_deref().filter(|id| !id.is_empty() && !dir.join("kiln.mod.json").is_file()) {
+                        cmd.arg("--mod").arg(id);
+                    }
+                    tell(false, &format!("kiln: cooking the looks of {}", where_.display()), &mut text);
+                    let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, opts.low_priority, stop, &mut |e, l| tell(e, l, &mut text)) {
+                        Ok(end) => {
+                            if let Some(why) = &end.stopped {
+                                tell(false, &format!("kiln: {} (looks): {why}", where_.display()), &mut text);
+                            }
+                            end.ok
+                        }
+                        Err(e) if opts.strict => return Err(fail("tool_missing", format!("cannot run {cmd:?}: {e}"))),
+                        Err(e) => {
+                            tell(false, &format!("kiln: cannot run the cook tool: {e}"), &mut text);
+                            false
+                        }
+                    };
+                    all_ok &= ok;
+                    results.push(entry(Some(ok), Some(true), None, None));
+                } else {
+                    let msg = format!("{} (looks): the cook reads your installed game; none found (--game or KILN_GAME)", where_.display());
+                    if opts.strict {
+                        return Err(fail("not_found", msg));
+                    }
+                    tell(false, &format!("kiln: warning: {msg}"), &mut text);
+                    all_ok = false;
+                    results.push(entry(Some(false), None, None, Some(msg)));
+                }
             }
         }
     }
@@ -1389,6 +1710,12 @@ pub struct Receipt {
     pub recipe: String,
     #[serde(default)]
     pub at: String,
+    /// The Kiln whose cook tools wrote this receipt (`KILN_COOK_VERSION`). None: written before this field was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<String>,
+    /// Fingerprint of the cook tools' sources (`KILN_COOK_TOOL_ID`). None: written before this field was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_id: Option<String>,
     /// `cooked/<file>` -> SHA-256 (hex).
     #[serde(default)]
     pub files: BTreeMap<String, String>,
@@ -1422,13 +1749,44 @@ pub fn receipts_of(game_dir: &Path, folder: &Path) -> Vec<(PathBuf, Receipt)> {
 /// What the receipts of `folder` in `game_dir` say of its cooked files now: (how many files they list, whether every
 /// one of them is there with the bytes the cook made). A listed path that leaves the folder counts as changed.
 pub fn check_receipts(game_dir: &Path, folder: &Path) -> (usize, bool) {
-    let mut listed = 0;
-    let mut intact = true;
-    for (_, r) in receipts_of(game_dir, folder) {
-        listed += r.files.len();
-        intact = intact && as_made(folder, &r);
+    check_receipts_until(game_dir, folder, crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or((0, false))
+}
+
+/// [`check_receipts`], hashing cooked files across up to `workers` threads and asking `stop` between pieces.
+/// Returns `None` if `stop()` fired.
+pub(crate) fn check_receipts_until(game_dir: &Path, folder: &Path, workers: usize, stop: &dyn Fn() -> bool) -> Option<(usize, bool)> {
+    let receipts = receipts_of(game_dir, folder);
+    let listed: usize = receipts.iter().map(|(_, r)| r.files.len()).sum();
+    if listed == 0 {
+        return Some((0, true));
     }
-    (listed, intact)
+    let mut checked_dirs = std::collections::HashSet::<PathBuf>::new();
+    let mut to_hash: Vec<(PathBuf, &str, Option<u64>, u64)> = Vec::with_capacity(listed);
+    for (_, r) in &receipts {
+        for (rel, want) in &r.files {
+            if (to_hash.len() & 255) == 0 && stop() {
+                return None;
+            }
+            if !safe_listed(rel) {
+                return Some((listed, false));
+            }
+            let file = folder.join("assets").join(rel);
+            if let Some(parent) = file.parent()
+                && !checked_dirs.contains(parent)
+            {
+                if crate::engine_mods::refuse_symlink_path(folder, parent).is_err() {
+                    return Some((listed, false));
+                }
+                checked_dirs.insert(parent.to_path_buf());
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&file) else { return Some((listed, false)) };
+            if crate::util::is_link_path(&file, &meta) || !meta.is_file() {
+                return Some((listed, false));
+            }
+            to_hash.push((file, want.as_str(), None, meta.len()));
+        }
+    }
+    crate::mod_package::fast_read::verify_files_sha256(&to_hash, workers, stop).map(|intact| (listed, intact))
 }
 
 /// Whether every file a receipt of `folder` lists is there with the bytes that cook made ([`check_receipts`]).
@@ -1488,11 +1846,13 @@ pub struct CookedMod {
 const KILN_KEPT_FROM: &str = "0.2.0-dev.33.28";
 
 /// Whether the `kiln` range `range` asks for a newer Kiln than the tools of version `by` (None: a record from before the
-/// version was kept, so tools older than [`KILN_KEPT_FROM`]). Read as the loader reads it (a plain range takes a dev
-/// build as its release); a range that also takes an older Kiln asks for nothing newer. Never for a cook this build's own
-/// tools made: they would make the same again, at every start, for a mod that asks for more than they are.
-fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
-    if by == Some(crate::VERSION) {
+/// version was kept, so tools older than [`KILN_KEPT_FROM`]), given the currently running tools' version `now` (None:
+/// tools that do not report a version, which cannot improve on `by`). Read as the loader reads it (a plain range takes a
+/// dev build as its release); a range that also takes an older Kiln asks for nothing newer. Never for a cook `now`'s own
+/// tools made: they would make the same again for a mod that asks for more than they are.
+fn asks_newer_kiln_than(range: &str, by: Option<&str>, now: Option<&str>) -> bool {
+    let Some(now) = now else { return false };
+    if by == Some(now) {
         return false;
     }
     let Ok(range) = VersionRange::try_parse(range) else { return false };
@@ -1500,6 +1860,10 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
         Some(by) => range.asks_newer_kiln(&by),
         None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
     }
+}
+
+fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
+    asks_newer_kiln_than(range, by, Some(crate::version()))
 }
 
 /// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
@@ -1572,6 +1936,12 @@ pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, ki
     }
 }
 
+/// A cook that left a block out ([`CookOptions::leave_out`], the tools' assets/cooked/left-out.json) is made again by another
+/// Kiln, whose tools may manage what these did not: nothing else of such a mod would change, and its record says it cooked.
+fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
+    last.filter(|l| l.kiln.as_deref() != Some(tools) && folder.join("assets/cooked/left-out.json").is_file()).map(|_| CookReason::LastFailed)
+}
+
 /// Whether a folder's `assets/cooked` holds any file (a link counts: it is not the cook's either).
 fn has_cooked_files(folder: &Path) -> bool {
     fn walk(d: &Path, depth: u32) -> bool {
@@ -1604,9 +1974,18 @@ fn state_file(game_dir: &Path) -> PathBuf {
     game_dir.join("kiln/state/cooked.json")
 }
 
+/// Serialises read-modify-write of `<game>/kiln/state/cooked.json` across worker threads in this process (other
+/// processes are kept out by the game lock).
+static STATE_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> = std::sync::LazyLock::new(Default::default);
+
 /// The record of a game (empty when there is none yet, or it cannot be read: everything is cooked again then).
 pub fn read_state(game_dir: &Path) -> CookedState {
-    crate::util::read_json::<CookedState>(&state_file(game_dir)).ok().flatten().filter(|s| s.format == 1).unwrap_or(CookedState { format: 1, mods: BTreeMap::new() })
+    crate::util::read_bytes_with_retry(&state_file(game_dir), Duration::from_millis(500))
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<CookedState>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok())
+        .filter(|s| s.format == 1)
+        .unwrap_or(CookedState { format: 1, mods: BTreeMap::new() })
 }
 
 fn write_state(game_dir: &Path, state: &CookedState) -> Result<()> {
@@ -1615,7 +1994,18 @@ fn write_state(game_dir: &Path, state: &CookedState) -> Result<()> {
     if let Some(p) = file.parent() {
         std::fs::create_dir_all(p).map_err(crate::util::io_at(p, "creating"))?;
     }
-    crate::util::write_json_atomic(&file, state)
+    let mut text = serde_json::to_string_pretty(state)?;
+    text.push('\n');
+    crate::util::write_atomic_durable_exclusive_retry(&file, text.as_bytes(), Duration::from_millis(500))
+}
+
+/// Reads `<game>/kiln/state/cooked.json`, updates `id`'s entry, and writes it atomically under [`STATE_LOCK`] so two
+/// mods finishing at once never lose a record.
+pub(crate) fn record_mod(game_dir: &Path, id: String, entry: CookedMod) -> Result<()> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = read_state(game_dir);
+    state.mods.insert(id, entry);
+    write_state(game_dir, &state)
 }
 
 /// A mod of the game's profile that has something to cook.
@@ -1653,16 +2043,44 @@ pub(crate) fn data_dir(install: &GameInstall, file: Option<&crate::profile::Prof
 }
 
 /// A `.kiln` package of `install` ([`crate::mod_package::is_package`]) with something to cook: what is in it, and the
-/// folder Kiln.Host of that game unpacks it into (the cook's folder). None for a package with nothing to cook, or one
-/// that ships `assets/cooked` itself (the host keeps those files exactly: it is left as it is).
-fn cookable_package(install: &GameInstall, file: &crate::profile::ProfileFile, package: &Path) -> Option<(crate::mod_package::Content, PathBuf)> {
+/// folder Kiln.Host of that game unpacks it into (the cook's folder). Outer `None` means `stop()` canceled the read;
+/// `Some(None)` means nothing to cook or ships `assets/cooked` itself.
+fn cookable_package_until(
+    install: &GameInstall,
+    file: &crate::profile::ProfileFile,
+    package: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<(crate::mod_package::Content, PathBuf)>> {
     // the names in its central directory first: a package with no recipe or blocks is not hashed (every Play asks)
     if !crate::mod_package::may_cook(package) {
-        return None;
+        return Some(None);
     }
-    let c = crate::mod_package::content(package).ok().filter(|c| c.cookable() && !c.ships_cooked())?;
-    let folder = c.folder(&data_dir(install, Some(file))?);
-    Some((c, folder))
+    #[cfg(feature = "zip")]
+    let c = match crate::mod_package::content_stamped(package, workers, stop) {
+        Ok((c, stamp)) => {
+            if c.cookable() && !c.ships_cooked()
+                && let Some(st) = stamp
+            {
+                crate::mod_package::fast_read::handoff::put(package, st, c.clone());
+            }
+            c
+        }
+        Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+        Err(_) => return Some(None),
+    };
+    #[cfg(not(feature = "zip"))]
+    let c = match crate::mod_package::content_until(package, workers, stop) {
+        Ok(c) => c,
+        Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+        Err(_) => return Some(None),
+    };
+    if !c.cookable() || c.ships_cooked() {
+        return Some(None);
+    }
+    let Some(data) = data_dir(install, Some(file)) else { return Some(None) };
+    let folder = c.folder(&data);
+    Some(Some((c, folder)))
 }
 
 /// The folder a `.kiln` package of `install` is cooked in (`kiln cook <package> --game <folder>`, a dedicated server's
@@ -1690,12 +2108,46 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
     let c = crate::mod_package::content(package).ok()?;
-    if c.holds(folder, true) {
-        return None;
+    package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers()).0
+}
+
+/// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`:
+/// (change warning, verified folder identity). Nothing stops it: a cook that ended must not be lost to a late Cancel.
+/// When `holds` succeeds (or after a clean restore `unpack`), the folder's own files match `c` byte-for-byte,
+/// so `c.identity` is returned directly without hashing the folder a second time.
+fn package_changed_with(
+    c: &crate::mod_package::Content,
+    package: &Path,
+    folder: &Path,
+    workers: usize,
+) -> (Option<String>, Option<String>) {
+    if c.holds_until(folder, true, workers, &|| false).unwrap_or(false) {
+        return (None, Some(c.identity.clone()));
     }
-    let again = c.unpack(package, folder).err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
-    Some(format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
-        blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display()))
+    let unpacked = c.unpack_until(package, folder, workers, &|| false);
+    let restored_id = unpacked.is_ok().then(|| c.identity.clone());
+    let again = unpacked.err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
+    let msg = format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
+        blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display());
+    (Some(msg), restored_id)
+}
+
+#[cfg(feature = "zip")]
+fn planned_package_content(
+    package: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<(crate::mod_package::Content, Option<crate::mod_package::fast_read::handoff::Stamp>)> {
+    if let Some((c, st)) = crate::mod_package::fast_read::handoff::get(package)
+        && crate::mod_package::same_package(package, &st)
+    {
+        return Ok((c, Some(st)));
+    }
+    let (c, stamp) = crate::mod_package::content_stamped(package, workers, stop)?;
+    if let Some(st) = stamp.as_ref() {
+        crate::mod_package::fast_read::handoff::put(package, st.clone(), c.clone());
+    }
+    Ok((c, stamp))
 }
 
 /// The enabled Kiln mods of the profile the game uses that have something to cook, each with whether it needs a cook
@@ -1705,13 +2157,15 @@ pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
 /// receipts. A mod whose folder is not there (not activated yet) is left out. Nothing is written.
 pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Vec::new()) };
-    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, &|| false).unwrap_or_default())
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
+        crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default())
 }
 
-/// [`plan`] that `stop()` ends between two mods (it hashes every file of each): None then.
+/// [`plan`] that `stop()` ends between two mods or pieces (it hashes every file of each): None then.
 pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Result<Option<Vec<CookJob>>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
-    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, stop))
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
+        crate::mod_package::fast_read::background_workers(), stop))
 }
 
 /// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
@@ -1733,15 +2187,15 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
         return Vec::new();
     }
     let installed = installed_kiln(install);
-    profile_jobs(install, file, &state, &build, true, &|| false).unwrap_or_default().into_iter()
+    profile_jobs(install, file, &state, &build, true, crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default().into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
         .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
-/// None: `stop()` said stop (asked before each mod).
+/// None: `stop()` said stop (asked before each mod and between pieces).
 fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool,
-                stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
+                workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
     let mut jobs = Vec::new();
     for (m, folder) in crate::launch::kiln_folders(install, file) {
         if stop() {
@@ -1751,13 +2205,17 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             continue;
         }
         let (folder, identity, name, kiln, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
-            let Some((c, content)) = cookable_package(install, file, &folder) else { continue };
+            let Some((c, content)) = cookable_package_until(install, file, &folder, workers, stop)? else { continue };
             (content, c.identity.clone(), Some(c.name.clone()), c.kiln.clone(), Some((folder, c)))
         } else {
             if !folder.join(crate::hash::MOD_MANIFEST).is_file() || !has_recipe(&folder) {
                 continue;
             }
-            let Ok(identity) = crate::hash::mod_identity(&folder) else { continue };
+            let identity = match crate::hash::mod_identity_until(&folder, workers, stop) {
+                Ok(id) => id,
+                Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+                Err(_) => continue,
+            };
             let manifest = crate::manifest::read_kiln(&folder).ok();
             let kiln = manifest.as_ref().and_then(|m| m.kiln_range()).map(str::to_owned);
             (folder, identity, manifest.map(|m| m.name), kiln, None)
@@ -1770,14 +2228,22 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             Some(l) if l.ok && l.identity == identity && l.game_build == build => {
                 // what the receipts list must be there as made, whatever the record says; with no receipt, the record
                 // must say the cook made nothing, and no cooked file may be there (none would load where the rule is on)
-                let (listed, as_made) = check_receipts(&install.path, &folder);
+                let (listed, as_made) = check_receipts_until(&install.path, &folder, workers, stop)?;
+                let receipts_ok = if listed > 0 { as_made } else { !l.files && !has_cooked_files(&folder) };
                 // a package's folder that is not as its host unpacks it is unpacked again at the start, its cooked files gone
-                (if listed > 0 { as_made } else { !l.files && !has_cooked_files(&folder) })
-                    && package.as_ref().is_none_or(|(_, c)| c.complete(&folder))
+                if !receipts_ok {
+                    false
+                } else {
+                    match &package {
+                        Some((_, c)) => c.holds_until(&folder, false, workers, stop)?,
+                        None => true,
+                    }
+                }
             }
             _ => true,
         };
-        let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact);
+        let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
+            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     Some(jobs)
@@ -1785,7 +2251,7 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
 
 impl CookJob {
     /// Whether the mod is still there (a player may delete its folder by hand while it is cooked).
-    fn there(&self) -> bool {
+    pub(crate) fn there(&self) -> bool {
         self.package.clone().unwrap_or_else(|| self.folder.join(crate::hash::MOD_MANIFEST)).is_file()
     }
 }
@@ -1871,7 +2337,7 @@ pub fn error_text(text: &str, why: &str) -> String {
 pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
                  cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                  on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop, false)
+    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::version().to_owned())), &|_| None, cook, on_event, stop, false)
 }
 
 /// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say). A mod that asks for a
@@ -1881,6 +2347,113 @@ pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Re
 /// ([`used_elsewhere`]) there: unpacking a package whose folder is not complete replaces that folder under the other
 /// game. `gave_way` (a background cook, [`crate::cook_ahead`]): a cook that `stop()` ended, that `refuse` refuses now, or
 /// whose mod was deleted meanwhile is not a failed cook, so its mod's record stays what it was (`Canceled`).
+/// Cooks one due mod and writes its record into `<game>/kiln/state/cooked.json` under [`STATE_LOCK`]. Shared by
+/// serial [`cook_mods_unless`] and parallel [`crate::cook_pool`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cook_one_mod(
+    install: &GameInstall,
+    job: &CookJob,
+    build: &str,
+    installed: Option<&SemVersion>,
+    tools: std::result::Result<Option<&str>, &str>,
+    refuse: &dyn Fn(&CookJob) -> Option<String>,
+    cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
+    on_line: &mut dyn FnMut(&str),
+    stop: &dyn Fn() -> bool,
+    gave_way: bool,
+) -> Result<ModCook> {
+    if stop() {
+        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+    }
+    let reason = job.reason.unwrap_or(CookReason::Asked);
+    // asked before the package is unpacked: only a package, and only when a tool can run at all
+    let refused = if tools.is_ok() {
+        waits_for_kiln(job.kiln.as_deref(), installed).or_else(|| job.package.is_some().then(|| refuse(job)).flatten())
+    } else {
+        None
+    };
+    let workers = if gave_way {
+        crate::mod_package::fast_read::background_workers()
+    } else {
+        crate::mod_package::fast_read::play_workers()
+    };
+    let (ok, error, verified_identity) = match tools {
+        Err(why) => (false, Some(why.to_owned()), None),
+        Ok(_) if refused.is_some() => {
+            let why = refused.unwrap_or_default();
+            on_line(&format!("kiln: {why}"));
+            (false, Some(why), None)
+        }
+        // a package is cooked in the folder its host unpacks it into: unpacked first when it is not there as the
+        // package holds it (what a cook made there stays), and checked after the cook (package_changed)
+        Ok(_) => {
+            #[cfg(feature = "zip")]
+            let pkg_state = match job.package.as_deref() {
+                Some(p) => match planned_package_content(p, workers, stop).and_then(|(c, st)| {
+                    c.unpack_until(p, &job.folder, workers, stop)?;
+                    Ok((c, st))
+                }) {
+                    Ok(v) => Ok(Some(v)),
+                    Err(e) => Err(e),
+                },
+                None => Ok(None),
+            };
+            #[cfg(not(feature = "zip"))]
+            let pkg_state: Result<Option<(crate::mod_package::Content, Option<()>)>> = match job.package.as_deref() {
+                Some(p) => crate::mod_package::content_until(p, workers, stop)
+                    .and_then(|c| c.unpack_until(p, &job.folder, workers, stop).map(|()| Some((c, None)))),
+                None => Ok(None),
+            };
+            match pkg_state {
+                // no cook began, so there is none to record
+                Err(e) if e.code == ErrorCode::Canceled => return Err(Error::new(ErrorCode::Canceled, "the cook was stopped")),
+                Err(e) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message)), None),
+                Ok(pkg) => {
+                    let (mut ok, mut text) = cook(job, on_line);
+                    let mut verified_id = None;
+                    if let (Some(p), Some((c, st))) = (job.package.as_deref(), pkg) {
+                        #[cfg(feature = "zip")]
+                        let c_after = if st.as_ref().is_some_and(|st| crate::mod_package::same_package(p, st)) {
+                            Some(c)
+                        } else {
+                            crate::mod_package::content_until(p, workers, &|| false).ok()
+                        };
+                        #[cfg(not(feature = "zip"))]
+                        let c_after = { let _ = st; Some(c) };
+                        if let Some(c_after) = c_after {
+                            let (why, id) = package_changed_with(&c_after, p, &job.folder, workers);
+                            verified_id = id;
+                            if let Some(why) = why {
+                                on_line(&why);
+                                text.push_str(&format!("{why}\n"));
+                                ok = false;
+                            }
+                        }
+                    }
+                    (ok, (!ok).then(|| error_text(&text, "the cook failed without a word")), verified_id)
+                }
+            }
+        }
+    };
+    if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
+        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+    }
+    // The identity after the cook is the one before it: a cook writes only into assets/cooked. For a package whose
+    // folder was just verified by `package_changed_with`, that single hash pass already proved the folder's own files
+    // match `c.identity`. A folder mod (or a package whose verification/restore failed) is hashed here.
+    let identity = match verified_identity {
+        Some(id) => id,
+        None => crate::hash::mod_identity_until(&job.folder, workers, &|| false).unwrap_or_else(|_| job.identity.clone()),
+    };
+    let files = receipts_of(&install.path, &job.folder).iter().any(|(_, r)| !r.files.is_empty());
+    let kiln = tools.ok().flatten().map(str::to_owned);
+    record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(), at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln })?;
+    if !ok && stop() {
+        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+    }
+    Ok(ModCook { id: job.id.clone(), name: job.name.clone(), reason, ok, error })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<Option<String>, String>,
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
@@ -1894,57 +2467,18 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
         return Ok(run);
     }
     let build = game_build(install);
-    let mut state = read_state(&install.path);
+    let tools_ref = match &tools {
+        Ok(v) => Ok(v.as_deref()),
+        Err(e) => Err(e.as_str()),
+    };
     for (i, job) in due.iter().enumerate() {
         if stop() {
             return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
         }
-        let reason = job.reason.expect("filtered above");
         on_event(i, due.len(), job, None);
-        // asked before the package is unpacked: only a package, and only when a tool can run at all
-        let refused = if tools.is_ok() {
-            waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).or_else(|| job.package.is_some().then(|| refuse(job)).flatten())
-        } else {
-            None
-        };
-        let (ok, error) = match &tools {
-            Err(why) => (false, Some(why.clone())),
-            Ok(_) if refused.is_some() => {
-                let why = refused.unwrap_or_default();
-                on_event(i, due.len(), job, Some(&format!("kiln: {why}")));
-                (false, Some(why))
-            }
-            // a package is cooked in the folder its host unpacks it into: unpacked first when it is not there as the
-            // package holds it (what a cook made there stays), and checked after the cook (package_changed)
-            Ok(_) => match job.package.as_deref().map(|p| crate::mod_package::content(p).and_then(|c| c.unpack(p, &job.folder))) {
-                Some(Err(e)) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message))),
-                _ => {
-                    let (mut ok, mut text) = cook(job, &mut |line| on_event(i, due.len(), job, Some(line)));
-                    if let Some(why) = job.package.as_deref().and_then(|p| package_changed(p, &job.folder)) {
-                        on_event(i, due.len(), job, Some(&why));
-                        text.push_str(&format!("{why}\n"));
-                        ok = false;
-                    }
-                    (ok, (!ok).then(|| error_text(&text, "the cook failed without a word")))
-                }
-            },
-        };
-        if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
-            return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
-        }
-        // The identity after the cook is the one before it: a cook writes only into assets/cooked. It is read again all
-        // the same. A cook that did change the mod's own files (the steps of its blocks, written into assets/cook.json
-        // or blocks/*.materials.json of a mod whose author did not ship them) is recorded as what the folder is now,
-        // so the mod is not cooked again at every start; the Library and a server still see that it is another mod.
-        let identity = crate::hash::mod_identity(&job.folder).unwrap_or_else(|_| job.identity.clone());
-        let files = check_receipts(&install.path, &job.folder).0 > 0;
-        let kiln = tools.as_ref().ok().cloned().flatten();
-        state.mods.insert(job.id.clone(), CookedMod { identity, game_build: build.clone(), at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln });
-        write_state(&install.path, &state)?;
-        run.mods.push(ModCook { id: job.id.clone(), name: job.name.clone(), reason, ok, error });
-        if !ok && stop() {
-            return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
-        }
+        let m = cook_one_mod(install, job, &build, installed.as_ref(), tools_ref, refuse, cook,
+            &mut |line| on_event(i, due.len(), job, Some(line)), stop, gave_way)?;
+        run.mods.push(m);
     }
     Ok(run)
 }
@@ -1981,6 +2515,13 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
     cook_due_after(dirs, install, only, &[], locate, on_event, stop)
 }
 
+/// Parallel-aware progress event emitted by [`cook_due_after_events`].
+pub enum CookProgress<'a> {
+    Start { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob },
+    Line { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, line: &'a str },
+    End { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, ok: bool },
+}
+
 /// [`cook_due`] after a background cook Play joined ([`crate::cook_ahead::Ahead::join`]). `before`: what that one
 /// cooked, each with the identity it was due with: a mod that failed there is not tried a second time at once (unless
 /// it changed since), and all of them are part of the result.
@@ -1988,6 +2529,19 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
 pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
                       locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>),
                       stop: &dyn Fn() -> bool) -> Result<CookRun> {
+    cook_due_after_events(dirs, install, only, before, locate, &mut |ev| match ev {
+        CookProgress::Start { index, total, job, .. } => on_event(index, total, job, None),
+        CookProgress::Line { index, total, job, line, .. } => on_event(index, total, job, Some(line)),
+        CookProgress::End { .. } => {}
+    }, stop)
+}
+
+/// [`cook_due_after`] delivering full parallel progress ([`CookProgress`]: active count, completed count, failed count,
+/// and per-mod completion) so callers keep progress monotonic and free of multi-mod line flicker.
+#[allow(clippy::too_many_arguments)]
+pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
+                             locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(CookProgress<'_>),
+                             stop: &dyn Fn() -> bool) -> Result<CookRun> {
     refuse_running(crate::proc::find_game(install)?.is_some())?;
     let _game = crate::state::lock_game(&install.path, Duration::from_secs(10), stop)?;
     refuse_running(crate::proc::find_game(install)?.is_some())?;
@@ -2012,29 +2566,17 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
         return Ok(CookRun { mods: earlier(&[]), activation });
     }
     let tools = crate::cooktools::locate(locate);
-    let ready = tools.as_ref().map(CookTools::version).map_err(|e| e.message.clone());
-    let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, ..CookOptions::default() };
-    // the game started from Steam while the mods are cooked: looked at every two seconds, it stops the cook like a cancel
-    let seen = std::cell::Cell::new(Instant::now() - Duration::from_secs(10));
-    let started = std::cell::Cell::new(false);
-    let halt = || {
-        if stop() {
-            return true;
-        }
-        if !started.get() && seen.get().elapsed() >= Duration::from_secs(2) {
-            seen.set(Instant::now());
-            started.set(crate::proc::find_game(install).ok().flatten().is_some());
-        }
-        started.get()
+    let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, leave_out: true,
+        ..CookOptions::default() };
+    let mut run = match tools.as_ref() {
+        Ok(t) => crate::cook_pool::cook_play_events(dirs, install, &jobs, t, &opts, on_event, stop)?,
+        Err(e) => cook_mods_unless(install, &jobs, Err(e.message.clone()), &|_| None,
+            &mut |_, _| (false, e.message.clone()),
+            &mut |i, total, job, line| match line {
+                None => on_event(CookProgress::Start { index: i, total, active: 1, done: i, failed: i, job }),
+                Some(l) => on_event(CookProgress::Line { index: i, total, active: 1, done: i, failed: i, job, line: l }),
+            }, stop, false)?,
     };
-    // a package is not even unpacked while another game that loads its folder runs: asked before cook_mods unpacks it
-    let mut run = cook_mods_unless(install, &jobs, ready, &|job| used_elsewhere(dirs, install, &job.folder),
-        &mut |job, line| match tools.as_ref() {
-            Ok(t) => cook_job(dirs, install, t, &opts, job, line, &halt),
-            Err(e) => (false, e.message.clone()),
-        },
-        on_event, &halt, false)
-        .map_err(|e| if started.get() { Error::new(ErrorCode::GameRunning, "The game was started while its mods were cooked: the cook was stopped.") } else { e })?;
     let mut mods = earlier(&run.mods);
     mods.append(&mut run.mods);
     run.mods = mods;
@@ -2044,8 +2586,8 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
 
 /// One mod's cook by the launcher's tools: its folder cooked ([`cook_folder`]), `halt` ending it, and never a folder
 /// another game loads while that game runs. -> whether it ended well, and what the tools said.
-pub(crate) fn cook_job(dirs: &crate::paths::DataDirs, install: &GameInstall, tools: &CookTools, opts: &CookOptions, job: &CookJob,
-                       line: &mut dyn FnMut(&str), halt: &dyn Fn() -> bool) -> (bool, String) {
+pub fn cook_job(dirs: &crate::paths::DataDirs, install: &GameInstall, tools: &CookTools, opts: &CookOptions, job: &CookJob,
+                line: &mut dyn FnMut(&str), halt: &dyn Fn() -> bool) -> (bool, String) {
     // a Library entry another game loads too: never cooked while that game runs or starts
     if let Some(why) = used_elsewhere(dirs, install, &job.folder) {
         line(&format!("kiln: {why}"));
@@ -2165,7 +2707,7 @@ mod tests {
         assert_eq!(due(Some("1.0.0-beta.1+20270101.abc1234"), ">=1.0.0-beta.2"), Some(CookReason::NewerKiln));
         assert_eq!(due(Some("1.0.0"), ">=1.0.0-beta.2"), None, "the release is newer than its betas");
         // asks for more than the tools that cooked it, which are the ones that would cook it again: not at every start
-        assert_eq!(due(Some(crate::VERSION), ">=999.0.0"), None);
+        assert_eq!(due(Some(crate::version()), ">=999.0.0"), None);
         // a local test build (VERSION with build metadata, or the tree's current release + ".local")
         assert_eq!(due(Some("0.2.0-dev.33.27.local+20261223.ee07f6f"), ">=0.2.0-dev.33.28"), Some(CookReason::NewerKiln));
         assert_eq!(due(Some("0.2.0-dev.33.28.local+20261223.abc1234"), ">=0.2.0-dev.33.28"), None);
@@ -2472,6 +3014,37 @@ mod tests {
         let report = cook_folder_watched(&fake_tools(&d.join("t"), interpreter.to_str().unwrap()), folder, &opts,
             &mut |_, l| said.push(l.to_string()), &|| false).unwrap();
         (report, said)
+    }
+
+    /// A mod cooked without one of its blocks is cooked again by the next Kiln, and not by the same one.
+    #[test]
+    fn a_cook_that_left_a_block_out_is_made_again_by_another_kiln() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-left-out").unwrap();
+        let made = CookedMod { kiln: Some("0.2.0-dev.33.31".into()), ..last("kdh1:a", "steam:1", true) };
+        let again = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools);
+        assert_eq!(again("0.2.0-dev.33.32"), None, "a cook that left nothing out stays");
+        std::fs::create_dir_all(d.path().join("assets/cooked")).unwrap();
+        std::fs::write(d.path().join("assets/cooked/left-out.json"), b"{}").unwrap();
+        assert_eq!(again("0.2.0-dev.33.31"), None);
+        assert_eq!(again("0.2.0-dev.33.32"), Some(CookReason::LastFailed));
+    }
+
+    /// A player's cook asks its tools to go on without a block that fails; an author's does not, whatever it was started with.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_players_cook_asks_its_tools_to_leave_blocks_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-leave-out").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        let interpreter = d.path().join("tool");
+        std::fs::write(&interpreter, "#!/bin/sh\necho \"leave=${KILN_COOK_LEAVE_OUT:-off}\"\n").unwrap();
+        std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let tools = fake_tools(&d.path().join("t"), interpreter.to_str().unwrap());
+        for (leave_out, told) in [(true, "leave=1"), (false, "leave=off")] {
+            let opts = CookOptions { game: Some(game.clone()), force: true, leave_out, ..CookOptions::default() };
+            let report = cook_folder(&tools, &folder, &opts, &mut |_| {}).unwrap();
+            assert!(report.ok && report.text.contains(told), "{}", report.text);
+        }
     }
 
     /// A cook tools stand-in: a "Python" that fails every run (`/bin/false`) or ends well (`/bin/true`).
@@ -2806,6 +3379,45 @@ mod tests {
         std::fs::create_dir_all(folder.join("assets/.other")).unwrap();
         content.unpack(&package, &folder).unwrap();
         assert!(!folder.join("assets/.other").exists());
+    }
+
+    /// A Cancel that comes when the tool has ended: the cook is recorded as the good one it is. One that comes while the
+    /// package is still unpacked: no cook began, and none is recorded.
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_late_cancel_loses_no_cook_and_an_early_one_records_none() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-late-cancel").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("blades.kiln");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+        let blob = vec![7u8; 9 << 20];
+        for (name, data) in [("kiln.mod.json", &br#"{"id":"blades","name":"Blades","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+            ("Mod.dll", b"code"), ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#), ("assets/big.bin", &blob)] {
+            z.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        let content = crate::mod_package::content(&package).unwrap();
+        let install = GameInstall { id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None, build_id: Some("1".into()),
+            exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into() };
+        let job = CookJob { id: "blades".into(), name: "Blades".into(), folder: content.folder(&d.path().join("data")), package: Some(package),
+            identity: content.identity.clone(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+
+        let (asked, began) = (std::cell::Cell::new(0), std::cell::Cell::new(false));
+        let early = cook_mods(&install, std::slice::from_ref(&job), Ok(()), &mut |_, _| { began.set(true); (true, String::new()) }, &mut |_, _, _, _| {},
+            &|| { asked.set(asked.get() + 1); asked.get() > 4 });
+        assert_eq!(early.unwrap_err().code, ErrorCode::Canceled);
+        assert!(!began.get() && read_state(&game).mods.is_empty(), "began: {}, recorded: {:?}", began.get(), read_state(&game).mods);
+
+        let ended = std::cell::Cell::new(false);
+        let _ = cook_mods(&install, std::slice::from_ref(&job), Ok(()), &mut |_, _| { ended.set(true); (true, String::new()) }, &mut |_, _, _, _| {}, &|| ended.get());
+        let state = read_state(&game);
+        let last = state.mods.get("blades").expect("the cook that ended is recorded");
+        assert!(last.ok && last.error.is_none() && last.identity == content.identity, "{last:?}");
+        assert!(content.complete(&job.folder));
     }
 
     /// A stopped cook puts a receipt back only when it is not as it was: one that is never leaves its place, so a launcher
@@ -3193,5 +3805,87 @@ mod tests {
         assert_eq!(crate::state::lock_file(&crate::state::cook_folder_lock_path(d.path()), Duration::from_secs(60), &|| true, "x").unwrap_err().code, ErrorCode::Canceled);
         drop(held);
         crate::state::lock_file(&crate::state::cook_folder_lock_path(d.path()), Duration::ZERO, &|| false, "x").unwrap();
+    }
+
+    #[test]
+    fn recipe_reports_tracks_only_current_dispatched_and_own_reports() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-reports").unwrap();
+        let mod_dir = d.path().join("mod");
+        let assets = mod_dir.join("assets");
+        let cooked = assets.join("cooked");
+        std::fs::create_dir_all(assets.join("src")).unwrap();
+        std::fs::create_dir_all(&cooked).unwrap();
+        std::fs::create_dir_all(mod_dir.join("blocks")).unwrap();
+        std::fs::write(assets.join("src/a.gltf"), b"mesh").unwrap();
+        std::fs::write(mod_dir.join("blocks/hero.json"), b"{}").unwrap();
+        let recipe = assets.join("cook.json");
+        let recipe_bytes = br#"{"format":1,"tool":"animcook","out":"cooked","steps":[]}"#;
+        std::fs::write(&recipe, recipe_bytes).unwrap();
+        let rsha = crate::hash::sha256_hex(recipe_bytes);
+        let msha = crate::hash::sha256_hex(b"mesh");
+        let bsha = crate::hash::sha256_hex(b"{}");
+
+        // No reports at all (empty top tool, no dispatched steps): no active tools.
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(Vec::new()));
+
+        // Dispatched modelcook report (with ../blocks/hero.json source) + soundcook array-format report.
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30", "tool_id": "aaaa1111bbbb2222",
+            "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
+        })).unwrap()).unwrap();
+        std::fs::write(cooked.join("cook-report.soundcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha,
+            "sources": [{ "file": "src/a.gltf", "sha256": msha }]
+        })).unwrap()).unwrap();
+        let active = recipe_reports(&mod_dir, &recipe, "animcook");
+        assert_eq!(active, ActiveReports::Current(vec![
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: Some("aaaa1111bbbb2222".into()) },
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // External source outside mod_dir stays Current (does not drop the tool from receipt/version checks).
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "../../../shared/a.gltf": msha, "../blocks/hero.json": bsha }
+        })).unwrap()).unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(vec![
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: None },
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // Deleted recorded output triggers Doubt.
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha },
+            "outputs": [{ "file": "cooked/missing.bin", "sha256": msha }]
+        })).unwrap()).unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Doubt);
+
+        // Changing blocks/hero.json drops the stale modelcook report without touching soundcook.
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
+        })).unwrap()).unwrap();
+        std::fs::write(mod_dir.join("blocks/hero.json"), b"{\"changed\":true}").unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(vec![
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // Corrupt JSON in a report triggers Doubt (never skipped silently).
+        std::fs::write(cooked.join("cook-report.modelcook.json"), b"{ not json").unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Doubt);
+        std::fs::remove_file(cooked.join("cook-report.modelcook.json")).unwrap();
+
+        // Path escaping the mod folder is refused.
+        assert!(resolve_in_mod(&mod_dir, &assets, "../../outside").is_none());
+        assert!(resolve_in_mod(&mod_dir, &assets, "/etc/passwd").is_none());
+        assert_eq!(resolve_in_mod(&mod_dir, &mod_dir.join("impact"), "../assets/cooked/impact"), Some(cooked.join("impact")));
+
+        // asks_newer_kiln_than respects current tools version and avoids loops.
+        assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", Some("0.2.0-dev.33.27"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", Some("0.2.0-dev.33.28"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=1.0", Some("0.2.0-dev.33.30"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", None, None));
+        assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", None, Some("0.2.0-dev.33.30")));
     }
 }

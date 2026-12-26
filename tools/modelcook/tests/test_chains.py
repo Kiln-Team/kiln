@@ -6,6 +6,7 @@ refusal (docs/kiln/modding/models.md#physics, docs/re/models.md section 9), and 
 
     python3 -m unittest discover -s tools/modelcook/tests -p test_chains.py
 """
+import hashlib
 import json
 import math
 import struct
@@ -32,6 +33,14 @@ from test_cloth_model import write_gltf  # noqa: E402
 NEW = "77777777-0000-4000-8000-000000000007"
 SKELETON = "aaaaaaaa-0000-4000-8000-000000000002"
 CHAINS_ON = frozenset({"modelcook.chains2"})
+# spec hashes of chains with the four fields, the same in managed/tests/Kiln.Blocks.Tests/ModelPhysicsTests.cs
+TUNED = "7f7e0d38227865caa6a39a07dd65e6086d6d0b8fcb07410c9193024c1b247e06"
+TUNED_ONE_WITH_A_SPHERE = "ae42f3043bf4574a76b77db09ad8c3a90f49c199d9cfd3f29fa5ecf76a2a82e8"
+# what tests/test_chains.py's recorded rig cooked to before the four chain fields of 0.2.0-dev.33.34
+RECORDED = {"cooked/recorded.bin": "c9bdfbcdaca754eec8ed2052305a87a8fa9619ca74ddb3748e34559a1cb4188d",
+            "cooked/recorded.blob": "3c5b2eed6205004fd971c9bba485f2b348be8fb1dc4d81ffb795d668f0442ed2",
+            "cooked/recorded.model.json": "901d45c6a50825e8052b1609ae4554be12401d8d115a13c8ffd8e9a051bc7e04"}
+RECORDED_SPEC = "e37f40adce45aa99d1e6e517d409cb9f9f0002ce85a7fc04c5425dc158a80b57"
 
 
 def quat(axis, deg):
@@ -309,14 +318,21 @@ class Chains(Game, unittest.TestCase):
             self.assertAlmostEqual(got, want, places=5)
         self.assertEqual((list(one["skinningData"]["jointIndices"]), list(one["skinningData"]["jointWeights"])),
                          ([names.index("spine"), 0, 0, 0], [255, 0, 0, 0]))
-        with self.assertRaisesRegex(PH.PhysicsError, r"colliders: 5 spheres: a chain has at most 4"):
-            ask([ball] * 5)
+        self.assertEqual([w for w in r["warnings"] if "spheres" in w], [])
+        d, _, _, r, _ = self.cook(path, ask([ball] * 5))  # the game uses none of the five: said, not refused
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertEqual(len(d["chain"]["chainColliders"][0]["spheres"]), 5)
+        self.assertEqual(len([w for w in r["warnings"] if "chains[0].colliders: 5 spheres" in w]), 1)
         with self.assertRaisesRegex(PH.PhysicsError, r"colliders\[0\]\.type: a chain collides with spheres only"):
             ask([{"type": "capsule", "a": {}, "b": {}}])
-        for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("wing", r"'wing' is not a joint of skeleton"),
-                               ("p1", r"colliders\[0\]\.joint: joint 'p1' swings in .*chains\[0\]")):
+        for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("wing", r"'wing' is not a joint of skeleton")):
             with self.assertRaisesRegex(steps.StepError, message):
                 self.cook(path, ask([dict(ball, joint=joint)]))
+        # a sphere on a swinging joint cooks and warns (the game moves it by the animated pose, not the swing)
+        d, _, _, r, _ = self.cook(path, ask([dict(ball, joint="p1")]))
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertEqual(len(d["chain"]["chainColliders"][0]["spheres"]), 1)
+        self.assertTrue(any("joint 'p1' swings in" in w and "animated pose" in w for w in r["warnings"]), r["warnings"])
 
     def test_the_docs_mane_and_tail_cooks(self):
         page = (TOOLS.parent / "docs" / "kiln" / "modding" / "models.md").read_text(encoding="utf-8")
@@ -337,6 +353,55 @@ class Chains(Game, unittest.TestCase):
             {"rootJoint": "p0", "tipJoint": "p2", "colliders": [{"type": "sphere", "x": 0, "y": 1, "z": 0, "radius": 0.1, "joint": "spine"}]}]}}}).get("models/pendant.gltf")
         self.assertIn(b"l8[", PH.spec_bytes(with_one))
         self.assertNotEqual(PH.spec_hash(plain), PH.spec_hash(with_one))
+
+    def test_chains_that_ask_for_nothing_new_cook_to_the_recorded_bytes(self):
+        """Recorded before gravityScale, angleLimit, reach and inertia came (0.2.0-dev.33.34): a mod that gives none of them cooks, and is
+        hashed, as it always was."""
+        path = self.dir / "recorded.gltf"
+        rig(path, links=3, extra=("tail",))
+        phys = PH.parse({"format": 1, "models": {"models/recorded.gltf": {"chains": [{"rootJoint": "p0", "tipJoint": "p2", "bendStiffness": 60, "colliders": [
+            {"type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine"}]}]}}}).get("models/recorded.gltf")
+        files, _, _ = steps.model(self.k, self.types, [str(path)], None, guid=NEW, mode="new", material=fakegame.MATERIAL,
+                                  target=S.Target.from_skeleton(K.from_gltf(Doc(path)), SKELETON), physics=phys, features=CHAINS_ON, mod="chain-mod")
+        self.assertEqual(({name: hashlib.sha256(b).hexdigest() for name, b in files.items()}, PH.spec_hash(phys)), (RECORDED, RECORDED_SPEC))
+
+    def test_the_four_fields_a_chain_may_give_are_stored_as_the_games_numbers(self):
+        path = self.dir / "tune.gltf"
+        rig(path, links=3)
+
+        def ask(**kw):
+            return PH.parse_model("tune.gltf", {"chains": [dict({"rootJoint": "p0", "tipJoint": "p2"}, **kw)]}, "x")
+
+        def config(**kw):
+            d, _, _, r, _ = self.cook(path, ask(**kw))
+            self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+            c = d["chain"]["chains2"][0]["config"]
+            return (c["gravityScale"], list(c["angleLimitCos"]), [round(v, 4) for v in c["motionRadius"]],
+                    c["linearInertiaHorizontal"], c["linearInertiaVertical"])
+
+        usual = [1, 2, 3, 3, 3, 3, 3]
+        self.assertEqual(config(gravityScale=0.2, angleLimit=40, reach=[0.1, 0.25], inertia=0.5), (20, [57869] * 7, [0.1] + [0.25] * 6, 16384, 16384))
+        self.assertEqual(config(gravityScale=2.55, angleLimit=0, reach=0.5, inertia=2), (255, [65535] * 7, [0.5] * 7, 65535, 65535))
+        self.assertEqual(config(gravityScale=0, angleLimit=180, inertia=0), (0, [0] * 7, usual, 0, 0))
+        self.assertEqual(config(), (100, [0] * 7, usual, 6554, 6554))
+        for kw, message in (({"gravityScale": 2.6}, r"gravityScale: 2.6 is outside \[0, 2.55\]"), ({"gravityScale": -0.1}, r"gravityScale: -0.1"),
+                            ({"angleLimit": 181}, r"angleLimit: 181 is outside \[0, 180\]"), ({"inertia": 2.1}, r"inertia: 2.1 is outside \[0, 2\]"),
+                            ({"reach": []}, r"reach: 0 values"), ({"reach": [1] * 8}, r"reach: 8 values"), ({"reach": [1, -1]}, r"reach\[1\]: -1.0 must be 0 or more"),
+                            ({"reach": "far"}, r"reach: 'far' is not a number")):
+            with self.assertRaisesRegex(PH.PhysicsError, message):
+                ask(**kw)
+
+    def test_the_four_fields_are_part_of_the_request(self):
+        """tests/ModelPhysicsTests.cs of Kiln.Blocks hashes the same requests to the same values."""
+        def of(**kw):
+            return PH.parse_model("m.gltf", {"chains": [dict({"rootJoint": "a", "tipJoint": "b"}, **kw)]}, "x")
+
+        ball = {"type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine"}
+        self.assertIn(b"l7[", PH.spec_bytes(of()))
+        all_four = of(gravityScale=0.2, angleLimit=40, reach=[0.1, 0.25], inertia=0.5)
+        self.assertIn(b"l9[", PH.spec_bytes(all_four))
+        self.assertIn(b"l0[]l4[l2[s12:gravityScale;", PH.spec_bytes(all_four))
+        self.assertEqual((PH.spec_hash(all_four), PH.spec_hash(of(reach=0.5, colliders=[ball]))), (TUNED, TUNED_ONE_WITH_A_SPHERE))
 
     def test_two_and_eight_joints_and_nine_refused(self):
         for links in (2, 8):
@@ -412,10 +477,15 @@ class Refusals(Game, unittest.TestCase):
         self.refused(r"chains\[0\]\.tipJoint: 'tail' is not below 'p0'", path, physics("r.gltf", ("p0", "tail")))
         self.refused(r"chains\[0\]\.rootJoint: 'root' is the skeleton's root", path, physics("r.gltf", ("root", "spine")))
         self.refused(r"chains\[1\]: joint 'p1' already swings in .*chains\[0\]", path, physics("r.gltf", ("p0", "p2"), ("p1", "p2")))
-        self.refused(r"chains\[0\]: joint 'p1' of the chain has 'p2' below it outside the chain", path, physics("r.gltf", ("p0", "p1")))
-        self.refused(r"chains\[0\]: joint 'spine' of the chain has .* below it outside the chain", path, physics("r.gltf", ("spine", "p2")))
+        # children hanging below a swinging joint cook and warn (they follow the animated pose, not the swing)
+        for pair, child_name in ((("p0", "p1"), "p2"), (("spine", "p2"), "tail")):
+            d, _, _, r, _ = self.cook(path, physics("r.gltf", pair))
+            self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+            self.assertTrue(any(f"has '{child_name}' below it outside the chain" in w for w in r["warnings"]), r["warnings"])
         rig(path, links=3, side_child=True)
-        self.refused(r"joint 'p1' of the chain has 'side' below it", path, physics("r.gltf", ("p0", "p2")))
+        d, _, _, r, _ = self.cook(path, physics("r.gltf", ("p0", "p2")))
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertTrue(any("joint 'p1' of the chain has 'side' below it" in w for w in r["warnings"]), r["warnings"])
 
     def test_an_anchor_does_not_swing(self):
         path = self.dir / "a.gltf"
@@ -431,8 +501,15 @@ class Refusals(Game, unittest.TestCase):
         path = self.dir / "z.gltf"
         rig(path, links=3, link=lambda i: [0, 0, 0] if i == 1 else None)
         self.refused(r"joints 'p0' and 'p1' are at one place", path, physics("z.gltf", ("p0", "p2")))
+        # >32.7675 m cooks with extentMaxAllowedDist capped at 65535 mm (u16) and a warning
         rig(path, links=3, link=lambda i: [0, -40, 0] if i == 1 else None)
-        self.refused(r"the chain is 40\.\d+ m long: at most 32\.7675 m", path, physics("z.gltf", ("p0", "p2")))
+        d, _, _, r, _ = self.cook(path, physics("z.gltf", ("p0", "p2")))
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertEqual(d["chain"]["chains2"][0]["config"]["extentMaxAllowedDist"], 65535)
+        self.assertTrue(any("known to work up to 32.7675 m" in w and "65.535 m" in w for w in r["warnings"]), r["warnings"])
+        # >65.535 m rest span cannot fit u16 extentRestPosition
+        rig(path, links=3, link=lambda i: [0, -70, 0] if i == 1 else None)
+        self.refused(r"extent has to be 1 to 65535 mm", path, physics("z.gltf", ("p0", "p2")))
 
     def test_a_failed_chain_read_back_writes_nothing(self):
         path = self.dir / "rb.gltf"
@@ -457,24 +534,33 @@ class Refusals(Game, unittest.TestCase):
         self.refused(r"\.chains: skeleton .* is the game's", path, phys, target=game)
         flat = write_gltf(self.dir / "flat.gltf", [[{"positions": [(0, 0, 0), (1, 0, 0), (0, 1, 0)], "indices": [0, 1, 2]}]], [{"mesh": 0}])
         self.refused(r"\.chains: the model is attached to one joint", flat, phys, attach="j1", target=S.Target.from_skeleton(K.from_gltf(Doc(path)), SKELETON))
-        self.refused(r"\.chains: the model's globalScale is 2: chains need 1", path, phys, global_scale=2.0)
-        self.refused(r"chains\[0\]: joint 'p1' swings in this chain and clip 'wave' of src/pendant.gltf animates it", path, phys,
-                     animated={"p1": ["clip 'wave' of src/pendant.gltf"]})
+        # globalScale != 1 and animated swinging joint warn and cook
+        d_gs, _, _, r_gs, _ = self.cook(path, phys, global_scale=2.0)
+        self.assertTrue(r_gs["ok"], json.dumps({k: v for k, v in r_gs["checks"].items() if not v}))
+        self.assertEqual(d_gs["globalScale"], 2.0)
+        self.assertTrue(any("globalScale is 2: chains are known to work at scale 1" in w for w in r_gs["warnings"]), r_gs["warnings"])
+        d_an, _, _, r_an, _ = self.cook(path, phys, animated={"p1": ["clip 'wave' of src/pendant.gltf"]})
+        self.assertTrue(r_an["ok"], json.dumps({k: v for k, v in r_an["checks"].items() if not v}))
+        self.assertEqual(len(d_an["chain"]["chains2"]), 1)
+        self.assertTrue(any("joint 'p1' swings in this chain and clip 'wave' of src/pendant.gltf animates it" in w for w in r_an["warnings"]), r_an["warnings"])
         with self.assertRaisesRegex(steps.StepError, r"\.chains: bone chains swing joints of the model's skeleton: the model is not skinned"):
             steps.model(self.k, self.types, [str(flat)], None, guid=NEW, mode="new", material=fakegame.MATERIAL, physics=phys, features=CHAINS_ON, mod="m")
         with self.assertRaisesRegex(steps.StepError, "mod's id"):
             self.cook(path, phys, mod=None)
 
-    def test_cloth_does_not_follow_a_swinging_joint(self):
-        """Cloth and chains on one model: a cloth vertex weighted to a swinging joint is refused (its simulation skin would follow the joint's
-        animated pose); cloth weighted elsewhere cooks with the chains."""
+    def test_cloth_on_a_swinging_joint_warns_and_cooks(self):
+        """Cloth and chains on one model: a cloth vertex weighted to a swinging joint warns and cooks as asked (its simulation skin follows
+        the joint's animated pose, not the swing); cloth weighted elsewhere cooks cleanly without that warning."""
         path = self.dir / "both.gltf"
         rig(path, links=3, cape=True)
         both = PH.parse({"format": 1, "models": {"both.gltf": {
-            "cloth": [{"mesh": 0, "primitive": 0, "pin": [1.0] * 24}],
+            "cloth": [{"mesh": 0, "primitive": 0, "pin": [1.0, 1.0, 0.0, 0.0] * 5}],
             "chains": [{"rootJoint": "p0", "tipJoint": "p2"}]}}}).get("both.gltf")
-        self.refused(r'models\["both.gltf"\]\.cloth\[0\]: vertex 8 is weighted to joint \'p0\', which swings in .*chains\[0\]', path, both,
-                     features=frozenset({"modelcook.cloth", "modelcook.chains2"}))
+        d0, _, _, r0, _ = self.cook(path, both, features=frozenset({"modelcook.cloth", "modelcook.chains2"}))
+        self.assertTrue(r0["ok"], json.dumps({k: v for k, v in r0["checks"].items() if not v}))
+        self.assertEqual(len(d0["cloth"]["meshes"]), 1)
+        self.assertEqual(len(d0["chain"]["chains2"]), 1)
+        self.assertTrue(any("weighted to joint 'p0', which swings in" in w for w in r0["warnings"]), r0["warnings"])
         fine = PH.parse({"format": 1, "models": {"both.gltf": {
             "cloth": [{"mesh": 0, "primitive": 1, "pin": [1, 1, 1, 0, 0, 0]}],
             "chains": [{"rootJoint": "p0", "tipJoint": "p2"}]}}}).get("both.gltf")
@@ -482,6 +568,7 @@ class Refusals(Game, unittest.TestCase):
         self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
         self.assertEqual([m["clothMeshIndex"] for m in d["meshes"]], [0, 1])
         self.assertEqual(len(d["chain"]["chains2"]), 1)
+        self.assertEqual([w for w in r["warnings"] if "weighted to joint" in w], [])
 
     def test_layout_guard(self):
         import copy
@@ -553,18 +640,18 @@ class Recipes(Game, unittest.TestCase):
         self.assertEqual(there["physics"]["chains"], 1)
         self.assertEqual({k: v for k, v in there.items() if k != "skipped"}, {k: client[k] for k in there if k != "skipped"})
 
-    def test_an_animated_swinging_joint_is_refused(self):
+    def test_an_animated_swinging_joint_warns_and_cooks(self):
         rp = self.mod("chains-anim", clips_anim="Wave")
         self.add_animation(rp.parent / "src" / "pendant.gltf", "p1")
-        with self.assertRaisesRegex(recipe.RecipeError, r"chains\[0\]: joint 'p1' swings in this chain and clip 'Wave' of src/pendant.gltf animates it"):
-            try:
-                recipe.run(rp, self.k, self.types, update_manifest=True)
-            except steps.StepError as e:
-                raise recipe.RecipeError(str(e)) from e
-        # the same clip moving the anchor is fine
+        r = recipe.run(rp, self.k, self.types, update_manifest=True)
+        self.assertTrue(r["ok"], json.dumps(r["steps"])[:2000])
+        self.assertTrue(any("joint 'p1' swings in this chain and clip 'Wave' of src/pendant.gltf animates it" in w for w in r["steps"][0]["warnings"]), r["steps"][0]["warnings"])
+        # the same clip moving the anchor produces no swinging-joint warning
         rp2 = self.mod("chains-anim-ok", clips_anim="Wave")
         self.add_animation(rp2.parent / "src" / "pendant.gltf", "spine")
-        self.assertTrue(recipe.run(rp2, self.k, self.types, update_manifest=True)["ok"])
+        r2 = recipe.run(rp2, self.k, self.types, update_manifest=True)
+        self.assertTrue(r2["ok"])
+        self.assertEqual([w for w in r2["steps"][0]["warnings"] if "swings in this chain" in w], [])
 
     def test_without_the_key(self):
         rp = self.mod("chains-off", experimental=None)

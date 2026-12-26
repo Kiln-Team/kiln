@@ -391,6 +391,28 @@ fn my_mods_takes_the_settings_the_game_read_without_a_profile() {
     assert_eq!(files(&kept), before);
 }
 
+/// Audit round 2, point 22b: transient lock files (such as `.ini.lock`) in `kiln/config` are left out when
+/// `take_settings_along` copies settings into a new "My mods" profile; the originals stay in place.
+#[test]
+fn my_mods_leaves_lock_files_out_of_copied_settings() {
+    let t = tmp("settings-locks");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    let expected = files(&config);
+    put(&config, "settings.ini.lock", b"");
+    put(&config, "emf/beast.ini.lock", b"pid=123");
+    put(&config, "mod.LOCK", b"");
+
+    let first = quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap();
+    assert!(first.created);
+    let kept = dirs.profile("my-mods").join("config");
+    let active = g.path.join("kiln/profiles/my-mods/config");
+    assert_eq!(files(&kept), expected, "profile config must exclude .lock files");
+    assert_eq!(files(&active), expected, "game profile config must exclude .lock files");
+    assert!(config.join("settings.ini.lock").is_file() && config.join("emf/beast.ini.lock").is_file(), "originals stay");
+}
+
 /// A drop makes "My mods" the same way. A native mod dropped with it has its switch written into `native.json`; the one
 /// the player turned off stays off, whatever else kiln-core passes over in the file (a name that is no mod id, a switch
 /// that is not true or false, another format).
@@ -587,7 +609,7 @@ fn special_oversized_deep_and_non_utf8_sources_are_refused_before_import() {
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0);
     let huge = t.0.join("huge.dll");
-    std::fs::File::create(&huge).unwrap().set_len(quick::MAX_IMPORT_FILE + 1).unwrap();
+    std::fs::File::create(&huge).unwrap().set_len((512 << 20) + 1).unwrap();
     assert_eq!(quick::add_with(&dirs, &g, &[huge], false, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
     let deep = t.0.join("deep");
     let mut leaf = deep.clone();

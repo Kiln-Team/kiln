@@ -210,12 +210,19 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
     {
         return seen;
     }
-    let mut names: Vec<_> = crate::engines::PROXY_NAMES.into_iter().filter(|n| movable(n))
-        .map(|n| (n.to_string(), false)).collect();
+    // a file, and for a chain.ini line its text; a line to a DLL next to the game that is looked at anyway adds nothing
+    let mut names: Vec<(String, Option<String>)> = crate::engines::PROXY_NAMES.into_iter().filter(|n| movable(n))
+        .map(|n| (n.to_string(), None)).collect();
+    let beside_the_game = names.len();
     match chain_bytes(game) {
-        Ok(Some(bytes)) => names.extend(crate::chain::parse(&bytes).chain.into_iter()
-            .filter(|e| e.relative && e.status == crate::chain::EntryStatus::Ok)
-            .map(|e| (format!("kiln/{}", e.path), true))),
+        Ok(Some(bytes)) => for e in crate::chain::parse(&bytes).chain {
+            let file = chain_file(&e.path);
+            if e.relative && e.status == crate::chain::EntryStatus::Ok
+                && !names[..beside_the_game].iter().any(|(n, _)| n.eq_ignore_ascii_case(&file))
+            {
+                names.push((file, Some(e.path)));
+            }
+        },
         Ok(None) => {}
         Err(e) => seen.missed.push(format!("{}: {}", crate::paths::game::CHAIN, e.message)),
     }
@@ -249,6 +256,7 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
     }
     loaders.sort_by_key(|(at, ..)| *at);
     let mut sf_dropins = std::cell::OnceCell::new();
+    let mut plans: Vec<LoaderPlan> = Vec::new();
     for (_, name, chained, class) in loaders {
         if class.modified.is_some() {
             continue;
@@ -265,7 +273,7 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
             seen.unread(&name, Unread::OutOfTime);
             continue;
         }
-        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &view, engine, &kinds, &sf_dropins));
+        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &profile, &view, engine, &kinds, &sf_dropins));
         if unread == Some(Unread::OutOfTime) {
             // the gate's answer lacks a file: it is not kept
             sf_dropins.take();
@@ -275,19 +283,27 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
         if !counts {
             continue;
         }
-        let id = format!("outside-loader-{}", engine_word(engine));
-        if seen.findings.iter().any(|f| f.id == id) { continue; }
-        // This is a hint only. No inventory of affected mods and no restorable plan before Play.
-        let mut plan = LoaderPlan { engine, kinds: Vec::new(), files: Vec::new(), chain: Vec::new(),
-            targets: BTreeMap::new(), chain_hash: String::new(), only_there: Vec::new() };
-        if chained {
-            let entry = name["kiln/".len()..].to_string();
-            plan.targets.insert(entry.clone(), String::new());
-            plan.chain.push(entry);
-        } else {
+        // Group all loader files for the same engine (e.g. pre-1.8.5 ShroudForge `dbghelp.dll` + `winmm.dll`),
+        // matching Doctor's full scan. Still a hint only: no inventory of affected mods or restorable plan before Play.
+        let plan = match plans.iter_mut().position(|p| p.engine == engine) {
+            Some(i) => &mut plans[i],
+            None => {
+                plans.push(LoaderPlan { engine, kinds: Vec::new(), files: Vec::new(), chain: Vec::new(),
+                    targets: BTreeMap::new(), chain_hash: String::new(), only_there: Vec::new() });
+                plans.last_mut().unwrap()
+            }
+        };
+        if let Some(entry) = chained {
+            if !plan.chain.iter().any(|c| c.eq_ignore_ascii_case(&entry)) {
+                plan.targets.insert(entry.clone(), String::new());
+                plan.chain.push(entry);
+            }
+        } else if !plan.files.iter().any(|f| f.0.eq_ignore_ascii_case(&name)) {
             plan.files.push((name, class.size.unwrap_or(0), String::new()));
         }
-        let mut finding = loader_finding(&plan);
+    }
+    for plan in &plans {
+        let mut finding = loader_finding(plan);
         if let Some(fix) = &mut finding.fix {
             fix.changes.clear();
             fix.lines.clear();
@@ -409,6 +425,8 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
             names.join(" and ")
         )
     });
+    let dinput8_recycled_by_shroudforge =
+        start.elapsed() < budget && crate::install::dinput8_recycled_by_shroudforge(game, Some(&receipt), &missing);
     let st = InstallState {
         installed: true,
         greeneye: crate::install::greeneye_problem(game, &receipt, false),
@@ -417,7 +435,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
         proxy,
         modified: missing.clone(),
         missing_files: missing,
-        dinput8_recycled_by_shroudforge: false,
+        dinput8_recycled_by_shroudforge,
         repair_blocked,
         upgrade_available: None,
         missing_parts: Vec::new(),
@@ -427,7 +445,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
     };
     let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
         .filter(|p| p.format == 1);
-    if let Some(f) = check_kiln_files(&st, profile.as_ref(), inv.as_ref()) {
+    if let Some(f) = check_kiln_files(game, &st, profile.as_ref(), inv.as_ref()) {
         seen.findings.push(f);
     }
     if let Some(i) = inv.as_ref().filter(|i| i.blocks_ready)

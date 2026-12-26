@@ -9,6 +9,17 @@ The SDK supplies the API requirement; `.kiln` adds no manifest field of its own.
 This is a delivery format, not a new manifest or a trust badge. There is no package signing, signature requirement
 or verified mark. Install only mods whose authors you trust: mod code runs in the game's process.
 
+## Size and space in the launcher
+
+From Kiln 1.0, the launcher and command line accept ZIP64 packages up to 64 GiB and individual files up to
+64 GiB. The root manifest can use 4 MiB. The unpacked limit is 128 times the packed size, with a minimum
+allowance of 4 GiB and a maximum of 128 GiB. For example, a 4 MiB download can unpack to 700 MiB.
+
+When you add a package, Kiln checks each drive for the Library copy, any separate game copy, unpacked files
+and space for another unpacked copy if the mod needs cooking. It allows for rounding per file and keeps
+5% of those bytes plus 256 MiB free. Existing versions already occupy their space. A [release on GitHub](publishing.md)
+must fit GitHub's separate limit of under 2 GiB per file.
+
 ## Layout
 
 ```text
@@ -30,8 +41,12 @@ entry names, encrypted entries, overlapping entries and dishonest expanded sizes
 entry count and declared sizes provide the integrity bounds; there are no arbitrary mod-size or compression-ratio
 caps on package installation.
 
-A package is held in memory whole for as long as the game runs, outside the .NET heap (since 0.2.0-dev.33.29), so a
-large one costs each player and server that much memory: leave out of it what the mod does not load.
+Kiln unpacks a package into `kiln/data/<id>/.kiln-content/<sha256>/` (the profile's data folder when it has its own)
+and reads the files there. Since 0.2.0-dev.33.35 the package's bytes are in memory only while Kiln reads and unpacks
+it, outside the .NET heap, not for as long as the game runs: a large package costs that memory at the start, and again
+when it is updated during a game. The folder is Kiln's. A file changed or removed in it (a DLL and a file up to 1 MiB are
+checked by content, a bigger one by size) is read from the `.kiln` itself, or reported by name when that has changed too,
+and a restart unpacks the package again.
 
 `.kiln` is **not** `.kilnpack`. The latter is a Crucible modpack (`application/vnd.kiln.pack+zip`) and opens the
 modpack preview. A `.kiln` is a single mod (`application/vnd.kiln.mod+zip`) and takes the normal mod-install path.
@@ -54,6 +69,8 @@ For managed mods both commands produce:
 
 `KilnPackageOutputPath` chooses the output directory; a relative value is relative to the project, not the shell's
 current directory. `kiln pack --json` returns `package` for the `.kiln` and keeps `zip` for the release ZIP.
+Since 1.0 it also returns `warnings` when a player's cook would change the package's own lists, which the launcher
+refuses at install ([KL512](lint.md#kl512-cook-unlisted)); the package is made all the same.
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.
@@ -161,7 +178,9 @@ is package-ready. Folder mods need no migration unless you choose to package the
 
 Packages are never written or used as writable directories. Keep settings in Kiln's config system
 (`kiln/config/<id>…`) and state, runtime bakes and caches under `Context.DataDirectory` (`kiln/data/<id>/`, or the
-profile's data root when configured):
+profile's data root when configured). Since 0.2.0-dev.33.35 the first read of the property makes the folder (not inside
+[`OnBoot`](onboot.md), where a read writes nothing). Keep the `CreateDirectory` line if your mod also runs on an older
+Kiln, or writes from `OnBoot`:
 
 ```csharp
 Directory.CreateDirectory(Context.DataDirectory);

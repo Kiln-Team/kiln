@@ -234,7 +234,7 @@
 #define KX_MAGIC           60   // u32 KX_MAGIC_VALUE in Kiln's defaults. A block without it (a start that passed none) reads as all defaults
 #define KX_MAGIC_VALUE  0x4e4c494bu  // "KILN"
 #define KX_MAX_FACTOR      16.0 // a factor is clamped to 0..this; not finite reads as 1
-#define KX_MAX_AGE    1000000.0 // age is clamped to 0..this; not finite reads as 0
+#define KX_MAX_AGE    1000000.0 // tested age bound (s); values above warn once on CPU and pass through (starter modules clamp at this)
 
 // ---- Limits the modules enforce, whatever the data says: a shared GPU buffer can't afford a bad effect. -----------------
 #define KILN_VFX_MAX_SPAWNS_PER_TICK 64    // a tick's spawn loop runs at most this many times
@@ -244,6 +244,6 @@
 #define KILN_VFX_MAX_CHILD_STATE    320    // the largest stateSizeInBytes vanilla uses
 
 // What the builder must keep within. The modules cannot check these: the game reads them on the CPU.
-#define KILN_VFX_MAX_PARTICLES     4096    // VfxParticleResource.maxCount of a kiln_sprite entry (vanilla's largest is 20,000)
+#define KILN_VFX_MAX_PARTICLES     4096    // the most a derived maxCount asks for; a block may name more itself (kMaxAlive in cook/vfxcook.h)
 
 #endif

@@ -684,9 +684,12 @@ pub fn greeneye_off_warning(count: usize) -> String {
             crate::install::GREENEYE_OFF, if count == 1 { "" } else { "s" }, if count == 1 { "it" } else { "them" })
 }
 
-fn greeneye_warning(game: &Path, mods: &ProfileMods, preview: bool) -> Option<String> {
-    let ids: Vec<_> = mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
+fn greeneye_warning(dirs: &DataDirs, game: &Path, profile: &Profile, preview: bool) -> Option<String> {
+    let ids: Vec<_> = profile.mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
     if ids.is_empty() { return None; }
+    if crate::native_hosts::host_for_profile(dirs, profile, game, "greeneye").is_some() {
+        return None;
+    }
     let issue = crate::install::greeneye_issue(game)?;
     if preview && issue == crate::install::GreeneyeIssue::Off {
         return Some(greeneye_off_warning(ids.len()));
@@ -1220,6 +1223,21 @@ fn xhl_twins(dirs: &DataDirs, profile: &Profile, game: &Path) -> Vec<String> {
         off in the profile.", kind.as_str())).collect()
 }
 
+/// A Kiln mod and a ShroudForge mod of the same id both on (a player added both builds of five mods at once): where
+/// ShroudForge runs them, Kiln runs the one and ShroudForge the other, so the mod works twice. One sentence per mod;
+/// nothing is switched off. The launcher says it in the player's language from this form (shell/notices.ts).
+pub(crate) fn shroudforge_twins(profile: &Profile, game: &Path) -> Vec<String> {
+    let twins: Vec<&str> = profile.mods.kiln.iter().filter(|k| k.enabled && profile.mods.list(ModKind::ShroudForge).iter()
+        .any(|m| m.enabled && m.id.eq_ignore_ascii_case(&k.id))).map(|k| k.id.as_str()).collect();
+    if twins.is_empty() { return Vec::new(); }
+    let view = crate::own_loaders::ProfileView::of_profile(profile);
+    if !crate::own_loaders::find(game, Some(&view)).iter().any(|o| o.engine == crate::engines::Engine::ShroudForge) {
+        return Vec::new();
+    }
+    twins.into_iter().map(|id| format!("kiln:{id} and shroudforge:{id} are both on in this profile: Kiln runs the Kiln mod and \
+        ShroudForge runs the ShroudForge mod, so the mod runs twice. Switch the ShroudForge one off in the profile.")).collect()
+}
+
 fn skipped_set_loader(id: &str, file: &str) -> String {
     format!("Skipped native mod {id}: {file} is Shrouded Engine Tweaks's own loader, not a mod; Kiln runs SET mods itself. \
         The Library source and saved profile are kept unchanged. Remove this native entry from the profile and import the \
@@ -1227,7 +1245,7 @@ fn skipped_set_loader(id: &str, file: &str) -> String {
 }
 
 fn environment(side: RunSide) -> Environment {
-    Environment { kiln: crate::VERSION.into(), api: KILN_API.into(), side, unavailable_features: Vec::new(), loaded: Vec::new(), hosting: false }
+    Environment { kiln: crate::version().into(), api: KILN_API.into(), side, unavailable_features: Vec::new(), loaded: Vec::new(), hosting: false }
 }
 
 /// A client's menu resolution (`menu`) as the launcher shows it, with what happens when the player's own world starts
@@ -1262,7 +1280,7 @@ fn with_world(menu: &mut Resolution, world: Option<&Resolution>, server_dirs: &s
     ids
 }
 
-/// Unbound preview (also kilnctl's default): both resolver environments use this launcher's [`crate::VERSION`],
+/// Unbound preview (also kilnctl's default): both resolver environments use this launcher's [`crate::version`],
 /// not a runtime discovered in some other game. This is not an installed-runtime compatibility verdict.
 pub fn resolve_preview(dirs: &DataDirs, profile: &Profile, side: RunSide) -> Result<ResolvePreview> {
     resolve_preview_for(dirs, profile, side, true)
@@ -1444,7 +1462,7 @@ fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, 
         }
     }
     if let Some(game) = game {
-        warnings.extend(greeneye_warning(game, &profile.mods, true));
+        warnings.extend(greeneye_warning(dirs, game, profile, true));
     }
     let mut native_env = environment(side);
     if !ncands.is_empty() {
@@ -1459,7 +1477,7 @@ fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, 
                         Ok(Some(_)) => "the install receipt has an invalid runtime version".into(),
                         Err(e) => format!("the install receipt could not be read: {}", e.message),
                     };
-                    warnings.push(format!("Native compatibility preview uses launcher Kiln {}: {why}; installed runtime compatibility is unknown.", crate::VERSION));
+                    warnings.push(format!("Native compatibility preview uses launcher Kiln {}: {why}; installed runtime compatibility is unknown.", crate::version()));
                 }
             }
         }
@@ -1786,7 +1804,7 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
         name: Some(profile.name.clone()),
         generation: profile.generation,
         written: None,
-        writer: Some(format!("kiln-manage {}", crate::VERSION)),
+        writer: Some(format!("kiln-manage {}", crate::version())),
         path_mode: Some(mode),
         config_dir: Some(config_dir),
         data_dir,
@@ -1923,7 +1941,7 @@ fn run_folder_copy_rel(profile: &Profile, install: &GameInstall, kind: ModKind, 
 /// Copy mode: `<game>/kiln/profiles/<pid>/<kind>/<id>/` hold verified copies of the enabled mods; unchanged copies
 /// are kept. Flame/Greeneye use a free sibling when that copy changed and retain unused changed copies. Returns the
 /// number of folders copied.
-fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnings: &mut Vec<String>) -> Result<u32> {
+fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnings: &mut Vec<String>, progress: &mut dyn crate::task::Progress) -> Result<u32> {
     let base = install.path.join(crate::paths::game::COPY_PROFILES).join(&profile.id);
     let mut copied = 0;
     // A Greeneye or Flame mod whose current copy is in <game>/greeneye/ or <game>/mods/ runs from there when the core
@@ -2016,7 +2034,7 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
                 let rec = crate::library::record(dirs, &lref(k, m))?;
                 if k == ModKind::Kiln && crate::library::profile_payload(&src, &rec)?.is_some() {
                     crate::engine_mods::refuse_symlink_path(&install.path, &dst)?;
-                    if crate::mod_package::place(&src, &rec, &dst)?.1 { copied += 1; }
+                    if crate::mod_package::place_with(&src, &rec, &dst, progress)?.1 { copied += 1; }
                     continue;
                 }
                 let output = if crate::engine_mods::run_folder(k).is_none() {
@@ -2495,7 +2513,8 @@ fn write_chain_plan(dirs: &DataDirs, profile: &Profile, install: &GameInstall, f
 /// Prepares everything a profile file needs on the game side (path mode, copies, config dir, native.json) and
 /// renders it. Shared by activation and play-once profiles.
 // (the route the operation decided once, and whether a launch plan is to be published: render_routed)
-fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &crate::sfi_routing::Route, planned: bool)
+fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &crate::sfi_routing::Route, planned: bool,
+    progress: &mut dyn crate::task::Progress)
     -> Result<(ProfileFile, PathMode, u32, Vec<String>)> {
     let mut mode = crate::game::path_mode(install, dirs)?;
     let file = match render_routed(dirs, profile, install, mode, route, planned) {
@@ -2512,13 +2531,13 @@ fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &cr
     } else {
         Vec::new()
     };
-    warnings.extend(greeneye_warning(&install.path, &profile.mods, false));
+    warnings.extend(greeneye_warning(dirs, &install.path, profile, false));
     if mode == PathMode::Copy {
         // the game's config copy of another data folder's profile with this id is that folder's: kept aside, not
         // copied back here and not deleted
         let foreign = foreign_same_id(dirs, &profile.id, install);
         warnings.extend(copy_back(dirs, &profile.id, install)?.conflicts);
-        copied = sync_copies(dirs, profile, install, &mut warnings)?;
+        copied = sync_copies(dirs, profile, install, &mut warnings, progress)?;
         let game_cfg = config_host_dir(dirs, profile, install, mode);
         if foreign && game_cfg.is_dir() {
             let base = install.path.join(crate::paths::game::BACKUPS).join(format!("profile-config-{}-{}", profile.id, ts_compact(crate::util::now_unix())));
@@ -2610,7 +2629,11 @@ pub fn activate(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Res
 
 /// Adds and repairs already hold quick.lock. A refresh runs under its caller's quick or game cook lock.
 pub(crate) fn activate_locked(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
-    let result = activate_inner(dirs, profile_id, install);
+    activate_with(dirs, profile_id, install, &mut crate::task::NoProgress)
+}
+
+fn activate_with(dirs: &DataDirs, profile_id: &str, install: &GameInstall, progress: &mut dyn crate::task::Progress) -> Result<Activation> {
+    let result = activate_inner(dirs, profile_id, install, progress);
     let outcome = match &result {
         Ok(a) => format!("ok, generation={}", a.generation),
         Err(e) => format!("error/{}", e.code.as_str()),
@@ -2620,7 +2643,7 @@ pub(crate) fn activate_locked(dirs: &DataDirs, profile_id: &str, install: &GameI
     result
 }
 
-fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<Activation> {
+fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall, progress: &mut dyn crate::task::Progress) -> Result<Activation> {
     refuse_running(install)?;
     ensure_kiln(install)?;
     // (the route of the ShroudForge-format mods, decided once for the whole activation; an unfinished
@@ -2628,7 +2651,7 @@ fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
     let sfi = sfi::Decision::of(install);
     #[cfg(feature = "sfi-scan")]
     if sfi.journaled() {
-        return sfi::activate(dirs, profile_id, install, &sfi);
+        return sfi::activate(dirs, profile_id, install, &sfi, progress);
     }
     let settled = sfi::settle(dirs, install)?;
     // Kiln entries an older Kiln recorded with their cook outputs in the hash move to their identity first, with the
@@ -2638,7 +2661,7 @@ fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
     check_profile(&profile)?;
     let prev = read_game_profile(&install.path).ok().flatten().map(|f| f.generation).unwrap_or(0);
     let generation = next_generation(prev)?;
-    let (mut file, mode, copied, copy_warnings) = prepare(dirs, &profile, install, &sfi.route, false)?;
+    let (mut file, mode, copied, copy_warnings) = prepare(dirs, &profile, install, &sfi.route, false, progress)?;
     file.generation = generation; // grows with every write of the file
     let now = now_rfc3339();
     file.written = Some(now.clone());
@@ -2716,6 +2739,7 @@ fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
         kept_files: placed.kept_files,
         warnings: skipped_native_loaders(dirs, &profile).into_iter().chain(copy_warnings).chain(placed.warnings).chain(placed.own_notes)
             .chain(game_files.notes).chain(order_notes).chain(xhl_twins(dirs, &profile, &install.path))
+            .chain(shroudforge_twins(&profile, &install.path))
             .chain(settled)
             .chain(save_notes)
             .collect(),
@@ -2751,6 +2775,10 @@ fn same_file(a: &ProfileFile, b: &ProfileFile) -> bool {
 /// None when there is nothing to report or the file names no profile of this data folder (an id this folder does not
 /// have, or another data folder's profile: [`game_profile_owner`]). Refuses while the game runs (activate).
 pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<Activation>> {
+    refresh_with(dirs, install, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn refresh_with(dirs: &DataDirs, install: &GameInstall, progress: &mut dyn crate::task::Progress) -> Result<Option<Activation>> {
     let Some(file) = read_game_profile(&install.path)? else { return Ok(None) };
     let Ok(profile) = get(dirs, &file.id) else { return Ok(None) };
     // another data folder's profile with an id this folder has too: left alone ([`game_profile_owner`] says so)
@@ -2765,7 +2793,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
     let sfi = sfi::Decision::of(install);
     #[cfg(feature = "sfi-scan")]
     if sfi.journaled() {
-        return sfi::refresh(dirs, install, &sfi, file, profile, mode);
+        return sfi::refresh(dirs, install, &sfi, file, profile, mode, progress);
     }
     // a profile that no longer renders (a mod gone from the library) goes to activate, which says why
     if render_routed(dirs, &profile, install, mode, &sfi.route, false).is_ok_and(|fresh| same_file(&fresh, &file)) {
@@ -2782,7 +2810,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
             placed.retained.extend(game_files.retained);
             // a copy placed only now (an older Kiln's file names the Library entry): the file must name the copy
             if !render_routed(dirs, &profile, install, mode, &sfi.route, false).is_ok_and(|fresh| same_file(&fresh, &file)) {
-                let mut a = activate_locked(dirs, &profile.id, install)?;
+                let mut a = activate_with(dirs, &profile.id, install, progress)?;
                 // Restored files and other one-time notes belong to this operation, even when the second placement
                 // has nothing left to do. Retained copies remain the final activation's current-state report.
                 a.keep_notes(placed.kept_files, placed.warnings.into_iter().chain(placed.own_notes).collect());
@@ -2817,7 +2845,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
         }
         return Ok(None);
     }
-    activate_locked(dirs, &profile.id, install).map(Some)
+    activate_with(dirs, &profile.id, install, progress).map(Some)
 }
 
 /// Undoes what [`render`] does to a profile's list for an enabled EML package that needs ShroudForge's runtime
@@ -2928,6 +2956,8 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
             Ultimate ASI Loader and .asi plugins) are fixed there; activate this profile to change them before playing (play-once \
             keeps the active selection)"));
     }
+    // Ask any background cook off while hashing/copying Library mods into the game folder for this play-once launch.
+    let _asked = crate::give_way::ask(&dirs.root);
     // (kiln mode: the start's own launch plan, pinned by profile.once.json)
     #[cfg(feature = "sfi-scan")]
     if sfi.journaled() {
@@ -2936,7 +2966,8 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
     // XHL-Core named dinput8.dll runs from Kiln's copy under its own name; the active profile's copy stays as it is
     // (its receipts spelled by the route this start decided)
     crate::engine_mods::place_xhl_core_for_once_routed(dirs, &profile, &install.path, &sfi.route)?;
-    let (mut file, _, _, _) = prepare(dirs, &profile, install, &sfi.route, false)?;
+    let (mut file, _, _, _) = prepare(dirs, &profile, install, &sfi.route, false, &mut crate::task::NoProgress)?;
+    drop(_asked);
     file.written = Some(now_rfc3339());
     // The single start follows this profile's plan: its compat rules (a [chain] proxy switched off, entries loaded late)
     // and its late natives, not the active profile's that chain.ini holds. once.ini carries [profile], [chain] and [late].

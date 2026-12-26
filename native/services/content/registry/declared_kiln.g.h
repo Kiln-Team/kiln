@@ -7,6 +7,63 @@
 namespace kc::registry::declared {
 
 inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
+    {"bodyPlaces", R"KILN({
+  "registrySchema": 1,
+  "registry": "kiln:bodyPlaces",
+  "declaredBy": "kiln",
+  "typeName": "KilnBodyPlace",
+  "version": "1.0.0",
+  "stability": "stable",
+  "backend": "binder",
+  "doc": "Where a character can wear a part: the game's 15 body slots (game:<slot>) and every place a loaded mod makes (<mod>:<place>, a bodyPlaces block). Read-only: a place is its mod's definition. BodyPlaces.All lists the mods' places with their names.",
+  "ids": {
+    "game": "game:<slot>: the BodyPartSlot's name in lower case (game:head, game:upperarms)",
+    "mod": "<mod>:<place>",
+    "rule": "A place's full name, as saved looks have it, in lower case."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "game": {
+      "type": "bool",
+      "default": false,
+      "readOnly": true,
+      "doc": "One of the game's own body slots.",
+      "joinedClient": "serverOnly"
+    },
+    "parts": {
+      "type": "int",
+      "min": 0,
+      "max": 65535,
+      "default": 0,
+      "readOnly": true,
+      "doc": "How many mod body parts go in a mod's place. 0 for the game's slots, which this registry does not count.",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "entries": {
+    "game:head": {"game": true},
+    "game:hair": {"game": true},
+    "game:eyebrow": {"game": true},
+    "game:beard": {"game": true},
+    "game:neck": {"game": true},
+    "game:collar": {"game": true},
+    "game:chest": {"game": true},
+    "game:waist": {"game": true},
+    "game:crotch": {"game": true},
+    "game:upperarms": {"game": true},
+    "game:lowerarms": {"game": true},
+    "game:hands": {"game": true},
+    "game:upperlegs": {"game": true},
+    "game:lowerlegs": {"game": true},
+    "game:feet": {"game": true}
+  }
+}
+)KILN"},
     {"clearance", R"KILN({
   "registrySchema": 1,
   "registry": "kiln:clearance",
@@ -453,30 +510,30 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "fields": {
     "accelerationMultiplier": {
       "type": "float",
-      "min": 0.1,
-      "max": 4,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "default": 1,
       "unit": "multiplier",
-      "doc": "Multiplies the body's flight acceleration. The controller uses the result between 0.5 and 60 metres per second squared.",
+      "doc": "Multiplies the body's flight acceleration (tested 0.1 to 4; values outside warn once). The default controller caps the resulting acceleration to 0.5..60 metres per second squared.",
       "joinedClient": "serverOnly"
     },
     "deceleration": {
       "type": "float",
-      "min": 0.1,
-      "max": 60,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "m/s²",
-      "doc": "The momentum controller's braking and coasting deceleration. Applies to kiln:momentum.",
+      "doc": "The momentum controller's braking and coasting deceleration (tested 0.1 to 60 m/s²; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     },
     "turnRate": {
       "type": "float",
-      "min": 5,
-      "max": 720,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "degrees/s",
-      "doc": "The momentum controller's maximum horizontal turn rate. Applies to kiln:momentum.",
+      "doc": "The momentum controller's maximum horizontal turn rate (tested 5 to 720 degrees/s; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     }
   }
@@ -706,6 +763,36 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the glider sinks.",
       "joinedClient": "now"
     },
+    "glideTurn": {
+      "type": "struct",
+      "typeName": "KilnGlideTurnRule",
+      "doc": "Turning the glider faster (with or without GlideSteer) and diving on a Forward held through the take-off. Since 1.0.",
+      "fields": {
+        "factor": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "x the game's turn rate of this player's glider (unset or 1: the game's). Any finite number counts, 0 and below too. The largest across rule sets. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "factorWhileBack": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "Multiplies the turn rate while Back is held (S, or -1.01 <= y < -0.24 in stick mode 0). Replaces factor while held. Leave unset to keep factor. Any finite number counts, including zero and negative values. The largest value wins independently of factor. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "diveOnHeldForwar)KILN"
+R"KILN(d": {
+          "type": "bool",
+          "ops": "set",
+          "doc": "Whether Forward that is already held when the glider opens makes it dive at once, without letting go first. Since 1.0.",
+          "joinedClient": "now"
+        }
+      }
+    },
     "noClip": {
       "type": "bool",
       "ops": "set",
@@ -718,12 +805,48 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "The player cannot open the glider; one already open ends as in the game. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "noLandingRoll": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "instantPickup": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Loose items are picked up at once within the pickup distance instead of flying to the player. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
       "max": 10,
       "ops": "number",
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
+      "joinedClient": "now"
+    },
+    "airJumps": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many times the character can jump while in the air, with no double jump skill needed (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "airJumpSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "The least upward speed, m/s, of a jump in the air made while falling (0 or no value = the game's own). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "updraftsPerFlight": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many updrafts the glider gives in one flight (1 = the game's; 0 = none; no value = the game's one). The largest across rule sets. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlight": {
@@ -734,8 +857,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no fli)KILN"
-R"KILN(ght hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {
@@ -836,6 +958,37 @@ R"KILN(ght hooks (characterFlightUnavailable); held back for a player whose game
       "max": 100000,
       "ops": "number",
       "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
+      "joinedClient": "now"
+    },
+    "travelFromShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start in the Shroud. For a player on foot: seated on a creature, the game's answer stays. Denied where the server's rules.json sets allowTravelFromShroud to false (travelFromShroud) or its build has no travel hook (travelUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileFalling": {
+      "type": "bool)KILN"
+R"KILN(",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the glider is open; otherwise as travelFromShroud (allowTravelWhileGliding; travelWhileGlidingUnavailable where the build has no hook for a travel that starts while another action runs). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelUnderWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
       "joinedClient": "now"
     }
   }

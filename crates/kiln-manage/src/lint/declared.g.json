@@ -1,6 +1,26 @@
 {
  "generated": "tools/registrygen/declared_gen.py from schema/registry/kiln/*.json",
  "registries": {
+  "kiln:bodyPlaces": {
+   "backend": "binder",
+   "fields": {
+    "game": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "bool"
+    },
+    "parts": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 65535,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "1.0.0"
+  },
   "kiln:clearance": {
    "backend": "binder",
    "fields": {
@@ -305,8 +325,8 @@
     "accelerationMultiplier": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 4,
-     "min": 0.1,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -314,8 +334,8 @@
     "deceleration": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 60,
-     "min": 0.1,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -323,8 +343,8 @@
     "turnRate": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 720,
-     "min": 5,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -354,6 +374,24 @@
       "ignoreWaterSourceLimit",
       "ignoreTameAnimalLimit"
      ]
+    },
+    "airJumpSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "airJumps": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
     },
     "buildCost": {
      "applies": "now",
@@ -521,6 +559,31 @@
      "readOnly": false,
      "type": "float"
     },
+    "glideTurn.diveOnHeldForward": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "glideTurn.factor": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "glideTurn.factorWhileBack": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "ignoreActiveAltarRemovalInhibitors": {
      "applies": "now",
      "joinedClient": "now",
@@ -571,6 +634,13 @@
      "type": "bool"
     },
     "ignoreTooFarAway": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "instantPickup": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
@@ -662,6 +732,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "noLandingRoll": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "overgrowthRadius": {
      "applies": "now",
      "joinedClient": "serverOnly",
@@ -707,12 +784,56 @@
      "readOnly": false,
      "type": "float"
     },
+    "travelFromShroud": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelUnderWater": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWaitForGround": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWhileFalling": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWhileGliding": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "unlimitedGliding": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
+    },
+    "updraftsPerFlight": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
     }
    },
    "version": "1.0.0"

@@ -97,6 +97,12 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 Since 1.0, a `Hold`'s `Leash` is how far from the post a guard goes after an enemy: 30 m unless the order says otherwise.
 Before 1.0 the number was checked and then limited nothing, so he followed any fight as far as it went.
 
+- **Senses and hits from behind.** The game spots an unspotted hostile only inside a 90° forward view cone (`Radius` keeps an
+  alarmed target in range once seen; it does not spot behind him). A hit from outside that cone sends him to investigate the
+  attacker's position (`Investigate` on, with `Awareness`, `investigateSetup.useSuspiciousSequence` and
+  `awarenessSetup.checkFriendHitDistance` off so neither noises nor nearby friend hits pull him off post), turning him around
+  to engage. Hits from beyond his `Leash` do not start an investigation outside it. An `Escort` keeps `GuardOptions.Focus`
+  (`Awareness` and `Investigate` off while following a player).
 - **An enemy that leaves the leash is let go.** Once it stands farther than `Leash` m from the post, he attacks it no more.
   Within about a quarter of a second Kiln makes him forget it and ignore it. He walks back to the post and takes on others.
   The distance is the game's own: from the post to where the enemy stands, in a straight line, up and down included.
@@ -131,15 +137,14 @@ Not yet seen in a running game.
 | Option | Default | |
 |---|---|---|
 | `Style` | `SwordAndShield` | the moves he fights with ([Styles](#styles)) |
-| `Level` | null | 1 to 60; null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
-| `HealthFactor` | 1 | 0.1 to 10, on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
-| `DamageFactor` | 1 | 0 to 10, on the damage he deals |
+| `Level` | null | tested 1 to 60 (higher positive values warn once); null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
+| `HealthFactor` | 1 | tested 0.1 to 10 (other positive finite values warn once), on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
+| `DamageFactor` | 1 | tested 0 to 10 (higher finite values warn once), on the damage he deals |
 | `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
 | `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
 | `Range` | null | since 0.2.0-dev.33.3: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
 
-A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
-refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
+An impossible distance, radius, factor, level, style or policy (zero/negative where positive is required, non-finite, `Leash < Radius`) throws (`ArgumentOutOfRangeException`, `ArgumentException`); values outside the tested ranges warn once and proceed ([limits](../modding/limits.md#known-to-work-and-above-it)). A refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
 
 ### Styles
 
@@ -156,7 +161,9 @@ falls back to it). In this build:
 
 `Fight` and `Order` ask first: a style whose moves cannot play here (one refused above, or a start whose villager graph did
 not get the player's combat moves: `anim.villager_states`) is `NotCombatReady` with the reason, and nothing changes (a
-fighter keeps his fight). The villager graph holds every style whenever a body was made, so this build does not check a
+fighter keeps his fight). Since 0.2.0-dev.33.33 the graph judged is the one that villager uses (`Villager.AnimationGraph`: a data
+rule can point its template at another), and the reason names the state it does not enter. Where Kiln cannot tell which graph
+that is, or cannot read it, the order is taken and kiln.log says once what to look at. The villager graph holds every style whenever a body was made, so this build does not check a
 style against the `Styles` of the villager's own block.
 
 Since 1.0, a villager whose `NpcBlock` has `combat` and a `behaviour` with attacks or rules
@@ -204,8 +211,10 @@ preferred distance); `FromTemplate(name)` copies a game enemy's class and bands 
 A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom` above `AttackTo`) throws `ArgumentOutOfRangeException` before anything changes; Kiln sets no other limit. `Stand` and a new order without a
 range give his brain its own values back.
 
-The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
-pose of its own in this build (docs/re/villager-ranged.md §4).
+Since 1.0, Kiln adds bow, staff and wand poses to the villager graph. A ranged sequence can fire at his selected
+combat target using the items you give him ([ranged villagers](../modding/ranged-villagers.md)).
+Since 0.2.0-dev.33.33 a mod can add a state of its own for
+villagers ([animations.md](../modding/animations.md#for-villagers-too)).
 
 ### Choosing each attack
 
@@ -364,7 +373,7 @@ Kiln lets exactly one move him on a step:
 |---|---|---|---|
 | Civilian (no order, or a calm Watch) | runs | off (from his first step) | `Civilian`: no hit lands, no one targets him |
 | Fighting | skipped altogether | on, with the `Combat` feature, his order applied | `Fighting` (targetable or not) |
-| Downed | skipped (he lies where he fell, playing `SM_Main/Die_FullBody` then looping `SM_Die_Idle_Fullbody/Death_Loop` when kiln.playeranim serves the merged villager graph; without it he stays on his feet) | off (active path walker stopped) | `Downed` |
+| Downed | skipped (he lies where he fell, playing `SM_Main/Die_FullBody` then looping `SM_Die_Idle_Fullbody/Death_Loop` when the graph his template names enters them: Kiln's merged villager graph, or since 0.2.0-dev.33.33 another one a data rule put there; otherwise he stays on his feet) | off (active path walker stopped) | `Downed` |
 
 - **The enemy brain gate (kiln.creatures).** A villager's enemy brain is off unless an order turned it on, from his first
   enemy01 update: kiln.creatures puts a Before stage on the game's `enemy01` program in the server world (kiln.world's

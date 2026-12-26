@@ -221,6 +221,7 @@ internal static unsafe partial class SavesRuntime
     {
         _worldFile = null;
         _loadedEventSeen = true;
+        Reading = null;
         NewWorldSession = newWorld;
         Store.OnWorldLoaded(id, revision, unix, newWorld);
         InstanceCapabilities.Refresh();
@@ -245,6 +246,7 @@ internal static unsafe partial class SavesRuntime
         _savingRevision = 0;
         _loadedEventDeferred = null;
         _loading = null;
+        Reading = null;
         lock (Gate)
         {
             Requests.Clear();
@@ -263,10 +265,11 @@ internal static unsafe partial class SavesRuntime
         {
             if (!Ensure()) return true;
             if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
+            if (_loadedEventSeen) return true;     // the usual case, asked for every player at every tick: no call into native
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
-            return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
+            return !hosted || (_boundFromSave && Store.WorldId != null);
         }
     }
 
@@ -563,6 +566,9 @@ internal static unsafe partial class SavesRuntime
             case SavesNative.EvFailed:
             {
                 var timeout = (ev.Flags & SavesNative.FlagTimeout) != 0;
+                // The game retries a failed write and snapshots the world again, with no new SAVING event: that snapshot of
+                // the same save is staged again.
+                if (!timeout && ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq) _snapshotSeq = 0;
                 CompleteRequests(ev, false, timeout ? "the game did not accept the save request within 60 s" :
                     $"the game could not write the save (result {ev.Result})");
                 Log(LogLevel.Warn, $"Kiln.Saves: save {(timeout ? "request timed out" : $"write failed (result {ev.Result})")} ({Saves.Text(reason)})");
@@ -574,6 +580,7 @@ internal static unsafe partial class SavesRuntime
             case SavesNative.EvLoaded:
             {
                 _loading = null;  // the game has read the save
+                Reading = null;
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;

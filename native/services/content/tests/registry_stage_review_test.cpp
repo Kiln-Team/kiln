@@ -82,6 +82,7 @@ TreeView world() {
     TreeView v;
     auto item = [&](int n, const std::string& name, int stack) {
         v.add("keen::ItemInfo", g(n), {{"itemId", 1000 + n}, {"objectId", g(n)}, {"debugName", name}, {"maxStackSize", stack}, {"rarity", "Common"},
+                                       {"fuelSetup", {{"burnTime", 15.0}, {"isSet", true}}},
                                        {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
     };
     item(1, "Material_T1_Wood_Logs", 10);
@@ -1163,7 +1164,7 @@ void cache_without_entry_metadata_is_rejected(const std::string& dir) {
     auto env = env_of(&first, &files, dir, &items_only); env.prepare_live = true;
     { stage::Runner runner(std::move(env)); runner.set_order(user); runner.run({}); runner.finish({}); }
     for (auto& [path, text] : files.data) if (path.starts_with("cache/")) {
-        auto cached = json::parse(text); cached["base"].erase("entryMetadata"); text = cached.dump();
+        text = R"({"format":1,"base":{"registries":{}}})";  // legacy JSON cache without entryMetadata / KBC1 header
     }
     TreeView second = world(); Files again; again.data = files.data;
     auto next = env_of(&second, &again, dir, &items_only); next.prepare_live = true;
@@ -1238,6 +1239,7 @@ class Recording : public model::Source {
     bool list(const std::string& type, std::vector<KilnAssetKey>* out, std::string* why) override { return in_->list(type, out, why); }
     bool count(const model::Place& p, size_t* n, std::string* why) override { return in_->count(p, n, why); }
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_->member(p, path, out, why); }
+    EnumLookup enum_names(const model::Place& p, const std::string& path, std::vector<std::string>* out) override { return in_->enum_names(p, path, out); }
     std::string digest() override { return in_->digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_->keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_->touch(key, type, why); }
@@ -1339,7 +1341,16 @@ void transaction_snapshot_is_not_worldload(const std::string& dir) {
 void handoff_keeps_outside_refusals(const std::string& dir) {
     TreeView view = world();
     Files files;
-    stage::Runner r(env_of(&view, &files, dir, &sections));
+    auto env = env_of(&view, &files, dir, &sections);
+    auto base_rm = env.regmap;
+    env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r(std::move(env));
     stage::LiveHandoff got;
     r.set_live([&](const stage::LiveHandoff& h) { got = h; });
     const auto boot = r.run({});

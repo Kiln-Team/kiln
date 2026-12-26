@@ -1325,13 +1325,17 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
         {"name":"spoof.3aGaqE","argc":4},
         {"name":"spoof.iipg4L","argc":5},
         {"name":"spoof.N20BqY","argc":5},
+        {"name":"spoof.kDzLM4","argc":1},
+        {"name":"spoof.JQzON0","argc":5},
+        {"name":"spoof.k9h2L0","argc":8},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 4, "{}", report.to_text());
+    assert_eq!(hash.len(), 7, "{}", report.to_text());
     for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.iipg4L", "kiln.ZoneLine"),
-                            ("spoof.N20BqY", "kiln.MaxHealthShare")] {
+                            ("spoof.N20BqY", "kiln.MaxHealthShare"), ("spoof.kDzLM4", "kiln.HasMovement"),
+                            ("spoof.JQzON0", "kiln.AreaProps"), ("spoof.k9h2L0", "kiln.AreaPropNext")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }
@@ -1387,6 +1391,43 @@ fn resource_patch_examples_pass_and_a_patch_needs_a_change() {
         let r = run(&[e], &opts());
         let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
         assert_eq!(errors > 0, *bad, "case {i}: {patch}: {}", r.to_text());
+    }
+}
+
+/// docs/kiln/modding/resource-patches.md: every resourceCopies example passes the schema, a plain copy with no edits
+/// passes, and missing base/type or invalid GUIDs are refused.
+#[test]
+fn resource_copy_examples_pass_and_a_copy_needs_a_base() {
+    let doc = std::fs::read_to_string(repo().join("docs/kiln/modding/resource-patches.md")).unwrap();
+    let examples: Vec<&str> = doc.split("```json").skip(1).filter_map(|b| b.split("```").next()).filter(|b| b.contains("\"resourceCopies\"")).collect();
+    assert!(!examples.is_empty(), "expected at least one resourceCopies example in resource-patches.md");
+    let d = tmp("resource-copy-examples");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"copy-docs","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+    for (i, e) in examples.iter().enumerate() {
+        std::fs::write(d.join(format!("blocks/example-{i}.json")), e).unwrap();
+    }
+    let r = run(&[d], &opts());
+    let errors: Vec<String> = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).map(|x| format!("{}:{} {} {}", x.file, x.line, x.code, x.message)).collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let base = "129ddc47-de2b-485d-88fb-79a861718878";
+    let custom = "11111111-2222-3333-4444-555555555555";
+    let cases = [
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource"}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": custom, "set": {"particles[25].maxCount": 64}}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": "not-a-guid"}), true),
+        (serde_json::json!({"resource": "not-a-guid", "type": "keen::VfxResource"}), true),
+        (serde_json::json!({"type": "keen::VfxResource"}), true),
+        (serde_json::json!({"resource": base}), true),
+    ];
+    for (i, (copy, bad)) in cases.iter().enumerate() {
+        let e = tmp(&format!("resource-copy-case-{i}"));
+        std::fs::create_dir_all(e.join("blocks")).unwrap();
+        std::fs::write(e.join("kiln.mod.json"), r#"{"id":"copy-case","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+        std::fs::write(e.join("blocks/c.json"), serde_json::json!({"format": 1, "resourceCopies": {"one": copy}}).to_string()).unwrap();
+        let r = run(&[e], &opts());
+        let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
+        assert_eq!(errors > 0, *bad, "case {i}: {copy}: {}", r.to_text());
     }
 }
 
@@ -1608,6 +1649,44 @@ fn texts_description_needs_the_english_one_inline_too() {
     assert!(errors[0].starts_with("KL109 texts.fr.description: give a status a description too"), "{errors:?}");
     assert!(lint(status(Some("Frozen."), serde_json::json!({"fr": {"description": "Gelé."}}))).is_empty());
     assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
+}
+
+/// A sequence clone's addEvents: the keys native/services/content reads are taken with no unknown-key warning, and a
+/// malformed entry is refused.
+#[test]
+fn sequence_clone_add_events_schema() {
+    let dir = tmp("sequence-add-events");
+    let doc = |add: Value| {
+        serde_json::json!({
+            "format": 1,
+            "sequences": { "add": [{ "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Heavy_Plus", "base": "Base_Sequence", "addEvents": add }] }
+        })
+    };
+    let cases = [
+        ("every_key", true, serde_json::json!([
+            { "comment": "a hit", "from": "Donor_Sequence", "event": "SpawnImpact#1", "time": 0.25, "subSequence": 1, "extend": true,
+              "fields": { "impact.radius": 2 } },
+            { "event": "keen::actor::SfxNotifierEvent" }
+        ])),
+        ("no_event", false, serde_json::json!([{ "from": "Donor_Sequence" }])),
+        ("event_selector", false, serde_json::json!([{ "event": "events[SpawnImpact]" }])),
+        ("time_below_zero", false, serde_json::json!([{ "event": "SpawnImpact", "time": -1 }])),
+        ("sub_sequence_text", false, serde_json::json!([{ "event": "SpawnImpact", "subSequence": "1" }])),
+        ("unknown_key", false, serde_json::json!([{ "event": "SpawnImpact", "later": true }])),
+        ("not_a_list", false, serde_json::json!({ "event": "SpawnImpact" })),
+    ];
+    for (name, valid, add) in cases {
+        let text = doc(add).to_string();
+        let path = dir.join(name).join("content/a.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        let r = lint::lint_text(&path, &text, &opts());
+        let errs = refuses(&r, &[]);
+        assert_eq!(errs.is_empty(), valid, "{name}: {}", r.to_text());
+        if valid {
+            assert!(r.diagnostics.iter().all(|d| d.code != "KL103"), "{name}: {}", r.to_text());
+        }
+    }
 }
 
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or
@@ -2037,5 +2116,24 @@ fn routine_travel_tasks_match_the_authoring_contract() {
         let text = r#"{"format":1,"routines":{"day":{"windows":[{"allDay":true,"task":TASK}]}}}"#.replace("TASK", task);
         let errors = refuses(&lint_as(&dir, "blocks/day.json", &text), &[]);
         assert_eq!(errors.is_empty(), expected, "{task} {errors:?}");
+    }
+}
+
+#[test]
+fn body_hit_shapes_match_the_authoring_contract() {
+    let dir = tmp("body-hit-shapes");
+    for (body, expected) in [
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","center":[0,0.1,0],"halfSize":[0.3,0.2,0.4],"name":"head","damageFactor":2.0},{"joint":"neck","shape":"capsule","radius":0.25,"halfLength":0.4,"orientation":[0,0,0,1]},{"joint":"claw_L","shape":"sphere","radius":0.2,"damageFactor":0,"enabled":false}]}"#, true),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","halfSize":[0.2,0.2,0.2]}]}"#, true),
+        (r#"{"like":"vukah","hitShapes":[{"joint":"head","halfSize":[0.2,0.2,0.2]}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","radius":0.2}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"capsule","radius":0.2,"halfLength":-0.1}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"sphere","radius":0.2,"halfLength":0.1}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","halfSize":[0.2,0.2,0.2],"orientation":[0,0,0,0]}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","halfSize":[0.2,0.2,0.2],"damageFactor":-0.5}]}"#, false),
+    ] {
+        let text = r#"{"format":1,"bodies":{"b":BODY}}"#.replace("BODY", body);
+        let errors = refuses(&lint_as(&dir, "blocks/body.json", &text), &[]);
+        assert_eq!(errors.is_empty(), expected, "{body} {errors:?}");
     }
 }

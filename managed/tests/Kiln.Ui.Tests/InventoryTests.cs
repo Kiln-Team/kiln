@@ -177,6 +177,20 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Equal(HudScreen.StorageChest, c.Screen.Hud);
     }
 
+    [Theory]
+    [InlineData("Pad:LS", false)]
+    [InlineData("Pad:LS+Y", true)]
+    [InlineData("Pad:LS+Y", false)]
+    public void EquipmentChecksBothStickAndFullChordEvenWhenNotTaken(string binding, bool take)
+    {
+        var launch = KeyChord.Parse("Pad:LS+Y");
+        using var reg = Ui.Inventory.OnClick(new SlotClickOptions { Pad = KeyChord.Parse(binding), Take = take }, _ => { });
+        Assert.True(UiInventoryBridge.HasSlotBinding(launch));
+        Assert.False(UiInventoryBridge.HasSlotBinding(KeyChord.Parse("Pad:RS+X")));
+        reg.Dispose();
+        Assert.False(UiInventoryBridge.HasSlotBinding(launch));
+    }
+
     [Fact]
     public void Worker_pad_polls_do_not_run_slot_click_handlers()
     {
@@ -187,7 +201,7 @@ public sealed unsafe class InventoryTests : IDisposable
         FakeUiValues.SlotsMeta = new()
         {
             Size = (uint)sizeof(UiValuesNative.SlotsFrame), Ok = 1, Count = 1, Session = 1, Frame = 9,
-            CaptureMs = (ulong)Environment.TickCount64,
+            CaptureMs = (ulong)Environment.TickCount64 + 60_000,  // a frame is fresh for 250 ms; on a busy machine the worker below starts later than that
             Screen = new() { Size = (uint)sizeof(UiNative.Screen), UiState = (byte)GameUiState.Play, HudScreen = (byte)HudScreen.Backpack, Available = 1 },
         };
         var seen = new List<int>();

@@ -9,6 +9,7 @@ import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, OwnLoader, Profile, ProfileMod, ResolvePreview, RetainedPlacement, Side } from "../api/commands";
 import { KIND_SHORT, MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
 import { formatLocale, t } from "../i18n";
+import { outsideText } from "./outsideMods";
 import { DROPIN_KINDS as DROPIN_SWITCH_KINDS, dropinKinds } from "../pages/profiles/dropins";
 
 export type NoteTone = "info" | "warn" | "err" | "idle";
@@ -70,6 +71,9 @@ export interface ModRow {
   /** The mod was built with a test build of a release this game does not run (shell/betaBuild.ts): said beside the row's
    *  note, on or off, never a block. */
   beta?: ModNote | null;
+  /** On (or loading from the game folder), and it changes the game outside Kiln (kiln_manage::outside_mods): a lasting mark beside any note, its title
+   *  the warning. Never a reason to block or switch off. */
+  outside?: ModNote | null;
   /** Most recent matching boot, including one that has already exited. Never a current grant. */
   lastLibrary?: LibraryReport;
   /** On, and this very version failed at the last start. */
@@ -356,8 +360,8 @@ export function emfDepNote(p: EmfDepProblem): { note: ModNote; why: string } {
   let text: string, why: string, hint: string | undefined;
   switch (p.state) {
     case "missing": text = t("shell.mods.emfMissing", { dep }); why = t("shell.mods.emfWhyMissing", { dep }); hint = p.withEmf ? t("shell.mods.emfWithEmf") : kilnLua; break;
-    case "off": text = t("shell.mods.emfOff", { dep }); why = t("shell.mods.emfWhyOff", { dep }); hint = t("shell.mods.emfSwitchOn"); break;
-    case "notLoading": text = t("shell.mods.emfNotLoading", { dep }); why = t("shell.mods.emfWhyNotLoading", { dep }); hint = t("shell.mods.emfNotLoadingTip"); break;
+    case "off": text = t("shell.mods.emfOff", { dep }); why = t("shell.mods.emfWhyOff", { dep }); hint = kilnLua ?? t("shell.mods.emfSwitchOn"); break;
+    case "notLoading": text = t("shell.mods.emfNotLoading", { dep }); why = t("shell.mods.emfWhyNotLoading", { dep }); hint = kilnLua ?? t("shell.mods.emfNotLoadingTip"); break;
     case "tooOld": text = t("shell.mods.emfTooOld", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = p.withEmf ? t("shell.mods.emfUpdateWithEmf") : kilnLua; break;
     default: text = t("shell.mods.emfTooNew", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = t("shell.mods.emfTooNewTip"); break;
   }
@@ -541,6 +545,7 @@ export function buildRows(x: ModInputs): ModRow[] {
     if (on && !row.note && used?.loaderPart) {
       row.note = { text: t("shell.mods.partly"), tone: "warn", title: asSentence(used.loaderPart) };
     }
+    if (on && used?.outside) row.outside = outsideMark(used.outside);
     const target = used?.settingsFor;
     if (kind === "kiln" && target) row.settingsFor = `${target.engine}/${target.id}`;
     const partner = used?.companion;
@@ -634,6 +639,7 @@ export function buildRows(x: ModInputs): ModRow[] {
       key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f, folderIcon: x.foundIcons?.[f.path],
       note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
+    if (f.state === "loads" && f.outside) row.outside = outsideMark(f.outside);
     if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);
     return row;
   });
@@ -656,6 +662,8 @@ export function buildRows(x: ModInputs): ModRow[] {
   folder.sort(byName);
   return [...groupMods(rows).flat(), ...folder];
 }
+
+const outsideMark = (name: string): ModNote => ({ text: t("shell.outside.mark"), tone: "warn", title: outsideText([name]) });
 
 const normOptOut = (s: string) => s.trim().toLowerCase();
 
@@ -687,7 +695,9 @@ function hasRawSettingsFor(row: ModRow): boolean {
 }
 
 /** Links unambiguous 1:1 declared settings companions onto their gameplay rows. Orphaned companions (in the profile
- *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible. */
+ *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible.
+ *  The game's Mods page has this rule and attachFoundPairs' too (managed/services/Kiln.Ui/ModPairs.cs): both are tested
+ *  with the cases of schema/fixtures/mod-pairs.json. */
 function attachPairs(rows: ModRow[], profile: Profile | null): void {
   const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
   const byKey = new Map(rows.map((r) => [r.key, r]));

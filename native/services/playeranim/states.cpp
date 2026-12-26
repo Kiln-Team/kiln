@@ -163,6 +163,38 @@ void State::refuse(const std::string& why) {
     reason = "mod " + mod + ", state " + name + ": " + why;
 }
 
+std::vector<std::string> refusal_lines(const std::vector<State>& states) {
+    constexpr size_t kNamed = 5;
+    std::vector<std::pair<std::string, std::vector<const State*>>> same;  // by what they were refused for, in order of first appearance
+    for (const State& st : states) {
+        if ((st.status && *st.status == "live") || st.merge_unavailable) continue;
+        const std::string own = "mod " + st.mod + ", state " + st.name + ": ", why = st.reason.value_or("refused");
+        const std::string key = !st.log_as.empty() ? st.log_as : why.starts_with(own) ? why.substr(own.size()) : why;
+        auto f = std::find_if(same.begin(), same.end(), [&](const auto& x) { return x.first == key; });
+        if (f == same.end()) same.push_back({key, {&st}});
+        else f->second.push_back(&st);
+    }
+    std::vector<std::string> out;
+    for (const auto& [key, held] : same) {
+        if (held.size() == 1) {
+            out.push_back(held[0]->reason.value_or("refused"));
+            continue;
+        }
+        std::vector<std::pair<std::string, size_t>> mods;
+        std::string named, per_mod;
+        for (const State* st : held) {
+            auto m = std::find_if(mods.begin(), mods.end(), [&](const auto& x) { return x.first == st->mod; });
+            if (m == mods.end()) mods.push_back({st->mod, 1});
+            else ++m->second;
+        }
+        for (const auto& [mod, n] : mods) per_mod += (per_mod.empty() ? "mod " : ", mod ") + mod + ": " + std::to_string(n);
+        for (size_t i = 0; i < std::min(held.size(), kNamed); ++i) named += (i ? ", " : "") + held[i]->mod + "/" + held[i]->name;
+        out.push_back(std::to_string(held.size()) + " player states refused (" + per_mod + "; " + (held.size() > kNamed ? "first " : "") + named + "): " + key +
+                      ". Each has its own reason in kiln/data/playeranim/status.json");
+    }
+    return out;
+}
+
 void State::mark_unavailable(const std::string& why) {
     if (status && *status == "refused") return;  // preserve the definition's own refusal
     refuse("the merge is off: " + why);  // the reference merge report still uses "refused"
@@ -203,6 +235,10 @@ std::vector<std::pair<std::string, uint32_t>> State::numbers() const {
     return out;
 }
 
+void State::warn(const std::string& text) {
+    if (std::find(warnings.begin(), warnings.end(), text) == warnings.end()) warnings.push_back(text);
+}
+
 nlohmann::ordered_json State::entry() const {
     auto opt = [](const std::optional<std::string>& s) { return s ? nlohmann::ordered_json(*s) : nlohmann::ordered_json(nullptr); };
     nlohmann::ordered_json e;
@@ -221,6 +257,9 @@ nlohmann::ordered_json State::entry() const {
         e["numbers"] = std::move(list);
     }
     if (timed) e["start"] = hex8(start_id(id));
+    if (sync) e["sync"] = true;
+    if (villagers) e["villagers"] = true;
+    if (!warnings.empty()) e["warnings"] = warnings;
     return e;
 }
 
@@ -590,7 +629,7 @@ std::optional<double> blend_value(std::string_view text) {
 }
 
 // playerstates._check_blend: the blend, or null and the first thing wrong with it.
-std::shared_ptr<const Blend> check_blend(const State& st, const Json& value, const std::string& at, int depth, std::string* why) {
+std::shared_ptr<const Blend> check_blend(State& st, const Json& value, const std::string& at, int depth, std::string* why) {
     const auto wrong = [&](std::string text) {
         *why = std::move(text);
         return nullptr;
@@ -636,7 +675,10 @@ std::shared_ptr<const Blend> check_blend(const State& st, const Json& value, con
             item.ref = what.s;
             item.clip = clip_guid(st.mod, what.s);
         } else if (what.t == Json::Obj && what.keys.size() == 1 && what.keys[0] == "blend") {
-            if (depth >= kBlendDepth) return wrong(here + ": blends go " + std::to_string(kBlendDepth) + " deep at most");
+            if (depth >= kBlendDepthMost)
+                return wrong(here + ": blends go " + std::to_string(kBlendDepthMost) + " deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end");
+            if (depth >= kBlendDepth)
+                st.warn("blend: nested more than " + std::to_string(kBlendDepth) + " deep (the game's own graphs go 3 deep; deeper blends stack more poses against the 131,072-byte pose stack)");
             item.blend = check_blend(st, what.items[0], here, depth + 1, why);
             if (!item.blend) return nullptr;
         } else {
@@ -664,8 +706,8 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync", "villagers"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed, sync, villagers)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
     const Json* blend = value.find("blend");
@@ -703,12 +745,12 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         if (parts > 2 || empty_part) problems.push_back("like " + py_repr(std::string_view(like->s)) + ": State or Machine/State");
     }
     if (const Json* v = value.find("blendIn")) {
-        if (!is_number(*v) || !(v->f >= 0 && v->f <= kBlendMax)) {
-            problems.push_back("blendIn: seconds from 0 to 5");
+        float x = 0;
+        if (!is_number(*v) || v->f < 0 || v->big || !to_f32(v->f, &x) || !std::isfinite(x)) {
+            problems.push_back("blendIn: 0 seconds or more (a float32)");
         } else {
-            float x = 0;
-            to_f32(v->f, &x);  // 0..5: always fits
             st.blend_in = static_cast<double>(x);
+            if (x > kBlendMax) st.warn("blendIn: above 5 seconds (known to work from 0 to 5; longer blends are untested)");
         }
     }
     if (const Json* v = value.find("loop")) {
@@ -730,6 +772,24 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         else if (st.timed && v->t == Json::False) problems.push_back("timed: a pose that plays once is always placed by the server's clock");
         else st.timed = st.timed || v->t == Json::True;
     }
+    if (const Json* v = value.find("sync")) {
+        if (v->t != Json::True && v->t != Json::False) problems.push_back("sync: true or false");
+        else if (!st.pose) problems.push_back("sync: only a pose (\"kind\": \"pose\") begins in the stride of the pose before it");
+        else if (v->t == Json::True && st.timed)
+            problems.push_back("sync: a pose placed by the server's clock (\"timed\", or \"loop\": false) has its place in its clip from the clock: "
+                               "it can't also begin in the stride");
+        else {
+            st.sync = v->t == Json::True;
+            if (st.sync && !value.find("blendIn")) {
+                st.blend_in = 0.0;
+            } else if (st.sync && st.blend_in && *st.blend_in > kSyncFade) {
+                char b[32];
+                std::snprintf(b, sizeof b, "%g", *st.blend_in);
+                st.warn("sync: blendIn " + std::string(b) + ": while the two are faded neither moves on, so the legs stand still that long; use no fade "
+                        "or a very short one (under about 0.1 s)");
+            }
+        }
+    }
     if (st.timed && value.find("speed")) problems.push_back("speed: a pose placed by the server's clock plays its clip as fast as it is cooked");
     if (const Json* v = value.find("speed")) {
         // _number(v) and v > 0, then 0 < f32(v) < inf; float() of a huge int and a finite value past float32's
@@ -739,6 +799,10 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         if (ok) ok = !v->big && to_f32(v->f, &x) && x > 0 && std::isfinite(x);
         if (!ok) problems.push_back("speed: a number above 0 (a float32)");
         else st.speed = static_cast<double>(x);
+    }
+    if (const Json* v = value.find("villagers")) {
+        if (v->t != Json::True && v->t != Json::False) problems.push_back("villagers: true or false");
+        else st.villagers = v->t == Json::True;
     }
     return problems;
 }

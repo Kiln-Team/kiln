@@ -35,6 +35,8 @@ export const qk = {
   crashes: (t: api.LogTarget) => ["logs_crash_reports", t] as const,
   saves: (g: GameId) => ["saves_list", g] as const,
   saveSlots: (g: GameId) => ["saves_slots", g] as const,
+  /** Under `saves`: whatever refetches the save files refetches this too. */
+  saveOldCopies: (g: GameId) => ["saves_list", g, "old"] as const,
   saveArchives: (g: GameId) => ["saves_archives", g] as const,
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,
@@ -233,7 +235,7 @@ export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?:
     ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
     qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
     qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g),
-    ["cook_plan", g], ["launch_progress", g],
+    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
@@ -252,6 +254,7 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
     qk.launchState(g),
     qk.runtimeStatus(g),
     ["launch_progress", g],
+    ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }

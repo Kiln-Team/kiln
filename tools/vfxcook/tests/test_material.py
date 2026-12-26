@@ -273,13 +273,14 @@ class Transparent(Base):
         self.assertEqual(b["gridMaterials"], {"game": 0, "mods": 1, "capacity": 128, "roomKnown": False})
         self.assertEqual((b["materials"]["mods"], b["streamedTextures"]["mods"]), (0, 0))
 
-    def test_the_last_grid_record_fits_and_the_next_does_not(self):
+    def test_the_last_grid_record_fits_and_over_128_warns_and_admits(self):
         c = self.glass(extra=("--counts", "gridMaterials=127"), folder=self.tmp / "ok")
         self.assertEqual(c.report["budget"]["gridMaterials"]["mods"], 1)
-        c = self.glass(extra=("--counts", "gridMaterials=128"), ok=(1,), folder=self.tmp / "no")
-        self.assertIn("transparent materials (the game's Grid pool, which its building grid shares): needs 1, 0 left", c.report["refusedMods"][0])
-        self.assertEqual(c.report["materials"], [])
-        self.assertEqual(c.manifest["entries"], [])
+        self.assertFalse(any("128" in w for w in c.report["warnings"]), c.report["warnings"])
+        c = self.glass(extra=("--counts", "gridMaterials=128"), folder=self.tmp / "over")
+        self.assertEqual(c.report["refusedMods"], [])
+        self.assertEqual(len(c.report["materials"]), 1)
+        self.assertTrue(any("128" in w for w in c.report["warnings"]), c.report["warnings"])
 
     def test_the_budget_command_says_the_room_is_not_known(self):
         b = json.loads(run("budget").stdout)
@@ -328,7 +329,7 @@ class Transparent(Base):
             ({"kind": "transparent", "shader": "g.spv", "shaderConstants": [0] * 17}, "materials.x.shaderConstants: 17 numbers", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "shaderConstants": 1}, "materials.x.shaderConstants: expected an array", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "shaderConstants": ["a"]}, "materials.x.shaderConstants[0]", {"g.spv": SPV}),
-            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": [1e31]}, "materials.x.shaderConstants[0]", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": [1e39]}, "materials.x.shaderConstants[0]", {"g.spv": SPV}),
         ):
             runs += 1
             with self.subTest(want=want, block=block):
@@ -336,6 +337,12 @@ class Transparent(Base):
                 c = cook(MatMod(folder, "m", {"x": block}, files=files), tmp=folder, ok=(1,))
                 self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
                 self.assertEqual(c.report["materials"], [])
+
+    def test_shader_constants_above_1e30_warn_and_cook(self):
+        c = self.glass({"m": {"glass": {"kind": "transparent", "shader": "fx/glass.spv", "shaderConstants": [2e30, -1e35]}}})
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(list(blocks_in(c)), ["glass"])
+        self.assertTrue(any("1e30" in w for w in c.report["warnings"]), c.report["warnings"])
 
     def test_a_shader_file_it_cant_use_draws_the_tinted_grid_and_warns(self):
         # The owner's choice (2026-12-20): a missing, unreadable, outside or non-SPIR-V shader file is no refusal. The material is served with the
@@ -514,11 +521,18 @@ class Mistakes(Base):
             ({"normal": "../up.png"}, "materials.x.normal: ../up.png: must be relative", None),
             ({"albedo": "a.png"}, "materials.x.albedo: a.png: not a PNG", {"a.png": b"nope"}),
             ({"albedo": "a.png"}, "materials.x.albedo: a.png: 3x4 is not a power of two", {"a.png": png(3, 4)}),
-            ({"emissive": "a.png"}, "materials.x.emissive: a.png: 2x2 is outside 4..4096", {"a.png": png(2, 2)}),
-            ({"params": "a.png"}, "materials.x.params: a.png: 8192x8 is outside 4..4096", {"a.png": png(8192, 8)}),
+            ({"emissive": "a.png"}, "materials.x.emissive: a.png: 2x2 is outside 4..16384", {"a.png": png(2, 2)}),
+            ({"params": "a.png"}, "materials.x.params: a.png: 32768x4 is outside 4..16384", {"a.png": png(32768, 4)}),
+            ({"params": "a.png"}, "materials.x.params: a.png: 65536x4 is outside 4..16384", {"a.png": png(65536, 4)}),
         ):
             with self.subTest(want):
                 self.bad(block, want, files)
+
+    def test_material_texture_above_4096_warns_and_cooks(self):
+        c = cook(MatMod(self.tmp / "bigtex", "m", {"x": {"params": "a.png"}}, files={"a.png": png(8192, 4)}), tmp=self.tmp / "bigtex")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(list(blocks_in(c)), ["x"])
+        self.assertTrue(any("4096" in w for w in c.report["warnings"]), c.report["warnings"])
 
     def test_one_bad_block_doesnt_take_the_others(self):
         c = cook(MatMod(self.tmp, "m", {"bad": {"roughness": 9}, "good": {}}), tmp=self.tmp, ok=(1,))
@@ -538,6 +552,25 @@ class Mistakes(Base):
         self.assertEqual(c.report["materials"], [])
         self.assertIn("side \"server\"", c.stderr)
 
+    def test_values_above_known_ranges_warn_and_cook(self):
+        block = {
+            "albedo": "big.png",
+            "normal": {"map": "small.png", "strength": 24},
+            "reflectance": 2,
+            "emissive": {"color": "#ffffff", "exposure": 2},
+            "translucent": 2,
+            "dissolve": {"width": 2, "noiseBlend": 2},
+        }
+        c = cook(MatMod(self.tmp / "warn", "m", {"big": block}, files={"big.png": png(8192, 8), "small.png": png(8, 8)}),
+                 extra=("--counts", "materials=4096"), tmp=self.tmp / "warn")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(c.report["refusedMods"], [])
+        self.assertIn("big", blocks_in(c))
+        warns = "\n".join(c.report["warnings"])
+        for needle in ("normal.strength", "reflectance", "emissive.exposure", "translucent",
+                       "dissolve.width", "dissolve.noiseBlend", "8192x8", "materials"):
+            self.assertIn(needle, warns)
+
 
 class Budget(Base):
     def test_the_room_is_what_the_game_leaves(self):
@@ -545,14 +578,17 @@ class Budget(Base):
         self.assertEqual(b["materials"], {"game": 3471, "capacity": 4096, "room": 625})
         self.assertEqual(b["streamedTextures"], {"game": 14169, "capacity": 16383, "room": 2214})
 
-    def test_the_last_material_fits_and_the_next_does_not(self):
+    def test_the_last_material_fits_and_over_4096_warns_and_admits(self):
         one = {"a": {"tint": "#112233"}}
         c = cook(MatMod(self.tmp / "ok", "m", one), extra=("--counts", "materials=4095"), tmp=self.tmp / "ok")
         self.assertEqual(c.report["budget"]["materials"]["mods"], 1)
-        c = cook(MatMod(self.tmp / "no", "m", one), extra=("--counts", "materials=4096"), tmp=self.tmp / "no", ok=(1,))
-        self.assertIn("materials: needs 1, 0 left", c.report["refusedMods"][0])
-        self.assertEqual(c.report["materials"], [])
-        self.assertEqual(c.manifest["entries"], [])
+        self.assertEqual(c.report["warnings"], [])
+        # Material pool overflow is non-fatal (an extra material simply doesn't draw), so it warns rather than refusing the mod.
+        c = cook(MatMod(self.tmp / "over", "m", one), extra=("--counts", "materials=4096"), tmp=self.tmp / "over")
+        self.assertEqual(c.report["refusedMods"], [])
+        self.assertIn("materials: needs 1, 0 left", "\n".join(c.report["warnings"]))
+        self.assertTrue(any("4096" in w for w in c.report["warnings"]), c.report["warnings"])
+        self.assertEqual(len(c.report["materials"]), 1)
 
     def test_the_last_textures_fit_and_the_next_do_not(self):
         one = {"a": {"tint": "#112233"}}  # albedo, normal, params
@@ -562,11 +598,18 @@ class Budget(Base):
         self.assertIn("streamed textures: needs 3, 2 left", c.report["refusedMods"][0])
 
     def test_the_budget_is_shared_by_all_mods_in_load_order(self):
-        a = MatMod(self.tmp, "a", {"x": {"tint": "#010203"}})
-        b = MatMod(self.tmp, "b", {"y": {"tint": "#040506"}})
-        c = cook(a, b, extra=("--counts", "materials=4095"), tmp=self.tmp, ok=(1,))
-        self.assertEqual([m["mod"] for m in c.report["materials"]], ["a"])
-        self.assertTrue(c.report["refusedMods"][0].startswith("b:"))
+        a = MatMod(self.tmp / "mat", "a", {"x": {"tint": "#010203"}})
+        b = MatMod(self.tmp / "mat", "b", {"y": {"tint": "#040506"}})
+        c = cook(a, b, extra=("--counts", "materials=4095"), tmp=self.tmp / "mat")
+        self.assertEqual([m["mod"] for m in c.report["materials"]], ["a", "b"])
+        self.assertEqual(c.report["refusedMods"], [])
+        self.assertTrue(any(w.startswith("b:") and "materials: needs 1, 0 left" in w and "4096" in w for w in c.report["warnings"]), c.report["warnings"])
+        # Streamed texture overflow is fatal on the client, so it still refuses the mod that crosses the cap.
+        ta = MatMod(self.tmp / "tex", "a", {"x": {"tint": "#010203"}})
+        tb = MatMod(self.tmp / "tex", "b", {"y": {"tint": "#040506"}})
+        tc = cook(ta, tb, extra=("--counts", "streamedTextures=16380"), tmp=self.tmp / "tex", ok=(1,))
+        self.assertEqual([m["mod"] for m in tc.report["materials"]], ["a"])
+        self.assertTrue(tc.report["refusedMods"][0].startswith("b:"))
 
     def test_a_texture_two_mods_share_counts_once(self):
         a = MatMod(self.tmp, "a", {"x": {"tint": "#010203"}})

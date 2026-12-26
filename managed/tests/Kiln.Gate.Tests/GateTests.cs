@@ -36,7 +36,7 @@ internal sealed unsafe class FakeGate : IGateBackend
         var dot = text.LastIndexOf('.');
         var bra = text.IndexOf('[');
         var handle = (uint)(text[(dot + 1)..].GetHashCode() & 0xffff) | 1;
-        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, Layered ? GateNative.FLayered : 0, GateKeyKind.Entity, "");
+        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, (Layered ? GateNative.FLayered : 0) | ExtraFlags, GateKeyKind.Entity, "");
         // a definitions id gets the Gate's number for it
         if (text[(bra + 1)..].StartsWith("game:", StringComparison.Ordinal))
             key = new GateNative.Key { Size = 24, Kind = (uint)GateKeyKind.Id, A = 77, B = 0 };
@@ -98,6 +98,16 @@ internal sealed unsafe class FakeGate : IGateBackend
     public readonly HashSet<ulong> Dropped = [];  // holds the Gate has ended itself (its thing gone, replaced, ...)
     public readonly HashSet<ulong> Gone = [];     // owners whose mod unloaded
     public Action? OnStatus;                      // what another thread does while the question is on its way
+    public uint ExtraFlags;
+    public readonly List<(ulong Owner, string Reference)> Declared = [];
+    public int DeclareRc;
+    public int DeclareInPlace(ulong owner, string reference)
+    {
+        LastOwner = owner;
+        Declared.Add((owner, reference));
+        return DeclareRc;
+    }
+
     public int HoldStatus(ulong owner, ulong handle)
     {
         LastOwner = owner;
@@ -172,7 +182,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(272, sizeof(GateNative.Result));
         Assert.Equal(40, sizeof(GateNative.Frame));
         Assert.Equal(88, sizeof(GateNative.Status));
-        Assert.Equal(208, sizeof(GateNative.Api));
+        Assert.Equal(216, sizeof(GateNative.Api));
         var w = default(GateNative.Write);
         byte* b = (byte*)&w;
         Assert.Equal(16, (int)((byte*)&w.Ref - b));
@@ -202,6 +212,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(48, (int)((byte*)&a.Hold - ab));
         Assert.Equal(160, (int)((byte*)&a.Subscribe - ab));
         Assert.Equal(192, (int)((byte*)&a.BindForeign - ab));
+        Assert.Equal(208, (int)((byte*)&a.DeclareInPlace - ab));
     }
 
     [Fact]
@@ -273,6 +284,35 @@ public sealed class GateTests : IDisposable
         Assert.Equal(spawn, GateKey.Of(new EntityRef(new EntityId(5000), spawn)).B);
         Assert.Equal(3ul, GateKey.Of(new EntityRef(new EntityId(5000), 3)).B);
         Assert.Equal(4ul << 60, GateKey.Of(new EntityRef(new EntityId(5000), 4ul << 60)).B);  // no incarnation: not one of its stamps
+    }
+
+    [Fact]
+    public void AModDeclaresWhatItsOwnCodeWritesInTheStep()
+    {
+        var every = Gate.DeclareInPlace(Stamina);
+        var one = Gate.DeclareInPlace("playerState[c:1.2].attributes.mana");
+        Assert.True(every.Ok && one.Ok, every.Reason ?? one.Reason);
+        Assert.Equal(new[] { (0x501ul, "creatureState[*].attributes.stamina"), (0x501ul, "playerState[c:1.2].attributes.mana") },
+            _fake.Declared);
+        _fake.DeclareRc = 2;
+        Assert.StartsWith("gate:unmapped:", Gate.DeclareInPlace("nope").Reason);
+        Gate.TestOwner = 0;
+        Assert.StartsWith("gate:revoked:", Gate.DeclareInPlace(Stamina).Reason);
+        Assert.Equal(3, _fake.Declared.Count);
+    }
+
+    [Fact]
+    public unsafe void AFieldSaysWhetherItCanBeHeldInTheStepAndAResultWhetherAnotherModWritesInPlace()
+    {
+        Assert.False(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        _fake.ExtraFlags = GateNative.FInStep;
+        Assert.True(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        var native = default(GateNative.Result);
+        native.Outcome = (uint)GateOutcome.Applied;
+        Assert.False(Gate.FromNative(&native).InPlace);
+        native.Flags = GateNative.ResultInPlace;
+        var result = Gate.FromNative(&native);
+        Assert.True(result is { InPlace: true, Ok: true, SameTurn: false });
     }
 
     [Fact]
@@ -508,13 +548,14 @@ public sealed class GateTests : IDisposable
         Assert.Equal((GateHoldKind.Range, 10L, 90L), (hold.Kind, hold.Value.Integer, hold.Max.Integer));
     }
 
-    // what Kiln does at a mod's entry, so that the Task carries the mod
+    // what Kiln does at a mod's entry, so that the Task carries the mod. On a thread of its own: after the test's await its own
+    // thread is the pool's again and could run the Task itself, which then counts as the tick thread's work (OneTickThread)
     private static Task OnItsOwnTask(ModContext mod, Action what)
     {
         var previous = ModAttribution.Enter(mod);
         try
         {
-            return Task.Run(what);
+            return Task.Factory.StartNew(what, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         finally
         {
@@ -829,5 +870,154 @@ public sealed class GateTests : IDisposable
         Assert.Equal(GateOutcome.Applied, t.Poll().Outcome);
         var r = await t.Result.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(r.Ok);
+    }
+
+    // Fault 4: ItemState.Gem, ItemState.Dye, LocalPlayer.{Entity,Session,Crosshair.Entity} are released as GateField<int>
+    // while carrying 32-bit unsigned ids (0..uint.MaxValue). From<int> returns 2^31..2^32-1 as the same 32 bits without
+    // throwing OverflowException, still throwing outside [int.MinValue, uint.MaxValue].
+    [Theory]
+    [InlineData(0L, 0u)]
+    [InlineData(2147483647L, 2147483647u)]
+    [InlineData(2147483648L, 0x80000000u)]
+    [InlineData(0xDEADBEEFL, 0xDEADBEEFu)]
+    [InlineData(4294967295L, 0xFFFFFFFFu)]
+    public void FromIntReadsUnsigned32BitIdsAsSameBits(long nativeValue, uint expectedBits)
+    {
+        var v = new GateNative.Value { Type = GateNative.CvInt, I = nativeValue, F = nativeValue };
+        var read = GateValues.From<int>(v);
+        Assert.Equal(expectedBits, unchecked((uint)read));
+    }
+
+    [Theory]
+    [InlineData(-1L, -1)]
+    [InlineData(-2147483648L, int.MinValue)]
+    public void FromIntKeepsSignedNegativeInts(long nativeValue, int expected)
+    {
+        var v = new GateNative.Value { Type = GateNative.CvInt, I = nativeValue, F = nativeValue };
+        Assert.Equal(expected, GateValues.From<int>(v));
+    }
+
+    [Theory]
+    [InlineData(4294967296L)]
+    [InlineData(-2147483649L)]
+    public void FromIntStillThrowsOutsideSignedAndUnsigned32BitRange(long nativeValue)
+    {
+        var v = new GateNative.Value { Type = GateNative.CvInt, I = nativeValue, F = nativeValue };
+        Assert.Throws<OverflowException>(() => GateValues.From<int>(v));
+    }
+
+    [Fact]
+    public void Unsigned32BitIntFieldsReadAndWriteHighBitIds()
+    {
+        var key = GateKey.Of(new EntityId(7));
+        const uint highId = 0xCAFEBABEu;
+        int signedBits = unchecked((int)highId);
+
+        foreach (var field in new[] { ItemState.Gem, ItemState.Dye, LocalPlayer.Entity, LocalPlayer.Session, LocalPlayer.Crosshair.Entity })
+        {
+            _fake.Writes.Clear();
+            var t = Gate.Write(field, key, signedBits);
+            Assert.True(t.Ok, $"{field}: {t.Reason}");
+            Assert.Single(_fake.Writes);
+            Assert.Equal((long)highId, _fake.Writes[0].Value.I);
+
+            // Relative Add keeps negative delta as signed int
+            _fake.Writes.Clear();
+            var ta = Gate.Write(field, key, -5, GateOp.Add);
+            Assert.True(ta.Ok, $"{field} add: {ta.Reason}");
+            Assert.Equal(-5L, _fake.Writes[0].Value.I);
+
+            // Read round-trips the high-bit unsigned value back as the same 32 bits
+            var handle = _fake.Writes[0].Field;
+            _fake.Values[(handle, key.A, key.B)] = new GateNative.Value { Type = GateNative.CvInt, I = highId, F = highId };
+            Assert.Equal(highId, unchecked((uint)Gate.Read(field, key)));
+        }
+
+        // Normal signed/small-max fields keep negative ints as negative
+        _fake.Writes.Clear();
+        Gate.Write(Health, key, -1);
+        Assert.Equal(-1L, _fake.Writes[0].Value.I);
+        _fake.Writes.Clear();
+        Gate.Write(CharacterState.SkillPoints, key, -1);
+        Assert.Equal(-1L, _fake.Writes[0].Value.I);
+    }
+
+    // Fault 3: Gate.Hold on an enum field (CreatureState.Faction) accepts enum names with or without JSON quotes;
+    // unknown names are refused with valid names in the reason, and non-enum string fields stay refused.
+    [Fact]
+    public void EnumFieldHoldAcceptsNameAndRefusesUnknownOrNonEnumString()
+    {
+        var key = GateKey.Of(new EntityId(12));
+
+        var h1 = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "vukah");
+        Assert.True(h1.Ok, h1.Reason);
+        Assert.Single(_fake.Holds);
+        Assert.Equal(3L, _fake.Holds[0].Lo.I);
+        Assert.Equal(3L, _fake.Holds[0].Hi.I);
+        Assert.Equal(new GateValue(GateValueType.Int, 3, 3), h1.Value);
+
+        var h2 = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"scavenger\"");
+        Assert.True(h2.Ok, h2.Reason);
+        Assert.Equal(2, _fake.Holds.Count);
+        Assert.Equal(4L, _fake.Holds[1].Lo.I);
+
+        var bad = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "notafaction");
+        Assert.False(bad.Ok);
+        Assert.Contains("vukah", bad.Reason ?? "", StringComparison.Ordinal);
+        Assert.Equal(2, _fake.Holds.Count);
+
+        var listHold = Gate.Hold(CharacterState.Nodes, GateKey.Character(1, 2), GateHoldKind.Pin, "[1]");
+        Assert.False(listHold.Ok);
+        Assert.Contains("a hold takes a number or true/false", listHold.Reason ?? "", StringComparison.Ordinal);
+
+        // Valid JSON unicode escape works; invalid JSON escape, unclosed quote, quoted unknown and empty text give clean errors
+        var escaped = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"\\u0076ukah\"");
+        Assert.True(escaped.Ok, escaped.Reason);
+        Assert.Equal(3L, _fake.Holds[2].Lo.I);
+
+        var badEscape = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"\\vukah\"");
+        Assert.False(badEscape.Ok);
+        Assert.Contains("vukah", badEscape.Reason ?? "", StringComparison.Ordinal);
+
+        var badQuoted = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"bogus\"");
+        Assert.False(badQuoted.Ok);
+        Assert.Contains("unknown value \"bogus\"", badQuoted.Reason ?? "", StringComparison.Ordinal);
+        Assert.DoesNotContain("\"\"bogus\"\"", badQuoted.Reason ?? "", StringComparison.Ordinal);
+
+        var empty = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "   ");
+        Assert.False(empty.Ok);
+        Assert.Contains("expected one of:", empty.Reason ?? "", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unsigned32BitIntFieldsHoldAndCastCompileAtAllBoundaries()
+    {
+        var key = GateKey.Of(new EntityId(8));
+        uint[] boundaries = [0u, int.MaxValue, 0x80000000u, uint.MaxValue];
+        foreach (var id in boundaries)
+        {
+            int raw = unchecked((int)id);
+            _fake.Writes.Clear();
+            var tw = Gate.Write(ItemState.Dye, key, raw);
+            Assert.True(tw.Ok, tw.Reason);
+            Assert.Equal((long)id, _fake.Writes[0].Value.I);
+
+            var handle = _fake.Writes[0].Field;
+            _fake.Values[(handle, key.A, key.B)] = new GateNative.Value { Type = GateNative.CvInt, I = id, F = id };
+            int value = Gate.Read(ItemState.Dye, key);
+            // Docs' exact cast advice: (uint)value
+            uint roundTripped = (uint)value;
+            Assert.Equal(id, roundTripped);
+        }
+
+        // Hold and HoldRange on an unsigned 32-bit GateField<int> preserve unsigned 32-bit ordering
+        _fake.Holds.Clear();
+        var hr = Gate.HoldRange(ItemState.Dye, key, unchecked((int)0x80000000u), unchecked((int)uint.MaxValue));
+        Assert.True(hr.Ok, hr.Reason);
+        Assert.Single(_fake.Holds);
+        Assert.Equal(0x80000000L, _fake.Holds[0].Lo.I);
+        Assert.Equal((long)uint.MaxValue, _fake.Holds[0].Hi.I);
+        Assert.Equal(0x80000000L, hr.Value.Integer);
+        Assert.Equal((long)uint.MaxValue, hr.Max.Integer);
     }
 }

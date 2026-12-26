@@ -129,8 +129,11 @@ internal static partial class NpcCompiler
         if (b.Template != null && b.Model != null) throw new BlockError(ctx.Block, Join(path, "model"), $"a body is the game's {b.Template} or a model of yours, not both");
         // The game consumes these dimensions as floats. A finite double can still
         // become infinity or lose a required positive extent during conversion.
-        if (b.Scale is { } scale && (!double.IsFinite(scale) || (float)scale <= 0 || scale > 20))
-            throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0 and at most 20");
+        if (b.Scale is { } scale)
+        {
+            if (!float.IsFinite((float)scale) || (float)scale <= 0) throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0");
+            if (scale > 20) ctx.Warn(Join(path, "scale"), $"{scale} is above 20, the largest known to work: it is used as written");
+        }
         if (b.Model != null)
         {
             CheckFile(ctx, b.Model, Join(path, "model"));
@@ -139,8 +142,8 @@ internal static partial class NpcCompiler
                 !float.IsFinite((float)s.Height) || (float)s.Height <= 0))
                 throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
-        else if (b.Colliders != null || b.Slots != null || b.Size != null)
-            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
+        else if (b.Colliders != null || b.Slots != null || b.Size != null || b.HitShapes != null)
+            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : b.Size != null ? "size" : "hitShapes"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
             if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
@@ -155,6 +158,7 @@ internal static partial class NpcCompiler
         if (b.VisualBounds is { IsValid: false })
             throw new BlockError(ctx.Block, Join(path, "visualBounds"), "finite min and max coordinates in metres, ordered with a positive extent");
         BodyPoints.Validate(ctx, b, path);
+        BodyHitShapes.Validate(ctx, b, path);
         NpcPhysics.Check(ctx, b, path);
     }
 
@@ -306,7 +310,13 @@ internal static partial class NpcCompiler
             }
         }
         foreach (var (field, v) in new[] { ("sight", a.Sight), ("aggro", a.Aggro), ("leash", a.Leash) })
-            if (v is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
+        {
+            if (v is not { } m) continue;
+            if (!double.IsFinite(m) || !float.IsFinite((float)m) || m < 0)
+                throw new BlockError(ctx.Block, Join(path, field), $"{m} must be finite and at least 0 metres");
+            if (m > 1000)
+                ctx.Warn(Join(path, field), $"{m} m is above 1000 m, the most known to work: it is used as written");
+        }
         // 0.2.0-dev.30.6 took 0 to 1000 and used it as written (0: a decision at every AI update), and so does this release
         if (a.PickEvery is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
         if (a.PickEvery is 0 or > 60) ctx.Tolerate(Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds; it is used as written{(a.PickEvery == 0 ? ": a decision at every AI update" : "")}");
@@ -417,7 +427,8 @@ internal static partial class NpcCompiler
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
         Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null,
-        (uint Solver, int Count)? Feet = null);
+        (uint Solver, int Count)? Feet = null, IReadOnlyList<string>? Joints = null,
+        IReadOnlyList<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? JointRest = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -436,11 +447,25 @@ internal static partial class NpcCompiler
             Guid.TryParse(text, out id) && id != Guid.Empty;
     }
 
+    /// <summary>Why the player's cook went on without the block a missing cooked file is of (assets/cooked/left-out.json,
+    /// tools/animcook/anicook/blocks.py), or null.</summary>
+    private static string? CookLeftOut(BlockContext ctx, string mod, Func<string, bool> of)
+    {
+        if (ReadJson(Path.Combine(Cooked(ctx, mod), "left-out.json")) is not JsonObject said) return null;
+        foreach (var (block, why) in said)
+            if (of(block) && why is JsonValue v && v.TryGetValue<string>(out var text))
+                return $"the cook on this computer left out {block}: {text}";
+        return null;
+    }
+
     private static Graph CookedGraph(BlockContext ctx, string mod, string graph, string path, string file)
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
-                ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
-        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
+                ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: " + (CookLeftOut(ctx, mod, b =>
+                    b.StartsWith("animation ", StringComparison.Ordinal) && $"{graph}.".StartsWith($"{b[10..]}.", StringComparison.Ordinal) ||
+                    b.StartsWith("body ", StringComparison.Ordinal) && graph.EndsWith($".{b[5..]}", StringComparison.Ordinal))
+                    ?? $"an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it")) { NotHere = true };
+        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again") { NotHere = true };
         static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
         if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
             throw Invalid("graph or skeleton GUID");
@@ -477,6 +502,41 @@ internal static partial class NpcCompiler
         if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
             (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
             throw Invalid("jointCount");
+        List<string>? jointList = null;
+        if (j.AsObject().TryGetPropertyValue("joints", out var jointsNode))
+        {
+            if (jointsNode is not JsonArray arr) throw Invalid("joints");
+            jointList = new List<string>(arr.Count);
+            foreach (var item in arr)
+            {
+                var jname = Text(item);
+                if (string.IsNullOrWhiteSpace(jname)) throw Invalid("joints");
+                jointList.Add(jname);
+            }
+        }
+        List<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? jointRest = null;
+        if (j.AsObject().TryGetPropertyValue("jointRest", out var restNode))
+        {
+            if (restNode is not JsonArray arr) throw Invalid("jointRest");
+            jointRest = new List<(System.Numerics.Vector3, System.Numerics.Quaternion)>(arr.Count);
+            static bool ReadFloat(JsonNode? n, out float v)
+            {
+                v = 0f;
+                return n is JsonValue jv && jv.TryGetValue<double>(out var d) && float.IsFinite((float)d) && (v = (float)d) == v;
+            }
+            foreach (var entry in arr)
+            {
+                if (entry is not JsonArray pair || pair.Count != 2 ||
+                    pair[0] is not JsonArray t || t.Count != 3 ||
+                    pair[1] is not JsonArray q || q.Count != 4 ||
+                    !ReadFloat(t[0], out var tx) || !ReadFloat(t[1], out var ty) || !ReadFloat(t[2], out var tz) ||
+                    !ReadFloat(q[0], out var qx) || !ReadFloat(q[1], out var qy) || !ReadFloat(q[2], out var qz) || !ReadFloat(q[3], out var qw))
+                    throw Invalid("jointRest");
+                var rot = new System.Numerics.Quaternion(qx, qy, qz, qw);
+                rot = rot.LengthSquared() > 1e-12f ? System.Numerics.Quaternion.Normalize(rot) : System.Numerics.Quaternion.Identity;
+                jointRest.Add((new System.Numerics.Vector3(tx, ty, tz), rot));
+            }
+        }
         // the foot solver the cook put into the graph; older cooks and graphs without one say nothing
         (uint, int)? feet = null;
         if (j.AsObject().TryGetPropertyValue("feet", out var solved))
@@ -487,7 +547,7 @@ internal static partial class NpcCompiler
                 f["count"] is not JsonValue number || !number.TryGetValue<int>(out var legs) || legs is < 1 or > 255) throw Invalid("feet");
             feet = (solver, legs);
         }
-        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet);
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet, jointList, jointRest);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -511,13 +571,15 @@ internal static partial class NpcCompiler
         return new Graph(template, t.AnimationGraph, Guid.Empty, states, [], true);
     }
 
-    private static (Guid Guid, Guid Skeleton, JsonNode? Box) CookedModel(BlockContext ctx, string mod, string model, string path, string file, BodyBlock? body = null)
+    private static (Guid Guid, Guid Skeleton, JsonNode? Box) CookedModel(BlockContext ctx, string mod, string model, string path, string file, BodyBlock? body = null,
+        string? named = null)
     {
         var stem = model.Replace('/', '_');
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{stem}.model.json"))
-                ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it");
+                ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: " + (CookLeftOut(ctx, mod, b => b == $"body {named}")
+                    ?? $"a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it")) { NotHere = true };
         if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
-            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again");
+            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again") { NotHere = true };
         if (body != null) NpcPhysics.CheckCooked(ctx, body, j, model, "body");
         return (guid, skeleton, j["boundingBox"]);
     }
@@ -610,7 +672,7 @@ internal static partial class NpcCompiler
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
             if (anim.Feet != null && graph.Feet == null)
                 ctx.Tolerate("animation.feet", $"its cooked graph {graphName} has no foot solver: a Kiln before 0.2.0-dev.33.28 cooked it and did not know the word. Cook the mod again");
-            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
+            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body, p.Body.Name);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
         else
@@ -619,6 +681,7 @@ internal static partial class NpcCompiler
         }
 
         var points = BodyPoints.Cooked(ctx, body, graph);
+        var (hitShapes, hitShapeGroups) = BodyHitShapes.Cooked(ctx, mod, key, name, body, graph);
         var flight = NpcFlightRoles.Read(ctx, anim.FlightRoles, graph, p.Anim.Mod);
 
         // what the AI and the behaviour ask of the animation
@@ -659,6 +722,13 @@ internal static partial class NpcCompiler
             throw new BlockError(ctx.Block, "addComponents", $"the game's {body.Template} is used as it is: components go on the template of a body of your own");
         if (!own && c.Tweak.Count > 0)
             throw new BlockError(ctx.Block, "tweak", $"the game's {body.Template} is used as it is: fields are set on the template of a body of your own");
+        if (c.VisibilityRange is { } vr)
+        {
+            if (!double.IsFinite(vr) || !float.IsFinite((float)vr) || vr < 0)
+                throw new BlockError(ctx.Block, "visibilityRange", $"{vr} must be finite and at least 0 metres");
+            if (vr > VisibilityRangeRuntime.WarnAboveMeters)
+                ctx.Warn("visibilityRange", $"{vr} m is above {VisibilityRangeRuntime.WarnAboveMeters} m: Kiln applies it as asked, but the server unloads 256 m cells once all four corners are over 258 m from every player (roughly 258-620 m depending on position in the cell, pausing AI and flight), volumetric fog fades contrast around 350 m, and many far creatures add client animation and network cost (docs/kiln/modding/limits.md)");
+        }
 
         // the template: a game body's own, or a new one for a body of yours
         string template;
@@ -674,7 +744,8 @@ internal static partial class NpcCompiler
             // the base creature's gear hangs on its own slots: a body of your own does without it
             var added = mine.Count > 0 ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
             low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
-                startsOnGround: flightBody.StartsOnGround);
+                startsOnGround: flightBody.StartsOnGround, stripCombatColliders: hitShapeGroups.Count > 0);
+            BodyHitShapes.LowerTemplates(low, hitShapeGroups);
             if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
@@ -685,6 +756,7 @@ internal static partial class NpcCompiler
         if (NpcPerception.Problem(bh.Perception) is { } wrong) throw new BlockError(ctx.Block, "behaviour.perception", wrong);
         if (bh.Perception != new NpcPerceptionPolicy() && bh.Brain == null && bh.BrainName == null)
             throw new BlockError(ctx.Block, "behaviour.perception", "perception is how a brain sees: this behaviour has no brain, and the game's own AI sees as the game decides");
+        foreach (var w in NpcPerception.Warnings(bh.Perception)) ctx.Warn("behaviour.perception", w);
         var owner = OwnerFor(ctx);
         var live = ModContext.CurrentMod is { } current && current.Info.Id == mod ? current : Mods.Get(mod)?.Info is { } modInfo ? ModContext.FindLive(modInfo) : null;
         var info = new NpcCreature
@@ -693,7 +765,7 @@ internal static partial class NpcCompiler
             Mod = mod, Name = name, Variant = $"{mod}:{name}", Template = template, TemplateGuid = templateGuid, Owner = owner,
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
-            States = stateInputs, Gaits = gaits,
+            States = stateInputs, Gaits = gaits, HitShapeGroups = hitShapeGroups,
         };
 
         // the behaviour: an arsenal of its own when it adds anything; written now on the tick thread of a server world, else when one runs
@@ -719,6 +791,7 @@ internal static partial class NpcCompiler
                 Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai), variant.Leash }),
         };
         if (drops != null) ((JsonObject)low.Json["creature"]!)["drops"] = drops.ToJson();
+        if (c.VisibilityRange is { } vrJson) ((JsonObject)low.Json["creature"]!)["visibilityRange"] = vrJson;
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
@@ -745,9 +818,10 @@ internal static partial class NpcCompiler
             LootRuntime.Register(info.Variant, ctx.Mod.Id, name, drops);
             AiRuntime.Attach(info, ai);   // npcai: relations, sense filter (Ai/AiRuntime.cs)
             if (!late) NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
+            if (!late && c.VisibilityRange is > 0) VisibilityRangeRuntime.Add(ctx.Mod, ctx.Block, templateGuid, template, (float)c.VisibilityRange.Value);
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
-        { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
+        { AttachmentPoints = points, HitShapes = hitShapes, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>
@@ -892,7 +966,8 @@ internal static partial class NpcCompiler
         var resist = new Dictionary<DamageKind, float>();
         foreach (var (k, v) in stats.Takes ?? new Dictionary<DamageKind, double>())
         {
-            if (v is double.NaN or < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
+            if (!float.IsFinite((float)v) || v < 0) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} must be a number, 0 or more");
+            if (v > 10) ctx.Warn($"stats.takes[{k}]", $"{v} is above 10, the most known to work: it is used as written" + (v > 100 && k is DamageKind.Physical or DamageKind.Cut or DamageKind.Pierce or DamageKind.Blunt ? ", and the game stops at 100 for this kind" : ""));
             resist[k] = (float)v;
         }
         return new CreatureVariant
@@ -1360,7 +1435,7 @@ internal static partial class NpcCompiler
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
             // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
             if (length == null && !string.IsNullOrEmpty(clip.Name) && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
-                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length");
+                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length") { NotHere = true };
         }
         length ??= Math.Max(a.HitAt + 0.5, 1.2);
         if (!float.IsFinite((float)length.Value) || (float)length.Value <= 0)
@@ -1429,7 +1504,7 @@ internal static partial class NpcCompiler
         if (n.Combat is { } combat)
         {
             if (authored || !VillagerCombatBlock.SupportsTemplate(body.Block.Template))
-                throw new BlockError(ctx.Block, "combat", "a combat body needs a game villager on the player's skeleton, such as Bodies.Fisher");
+                throw new BlockError(ctx.Block, "combat", "a combat body needs a supported game villager, such as Bodies.Fisher");
             if (VillagerCombatBlock.FightProblem(combat.Brain, combat.Styles) is { } problem)
                 throw new BlockError(ctx.Block, "combat", problem);
         }
@@ -1466,8 +1541,8 @@ internal static partial class NpcCompiler
             }
             else
             {
-                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
-                if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again");
+                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block, body.Name);
+                if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again") { NotHere = true };
             }
             NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
             if (box != null) NpcBodyRig.Geometry(ctx, body.Block, box);
@@ -1500,12 +1575,78 @@ internal static partial class NpcCompiler
             throw new BlockError(ctx.Block, "talk", "an NPC's native dialogue must belong to this mod; another mod's dialogue is not supported by the startup build");
         var dialogue = n.Talk?.Id ?? (n.TalkName is { } talkName ? QuestCompiler.NpcDialogue(ctx, talkName) : null);
 
-        // the vendor: recipes at the body's workshop
+        // Resolve roster workshop, profession label, menu and placement preview before lowering vendor recipes or writing the boot file.
+        var roster = n.Roster;
+        var ownWorkshop = roster?.OwnWorkshop == true;
+        Guid? workshopGuid = null;
+        uint workshopId = 0;
+        uint workshopLabelTag = 0;
+        string? workshopStation = null;
+        string? workshopMenu = null;
+        string? summonItemName = null;
+        StationMenuCompiler.Station? menuStation = null;
+        StationMenuCompiler.Menu? tabs = null;
+        IReadOnlyList<KeyValuePair<string, string>>? professionEntries = null;
+        (string Cursor, string CursorSkinned)? previewRefs = null;
+        if (roster != null)
+        {
+            if (body.Block.Tool == null)
+                throw new BlockError(ctx.Block, "roster", $"the body {body.Block.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
+            if (roster.RoamingRange is < 0 or > 200)
+                throw new BlockError(ctx.Block, "roster.roamingRange", $"{roster.RoamingRange} is outside 0..200");
+            if (ownWorkshop && roster.Workshop != null)
+                throw new BlockError(ctx.Block, "roster.workshop", "choose either roster.ownWorkshop or roster.workshop, not both");
+            if (!ownWorkshop && roster.Menu != null)
+                throw new BlockError(ctx.Block, "roster.menu", "roster.menu is for a villager with a workshop of its own (roster.ownWorkshop: true)");
+            if (roster.Profession is { } prof)
+            {
+                try { professionEntries = StationMenuCompiler.Text(prof, "roster.profession"); }
+                catch (StationMenuCompiler.MenuError e) { throw new BlockError(ctx.Block, e.Field, e.Message); }
+            }
+            if (roster.PreviewModel is { } pm) previewRefs = ResolvePreviewModel(ctx, pm, "roster.previewModel");
+            if (ownWorkshop)
+            {
+                var g = BlockIds.Derive(mod, "npc-workshop", key);
+                workshopGuid = g;
+                workshopId = BlockIds.Fnv(g);
+                workshopStation = $"workshop:{g}";
+                summonItemName = $"{mod}.{key}.tool";
+                var fallbackMenu = body.Block.Workshop ?? Bodies.Fisher.Workshop!;
+                var menuBlock = roster.Menu != null ? ctx.Part(roster.Menu, "roster.menu") : null;
+                var (shownMenu, shownMenuId) = Compiler.ResolveMenuWorkshop(ctx, menuBlock, fallbackMenu, "roster.menu");
+                workshopMenu = shownMenu;
+                workshopLabelTag = professionEntries != null
+                    ? BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key))
+                    : BlockIds.Fnv(BlockIds.Derive(mod, "npcname", key));
+                menuStation = new StationMenuCompiler.Station(mod, key, g, workshopId, shownMenuId, Own: true);
+                tabs = menuBlock?.Tabs is { } authoredTabs ? Compiler.CheckStationTabs(ctx, menuStation, authoredTabs, "roster.menu", isNpc: true) : null;
+            }
+            else
+            {
+                var gameWs = roster.Workshop ?? body.Block.Workshop;
+                if (gameWs != null)
+                {
+                    workshopId = Compiler.ParseWorkshopHex(ctx, gameWs, roster.Workshop != null ? "roster.workshop" : "body.workshop");
+                    workshopStation = gameWs;
+                }
+                if (professionEntries != null)
+                    workshopLabelTag = BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key));
+            }
+        }
+        else if (body.Block.Workshop is { } bw)
+        {
+            workshopId = Compiler.ParseWorkshopHex(ctx, bw, "body.workshop");
+            workshopStation = bw;
+        }
+
+        // the vendor: recipes at the villager's own workshop (when roster.ownWorkshop is set and vendor.workshop is omitted) or the named/body workshop
         if (n.Vendor is { } v)
         {
-            var workshop = v.Workshop ?? body.Block.Workshop
+            var useOwn = v.Workshop == null && ownWorkshop;
+            var workshop = v.Workshop ?? (useOwn ? workshopStation : roster?.Workshop ?? body.Block.Workshop)
                            ?? throw new BlockError(ctx.Block, "vendor.workshop", $"the body {body.Block.Template} has no workshop Kiln knows: name it (\"0x…\", GameWorkshops)");
-            if (!workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
+            if (!useOwn && !workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
             if (v.Sells.Count == 0) throw new BlockError(ctx.Block, "vendor.sells", "a vendor that sells nothing");
             var i = 0;
             foreach (var (item, price) in v.Sells)
@@ -1517,6 +1658,8 @@ internal static partial class NpcCompiler
                 low.Recipe(new RecipeDefinition
                 {
                     Guid = BlockIds.Derive(mod, "recipe", $"{key}.sells.{item}"), Name = $"{mod}.{name}.sells{i++}", Station = workshop,
+                    Menu = useOwn ? workshopMenu : null, StationItem = useOwn ? summonItemName : null,
+                    NpcWorkshop = useOwn, WorkshopNameTag = useOwn && workshopLabelTag != 0 ? workshopLabelTag : null,
                     Inputs = [new RecipeIngredient(ctx.ItemName(price.Item, $"{path}.item"), price.Count)], Outputs = [new RecipeIngredient(ctx.ItemName(item, path), gives)],
                 });
             }
@@ -1539,9 +1682,18 @@ internal static partial class NpcCompiler
             Name = new UiText(names), Place = place,
         };
         RoutineNpc.ForNpc(ctx, low, name, key, n.Routine, cloneGuid);
-        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue);
+        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue, ownWorkshop, workshopGuid, professionEntries, previewRefs);
         if (ownBody != null) file["body"] = ownBody;
         low.Json["npc"] = file.DeepClone();
+        if (ownWorkshop)
+            low.Json["workshop"] = new JsonObject
+            {
+                ["id"] = $"0x{workshopId:x8}", ["station"] = workshopStation, ["menu"] = workshopMenu,
+                ["own"] = true, ["npc"] = true, ["labelTag"] = $"0x{workshopLabelTag:x8}",
+            };
+        if (tabs != null)
+            low.Json["menuTabs"] = new JsonObject { ["definition"] = tabs.Id.ToString(), ["key"] = tabs.Key, ["tabs"] = tabs.Tabs.Count };
+        var ledger = ctx.Mod;
         low.AfterCommit(() =>
         {
             if (n.Talk is { } talk && !Dialogues.Definitions.Any(x => ReferenceEquals(x, talk)))
@@ -1553,6 +1705,7 @@ internal static partial class NpcCompiler
             def.ModId = mod;
             Quests.DefineNpc(def);
             VillagerMinds.Register(mod, key, mind);   // none: an earlier definition's mind goes
+            if (tabs != null && menuStation != null) StationMenuRuntime.AddInline(ledger, menuStation, tabs);
             // one of a data file the game's start-up build reads from the mod's folder itself (native_pack.cpp): only one from code is written for
             // the next start, and never one with a body of its own: this version builds those from blocks/*.json only (NpcBodies.CodeReason, its status)
             if (!fromData && ownBody == null) NpcFiles.Put(mod, key, file);
@@ -1564,11 +1717,50 @@ internal static partial class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds) { Mind = mind };
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds)
+        {
+            Mind = mind,
+            HasOwnWorkshop = ownWorkshop,
+            WorkshopId = workshopId,
+            WorkshopGuid = workshopGuid,
+            WorkshopLabelTag = workshopLabelTag,
+            Station = workshopStation,
+            Menu = workshopMenu,
+            SummonItemName = summonItemName,
+            MenuStation = menuStation,
+        };
+    }
+
+    private static (string Cursor, string CursorSkinned) ResolvePreviewModel(BlockContext ctx, string previewModel, string path)
+    {
+        if (string.IsNullOrWhiteSpace(previewModel))
+            throw new BlockError(ctx.Block, path, "a preview model needs \"item:<name>\", a model GUID, or a .glb/.gltf file in the mod's folder");
+        if (previewModel.StartsWith("item:", StringComparison.Ordinal))
+        {
+            var rest = previewModel[5..].Trim();
+            if (rest.Length == 0)
+                throw new BlockError(ctx.Block, path, "\"item:\" needs an item's name");
+            var spec = $"item:{rest}";
+            return rest.Contains('.', StringComparison.Ordinal) ? (spec, "none") : (spec, spec);
+        }
+        if (Guid.TryParse(previewModel, out var g))
+        {
+            if (g == Guid.Empty)
+                throw new BlockError(ctx.Block, path, "previewModel GUID cannot be empty");
+            return (g.ToString("D"), "none");
+        }
+        if (previewModel.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || previewModel.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
+        {
+            if (ctx.Mod.DirectoryOf(ctx.Mod.Id).Length > 0) BlockFiles.InMod(ctx, previewModel, path);
+            else CheckFile(ctx, previewModel, path);
+            return (Compiler.WornModelGuid(ctx.Mod.Id, previewModel).ToString(), "none");
+        }
+        throw new BlockError(ctx.Block, path, $"\"{previewModel}\" is neither \"item:<name>\", a model GUID, nor a .glb/.gltf file in the mod's folder");
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>
-    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue)
+    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue,
+        bool ownWorkshop, Guid? workshopGuid, IReadOnlyList<KeyValuePair<string, string>>? professionEntries, (string Cursor, string CursorSkinned)? previewRefs)
     {
         var o = new JsonObject
         {
@@ -1593,18 +1785,31 @@ internal static partial class NpcCompiler
         {
             var tool = body.Tool ?? throw new BlockError(ctx.Block, "roster", $"the body {body.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
             if (r.RoamingRange is < 0 or > 200) throw new BlockError(ctx.Block, "roster.roamingRange", $"{r.RoamingRange} is outside 0..200");
+            var refs = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() };
+            if (previewRefs is { } pr)
+            {
+                refs["equipment.cursorModel"] = pr.Cursor;
+                refs["equipment.cursorSkinnedModel"] = pr.CursorSkinned;
+            }
             var ro = new JsonObject
             {
                 ["summonItem"] = new JsonObject
                 {
                     ["guid"] = BlockIds.Derive(ctx.Mod.Id, "item", $"{key}.tool").ToString(), ["name"] = $"{ctx.Mod.Id}.{key}.tool", ["base"] = tool,
                     ["texts"] = new JsonObject { ["en"] = new JsonObject { ["caption"] = r.SummonTool ?? n.Name } },
-                    ["refs"] = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() },
+                    ["refs"] = refs,
                 },
             };
             if (r.UnlockedBy is { } u) ro["unlock"] = u;
             if (r.RoamingRange is { } rr) ro["roamingRange"] = rr;
-            if (body.Workshop is { } w) ro["workshop"] = w;
+            if (ownWorkshop && workshopGuid is { } wg) ro["workshop"] = $"workshop:{wg}";
+            else if (r.Workshop is { } rw) ro["workshop"] = rw;
+            else if (body.Workshop is { } w) ro["workshop"] = w;
+            if (professionEntries != null)
+            {
+                if (professionEntries.Count == 1 && professionEntries[0].Key == "*") ro["workshopLabel"] = professionEntries[0].Value;
+                else ro["workshopLabel"] = new JsonObject(professionEntries.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+            }
             o["roster"] = ro;
         }
         return o;
@@ -1654,7 +1859,7 @@ internal static class NpcFiles
         }
         foreach (var (mod, doc) in work)
         {
-            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectory, "native", mod + ".blocks.json");
+            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectoryPath, "native", mod + ".blocks.json");
             if (doc["npcs"] is JsonObject { Count: 0 })
             {
                 try { if (File.Exists(file)) File.Delete(file); }

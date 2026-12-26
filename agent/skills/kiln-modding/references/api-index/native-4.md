@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 456 bytes
+### KilnRenderApi — 480 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -60,6 +60,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
+- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `1.0.0` — pixel upload (1.0, issue #440, appended at 456 without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.texture_set_png` @464 `1.0.0`
+- kiln_render.h `KilnRenderApi.texture_reads` @472 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -97,6 +100,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.schema_encode` @128 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
 - kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
+
+## services/kiln_resource_copies.h — service `kiln.resource_copies`
+### KilnResourceCopiesApi — 16 bytes
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes
@@ -183,7 +190,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
 
 ## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 208 bytes
+### KilnSpawnApi — 216 bytes
 - kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
 - kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
 - kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
@@ -209,12 +216,22 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.owner_info` @184 `0.2.51`
 - kiln_spawn.h `KilnSpawnApi.set_owner_listener` @192 `0.2.51`
 - kiln_spawn.h `KilnSpawnApi.owner_items` @200 `0.2.56` — Appended since 0.2.0-dev.32.37 (check header.size): the items a game-spawned entity was made with, from...
+- kiln_spawn.h `KilnSpawnApi.loot_node_at` @208 `1.0.0` — Appended since 1.0 (check header.size): the loot node a spawn at 'at' gets (*node): that of the nearest...
 
 ## services/kiln_special_ability.h — service `kiln.special_ability`
 ### KilnSpecialAbilityApi — 32 bytes
 - kiln_special_ability.h `KilnSpecialAbilityApi.status` @8 `0.2.56`
 - kiln_special_ability.h `KilnSpecialAbilityApi.copy_recent` @16 `0.2.56` — Records with seq > after_seq, oldest first (capacity at most); *out_last_seq = the newest seq so far.
 - kiln_special_ability.h `KilnSpecialAbilityApi.fire` @24 `0.2.56` — entity 0 = the first entity the world's test runs for (the prediction storage predicts one character: the...
+
+## services/kiln_start_guard.h — service `kiln.start_guard`
+### KilnStartGuardApi — 56 bytes
+- kiln_start_guard.h `KilnStartGuardApi.begin` @8 `1.0.0` — Before the mod's start code. *skip KILN_START_SKIPPED_*: do not start it, and say why in the words above....
+- kiln_start_guard.h `KilnStartGuardApi.end` @16 `1.0.0` — The start returned (or failed without taking the game down).
+- kiln_start_guard.h `KilnStartGuardApi.count` @24 `1.0.0` — The mods this side skips now.
+- kiln_start_guard.h `KilnStartGuardApi.get` @32 `1.0.0`
+- kiln_start_guard.h `KilnStartGuardApi.clear` @40 `1.0.0` — "Try again": takes one off the list.
+- kiln_start_guard.h `KilnStartGuardApi.crashing` @48 `1.0.0` — For a host of its own runtime (.NET, a script engine) whose unhandled error ends the process where no...
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
@@ -319,7 +336,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 168 bytes
+### KilnTimeApi — 200 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -340,6 +357,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_holder` @144 `1.0.0` — A weather layer's hold: *out_holder = the owner it comes from (0: none held, or the holder named none)...
 - kiln_time.h `KilnTimeApi.weather_change_owner` @152 `1.0.0` — Who made the weather change 'seq' (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held...
 - kiln_time.h `KilnTimeApi.reset_weather_by` @160 `1.0.0` — reset_weather naming its caller, so that the changes its rolls make name it.
+- kiln_time.h `KilnTimeApi.client_weather` @168 `1.0.0` — The last sample (at most a few tenths of a second old).
+- kiln_time.h `KilnTimeApi.set_local` @176 `1.0.0` — v7, since 1.0.
+- kiln_time.h `KilnTimeApi.clear_local` @184 `1.0.0`
+- kiln_time.h `KilnTimeApi.get_local` @192 `1.0.0`
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 72 bytes
@@ -391,7 +412,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.33` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
-### KilnUiApi — 1168 bytes
+### KilnUiApi — 1184 bytes
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
@@ -537,6 +558,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.table_sort_specs` @1144 `1.0.0` — Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and...
 - kiln_ui.h `KilnUiApi.wheel_open_tree` @1152 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) +...
 - kiln_ui.h `KilnUiApi.wheel_rings_shown` @1160 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) +...
+- kiln_ui.h `KilnUiApi.text_strike` @1168 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, text_strike) +...
+- kiln_ui.h `KilnUiApi.outer_window_rect` @1176 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, outer_window_rect) +...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16
@@ -549,3 +572,28 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnCraftMenuApi.describe` @40 — JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions
 - kiln_ui.h `KilnCraftMenuApi.set_add_to` @48 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.AddSubcategoryTo): set_add into the Kiln tab 'tab' (a...
 - kiln_ui.h `KilnCraftMenuApi.tabs` @56 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.Tabs): JSON of the tabs of 'workshop' (0 = the player's own...
+
+## services/kiln_ui_activity.h — service `kiln.ui.activity`
+### KilnUiActivityApi — 16 bytes
+- kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
+
+## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
+### KilnUiAmmoApi — 40 bytes
+- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
+- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
+
+## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
+### KilnUiBlocksApi — 56 bytes
+- kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
+- kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `0.2.67` — appended in 0.2.0-dev.33.17 (header.size >= 56)
+
+## services/kiln_ui_chest.h — service `kiln.ui.chest`
+### KilnUiChestApi — 24 bytes
+- kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
+- kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`

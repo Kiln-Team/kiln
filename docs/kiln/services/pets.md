@@ -132,7 +132,12 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   (`PetResult.Costs`, Kiln.Items' `CostReceipt`): no refund is invented.
 - **A place beside the owner** (summon, anchor, revive, catch-up) is looked for with voxel rays, of which the server
   answers 64 a step for all mods together. Since 0.2.0-dev.33.28 a search that they run out on goes on in the next step
-  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. A search that never got through is
+  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. When a pass finds no spot
+  because land it looked at is not loaded yet (for example right after a player joins), a summon, anchor or revive waits
+  and looks again every 0.25 s for up to 8 s, while a spot that is loaded and unsafe is refused with `NoSafeGround` at
+  once. A summon waiting for ground ends if the player leaves (`OwnerLeft`), dismisses (`NotSummoned`, and the dismiss
+  succeeds) or releases (`AlreadyReleased`) the pet, the mod unloads (`DefinitionUnloaded`), or the world stops
+  (`WorldEnded`). A search that never got through because queries stayed used up or the ground stayed unloaded is
   `GroundNotLooked`: nothing is known about the ground, and the same request can be made again.
 - **Revive:** quoted before anything starts (`ItemCosts.Check`, a read: nothing moves); a mod may refuse (`PetRevivingEvent`); the
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
@@ -140,7 +145,7 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   preview body is prepared (invulnerable, harmless), the cost is taken exactly once, and only then is the pet Ready and
   Live. A channel cut by a logout or an unload once its debit was submitted waits for the exact receipt and answers
   `CanceledCostCommitted` with it. When the server world ends meanwhile, the answer is `WorldEnded`, also with that
-  receipt (`Costs` empty: nothing was taken); the pet stays downed. The wait is at most 600 steps: a cost with no receipt by
+  receipt (`Costs` empty: nothing was taken); the pet stays downed. The wait is at most 25 s: a cost with no receipt by
   then (a hosting client back in its menu settles none until it hosts a world again) is answered as not known, with an
   uncertain receipt that holds the debit's `RequestId`; an `ItemCostSettledEvent` of that id still tells what it did when it
   settles later. The cost goes through the exact-cost adapter
@@ -838,8 +843,8 @@ labbot-test's `standin`), out/pets-2.
 ## Requests through the Gate (petState, since 1.0)
 
 petState's five actions (`PetState.Summon`, `Dismiss`, `Command`, `Revive`, `Release` in Kiln.Gate; `petState[pet:<key>]`)
-are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. They stay
-unproven until a lab proves them: the Gate refuses them `gate:unproven` before anything below runs.
+are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. All five ran on a real
+dedicated server with a bot player, also right after the player joined and after a restart.
 
 - **At the turn** kiln.pets (native) checks the call and answers it PENDING: the key names one pet (the full id
   Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;

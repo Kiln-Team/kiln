@@ -4,7 +4,7 @@
 // Browser mock only (src/api/mock.ts: `__kilnMock.setCook(id, { reason, fails })`, `setCookPace(ms)`).
 import { expect, test, type Page } from "@playwright/test";
 
-type Mock = { __kilnMock: { setCook: (id: string, cook: unknown) => void; setCookPace: (ms: number) => void; calls: () => string[]; stopGame: () => void; emit: (name: string, payload: unknown) => void } };
+type Mock = { __kilnMock: { setCook: (id: string, cook: unknown) => void; setCookPace: (ms: number) => void; renameMod: (id: string, name: string) => void; calls: () => string[]; stopGame: () => void; emit: (name: string, payload: unknown) => void } };
 
 async function desktop(page: Page) {
   await page.goto("/#/");
@@ -59,7 +59,7 @@ test("the cook shows its progress as a task: the mod and then each line the tool
   await expect(play).toBeEnabled({ timeout: 10_000 });
   await play.click();
   await page.locator(".k-tray-btn").click();
-  const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cook mods" });
+  const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cooking mods" });
   await expect(task.locator(".k-task-msg")).toHaveText("Cooking New Items (1 of 1)", { timeout: 10_000 });
   await expect(task.locator(".k-task-msg")).toHaveText("New Items: kiln: cooking assets/cook.json (modelcook)", { timeout: 8_000 });
   await expect(task.locator(".k-task-pct")).toBeVisible();
@@ -103,12 +103,18 @@ test("Cook again in a mod's menu cooks that mod, and says so or says why not", a
   await page.keyboard.press("Escape");
   await row(page, "New Items").getByLabel("More for New Items").click();
   await page.getByRole("menuitem", { name: "Cook again" }).click();
+  // its cook is current: one press says so and cooks nothing; "Cook anyway" does
+  const current = page.locator(".k-toast", { hasText: "New Items is already cooked" });
+  await expect(current).toBeVisible();
+  expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(0);
+  await current.getByRole("button", { name: "Cook anyway" }).click();
   await expect(page.locator(".k-toast", { hasText: "New Items cooked" })).toBeVisible();
   expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(1);
   // and when the tools refuse: the mod's name, the tools' words, and that the game still runs it without them
   await setCook(page, "new-items", { fails: TOOL_TEXT });
   await row(page, "New Items").getByLabel("More for New Items").click();
   await page.getByRole("menuitem", { name: "Cook again" }).click();
+  await current.getByRole("button", { name: "Cook anyway" }).click();
   const notice = page.locator(".k-toast", { hasText: "New Items was not cooked" });
   await expect(notice).toBeVisible();
   const showAll = notice.getByRole("button", { name: "Show all" });
@@ -199,6 +205,37 @@ test("a mod the background cook could not cook is said once, and its row says it
   await expect(row(page, "New Items").getByTestId("mod-not-cooked")).toHaveCount(0, { timeout: 10_000 });
 });
 
+test("several mods cook side by side in one task with steady progress, long names, and one failure", async ({ page }) => {
+  await page.goto("/?longCookName=1#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const longName = "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition";
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
+  await setCook(page, "new-items", { reason: "notCooked" });
+  await setCook(page, "more-hotbars", { reason: "notCooked", fails: TOOL_TEXT });
+  await setCook(page, "weather-plus", { reason: "notCooked" });
+  await expect(row(page, longName)).toBeVisible({ timeout: 10_000 });
+  await cookAhead(page);
+  await page.locator(".k-tray-btn").click();
+  const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cooking mods in the background" });
+  await expect(task.locator(".k-task-msg")).toHaveText("Cooking 3 mods (0 of 3 done)", { timeout: 10_000 });
+  await expect(task.locator(".k-task-pct")).toHaveText("0%");
+  await expect(row(page, longName).getByTestId("mod-cooking")).toContainText("Cooking");
+  await expect(row(page, "More Hotbars").getByTestId("mod-cooking")).toContainText("Cooking");
+  await expect(row(page, "Weather Plus").getByTestId("mod-cooking")).toContainText("Cooking");
+  const shots = process.env.KILN_COOK_SHOTS;
+  if (shots) await page.screenshot({ path: `${shots}/desktop-multi-cooking.png` });
+  // Step 2: 1 of 3 done, 2 still cooking, percentage moves forward cleanly.
+  await expect(task.locator(".k-task-msg")).toHaveText("Cooking 2 mods (1 of 3 done)", { timeout: 10_000 });
+  await expect(task.locator(".k-task-pct")).toHaveText("33%");
+  // Wait for the batch to finish: failed mod is reported while the other two succeeded cleanly.
+  const notice = page.locator(".k-toast", { hasText: "More Hotbars was not cooked" });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await expect(row(page, "More Hotbars").getByTestId("mod-not-cooked")).toHaveText("Not cooked");
+  await expect(row(page, longName).getByTestId("mod-not-cooked")).toHaveCount(0);
+  await expect(row(page, "Weather Plus").getByTestId("mod-not-cooked")).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/desktop-one-failed.png` });
+});
+
 // The Deck view (1280×800, the pad): Play cooks first there too, and a mod that could not be cooked comes as the notice
 // that stays, with the tools' lines on the screen and closed with B.
 test.describe("in the Deck view", () => {
@@ -243,6 +280,30 @@ test.describe("in the Deck view", () => {
     await expect(mod).not.toContainText("Cooking");
   });
 
+  test("several rows show Cooking side by side on Deck including long names and one failure", async ({ page }) => {
+    await page.goto("/?deck=steamdeck&longCookName=1#/deck/mods");
+    const list = page.getByRole("list", { name: "Mods" });
+    const first = list.locator('[data-deck-id="mod-kiln-new-items"]');
+    const second = list.locator('[data-deck-id="mod-kiln-more-hotbars"]');
+    const third = list.locator('[data-deck-id="mod-kiln-weather-plus"]');
+    await expect(first).toBeEnabled({ timeout: 10_000 });
+    await expect(first).toContainText("Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition");
+    await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
+    await setCook(page, "new-items", { reason: "notCooked" });
+    await setCook(page, "more-hotbars", { reason: "notCooked", fails: TOOL_TEXT });
+    await setCook(page, "weather-plus", { reason: "notCooked" });
+    await cookAhead(page);
+    await expect(first).toContainText("Cooking", { timeout: 10_000 });
+    await expect(second).toContainText("Cooking");
+    await expect(third).toContainText("Cooking");
+    const shots = process.env.KILN_COOK_SHOTS;
+    if (shots) await page.screenshot({ path: `${shots}/deck-multi-cooking.png` });
+    await expect(second).toContainText("Not cooked", { timeout: 15_000 });
+    await expect(first).not.toContainText("Cooking");
+    await expect(third).not.toContainText("Cooking");
+    if (shots) await page.screenshot({ path: `${shots}/deck-one-failed.png` });
+  });
+
   test("Y on a mod that has something to cook cooks it again, and says so or says why not", async ({ page }) => {
     const pad = async (button: string) => {
       const send = (pressed: boolean) => page.evaluate(([b, p]) => (window as unknown as Mock).__kilnMock
@@ -265,12 +326,20 @@ test.describe("in the Deck view", () => {
     await mods.locator('[data-deck-id="mod-kiln-new-items"]').focus();
     await expect(page.locator('.deck-hint[data-hint="y"]')).toContainText("Cook again");
     await pad("y");
+    // its cook is current: the notice says so, and its first button cooks it all the same
+    const current = page.getByRole("dialog").filter({ hasText: "New Items is already cooked" });
+    await expect(current).toBeVisible({ timeout: 10_000 });
+    expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(0);
+    await current.getByRole("button", { name: "Cook anyway" }).focus();
+    await pad("a");
     await expect(page.locator(".deck-toast, .k-toast", { hasText: "New Items cooked" }).first()).toBeVisible({ timeout: 10_000 });
     expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(1);
     // the tools refuse: the notice names the mod with their words, on the screen, and B closes it
     await setCook(page, "new-items", { fails: TOOL_TEXT });
     await mods.locator('[data-deck-id="mod-kiln-new-items"]').focus();
     await pad("y");
+    await current.getByRole("button", { name: "Cook anyway" }).focus();
+    await pad("a");
     const notice = page.getByRole("dialog").filter({ hasText: "New Items was not cooked" });
     await expect(notice).toBeVisible({ timeout: 10_000 });
     await expect(notice).toContainText("is not in enshrouded.kfc (game update or wrong side?)");

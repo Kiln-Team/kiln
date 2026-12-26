@@ -618,10 +618,12 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
   mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
   tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
-- **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
-  `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
-  per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
-  every list has a heading (`AddTab(..., [], ...)` then `AddSubcategoryTo` per heading).
+- **Headings in a mod's tab.** The game heads each list "Tab — Subcategory", except a tab's first one, which it knows by
+  its place: it never reads that list's label and heads it "Unassorted", or with the tab's name alone when the tab has no
+  other list. A list with no recipe to show gets no heading and takes no room. A mod's tab has its own list first (the
+  `recipes` given to `AddTab`), empty when you give none, then one list per subcategory added to it: so a tab of headings
+  is `AddTab(..., [], ...)` then `AddSubcategoryTo` per heading, each under its own name. `Tabs` lists the tab's own list
+  only when it has recipes or the tab has nothing else. (Read in the game's code; not yet seen in a running game.)
 - **Reading the menu back:** `Ui.Crafting.Tabs(workshop, language = null)` gives the tabs as the menu shows them once it
   rebuilds: `CraftingMenuTab` (`Workshop`, `Index` = what `AddSubcategory` takes, `Group` = the tab's GUID, the one
   `CraftingGroups` constants name, `Label` / `DisplayName` in the game's language or the one asked, `Mod` = the id of the
@@ -769,8 +771,8 @@ number cannot hold. The receipt is `{"removed": true}`. It takes the providers o
 details lines) and of `Ui.Tooltip` (lines and values). Everything else is refused with nothing changed: another mod's
 registration, a handle no live provider has (disposed already, its mod unloaded), a slot or Gem Forge observer, and a
 native plugin's own registration (dispose those where they were made). A request without `handle` (the key-only
-`LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action stays
-unproven, refused `gate:unproven`, until a game client has shown it.
+`LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action is enabled.
+Removing a provider through the Gate still needs a check in the game.
 
 **Reading the providers back** (API contract, section 5; since 1.0). `Ui.Values.Providers` lists every provider that
 replaces what the game draws now: the bars (`ItemBar`, `InstanceItemBar`, `SlotBar`, `HeldBar`), the HUD pairs (`Hud`)
@@ -1002,7 +1004,8 @@ EntityId target = Ui.Screens.Current.Target;           // the same entity on any
 **Which screens.** Backpack: the backpack screen, or the in-game menu while it draws the player's slots (not its crafting
 tab, map or journal). That includes the menu's Character tab when the menu was opened on another one: a left or right
 panel then stands beside the game's whole Character page (left of it, on a wide screen right of its stats box), so it does
-not cover the page's buttons and numbers, and under Kiln's extra-equipment panel where the strip holds only one. Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
+not cover the page's buttons and numbers, and under Kiln's extra-equipment panel where the strip holds only one (with the
+Full-screen Equipment Manager on, clear of its boxes for modded slots). Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
 Not: stations and factories (use `Ui.Crafting.AddPanel` with `AtFactories`), loot chests, the play view, any other screen.
 
 **The chest's entity.** `InventoryScreen.Container` is the entity the game's chest screen reads the other inventory from
@@ -1248,7 +1251,8 @@ var w = Ui.Window("My mod", ui =>
 w.Toggle();   // Show / Hide / Open = true; the X button closes it too
 ```
 - `UiDraw` exposes:
-  - text: `Text`, `Text(color, …)`, `TextWrapped`, `TextDisabled`, `Separator(text)`, `Tooltip`;
+  - text: `Text`, `Text(color, …)`, `TextWrapped`, `TextDisabled`, `Separator(text)`, `Tooltip`, and since 1.0
+    [struck-through text](#struck-through-text-since-10);
   - widgets: `Button`, `SmallButton`, `Checkbox`, `Slider` (float/int), `InputText`, `Selectable`, `Progress`;
     `ItemClicked(UiMouseButton.Right)` right after any widget answers a right click on it (`Button` answers the left one).
     `InputText` / `InputMultiline` edit the whole value when its UTF-8 fits `maxBytes`; a value that does not fit (or
@@ -1322,6 +1326,19 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   icon, or Kiln's mark (`UiWindowOptions.TitleMark`, since 0.2.0-dev.32.37), and a close button), its plain ImGui takes the game look's colours and font, `ui.Scale` follows the game's UI scale, and
   the world behind is blurred while it takes input (`UiWindowOptions.Backdrop` opts out). Windows of mods built for an
   older mod API keep their 0.2.0-dev.32.1 look. The guide, with the widget set: [modding/game-look-ui.md](modding/game-look-ui.md).
+
+### Struck-through text (since 1.0)
+```csharp
+using (ui.Strikethrough()) ui.TextWrapped("Gather 20 wood for the smith");   // done: crossed out
+ui.Text("Light the beacon");
+```
+Every line drawn inside gets a bar through the middle of its small letters, in the text's own colour (a shadow or outline
+gets one too), wrapped lines too, in every font, size and game style: `Text`, `TextWrapped`, `TextDisabled`, `DrawText`,
+`StyledText` and `UiKit.Text`, and on the HUD `using (draw.Strikethrough())` around `RenderDraw.Text` and `GameText`.
+Widgets' own labels (buttons, checkboxes, tabs, window titles) are not struck: for a done task give the box a hidden label
+and write the text beside it, `ui.Checkbox("##wood", ref done); ui.SameLine();` and then the struck `Text`. Measuring a
+text gives the same size. Scopes nest;
+one a callback leaves open ends with it. The chat's struck words are drawn the same way.
 
 ### Layout for full screens
 For pages laid out like the game's own menus (the Kiln menu uses these). Sizes are pixels; multiply your own by `ui.Scale`.
@@ -1478,6 +1495,7 @@ changes (checked every 2 seconds), so a change in the launcher shows while the g
   "sounds": true,       // since 0.2.0-dev.32.2: the game's menu sounds in Kiln's UI (Interface sounds)
   "reduced_motion": false, // since 0.2.0-dev.32.2: panels and notices change at once (Reduced motion)
   "glyphs": "auto",     // since 0.2.0-dev.32.2: controller glyphs, auto | xbox | playstation | switch (Controller glyphs)
+  "equipment_manager": false, // since 1.0: mods' equipment slots on a page of their own (Full-screen Equipment Manager)
   "item_icons": {       // the item icon cache (since 0.2.0-dev.31; "Item icons" below)
     "max_icons": 512,   // icons held at once, 64 to 512
     "max_mib": 48       // their pixels in MiB (RGBA8 textures on the GPU), 8 to 128
@@ -1492,6 +1510,12 @@ changes (checked every 2 seconds), so a change in the launcher shows while the g
   within the display). The Kiln page inside the game's main menu keeps the game's own scale.
 - With `look: "theme"` and no such theme offered (its mod is not loaded, or not yet), the game look is used; the setting
   stays, and the theme shows once its mod offers it.
+- `equipment_manager` (**Settings > Kiln > Full-screen Equipment Manager**) opens the [extra equipment slots](modding/inventory.md#extra-equipment-slots)
+  of mods on a full-screen page: with the **Equipment** button in the game's menu or in Kiln's, in play with F8 (change it
+  on the **Keys** page), or with a click on the box the Character page then has for each slot. Off, the slots are in a
+  panel on the Character page and F8 is free. It changes at once, without a restart. If something it needs is missing on a
+  game build, Kiln says so in kiln.log and on the Capabilities page (`ui.equipment_manager`), and the Character page keeps
+  the panel.
 - Only the top-level `ui` section is read (not a `client` section). A missing section or key is the default above; a value
   out of range is clamped, an unknown `look` is `game` (kiln.log says so).
 
@@ -1764,7 +1788,13 @@ preview = null;
   `ui.character_preview` row say whether it works here. `set_rotation(handle, radians)` and `create_entity(owner, subject, w, h, out)`
   are size-guarded v2 tail slots (check `header.size` through each slot before calling it).
 
-### Not yet seen in a real game (0.2.0-dev.32.2)
+### Not yet seen in a real game (0.2.0-dev.33.31)
+**Before 0.2.0-dev.33.31 the preview never drew in a game** and stayed `Waiting`: Kiln's copy of the game's preview had a
+3D scene without a size, and Kiln waited for loading work the game never waits for. The fix comes from the game's code;
+nobody has seen its picture in a running game yet. If one stays `Waiting`, send the `kiln.preview: waiting gate=...` line
+of `kiln.log`: `scene=` is its 3D scene's size, `scene_resource=` the scene it loaded, `recorder=` what the game's
+recorder did (`not_reached`, `nothing_drawn`; `drawn` while the game still loads something; `ready` with nothing left). `format=` is the picture's pixel format.
+
 The static checks cover 26430625 for local previews and 27054636, 27063612, 27093864, 27234833 and 27410447
 for both preview sources. Host tests use a fake engine and GPU with the real preview code. Live rendering
 remains unverified, including gear, dyes and hidden slots on a host and a joined client.
@@ -2091,10 +2121,11 @@ Left and right mouse buttons remain unavailable as bindings.
   `Pad:Start`, `Pad:Back`, `Pad:Up`, `Pad:Down`, `Pad:Left`, `Pad:Right` (the d-pad), and combinations with the
   shoulders, triggers or stick clicks held, including `Pad:LB+A`, `Pad:LT+RS`, `Pad:LS+X` and `Pad:RS+Up`. `KeyBindings.Register("fav.mark", "Pad:LS", …)`
   works like a key; the player can put any binding on the pad on the Keys page.
-  - Kiln reads the pad where the game does (XInput: an Xbox pad, or any pad Steam Input presents as one), every
-    controller, at each poll of the game. The poll decides consumption and queues binding callbacks for the main thread.
-    The pad navigates a Kiln screen while it has the input. Set
-    `OnGameScreens = true` to fire it on the game's own menus and screens too.
+  - Kiln reads the pad where the game does, every controller, at each poll of the game: XInput (an Xbox pad, or any pad
+    Steam Input presents as one) and, since 1.0.0, the game's DirectInput reads of a
+    [wired DualSense](services/windows-content-and-controller.md#a-wired-dualsenses-input-uipad_inputdinput). The poll
+    decides consumption and queues binding callbacks for the main thread. The pad navigates a Kiln screen while it has the
+    input. Set `OnGameScreens = true` to fire it on the game's own menus and screens too.
   - Kiln hooks the pad once the game has started (its first swapchain, else its first UI screen; since 0.2.0-dev.32.37),
     and never with the overlay's drawing off. A hook another loader or mod makes on XInput during Kiln's start (a Greeneye
     mod's) then lies under Kiln's, as with that loader on its own: the game's poll comes to Kiln first, and that mod's own
@@ -2177,7 +2208,7 @@ listener.Dispose();                           // or let the mod's unload end it
   keyboard keys only. Next to an older kiln-ui.dll (a hand-mixed install) it gets keys only and `listener.Mouse` is false.
   `KeyListenFlags.Pad` (0.2.0-dev.30.5) adds a game controller's buttons (`KeyPress.IsPad`, the pad's modifiers in
   `KeyPress.Mods`), on the thread the game polls the pad from; true for a press keeps the button from the game until it is
-  let go. `listener.Pad` says whether it gets them. `KeyPress.Controller` carries the XInput index.
+  let go. `listener.Pad` says whether it gets them. `KeyPress.Controller` carries the controller's number, 0 to 3.
   Native listeners can read the `KilnUiPadKey` tail when `size` permits. Older producers supply only the
   original `KilnUiKey` prefix and the index defaults to zero. Update both UI components for stick chords.
 - It runs on the game's window thread while the message is handled, before the game gets the press: keep it short.
@@ -2271,10 +2302,15 @@ usual.
 - **What can be owned.** Keyboard keys always; with `KeyListenFlags.Mouse` the middle and side buttons; with
   `KeyListenFlags.Pointer` the left and right buttons (over the game's own view: not while a Kiln screen or the Kiln menu
   has the input, nor over a Kiln panel; the release comes wherever the cursor is then); with `KeyListenFlags.Pad` a
-  controller's buttons and triggers (XInput's: an Xbox pad, or any pad Steam Input presents as one). The wheel cannot be
-  owned (a notch has no release): an owning listener gets no notches, so listen without `Own` for them.
+  controller's buttons and triggers (an Xbox pad, any pad Steam Input presents as one and, since 1.0.0, a wired
+  DualSense). The wheel cannot be owned (a notch has no release): an owning listener gets no notches, so listen without
+  `Own` for them.
 - **Threads.** Keys and mouse buttons come on the game's window thread, a controller's buttons on the thread the game
   polls it from, an end for a world change on the game's UI thread. Keep the handler short.
+  When another mod reads XInput from a thread of its own, a controller's buttons can come on that thread instead. Since
+  0.2.0-dev.33.33 a thread that reads a controller waits at most 100 ms for a handler that is still busy with it on another
+  thread. After that the game reads the buttons as they were last decided; one that went down meanwhile comes with the first
+  read after the handler is done, if it is still held.
 - **Where.** It needs kiln.ui.input (Kiln 0.2.0-dev.31.13 or later, on the game client): elsewhere the listener is not
   `Ok` and its `Reason` says so. Native plugins use the same service in C: `kiln_ui_input.h` (`subscribe_owned`,
   `disown`, `owns`), with the rules in `native/services/ui/input_own.h`.
@@ -2282,7 +2318,7 @@ usual.
   against the real `KeyInput` and records what reached the game (`Game`) and the other handlers (`Others`).
 
 ### The controllers' sticks and triggers (`PadInput`, since 0.2.0-dev.31.13, mod API 0.2.22)
-A read-only view of each XInput controller as the game's last poll read it (before Kiln hid a kept or owned button from
+A read-only view of each controller as the game's last poll read it (before Kiln hid a kept or owned button from
 the game), for a mod that follows the sticks or the triggers rather than presses:
 ```csharp
 var pad = PadInput.Read();                       // controller 0; Read(1..3) for the others
@@ -2292,8 +2328,9 @@ if (pad.IsDown(PadButtons.LB | PadButtons.A)) Climb.Jump();
 Sticks are -1 to 1 with XInput's radial dead zone taken out (0 inside it), triggers 0 to 1 (above 0 from a pull of 30 of
 255, when `PadButtons.LT` / `RT` count as held, as "Pad:LT" bindings do). `Owned` and `Hidden` say which buttons an owning
 listener holds and which the game reads as up. `RawSticks` and `RawTriggers` are XInput's values. It never changes what the
-game reads. `PadInput.Available` is false where Kiln does not read controllers (no XInput loaded yet, a dedicated server,
-an older Kiln). A pad the game reads through DirectInput (some controllers without Steam Input) is not seen.
+game reads. `PadInput.Available` is false where Kiln does not read controllers (before the game's start, a dedicated
+server, an older Kiln). Since 1.0.0 a wired DualSense is seen too, with the same buttons, ranges and dead zones. Other
+pads the game reads through DirectInput (a DualShock 4, a DualSense over Bluetooth) are not seen without Steam Input.
 
 ### Controller rumble (`PadRumble`, since 0.2.0-dev.32.37, mod API 0.2.56)
 Enshrouded on PC never sets a controller's motors itself (its vibration is driven by sounds, which only a console's
@@ -2327,8 +2364,8 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
   calling mod's, and they all end when the mod unloads. One mod's `StopAll` never touches another mod's effects.
 - **When the motors stop by themselves.** While the game window is not the foreground application (alt-tab: the motors
   stop, the effects' time keeps running, and the motors follow them again when the game is back in front); when the game
-  closes its window and when Kiln exits; when the game crashes with a motor running (Kiln's crash filter sets every
-  controller to 0, then hands the crash on). A process killed from outside leaves the motors to the controller's driver
+  closes its window and when Kiln exits. On a crash Kiln tries to stop the motors it ran and release its triggers,
+  then hands the crash on. A process killed from outside leaves the motors to the controller's driver
   or Steam. A controller plugged in again gets what its effects ask for at once.
 - **Threads.** Every call returns at once: Kiln writes to the controllers on a thread of its own (an XInput write is a
   device write, and through Steam Input a call into Steam), in order, so a `Play` from a vibration handler (the game's
@@ -2346,6 +2383,100 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
   For a Bluetooth DualSense, use Steam Input. `PadRumble.State(c).Backend` and `Reason` identify the path for each slot.
 - **Where.** `PadRumble.Available` requires a game client with kiln.ui.input's rumble and either XInput or an open
   wired DualSense. Elsewhere `Play` returns the default handle. Any thread.
+
+### Sharing the game's input (`GameInput.Share`, since 1.0)
+A mod takes some of what the game reads of the player's input while a **share** lives, and gives it back when the share
+ends: a stick or a trigger it sets itself, the camera held, the character standing still, or a panel that has the mouse
+while the keyboard stays the game's. Nothing else changes, and with no share the game reads exactly what it always did.
+
+| `GameInputChannels` | What the game gets while it is taken |
+|---|---|
+| `LeftStick`, `RightStick` | `Filter.LeftStick`, `Filter.RightStick` instead of the controller's (-1 to 1) |
+| `LeftTrigger`, `RightTrigger` | `Filter.LeftTrigger`, `Filter.RightTrigger` (0 to 1) |
+| `MouseLook` | the mouse motion that turns the camera, times `Filter.MouseLook` (0 to 4; 0 holds the camera) |
+| `Movement` | `Filter.Movement` as the movement the character walks and a glider steers by, from any device; (0, 0) stands still |
+| `Controller` | an idle controller: no button, stick or trigger reaches the game; `PadInput` and `KeyInput` still see them |
+| `Mouse` | no mouse motion, button or wheel: they are the panel's; the keyboard stays the game's |
+
+A value left at its default means nothing: a centred stick, a released trigger, a held camera, standing still.
+
+**Steer a glider** (the values asked for at every client step):
+```csharp
+var steering = GameInput.Share(new()
+{
+    Take = GameInputChannels.Movement,
+    DisplayName = "Autopilot",
+    Update = _ => new() { Movement = Heading() },   // x right, y forward, from where the camera looks
+});
+if (!steering.Ok) Log.Info(steering.Reason!);        // no world in play, a server, a Kiln before 1.0
+// steering.Dispose() when the player takes over
+```
+
+**A search window that has the mouse and the controller** while the player can still walk with the keyboard:
+```csharp
+var window = Ui.Window("Search", ui => DrawSearch(ui), new UiWindowOptions { Interactive = false });
+var panel = GameInput.Share(new()
+{
+    Take = GameInputChannels.Mouse | GameInputChannels.Controller,
+    Window = window,                                 // closes with the share: Escape, Start held, a game screen
+    DisplayName = "Search",
+});
+if (!panel.Ok) Log.Info(panel.Reason!);
+```
+
+**Stand still and hold the camera while casting**, with Jump to cancel:
+```csharp
+var casting = GameInput.Share(new()
+{
+    Take = GameInputChannels.Movement | GameInputChannels.MouseLook | GameInputChannels.RightStick,
+    DisplayName = "Casting",
+});
+var watch = GameInput.OnSample((ref GameInputSample s) =>
+{
+    if (s.IsHeld(GameAction.Jump)) casting.Dispose();
+});
+```
+
+- **Who wins.** Per channel the newest share that takes it; when it ends, the one before decides again. `Controller` is
+  above every stick and trigger share, whenever it was taken. `GameInput.Shares` lists every live share, every mod's,
+  oldest first: its mod, what it takes, what it decides now (`Deciding`), its values and its age.
+- **Game screens.** The stick, trigger, camera and movement shares apply while the game is in play (the in-game HUD). A
+  menu or the map suspends them (`Suspended`) and they apply again when it closes. A `Mouse` or `Controller` share belongs
+  to the screen it was taken on and ends when that changes; one that `Set` adds to a live share belongs to the screen open
+  at that moment.
+- **One share a window.** A second share with the same `Window` ends the first (`Closed`).
+- **The mouse for a panel.** In play Kiln draws and moves its own cursor, as for a Kiln screen. Over the game's map (where
+  the game shows its own cursor) the panel follows that one, and buttons and the wheel over a Kiln panel do not reach the
+  map. The keyboard stays the game's, except while a text field of the panel is being typed into. Use a window with
+  `Interactive = false` (an interactive Kiln window takes the keyboard too while it has the focus).
+- **When a share ends.** `Ended` and `OnEnd` say why, once: `FocusLost` (the game window lost the focus), `WorldChanged`
+  (leaving or joining a world), `Death` (the local player died), `ScreenChanged` (a game screen changed under a panel),
+  `Escape` (Escape was pressed: the newest mouse share; that press does not reach the game), `MenuHeld` (Menu / Start held
+  for a second: the newest controller share, so there is always a way out on a pad), `Closed` (`Dispose`, or its window
+  closed), `Failed` (`Update` threw or answered a value out of range) and `Unloaded` (the mod unloads; no `OnEnd` then).
+  Where the player left it (everything above but `Closed` and `Unloaded`), its window closes too. Nothing is taken back
+  on its own: take a new share.
+- **Buttons.** A share takes whole channels. To keep single controller buttons from the game (a chord that opens a panel,
+  an interact button while a spell is up), own them with a [key listener](#owning-a-press-until-its-release-keylistenflagsown-since-020-dev3113-mod-api-0222)
+  (`KeyListenFlags.Own | KeyListenFlags.Pad`); to keep a game action from the game whatever it is bound to, release it in
+  [`GameInput.OnSample`](services/client-game-input.md).
+- **Devices.** Keyboard and mouse, XInput controllers (Steam Input's too) and a wired DualSense go through it. Other pads
+  the game reads through DirectInput do not (a `Movement` share still holds their movement). `Movement` needs the movement
+  input's site: a share that takes it is not `Ok` on client 26430625.
+- **Where.** Client only, the player's own game. On a server, a Kiln before 1.0, without a world in play or with the game
+  window not in front, the share is not `Ok` and its `Reason` says why. It needs kiln.ui.input. A server needs nothing: the
+  game it sends is the game the player plays.
+- **Threads.** `Share`, `Set`, `Dispose` and `Shares` from any thread. `Update` runs on the game's main thread; `OnEnd` on
+  the thread that saw the end, as the mod. Keep them short.
+- **Tests.** In `KilnHarness` (with `Side = HarnessSide.HostingClient`) shares are listed and decided as in the game;
+  `kiln.Input.EndShares(GameInputShareEnd.Escape)`, `FocusLost()` and `WorldChange()` play the game's ends, and each
+  `kiln.Step()` asks every `Update`.
+- **Not checked in a real game yet.** Host and window-input tests cover the routing, the ends and the giving back.
+
+### Adaptive triggers (`PadTriggers`, since 1.0.0)
+`PadTriggers.Set` puts an effect on L2 or R2 of a wired DualSense. `PadTriggers.TryGet` reads back the request, even while
+it waits for a controller. `PadTriggers.OnGameEffect` tells a mod which effect the
+game requests. Guide: [modding/windows-content-and-controller.md](modding/windows-content-and-controller.md#adaptive-triggers).
 
 ### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
 A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.
@@ -2375,7 +2506,9 @@ if (!session.Ok) Warn(session.Reason);
   listener, `KeyListenFlags.Own` above); `IsDown(code)` says whether one is held. `Wheel`: the notches go to `OnWheel`
   with the modifiers held. While Kiln's menu, a Kiln screen or a Kiln text field has the input, the session takes nothing.
 - **What it holds whatever the binding.** `Hotbar`: the game's action bar keeps its slot, from the wheel, the slot keys
-  or a pad (kiln.client.game_input's hold, [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
+  or a pad, and since 1.0.0 also its page (the swap to the other bar, Alt by default); a swap key held past the session's
+  end does not swap when it is let go (kiln.client.game_input's hold,
+  [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
   The wheel only reaches the game through window input Kiln edits first, so `Wheel` alone already stops wheel cycling;
   `Hotbar` also covers every other binding. `HoldActions`: those game actions stay released at every input sample, so a
   held tool never swings or draws the bow even when the game sees a button some other way.
@@ -2385,7 +2518,9 @@ if (!session.Ok) Warn(session.Reason);
   either, so nothing is left held. One session at a time in the game: `Begin` while another is active is not `Ok`, and
   its `Reason` names the other.
 - **Where.** `ToolInput.Available`: a game client with kiln.ui.input and the game's screens (row `ui.tool_input`).
-  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build).
+  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build). The
+  page needs row `client.actionbar_page_hold` as well; where only that one is off, `HotbarAvailable` stays true and the
+  page can still change.
   `HoldActions` needs `client.game_input`. A session that asks for a piece that is off does not begin, and its `Reason`
   names the row; the other options still work on their own.
 - **Threads.** `Begin` and `Dispose` from any thread. `OnKey` and `OnWheel` run on the game's window thread before the
@@ -2437,7 +2572,11 @@ new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why i
 ([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)). **Since 0.2.0-dev.33.11**
 `Ui.OpenSettings(modId)` opens the menu on the **Settings** section: the directory of owners
 with no mod named, that mod's settings form with one (its row focused, as the Mods page's Settings button does); false
-when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens.
+when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens. **Since 1.0**
+`Ui.OpenServerWindow(modId, windowId)` opens the menu on the **Server** section with that already-offered server window
+chosen (the player still presses Open, and the player's server-window switches still apply; false and nothing opens when
+not offered, blocked or unavailable), and `Ui.SelectedServerWindow` reads the `(ModId, WindowId)` currently chosen there
+(or null).
 
 The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
 (a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.
@@ -2667,7 +2806,8 @@ XInput library, the record still filled); `set_game_rumble(on, strength)` (the p
 `game_rumble(&strength)`. Effects on one controller mix (each motor at the strongest effect's value). Kiln calls
 `XInputSetState` at the export of the XInput library the game polls, so a hook there (Steam Input's) gets it as it gets the
 game's polls; the writes run on a thread-pool thread (no call waits for them; `rumble_state` shows the last written).
-`PadRumble` above is the managed face.
+`PadRumble` above is the managed face. The trigger slots after the touchpad's (since 1.0.0) are described in
+[services/windows-content-and-controller.md](services/windows-content-and-controller.md).
 
 The pointer and drag and drop (0.2.0-dev.30.3): `pointer(&KilnUiPointer)`, `drag_source(kind, payload, len, preview)` and
 `drop_target(kind, out, capacity, &len)`, inside a frame callback, a size-guarded tail at byte 1056
@@ -2686,7 +2826,7 @@ the wheel: `wheel_open(owner, &KilnUiWheel, fn, user, &handle)` (`fn(choice, use
 `wheel_close(handle)` (ends it without `fn`) and `wheel_active()`. The pure rules (pages, hit test, hold key, tap) are in
 `native/services/ui/wheel_math.h`, tested by `native/services/ui/tests/run.sh`. Since 1.0 a size-guarded slot at the table's end,
 `wheel_open_tree(owner, &KilnUiWheelTree, fn, user, &handle)`, opens a wheel whose entries have entries of their own: a flat array
-of `KilnUiWheelItem` (label, the index of its parent or -1, a parent before its children; `item_size` = its size), `fn`'s choice the index into it. Version 3 appends the layout calls above
+of `KilnUiWheelItem` (label, the index of its parent or -1, a parent before its children; `item_size` = its size), `fn`'s choice the index into it. Titles over 64 bytes and labels over 256 bytes are cut and log one warning per owner ([limits](modding/limits.md#known-to-work-and-above-it)). Version 3 appends the layout calls above
 (check `header.size >= offsetof(KilnUiApi, set_scroll_here_y) + sizeof(void*)`): `push_font_size` / `pop_font_size`,
 `begin_child_ex` (`KILN_UI_CHILD_*`), `set_next_item_width`, `cursor` (`KilnUiCursor`), `set_cursor_pos`, `item`
 (`KilnUiItem`), `selectable_ex` (`KILN_UI_SELECTABLE_*`), `set_keyboard_focus_here`, `set_item_default_focus`,
@@ -2801,6 +2941,11 @@ token of an ended scope or of another frame does nothing; a scope never ended is
   there, its gamepad hook. The game's own load runs first and under no lock of Kiln's, so loads on several threads
   never wait for each other because of Kiln, and a load that fails keeps its error (`native/services/ui/load_hook.h`;
   `native/services/ui/tests/test-load-hook-wine.sh` runs the hook in a Windows process under Wine, no game).
+- Under Wine and Proton, which Vulkan functions kiln.ui hooks goes by what the prefix's `vulkan-1.dll` is, and
+  `kiln.log` says which on one line (`ui: Vulkan under Wine: ...`): Wine's own, the usual case (hooks on its exports);
+  Wine's own with other functions behind the resolvers, as under CrossOver (the resolvers too); or a real Vulkan loader
+  that the player's setup put there, for example for ReShade (the resolvers too, as on Windows). Why each needs what it
+  gets: [client-render.md](../re/client-render.md#under-proton).
 - `KILN_UI_DISABLE=1` turns the whole UI service off (the service is then unavailable). It also turns off the progress window of the
   early step (`kiln.progress`, [eml.md](eml.md#what-you-see-while-it-runs)).
 - The game-UI hooks cost one check per UI frame and per menu-entry call (a return-address compare); entries draw only
@@ -4026,7 +4171,15 @@ hiding the box affects all its lines. The box uses the active look's units (`Uni
 can be unknown until measured. During arrangement, Kiln measures line groups before editor screens. For
 a group with only covered `PlayHudOnly` lines or empty content, it reserves a rectangle the size of the
 anchor label so the editor can still select it. Kiln draws no label and skips covered lines' providers.
-Toasts try to clear visible panels and line boxes where space permits.
+Toasts and HUD line boxes step aside for visible panels registered with `Hud.Panel` (since 1.0 for line boxes):
+a line box treats its default anchor or the player's own placement in `Kiln menu > HUD` as its home position, does not
+move when nothing overlaps it, tracks an overlapping panel's top edge with a constant gap (11 UI units in the game
+look, 8 scaled pixels in other looks) as the panel opens or closes, stacks clear of other line boxes, and returns home
+when the panel is gone. During arrangement (`Hud.IsArranging`) line boxes stay at their home positions. A collapsible
+or animating panel can set `panel.OccupiedRect` during `RenderFrameEvent` or `Ui.Frame` to report its current drawn
+bounds (or a zero-area rect when collapsed) so line boxes and toasts track its animated edge in the same frame without
+changing its saved editor layout. Line-box avoidance and `OccupiedRect` animation are verified by native and managed
+tests and have not yet been checked visually in a live game client.
 
 Kiln saves applied layouts per mod id and panel id in `_hud-layout.json` in the active profile's config
 folder. It keeps [screen and window placements](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)
@@ -4078,6 +4231,7 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 | `Chat` | The chat | |
 | `Notifications` | The notifications | |
 | `Multitool` | The multitool | Probably never seen on the current build |
+| `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since 1.0) |
 
 ### Read where a part is
 
@@ -4117,6 +4271,24 @@ public override void OnUnload() => _compassHidden?.Dispose();
 
 `Hide` throws `KilnUnavailableException` where `PartsAvailable` is false. It takes effect at the next UI frame once the
 hooks are in.
+
+### Hide the whole play display
+
+Since 1.0, `Ui.GameHud.HidePlayDisplay(PlayDisplayHoldOptions? options = null)` (capability `ui.game_hud_play_hide`,
+checked with `Ui.GameHud.PlayDisplayAvailable`) returns a disposable hold that hides **everything** the game draws in
+play — all HUD parts, the floating stamina ring, interaction prompts, world names and health bars, damage numbers,
+tips, banners and vignettes — through the game's single outer opacity scope in `PlayStateUi`.
+
+- Multiple mods' holds are reference-counted; the display stays hidden until the last hold releases.
+- Holds release automatically on `Dispose()`, optional `Timeout`, mod unload, a callback fault in the
+  holding mod, or leaving the world.
+- Menus, dialogs, the pause menu, chat being typed and the death screen always remain visible and reachable.
+- By default `HideKilnOverlay` is `false` so a mod's subtitles or skip hints stay visible; pass `HideKilnOverlay = true`
+  to hide Kiln's play-time overlays as well (keeping interactive windows, screens, confirmations, safety notices and the
+  Kiln menu visible).
+- Read the active state at any time with `Ui.GameHud.PlayDisplay` (`IsHidden`, `KilnOverlayHidden`, `HiddenUntil`,
+  `Holders`). See [services/game-hud.md](services/game-hud.md#hide-the-play-display)
+  for the server-to-client shot-hold example and native hook details.
 
 ### When Kiln hooks the HUD
 
@@ -4185,7 +4357,7 @@ one edit set for kiln-core, and calls it only when the set changed.
 Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod). This was before the saved layout became
 the difference from the game's own place: the layout then held the moved place itself.
 
-- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 13 parts, and `Hud.Panels`
+- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 14 parts, and `Hud.Panels`
   has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
 - In an arrangement, `MoveTo` put the vitals at 400, 300 pixels and the buffs (inside them) at 900, 500, and `Resize`
   scaled the hotbar to 1.4. A picture showed each where its reported rectangle says. A compass hidden in the draft stayed
@@ -4328,7 +4500,7 @@ written.
 
 | EMF `elements` key | Kiln |
 |---|---|
-| the 13 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
+| the 14 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot`, `floatingResourceWidgetRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
 | `bar:health`, `bar:mana`, `bar:stamina` | the bar's `dx`, `dy` (the same two products, rounded to whole units, at most 4000) and `hidden`. A scale is ignored (a bar has none). |
 | `lines:top_right`, `lines:bottom_right`, `lines:bottom_left` | only `scale` and `hidden` of the matching line box (`TopRight`, `BottomRight`, `BottomLeft`), at Kiln's own default position, and only when that box has already been drawn and the profile has no saved override or active arrangement draft for it (see the limits). |
 

@@ -8,10 +8,27 @@ import math
 import struct
 import uuid
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import CURVES, MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
 from kfc.util import fnv1a32, guid_bytes
 
 from . import feet as F
+
+_ROOT_PARENT = 0xFFFF
+
+
+def _compose_rest(parent, child):
+    pt, pq, ps = parent
+    ct, cq, cs = child
+    st = (ct[0] * ps[0], ct[1] * ps[1], ct[2] * ps[2])
+    qx, qy, qz, qw = pq
+    tx, ty, tz = 2.0 * (qy * st[2] - qz * st[1]), 2.0 * (qz * st[0] - qx * st[2]), 2.0 * (qx * st[1] - qy * st[0])
+    rt = (st[0] + qw * tx + qy * tz - qz * ty, st[1] + qw * ty + qz * tx - qx * tz, st[2] + qw * tz + qx * ty - qy * tx)
+    bx, by, bz, bw = cq
+    q = (qw * bx + qx * bw + qy * bz - qz * by, qw * by - qx * bz + qy * bw + qz * bx,
+         qw * bz + qx * by - qy * bx + qz * bw, qw * bw - qx * bx - qy * by - qz * bz)
+    m = math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) or 1.0
+    return (rt[0] + pt[0], rt[1] + pt[1], rt[2] + pt[2]), tuple(c / m for c in q), (cs[0] * ps[0], cs[1] * ps[1], cs[2] * ps[2])
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds: the same rule, so C# handles get the same ids
 
@@ -112,10 +129,6 @@ class Compiler:
             h = fnv_guid(derive(mod, "input", own) if colon else derive(self.mod, "input", name))
         if h not in self.floats:
             self.floats.append(h)
-        extra = len(set(self.floats) - ENGINE_FLOATS_IN_USE)
-        free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
-        if extra > free:
-            raise self.err(f"{where}: {extra} float inputs of its own. An entity holds {LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
         return h
 
     def state_identity(self, name, st):
@@ -222,12 +235,14 @@ class Compiler:
                            progression=since), c["duration"]
 
     def check_places(self):
-        """A timed state's start needs a place beside the graph's own inputs, and a second one begins while the first one's picture fades."""
+        """Warn once when own float inputs (plus timed state starts) exceed the slots left beside locomotion on a moving creature."""
         own, starts = len(set(self.floats) - ENGINE_FLOATS_IN_USE), min(len(self.starts), 2)
         free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
-        if starts and own + starts > free:
-            raise self.err(f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades). An entity holds "
-                           f"{LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
+        if own + starts > free:
+            what = (f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades)"
+                    if starts else f"{own} float inputs of its own")
+            self.warnings.append(f"{what}: cooked as asked, but an entity holds {LIMITS['floats']} and the engine fills "
+                                 f"{len(ENGINE_FLOATS_IN_USE)} on a creature that moves, leaving {free} known to work (extra inputs may be dropped or read 0)")
 
     def leaf(self, name, st):
         """Writes one state's source, pose and condition. The state node itself follows when its machine is known."""
@@ -576,11 +591,18 @@ class Compiler:
         solver = F.add(self, value, self.feet, strength) if self.feet else None
         if solver:
             value["feetIKSettingsReference"] = derive(self.mod, "feet-settings", self.feet["solver"] or self.name)
+        rest_pose = []
+        if getattr(self.skeleton, "rest", None) and getattr(self.skeleton, "parents", None):
+            for rest, parent in zip(self.skeleton.rest, self.skeleton.parents):
+                rest_pose.append(rest if parent == _ROOT_PARENT else _compose_rest(rest_pose[parent], rest))
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
                 "slots": {SLOTS[i]: j for i, j in slots.items()}, "jointCount": len(self.skeleton.names),
+                "joints": list(self.skeleton.names),
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
+        if rest_pose:
+            info["jointRest"] = [[list(t), list(q)] for t, q, _ in rest_pose]
         if self.starts:
             info["starts"] = {k: f"0x{start_id(v):08x}" for k, v in self.starts.items()}
         if solver:

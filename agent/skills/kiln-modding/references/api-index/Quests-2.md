@@ -1,5 +1,13 @@
 # Quests (Kiln.Quests): part 2 of 3
 
+## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
+- `KnowledgeOperation()`
+- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Player { get; init; } -> EntityId` — The player entity the operation is for.
+- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
+- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
+
 ## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
 - `KnowledgeQuery()`
 - `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
@@ -185,6 +193,47 @@ enum: Off, NoWorld, Reading, Ready
 - `Revision { get; } -> ulong` — The current `LocalJournalReading.Revision` without copying the states (cheap enough to poll every frame): read again...
 - `Status { get; } -> LocalJournalStatus` — The current status without copying the states.
 
+## LocalNpcDialogue `1.0.0` — Client-side read-only snapshot of loaded NPCs' eligible dialogue options and quest conversations (kiln#435).
+- `static Available { get; } -> bool` — True when `kiln.knowledge` exposes the 1.0 client NPC dialogue snapshot entry points.
+- `const Capability = "quests.local_npc_dialogue" -> string` — Capability name reported when the client symbols for this API are resolved.
+- `static Changed -> Action<ulong>?` — Raised on the client tick thread whenever `LocalNpcDialogue.Revision` moves, carrying the new revision.
+- `static LoadedNpcs() -> IReadOnlyList<EntityId>` — Client entity ids of every NPC currently held in the game's dialogue record map on this client (bounded by loaded...
+- `static Read(EntityId npc) -> LocalNpcDialogueSnapshot` — Reads a complete dialogue snapshot for `npc` (client entity id) in one call.
+- `static Revision { get; } -> ulong` — Cheap monotonic revision number (0 before the first snapshot pass).
+- `static Status { get; } -> LocalNpcDialogueStatus` — Aggregate readiness of the client NPC dialogue snapshot.
+
+## LocalNpcDialogueHint `1.0.0` — The game's dialogue overhead or option hint kind (`uiHintType`).
+enum: None, Hint, Attention, MainQuest
+
+## LocalNpcDialogueOption `1.0.0` — One currently eligible dialogue option on a loaded NPC.
+- `DisplayName { get; } -> string` — Short display label for logs (never null).
+- `Heard { get; } -> bool?` — Whether the local character has already heard this option (checked in both Shared and Personal scopes, matching the...
+- `Hint { get; } -> LocalNpcDialogueHint` — Live hint kind shown by the game right now (`LocalNpcDialogueHint.None` once heard).
+- `IsQuestRelated { get; } -> bool` — True when game data ties this option (via its requirement query, its knowledge unlock operations, or its own heard...
+- `OptionId { get; } -> uint` — The option's id (`NpcDialogOptionResourceBase.optionId`).
+- `QuestIds { get; } -> IReadOnlyList<uint>` — Sorted distinct `JournalQuestResource.entryId` values whose steps reference this option's knowledge or queries...
+- `StaticHint { get; } -> LocalNpcDialogueHint?` — Static `uiHintType` authored in the NPC's dialogue template; null if the template data was not indexed.
+
+## LocalNpcDialogueSnapshot `1.0.0` — Read-only dialogue snapshot for one NPC on the client, captured in one call without opening any menu or marking any topic as heard.
+- `DataIndexed { get; } -> bool` — True when journal, named-query, and template data were indexed to compute `LocalNpcDialogueOption.QuestIds`.
+- `DisplayName { get; } -> string` — Short label for logs (never null).
+- `EligibleHintMask { get; } -> byte` — Bitmask of live hint kinds present in `LocalNpcDialogueSnapshot.Options` (`1 << (int)hint`).
+- `HasQuestConversation { get; } -> bool` — True when at least one eligible option is tied to a journal quest in game data.
+- `HasUnheardQuestConversation { get; } -> bool` — True when at least one quest-related eligible option has not been heard yet.
+- `IsFlame { get; } -> bool` — True when the NPC record represents a Flame entity.
+- `IsReady { get; } -> bool` — True when `LocalNpcDialogueSnapshot.Status` is `LocalNpcDialogueStatus.Ready`.
+- `KnowledgeVersion { get; } -> uint` — Client knowledge copy version at which this snapshot was taken.
+- `Npc { get; } -> EntityId` — The client entity id that was read.
+- `Options { get; } -> IReadOnlyList<LocalNpcDialogueOption>` — Currently eligible dialogue options on this NPC (empty unless `LocalNpcDialogueSnapshot.IsReady`).
+- `OverheadHint { get; } -> LocalNpcDialogueHint` — Strongest overhead hint kind computed by the game across eligible priority greetings and options.
+- `Reason { get; } -> string?` — Plain-English reason when `LocalNpcDialogueSnapshot.Status` is not `LocalNpcDialogueStatus.Ready`; null when ready.
+- `Revision { get; } -> ulong` — Monotonic snapshot revision; moves only when loaded NPC dialogue state or world/character state changes.
+- `Status { get; } -> LocalNpcDialogueStatus` — Whether the snapshot is ready, unknown (loading / out of range / gone), in no world, or off.
+- `StrongestOptionHint { get; } -> LocalNpcDialogueHint` — Strongest live `LocalNpcDialogueOption.Hint` among `LocalNpcDialogueSnapshot.Options`.
+
+## LocalNpcDialogueStatus `1.0.0` — Availability of a `LocalNpcDialogueSnapshot`.
+enum: Off, NoWorld, Unknown, Ready
+
 ## NativeComputed — A knowledge object the engine keeps for what a line's one knowledge check cannot say.
 - `NativeComputed(string Mod, uint Id, string Kind, string Target, string Node, int Index, uint Gate, uint Heard)`
 - `Gate { get; init; } -> uint` — The knowledge id of the node's gate: the condition is false until it is set.
@@ -197,9 +246,32 @@ enum: Off, NoWorld, Reading, Ready
 - `Npc { get; init; } -> string` `0.2.30` — The NPC (the mod's npcs key) whose line it is: the condition is asked about him (`QuestContext.NpcTemplate`); empty...
 - `Target { get; init; } -> string` — What it belongs to: the dialogue id ("if", "greeting"), the quest id ("available") or `quest.step` ("ready").
 
+## NativeGuideInfo `1.0.0` — A journal guide the boot build made for the game's journal.
+- `NativeGuideInfo(string Mod, string Id, string FullId, string Kind, string Scope, uint EntryId, uint CategoryId, string Unlock, uint UnlockId, IReadOnlyList<NativeGuidePageInfo> Pages)`
+- `CategoryId { get; init; } -> uint` — The lore category tag id; 0 for tutorials or uncategorized lore.
+- `EntryId { get; init; } -> uint` — The guide's deterministic `JournalCollectionResource.entryId`.
+- `FullId { get; init; } -> string` — The guide's full id, `<mod>:<id>`.
+- `Id { get; init; } -> string` — The guide's id within its mod.
+- `Kind { get; init; } -> string` — The guide's kind as text: tutorial or lore.
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `Pages { get; init; } -> IReadOnlyList<NativeGuidePageInfo>` — The guide's pages, in order.
+- `Scope { get; init; } -> string` — The guide's scope as text: player or world.
+- `Unlock { get; init; } -> string` — The guide's unlock mode as text: start, code or knowledge.
+- `UnlockId { get; init; } -> uint` — The knowledge or query id backing the guide's unlock; 0 when visible from start.
+
+## NativeGuidePageInfo `1.0.0` — One page of a guide the boot build made for the game's journal.
+- `NativeGuidePageInfo(string Id, uint EntryId, string Unlock, uint UnlockId)`
+- `EntryId { get; init; } -> uint` — The page's deterministic `JournalEntryResource.entryId`.
+- `Id { get; init; } -> string` — The page's id within its guide.
+- `Unlock { get; init; } -> string` — The page's unlock mode as text: inherit, start, code or knowledge.
+- `UnlockId { get; init; } -> uint` — The knowledge or query id backing the page's unlock; 0 when inherited or visible from start.
+
 ## NativeIds — Ids of a mod's native quests, dialogue lines and knowledge objects: FNV-1a-32 of a UUIDv5 of `<mod>:<kind>:<name>`.
 - `static Derive(string mod, string kind, string name) -> Guid` — The derived GUID (game byte order = `Guid.ToByteArray`).
 - `static Fnv(Guid g) -> uint` — FNV-1a-32 over a GUID's bytes: the game's id of an item, recipe, NPC or loca tag with that GUID.
+- `static Guide(string mod, string id) -> uint` `1.0.0` — A journal guide's entry id (`JournalCollectionResource.entryId`).
+- `static GuideCategory(string mod, string id) -> uint` `1.0.0` — A custom lore category's tag id (`JournalCollectionResource.loreCategory`).
+- `static GuidePage(string mod, string guide, string page) -> uint` `1.0.0` — A journal guide page's entry id (`JournalEntryResource.entryId`).
 - `static Knowledge(string mod, string name) -> uint` — A knowledge object the mod declared in `knowledge` (or the generated ones: `q.<quest>.active`, ...).
 - `static Line(string mod, string dialogue, string node, int option) -> uint` — A native dialogue line: `<dialogue>.<node>.<option>` (its id is its "heard" knowledge).
 
@@ -226,6 +298,7 @@ enum: Off, NoWorld, Reading, Ready
 - `NativeModInfo(string Id, bool Ok, IReadOnlyDictionary<string, uint> Knowledge, IReadOnlyList<NativeQuestInfo> Quests, IReadOnlyList<NativeLineInfo> Lines, IReadOnlyList<NativeNpcInfo> Npcs, IReadOnlyList<NativeMarkerInfo> Markers, IReadOnlyList<string> Errors, IReadOnlyList<NativeComputed> Computed)`
 - `Computed { get; init; } -> IReadOnlyList<NativeComputed>` — The knowledge objects the engine keeps for conditions one knowledge check cannot say.
 - `Errors { get; init; } -> IReadOnlyList<string>` — Why the mod's data was not built, as text lines.
+- `Guides { get; init; } -> IReadOnlyList<NativeGuideInfo>` `1.0.0` — The journal guides built for the game's journal.
 - `Id { get; init; } -> string` — The mod's id.
 - `Knowledge { get; init; } -> IReadOnlyDictionary<string, uint>` — The mod's own knowledge objects: name to knowledge id.
 - `Lines { get; init; } -> IReadOnlyList<NativeLineInfo>` — The lines built for the game's menu.
@@ -275,6 +348,7 @@ enum: Off, NoWorld, Reading, Ready
 - `static GetRosterBudget(CapacityWorldToken world) -> CapacityQueryResult` `0.2.4` — The roster entries of the world `world` names: `CapacityInfo.Capacity` 64, or 128 where Kiln's second page is...
 - `static GetServerRosterWorld() -> RosterWorldResult` `0.2.4` — This process's server world (a dedicated server's, or a hosting client's) as a token for `NativeQuests.GetUnlock`...
 - `static GetUnlock(uint npcId, CapacityWorldToken serverWorld) -> NpcUnlockResult` `0.2.4` — The unlock state of the roster entry `npcId` in the server world `serverWorld` names, from the snapshot of that...
+- `static Guide(string fullId) -> NativeGuideInfo?` `1.0.0` — A journal guide the boot build made, by full id (`<mod>:<id>`); null when there is none.
 - `static Holds(NativeComputed c, QuestHolder holder) -> bool` — What the engine says now of a line's computed knowledge, for a holder (`NativeModInfo.Computed`).
 - `static KnowledgeId(string mod, string name) -> uint?` — A mod's native object by name ("met_ilse", "q.lost_letter.active"); null when the build does not have it.
 - `static ManifestJson { get; } -> string` — The manifest as the service wrote it (JSON).
@@ -489,3 +563,24 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
 - `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
 - `Steps { get; init; } -> int` — The number of steps the quest has.
+
+## QuestFailedEvent — A quest is about to fail.
+- `Reason { get; } -> string` — Why it fails (may be empty).
+
+## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
+- `QuestHolder()`
+- `QuestHolder(string Key, ulong Account, EntityId Entity)`
+- `Account { get; init; } -> ulong` — The Steam or account id (where the data was filed before characters); 0 for the world and for a session holder.
+- `Character { get; init; } -> CharacterKey` — The character whose book this is; none for the world, synthetic holders and builds without character ids.
+- `Entity { get; init; } -> EntityId` — The player's entity while in game; none when offline, for the world, and for synthetic holders.
+- `static explicit operator PlayerRef(QuestHolder holder) -> PlayerRef` — This holder as a `PlayerRef`.
+- `IsNone { get; } -> bool` — True for the default value (no key): no holder at all.
+- `IsWorld { get; } -> bool` — True for `QuestHolder.World`.
+- `Key { get; init; } -> string` — "world", "character:\<account>.\<id>", "player:\<account>" (a synthetic holder, an offline account, or a build...
+- `static Of(EntityId player) -> QuestHolder` — The holder of a player in game.
+- `static Of(Player p) -> QuestHolder` — The holder of a player in game: keyed by their character when the game gives one, else by their account, else by...
+- `static OfAccount(ulong account) -> QuestHolder` — A player known only by their account (offline): the character they last played in this world, or the account's book...
+- `static OfCharacter(CharacterKey character, ulong legacyAccount = 0) -> QuestHolder` — A character, online or not.
+- `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
+- `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
+- `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.
