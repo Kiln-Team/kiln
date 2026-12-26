@@ -62,6 +62,12 @@ PLANTS = {
     "tools/launcher/shipped-runtime.sh": CRATES | LIBS,
     # sources of the libraries
     "crates/kiln-manage/src/lib.rs": LIBS,
+    "crates/kiln-manage/src/crucible/catalog/keys.rs": LIBS,
+    "tools/release/lib/sitekey.py": LIBS,
+    "launcher/src/modInstall/site/words/en.json": {"launcher-web"} | STAMPED,
+    "launcher/scripts/site-markers.ts": {"launcher-web"} | STAMPED,
+    "launcher/scripts/catalog-off-check.ts": {"launcher-web"} | STAMPED,
+    "launcher/scripts/catalog-off-programs.ts": {"launcher-web"} | STAMPED,
     "crates/kiln-manage/build.rs": LIBS,
     "crates/kiln-stamp/src/lib.rs": LIBS,
     "launcher/src-tauri/src/lib.rs": LIBS,

@@ -412,16 +412,16 @@ why     = "the packages of the launcher's pages"
 [step.launcher-web]
 run     = "pipeline/run/launcher-web.sh"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "launcher/**", "!launcher/src-tauri/**",
-           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/**",
+           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/*.test.ts", "tools/release/lib/release.py",
            # what the pages show from elsewhere: the logo, the credits, the examples of the preview without a launcher
            "branding/logo/*.svg", "CREDITS.md", "schema/examples/*.json", "schema/registry/ids.lock.json"]
 deps    = ["fetch-launcher-bun"]
 kind    = "build"
-out     = ["dist/**"]
+out     = ["direct/**", "nexus/**"]
 cores   = 4
 ram_gb  = 3
 est_s   = 35
-why     = "the launcher's pages, the same in every launcher"
+why     = "the launcher's pages, checked separately for the direct and Nexus programs"
 
 [step.cook-helper]
 run     = "pipeline/run/cook-helper.sh"
@@ -461,7 +461,7 @@ why     = "every crate of others in the Rust programs, compiled for Windows"
 
 [step.rust-sources]
 run     = "pipeline/run/rust-sources.sh"
-src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
+src     = ["tools/release/lib/sitekey.py", "Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
            "crates/sfi/Cargo.toml", "crates/sfi/sfi-package/**", "crates/sfi/sfi-policy/**", "!crates/sfi/*/tests/**", "crates/sfi/kiln-abi/abi-manifest.json",
            "crates/sfi/kiln-sfi/src/state/safety.rs",   # kiln-manage takes this one module (#[path])
            "runner/**", "!runner/kilnctl/tests/**", "launcher/src-tauri/**", "!launcher/src-tauri/tests/**", "tools/launcher/shipped-runtime.sh",
@@ -512,7 +512,8 @@ run     = "pipeline/run/rust-stamped.sh linux"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py",
            "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
            "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
-           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**",
+           "launcher/src/**", "launcher/scripts/catalog-off-programs.ts", "launcher/scripts/site-markers.ts"]
 deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "launcher-web"]
 kind    = "build"
 out     = ["cli/kilnctl", "cli/kiln", "direct/kiln-launcher", "nexus/kiln-launcher"]
@@ -521,7 +522,7 @@ env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIEN
 stamp   = true
 cores   = 8
 ram_gb  = 8
-est_s   = 40
+est_s   = 240
 why     = "kilnctl, kiln and both launchers for Linux, with their version"
 
 [step.rust-stamped-windows]
@@ -529,7 +530,8 @@ run     = "pipeline/run/rust-stamped.sh windows"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
            "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
            "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
-           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**",
+           "launcher/src/**", "launcher/scripts/catalog-off-programs.ts", "launcher/scripts/site-markers.ts"]
 deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "launcher-web"]
 kind    = "build"
 out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb", "direct/kiln-launcher.exe", "direct/kiln_launcher.pdb",
@@ -539,7 +541,7 @@ env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIEN
 stamp   = true
 cores   = 8
 ram_gb  = 8
-est_s   = 40
+est_s   = 240
 why     = "kilnctl, kiln and both launchers for Windows, with their version and debug files"
 
 [check.check-programs-linux]

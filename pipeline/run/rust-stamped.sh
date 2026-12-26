@@ -9,7 +9,6 @@ crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
 python3 pipeline/run/rust-stubs.py only
 version=$(tools/release/version.sh build)
 [[ -z ${KILN_RELEASE_VERSION:-} ]] || export KILN_SDK_VERSION=$version   # the SDK packages that come out with it
-cp -r "$PIPE_DEP/launcher-web/dist" launcher/dist
 libraries=$(brought "rust-$system*/target.tar.zst")
 take "$PIPE_DEP/rust-deps-$system/target.tar.zst" "$libraries"
 
@@ -29,10 +28,18 @@ config() { # what Tauri's command line hands to the compile: the release's versi
 compile "${programs[@]}"
 keep_program cli kilnctl
 keep_program cli kiln
+cp -r "$PIPE_DEP/launcher-web/direct" launcher/dist
 TAURI_CONFIG=$(config) compile "${direct[@]}"
 keep_program direct kiln-launcher
+mv launcher/dist "$work/direct-pages"
+cp -r "$PIPE_DEP/launcher-web/nexus" launcher/dist
 TAURI_CONFIG=$(config launcher/src-tauri/tauri.nexus.conf.json) compile "${nexus[@]}"
 keep_program nexus kiln-launcher
+# The scripts read the Rust sources from rust-sources, plus both sets of words in launcher/src.
+check_site() { bun launcher/scripts/catalog-off-programs.ts "$@"; }
+check_site --absent --no-pages "$PIPE_OUT/cli/kilnctl$x" "$PIPE_OUT/cli/kiln$x"
+check_site --present --dist "$PIPE_DEP/launcher-web/direct" "$PIPE_OUT/direct/kiln-launcher$x"
+check_site --absent --dist "$PIPE_DEP/launcher-web/nexus" "$PIPE_OUT/nexus/kiln-launcher$x"
 if [[ $system == linux ]]; then
   for p in kilnctl kiln; do
     said=$("$PIPE_OUT/cli/$p" --version)

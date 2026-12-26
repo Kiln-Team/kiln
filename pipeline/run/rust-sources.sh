@@ -5,5 +5,6 @@
 # the very sources they were made of.
 set -euo pipefail
 cd "$PIPE_SRC"
+python3 -I tools/release/lib/sitekey.py crates/kiln-manage/src/crucible/catalog/keys.rs crates/kiln-manage/src/crucible/mod.rs
 find . -type f ! -path ./pipeline/run/rust-sources.sh -print0 | LC_ALL=C sort -z | tar --null --no-recursion -T - --format=gnu \
   --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=u+w,go-w --hard-dereference -cf "$PIPE_OUT/sources.tar"

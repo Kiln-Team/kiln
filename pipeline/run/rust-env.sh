@@ -31,8 +31,8 @@ repo=$src
 . tools/launcher/shipped-runtime.sh   # nexus_features: the launcher's features but the self-update
 
 # The release's calls (tools/release/release.sh, "kilnctl and kiln"; Tauri's own for the launcher, which adds custom-protocol).
-# The command-line programs and the launcher want kiln-manage with other features, so it is compiled twice. Never a third time:
-# the launcher's library is the same for both kinds (tools/launcher/test_one_library.py).
+# Separate cargo calls keep the direct library (mod updates and catalog) out of the CLI and Nexus programs.
+# The program supplies self-update, which selects the direct library. Never unify features across the builds.
 programs=(-p kilnctl -p kiln-cli)
 direct=(-p kiln-launcher --features tauri/custom-protocol)
 nexus=(-p kiln-launcher --no-default-features --features "$(nexus_features),tauri/custom-protocol")

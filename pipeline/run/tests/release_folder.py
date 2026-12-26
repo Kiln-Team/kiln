@@ -98,12 +98,14 @@ class Names(Folder):
 
 class Pages(Folder):
     def test_the_pages(self):
-        self.put("dep/launcher-web/dist/assets/a.js", "let a = 1")
-        self.assertIn("no dist/index.html", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
-        self.put("dep/launcher-web/dist/index.html", "<p>")
+        for kind in ("direct", "nexus"):
+            self.assertIn(f"no {kind}/index.html", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+            self.put(f"dep/launcher-web/{kind}/index.html", "<p>")
         self.assertIn("scan: clean", self.run_it(f"{RUN}/gate-launcher-pages.sh"))
-        self.put("dep/launcher-web/dist/assets/a.js", "//# /home/somebody/kiln/launcher/src/x.ts")
-        self.assertIn("a.js", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+        for kind in ("direct", "nexus"):
+            self.put(f"dep/launcher-web/{kind}/assets/a.js", "//# /home/somebody/kiln/launcher/src/x.ts")
+            self.assertIn("a.js", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+            self.put(f"dep/launcher-web/{kind}/assets/a.js", "let a = 1")
 
 
 if __name__ == "__main__":
