@@ -412,6 +412,71 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientStateMirror
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTableMirror
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ClientStateMirror*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post;
+        public delegate* unmanaged[Cdecl]<byte> OnClientThread;
+        public nint ClientWorld;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeHostingState(ClientStateMirror* s)
+    {
+        s->Side = 1;  // a game client
+        s->Session = (uint)ClientState.Hosting;
+        s->LocalPlayer = 0x77;
+        s->Flags = 1;  // the local player is known
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte FakeServerThread() => 0;  // the server world's code
+
+    [Fact]
+    public void A_hosts_own_copies_of_effects_that_ended_are_not_kept()
+    {
+        // each relayed effect a hosting client plays itself was noted by token and forgotten only by a stop: every spark of a
+        // long session stayed
+        var t = Alloc<VfxNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
+        t->GetStatus = &FakePlayStatus;
+        t->Play = &FakePlay;
+        t->State = &FakeState;
+        Swap(typeof(VfxNative), "_table", Box(t));
+        var c = Alloc<ClientTableMirror>();
+        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        c->State = &FakeHostingState;
+        c->OnClientThread = &FakeServerThread;
+        var client = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", Pointer.Box(c, client.FieldType));
+        Swap(typeof(VfxRelay), "_hostPruneAt", VfxRelay.HostLocalPruneAt);
+        var own = (Dictionary<uint, VfxHandle>)typeof(VfxRelay).GetField("HostLocal", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        own.Clear();
+        _nextHandle = 0;
+        _liveFrom = 2001;  // the first 2,000 ended, the last 1,000 still play
+        try
+        {
+            for (var i = 0; i < 3000; i++) Vfx.PlayAt(Fx, Here);
+            Assert.Equal(3000u, _nextHandle);
+            Assert.InRange(VfxRelay.HostLocalCount, 1000, VfxRelay.HostLocalPruneAt);
+            Assert.Equal(1000, own.Values.Count(h => h.Value >= _liveFrom));  // what still plays can still be stopped and set
+        }
+        finally
+        {
+            own.Clear();
+        }
+    }
+
     [Fact]
     public void A_server_forgets_what_ran_out_before_it_forgets_a_loop()
     {

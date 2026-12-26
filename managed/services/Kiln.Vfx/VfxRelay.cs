@@ -37,6 +37,26 @@ internal static class VfxRelay
     private static NetChannel? _channel;
     private static uint _nextToken;
     private static readonly Dictionary<uint, VfxHandle> HostLocal = new();   // server token -> the host's own VFX
+
+    /// <summary>Tests: the host's own copies noted, and the count past which the ended ones are forgotten.</summary>
+    internal static int HostLocalCount
+    {
+        get { lock (Lock) return HostLocal.Count; }
+    }
+
+    internal const int HostLocalPruneAt = 1024;
+    private static int _hostPruneAt = HostLocalPruneAt;   // under Lock: HostLocal.Count that makes a note clean up
+
+    // Under Lock: notes the host's own copy of a relayed effect. A one-shot's copy is forgotten only by a stop: past the
+    // bound, the copies that ended go (a stop or a set of one does nothing then anyway); what still plays is kept, and the
+    // bound moves to twice that.
+    private static void NoteHostLocalLocked(uint token, VfxHandle local)
+    {
+        HostLocal[token] = local;
+        if (HostLocal.Count <= _hostPruneAt) return;
+        foreach (var k in HostLocal.Where(kv => !Vfx.IsPlaying(kv.Value)).Select(kv => kv.Key).ToList()) HostLocal.Remove(k);
+        _hostPruneAt = Math.Max(HostLocalPruneAt, 2 * HostLocal.Count);
+    }
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
     private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
@@ -248,7 +268,7 @@ internal static class VfxRelay
         {
             var local = PlayHere(kind, vfx, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, check);
             if (!local.IsNone)
-                lock (Lock) HostLocal[token] = local;
+                lock (Lock) NoteHostLocalLocked(token, local);
         }
         VfxLog.Debug($"relay {KindName(kind)} {vfx} -> {n} Kiln client(s){(Client.IsHosting ? " + the host" : "")} (token {token & ~VfxCore.RemoteBit})");
         return new VfxHandle(token);
