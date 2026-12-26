@@ -1,6 +1,6 @@
 # The launcher programs: main.rs with everything that belongs to one kind of launcher or to one release (the version, the
 # channel, the commit, Tauri's embedded config and pages, the self-update). All the rest is the library kiln-launcher-lib
-# (src/Cargo.toml), one build for every program and release: another version compiles this package's few lines again, not
+# (src/Cargo.toml), one build per distribution across releases: another version compiles this package's few lines again, not
 # the library.
 [package]
 name = "kiln-launcher"
