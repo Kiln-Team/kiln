@@ -11,7 +11,7 @@
 import type {
   BuiltPack, CatalogFieldInfo, StudioItemCategory, CruciblePack, CrucibleVersion, Json, LibraryEntry, LintDiagnostic, LintReport, ModKind, PackCheckReport, PackCredit,
   PackEnv, PackSourceDoc, Profile, Studio, StudioCaptureChoice, StudioCaptureFile, StudioCaptureReport, StudioLayerFile, StudioMod, StudioNewPack, StudioOrder, StudioPickHit,
-  StudioCatalogStatus, StudioPublishRequest, StudioPublishResult, StudioSummary, StudioTestReport,
+  StudioCatalogStatus, StudioLinks, StudioPublishRequest, StudioPublishResult, StudioSummary, StudioTestReport,
 } from "./commands";
 import { MOD_KINDS, emptyMods } from "./kinds";
 import { isHiddenGameName } from "./hiddenNames";
@@ -343,7 +343,7 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
     },
     studio_get: (a) => view(of(a).source.id),
     // (no mod can be linked here; ../modInstall/mock.ts lays that over it)
-    studio_links: (a) => ({ studio: view(of(a).source.id), offered: false, can: [] }),
+    studio_links: (a): StudioLinks => ({ studio: view(of(a).source.id), offered: false, can: [], leave: [] }),
     studio_link_set: (a) => view(of(a).source.id),
     studio_save: (a) => {
       const s = of(a);
