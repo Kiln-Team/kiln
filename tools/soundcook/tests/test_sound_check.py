@@ -94,6 +94,15 @@ class IndependentCheck(unittest.TestCase):
             with mock.patch.object(S, "decode_qoa", side_effect=AssertionError("decoded in Python")):
                 self.assertEqual(cook(EXE), expected)
 
+    def test_a_sound_a_server_skips_is_not_checked_and_keeps_its_place(self):
+        skipped = dict(skipped="no helper", stats=dict(frames=None, channels=None), pcm=None, qoa=None)
+        cooked = [example(48000, 1, bytes(19200), bytes(96000)) for _ in range(2)]
+        jobs, seen = [cooked[0], skipped, cooked[1], dict(skipped)], []
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
+                mock.patch.object(V, "_check_batch", side_effect=lambda exe, batch: seen.extend(batch)):
+            self.assertEqual([id(j) for j in V.checked_sounds(jobs)], [id(j) for j in jobs])
+        self.assertEqual([id(j) for j in seen], [id(j) for j in cooked])
+
     def test_check_is_bound_to_bytes_in_resource(self):
         frames = 201
         pcm = struct.pack("<201h", *range(frames))
