@@ -252,7 +252,24 @@ internal static unsafe class MapGameMarkerCalls
 
     private static readonly object Lock = new();
     private static readonly Dictionary<ulong, object> Newest = new();
+    private static readonly HashSet<ModContext> Watched = new();
     private static ulong _owner;
+
+    // the mod's unload: kiln-markers drops its rules with the owner, and the newest handle goes here
+    private static void Retire(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Watched.Remove(mod);
+            if (mod.Owner != 0) Newest.Remove(mod.Owner);
+        }
+    }
+
+    /// <summary>Tests: the newest handles held.</summary>
+    internal static int HeldCount
+    {
+        get { lock (Lock) return Newest.Count; }
+    }
 
     internal static (string Name, DisplayNameSource Source) TypeName(uint type) =>
         DisplayNames.Entry("mapMarkerLooks", $"game:marker_{type:x8}");
@@ -296,7 +313,12 @@ internal static unsafe class MapGameMarkerCalls
             if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
             if (rules.Length != 0 && !Can(RulesCap, out why)) throw new KilnUnavailableException(RulesCap, why);
             var mod = ModContext.CurrentMod;
-            if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+            if (mod is { Alive: true } && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+            if (mod is { Alive: false })
+            {
+                Watched.Remove(mod);
+                throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+            }
             // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
             var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
             var native = rules.Select(r => new MapNative.GameRule
@@ -429,7 +451,11 @@ internal static unsafe class MapGameMarkerCalls
 
     internal static void ResetForTests()
     {
-        lock (Lock) Newest.Clear();
+        lock (Lock)
+        {
+            Newest.Clear();
+            Watched.Clear();
+        }
         CapOverride = null;
         SetOverride = null;
         RowsOverride = null;
