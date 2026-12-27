@@ -2,6 +2,7 @@
 // gate: binder inventoryState (player storage: a holder's slots parked and restored by kiln.items)
 // gate: raw-function (non-function template GUID data pointer: items/PageTemplateGuid)
 // Player storage: native-only capture hooks; persistence pumps at captures-done and quiescent Post housekeeping.
+#include "../owner_retire.h"
 #include "storage.h"
 #include "../characters/kiln_characters.h"
 #include "../spawn/midstep.h"
@@ -38,6 +39,7 @@ const KilnWorldApi* world_api = nullptr;
 const KilnTypesApi* types_api = nullptr;
 const KilnPlayersApi* players_api = nullptr;
 const KilnSavesApi* saves_api = nullptr;
+KilnOwner stage_owner = 0;
 KilnStorageStageFn stage_fn = nullptr;
 void* stage_user = nullptr;
 std::atomic<bool> enabled{false};
@@ -776,7 +778,7 @@ bool housekeeping(uint32_t kind, std::unique_lock<std::recursive_mutex>& lock) {
     auto fn = stage_fn;
     auto user = stage_user;
     lock.unlock();
-    bool ok = call_stage(fn, user, kind);
+    bool ok = !kiln::retire::gone(stage_owner) && call_stage(fn, user, kind);
     lock.lock();
     if (!ok) {
         stage_fn = nullptr;
@@ -809,6 +811,7 @@ void on_captures_done_after(gf::saves::capturesDone::AfterEvent& ev) {
         }
     }
     capture_diagnostics();
+    if (kiln::retire::gone(stage_owner)) fn = nullptr;
     bool stage_ok = fn && call_stage(fn, user);
     if (fn && !stage_ok) {
         std::lock_guard lock(storage_mu);
@@ -1220,6 +1223,7 @@ KilnResult KILN_CALL bind(KilnOwner owner, KilnStorageStageFn fn, void* user, ui
     auto rc = model.bind(owner);
     if (rc != KILN_OK)
         return rc;
+    stage_owner = owner;
     stage_fn = fn;
     stage_user = user;
     if (last)
@@ -1678,7 +1682,7 @@ void deliver_returns() {
             std::lock_guard lock(storage_mu);
             live = !model.retired.count(r.owner);
         }
-        if (r.fn && live && !call_return(r.fn, &r.result, r.user))
+        if (r.fn && live && !kiln::retire::gone(r.owner) && !call_return(r.fn, &r.result, r.user))
             items_log(KILN_LOG_ERROR, "player-storage: parked-return callback faulted");
     }
 }
@@ -2517,7 +2521,8 @@ void retire_owner_locked(KilnOwner owner) {
     model.revoke(owner);
 }
 void KILN_CALL storage_owner_retiring(KilnOwner owner, void*) {
-    std::lock_guard callback_lock(callback_mu); // a hint or callback of this owner may be running
+    // A stage or return callback can be waiting on this thread. It runs outside storage_mu.
+    kiln::retire::mark(owner);
     std::lock_guard lock(storage_mu);
     retire_owner_locked(owner);
 }
