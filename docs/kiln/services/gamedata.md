@@ -164,8 +164,11 @@ if (budget.Ok)
   `WindowSaturated`, `BankCapacity`, `BankUsed`, `BankFree`, `SavedCount`, `SavedCapacity`, `SavedOver`, and `Holders`
   (`IReadOnlyList<BuffSlotHolder>` in index order `0..15` then `16..127`, with `InBank`, `PartialRow`, `PendingCleanse`,
   `HiddenInUi`, `DurationHiddenInUi`, `Saved`, `ClientDependent`, `Remaining` and `Level`).
-- **Diagnostics.** When all 128 (or 16) slots are full, `kiln.log` warns with the player, the refused item (when known),
-  the requested buff and the active holders (split into numbered `[buff-slots #N]` continuation lines when long).
+- **Diagnostics.** When all 128 slots are full, `kiln.log` warns with the player, the refused item (when known),
+  the requested buff and the active holders (split into numbered `[buff-slots #N]` continuation lines when long). With
+  the room switched off by the switch above, a full stock 16 warns the same way; on an unverified build, or with the room
+  off for another reason (a game hook not installed, effect definitions that cannot be read, memory not reserved), the
+  game refuses at 16 without it.
   Repeated refusals log at most once per minute for each item, or for each buff if no item is known. A
   saturated window warns when all 16 replicated rows are protected, and crossing 16 saved Buff effects logs one warning
   per player per session.
