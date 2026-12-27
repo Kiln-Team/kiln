@@ -193,7 +193,7 @@ struct There {
 }
 
 fn json_at(path: &Path) -> Value {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::quick::read_in_memory(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 impl There {

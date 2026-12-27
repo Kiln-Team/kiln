@@ -716,20 +716,25 @@ pub struct StudioLinks {
 
 /// Writes what was found for `mods` into the source. -> the source as it is then.
 fn keep_links(dirs: &DataDirs, dir: &Path, st: Studio, mods: Vec<(String, String, Option<pack::ModSource>)>) -> Result<Studio> {
+    // Lookup ran without the writer lock. Never undo a choice made while the answer was in flight.
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = read_source(dir)?;
     let mut changed = false;
     for (key, hash, source) in mods {
+        if s.links.get(&key) != st.source.links.get(&key) {
+            continue;
+        }
         let link = Link { hash, source };
         if s.links.get(&key) != Some(&link) {
             s.links.insert(key, link);
             changed = true;
         }
     }
-    if !changed {
-        return Ok(st);
+    if changed {
+        s.updated = crate::util::now_rfc3339();
+        write_source(dir, &s)?;
     }
-    s.updated = crate::util::now_rfc3339();
-    write_source(dir, &s)?;
+    drop(_one);
     open(dirs, dir)
 }
 
@@ -762,14 +767,15 @@ pub fn set_links(dirs: &DataDirs, dir: &Path, keys: &[String], on: bool) -> Resu
         let chosen = mods.iter().zip(found).map(|(m, f)| (m.key(), m.hash.clone(), f)).collect();
         return keep_links(dirs, dir, st, chosen);
     }
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = read_source(dir)?;
     let before = s.links.len();
     s.links.retain(|key, _| !keys.contains(key));
-    if s.links.len() == before {
-        return Ok(st);
+    if s.links.len() != before {
+        s.updated = crate::util::now_rfc3339();
+        write_source(dir, &s)?;
     }
-    s.updated = crate::util::now_rfc3339();
-    write_source(dir, &s)?;
+    drop(_one);
     open(dirs, dir)
 }
 

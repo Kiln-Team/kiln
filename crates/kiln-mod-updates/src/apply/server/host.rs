@@ -219,7 +219,7 @@ impl Host for Live {
             Some(r) => remote::read_in(r, "kiln/config", rel),
             None => {
                 let path = self.here(&format!("kiln/config/{rel}"))?;
-                std::fs::read(&path).map_err(io_at(&path, "reading"))
+                crate::quick::read_in_memory(&path)
             }
         }
     }

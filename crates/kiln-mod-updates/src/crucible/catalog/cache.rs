@@ -63,7 +63,7 @@ impl Cache {
             drop_file(&path);
             return None;
         }
-        match std::fs::read(&path) {
+        match crate::quick::read_in_memory(&path) {
             Ok(b) if b.len() as u64 <= max => Some(b),
             Ok(_) => {
                 drop_file(&path);

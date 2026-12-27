@@ -604,7 +604,7 @@ impl Site<'_> {
         } else {
             ImportHints::default()
         };
-        let report = crate::library::with_import_hints(hints, || crate::library::import(ctx.dirs, std::slice::from_ref(&file), progress))?;
+        let report = crate::library::with_import_hints(hints, || crate::library::import_download(ctx.dirs, &file, progress))?;
         let skipped = report.skipped.first().map(|s| format!(" {}", s.reason)).unwrap_or_default();
         let mut refs: Vec<LibraryRef> = Vec::new();
         for r in report.imported.iter().chain(&report.existing) {
@@ -614,7 +614,7 @@ impl Site<'_> {
             }
         }
         let found: Vec<(ModKind, &str)> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
-        if !record.holds_exactly(&found) {
+        if !report.skipped.is_empty() || !record.holds_exactly(&found) {
             // nothing of it stays: with the site's id for a file that states none, it would look like this mod
             for r in &report.imported {
                 let _ = crate::library::remove(ctx.dirs, r, false);

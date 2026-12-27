@@ -53,7 +53,8 @@ pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
 }
 
 /// Some engine companions are identified only when a mod is placed. Bound those reads too.
-pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+#[doc(hidden)]
+pub fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     let io = |e| crate::util::io_at(path, "reading")(e);
     let file = std::fs::File::open(path).map_err(io)?;

@@ -3745,29 +3745,52 @@ fn import_detected(dirs: &DataDirs, d: &Detected, root: &ImportRoot<'_>, from: &
 }
 
 thread_local! {
-    static EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static IMPORT_MODE: std::cell::Cell<ImportMode> = const { std::cell::Cell::new(ImportMode::Drop) };
 }
 
 /// [`import`] of mods a pack or modpack names by kdh1 (an install, a server's mods): each folder goes in exactly as it
 /// came. An engine mod's logs, which a plain import leaves out (`engine_mods::import_engine_mod`), stay: a pack made from
 /// an entry that holds its log (imported by an older Kiln, or taken over) names the kdh1 that counted it.
 pub(crate) fn import_exact(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, true, PackageSizes::new())
+    import_scoped(dirs, paths, progress, ImportMode::Pack, PackageSizes::new())
 }
+
+/// A verified download must supply the entire selection. The transfer reserved its own bytes,
+/// not the Library copies. Keep the download for retry if the destination runs out of space.
+#[doc(hidden)]
+pub fn import_download(dirs: &DataDirs, file: &Path, progress: &mut dyn Progress) -> Result<ImportReport> {
+    import_scoped(dirs, &[file.to_path_buf()], progress, ImportMode::Download, PackageSizes::new())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ImportMode { Drop, Pack, Download }
 
 // A plain import nested in a progress callback must not inherit the caller's exact mode.
-fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, exact: bool, reserved: PackageSizes) -> Result<ImportReport> {
-    struct Reset(bool);
+fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, mode: ImportMode, reserved: PackageSizes) -> Result<ImportReport> {
+    struct Reset(ImportMode);
     impl Drop for Reset {
-        fn drop(&mut self) { EXACT.with(|e| e.set(self.0)); }
+        fn drop(&mut self) { IMPORT_MODE.with(|e| e.set(self.0)); }
     }
-    let _reset = Reset(EXACT.with(|e| e.replace(exact)));
-    import_inner(dirs, paths, progress, reserved)
+    let _reset = Reset(IMPORT_MODE.with(|e| e.replace(mode)));
+    let mut report = ImportReport::default();
+    let result = import_inner(dirs, paths, progress, reserved, &mut report);
+    if mode == ImportMode::Download && result.is_err() {
+        // A late refusal can follow a successful sibling. Never remove a pre-existing copy.
+        for r in &report.imported {
+            let _ = remove(dirs, r, false);
+        }
+    }
+    result.map(|()| report)
 }
 
-/// Inside [`import_exact`].
+/// A pack or a checked download must match the named entries.
 pub(crate) fn importing_exact() -> bool {
-    EXACT.with(std::cell::Cell::get)
+    IMPORT_MODE.get() != ImportMode::Drop
+}
+
+/// Only carried pack entries lack an individual release receipt.
+pub(crate) fn importing_pack() -> bool {
+    IMPORT_MODE.get() == ImportMode::Pack
 }
 
 /// What the caller of an import knows that the imported files do not say ([`with_import_hints`]). An add-on's folder
@@ -3834,7 +3857,7 @@ pub fn import(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -
 }
 
 pub(crate) fn import_reserved(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, false, reserved)
+    import_scoped(dirs, paths, progress, ImportMode::Drop, reserved)
 }
 
 fn note_user_data(d: &Detected, report: &mut ImportReport) {
@@ -3852,8 +3875,7 @@ fn note_user_data(d: &Detected, report: &mut ImportReport) {
     }
 }
 
-fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
-    let mut report = ImportReport::default();
+fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes, report: &mut ImportReport) -> Result<()> {
     // A bad item must not hide completed imports or keep a smaller sibling from fitting.
     // Preserve the structured refusal when nothing went in, and keep exact installs strict.
     let mut refusal = None;
@@ -3890,7 +3912,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
             };
             let mut d = detect_folder_at(tmp.path(), 0, archive_name(p).as_deref(), None);
             relabel(&mut d, tmp.path(), p);
-            note_user_data(&d, &mut report);
+            note_user_data(&d, report);
             let from = source_of(p, if d.kind == DetectKind::Modpack { "modpack" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
@@ -3898,7 +3920,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
             let root = ImportRoot { label: p, real: tmp.path(), package_size: None, before_unpack: initial };
-            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
+            import_detected(dirs, &d, &root, &from, report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
             if d.kind != DetectKind::Modpack
@@ -3919,21 +3941,21 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
                 }
                 Err(e) => return Err(e),
             };
-            note_user_data(&d, &mut report);
+            note_user_data(&d, report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
                 continue;
             }
             let root = ImportRoot { label: p, real: p, package_size: reserved.get(p).copied(), before_unpack: None };
-            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
+            import_detected(dirs, &d, &root, &from, report, progress, &mut refusal)?;
         }
     }
     if report.imported.is_empty() && report.existing.is_empty() && let Some(e) = refusal { return Err(e); }
     let taken: Vec<LibraryRef> = report.imported.iter().chain(&report.existing).cloned().collect();
     report.outside = crate::outside_mods::among(dirs, &taken);
     progress.report(Some(1.0), &format!("{} imported, {} already there, {} skipped", report.imported.len(), report.existing.len(), report.skipped.len()));
-    Ok(report)
+    Ok(())
 }
 
 #[doc(hidden)]

@@ -490,7 +490,7 @@ fn beside_files(dirs: &DataDirs, profile: &str, games: &[PathBuf], v: &Version, 
 
 fn shared_entry(current: &BTreeMap<String, PathBuf>, id: &str) -> Option<SharedEntry> {
     let path = current.get("shroudtopia/shroudtopia.json")?;
-    let v: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&std::fs::read(path).ok()?)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&crate::quick::read_in_memory(path).ok()?)).ok()?;
     let (key, value) = v.get("mods")?.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(id))?;
     Some(SharedEntry { key: key.clone(), value: value.clone() })
 }

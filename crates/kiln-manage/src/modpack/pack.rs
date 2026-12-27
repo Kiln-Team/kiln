@@ -3480,11 +3480,13 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     };
     // the update stands: one waiting for the game ([`queue`]) is done with
     unqueue(dirs, &profile.id);
-    super::linked::installed(needs.iter().filter(|n| !n.had).map(|n| n.m));
     // its copy replaces the last undo copy
     let undo = pd.join("undo");
     let _ = std::fs::remove_dir_all(&undo);
-    if let Err(e) = std::fs::rename(&staged, &undo) {
+    let kept = std::fs::rename(&staged, &undo);
+    drop(_held); // A provider or progress callback may itself need the quick lock.
+    super::linked::installed(needs.iter().filter(|n| !n.had).map(|n| n.m));
+    if let Err(e) = kept {
         progress.report(None, &format!("updated, but the undo copy could not be kept: {e}"));
     }
     progress.report(Some(1.0), &format!("pack {} updated {} -> {}", r.index.name, c.plan.from, c.plan.to));
@@ -3605,6 +3607,8 @@ pub fn undo(dirs: &DataDirs, pid: &str) -> Result<Profile> {
 /// [`undo`] for a caller that can tell which versions were taken down since: none of them is put back, and then nothing
 /// changes.
 pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> bool) -> Result<Profile> {
+    // Check the very snapshot we restore. An update can replace it while Undo waits.
+    let _held = crate::quick::hold(dirs)?;
     let undo = pack_dir(dirs, pid).join("undo");
     if !undo.join(crate::profile::META).is_file() {
         crate::profile::get(dirs, pid)?;
@@ -3626,7 +3630,6 @@ pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> boo
         }
     }
     backup_active(dirs, pid, "before undoing a pack update")?;
-    let _held = crate::quick::hold(dirs)?;
     let p = restore_from(dirs, pid, &undo, true, true)?;
     let _ = std::fs::remove_dir_all(&undo);
     Ok(p)

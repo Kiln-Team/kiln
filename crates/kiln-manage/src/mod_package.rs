@@ -1387,7 +1387,7 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
     // Update checks: bind every imported/re-imported package to its .kiln SHA-256 (an enclosing release
     // .zip imported via library::import_inner overwrites this with the outer archive's digest).
     // Modpack installs (`import_exact`) do not write per-mod release receipts, matching folder imports.
-    if !crate::library::importing_exact() && let Some(sha256) = sha256 {
+    if !crate::library::importing_pack() && let Some(sha256) = sha256 {
         let refs = &report.order[before..];
         let _ = crate::updates::receipt::capture_archive(dirs, refs, &sha256);
     }
