@@ -375,11 +375,12 @@ internal sealed class VillagerHolds
         var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
                     w.At.DistanceTo(target) < 0.5 ? w : null;
         // a new manual command: a WalkTo (since 0.2.0-dev.33.3) and a Follow end (as GoTo ends them), an older hold's spot is replaced
+        var mod = CurrentMod();
+        if (mod != null && !mod.TryWatchRetirement(_hooked, EndHolds)) return;
         using var walk = Villagers.Walks.Manual(v.Entity, "HoldAt");
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
         var now = Clock();
-        var mod = CurrentMod();
         var at = PositionOf(v.Entity);
         var spot = new Spot
         {
@@ -395,17 +396,19 @@ internal sealed class VillagerHolds
         };
         Retain(v.Entity, v.NpcId, ForSpot, keepHome);
         _held[v.Entity].Spot = spot;
-        if (mod != null && _hooked.Add(mod)) mod.Retiring += () =>
-        {
-            if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
-            else Retire(mod, true);
-        };
         Reach(spot);
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
         {
             SendToSpot(_held[v.Entity], spot, at, now);
         }
+    }
+
+    // the mod's unload ends its holds
+    private void EndHolds(ModContext mod)
+    {
+        if (HooksWorldStop) Villagers.Walks.RetireOrder(mod, server => Retire(mod, server));
+        else Retire(mod, true);
     }
 
     private int _stopHooked;
