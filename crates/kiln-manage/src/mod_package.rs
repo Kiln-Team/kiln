@@ -487,7 +487,8 @@ pub fn validate(_: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported,
 
 /// Read the same manifest (including its encoding) that the host reads. No extraction for an inventory scan.
 #[cfg(feature = "zip")]
-pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
+#[doc(hidden)]
+pub fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
     manifest_until(path, &|| false)
 }
 

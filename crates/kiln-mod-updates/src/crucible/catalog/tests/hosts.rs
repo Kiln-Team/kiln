@@ -289,7 +289,7 @@ fn a_project_is_asked_for_by_its_address() {
 
 #[test]
 fn a_picture_comes_only_from_the_file_host_and_matches_its_name() {
-    let png = crate::mod_icons::tests::header(256, 256, 6, &[]);
+    let png = crate::mod_icons::header(256, 256, 6, &[]);
     let url = format!("https://cdn.frostdev.io/im/{}", crate::hash::sha256_hex(&png));
     let b = bench("picture");
     b.site.put(&url, ok(png.clone()));
@@ -297,7 +297,7 @@ fn a_picture_comes_only_from_the_file_host_and_matches_its_name() {
     b.site.put(&url, ok(b"\x89PNG\r\n\x1a\nanother".to_vec()));
     assert_eq!(b.client().picture(&url), Err(unavailable(Unavailable::BadAnswer)));
     // no PNG, a broken one, more pixels than the site has pictures of, an animation: the bytes are the ones named, all the same
-    use crate::mod_icons::tests::header;
+    use crate::mod_icons::header;
     for bad in [b"<html></html>".to_vec(), b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(), b"\xff\xd8\xff\xe0 jpeg".to_vec(), png[..40].to_vec(),
         [b"\x89PNG\r\n\x1a\n".as_slice(), b"not much of a picture"].concat(), header(40_000, 40_000, 6, &[]), header(2561, 1, 6, &[]),
         header(64, 64, 6, &[(b"acTL", &[0, 0, 0, 9, 0, 0, 0, 0])])] {

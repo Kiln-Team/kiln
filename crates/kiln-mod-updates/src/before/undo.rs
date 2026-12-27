@@ -19,7 +19,7 @@ use crate::updates::apply::{in_library, is, name_of, needs};
 use crate::updates::history;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use crate::updates::not_down;
 use std::path::{Path, PathBuf};
 
 pub use super::store::{stop_for_tests as stop_undo_for_tests, Step as UndoStep};
@@ -133,8 +133,6 @@ fn entry_of(kind: ModKind, m: &ProfileMod) -> LibraryRef {
 /// Whether a copy's version was taken down since, as far as the caller can tell without asking anybody.
 pub type Down<'a> = &'a dyn Fn(&LibraryRef) -> bool;
 
-use crate::updates::not_down;
-
 /// The profile as it is after going back, or why it cannot.
 struct Back {
     after: Profile,
@@ -155,7 +153,7 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile, down: Down) -> R
             return Err(Error::new(ErrorCode::Conflict, format!("{} was changed after this update (it is {} now). Undo the newer update first, or pick its version in the mod's menu.",
                 name_of(dirs, &c.to), now.version)));
         }
-        not_down(down, &c.from, &name_of(dirs, &c.to), "Update it, or remove it from this profile.")?;
+        not_down(down, &c.from, || name_of(dirs, &c.to), "Update it, or remove it from this profile.")?;
         if !in_library(dirs, &c.from) {
             return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
                 name_of(dirs, &c.to), c.from.version)));
@@ -170,7 +168,7 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile, down: Down) -> R
         if current(&after, gone.kind, &gone.id).is_some() {
             continue;
         }
-        not_down(down, &gone.from, &gone.name, "Update the mods it came with, or leave it out.")?;
+        not_down(down, &gone.from, || gone.name.clone(), "Update the mods it came with, or leave it out.")?;
         if !in_library(dirs, &gone.from) {
             return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
                 gone.name, gone.from.version)));

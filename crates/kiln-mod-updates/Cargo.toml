@@ -10,9 +10,10 @@ description = "Installing mod updates for Kiln profiles and servers (direct laun
 [features]
 default = []
 # Only the direct launcher's update crate selects the signed mod catalog.
-catalog = ["dep:base64", "dep:ring"]
+catalog = ["dep:base64", "dep:ring", "dep:unicode-normalization"]
 
 [dependencies]
+unicode-normalization = { version = "0.1", optional = true }
 base64 = { version = "0.23", optional = true }
 ring = { version = "0.17", optional = true }
 kiln-manage = { path = "../kiln-manage", features = ["zip", "http", "server", "admin", "jsonc"] }

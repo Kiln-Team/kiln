@@ -51,8 +51,8 @@ est_s    = 5
 tier     = "full"
 class    = "pure"
 owner    = "launcher"
-protects = "distribution features and isolation of the self-update from the launcher library"
-why      = "only the direct program may link mod updates, the catalog, runtime fetch and the self-update"
+protects = "that both programs of the launcher use one build of its library"
+why      = "the launcher's library is one build for the direct and the Nexus Mods program"
 
 [check.rust-tests]
 # Tier nightly: red with every feature on (kiln-manage and kiln-cli), and not yet known which tests. The report names them.

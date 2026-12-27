@@ -207,7 +207,8 @@ impl PackMod {
             Dep::Optional => choices.get(&self.id).copied().unwrap_or(self.default.unwrap_or(true)),
         }
     }
-    pub(crate) fn library_ref(&self) -> LibraryRef {
+    #[doc(hidden)]
+    pub fn library_ref(&self) -> LibraryRef {
         LibraryRef { kind: self.kind, id: self.id.clone(), version: self.version.clone(), hash: self.hash.clone() }
     }
 }
@@ -2056,7 +2057,8 @@ fn kiln_floor(tree: &str) -> String {
 }
 
 /// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
-pub(crate) fn kiln_takes(range: &str, kiln: &str) -> bool {
+#[doc(hidden)]
+pub fn kiln_takes(range: &str, kiln: &str) -> bool {
     match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
         (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
         _ => true,
@@ -3577,9 +3579,9 @@ pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> boo
                 continue;
             }
             let to = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-            let name = crate::library::record(dirs, &to).ok().and_then(|x| x.name)
-                .map(|n| crate::util::one_line(&n, 100)).filter(|n| !n.is_empty()).unwrap_or_else(|| to.id.clone());
-            crate::updates::not_down(down, &to, &name, "Update the pack, or remove the mod.")?;
+            crate::updates::not_down(down, &to, || crate::library::record(dirs, &to).ok().and_then(|x| x.name)
+                .map(|n| crate::util::one_line(&n, 100)).filter(|n| !n.is_empty()).unwrap_or_else(|| to.id.clone()),
+                "Update the pack, or remove the mod.")?;
         }
     }
     backup_active(dirs, pid, "before undoing a pack update")?;

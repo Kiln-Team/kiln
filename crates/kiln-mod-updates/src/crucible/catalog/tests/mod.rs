@@ -112,6 +112,7 @@ pub struct Bench {
 
 impl Bench {
     pub fn new(name: &str) -> Bench {
+        crate::register();
         let tmp = crate::library::TempDir::new(&std::env::temp_dir(), &format!("kiln-catalog-{name}")).unwrap();
         let dirs = DataDirs::at(tmp.path().join("data"));
         Bench { _tmp: tmp, dirs, site: Arc::default(), clock: Arc::new(AtomicI64::new(NOW)) }

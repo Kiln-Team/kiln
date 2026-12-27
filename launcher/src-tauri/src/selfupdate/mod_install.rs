@@ -293,6 +293,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_direct_program_registers_both_the_bridge_and_the_commands() {
+        let direct = crate::launcher().mod_updates.expect("the direct program installs mods");
+        let link = kiln_manage::install_link::from_bridge("https://kiln.nexus/install/?project=ember-lanterns").unwrap();
+        assert_eq!(link, "kiln://crucible/mod/ember-lanterns");
+        assert!(links::accepted(&link));
+        assert_eq!(ModLink::parse(&link).unwrap().url(), link);
+        for name in ["mod_install_links", "mod_install_start", "mod_updates_match", "mod_updates_server_check"] {
+            assert!(direct.commands().contains(&name), "{name}");
+        }
+    }
+
+    #[test]
     fn links_wait_for_the_window_once_and_only_the_newest_twenty() {
         assert_eq!(keep((0..25).map(|i| format!("kiln://crucible/mod/m{i}")).collect()), 20);
         let got = take_links();

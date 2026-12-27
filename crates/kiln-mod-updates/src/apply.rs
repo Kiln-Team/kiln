@@ -25,6 +25,7 @@ mod switching;
 pub use site::{Refused, SiteRelease, SiteSteps};
 #[cfg(feature = "catalog")]
 pub(crate) use env::{asks_newer_kiln, asks_older_kiln, is_for_older_kiln};
+#[cfg(feature = "catalog")]
 pub(crate) use env::{Runtime, change_notes, games, installed_kiln, needs_kiln, shown, version_of};
 pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]

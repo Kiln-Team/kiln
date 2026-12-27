@@ -102,12 +102,13 @@ pub(crate) fn before_hook() -> Option<&'static dyn BeforeUpdate> {
     BEFORE_UPDATE.get().copied()
 }
 
-/// Going back never puts a version on that was taken down since. `what`: the mod the player sees.
+/// Going back never puts a version on that was taken down since. `name`: the mod the player sees.
 #[doc(hidden)]
-pub fn not_down(down: &dyn Fn(&crate::library::LibraryRef) -> bool, to: &crate::library::LibraryRef, name: &str, how: &str) -> Result<()> {
+pub fn not_down(down: &dyn Fn(&crate::library::LibraryRef) -> bool, to: &crate::library::LibraryRef, name: impl FnOnce() -> String, how: &str) -> Result<()> {
     if !down(to) {
         return Ok(());
     }
+    let name = name();
     let version = &to.version;
     Err(crate::Error::new(crate::ErrorCode::Refused, format!("{name} {version} was taken down since, so Kiln doesn't put it back. {how} Nothing was changed."))
         .with_detail(serde_json::json!({ "reason": "pulled", "name": name, "version": version })))
