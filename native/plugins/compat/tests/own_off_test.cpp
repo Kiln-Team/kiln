@@ -179,6 +179,19 @@ int main() {
         show("greeneye: API 3", v);
         EXPECT(v.found && !v.runs && has(v.reason, "Kiln cannot tell whether") && has(v.reason, "\"enabled\": false"));
 
+        // kiln: a mod.json saved in an ANSI code page (Greeneye's lenient reader takes any bytes): no exception out of
+        // on_ready (a path from invalid UTF-8 throws on Windows), the entry is still answered
+        write(gd / "ansi" / "mod.json", "{\"id\":\"ansi\",\"dll\":\"Caf\xE9.dll\"}");
+        {
+            bool threw = false;
+            try {
+                v = oo::off_entry(client, "ansi", {"ansi"});
+            } catch (...) {
+                threw = true;
+            }
+            EXPECT(!threw && v.found && !v.runs);
+        }
+
         write(gd / "no-dll" / "mod.json", R"({"id":"no-dll"})");
         v = oo::off_entry(client, "no-dll", {"no-dll"});
         EXPECT(v.found && !v.runs && has(v.reason, "missing"));
@@ -266,6 +279,19 @@ int main() {
         EXPECT(has(v.reason, "there is no <game>\\shroudtopia.json"));
         EXPECT(has(v.reason, "move it out of <game>\\mods"));
         EXPECT(!has(v.reason, "; or move"));
+        {
+            oo::FolderScan scan;
+            const std::set<std::string> sizes{want.front().substr(0, want.front().rfind(':'))};
+            auto cached = oo::shroudtopia(game, &scan, &sizes);
+            auto read = cached.read;
+            unsigned reads = 0;
+            cached.read = [&](const fs::path& path, bool dir) { ++reads; return read(path, dir); };
+            EXPECT(oo::off_entry(cached, "minimap", want).runs);
+            EXPECT(oo::off_entry(cached, "another", want).runs);
+            EXPECT(scan.listed && reads == 1);
+            cached.contained = [](const auto&, const auto&) { return false; };
+            EXPECT(!oo::off_entry(cached, "minimap", want).found);
+        }
         fs::remove(mods / "copy-of-minimap.dll");
 
         // review (dev.31.12): the same file name with other bytes is maybe another build, maybe an unrelated DLL of
@@ -273,6 +299,14 @@ int main() {
         write(mods / "minimap.dll", "MZ some other mod that is also called minimap");
         v = oo::off_entry(l, "minimap", want);
         show("shroudtopia: same name, other DLL", v);
+        {
+            oo::FolderScan scan;
+            const std::set<std::string> sizes{want.front().substr(0, want.front().rfind(':'))};
+            const auto cached = oo::shroudtopia(game, &scan, &sizes);
+            EXPECT(oo::off_entry(cached, "minimap", want).maybe);
+            const auto& seen = scan.seen.at(mods / "minimap.dll");
+            EXPECT(seen && seen->keys.empty() && seen->weak_keys.size() == 1);
+        }
         EXPECT(v.found && !v.runs && v.maybe && has(v.reason, "same file name") && has(v.reason, "if that is another build"));
         fs::remove(mods / "minimap.dll");
 

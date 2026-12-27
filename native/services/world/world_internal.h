@@ -246,6 +246,7 @@ KilnResult KILN_CALL unbind_program_world(KilnHandle binding);
 // ---- writes.cpp: tracked writes (kiln.world v3) ----
 bool writes_available();
 void writes_resolve();
+void writes_owner_retire(KilnOwner owner);
 std::vector<std::string> writes_declare(const std::string& who, const std::vector<std::string>& names);  // refused names
 void writes_world_changing();               // a new server world, before g_world names it
 void writes_refuse_list(const std::string& mod, const std::string& why);  // boot: the mod's "writes" was not read
@@ -419,7 +420,7 @@ KilnResult KILN_CALL cast_set_target(uint64_t cast, const KilnVec3* target);
 KilnResult KILN_CALL cast_cancel(uint64_t cast);
 KilnResult KILN_CALL cast_watch(KilnOwner owner, KilnTravelCastFn fn, void* user);
 
-// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 1.0) ----
+// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 0.2.0-dev.33.37) ----
 void relevance_range_resolve();
 void relevance_range_ready();
 void relevance_range_pre();

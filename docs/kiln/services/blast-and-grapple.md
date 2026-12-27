@@ -232,7 +232,7 @@ matching the authority.
 
 ## Moving points
 
-Since 1.0, a server mod can give the player's own grappling hook a point to
+Since mod API 0.2.80 (0.2.0-dev.33.37), a server mod can give the player's own grappling hook a point to
 pull the player towards. See the [example with a flying creature](../modding/blast-and-grapple.md#pull-a-player-up-to-a-flying-creature).
 Making and changing points, and the callbacks, are on the server tick thread in a running world.
 
@@ -266,7 +266,9 @@ not placed yet does not: wait for `Live`.
 - `Range` (30 m) is for starting. A pull may go farther. `Lifetime` runs on the server's game clock, `TimeLeft` reads it.
   `Players` names current sessions, so a new occupant of the same player slot gets no invitation.
 - `ArrivalDistance` (1 m) is how near the feet must come. The whole way the point goes in the step counts, so a fast body
-  needs no larger number.
+  needs no larger number. A point above a creature's back cannot be reached from below, because the body is in the way. Hang it
+  where the way is free, or choose a distance that reaches through the body. On a server a player hung 3.9 m under such a
+  point until the game let go, and with 4.5 m four of four arrived.
 - `GameRope` (true) asks for the game's own rope, see below.
 - The handle has `Position`, `Velocity`, `Live`, `Players`, `Entity`, `TimeLeft` and all its `Options`.
 
@@ -283,20 +285,36 @@ The creature's death alone does not end a pull. While its body is there the pull
 
 The game pulls the player to where the point was when the step began. `AimedAt` is that place, `Target` is where the
 point is now, and `Position` has the feet, or the last known ones on a loss. A body at 24 m/s is up to 1.2 m further on
-after a step of 50 ms. No callback runs into an unloading mod. The next hook update releases a retired line through the
+after a step of 50 ms. To a fast point the pull goes over a place above it, and the last 2 m to the point itself. No callback runs into an unloading mod. The next hook update releases a retired line through the
 game's exit state.
 
 ### How fast a body can be
 
-The game winds up for 0.3 seconds, then pulls at about 30 m/s, on a curve for a while faster. It has no limit of time or
-distance. So a fast body takes a long way, by a simulation of the game's program from about 28 metres:
+The game winds up for 0.3 seconds, then pulls at about 30 m/s. It has no limit of time or
+distance. So a fast body takes a long way. The first two rows were measured on a dedicated server with a test player. The other rows
+come from a simulation of the game's program:
 
 | The body | The player arrives after | that far from where they stood |
 |---|---|---|
-| 24 m/s in a rising turn, coming, crossing or leaving | 2.5, 3.4 or 4.2 s | 45, 75 or 100 m |
-| 24 m/s straight away | 5 s | 150 m |
-| 28 m/s straight away | 8 s | 260 m |
-| 32 m/s straight away | never | |
+| 24 m/s in a rising turn, coming, crossing or leaving (measured) | 2.4, 5.2 or 6.0 s | 46, 129 or 131 m |
+| 24 m/s straight away (measured) | 6.4 s | 173 m |
+| 28 m/s straight away (simulated) | 8 s | 260 m |
+| 32 m/s straight away (simulated) | never | |
+
+All four measured pulls arrived, in two runs of the server with the same values. The simulation had said up to 4.2 seconds for the first
+row and 5 for the second. So plan up to half as much time again as the simulated rows say.
+
+The game's own curve hangs between the place of the throw and the point, and a fast body can
+swing it round so quickly that the game lets go. So Kiln pulls straight as soon as the point is faster than 8 m/s, which is also
+where the game lets go of a moving target of its own. The pull then comes from above, so that the body is not in the way: it goes
+at a place 0.6 m over the point for each metre still to go, at most 4 m over it, and at the point itself for the last 2 m.
+No straight pull was let go, neither in the simulation nor in the two server runs. Before, one of two pulls to the coming body ended early
+with `Cancelled`. If that ever happens the point stays, and the player can throw again.
+
+- A point that stands or moves slowly keeps the game's curve, which goes over edges. A straight pull does not go round
+  anything.
+- When a body takes off with somebody on the line, the pull goes straight from then on, to its end.
+- `Arrived` and `ArrivalDistance` go by the point itself, and so does the game's rope.
 
 Give `Lifetime` and the creature's path room for it, or let the creature slow down while somebody is in `Players`.
 
@@ -331,7 +349,8 @@ The server picks the point closest to the direction of view within a cone (dot p
 from 1.5 m above the feet. Props and doors are outside that sight test. A game target wins. Kiln adds the offer and follows
 it until release, leaving the input, equipment, stamina, animation and movement to the game. A joined player's game gets the
 point, its velocity and the moment of it with each step and works out where it will be when the server gets there: a whole
-round trip ahead, half a second at most. In a rising turn at 24 m/s with 150 ms each way that guess is off by about half a metre.
+round trip ahead, half a second at most. `Velocity` is the speed over the last step, or over the last tenth of a second when the
+server's steps were not equally long, because a body's way and the clock don't match in such a step. In a rising turn at 24 m/s with 150 ms each way that guess is off by about half a metre.
 On that player's screen the point therefore runs ahead of the drawn creature, by about its speed times the round trip.
 
 There is no extra entity or collision. While nobody has a point there is no hook, read, write or message, and with the last
@@ -342,8 +361,8 @@ page as that id and never writes the page. That page has no place in the world, 
 draw no rope to it. For the time of the pull, Kiln writes the point as the place of the player's `HookAttached` target and
 the body as its entity. The game's own program puts the page back whenever it finds it changed, so nothing outlives the line.
 
-**Still to check in game.** Nobody has seen any of this in a running game: whether prediction resolves the page, how
-the prompt and the rope look on each screen, whether the player snaps back on a turn and whether boarding succeeds in play.
-The speeds and times above come from the game's program and a simulation of it. In TestKit, `kiln.Grapple.Body`, `Hold` and
+**Still to check in game.** On a dedicated server a test player was pulled, arrived and got into the seat. Nobody has seen any of
+this on a player's screen: whether prediction resolves the page, how the prompt and the rope look, whether the player snaps back
+on a turn. In TestKit, `kiln.Grapple.Body`, `Hold` and
 `Pull` script body and player positions, and `GrappleLines` shows the harness's host who is on a line. They do not
 simulate the game's physics or draw a rope.

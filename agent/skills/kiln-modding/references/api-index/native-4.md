@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 536 bytes
+### KilnRenderApi — 568 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -70,6 +70,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.mesh_draw` @512 `1.0.0` — 1.0. mesh_draw copies all inputs.
 - kiln_render.h `KilnRenderApi.mesh_read` @520 `1.0.0`
 - kiln_render.h `KilnRenderApi.mesh_material` @528 `1.0.0` — Cook against this model's depth and texture layout.
+- kiln_render.h `KilnRenderApi.texture_photo` @536 `1.0.0` — 1.0.
+- kiln_render.h `KilnRenderApi.terrain_watch` @544 `1.0.0` — 1.0, any thread.
+- kiln_render.h `KilnRenderApi.terrain_read` @552 `1.0.0`
+- kiln_render.h `KilnRenderApi.camera_photo` @560 `1.0.0` — Since 1.0.
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -110,7 +114,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_resource_copies.h — service `kiln.resource_copies`
 ### KilnResourceCopiesApi — 16 bytes
-- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `0.2.80`
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes

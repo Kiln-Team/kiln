@@ -302,7 +302,14 @@ internal static class UpgradeStations
 
     // ---- the window (Kiln clients) ----
 
-    private sealed record Session(uint Token, EntityId Station, Station S, long Until, HashSet<(uint Entity, ulong Serial)> Offered);
+    private sealed record Session(uint Token, EntityId Station, Station S, long Until, HashSet<(uint Entity, ulong Serial)> Offered,
+        long World, EntityRef PlayerBody, EntityRef StationBody);
+
+    private static EntityRef Body(EntityId entity)
+    {
+        try { return EntityRef.Of(entity); }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return EntityRef.None; }
+    }
 
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, Session> Sessions = new();
@@ -310,6 +317,9 @@ internal static class UpgradeStations
     /// <summary>Prices every piece of gear <paramref name="player"/> carries with a dry run and sends the window.</summary>
     internal static async Task OpenMenu(EntityId player, EntityId station, Station s)
     {
+        var world = Lifecycle.ServerSession;
+        var playerBody = Body(player);
+        var stationBody = Body(station);
         var refs = new List<ItemInstanceRef>();
         foreach (var slot in SlotsOf(player))
             if (slot is { IsGear: true, Ref.IsNone: false } && !refs.Contains(slot.Ref))
@@ -332,7 +342,10 @@ internal static class UpgradeStations
                 string.Join(", ", r.Paid.Select(p => $"{p.Value} x {NameOf(p.Key)}")), can ? "" : Describe(r, NameOf)));
         }
         var token = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
-        lock (Gate) Sessions[player.Value] = new Session(token, station, s, Clock() + (long)MenuLife.TotalMilliseconds, offered);
+        if (world != Lifecycle.ServerSession || playerBody.HasSerial && Body(player) != playerBody ||
+            stationBody.HasSerial && Body(station) != stationBody) return;
+        var session = new Session(token, station, s, Clock() + (long)MenuLife.TotalMilliseconds, offered, world, playerBody, stationBody);
+        lock (Gate) Sessions[player.Value] = session;
         SendMenu(player, new UpgradeMenu(token, s.Title, rows.ToArray()));
     }
 
@@ -342,9 +355,22 @@ internal static class UpgradeStations
 
     private static async Task<UpgradeResult?> PickCore(EntityId player, UpgradePick m)
     {
+        // always answered: the window waits on "Upgrading..." until the server says something (a use logs the same way)
+        try { return await PickChecked(player, m); }
+        catch (Exception e)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: the pick of {player} failed: {e.Message}");
+            Tell(player, "Check your item before using the station again.", false);
+            return null;
+        }
+    }
+
+    private static async Task<UpgradeResult?> PickChecked(EntityId player, UpgradePick m)
+    {
         Session? ses;
         lock (Gate) ses = Sessions.GetValueOrDefault(player.Value);
-        if (ses == null || ses.Token != m.Token || Clock() > ses.Until)
+        if (ses == null || ses.Token != m.Token || Clock() > ses.Until || ses.World != Lifecycle.ServerSession ||
+            ses.PlayerBody.HasSerial && Body(player) != ses.PlayerBody || ses.StationBody.HasSerial && Body(ses.Station) != ses.StationBody)
         {
             Tell(player, "That upgrade window has closed: use the station again.", false);
             return null;
@@ -352,6 +378,7 @@ internal static class UpgradeStations
         if (!ses.Offered.Contains((m.Entity, m.Serial)))
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: {player} picked {m.Entity}#{m.Serial}, which the window did not offer: ignored");
+            Tell(player, "That item can't be upgraded here now.", false);
             return null;
         }
         if (!Near(player, ses.Station, ses.S.Range))
@@ -366,8 +393,16 @@ internal static class UpgradeStations
             Tell(player, "That item is no longer in your inventory.", false);
             return null;
         }
+        // A second pick can already be in the inbox, even if sending the next menu fails.
+        lock (Gate) Sessions.Remove(player.Value);
         var r = await Run(player, item, ses.S);
-        if (r != null && CanChoose(player) && Near(player, ses.Station, ses.S.Range)) await OpenMenu(player, ses.Station, ses.S);
+        // Run already sent the result. A later menu failure must not tell the player the upgrade failed.
+        try
+        {
+            if (r != null && ses.World == Lifecycle.ServerSession && CanChoose(player) && Near(player, ses.Station, ses.S.Range))
+                await OpenMenu(player, ses.Station, ses.S);
+        }
+        catch (Exception e) { BlocksBridge.Log(LogLevel.Warn, $"blocks: could not refresh the upgrade window for {player}. {e.Message}"); }
         return r;
     }
 
@@ -421,11 +456,12 @@ internal static class UpgradeStations
         lock (Gate) _tick ??= ServiceTick.Add("kiln.blocks upgrade stations", static (in TickInfo _) => Pump());
     }
 
-    internal static void Enqueue(EntityId player, UpgradePick m)
+    internal static bool Enqueue(EntityId player, UpgradePick m)
     {
-        if (player.IsNone || Inbox.Count > 256) return;
+        if (player.IsNone || Inbox.Count > 256) return false;
         Inbox.Enqueue((player, m));
         EnsureTick();
+        return true;
     }
 
     private static void Pump()
@@ -569,14 +605,11 @@ internal static class UpgradeNet
     }
 
     /// <summary>The client's pick: to the server, or to this process's own server half when it hosts.</summary>
-    internal static void SendPick(UpgradePick p)
+    internal static bool SendPick(UpgradePick p)
     {
         if (Client.Available && Client.IsHosting && Client.HasLocalPlayer)
-        {
-            UpgradeStations.Enqueue(Client.LocalPlayer, p);
-            return;
-        }
-        _channel?.SendToServer(p);
+            return UpgradeStations.Enqueue(Client.LocalPlayer, p);
+        return _channel?.SendToServer(p) == true;
     }
 }
 
@@ -590,6 +623,8 @@ internal static class UpgradeWindow
 
     internal static void Toast(UpgradeNotice n)
     {
+        // the server answered the pick: the buttons work again (a refusal sends no new window)
+        lock (Gate) _waiting = false;
         if (Ui.Available) Hud.Toast(n.Text, n.Ok ? ToastKind.Info : ToastKind.Warning, 6);
     }
 
@@ -620,10 +655,44 @@ internal static class UpgradeWindow
 
     private static string RarityName(byte r) => Enum.IsDefined(typeof(ItemRarity), (int)r) ? ((ItemRarity)r).ToString() : r.ToString();
 
+    private static long _sentAt;
+
+    internal static void Submit(UpgradePick pick, Func<UpgradePick, bool> send)
+    {
+        lock (Gate)
+        {
+            _sentAt = Environment.TickCount64;
+            _waiting = true;
+        }
+        try { if (send(pick)) return; }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: could not send upgrade request. {e.Message}");
+        }
+        Toast(new UpgradeNotice("Could not send the upgrade request. Use the station again.", false));
+    }
+
+    internal static bool ExpireWait(long now)
+    {
+        lock (Gate)
+        {
+            if (!_waiting || now - _sentAt < UpgradeStations.MenuLife.TotalMilliseconds) return false;
+            _waiting = false;
+            _menu = null;
+            return true;
+        }
+    }
+
     private static void Draw(UiDraw d)
     {
         UpgradeMenu? m;
         bool waiting;
+        if (ExpireWait(Environment.TickCount64))
+        {
+            Toast(new UpgradeNotice("No answer from the server. Check your gear and use the station again.", false));
+            lock (Gate) if (_window != null) _window.Open = false;
+            return;
+        }
         lock (Gate) (m, waiting) = (_menu, _waiting);
         if (m == null) return;
         if (m.Title.Length > 0) d.Separator(m.Title);
@@ -637,8 +706,7 @@ internal static class UpgradeWindow
                 d.TextDisabled((r.Cost.Length > 0 ? r.Cost : "free") + (r.Chance < 1 ? $", {r.Chance:0%} chance" : ""));
                 if (!waiting && d.Button($"Upgrade##kiln-upgrade-{i}"))
                 {
-                    lock (Gate) _waiting = true;
-                    UpgradeNet.SendPick(new UpgradePick(m.Token, r.Entity, r.Serial, r.Item));
+                    Submit(new UpgradePick(m.Token, r.Entity, r.Serial, r.Item), UpgradeNet.SendPick);
                 }
             }
             else d.TextWrapped(r.Note);

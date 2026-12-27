@@ -342,9 +342,13 @@ static void test_move(const uint8_t known[16]) {
     check(core_move(a, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT && core_move(a, &nan, nullptr) == KILN_ERR_INVALID_ARGUMENT,
           "move: no position, or not finite: refused");
     for (double coordinate : {2147483648.0, -2147483649.0, 1e300}) {
-        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}})
+        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}}) {
             check(core_move(a, &invalid, nullptr) == KILN_ERR_INVALID_ARGUMENT,
                   "move: a finite position outside signed 32.32 is refused before conversion");
+            auto bad = q;
+            bad.position = invalid;
+            check(!core_play(1, &bad), "play: the same out-of-range position is refused");
+        }
     }
     check(info(a).position.x == to3.x && info(a).position.y == to3.y && info(a).position.z == to3.z,
           "move: a refused position leaves the live effect unchanged");
@@ -868,6 +872,24 @@ static void test_resend(const uint8_t known2[16]) {
     ticks(1);
     check(sim_params_applied() == before_c + 2 && sim_instance_block(info(c).instance, game) && colour_at(game, 8, blue),
           "re-send: the new instance has the start block's value, and only a's later values are sent");
+
+    // a value set in the step of a soft stop still reaches the instance: its sprites live out their time with it
+    auto p4 = at(known2, -1);
+    const KilnVfx d = core_play(1, &p4);
+    ticks(1);
+    const float d0 = 0.f;
+    const uint64_t before_soft = sim_params_applied();
+    check(core_set_param(d, duration, kFloat, &d0, 4) == KILN_OK && core_stop(d, 0) == KILN_OK, "stop: a set and a soft stop in one step");
+    ticks(1);
+    check(sim_params_applied() == before_soft + 1 && info(d).state == KILN_VFX_STOPPED, "stop: the value of that step was sent, then the stop");
+    auto p5 = at(known2, -1);
+    const KilnVfx hard = core_play(1, &p5);
+    ticks(1);
+    const uint64_t before_hard = sim_params_applied();
+    core_set_param(hard, duration, kFloat, &d0, 4);
+    core_stop(hard, 1);
+    ticks(1);
+    check(sim_params_applied() == before_hard && info(hard).state == KILN_VFX_STOPPED, "stop: an immediate stop sends nothing more");
 
     // a stopped effect forgets its later values
     core_stop(a, 1);
@@ -1736,6 +1758,13 @@ int main(int argc, char** argv) {
     test_decal_effects(known, known2, built);
     test_data_store(built);
 
+    // kiln: a client world replaced without a STOPPING (the core's "the previous one stopped without a destroy event")
+    // ends the old world's handles at the next STARTED, as its STOPPING would have
+    check(!core_client_world_ends(KILN_WORLD_STARTED), "world events: the first client world starting ends nothing");
+    check(core_client_world_ends(KILN_WORLD_STARTED), "world events: a second STARTED without a STOPPING ends the world before");
+    check(core_client_world_ends(KILN_WORLD_STOPPING), "world events: STOPPING ends the world");
+    check(!core_client_world_ends(KILN_WORLD_STARTED), "world events: STARTED after a STOPPING ends nothing more");
+    check(core_client_world_ends(KILN_WORLD_STOPPING), "world events: the next STOPPING ends the world");
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

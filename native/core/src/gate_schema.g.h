@@ -1165,6 +1165,9 @@ inline constexpr KilnGateFieldDesc kLocalCameraFields[] = {
     {{"clip", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"level", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalCameraFieldCount = sizeof(kLocalCameraFields) / sizeof(kLocalCameraFields[0]);
 // localCamera's actions (kiln::gate::actions::Table; field kLocalCameraField<Name>, table index kLocalCameraAct<Name>)
@@ -1194,12 +1197,32 @@ inline constexpr KilnGateActionArg kLocalCameraClipArgs[] = {
     {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Optional vertical field of view in degrees.", 43}},
     {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease must have a higher priority to take over.", 59}},
 };
+inline constexpr uint32_t kLocalCameraFieldLevel = 10;
+inline constexpr uint32_t kLocalCameraActLevel = 3;
+inline constexpr KilnGateActionArg kLocalCameraLevelArgs[] = {
+    {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"Length of the local lease in milliseconds.", 42}},
+    {{"cutAbove", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Hide the scene above this world height in metres.", 49}},
+    {{"cutPointX", 9}, KILN_GATE_ARG_NUMBER, 0u, -1.7976931348623157e+308, 1.7976931348623157e+308, {nullptr, 0}, {"World X where cutAbove is given, in metres. Set both point coordinates and both rises with the height.", 102}},
+    {{"cutPointZ", 9}, KILN_GATE_ARG_NUMBER, 0u, -1.7976931348623157e+308, 1.7976931348623157e+308, {nullptr, 0}, {"World Z where cutAbove is given, in metres.", 43}},
+    {{"cutRiseX", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Metres the cut rises per metre east.", 36}},
+    {{"cutRiseZ", 8}, KILN_GATE_ARG_NUMBER, 0u, -3.4028234663852886e+38, 3.4028234663852886e+38, {nullptr, 0}, {"Metres the cut rises per metre south.", 37}},
+    {{"detailX", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World X of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailY", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Y of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailZ", 7}, KILN_GATE_ARG_NUMBER, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"World Z of the terrain detail centre in metres. Set all three coordinates together.", 83}},
+    {{"detailRadius", 12}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Minimum full-detail radius in metres. Requires a centre and a positive distance.", 80}},
+    {{"near", 4}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Positive near distance for frames without a cut. Set both clip distances together.", 82}},
+    {{"far", 3}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Far distance in metres. Must exceed the near distance.", 54}},
+    {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Vertical field of view in degrees.", 34}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease needs a higher priority.", 42}},
+};
 inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
     {sizeof(KilnGateActionDesc), 7, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 8, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 9, {"clip", 4}, {"Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.", 159}, {"{\"lease\":\"int\"}", 15}, kLocalCameraClipArgs, 5u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 10, {"level", 5}, {"Cut the local view along a horizontal or sloping plane, move terrain detail or do both. Accepts optional clip distances.", 120}, {"{\"lease\":\"int\"}", 15}, kLocalCameraLevelArgs, 14u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);
@@ -1314,7 +1337,7 @@ inline constexpr uint32_t kLocalPlayerFieldInput = 9;
 inline constexpr uint32_t kLocalPlayerActInput = 1;
 inline constexpr KilnGateActionArg kLocalPlayerInputArgs[] = {
     {{"step", 4}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"press,hold,release,select,selectAmmo", 36}, {"What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample), selectAmmo (the ammunition's selection input for one sample: the spell of the staff in hand, the arrow of a bow, the bait of a fishing rod, the material of a building item). Needed: a request without it is refused (gate:range).", 441}},
-    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,glide,secondaryButton", 98}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input. secondaryButton is the right mouse button (or the controller's aim trigger) as itself, whatever is in hand (since 1.0).", 379}},
+    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,secondaryButton,glide", 98}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input. secondaryButton is the right mouse button (or the controller's aim trigger) as itself, whatever is in hand (since 0.2.0-dev.33.37).", 391}},
     {{"samples", 7}, KILN_GATE_ARG_INT, 0u, 1.0, 36000.0, {nullptr, 0}, {"Press: the samples the action stays down (absent: 1; 36000 is about 10 minutes at 60 a second). Only for press.", 111}},
     {{"directionX", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick while the action is down, x (-1 left .. 1 right, from the camera). With directionY: both or neither (row client.game_input_stick).", 164}},
     {{"directionY", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick's y (-1 back .. 1 forward). With directionX.", 78}},

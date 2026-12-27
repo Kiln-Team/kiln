@@ -1462,7 +1462,7 @@ void review_tests() {
         xfer_end_owner(92); xfer_end_owner(93);
     }
 
-    for (int mode : {0, 1, 2}) {
+    for (int mode : {0, 1, 2, 3}) {
         BlockingCallback block{CreateEventW(nullptr, TRUE, FALSE, nullptr), CreateEventW(nullptr, TRUE, FALSE, nullptr)};
         HANDLE ended = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         HANDLE cancel_started = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1471,17 +1471,29 @@ void review_tests() {
         fill_for_transfer();
         std::thread invoke([&] { call_qs(B, A, tx, result); });
         check(WaitForSingleObject(block.entered, 2000) == WAIT_OBJECT_0, "review: the callback entered before cancellation");
-        std::thread cancel([&] { SetEvent(cancel_started); if (mode) xfer_end_owner(94); else xfer_end(handle); SetEvent(ended); });
+        std::thread cancel([&] {
+            SetEvent(cancel_started);
+            if (mode == 3) kiln::retire::mark(94);
+            if (mode) xfer_end_owner(94, mode != 3);
+            else xfer_end(handle);
+            SetEvent(ended);
+        });
         check(WaitForSingleObject(cancel_started, 2000) == WAIT_OBJECT_0, "review: cancellation starts while the callback is blocked");
-        const bool drained = WaitForSingleObject(ended, 50) == WAIT_TIMEOUT;
+        const bool as_expected = mode == 3 ? WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0
+                                           : WaitForSingleObject(ended, 50) == WAIT_TIMEOUT;
         SetEvent(block.release);
         invoke.join(); cancel.join();
-        check(drained && WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0, mode == 0
+        check(as_expected && WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0, mode == 3
+            ? "review: retirement closes the registry without waiting for the blocked handler"
+            : mode == 0
             ? "review: external transfer_end drains an already-running callback before returning"
             : mode == 1 ? "review: external end_owner drains an already-running callback before returning"
             : "review: external end_owner also drains a callback already invalidated by reentrant self-cancellation");
         CloseHandle(block.entered); CloseHandle(block.release); CloseHandle(ended); CloseHandle(cancel_started);
     }
+
+    check(xfer_add_handler(94, &blocking_handler, nullptr, &handle) == KILN_ERR_REVOKED,
+          "review: a retired transfer owner cannot register again");
 
     check(xfer_add_reporter(95, &on_report, nullptr, &handle) == KILN_OK, "review: dry-run reporter registers");
     uint64_t dry_handler = 0;
@@ -1800,6 +1812,12 @@ void replace_test() {
     r = run(SWORD, KILN_SLOT_ID(A, 4), 55, KILN_ITEMS_DRY_RUN);
     check(r.status == KILN_ITEMS_DONE && item_at(A, 4) == SWORD && pide_at(A, 4) == 55,
           "replace: a dry run in a full inventory says it would work (the freed slot) and changes nothing");
+    const auto next = g_next_pide;
+    g_next_pide = UINT32_MAX;  // committed cell with the game's no-entity value
+    r = run(SWORD, KILN_SLOT_ID(A, 4), 55, 0);
+    check(r.status == KILN_ITEMS_DONE && r.change_count == 1 && !r.changes[0].pide && !r.changes[0].reserved,
+          "give: a committed slot with no entity reports neither an item entity nor a stamp");
+    g_next_pide = next;
 
     // Review (gem wave G4): a re-creation destroys the old item entity, so it never touches gear that is worn or held
     // (the player may have equipped or picked it up after Gems.AddSocket read it) nor gear with a gem slot (a gem in it
@@ -2473,6 +2491,23 @@ void checked_take_test() {
     r = take(0, WOOD, 1, 0, CHECKED);
     check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2 && g_trace == "ir",
           "checked take: the no-entity sentinel never reads a gear gem slot");
+    // a plain exact-slot take (item costs, Items.TakeSlot) reads the sentinel the same way: the whole stack can be taken
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 5, 0, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 0 && r.change_count == 1 && r.changes[0].pide == 0,
+          "plain exact-slot take: a stack with the no-entity sentinel is a plain stack, all five can be taken (its change row names no item entity)");
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 3, 0, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2,
+          "plain exact-slot take: a part of such a stack can be taken");
+    // a request that names the sentinel as its item entity means a plain stack: gear in the slot is still SlotChanged
+    r = take(0, WOOD, 1, 0xFFFFFFFFu, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 1, "plain exact-slot take: the sentinel as the request's item entity takes a plain stack");
+    gear(4, 5300, false);
+    r = take(4, SWORD, 1, 0xFFFFFFFFu, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 4) == SWORD && g_ops.empty(),
+          "plain exact-slot take: the sentinel as the request's item entity never takes gear");
+    put(A, 4, 0, 0);
     put(A, 0, WOOD, 5);
     // the exact-slot checks are unchanged
     r = take(5, SWORD, 1, 5999, CHECKED);
@@ -5262,7 +5297,19 @@ void received_test() {
     received_deliver();
 
     // 11. owners going away end their listeners; with none left nothing is queued
+    kiln::retire::mark(43);
+    HANDLE closed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread retire;
+    {
+        std::lock_guard held(rcv::g_deliver_mu);
+        retire = std::thread([&] { received_cancel_owner(43, false); SetEvent(closed); });
+        check(WaitForSingleObject(closed, 2000) == WAIT_OBJECT_0, "received: retirement does not wait for delivery");
+    }
+    retire.join();
+    CloseHandle(closed);
     received_cancel_owner(43);
+    check(kReceivedTable.listen(43, &rx_listener2, nullptr, &second) == KILN_ERR_REVOKED,
+          "received: a retired owner cannot register again");
     st = KilnItemsReceivedStatus{};
     st.size = sizeof st;
     check(kReceivedTable.status(&st) == KILN_OK && st.listeners == 0, "received: cancel_owner ends the owner's listeners");

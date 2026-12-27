@@ -38,6 +38,8 @@
 #include "refs.h"
 #if KC_GAMEDATA
 #include "gamedata.h"
+#include "gamedata_buff_capture.h"
+#include "gamedata_buff_slots.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
 #include "resource_rules.h"
@@ -410,6 +412,9 @@ void probe_owners() {
 #endif
             std::string err;
             store_flush(&err);
+#if KC_GAMEDATA
+            gd::buffs_sync();
+#endif
             g_modified_stale = true;
         }
         {
@@ -1219,6 +1224,9 @@ uint32_t revert_owner_locked(KilnOwner owner) {
 #endif
     std::string err;
     store_flush(&err);
+#if KC_GAMEDATA
+    gd::buffs_sync();
+#endif
     g_modified_stale = true;
     return n;
 }
@@ -1721,6 +1729,8 @@ void KILN_CALL registry_ready(void*) {
     gd::template_room::arm(g_api, g_owner);  // over the span arena's two hooks
     gd::template_flags::arm(g_api, g_owner);
     gd::clones_sequence_room_switch(gd::template_room::expanded_room());  // one player switch for both rooms
+    gd::buff_slots::arm(g_api, g_owner);  // reads template_room::expanded_room()
+    gd::buff_capture::arm(g_api, g_owner);
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
@@ -1749,12 +1759,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
+    gd::buff_capture::slot_copy_fn().store(&store_slot_copy, std::memory_order_release);
+    gd::buff_capture::buff_revision_fn().store(&store_buff_revision, std::memory_order_release);
     gd_boot();  // registers kiln.gamedata (available or not)
     // kiln.internal.resource_rules: Kiln.Api's field edits and the Gate's asset copies composed with the data rules; without it they
     // keep their earlier paths (a copy of the served bytes)
     if (const KilnResult rc = api->register_service(owner, KilnStr{KILN_RESOURCE_RULES_SERVICE, sizeof(KILN_RESOURCE_RULES_SERVICE) - 1}, rr::table());
         rc != KILN_OK)
         LOGW("kiln.internal.resource_rules could not be registered (rc %d): field edits keep the rules' values of the moment they are made", rc);
+    gd::buff_slots::boot();  // registers kiln.internal.buff_room v1 (always present, reports active/reason)
 #endif
     // bind of a boot generation's content part (no definitions are read here either way); kiln.content without its registries takes none
     // kiln.stationmenus (menulayout.cpp): station menu layouts, stored on every side (a dedicated server too), drawn by a client's menu hook

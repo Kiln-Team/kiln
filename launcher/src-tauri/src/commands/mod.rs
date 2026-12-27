@@ -12,6 +12,7 @@ pub mod config;
 // Settings' ShroudForge card
 pub mod sfi_backend;
 pub mod launch;
+pub mod memory;
 pub mod logs;
 pub mod registry;
 pub mod saves;
@@ -209,6 +210,7 @@ pub const NAMES: &[&str] = &[
     "rented_add",
     "rented_update",
     "rented_get",
+    "rented_open_panel",
     "rented_secret",
     "rented_trust",
     "rented_status",
@@ -514,6 +516,8 @@ pub const NAMES: &[&str] = &[
     "mcp_status",
     "mcp_rotate",
     "mcp_confirm_answer",
+    "memory_notice_get",
+    "memory_notice_ack",
 ];
 
 #[cfg(test)]

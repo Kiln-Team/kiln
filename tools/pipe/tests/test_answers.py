@@ -58,7 +58,7 @@ class Answers(Several):
             now[0] -= 1
             return {"verdict": "PASS", "wall_s": 0.2, "message": "", "outputs": [], "log": None}
         sent = []
-        machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
+        machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True, memory=lambda: (4.0, False))
         engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event(), asks=lambda step: held[0],
                                  _no_try=lambda t, view, ram, message, verdict: {"verdict": verdict, "wall_s": 0.0, "message": message, "log": None, "outputs": []})
         line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
@@ -107,7 +107,7 @@ class Answers(Several):
                     self.assertIn(text, self.said(m))
                 self.assertNotIn("Traceback", self.said(m))
                 self.assertLessEqual({r["machine"] for r in self.made(m).values()}, {m, "m0"}, "header and prog are the first machine's")
-                self.door.cut("")
+                self.door.another_run()
 
     def test_a_helper_that_is_being_ended_says_nothing_red(self):
         """Its job ends: the step gets its signal a moment before the helper does."""

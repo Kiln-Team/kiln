@@ -334,6 +334,9 @@ inline CapRow upload_capability_row(const Backend& b) {
 }
 
 struct Texture {
+    KilnRenderPhoto photo{};
+    std::shared_ptr<KilnCameraPhoto> camera;
+    bool borrowed() const { return photo.state == KILN_PHOTO_SETTLING || photo.state == KILN_PHOTO_RECORDED; }
     KilnHandle handle = 0, image = 0;  // image: its kiln.ui image record (the draws' handle)
     KilnOwner owner = 0;
     uint32_t session = 0;              // the client world it was made in (0: none)
@@ -493,6 +496,7 @@ class Core {
         t.world_pending = false;
         drop_taken(t);
         t.queued = t.shown = {};
+        if (t.camera) t.camera->picture = {};
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
         if (t.image) by_image_.erase(t.image);
@@ -573,6 +577,10 @@ public:
         auto it = t_.find(handle);
         if (it == t_.end()) return KILN_ERR_NOT_FOUND;
         Texture& t = it->second;
+        if (t.borrowed()) {
+            t.refusal = KILN_RENDER_TEXTURE_PHOTO_BUSY;
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (r->flags & KILN_RENDER_CAPTURE_STOP) {
             t.pending = t.repeat = false;
             t.refusal = KILN_RENDER_TEXTURE_OK;
@@ -619,6 +627,10 @@ public:
     // live, or no upload here (reason and detail say why).
     KilnResult can_set(KilnHandle handle, uint32_t flags, const Backend& b, uint32_t* w = nullptr, uint32_t* h = nullptr) {
         if (flags & ~kKnownSetFlags) return KILN_ERR_INVALID_ARGUMENT;
+        if (auto* t = find(handle); t && t->borrowed()) {
+            t->refusal = KILN_RENDER_TEXTURE_PHOTO_BUSY;
+            return KILN_ERR_UNAVAILABLE;
+        }
         auto it = t_.find(handle);
         if (it == t_.end()) return KILN_ERR_NOT_FOUND;
         Texture& t = it->second;
@@ -731,6 +743,7 @@ public:
             t.second_image = t.shown.levels == t.taken.levels;
             t.capture_buffer = false;
             t.shown = std::exchange(t.taken, {});
+            if (t.camera) t.camera->picture = {};
             t.staged = false;
             t.state = KILN_RENDER_TEXTURE_READY;
             t.reason = KILN_RENDER_TEXTURE_OK;
@@ -761,21 +774,22 @@ public:
     // turn in the same budget (1.0), once their bytes are in a staging buffer. The second's budget is first come, first
     // served: while the oldest waiting one does not fit it, no younger one goes (else a stream of small repeating
     // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
-    std::vector<Job> plan(uint64_t now) { return plan_kind(now, false); }
+    std::vector<Job> plan(uint64_t now, KilnHandle photo = 0) { return plan_kind(now, false, photo); }
     // The world captures to record in the game's frame now (the scene tap's executor link): the same budget, shared
     // with the overlay's captures and uploads (the second's window), and the per-call limits. A texture whose last
     // world copy is not published yet waits (one copy per texture between two presents: a second upscaler pass in the
     // same game frame copies nothing). An upload is never a world job.
-    std::vector<Job> plan_world(uint64_t now) { return plan_kind(now, true); }
+    std::vector<Job> plan_world(uint64_t now, KilnHandle photo = 0) { return plan_kind(now, true, photo); }
 
 private:
-    std::vector<Job> plan_kind(uint64_t now, bool world) {
+    std::vector<Job> plan_kind(uint64_t now, bool world, KilnHandle photo) {
         // a world copy on its way shows first: its frame and this one would both change what the texture draws
         const auto upload = [&](const Texture& t) { return !world && t.staged && !t.set_recorded && !t.world_pending; };
         std::vector<Texture*> due;
         for (auto& [h, t] : t_) {
             if (!t.live() || t.due_ms > now) continue;
-            const bool capture = t.pending && t.world == world && !t.recorded && !t.world_pending;
+            const bool capture = t.pending && t.world == world && !t.recorded && !t.world_pending &&
+                                 (!photo || (world && t.handle == photo));
             if (capture || upload(t)) due.push_back(&t);
         }
         std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
@@ -818,11 +832,19 @@ public:
     // before that present is published (that frame waited for the game's present, so the copy ran before it on the GPU,
     // and frames after it sample the new picture; read-back pixels count once `serial` completed). Not submitted: they
     // wait for the next frame.
-    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted) {
+    template<class Claim>
+    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted, Claim claim) {
         std::vector<Published> out;
         if (!submitted) return out;
         for (auto& [h, t] : t_) {
             if (!t.world_pending || !t.live() || t.world_presents >= presents) continue;
+            if (t.camera) {
+                // Allocate before claiming. Everything after a winning claim is
+                // committed under the same texture lock, without a retry.
+                if (t.borrowed()) out.reserve(t_.size());
+                if (!claim(t)) continue;
+                t.camera->picture = {};
+            }
             t.world_pending = false;
             ++t.captures;
             t.frame = presents;
@@ -839,6 +861,9 @@ public:
             out.push_back({h, t.gpu});
         }
         return out;
+    }
+    std::vector<Published> world_publish(uint64_t serial, uint64_t presents, bool submitted) {
+        return world_publish(serial, presents, submitted, [](Texture&) { return true; });
     }
     // World copies recorded but not published (an overlay frame must be drawn to publish them).
     bool world_unpublished() const {
@@ -935,6 +960,7 @@ public:
                 continue;
             }
             ++t.captures;
+            if (t.camera) t.camera->picture = {};
             t.capture_buffer = t.recorded_pixels || (!t.last_world && t.recorded_format == t.format &&
                                t.recorded_colorspace == t.colorspace && t.capture_buffer);
             t.last_world = false;

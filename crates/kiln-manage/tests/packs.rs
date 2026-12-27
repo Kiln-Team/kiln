@@ -522,6 +522,120 @@ fn an_update_that_fails_while_writing_is_rolled_back() {
 }
 
 #[test]
+fn review_move_refused_undo_preserves_every_live_file() {
+    let mut failures = Vec::new();
+    for case in ["lock", "missing", "live", "wrong-pack", "format", "base", "profile"] {
+        let t = tmp(&format!("undo-{case}"));
+        let (dirs, ip, v2) = installed_and_v2(&t);
+        let up = UpdateRequest { profile: ip.clone(), source: ModpackSource::Path { path: v2.file, sha256: None }, consent: true,
+            allow_http: false, optional: BTreeMap::new(), resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: vec![] };
+        pack::update(&dirs, &up, &mut NoProgress).unwrap();
+        let profile = dirs.profile(&ip);
+        let pd = profile.join(pack::INSTANCE_DIR);
+        let undo = pd.join("undo");
+        let live = pd.join(pack::INSTANCE_FILE);
+        let copy = undo.join(pack::INSTANCE_FILE);
+        match case {
+            "lock" => {
+                let lock = dirs.root.join("quick.lock");
+                let _ = std::fs::remove_file(&lock);
+                std::fs::create_dir(&lock).unwrap();
+            }
+            "missing" => std::fs::remove_file(&live).unwrap(),
+            "live" => std::fs::write(&live, b"{").unwrap(),
+            "base" => std::fs::remove_dir_all(undo.join("base")).unwrap(),
+            _ => {
+                let path = if case == "profile" { undo.join(profile::META) } else { copy.clone() };
+                let mut record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                match case {
+                    "wrong-pack" => record["pack"] = "another".into(),
+                    "format" => record["format"] = 999.into(),
+                    _ => record["id"] = "another".into(),
+                }
+                std::fs::write(path, record.to_string()).unwrap();
+            }
+        }
+        let files = || [profile.join(profile::META), profile.join("config/alpha.json"), pd.join("base").join(modpack::MANIFEST),
+            live.clone(), copy.clone()].map(|p| std::fs::read(p).ok());
+        let before = files();
+        if pack::undo(&dirs, &ip).is_ok() || files() != before {
+            failures.push(case);
+        }
+    }
+    assert!(failures.is_empty(), "accepted an unusable record or changed files on refusal: {failures:?}");
+}
+
+/// A record another version wrote (its own fields, its own layout) goes back as it was, while the player's "Manage it
+/// myself" has not changed.
+#[test]
+fn review_move_undo_puts_the_record_back_byte_for_byte() {
+    let t = tmp("undo-bytes");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    pack::update(&dirs, &update_of(&ip, &v2.file), &mut NoProgress).unwrap();
+    let pd = dirs.profile(&ip).join(pack::INSTANCE_DIR);
+    let copy = pd.join("undo").join(pack::INSTANCE_FILE);
+    let mut snapshot: serde_json::Value = serde_json::from_slice(&std::fs::read(&copy).unwrap()).unwrap();
+    snapshot["extra"] = true.into();
+    let legacy = format!("\u{feff}{snapshot}\n");
+    std::fs::write(&copy, &legacy).unwrap();
+    pack::undo(&dirs, &ip).unwrap();
+    assert_eq!(std::fs::read_to_string(pd.join(pack::INSTANCE_FILE)).unwrap(), legacy);
+    assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.0.0");
+}
+
+/// "Manage it myself" pressed while a pack update downloads and checks the pack: the update writes the instance at its
+/// end and keeps the player's choice, not the managed set it read before its download.
+#[test]
+fn manage_it_myself_pressed_during_an_update_stays() {
+    struct Toggle<'a> {
+        dirs: &'a DataDirs,
+        ip: &'a str,
+        done: bool,
+    }
+    impl kiln_manage::task::Progress for Toggle<'_> {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn stage(&mut self, id: &str) {
+            if id == "check" && !self.done {
+                self.done = true;
+                pack::set_managed(self.dirs, self.ip, kiln_manage::manifest::ModKind::Kiln, "alpha", true).unwrap();
+            }
+        }
+    }
+    let t = tmp("up-managed");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let mut toggle = Toggle { dirs: &dirs, ip: &ip, done: false };
+    pack::update(&dirs, &update_of(&ip, &v2.file), &mut toggle).unwrap();
+    assert!(toggle.done, "the update has a check stage");
+    let inst = pack::instance(&dirs, &ip).unwrap().unwrap();
+    assert_eq!(inst.version, "1.1.0");
+    assert!(inst.managed.contains("kiln/alpha"), "{:?}", inst.managed);
+}
+
+#[test]
+fn review_undo_leaves_the_live_record_when_its_copy_is_broken() {
+    let t = tmp("undo-record");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    pack::update(&dirs, &update_of(&ip, &v2.file), &mut NoProgress).unwrap();
+    pack::set_managed(&dirs, &ip, kiln_manage::manifest::ModKind::Kiln, "alpha", true).unwrap();
+    let pd = dirs.profile(&ip).join(pack::INSTANCE_DIR);
+    let before = std::fs::read(pd.join(pack::INSTANCE_FILE)).unwrap();
+    let copy = pd.join("undo").join(pack::INSTANCE_FILE);
+    let original = std::fs::read(&copy).unwrap();
+    std::fs::write(&copy, b"{").unwrap();
+    assert!(pack::undo(&dirs, &ip).is_err());
+    assert_eq!(std::fs::read(pd.join(pack::INSTANCE_FILE)).unwrap(), before);
+    let mut snapshot: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    snapshot["extra"] = true.into();
+    std::fs::write(&copy, snapshot.to_string()).unwrap();
+    pack::undo(&dirs, &ip).unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(pd.join(pack::INSTANCE_FILE)).unwrap()).unwrap();
+    assert_eq!(kept["extra"], true);
+    let restored = pack::instance(&dirs, &ip).unwrap().unwrap();
+    assert!(restored.managed.contains("kiln/alpha"));
+    assert_eq!(restored.version, "1.0.0");
+}
+
+#[test]
 fn per_mod_archives_are_the_same_bytes_on_every_pc() {
     use std::io::Read;
     let t = tmp("modzip");
@@ -1833,7 +1947,7 @@ fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() 
     let (dirs, ip, v2) = installed_and_v2(&t);
     let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
     // put together by the launcher that queued it: gone with the queue. The player's own file stays.
-    let ours = dirs.root.join("crucible/packs/v2.update.kilnpack");
+    let ours = dirs.root.join(format!("crucible/packs/v2.{ip}.update.kilnpack"));
     std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
     for (what, file, stays) in [("from Crucible", ours, false), ("from a file", t.0.join("newer.kilnpack"), true)] {
         let file = with_kiln(&v2.file, file, Some(">=999"));

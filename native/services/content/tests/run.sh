@@ -26,6 +26,8 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/altar_ui_guard_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_span_arena_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_template_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/gamedata_buff_slots_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/gamedata_buff_capture_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/template_flags_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
@@ -70,6 +72,8 @@ bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
+bash "$here/gamedata_buff_slots_test.sh"  # the 128-row player Buff slot room (gamedata_buff_slots.h): window policy, bank, cleanup, capture, refusal ring
+bash "$here/gamedata_buff_capture_test.sh"  # explicitly-saved buff clone capture (gamedata_buff_capture.h): explicit rule, filtered capture header, R8 swap, TSan
 bash "$here/ground_start_test.sh"
 bash "$here/template_flags_test.sh"
 bash "$here/villagercombat_test.sh"
@@ -168,7 +172,7 @@ echo "== near-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/near_test.cpp" "$here/../nearmem.cpp" -o "$out/near-test"
 "$out/near-test"
 echo "== near-win-test (Wine)"
-"$here/../../../build.sh" near-win-test pending-win-test >/dev/null
+"$here/../../../build.sh" near-win-test pending-win-test write-batch-win write-batch-fault-win >/dev/null
 export WINEPREFIX=$KILN_OUT/content-tests-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0
 unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
@@ -178,3 +182,7 @@ wine "$KILN_OUT/cmake/bin/content-tests/near-win-test.exe"
 
 echo "== pending-win-test (Wine)"
 wine "$KILN_OUT/cmake/bin/content-tests/pending-win-test.exe"
+
+echo "== write-batch-win (Wine)"
+wine "$KILN_OUT/cmake/bin/content-tests/write-batch-win.exe" test
+wine "$KILN_OUT/cmake/bin/content-tests/write-batch-fault-win.exe"

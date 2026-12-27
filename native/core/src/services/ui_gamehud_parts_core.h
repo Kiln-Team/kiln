@@ -866,7 +866,8 @@ private:
 
 // The map edge is visible to readers but never indexes the play scope table, live state or edit mask.
 static_assert(KILN_UI_GAMEHUD_PART_COUNT == KILN_UI_GAMEHUD_PART_MAP_EDGE);
-inline KilnResult copy_rows(const Engine& engine, KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, bool edge_hidden) {
+inline KilnResult copy_rows(const Engine& engine, KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, bool edge_hidden,
+                            const uint32_t* message_flags = nullptr) {
     const EditSnapshot* snap = engine.snapshot();
     const uint32_t n = cap < KILN_UI_GAMEHUD_PART_COUNT ? cap : KILN_UI_GAMEHUD_PART_COUNT;
     for (uint32_t i = 0; i < n; ++i) {
@@ -892,10 +893,18 @@ inline KilnResult copy_rows(const Engine& engine, KilnUiGameHudPart* out, uint32
         p.name = KilnStr{"mapEdge", 7};
         if (edge_hidden) p.flags = KILN_UI_GAMEHUD_PART_EDITED;
     }
+    if (message_flags && cap > KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE) {
+        auto& p = out[(*count)++];
+        p = {};
+        p.size = sizeof p;
+        p.id = KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE;
+        p.name = KilnStr{"shroudMessage", 13};
+        p.flags = *message_flags;
+    }
     return cap < KILN_UI_GAMEHUD_PART_STAMINA_RING ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;  // 33.x reads 13
 }
 
-// ---- whole play-display opacity hold (ui.game_hud_play_hide, since 1.0) ----
+// ---- whole play-display opacity hold (ui.game_hud_play_hide, since mod API 0.2.80 (0.2.0-dev.33.37)) ----
 
 struct PlayHideLayout {
     uintptr_t ui_app = 0;

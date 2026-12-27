@@ -22,6 +22,7 @@
 //    server turn; a joined client's write of it becomes a request.
 // The old table keeps its immediate behaviour (leases, priorities, owner retiring) and records each call with the Gate under
 // its caller, on the kind of its endpoint.
+#include <atomic>
 #include <chrono>
 
 #include <cstdarg>
@@ -179,7 +180,7 @@ void record_call(KilnOwner owner, uint32_t endpoint, uint32_t player, bool end, 
 void gate_apply(void*, ga::Call& c) {
     KilnCameraRequest r{};
     std::string why;
-    const bool local = c.key.kind == KILN_GATE_KEY_WORLD && (c.index == gs::kLocalCameraActApply || c.index == gs::kLocalCameraActClip);
+    const bool local = c.key.kind == KILN_GATE_KEY_WORLD && (c.index == gs::kLocalCameraActApply || c.index == gs::kLocalCameraActClip || c.index == gs::kLocalCameraActLevel);
     if (!kcam::visual_from_args(c.args, local ? KILN_CAMERA_LOCAL_VISUAL : KILN_CAMERA_REMOTE_VISUAL, static_cast<uint32_t>(c.key.a), &r, &why))
         return c.refuse(why);
     KilnCameraLease lease = 0;
@@ -212,6 +213,7 @@ void gate_end(void*, ga::Call& c) {
 void attach_gate() {
     local_kind().table().on(gs::kLocalCameraActApply, &gate_apply, nullptr);
     local_kind().table().on(gs::kLocalCameraActClip, &gate_apply, nullptr);
+    local_kind().table().on(gs::kLocalCameraActLevel, &gate_apply, nullptr);
     local_kind().table().on(gs::kLocalCameraActEnd, &gate_end, nullptr);
     player_kind().table().on(gs::kPlayerCameraActMode, &gate_mode, nullptr);
     player_kind().table().on(gs::kPlayerCameraActVisual, &gate_apply, nullptr);
@@ -336,7 +338,7 @@ void KILN_CALL on_owner_retiring(KilnOwner retiring, void*) { g_core.owner_retir
 void row(const char* name, bool on, uint32_t reason, const char* text) {
     if (!g_caps || !g_caps->report) return;
     const KilnStr n{name, std::strlen(name)};
-    if (on) g_caps->report(g_owner, n, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{"", 0});
+    if (on) g_caps->report(g_owner, n, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{text, std::strlen(text)});
     else g_caps->report(g_owner, n, KILN_CAP_UNAVAILABLE, reason, KilnStr{text, std::strlen(text)});
 }
 
@@ -383,6 +385,9 @@ void report_rows() {
     write_row("camera.local_closer", local, KILN_CAMERA_CAP_LOCAL_CLOSER, true);
     write_row("camera.local_motion", local, KILN_CAMERA_CAP_LOCAL_MOTION, true);
     write_row("camera.local_tilt", local, KILN_CAMERA_CAP_LOCAL_TILT, true);
+    if (local & KILN_CAMERA_CAP_LOCAL_CUT) row("camera.local_cut", true, 0, kcam::local_cut_note());
+    else write_row("camera.local_cut", local, KILN_CAMERA_CAP_LOCAL_CUT, true);
+    write_row("camera.local_detail", local, KILN_CAMERA_CAP_LOCAL_DETAIL, true);
     write_row("camera.local_kick", local, KILN_CAMERA_CAP_LOCAL_KICK, true);
     if (!(remote & KILN_CAMERA_CAP_REMOTE) && writes) row("camera.remote", false, KILN_CAP_REASON_SERVICE_MISSING, kNoBridge);
     else write_row("camera.remote", remote, KILN_CAMERA_CAP_REMOTE, false);
@@ -436,6 +441,20 @@ void KILN_CALL on_ready(void*) {
 }
 
 }  // namespace
+
+namespace kcam {
+static std::atomic<bool> brick_ready{};
+const char* local_cut_note() {
+    return brick_ready.load() ? "" :
+        "Voxel shading is missing for camera cuts. Walls, floors and lava may look flat. Check the overlay hooks and shader log.";
+}
+void local_brick_status(bool ready) {
+    if (brick_ready.exchange(ready) == ready) return;
+    uint64_t local{};
+    g_core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &local);
+    if (local & KILN_CAMERA_CAP_LOCAL_CUT) row("camera.local_cut", true, 0, local_cut_note());
+}
+}  // namespace kcam
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

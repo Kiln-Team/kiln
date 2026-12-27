@@ -77,6 +77,7 @@ extern "C" {
 #define KILN_UI_GAMEHUD_PART_COUNT 14u
 /* The map edge is a separate hide-only row after the play scopes. */
 #define KILN_UI_GAMEHUD_PART_MAP_EDGE 14u
+#define KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE 15u /* hide only, below the timer, since 1.0 */
 #define KILN_UI_GAMEHUD_ITEM_CARD 1u
 
 /* KilnUiGameHudPart::flags */
@@ -154,7 +155,8 @@ typedef struct KilnUiGameHudApi {
      * INVALID_ARGUMENT: hints NULL with a count, a label, a reserved field, no key and no pad, or modifiers without
      * their key or button. */
     KilnResult(KILN_CALL* set_hints)(const KilnUiGameHint* hints, uint32_t count);
-    /* KILN_UI_GAMEHUD_PARTS: the original 13 parts, stamina ring if cap >= 14, then the map edge if cap >= 15.
+    /* KILN_UI_GAMEHUD_PARTS: the original 13 parts, stamina ring if cap >= 14, then the map edge if cap >= 15,
+     * and the separate Shroud warning on supported clients if cap >= 16.
      * Rows are written in id order (each out[i].size is
      * set by kiln-core), *count = how many were written, *space_w and *space_h (either may be NULL) = the size of the HUD's
      * space in UI units (1920 x 1080 until the game's play-HUD scope was measured). OK. UNAVAILABLE: parts are not ready.
@@ -165,7 +167,7 @@ typedef struct KilnUiGameHudApi {
      * with a count, an id that is unknown or twice, a number that is not finite, a move past KILN_UI_GAMEHUD_PART_MOVE_MAX,
      * a scale outside 0.5..2, a reserved field that is not 0, a flag that is unknown. */
     KilnResult(KILN_CALL* set_part_edits)(const KilnUiGameHudPartEdit* edits, uint32_t count);
-    /* --- appended in 1.0 (table grew from 40 to 56 bytes; callers check header.size) --- */
+    /* --- since mod API 0.2.80 (table grew from 40 to 56 bytes; callers check header.size) --- */
     /* KILN_UI_GAMEHUD_PLAY_HIDE: sets whether the whole in-game play display is hidden (hide_game 0/1) and whether Kiln's
      * own play-time overlays are hidden too (hide_kiln_overlay 0/1). Only takes effect while the game is in play on the
      * InGame HUD screen: menus, dialogs, pause menu, chat and death screen always remain visible. OK. UNAVAILABLE:

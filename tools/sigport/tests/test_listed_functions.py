@@ -29,6 +29,8 @@ SHA = {"client": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add84
 
 # Leaf functions without a stack frame have no row in the exe's function table; the byte before them is padding or a return.
 LEAVES = {
+    "assets/ResourceRelease",
+    "build/TilePoll",
     "IsLocalPlayer",
     "abilities/AbilityTest",
     "body/InstanceSetTransformsThunk",
@@ -62,6 +64,16 @@ TWICE = {
     ("players.skillUiRebuild", "skills.uiRebuild"),
     ("rules.playerNameplates", "ui.doCachedHealthWidgets"),
     ("ui.frameEnd", "ui.uiScopeClose"),
+}
+
+
+# Marks read out of a caller's bytes that must agree with the function an entry names, or the feature stays off
+# (native/services/ui/terrain_region.cpp compares them). They are a second look at the same function, never another name for it.
+WITNESSES = {
+    "region/AllMark": "render/TerrainMarkDirty",
+    "region/BoxMark": "render/TerrainMarkDirty",
+    "region/ChildMark": "render/TerrainMarkDirty",
+    "region/Process": "render/VeinProcess",
 }
 
 
@@ -134,7 +146,7 @@ class Signatures:
     def test_no_other_symbol_names_the_same_function(self):
         at = {int(address, 16): symbol for symbol, address in LISTED[self.side].items()}
         other = {name: at[r["rva"]] for name, r in self.symbols.items()
-                 if r.get("ok") and r.get("rva") in at and name != at[r["rva"]]}
+                 if r.get("ok") and r.get("rva") in at and at[r["rva"]] not in (name, WITNESSES.get(name))}
         self.assertEqual({}, other)
 
 

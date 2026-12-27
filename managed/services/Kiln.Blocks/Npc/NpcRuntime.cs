@@ -412,7 +412,7 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
-    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since 1.0.</summary>
+    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public IReadOnlyList<BodyHitShape> HitShapes { get; internal init; } = [];
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
@@ -656,6 +656,32 @@ internal static class NpcInput
     /// <summary>Whose creature each leased body is (its block's owner key and name), for the fallback when its lease fails.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (Creatures.OwnerKey Owner, string Name)> Leased = new();
 
+    /// <summary>Bodies whose brain has no movement lease: Kiln switched the game's AI off for them itself, as the owner
+    /// named here, and gives it back when the brain goes (with a lease the broker does both).</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Creatures.OwnerKey> AiOff = new();
+
+    /// <summary>The game's AI switch of one body, as a layer of <paramref name="owner"/> (tests put their own here).</summary>
+    internal static Action<EntityId, Creatures.OwnerKey, bool> AiSwitch = static (e, owner, on) => Creatures.Of(e).As(owner).AiEnabled = on;
+
+    /// <summary>The game's AI off for a body whose brain runs without a lease. Throws what the switch throws.</summary>
+    internal static void SwitchAiOff(EntityId e, Creatures.OwnerKey owner)
+    {
+        AiSwitch(e, owner, false);
+        AiOff[e.Value] = owner;
+    }
+
+    /// <summary>The brain is gone: the game's AI has the body again, if Kiln had switched it off for that brain. At a mod's
+    /// unload (<paramref name="unloading"/>) its own layers go by themselves; a layer of its data files' owner does not.</summary>
+    internal static void GiveAiBack(EntityId e, bool unloading = false)
+    {
+        if (!AiOff.TryRemove(e.Value, out var owner) || (unloading && owner.Mod is not null) || !World.Exists(e)) return;
+        try { AiSwitch(e, owner, true); }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's AI could not be turned on again for {e}, whose brain is gone: {x.Message}");
+        }
+    }
+
     public static void Write(EntityId e, Vector3 move, Vector3? look, uint speed)
     {
         // a body under a lease moves only while the broker says this lease drives it (its SteeringAgent removed, the AI held
@@ -744,7 +770,7 @@ internal static class NpcRuntime
                             table.Remove(name);
                         }
                 }
-                if (NamedOwners.GetValueOrDefault(key) != owner) owner.Retiring += Remove;
+                if (NamedOwners.GetValueOrDefault(key) != owner && !owner.TryOnRetiring(Remove)) return;
                 if (!owner.Alive) return;
                 NamedOwners[key] = owner;
             }
@@ -867,11 +893,42 @@ internal static class NpcRuntime
     internal static void Forget(string modId)
     {
         if (string.IsNullOrEmpty(modId)) return;
+        List<NpcControl> gone;
         lock (Gate)
         {
             foreach (var key in ByVariant.Where(kv => string.Equals(kv.Value.Mod, modId, StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
                 ByVariant.Remove(key);
+            // its brains go with it: kept, they were skipped every tick for good, the body never driven by the mod's next load
+            // (Spawned saw it driven) and the old brains held the unloaded code. No Stop into the mod that is going away.
+            // The roster detaches pets next. It still needs their brains and leases to run Stop exactly once.
+            gone = Driven.Values.Where(d => !d.Control.AsPet && string.Equals(d.Control.Block.Mod, modId, StringComparison.Ordinal))
+                .Select(d => d.Control).ToList();
+            foreach (var ctl in gone) Driven.Remove(ctl.Entity.Value);
         }
+        foreach (var ctl in gone)
+        {
+            // the body's lease ends: the broker gives it its SteeringAgent and the game's AI back (a brain pet's is the pet's)
+            NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+            if (NpcInput.Leases.TryRemove(ctl.Entity.Value, out var lease))
+                try { CreatureControl.ReleaseNow(lease); }
+                catch (Exception x) when (x is ArgumentException or KilnUnavailableException or InvalidOperationException) { }
+            NpcInput.GiveAiBack(ctl.Entity, unloading: true);
+        }
+    }
+
+    /// <summary>After the roster let the unloading mod's own pets go: brains of its blocks that still drive another mod's pet.
+    /// That pet stays with its mod, but the old code must not stay loaded behind it. No Stop into the mod that is going away.</summary>
+    internal static void ForgetPets(string modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return;
+        lock (Gate)
+            foreach (var body in Driven.Where(d => d.Value.Control.AsPet && string.Equals(d.Value.Control.Block.Mod, modId, StringComparison.Ordinal))
+                .Select(d => d.Key).ToList())
+            {
+                Driven.Remove(body);
+                NpcInput.Leased.TryRemove(body, out _);
+                NpcInput.Leases.TryRemove(body, out _);   // the lease itself is the pet's
+            }
     }
 
     internal static NpcCreature? Of(string variant)
@@ -918,6 +975,7 @@ internal static class NpcRuntime
         // lease ends. Without the broker the AI is switched off as before, and the body cannot walk.
         NpcInput.Leases.TryRemove(e.Value, out _);
         NpcInput.Leased.TryRemove(e.Value, out _);
+        NpcInput.AiOff.TryRemove(e.Value, out _);  // an earlier body's with this id
         // A lease that was admitted can still fail while the brain lives (the broker's 5 s wait: BodyNotReady, AiLayer, ...):
         // the brain then falls back as a refused lease does, the game's AI off and the one warning, never left with the AI on
         // and its writes dropped. A body that is gone, or a lease the brain released, needs nothing.
@@ -946,7 +1004,7 @@ internal static class NpcRuntime
                 if (!NpcInput.Leased.TryRemove(id, out var who) || !World.Exists(ended.Body.Entity)) return;
                 try
                 {
-                    Creatures.Of(ended.Body.Entity).As(who.Owner).AiEnabled = false;
+                    NpcInput.SwitchAiOff(ended.Body.Entity, who.Owner);
                     BlocksBridge.Log(LogLevel.Info, $"blocks: creature {who.Name}: the movement lease of {ended.Body.Entity} ended {ended.Result} ({ended.Reason}): the game's AI is off without it");
                     if (!_unleased)
                         BlocksBridge.Log(LogLevel.Warn, $"blocks: creature {who.Name}: no movement lease for {ended.Body.Entity} ({ended.Reason}): the game's AI is off, and its brain's MoveTo cannot walk the body");
@@ -985,7 +1043,7 @@ internal static class NpcRuntime
         if (why != null)
             try
             {
-                Creatures.Of(e).As(c.Owner).AiEnabled = false;
+                NpcInput.SwitchAiOff(e, c.Owner);
                 if (!_unleased)
                     BlocksBridge.Log(LogLevel.Warn, $"blocks: creature {c.Name}: no movement lease for {e} ({why}): the game's AI is off, and its brain's MoveTo cannot walk the body");
                 _unleased = true;
@@ -1077,12 +1135,14 @@ internal static class NpcRuntime
         {
             n = Driven.Count;
             if (n == 0) return;
+            // An ordinary brain also held a lease in the old world. Drop the local
+            // records without asking the new world's broker to release anything.
             foreach (var (ctl, _) in Driven.Values)
-                if (ctl.VillagerCurrent != null)
-                {
-                    NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
-                    NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
-                }
+            {
+                NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+                NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+                NpcInput.AiOff.TryRemove(ctl.Entity.Value, out _);
+            }
             Driven.Clear();
         }
         BlocksBridge.Log(LogLevel.Info, $"blocks: the server world stopped: {n} creature brain(s) let go");
@@ -1118,6 +1178,7 @@ internal static class NpcRuntime
             // the legacy unleased path while a rider or the broker is restoring this body.
             lock (Gate)
                 if (!Driven.ContainsKey(ctl.Entity.Value)) NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+            if (!ctl.AsPet) NpcInput.GiveAiBack(ctl.Entity);
             previous.Restore();
         }
     }

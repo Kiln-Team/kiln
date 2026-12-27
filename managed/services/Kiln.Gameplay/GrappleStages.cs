@@ -13,6 +13,10 @@ internal sealed record GrappleFrame(EntityId Player, ulong Sequence, ulong Id, u
 {
     // Two 150 ms ways, the wait for a step on either side and a lost sample stay below half a second.
     internal const double Farthest = .5;
+    // Metres a second. The game lets go of a moving anchor of its own above this, so its curve is made for less. Something that
+    // stands and swings its head stays below, and keeps the curve, which goes over edges.
+    internal const float FastFrom = 8;  // kiln-game-value: not a game value: Kiln's own limit, chosen to match the game's rule named above; nothing is read or written with it
+    internal bool Fast => Velocity.LengthSquared() > FastFrom * FastFrom;
     internal WorldPosition At(double seconds) => GrappleAnchors.Ahead(Point, Velocity, Math.Clamp(seconds, 0, Farthest));
 
     internal void Encode(NetWriter w) => w.Entity(Player).UInt64(Sequence).UInt64(Id).UInt32(Page).UInt32(Body)
@@ -36,8 +40,25 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     {
         internal readonly ulong Session = session, Id = frame.Id;
         internal readonly uint Page = frame.Page, Body = frame.Body;
-        internal volatile GrappleFrame? Current = frame;
+        private volatile GrappleFrame? _current = frame;
+        private volatile bool _straight;
+        internal GrappleFrame? Current
+        {
+            get => _current;
+            set
+            {
+                if (ReferenceEquals(value, _current)) return;
+                // Two in a row, because one uneven step of the server can make one frame read too fast.
+                _straight = value is { Fast: true } && _current is { Fast: true } || _straight && (Taken || Held);
+                _current = value;
+            }
+        }
+        // The point is too fast for the game's curve, or was once during this pull. From the frames alone, so that the server and
+        // the player's own game say the same.
+        internal bool Straight => _straight;
         internal volatile bool Offered, Taken, Held, Ended;
+        // Our offer lies in the game's own data, perhaps from an earlier step.
+        internal volatile bool Shown;
         internal int Draining;
         internal byte? Travel;
         internal long Received, Told;
@@ -53,6 +74,11 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         }
 
         internal bool Travelled(byte? now) => now != Travel;
+
+        // Asked once a step after the point is gone. A retired Update gets the next run of the program to do Exit, and an offer
+        // the next one to go, on a host in both worlds.
+        internal bool Over(Line? prediction) =>
+            !Shown && prediction is not { Shown: true } && (Ended || !(Taken || Held)) || ++Draining > 2;
 
         internal WorldPosition? Sample(long clock)
         {
@@ -124,15 +150,16 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         line.Aim = line.Sample(MemoryMarshal.Read<long>(input[layout.Clock..]));
         var bars = e.ReadBytes("SlotSelection", layout.Bars + 2 * sizeof(uint));
         if (GrappleLayout.Id(bars, layout.Bars) != line.Page &&
-            GrappleLayout.Id(bars, layout.Bars + sizeof(uint)) != line.Page)
+            GrappleLayout.Id(bars, layout.Bars + sizeof(uint)) != line.Page) line.Aim = null;
+        if (line.Aim == null && !line.Shown || e.ReadBytes("HookShot", layout.ShotSize)[layout.State] != layout.Invalid) return;
+        var aiming = e.WriteBytesUnmarked("HookShotTargeting", layout.OfferSize);
+        var targets = e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize);
+        if (line.Aim is { } point) line.Shown = line.Offered = layout.Offer(aiming, targets, line.Page, point);
+        else
         {
-            line.Aim = null;
-            return;
+            layout.Withdraw(aiming, targets, line.Page);
+            line.Shown = false;
         }
-        if (line.Aim is not { } point || e.ReadBytes("HookShot", layout.ShotSize)[layout.State] != layout.Invalid) return;
-        line.Offered = layout.Offer(
-            e.WriteBytesUnmarked("HookShotTargeting", layout.OfferSize),
-            e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, point);
     }
 
     private void Enter(ref EntityView e)
@@ -144,6 +171,18 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         if (layout.Take(shot, best, line.Page)) line.Taken = true;
     }
 
+    // Straight at a point on a fast body the way comes from below or behind, and so through the body: the player hangs under it. So
+    // the pull goes at a place above the point that comes down to it at the end. Only the pull: the rope, the mod's Arrived and
+    // its ArrivalDistance go by the point itself.
+    private const double Rise = .6;     // kiln-game-value: not a game value: Kiln's own choice. Metres up for each one still to go: about how steeply the game's own curve comes down
+    private const double Highest = 4;   // metres up: more only takes longer
+    private const double Level = 2;     // metres to go: from here at the point, or a small ArrivalDistance is never reached. The longest step at 24 m/s is 1.2 m.
+    internal static WorldPosition Over(WorldPosition point, WorldPosition feet)
+    {
+        var left = feet.DistanceTo(point);
+        return left <= Level ? point : GrappleAnchors.Ahead(point, new(0, (float)Math.Min(Rise * left, Highest), 0), 1);
+    }
+
     private void Before(ref EntityView e)
     {
         if (!Lines.TryGetValue(e.Entity, out var line)) return;
@@ -153,7 +192,9 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         if (layout.Matches(shot, line.Page))
             layout.Unshow(e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, line.Body);
         var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim;
-        if (layout.Refresh(shot, line.Page, point)) line.Held = true;
+        if (point is { } there && line.Straight && layout.Curve >= 0 && layout.Feet >= 0 && e.Has("CurrentTransform"))
+            point = Over(there, layout.FeetOf(e.ReadBytes("CurrentTransform", layout.FeetSize)));
+        if (layout.Refresh(shot, line.Page, point, line.Straight)) line.Held = true;
     }
 
     private void After(ref EntityView e)

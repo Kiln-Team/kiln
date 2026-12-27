@@ -55,7 +55,7 @@ internal static class CameraJson
 
     internal static CameraOverride Read(JsonElement root)
     {
-        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "shake", "duration", "priority", "blend", "inputPolicy");
+        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "cutAbove", "cutSlope", "detailCentre", "detailRadius", "shake", "duration", "priority", "blend", "inputPolicy");
         return new CameraOverride(
             Mode: Maybe(root, "mode", ReadMode),
             Profile: Maybe(root, "profile", ReadProfile),
@@ -75,6 +75,10 @@ internal static class CameraJson
             }),
             InputPolicy: Optional(root, "inputPolicy", Name<CameraInputPolicy>, CameraInputPolicy.VisualOnly))
         {
+            CutAbove = MaybeValue(root, "cutAbove", Float),
+            CutSlope = MaybeValue(root, "cutSlope", Slope),
+            DetailCentre = MaybeValue(root, "detailCentre", Position),
+            DetailRadius = MaybeValue(root, "detailRadius", Float),
             NearPlane = MaybeValue(root, "nearPlane", Float),
             FarPlane = MaybeValue(root, "farPlane", Float),
         };
@@ -195,6 +199,13 @@ internal static class CameraJson
 
     private static T? MaybeValue<T>(JsonElement parent, string name, Func<JsonElement, T> read) where T : struct =>
         parent.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? read(v) : null;
+
+    private static CameraCutSlope Slope(JsonElement s)
+    {
+        Fields(s, "cutSlope", "pointX", "pointZ", "riseX", "riseZ");
+        return new(Finite(Required(s, "pointX")), Finite(Required(s, "pointZ")),
+            Float(Required(s, "riseX")), Float(Required(s, "riseZ")));
+    }
 
     private static double Finite(JsonElement e) =>
         e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var d) && double.IsFinite(d) ? d : throw Bad("expected a finite number");
@@ -318,6 +329,25 @@ internal static class CameraJson
                 w.WriteEndArray();
                 w.WriteEndObject();
             }
+            if (r.CutAbove is { } cut) w.WriteNumber("cutAbove", cut);
+            if (r.CutSlope is { } slope)
+            {
+                w.WriteStartObject("cutSlope");
+                w.WriteNumber("pointX", slope.PointX);
+                w.WriteNumber("pointZ", slope.PointZ);
+                w.WriteNumber("riseX", slope.RiseX);
+                w.WriteNumber("riseZ", slope.RiseZ);
+                w.WriteEndObject();
+            }
+            if (r.DetailCentre is { } centre)
+            {
+                w.WriteStartArray("detailCentre");
+                w.WriteNumberValue(centre.X);
+                w.WriteNumberValue(centre.Y);
+                w.WriteNumberValue(centre.Z);
+                w.WriteEndArray();
+            }
+            if (r.DetailRadius is { } radius) w.WriteNumber("detailRadius", radius);
             if (r.NearPlane is { } near) w.WriteNumber("nearPlane", near);
             if (r.FarPlane is { } far) w.WriteNumber("farPlane", far);
             if (r.Lens is { } lens)

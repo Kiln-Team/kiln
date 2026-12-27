@@ -699,6 +699,45 @@ public sealed class BuildPropJournalTests
         Assert.Single(Build.RedoHistory(owner));
     }
 
+    // The chest an undo put back went (a player dismantled it) or its id went to another entity before its inventory was
+    // set up: the items wait polled the bare id until its end, which an endless timeout never reaches, and gave the
+    // stacks to whatever later had the id with an inventory. It ends there now, the items named as not put back.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task An_undo_whose_chest_goes_before_its_inventory_is_set_up_gives_its_items_to_no_other(bool reused, bool stamped)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        var actor = !stamped ? 95064u : reused ? 95061u : 95060u;
+        var owner = $"player:{actor}";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(actor))));
+        items.ReadyAfter = int.MaxValue;
+        var other = new HashSet<EntityId>();
+        if (stamped) items.SerialOf = e => Build.Prop(e) is null ? 0 : other.Contains(e) ? 8u : 7u;
+
+        var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.MaxValue));
+        kiln.StepUntil(() => FakeBuildTable.LastPlaced != x && Build.Prop(FakeBuildTable.LastPlaced) is not null, 20);
+        var back = FakeBuildTable.LastPlaced;
+        kiln.Step(2);
+        if (reused)
+        {
+            other.Add(back);  // another entity has the id now, and its inventory is set up
+            kiln.Run(() => items.Of(back).Ready = true);
+        }
+        else Assert.True(kiln.Run(() => Build.RemoveProp(back, new BuildOptions { Journal = false })));
+        kiln.StepUntil(() => undo.IsCompleted, 40);
+
+        var result = await undo;
+        Assert.False(result!.Complete);
+        Assert.Contains("not put back", result.Reason);
+        Assert.DoesNotContain(items.Gives, g => g.Container == back);
+    }
+
     // A job whose LoadTimeout is Timeout.InfiniteTimeSpan (no deadline since 0.2.0-dev.32.18) and whose rollback puts back a
     // chest a removal joined to it: the rollback's items wait (JournalReversal.ItemsTimeout = the job's LoadTimeout) has no
     // end, so the chest gets its items back. Read as -1 ms, the wait would be over before the chest's inventory is set up
@@ -729,9 +768,115 @@ public sealed class BuildPropJournalTests
         Assert.Contains(items.Gives, g => g.Slot.Inventory == FakeBuildTable.LastPlaced);
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(0)]
+    public async Task A_replacement_after_undo_is_left_alone_even_with_identical_items(int now)
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95066))));
+        ulong serial = 0;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 7;
+        var undo = await kiln.Run(() => Build.Undo("player:95066"));
+        Assert.True(undo!.Complete, undo.Reason);
+        var back = FakeBuildTable.LastPlaced;
+        serial = (ulong)now;
+        var redo = await kiln.Run(() => Build.Redo("player:95066"));
+        Assert.Equal(0, redo!.PropsRemoved);
+        Assert.False(redo.Complete);
+        Assert.NotNull(kiln.Run(() => Build.Prop(back)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Redo_checks_the_stamp_of_a_chest_a_second_undo_put_back_under_a_new_id(bool replaced)
+    {
+        using var kiln = Start();
+        uint owner = replaced ? 95067u : 95069u;
+        uint other = owner + 1;
+        var (items, template) = Containers();
+        var chest = Chest(kiln, items, template);
+        items.Put(chest, 0, Wood, 20);
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        Assert.True(kiln.Run(() => Build.RemoveProp(chest, Options(owner))));
+        Assert.True((await kiln.Run(() => Build.Undo($"player:{owner}")))!.Complete);
+        var first = FakeBuildTable.LastPlaced;
+        Assert.True(kiln.Run(() => Build.RemoveProp(first, Options(other))));
+        serial = 8;
+        Assert.True((await kiln.Run(() => Build.Undo($"player:{other}")))!.Complete);
+        var alias = FakeBuildTable.LastPlaced;
+        Assert.NotEqual(first, alias);
+        if (replaced) serial = 9;
+        var redo = await kiln.Run(() => Build.Redo($"player:{owner}"));
+        Assert.Equal(replaced ? 0 : 1, redo!.PropsRemoved);
+        Assert.Equal(!replaced, redo.Complete);
+        Assert.Equal(replaced, kiln.Run(() => Build.Prop(alias) is not null));
+    }
+
+    [Fact]
+    public async Task Losing_an_empty_chest_while_waiting_for_its_inventory_is_incomplete()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95065))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () => serial = 8;
+        var undo = await kiln.Run(() => Build.Undo("player:95065"));
+        Assert.False(undo!.Complete);
+        Assert.Contains("gone", undo.Reason);
+        var redo = await kiln.Run(() => Build.Redo("player:95065"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
     // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
     // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
     // what the player took.
+    [Fact]
+    public async Task A_replacement_chest_does_not_receive_the_gem_or_become_the_redo_target()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.PutGear(x, 2, Sword, 34, ItemRarity.Epic, Upgraded with { Gem = Ruby, GemLevel = 5 });
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95062))));
+        ulong serial = 7;
+        items.SerialOf = _ => serial;
+        items.AfterTick = () =>
+        {
+            if (items.Gives.Count == 0 || serial != 7) return;
+            serial++;
+            items.Inventories[FakeBuildTable.LastPlaced] = new() { Ready = true };
+        };
+        var undo = await kiln.Run(() => Build.Undo("player:95062"));
+        Assert.DoesNotContain(items.Gives, g => g.Stack.Item == Ruby);
+        Assert.False(undo!.Complete);
+        var redo = await kiln.Run(() => Build.Redo("player:95062"));
+        Assert.Equal(0, redo!.PropsRemoved);
+    }
+
+    [Fact]
+    public async Task A_placed_chest_can_become_visible_a_step_after_placement()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95063))));
+        items.Exists = _ => items.Ticks > 0;
+        items.SerialOf = _ => items.Ticks == 0 ? 0u : 7u;
+        var undo = await kiln.Run(() => Build.Undo("player:95063"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(20, Assert.Single(items.Gives).Stack.Count);
+    }
+
     [Fact]
     public async Task A_player_who_takes_items_while_they_are_given_back_does_not_get_them_twice()
     {

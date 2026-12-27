@@ -13,6 +13,8 @@ fn fixture(module: Option<&str>, delay: bool, ordinal: bool) -> Vec<u8> {
     put16(&mut b, 0x96, 0x2022);
     put16(&mut b, 0x98, 0x20b);
     put64(&mut b, 0x98 + 24, 0x180000000);
+    put32(&mut b, 0x98 + 32, 0x1000);
+    put32(&mut b, 0x98 + 36, 0x200);
     put32(&mut b, 0x98 + 56, 0x2000);
     put32(&mut b, 0x98 + 60, 0x200);
     put16(&mut b, 0x98 + 68, 3);
@@ -127,6 +129,30 @@ fn transitive_banned_import_is_not_hidden_by_unreviewed_root() {
 }
 
 #[test]
+fn api_sets_need_an_os_binding_even_beside_a_file_of_the_same_name() {
+    for name in ["ext-helper.dll", "api-helper.dll"] {
+        let entry = fixture(Some(name), false, false);
+        let sibling = fixture(None, false, false);
+        let images = [
+            Image {
+                path: "entry.dll",
+                bytes: &entry,
+            },
+            Image {
+                path: name,
+                bytes: &sibling,
+            },
+        ];
+        let report = pe_gate::gate("entry.dll", &images, &Policy::default());
+        assert_eq!(report.inspected, ["entry.dll"]);
+        assert!(
+            matches!(report.verdict, GateVerdict::UnknownDynamic { reasons }
+            if reasons.iter().any(|r| r.kind == pe_gate::InspectionIssueKind::UnresolvedDependency))
+        );
+    }
+}
+
+#[test]
 fn no_strings_is_not_a_proof_and_reviews_bind_exact_bytes() {
     let b = fixture(None, false, false);
     assert!(matches!(
@@ -228,6 +254,29 @@ fn hostile_truncations_bad_rvas_and_unterminated_tables_never_panic_or_pass() {
     let mut bad = b.clone();
     put32(&mut bad, 0x98 + 124, 20); // no null descriptor inside declared import directory
     assert!(pe_gate::parse(&bad).is_err());
+}
+
+/// The loader reads a section from its file offset rounded down to 0x200, and whole units of the file alignment: a
+/// section that says otherwise would show the gate other bytes than the loader maps, so the image is refused.
+#[test]
+fn sections_off_the_loaders_alignment_are_refused() {
+    let b = fixture(Some("helper.dll"), false, false);
+    assert!(pe_gate::parse(&b).is_ok());
+    let mut wide = b.clone();
+    put32(&mut wide, 0x98 + 36, 0x1000); // file alignment 0x1000: the 0xe00 of the section is no whole unit
+    assert!(pe_gate::parse(&wide).is_err(), "accepted a section shorter than its file alignment");
+    for (at, value) in [
+        (0x188 + 20, 0x201),
+        (0x188 + 20, 0x300),
+        (0x188 + 16, 0xdf0),
+    ] {
+        let mut bad = b.clone();
+        put32(&mut bad, at, value);
+        if at == 0x188 + 20 {
+            put32(&mut bad, 0x188 + 16, 0xc00); // still inside the file
+        }
+        assert!(pe_gate::parse(&bad).is_err(), "accepted {value:#x} at {at:#x}");
+    }
 }
 
 #[test]

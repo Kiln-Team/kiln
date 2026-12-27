@@ -86,9 +86,11 @@ internal static partial class Ops
         {
             var target = KnowTarget(req);
             var id = KnowId(req);
+            var who = WaitingPlayer(target);
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_grant")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_grant");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            if (who is not null) StillThere(who);
             return WorldNoted(Ops.Guarded(ResultJson(await KnowCall(() => Knowledge.For(target).Grant(id, (uint)KnowInt(req, "value", 1, 0, int.MaxValue)))), guard), target);
         });
         // {target, id|name, flag?} (flag: one flag of a Flags object; default all)
@@ -104,9 +106,11 @@ internal static partial class Ops
             var target = KnowTarget(req);
             var id = KnowId(req);
             if (req["value"] is null) throw new AdminError("value is required");
+            var who = WaitingPlayer(target);
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_set")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_set");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            if (who is not null) StillThere(who);
             return WorldNoted(Ops.Guarded(ResultJson(await KnowCall(() => Knowledge.For(target).Set(id, (uint)KnowInt(req, "value", 0, 0, int.MaxValue)))), guard), target);
         });
         bridge.Register("knowledge_resolve", req =>
@@ -173,14 +177,19 @@ internal static partial class Ops
         {
             case JsonValue v when v.TryGetValue<string>(out var s):
                 if (s.Equals("world", StringComparison.OrdinalIgnoreCase)) return EntityId.None;
-                if (uint.TryParse(s, out var e)) return new EntityId(e);
+                if (uint.TryParse(s, out var e)) return KnowPlayerEntity(e);
                 return Players.Find(s) is { InGame: true } p ? p.Entity : throw new AdminError($"no player '{s}' in game");
-            case JsonValue v when v.TryGetValue<double>(out var d) && d >= 0 && d <= 1023 && d == Math.Floor(d):
-                return new EntityId((uint)d);
+            case JsonValue v when v.TryGetValue<double>(out var d) && d >= 0 && d <= uint.MaxValue && d == Math.Floor(d):
+                return KnowPlayerEntity((uint)d);
             default:
                 throw new AdminError("target is required: \"world\", a player entity or a player name");
         }
     }
+
+    // the world only by its name: 0 is EntityId.None (everyone), which a field never filled must not mean
+    private static EntityId KnowPlayerEntity(uint e) => e is >= 1 and <= 1023
+        ? new EntityId(e)
+        : throw new AdminError($"target {e} is no player entity (1 to 1023): name the world \"world\"");
 
     private static JsonNode KnowTargetJson(EntityId t) => t.IsNone ? "world" : (JsonNode)t.Value;
 
@@ -306,9 +315,16 @@ internal sealed class KnowledgeCommands
                     c.Reply($"{n}: {(n.IsQuery ? $"holds {Knowledge.TryQuery(target, n.Requirement)?.ToString() ?? "?"}" : s?.ToString() ?? "not an object of this target")}");
                     return;
                 case "grant":
+                    var asked = target.IsNone ? null : Players.Find(target);
+                    if (!target.IsNone && asked is not { InGame: true }) throw new CommandException("That player is no longer in the world.");
                     var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin knowledge grant")
                                               : await SteamGuardRelay.LatchFor(target, "admin knowledge grant");
                     await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
+                    if (asked is not null && !Ops.SameSession(asked, Players.Find(target)))
+                    {
+                        c.Reply($"{asked.Name} left while the grant waited for their game: nothing changed");
+                        return;
+                    }
                     var rg = await scope.Grant(name, value < 0 ? 1u : (uint)value);
                     var note = SteamGuardRelay.Note(guard);
                     c.Reply($"{scope}: {rg}{(note is null ? "" : $" — {note}")}{(target.IsNone ? $" — {Ops.WorldGuardNote}" : "")}");

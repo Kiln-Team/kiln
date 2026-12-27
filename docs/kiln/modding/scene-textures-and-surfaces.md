@@ -249,6 +249,153 @@ rejection. The previous working program stays available. `Move` keeps the
 material. `ClearMaterial` and full model replacement restore the stock program.
 See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
 
+## Take a photo without your character (since 1.0)
+
+Ask once from a client mod. The player will see their body and carried equipment
+disappear on their own screen for up to three seconds. The camera can still move
+while the picture settles. Other players remain in the picture. Models that mods draw with `DrawMesh`
+are not in it and disappear from the player's view meanwhile too. The photo uses the same pre-HUD source,
+rectangle and optional pixel readback as `CaptureWorld`.
+
+```csharp
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+```
+
+Keep the texture alive. After `Ready`, draw its `Image` or wait for
+`PixelsReady` to read back pixels. Dispose it when done and make a new texture
+in a new world. `Busy` means another photo is in progress or this texture already
+has work pending. Other textures' regular captures wait. Writes to the photo
+texture return `PhotoBusy`. Use `CancelPhoto` to stop the photo.
+
+`ReadPhoto()` gives the frame count, times in milliseconds and the last body
+and equipment observations. Kiln waits for 24 ready frames and 400 ms with
+the area loaded. Observations older than 500 ms break the run. Without the
+equipment call, Kiln needs half a second and confirmation that no equipment
+is linked. If readiness lapses, Kiln waits for a new run and discards queued
+copies from the earlier run. `PhotoReading.Frame` identifies the graphics recording.
+A matching frame number from `Camera.GetVisual()` cannot tell you which camera
+made the picture. A timeout, cancellation or missing source keeps the last picture.
+The view never falls back to a HUD screenshot. The server and other clients,
+including older versions, receive nothing. Visibility in a live game still
+needs checking.
+
+## Read a patch of terrain (since 1.0)
+
+In a loaded world, keep a watch on a box in world metres. Read it later, as the
+client builds terrain. This example draws one triangle where the first solid
+corner meets three empty neighbours. It uses the finished scene colour, before
+the HUD. Choose your own density threshold, materials and surface algorithm.
+
+```csharp
+using System.Numerics;
+public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
+public SceneMesh? DrawCorner(TerrainRegion watch)
+{
+    foreach (var c in watch.Read().Chunks)
+    {
+        if (c.SizeX < 2 || c.SizeY < 2 || c.SizeZ < 2) continue;
+        int y = c.SizeX, z = y * c.SizeY;
+        float D(int i) => c.Samples.Span[i] >> 8;
+        if (D(0) < 128 || D(1) >= 128 || D(y) >= 128 || D(z) >= 128) continue;
+        MeshVertex Edge(int i, Vector3 v) => new(c.Origin + v * (.5f * (D(0) - 128) / (D(0) - D(i))), Vector2.Zero, Vector4.One);
+        return Render.DrawMesh([Edge(1, Vector3.UnitX), Edge(y, Vector3.UnitY), Edge(z, Vector3.UnitZ)],
+            [0, 1, 2], Matrix4x4.Identity, stage: MeshStage.AfterScene);
+    }
+    return null;
+}
+```
+
+Keep the returned mesh and dispose it before drawing a replacement. Dispose the
+watch when finished. Both end on unload or world exit. Open a new watch on rejoin.
+
+- Each chunk is a **whole grid** touching your box. Its first sample is at
+  `Origin`. Add half a metre per step on each axis. At index
+  `x + SizeX * (y + SizeY * z)`, the low byte is the material and the high
+  byte is density. `AgeMilliseconds` is its age when you called `Read`.
+  You can keep a snapshot across later updates.
+- A watch requests one local rebuild per revision. `Refreshed` means the request
+  went through. Workers can still be busy or the client may have no terrain
+  loaded there. Use `refresh: false` to collect only ordinary reads. `Detail`
+  explains a wait or why only passive reads are possible. A zero `Revision`
+  means the watch has ended or could not start.
+- `Update(minimum, maximum)` starts over, even for the same box. A change of
+  terrain source also invalidates the old grids. A failed update leaves the
+  previous box in place. Read occasionally, since each read copies the data.
+  Don't call `Update` every frame: each revision with a refresh has the client
+  build that patch of ground again.
+- The fixture uses a 24 metre box. Larger boxes work with a warning and can
+  cost more frame time. Each watch reserves `capacityBytes` (8 MiB by default).
+  Budget 32 bytes per chunk plus two per sample, rounded up to eight bytes.
+  Check `Omitted` and `LastOmission` for failed reads or missed grids. If the
+  buffer fills, open a new watch with more space or try a smaller box.
+
+This sees the local client's terrain. A dedicated server has no renderer.
+There is no network traffic, so a 1.0 client can use it with a 33.x server
+and a 33.x client stays unchanged on a 1.0 server. Live terrain and refresh
+cost have yet to be checked in the game.
+
+## Take a photo with your camera settings (since 1.0)
+
+Use `Camera.SetLocal` with `CameraInputPolicy.VisualOnly` on the client tick.
+Pass its completed result to this example. Allow the lease to run for the
+whole photo. The camera can follow a moving subject or play a path while the
+photo settles. An update, release, expiry or a different camera ends the
+attempt. A refused update leaves the current revision in place.
+
+```csharp
+private RenderTexture? _portrait;
+private ulong _taking;
+
+public CameraPhotoReading? StartPortrait(CameraResult applied)
+{
+    if (!applied.Ok || applied.CommitScope != CameraCommitScope.ClientFrame ||
+        applied.Lease.Endpoint != CameraEndpoint.Local) return null;
+    _portrait ??= Render.CreateTexture(1280, 720);
+    var request = _portrait.CaptureAtRevision(applied.Lease, applied.Revision,
+        hideLocal: false, readBack: true);
+    if (request.State == PhotoState.Settling) _taking = request.Generation;
+    return request;
+}
+
+public CameraPhotoStamp? CheckPortrait()
+{
+    var shot = _portrait?.ReadCameraPhoto();
+    if (shot is not { State: PhotoState.Ready, Picture: { } picture } ||
+        shot.Generation != _taking || picture.Lease != shot.Lease ||
+        picture.Revision != shot.Revision) return null;
+    return picture;
+}
+
+public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
+```
+
+Check `State`, `Reason` and `Detail` when starting and while waiting. Kiln
+needs at least 24 complete frames and 400 ms in the loaded area within
+three seconds. With the default `hideLocal: true` the same visibility checks
+as `CapturePhoto` apply. With `false` Kiln leaves your character and equipment
+alone. They may still be hidden by the game or out of view.
+
+`Picture` belongs to the image on the texture. Its frame is the visual camera
+frame that drew it. The pose, vertical field of view in degrees, aspect ratio
+and clip distances describe the full view. `Area` is the crop copied from it.
+When another request is pending or fails, the old picture, stamp and readable
+pixels stay together. A successful ordinary capture or upload clears the stamp.
+Wait for `PixelsReady` before reading a new picture and dispose the texture
+when done. Cancelling an old generation leaves a newer request alone.
+
+This is a client operation. Servers and peers, including 33.x peers, receive
+no photo or camera change from it. Without the required client links the
+request returns `Unavailable` with a reason. Ordinary photos work independently.
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.

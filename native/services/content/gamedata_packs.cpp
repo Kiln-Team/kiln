@@ -2207,6 +2207,7 @@ void gd_section_written() {
         if (!err.empty()) LOGW("gamedata: event order after a registry write: %s", err.c_str());
     }
     buffs_sync();  // the game reads buffs from Kiln's copy once there are buff clones: it follows the game's records
+    buff_slots_notify_content_changed();
 }
 
 bool gd_ui_scale(uint8_t format, double v, int64_t* out) {

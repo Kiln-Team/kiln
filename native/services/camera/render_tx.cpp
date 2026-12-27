@@ -39,7 +39,7 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
                                 KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
-                                KILN_CAMERA_CAP_LOCAL_TILT;
+                                KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_CUT | KILN_CAMERA_CAP_LOCAL_DETAIL;
 constexpr uint32_t kGraveyardMax = 64;
 
 // carry() for a view and for what of it the player aims by.
@@ -88,6 +88,8 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
         *reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
         *text = "a local camera is for this client's own player";
     }
+    if (!*reason && (request.req.parts & (KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE)) &&
+        (!bind_level_ || !bind_level_(request.req.parts))) return KILN_ERR_UNAVAILABLE;
     if (!*reason && request.req.input_policy == KILN_CAMERA_AIM_TOO) {
         // the input path goes in now, before anything is drawn (kiln.client's one input observation, installed once)
         const char* why = nullptr;
@@ -97,6 +99,48 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
         }
     }
     return KILN_OK;
+}
+
+bool LocalBackend::pin_photo(kphoto::Pin& pin, kphoto::Withdraw wake) {
+    return core_->reserve_photo(pin, [&] {
+        std::lock_guard lock(m_);
+        const int64_t now = clock_->now_ns();
+        if (!wake || photo_.load() || staged_ || !active_ || active_->lease != pin.lease ||
+            active_->revision != pin.revision || active_->owner != pin.owner || active_->epoch != pin.session ||
+            !active_->usable(frames_->epoch()) || active_->release_ns.load() || active_->expired(now) ||
+            !active_->first_ns.load() || faulted()) return false;
+        pin.plan = active_->gen;
+        pin.after = frames_->latest_selection();
+        pin.remaining_ms = uint64_t(active_->expires_at() - now + 999999) / 1000000;
+        wake_photo_.store(wake);
+        photo_.store(pin.id);
+        return true;
+    });
+}
+
+// The UI holds its texture lock at publication. Never wait for the model or
+// the backend from there. A stale cancellation cannot spend the next ticket.
+// Whoever changes the lease clears photo_ under the lock, so a taken lock with the ticket still there is no change yet:
+// busy, and only a check with the lock can publish.
+kphoto::Hold LocalBackend::valid_photo(const kphoto::Pin& pin, bool publish) {
+    using kphoto::Hold;
+    if (!pin.id || photo_.load() != pin.id) return Hold::gone;
+    std::unique_lock lock(m_, std::try_to_lock);
+    if (!lock) return Hold::busy;
+    if (photo_.load() != pin.id || staged_ || !active_ || active_->gen != pin.plan ||
+        active_->owner != pin.owner || active_->lease != pin.lease || active_->revision != pin.revision ||
+        active_->epoch != pin.session || !active_->usable(frames_->epoch()) || active_->release_ns.load() ||
+        active_->expired(clock_->now_ns()) || faulted()) return Hold::gone;
+    const auto need = required_caps(active_->request.req);
+    if ((caps() & need) != need) return Hold::gone;
+    uint64_t id = pin.id;
+    return !publish || photo_.compare_exchange_strong(id, 0) ? Hold::held : Hold::gone;
+}
+
+void LocalBackend::withdraw_photo() {
+    // The resident UI wake only closes its gate and signals its timer. No
+    // texture lock, link removal or author callback under the backend lock.
+    if (auto id = photo_.exchange(0)) wake_photo_.load()(id);
 }
 
 bool LocalBackend::stage(const Staged& st, uint32_t* reason, const char** text) {
@@ -139,6 +183,7 @@ bool LocalBackend::stage(const Staged& st, uint32_t* reason, const char** text) 
         retire(staged_);
     }
     staged_ = std::move(p);
+    withdraw_photo();
     publish_mail();
     return true;
 }
@@ -155,6 +200,7 @@ void LocalBackend::cancel_update(KilnCameraLease lease, uint64_t revision) {
 bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
     std::lock_guard<std::mutex> lock(m_);
     if (!active_ || active_->lease != lease) return true;
+    withdraw_photo();
     const uint32_t out = active_->request.req.blend_out_ms;
     // nothing to blend out: no blend, never drawn, writes off, or the render path has ended it already
     if (!out || !active_->first_ns.load(std::memory_order_acquire) || write_fault_.load(std::memory_order_acquire) || frames_->faulted() ||
@@ -165,6 +211,7 @@ bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
         publish_mail();
         return true;
     }
+    frames_->withdraw_level(active_->gen);
     active_->release_ns.store(clock_->now_ns(), std::memory_order_release);  // the render path blends out; step() reports
     return false;
 }
@@ -185,8 +232,12 @@ void LocalBackend::drop(KilnCameraLease lease) {
 void LocalBackend::owner_gone(KilnOwner owner) {
     // Synchronize with publication. The next input precedes Pre and must not take a retired owner's pose.
     std::lock_guard<std::mutex> lock(m_);
+    if (active_ && active_->owner == owner) withdraw_photo();
     for (const auto* p : {&active_, &staged_})
-        if (*p && (*p)->owner == owner && aim_gen_ == (*p)->gen) aim_clear();
+        if (*p && (*p)->owner == owner) {
+            frames_->withdraw_level((*p)->gen);
+            if (aim_gen_ == (*p)->gen) aim_clear();
+        }
 }
 
 uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKick& kick) {
@@ -201,6 +252,7 @@ uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKi
 
 void LocalBackend::world_stopped(uint32_t epoch) {
     (void)epoch;
+    withdraw_photo();
     frames_->world_stopping();  // the render path compares a plan's epoch with this: nothing of that world is written
 }
 
@@ -208,6 +260,8 @@ void LocalBackend::world_stopped(uint32_t epoch) {
 
 void LocalBackend::retire(std::shared_ptr<Plan>& p) {
     if (!p) return;
+    frames_->withdraw_level(p->gen);
+    if (p == active_) withdraw_photo();
     graveyard_.emplace_back(mail_count_ + 1, std::move(p));  // the render path holds it until it took a later mailbox
     p.reset();
 }
@@ -944,7 +998,35 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         shown->first_ns.store(shown->restart || !shown->t0_ns ? now : shown->t0_ns, std::memory_order_release);
         shown->first_selection.store(selection, std::memory_order_release);
     }
+    if ((req.parts & (KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE)) && !shown->release_ns.load()) {
+        ex.wrote |= Frames::kWroteLevel;
+        auto& l = ex.level;
+        l.lease = shown->lease;
+        l.detail = (req.parts & KILN_CAMERA_DETAIL_CENTRE) != 0;
+        // A level cut retains its original float reference height. On a ramp
+        // use the actual floor point, or the cut's own anchor without a centre.
+        const bool leaning = req.cut_rise_x || req.cut_rise_z;
+        const double floor = leaning ? req.detail_centre[1] : double(float(req.detail_centre[1]));
+        l.cut = {bool(req.parts & KILN_CAMERA_CUT_ABOVE), req.cut_above, l.detail ? floor : req.cut_above,
+                 req.cut_point_x, req.cut_point_z, req.cut_rise_x, req.cut_rise_z,
+                 l.detail ? req.detail_centre[0] : req.cut_point_x, l.detail ? req.detail_centre[2] : req.cut_point_z};
+        l.radius = req.detail_radius;
+        if (l.detail) {
+            // The mesher's own focus can be the eye on this frame. Prefer the player's
+            // existing Pre sample to recognise an eye directly over a distant room.
+            const Sample* player = usable_sample(r_samples_.find(req.player_entity), epoch, now);
+            if (player) l.player_distance2 = 0;
+            for (int i = 0; i < 3; ++i) {
+                metres_to_fixed(req.detail_centre[i], &l.centre[i]);  // validated on admission
+                if (player) {
+                    const double delta = req.detail_centre[i] - player->position[i];
+                    l.player_distance2 += delta * delta;
+                }
+            }
+        }
+    }
     frames_->expect(selection, ex);
+    if ((ex.wrote & Frames::kWroteLevel) && (!still_live() || shown->release_ns.load())) frames_->withdraw_level(shown->gen);
     last_out_ = out.view;
     last_aim_ = out.aim;
     last_hold_ = out.hold;

@@ -5,8 +5,10 @@
 // gate: raw-function next<Fn> calls only the continuation supplied by kiln.gate.functions wrap or wrap_call.
 #include <windows.h>
 #include <cstring>
+#include <utility>
 #include "frame_stages.h"
 #include "mesh_draw.h"
+#include "render_texture.h"
 #include "gpu_frames.h"
 #include "vk_work_gate.h"
 #include "game_functions/render.g.h"
@@ -112,6 +114,7 @@ struct Game final : Backend {
             f.reason = KILN_RENDER_STAGES_LAYOUT;
             return false;
         }
+        f.client = client;
         f.number = clock.next;
         f.completed = clock.completed;
         f.session = s.sessions[KILN_WORLD_CLIENT];
@@ -125,7 +128,7 @@ struct Game final : Backend {
         now.input = f.input;
         now.target = f.target;
         return identify(now) && now.number == f.number && now.session == f.session &&
-               now.state == f.state && now.device == f.device && now.graph == f.graph;
+               now.state == f.state && now.device == f.device && now.graph == f.graph && now.client == f.client;
     }
     bool complete(Frame& f, void* result) override {
         uint32_t flags{};
@@ -194,13 +197,23 @@ struct Recording {
     Recording* parent;
     static thread_local Recording* active;
     Recording(void* s, void* st, void* i) : scope(s), state(st), input(i), parent(active) { active = this; }
-    ~Recording() { active = parent; }
+    PhotoPass saved = std::exchange(photo_pass, {});
+    ~Recording() { active = parent; photo_pass = saved; }
 };
 thread_local Recording* Recording::active{};
 void witness(void* scope, void* state, void* input) {
     auto* r = Recording::active;
     next<Record>(Place::witness)(scope, state, input);
-    if (r && r->scope == scope && r->state == state && r->input == input) r->complete = true;
+    if (r && r->scope == scope && r->state == state && r->input == input) {
+        r->complete = true;
+        if (!r->parent && current && current->photo && router.live(*current)) {
+            Stage s{KILN_RENDER_BEFORE_AA, Place::record, scope, state, input};
+            if (game.image(*current, s)) {
+                ++current->photo_passes;
+                photo_pass = {current, scope, state, input, s.colour};
+            }
+        }
+    }
 }
 void record(void* scope, void* state, void* input) {
     auto original = next<Record>(Place::record);
@@ -239,6 +252,10 @@ bool Game::attach(Place p) {
 }
 } // namespace
 
+bool photo_complete(Frame& f, void* result) {
+    return result && router.live(f, KILN_RENDER_AFTER_SCENE) && game.complete(f, result);
+}
+
 void ready(bool cleanup) { accepting.store(cleanup, std::memory_order_release); }
 KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
     if (out) *out = 0;
@@ -252,9 +269,14 @@ void retire(KilnOwner owner) {
         router.retire(owner);
     }
 }
-void invalidate(uint32_t reason) { router.invalidate(reason); mesh::invalidate(reason); }
+void invalidate(uint32_t reason) {
+    rtex::stop_photo();
+    router.invalidate(reason);
+    mesh::invalidate(reason);
+}
 void shutdown() {
     accepting.store(false, std::memory_order_release);
+    rtex::stop_photo();
     mesh::shutdown();
     router.retire(0);
 }

@@ -156,9 +156,13 @@ done
 # Left out (fail on the untouched tree): none today. Add "<name>" here with the reason when one has to be.
 skip_tests=()
 projects=("${gated[@]}" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "${tests[@]}")
+# A project's path in check.slnx. Git Bash on Windows: the absolute Windows path (C:/...), because with $KILN_OUT on
+# another drive than the repo realpath gives ../../c/Users/... and dotnet reads that as E:\c\Users\... (MSB3202).
+# Elsewhere: relative to the solution, as before.
+slnpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else realpath --relative-to="$work" "$1"; fi; }
 {
   echo '<Solution>'
-  for p in "${projects[@]}"; do echo "  <Project Path=\"$(realpath --relative-to="$work" "$p")\" />"; done
+  for p in "${projects[@]}"; do echo "  <Project Path=\"$(slnpath "$p")\" />"; done
   echo '</Solution>'
 } >"$work/check.slnx"
 
@@ -356,7 +360,7 @@ if ((built)); then
     runs=$((runs + 1))
     t_n=$(sed -nE 's/.*Total: ([0-9]+).*/\1/p' <<<"$sum")
     total=$((total + ${t_n:-0}))
-    if ((rc != 0)) || [[ -z $sum ]]; then
+    if ((rc != 0)) || [[ -z $sum ]] || ((t_n == 0)); then   # a project without a test is red too
       bad=$((bad + 1))
       echo "check: tests: $n FAILED (exit $rc): ${sum:-no summary}"
       grep -E -A6 '\[FAIL\]' "$log" | head -40

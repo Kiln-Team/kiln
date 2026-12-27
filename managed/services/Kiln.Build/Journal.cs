@@ -7,7 +7,7 @@ namespace Kiln;
 
 /// <summary>One recorded edit.</summary>
 /// <param name="Id">The entry's id.</param>
-/// <param name="Owner">The mod id or player:&lt;entity&gt;.</param>
+/// <param name="Owner">The mod id or the actor key returned by <see cref="Build.JournalOwner"/>.</param>
 /// <param name="Label">The edit's label.</param>
 /// <param name="Kind">The edit kind.</param>
 /// <param name="At">When the edit started.</param>
@@ -86,6 +86,8 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public BuildEditKind Kind { get; } = kind;
     public string Label = "";
     public DateTimeOffset At = DateTimeOffset.UtcNow;
+    // the server world it was made in: the journal lasts one (Journal.SameWorld)
+    public readonly long Session = Lifecycle.ServerSession;
     public readonly List<(CellBox Box, Voxel[] Before, Voxel[] After)> Cells = new();
     // Since 1.0: the own pace of the job that made it, which its undo and redo keep (null: the server's). A job owns its
     // transaction and takes none, so an entry has at most one.
@@ -103,7 +105,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public Dictionary<EntityId, (PropLoot Loot, uint Node)>? RemovedLoot;
     public (PropLoot Loot, uint Node) LootOfRemoved(EntityId entity) =>
         RemovedLoot is not null && RemovedLoot.TryGetValue(entity, out var loot) ? loot : (PropLoot.Template, 0u);
-    public readonly Dictionary<EntityId, string?> PlacedItems = new();
+    public readonly Dictionary<EntityId, (string? After, ulong Serial)> PlacedItems = new();
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
     internal JournalReversal? Reversal;
@@ -261,11 +263,40 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
 
 internal static class Journal
 {
-    private static readonly List<JournalEntry> Entries = new(), Redos = new();
-    private static readonly Dictionary<string, BuildHistoryDepth> Depths = new();
-    private static readonly Dictionary<string, long> Revisions = new();
+    private static readonly List<JournalEntry> _entries = new(), _redos = new();
+    private static readonly Dictionary<string, BuildHistoryDepth> _depths = new();
+    private static readonly Dictionary<string, long> _revisions = new();
+    private static long _session = long.MinValue;
+
+    // The journal lasts one server world: every use goes through these, and the first one in another world (a host that
+    // left world A and loaded world B in the same process) starts it empty, so nothing of A is listed or undone in B.
+    private static List<JournalEntry> Entries { get { SameWorld(); return _entries; } }
+    private static List<JournalEntry> Redos { get { SameWorld(); return _redos; } }
+    private static Dictionary<string, BuildHistoryDepth> Depths { get { SameWorld(); return _depths; } }
+    private static Dictionary<string, long> Revisions { get { SameWorld(); return _revisions; } }
+
+    internal static void SameWorld()
+    {
+        var session = Lifecycle.ServerSession;
+        if (session == _session) return;
+        if (_session != long.MinValue) Clear();
+        _session = session;
+    }
     private static long _next = 1;
-    public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : $"player:{o.Actor.Value}";
+    public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : ActorKey.Of(o.Actor).JournalOwner;
+
+    // Older mods and admin clients pass player:<entity>. Resolve it once at the call, before a reversal can
+    // queue behind another one. Never use a slot alias as the stored key of a known player.
+    public static string? ResolveOwner(string? owner)
+    {
+        const string prefix = "player:";
+        if (owner != null && owner.StartsWith(prefix, StringComparison.Ordinal) &&
+            uint.TryParse(owner.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, null, out var id) &&
+            new EntityId(id) is { IsPlayer: true } player)
+            return ActorKey.Of(player).JournalOwner;
+        return owner;
+    }
+
     public static JournalEntry Begin(BuildEditKind kind, BuildOptions o, bool composeChangesOnly = false)
     {
         o.Transaction?.Validate(o);
@@ -285,6 +316,7 @@ internal static class Journal
     public static long Commit(JournalEntry e, string label)
     {
         e.Id = _next++; e.Label = label;
+        if (e.Session != Lifecycle.ServerSession) return e.Id;  // begun in the last world: its journal is gone
         Edited(e.Owner);
         Entries.Add(e); Trim(e.Owner);
         return e.Id;
@@ -364,6 +396,7 @@ internal static class Journal
         (redo ? Redos : Entries).LastOrDefault(e => ids.Contains(e.Id) && (owner is null || e.Owner == owner));
     public static void Reversed(JournalEntry e, JournalEntry inverse, bool redo, long revision)
     {
+        if (e.Session != Lifecycle.ServerSession) return;  // an entry of the last world: its journal is gone
         var keep = inverse.HasContent && (redo || Revision(e.Owner) == revision);
         var to = redo ? Entries : Redos;
         if (keep) to.EnsureCapacity(to.Count + 1);  // room first: nothing after the entry leaves can lose the inverse
@@ -381,6 +414,7 @@ internal static class Journal
     {
         if (reversal.Recorded) return;
         reversal.Stopped = true;
+        if (reversal.Entry.Session != Lifecycle.ServerSession) return;  // stopped by its world's end: nothing of it is kept
         if (reversal.IsRedo && !Redos.Contains(reversal.Entry) && reversal.Partial() is { } done)
         {
             reversal.Recorded = true;  // once
@@ -393,7 +427,7 @@ internal static class Journal
         inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At; inverse.Pace = e.Pace;
         return inverse;
     }
-    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
+    public static void Clear() { _entries.Clear(); _redos.Clear(); _depths.Clear(); _revisions.Clear(); JournalStates.Clear(); }
 }
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; the only mod callback
@@ -676,8 +710,8 @@ internal sealed partial class JournalReversal
                 // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
                 {
-                    Inverse.PlacedItems[id] = null;
-                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
+                    Inverse.PlacedItems[id] = default;
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(Build.Elapsed, ItemsTimeout))));
                 }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
@@ -736,7 +770,8 @@ internal sealed partial class JournalReversal
             // no restored items: leave it alone if it now holds any (or they cannot be checked).
             if (entry.PlacedItems.TryGetValue(id, out var items))
             {
-                if (JournalItems.Changed(p.Entity, items) is { } changed) { keep?.Invoke(id, changed); continue; }
+                // PlacedNow checked an alias against its own stamp. The old stamp belongs to the original id alone.
+                if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { keep?.Invoke(id, changed); continue; }
             }
             else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
             remove.Add(p);
@@ -769,8 +804,9 @@ internal sealed partial class JournalReversal
             var o = task.IsCompletedSuccessfully ? task.Result
                 : new JournalItems.Outcome([$"the items of a container put back could not all be given back ({task.Exception?.GetBaseException().Message ?? "canceled"})"], null);
             foreach (var why in o.Why) Incomplete(why);
-            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = o.After;
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = (o.After, o.Serial);
         }
+        JournalStates.StampAliases(Inverse);
         _itemsDone = true;
         return 0;
     }
@@ -784,7 +820,7 @@ internal sealed partial class JournalReversal
         {
             if (task.IsCompleted) continue;
             Incomplete(why);
-            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = null;
+            if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = default;
         }
         _restores.RemoveAll(r => !r.Task.IsCompleted);
         StepItems();
@@ -973,14 +1009,15 @@ public static partial class Build
         }
     };
 
-    /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
-    public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
-    /// <summary>The owner of edits with these options.</summary>
+    /// <summary>The session journal, newest first (all owners, or one owner from <see cref="JournalOwner"/>).</summary>
+    public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(Journal.ResolveOwner(owner));
+    /// <summary>The owner of edits with these options. Since 0.2.0-dev.33.38 a known player account keeps its history across
+    /// reconnects in this world run. With no account or Steam id a player's history lasts for that login.</summary>
     public static string JournalOwner(BuildOptions? options = null) => Journal.OwnerOf(options ?? BuildOptions.Default);
     /// <summary>Redo history in application order, next first. Since 0.2.0-dev.32.16.</summary>
-    public static IReadOnlyList<JournalInfo> RedoHistory(string? owner = null) => Journal.List(owner, true);
+    public static IReadOnlyList<JournalInfo> RedoHistory(string? owner = null) => Journal.List(Journal.ResolveOwner(owner), true);
     /// <summary>Gets an owner's combined undo/redo retention limits. Since 0.2.0-dev.32.16.</summary>
-    public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(owner ?? Caller);
+    public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(Journal.ResolveOwner(owner) ?? Caller);
     /// <summary>Sets one owner's combined retention bounds, evicting oldest entries immediately. Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded) changes nothing. Since 1.0.</remarks>
     [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -991,7 +1028,7 @@ public static partial class Build
         ArgumentNullException.ThrowIfNull(depth);
         Journal.Check(depth);
         if (ModContext.LateCall("Build.ConfigureHistory", mod)) return;  // the retired instance
-        Journal.Configure(owner ?? Caller, depth);
+        Journal.Configure(Journal.ResolveOwner(owner) ?? Caller, depth);
     }
     /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.
     /// Since 0.2.0-dev.32.18 it goes at the job pace: at most <see cref="BuildJobSettings.CellsPerTick"/> cells a tick, in
@@ -1015,7 +1052,7 @@ public static partial class Build
         Ensure(api);
         gate?.CheckArguments();
         if (ModContext.LateCall(api, caller)) return null;  // the retired instance
-        var who = owner == "*" ? null : owner ?? Caller;
+        var who = owner == "*" ? null : Journal.ResolveOwner(owner) ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller, gate);
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
@@ -1044,7 +1081,7 @@ public static partial class Build
         Ensure(api);
         gate?.CheckArguments();
         if (ModContext.LateCall(api, caller)) return null;
-        var who = owner == "*" ? null : owner ?? Caller;
+        var who = owner == "*" ? null : Journal.ResolveOwner(owner) ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller, gate);
     }
 
@@ -1136,10 +1173,10 @@ public static partial class Build
             var limit = timeout ?? TimeSpan.FromSeconds(20);
             foreach (var c in e.Cells)
             {
-                var since = DateTime.UtcNow;
+                var since = Build.Elapsed;
                 while (!IsLoaded(c.Box))
                 {
-                    if (DateTime.UtcNow - since > limit)
+                    if (Build.Elapsed - since >= limit)
                         throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
                     await new HistoryWait(run);
                     if (run.Dropped) return null;
@@ -1169,8 +1206,8 @@ public static partial class Build
             }
             run.Took = ++reversal.Turn; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
             reversal.BeginRun();
-            var waitStart = DateTime.UtcNow;
-            DateTime? tilesSince = null;
+            var waitStart = Build.Elapsed;
+            TimeSpan? tilesSince = null;
             var waterSteps = 0;
             // The call's own pace, else the one the entry's edit had (since 1.0); null: the server's job pace, as before.
             var pace = gate?.Pace ?? e.Pace;
@@ -1203,7 +1240,7 @@ public static partial class Build
                         Record();
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
-                        if (DateTime.UtcNow - waitStart >= Twice(limit))
+                        if (Build.Elapsed - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
                         else if (run.Cleanup || run.Pumped) await new HistoryWait(run);
                         else await ItemsTick(run);
@@ -1214,7 +1251,7 @@ public static partial class Build
                     {
                         await new HistoryWait(run);
                         reversal.Settled();
-                        waitStart = DateTime.UtcNow;
+                        waitStart = Build.Elapsed;
                         waterSteps = 0;
                         left = pace?.PerTick ?? _jobSettings.CellsPerTick;
                         started = pace?.Start() ?? 0;
@@ -1222,7 +1259,7 @@ public static partial class Build
                     }
                     if (reversal.WaitingForWater)
                     {
-                        if (DateTime.UtcNow - waitStart >= limit)
+                        if (Build.Elapsed - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         waterSteps = 0;
                         if (OnPump(run)) await new HistoryWait(run); else await WaterTick(run);
@@ -1234,8 +1271,8 @@ public static partial class Build
                     if (!reversal.NeedsRoom)
                     {
                         // A voxel tile streamed out between steps: wait for it, as for the first load.
-                        tilesSince ??= DateTime.UtcNow;
-                        if (DateTime.UtcNow - tilesSince.Value > limit)
+                        tilesSince ??= Build.Elapsed;
+                        if (Build.Elapsed - tilesSince.Value >= limit)
                             throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     }
                     await new HistoryWait(run);
@@ -1244,7 +1281,7 @@ public static partial class Build
                     started = pace?.Start() ?? 0;
                     continue;
                 }
-                waitStart = DateTime.UtcNow; tilesSince = null;
+                waitStart = Build.Elapsed; tilesSince = null;
                 if (!reversal.StepWasWater)
                 {
                     left -= count;

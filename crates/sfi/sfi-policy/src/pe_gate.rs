@@ -131,6 +131,11 @@ impl<'a> Pe<'a> {
         if dirs > 16 || add(112, dirs * 8)? > optional_size {
             return Err(bad("invalid data directory count"));
         }
+        // Check ordinary file-backed sections in 0x200-byte sectors and whole file-alignment units.
+        // Some images with equal, sub-page section and file alignment can load flat. The gate still
+        // requires at least sector alignment here, even for those images.
+        let file_alignment = u32_at(b, add(optional, 36)?)? as usize;
+        let file_alignment = if file_alignment.is_power_of_two() && (0x200..=0x10000).contains(&file_alignment) { file_alignment } else { 0x200 };
         let headers = u32_at(b, add(optional, 60)?)? as usize;
         let image_size = u32_at(b, add(optional, 56)?)?;
         let table = add(optional, optional_size)?;
@@ -151,6 +156,9 @@ impl<'a> Pe<'a> {
             if raw_size > 0 {
                 if raw < headers {
                     return Err(bad("section file data overlaps headers"));
+                }
+                if raw % 0x200 != 0 || raw_size % file_alignment != 0 {
+                    return Err(bad("section file data off the loader's alignment"));
                 }
                 bytes(b, raw, raw_size)?;
             }
@@ -561,6 +569,10 @@ pub struct GateReport {
     pub evidence: Vec<String>,
 }
 
+/// The loader resolves these lower-case module names through Windows, never a package sibling.
+pub fn api_set(module: &str) -> bool {
+    module.starts_with("api-") || module.starts_with("ext-")
+}
 fn basename(name: &str) -> String {
     let name = name
         .rsplit(['/', '\\'])
@@ -702,7 +714,7 @@ pub fn gate(entry: &str, images: &[Image<'_>], policy: &Policy<'_>) -> GateRepor
                 Some((dir, _)) => format!("{dir}/{module}"),
                 None => module.clone(),
             };
-            if inventory.contains_key(&sibling) {
+            if !api_set(&module) && inventory.contains_key(&sibling) {
                 pending.push_back(sibling);
             } else if !policy
                 .system_modules

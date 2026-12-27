@@ -121,7 +121,7 @@ method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CRE
 | 10 `CHAT` | Chat | `chatParent` |
 | 11 `NOTIFICATIONS` | Notifications | `notificationParent` |
 | 12 `MULTITOOL` | The multi-tool | `multiToolRoot` |
-| 13 `STAMINA_RING` | Floating stamina ring | `floatingResourceWidgetRoot` (since 1.0) |
+| 13 `STAMINA_RING` | Floating stamina ring | `floatingResourceWidgetRoot` (since mod API 0.2.80, 0.2.0-dev.33.37) |
 
 A 33.x caller with space for 13 rows gets its original parts and `OK`. With space for 14 it also gets
 the stamina ring. With space for 15 it gets a final hide-only row, `MAP_EDGE` (id 14, name `mapEdge`).
@@ -248,7 +248,7 @@ Since 0.2.0-dev.32.13.
 
 ## Hide the play display
 
-Since 1.0, a mod can hide the play display on one client for a shot. The last hold to end brings
+Since mod API 0.2.80 (0.2.0-dev.33.37), a mod can hide the play display on one client for a shot. The last hold to end brings
 the display back. Dispose the hold to end the shot early. A timeout uses elapsed time. Leaving the
 world, unloading the mod or a fault in its tick, scheduled work, event, network, render or UI handler
 also releases its holds. Check `Ui.GameHud.PlayDisplay.Holders` for each owner, reason and expiry.
@@ -295,7 +295,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
 - `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.
-- `Ui.GameHud.HidePlayDisplay(options?)` → `Ui.GameHud.PlayDisplay` (since 1.0): `IsHidden`, `KilnOverlayHidden`, `HiddenUntil` and `Holders` (`Owner`, `Until`, `HideKilnOverlay`, `Reason`).
+- `Ui.GameHud.HidePlayDisplay(options?)` → `Ui.GameHud.PlayDisplay` (since mod API 0.2.80, 0.2.0-dev.33.37): `IsHidden`, `KilnOverlayHidden`, `HiddenUntil` and `Holders` (`Owner`, `Until`, `HideKilnOverlay`, `Reason`).
 
 ## Inventory signs and map border art
 
@@ -319,3 +319,9 @@ presets and `HidePlayDisplay` affect the play HUD and leave the map edge alone.
 It shares the edge check with turned map canvases and leaves their own rules alone.
 These changes are local, including with a 33.x server. Real-game input, alignment,
 card placement and the border still need a client check.
+
+Since 1.0, `Ui.GameHud.Hide(GameHudPart.ShroudMessage)` hides the message under the
+Shroud timer, including the deadly Shroud warning. The timer and oxygen meter keep
+drawing. Read `Seen`, `Drawn` and `IsHidden` with `Ui.GameHud.TryGetPart`. This part
+has no layout rectangle. The last handle to close brings the warning back.
+The change is local and still needs a check in a running client.

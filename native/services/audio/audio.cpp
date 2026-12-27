@@ -106,6 +106,7 @@ struct Entry {
     uint32_t name_loca = 0, desc_loca = 0;
     uint64_t queued_ms = 0, started_ms = 0, ended_ms = 0;
     bool following = false;
+    bool world_gone = false;  // the sound's client world ended before this drain
     bool pushed = false;      // voice-over: requested from the manager / narration: pushed into the lore queue
     bool seen_queued = false; // narration: seen in the lore queue after the push
     uint32_t frames = 0;      // voice-over: manager updates since the push
@@ -124,7 +125,6 @@ uint32_t g_live = 0;
 KilnSound g_music_slot = 0, g_vo_current = 0;
 uint64_t g_played = 0, g_failed = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
-bool g_world_ended = false;
 // Keep the initial queue before the first manager. Once a client world
 // stops, no line may queue for a future manager until its STARTED.
 constexpr uint64_t kBeforeFirstWorld = uint64_t{1} << 32;
@@ -301,6 +301,13 @@ bool cue_known(const uint8_t guid[16]) {
     return catalog_has(guid) || !cue_missing(guid);
 }
 
+// Sound and voice positions use signed 32.32 metres. The largest double
+// below +2^31 still rounds inside int64_t when scaled by 2^32.
+inline bool position_fits(const KilnVec3& at) {
+    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
+    return fits(at.x) && fits(at.y) && fits(at.z);
+}
+
 void fixed3(const KilnVec3& v, int64_t out[3]) {
     out[0] = m_to_fixed(v.x);
     out[1] = m_to_fixed(v.y);
@@ -446,7 +453,7 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
         finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         return;
     }
-    if (g_world_ended && (e.following || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)) {
+    if (e.world_gone) {
         g_sound_stop(e.instance, kFollowGoneFadeNs);
         finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
         return;
@@ -541,7 +548,6 @@ void drain(bool client_tick, uintptr_t world) {
     if (mix::active) drain_music(client_tick, world);
     if (g_entries.empty()) {
         if (mix::active) publish_music();
-        g_world_ended = false;
         return;
     }
     for (auto& [id, e] : g_entries) {
@@ -560,7 +566,7 @@ void drain(bool client_tick, uintptr_t world) {
                 finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
                 continue;
             }
-            if (g_world_ended && (e.req_flags & KILN_AUDIO_FOLLOW)) {
+            if (e.world_gone) {
                 finish(e, KILN_SOUND_FAILED, KILN_AUDIO_END_WORLD_ENDED);
                 continue;
             }
@@ -570,7 +576,6 @@ void drain(bool client_tick, uintptr_t world) {
         }
     }
     if (mix::active) publish_music();
-    g_world_ended = false;
     cleanup_locked(now);
 }
 
@@ -586,18 +591,20 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STARTED) {
         const auto previous = g_voice_session.exchange(ev->session);
         if (!previous || previous == kBeforeFirstWorld || previous == ev->session) return;
-        // begin_world can observe a replacement without seeing the destroy.
     } else if (ev->event == KILN_WORLD_STOPPING) {
         g_voice_session = 0;
-        g_world_ended = true;  // the next drain stops world sounds
     } else return;
     // The manager may update before that drain, or a fresh line may be
     // queued first. End only the old manager's lines while holding its lock.
     if (mix::active) leave_music();
     g_vo_queue.clear();
-    for (auto& [id, e] : g_entries)
+    // Mark only sounds already here, including pending starts. Another world can start before the next drain.
+    for (auto& [id, e] : g_entries) {
         if (e.kind != KILN_AUDIO_KIND_SOUND) finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
         else if (e.group && !final_state(e.state)) e.stop_req = true;
+        else if ((e.req_flags & KILN_AUDIO_FOLLOW) || e.scene == KILN_AUDIO_SCENE_GAME || e.scene == KILN_AUDIO_SCENE_AMBIENCE)
+            e.world_gone = true;
+    }
     g_local_pos_ok = false;
     vibration_listener(false, {});
     KA_I("audio: client world ended: Kiln's voice-over lines ended with it");
@@ -1059,7 +1066,7 @@ KilnResult KILN_CALL api_pitch(KilnSound h, float* out) {
 }
 
 KilnResult KILN_CALL api_set_position(KilnSound h, const KilnVec3* pos) {
-    if (!pos || !std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
+    if (!pos || !position_fits(*pos))
         return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(g_mu);
     auto it = g_entries.find(h);
@@ -1126,13 +1133,6 @@ uint32_t KILN_CALL api_stop_owner(KilnOwner owner, int64_t fade_ns) {
     return n;
 }
 
-// VoiceoverSetPosition receives signed 32.32 metres. The largest double
-// below +2^31 still rounds inside int64_t when scaled by 2^32.
-inline bool voice_position_fits(const KilnVec3& at) {
-    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
-    return fits(at.x) && fits(at.y) && fits(at.z);
-}
-
 KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], KilnEntity speaker, const KilnVec3* pos) {
     const auto session = g_voice_session.load();
     if (!H.voiceover || !vo || zero16(vo)) return 0;
@@ -1143,7 +1143,7 @@ KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], Ki
     e.scene = KILN_AUDIO_SCENE_GAME;
     e.entity = speaker;
     if (pos && std::isfinite(pos->x) && std::isfinite(pos->y) && std::isfinite(pos->z)) {
-        if (!voice_position_fits(*pos)) return 0;
+        if (!position_fits(*pos)) return 0;
         e.position = *pos;
         e.req_flags = KILN_AUDIO_AT;
     }

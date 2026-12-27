@@ -44,7 +44,7 @@
 #include "services/kiln_gamedata.h"
 #include "services/kiln_registry_live.h"
 #include "services/kiln_toolwear.h"
-#include "services/kiln_world_relevance.h"  // 1.0: creatures.visibilityRange's back-end (kiln.world.relevance)
+#include "services/kiln_world_relevance.h"  // dev.33.37: creatures.visibilityRange's back-end (kiln.world.relevance)
 #include "services/kiln_fishing.h"          // 1.0: fishing.catchCountFactor's back-end (kiln.fishing)
 #include "registry/gear_rows.g.h"  // attr-gear R1/R2: the tooltip row of each equipment config (a raw map key's added row)
 
@@ -3723,7 +3723,7 @@ void action_speed_world_stop() {
     }
 }
 
-// ---- creatures.visibilityRange (1.0): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
+// ---- creatures.visibilityRange (dev.33.37): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
 // No game member holds an arbitrary per-template visibility range: kiln.world.relevance hooks RelevanceScalar,
 // RelevanceAvx2 and ObserverList lazily when a non-zero range is set. Each template gets one Kiln-memory double cell
 // (-1 when no registry layer is on it; >= 0 when set by registry, where 0 restores the game's own rule).
@@ -5488,6 +5488,7 @@ void rebuild_entry_stage() {
     discard_unwritten_boot(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
+    g.in->adopt_recompose = true;
     g.prepared.reset();  // built again at its first need (prepared_base)
     ++g.epoch;
 }
@@ -5937,7 +5938,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
-        visibility_range_written();  // 1.0: creatures.visibilityRange's cells to kiln.world.relevance
+        visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells to kiln.world.relevance
         catch_count_written();       // 1.0: fishing.catchCountFactor's cells to kiln.fishing
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
@@ -6187,6 +6188,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
     std::erase_if(next.fields, [&](const auto& kv) { return restart_field(kv.first, kv.second); });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
+    g.in->adopt_recompose = true;
     g.in->pre_refused = std::move(kept);
     g.recomposed = true;
     ++g.epoch;
@@ -6284,6 +6286,17 @@ bool ensure_live_base() {
     return true;
 }
 
+// Under store_mutex. Incremental adoption extends the stage. Never snapshot live transactions into it:
+// apply_changes will replay them over the new stage, and a later revert must still uncover the original.
+size_t adopt_into_stage() {
+    if (g.changes.empty()) return g.in->adopt(g.in.get());
+    auto live = std::move(g.in->result);
+    g.in->result = *g.stage_result;
+    const size_t count = g.in->adopt(g.in.get());
+    if (!count) g.in->result = std::move(live);
+    return count;
+}
+
 // Under store_mutex, the world's one adoption (G6): the older front-ends' definitions as registry entries, before this world binds
 // anything, those of the boot, of the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the
 // world's ready just now, and of the data packs when the begin waited for them. A data-only start's partial base already holds the
@@ -6292,7 +6305,7 @@ void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
     g.adopt_due = false;
     if (!(g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt)) return;
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt(g.in.get())) {
+    if (adopt_into_stage()) {
         snapshot_stage();
         g.prepared.reset();
         index_base();
@@ -6928,7 +6941,7 @@ void registry_live_publish() {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
                 g.front_end_gen = fg;
-                const bool adopted_now = g.in->adopt(g.in.get());
+                const bool adopted_now = adopt_into_stage();
                 // a base the partial base cannot name: the whole base, which adopts again (as at a world's begin)
                 if (g.in->partial_base && g.in->adopt_unresolved > 0 && prepare_live_base()) ++g.epoch, ++g.bind_epoch;
                 if (adopted_now) {
@@ -7006,7 +7019,7 @@ void registry_live_publish() {
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
-        if (g_vis_range_due) visibility_range_written();  // 1.0: a hand-over to kiln.world.relevance that waited for the tick thread
+        if (g_vis_range_due) visibility_range_written();  // dev.33.37: a hand-over to kiln.world.relevance that waited for the tick thread
         if (g_catch_count_due) catch_count_written();     // 1.0: the same for kiln.fishing
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
 
@@ -8433,7 +8446,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
     base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     action_speed_written();  // attr-gear: items.attackSpeed's cells, as above
-    visibility_range_written();  // 1.0: creatures.visibilityRange's cells, as above
+    visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells, as above
     catch_count_written();       // 1.0: fishing.catchCountFactor's cells, as above
     mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items, as above
     const auto foreign = store_skipped_since(skipped_before);
@@ -8556,7 +8569,7 @@ void registry_live_world_stop() {
     g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
-    visibility_range_world_stop();  // 1.0: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
+    visibility_range_world_stop();  // dev.33.37: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
     catch_count_world_stop();       // 1.0: kiln.fishing forgets the ended world's fishing.catchCountFactor values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
     base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values

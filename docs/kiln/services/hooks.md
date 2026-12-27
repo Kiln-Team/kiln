@@ -145,6 +145,13 @@ leave the rest alone. The catalog names such calls: `players.gravity#terminalSpe
 makes to `players.terminalFallSpeed`. `wrap_call` puts your function on that one call. Every other call of
 `players.terminalFallSpeed` stays the game's.
 
+On the client, the text input dialog calls `ui.nativeTextLine` in three places. Use
+`ui.textInputDialog#titleText` for its title, `ui.textInputDialog#emptyHint` for an empty field,
+or `ui.textInputDialog#messageLine` for each line of the message. The renderer also names
+`render.sceneDraw#instanceStage`, `render.fogUpdate#fogModelLoad` and
+`render.sceneLevelUpdate#fogModelUpdate`. These six calls have been checked in the client
+files. In-game use is still untested.
+
 **Take the function instead whenever it has few callers, which is nearly always the better choice.** `wrap`,
 `before`, `after` and `override` keep working when a game update adds, moves or removes a call. A named call has to
 be found again in every new game build, and one that is not found is off.
@@ -207,7 +214,8 @@ What a wrapper on a call cannot do:
 [Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what
 your mod does with it. A function with only one caller needs no name: wrap the function.
 
-Named calls have not run in the real game yet. Before this service existed, a server lab redirected 32 of these calls.
+The catalog lists 948 functions, with 125 named calls on the client and 40 on the server.
+The new calls still need a real game check. Before this service existed, a server lab redirected 32 of these calls.
 The places of the calls in the client were worked out from its exe and have never been compared with a running client.
 
 ## Hook ownership

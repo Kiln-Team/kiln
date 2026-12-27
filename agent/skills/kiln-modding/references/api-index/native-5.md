@@ -52,10 +52,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiGameHudApi — 56 bytes
 - kiln_ui_gamehud.h `KilnUiGameHudApi.prepare` @8 `0.2.41` — Installs what 'kinds' (KILN_UI_GAMEHUD_*) need that is not in yet, once each (call it on the tick or UI...
 - kiln_ui_gamehud.h `KilnUiGameHudApi.set_hints` @16 `0.2.41` — The entries the bar shows from the next frame on, in order (count 0: none), replacing the last set....
-- kiln_ui_gamehud.h `KilnUiGameHudApi.parts` @24 `0.2.59` — KILN_UI_GAMEHUD_PARTS: the original 13 parts, stamina ring if cap >= 14, then the map edge if cap >= 15.
+- kiln_ui_gamehud.h `KilnUiGameHudApi.parts` @24 `0.2.59` — KILN_UI_GAMEHUD_PARTS: the original 13 parts, stamina ring if cap >= 14, then the map edge if cap >= 15...
 - kiln_ui_gamehud.h `KilnUiGameHudApi.set_part_edits` @32 `0.2.59` — The edits the game's HUD shows from the next frame, replacing the last set (count 0: none, every part as...
-- kiln_ui_gamehud.h `KilnUiGameHudApi.set_play_hidden` @40 `1.0.0` — KILN_UI_GAMEHUD_PLAY_HIDE: sets whether the whole in-game play display is hidden (hide_game 0/1) and...
-- kiln_ui_gamehud.h `KilnUiGameHudApi.play_hidden` @48 `1.0.0` — Reads the current play-display hide flags (any thread; either pointer may be NULL; both report 0 while...
+- kiln_ui_gamehud.h `KilnUiGameHudApi.set_play_hidden` @40 `0.2.80` — KILN_UI_GAMEHUD_PLAY_HIDE: sets whether the whole in-game play display is hidden (hide_game 0/1) and...
+- kiln_ui_gamehud.h `KilnUiGameHudApi.play_hidden` @48 `0.2.80` — Reads the current play-display hide flags (any thread; either pointer may be NULL; both report 0 while...
 
 ## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
 ### KilnUiHudLineApi — 32 bytes
@@ -112,7 +112,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
 ## services/kiln_ui_native.h — service `kiln.ui.native`
-### KilnUiNativeApi — 296 bytes
+### KilnUiNativeApi — 304 bytes
 - kiln_ui_native.h `KilnUiNativeApi.status` @8 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.subscribe` @16 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.unsubscribe` @24 `1.0.0`
@@ -149,6 +149,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_native.h `KilnUiNativeApi.picture_overlay` @272 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.draw_picture` @280 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.read_bundle` @288 `1.0.0` — Appended in 1.0.
+- kiln_ui_native.h `KilnUiNativeApi.measure_text` @296 `1.0.0` — Same pass, width and style as draw_text.
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
 ### KilnUiPlayerBarsApi — 88 bytes
@@ -170,13 +171,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_screenrows.h `KilnUiScreenRowsApi.take_presses` @24 `0.2.43` — The owner's action rows pressed since its last call, oldest first: up to 'capacity' into out[], *count how...
 
 ## services/kiln_ui_sessions.h — service `kiln.ui.sessions`
-### KilnUiSessionsApi — 56 bytes
+### KilnUiSessionsApi — 64 bytes
 - kiln_ui_sessions.h `KilnUiSessionsApi.read` @8 `1.0.0` — Any thread.
 - kiln_ui_sessions.h `KilnUiSessionsApi.join` @16 `1.0.0` — The three actions return KILN_MENU_* directly.
 - kiln_ui_sessions.h `KilnUiSessionsApi.start` @24 `1.0.0`
 - kiln_ui_sessions.h `KilnUiSessionsApi.cancel` @32 `1.0.0`
 - kiln_ui_sessions.h `KilnUiSessionsApi.add` @40 `1.0.0` — Copies texts. run is called on the client main thread while the menu can take commands.
 - kiln_ui_sessions.h `KilnUiSessionsApi.remove` @48 `1.0.0`
+- kiln_ui_sessions.h `KilnUiSessionsApi.start_with_access` @56 `1.0.0` — UNKNOWN keeps the player's choice, or Friends if Offline.
 
 ## services/kiln_ui_slots.h — service `kiln.ui.slots`
 ### KilnUiSlotsApi — 16 bytes
@@ -457,13 +459,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_world_relevance.h — service `kiln.world.relevance`
 ### KilnWorldRelevanceApi — 64 bytes
-- kiln_world_relevance.h `KilnWorldRelevanceApi.available` @8 `1.0.0` — 1 when world.relevance_range resolved on this build and has not faulted.
-- kiln_world_relevance.h `KilnWorldRelevanceApi.set_template` @16 `1.0.0` — Sets or clears an owner's direct/block visibility range for a template GUID (game byte order)....
-- kiln_world_relevance.h `KilnWorldRelevanceApi.clear_owner` @24 `1.0.0` — Drops every direct/block template layer held by owner (safe on unload / hot reload).
-- kiln_world_relevance.h `KilnWorldRelevanceApi.set_registry` @32 `1.0.0` — Registry back-end setter for creatures.visibilityRange: range_meters \< 0 clears the registry layer...
-- kiln_world_relevance.h `KilnWorldRelevanceApi.get_template` @40 `1.0.0` — Reads the current custom visibilityRange configuration for a template GUID.
-- kiln_world_relevance.h `KilnWorldRelevanceApi.get_entity` @48 `1.0.0` — Reads the live effective visibility range of an entity in the active server world.
-- kiln_world_relevance.h `KilnWorldRelevanceApi.status` @56 `1.0.0` — Diagnostics snapshot.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.available` @8 `0.2.80` — 1 when world.relevance_range resolved on this build and has not faulted.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_template` @16 `0.2.80` — Sets or clears an owner's direct/block visibility range for a template GUID (game byte order)....
+- kiln_world_relevance.h `KilnWorldRelevanceApi.clear_owner` @24 `0.2.80` — Drops every direct/block template layer held by owner (safe on unload / hot reload).
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_registry` @32 `0.2.80` — Registry back-end setter for creatures.visibilityRange: range_meters \< 0 clears the registry layer...
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_template` @40 `0.2.80` — Reads the current custom visibilityRange configuration for a template GUID.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_entity` @48 `0.2.80` — Reads the live effective visibility range of an entity in the active server world.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.status` @56 `0.2.80` — Diagnostics snapshot.
 
 ## services/kiln_world_travel.h — service `kiln.world.travel`
 ### KilnWorldTravelApi — 88 bytes

@@ -565,7 +565,7 @@ constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
 // kiln-rules' unified layered player-rules store, shared by Kiln.Rules and kiln-players' playerState Gate binder
-// (services/rules/kiln_rules_internal.h, since 1.0).
+// (services/rules/kiln_rules_internal.h, since mod API 0.2.80).
 constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
 // (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
@@ -583,8 +583,11 @@ constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
-// (services/gameplay/offer_reach.cpp, since 1.0): without it every OfferOptions.Reach keeps the game's own distance.
+// (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
+// Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
+// the published table private to Kiln services and the managed host.
+constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -603,7 +606,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
         sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService)
+        sv(name) == kOfferReachService || sv(name) == kBuffRoomService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;
@@ -791,8 +794,31 @@ bool in_plugins_dir(const std::filesystem::path& file, const std::filesystem::pa
     return std::filesystem::equivalent(parent, canon_dir, ec) && !ec;
 }
 
+// A plugin's id or version from its KilnPluginInfo, copied under the fault guard (id 256, version 128 bytes). These are
+// display fields, so shorten long ones without refusing a working plugin. False when the displayed bytes cannot be read.
+// A null pointer is no text, as before.
+bool plugin_text(KilnStr s, size_t cap, std::string* out) {
+    out->clear();
+    if (!s.ptr || !s.len) return true;
+    out->resize(std::min(s.len, cap));
+    if (guard::copy(out->data(), reinterpret_cast<uintptr_t>(s.ptr), out->size())) return true;
+    out->clear();
+    return false;
+}
+
+}  // namespace
+
+// api.h: load_plugins and early_plugins.cpp read a plugin's identity alike.
+bool plugin_identity(const KilnPluginInfo& info, std::string* id, std::string* version, bool* shortened) {
+    if (!plugin_text(info.id, 256, id) || !plugin_text(info.version, 128, version)) return false;
+    *shortened = (info.id.ptr && info.id.len > id->size()) || (info.version.ptr && info.version.len > version->size());
+    return true;
+}
+
+namespace {
+
 void record(const char* kind, const std::filesystem::path& file, const char* status, std::string error,
-            const KilnPluginInfo* info = nullptr) {
+            std::string id = {}, std::string version = {}) {
     if (std::string_view(kind) == "service") {  // boot.json "plugins" lists plugins only; kiln.caps keeps these
         caps::service_dll(file, status, error);
         return;
@@ -802,8 +828,8 @@ void record(const char* kind, const std::filesystem::path& file, const char* sta
     r.path = u8(file);
     r.status = status;
     r.error = std::move(error);
-    if (info && info->id.ptr) r.id.assign(info->id.ptr, info->id.len);
-    if (info && info->version.ptr) r.version.assign(info->version.ptr, info->version.len);
+    r.id = std::move(id);
+    r.version = std::move(version);
     g_plugin_records.push_back(std::move(r));
 }
 
@@ -927,6 +953,21 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         caps::owner_gone(owner);
         return;  // keep the module mapped: it may still be on a stack we cannot see
     }
+    std::string id, version;
+    bool shortened = false;
+    const bool identity = plugin_identity(info, &id, &version, &shortened);
+    if (rc == KILN_OK && !identity) {  // as early_plugins.cpp: a plugin whose id or version cannot be read is revoked
+        KLOG_E("%s %s: invalid identity (id or version unreadable); revoked", kind, name.c_str());
+        record(kind, file, "failed", "invalid identity");
+        trusted_plugin_owner_remove(owner);
+        reg::owner_revoke(owner);
+        caps::owner_gone(owner);
+        return;  // keep the module mapped: it may still be on a stack we cannot see
+    }
+    if (!identity) {  // a plugin that failed anyway: recorded without the text it gave
+        id.clear();
+        version.clear();
+    }
     if (rc != KILN_OK) {
         // KILN_ERR_UNAVAILABLE: not for this build or side, or switched off by its config, by design (boot.json "skipped", not an
         // error). The plugin's own line before this one says why.
@@ -939,15 +980,18 @@ void load_one(const std::filesystem::path& file, const char* kind) {
                                 caps::service_dll_other_side(file, dll_manifest(h));
         if (!other_side)
             record(kind, file, rc == KILN_ERR_UNAVAILABLE ? "skipped" : "failed",
-                   "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), &info);
+                   "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), id,
+                   version);
         trusted_plugin_owner_remove(owner);
         reg::owner_revoke(owner);
         caps::owner_gone(owner);
         return;
     }
-    KLOG_I("%s %s loaded: %.*s %.*s", kind, name.c_str(), static_cast<int>(info.id.len),
-           info.id.ptr ? info.id.ptr : "", static_cast<int>(info.version.len), info.version.ptr ? info.version.ptr : "");
-    record(kind, file, "loaded", {}, &info);
+    if (shortened)
+        KLOG_W("%s %s: the id or version was shortened for the log and boot report", kind, name.c_str());
+    KLOG_I("%s %s loaded: %s %s", kind, name.c_str(), id.c_str(), version.c_str());
+    record(kind, file, "loaded", {}, std::move(id), std::move(version));
+    info.id = info.version = {};  // only callbacks and user data are needed after the entry point
     g_modules.push_back({name, info, h, service});
 }
 

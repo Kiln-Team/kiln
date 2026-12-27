@@ -49,7 +49,15 @@ class Machine:
         return 0
 
     def free_gb(self):
-        return min(self._mem("MemAvailable"), _group_free()) / GB
+        return self.memory()[0]
+
+    def memory(self):
+        """(available GB, under pressure). Inspect every finite cgroup limit. Without one use the host's available fraction."""
+        available = self._mem("MemAvailable")
+        free, pressed = _group_memory()
+        if free == float("inf"):
+            pressed = available * 10 < self._mem("MemTotal")
+        return min(available, free) / GB, pressed
 
     def offers(self, tag):
         if tag not in self._offers:
@@ -79,15 +87,17 @@ def _group_text(folder, name):
         return ""
 
 
-def _group_free():
+def _group_memory():
     """Bytes until the tightest memory limit of these groups; what is only file cache counts as free."""
-    free = [float("inf")]
+    free, pressed = float("inf"), False
     for g in _groups():
         most, used = _group_text(g, "memory.max").strip(), _group_text(g, "memory.current").strip()
         if most.isdigit() and used.isdigit():
             cache = sum(int(line.split()[1]) for line in _group_text(g, "memory.stat").splitlines() if line.startswith(("inactive_file ", "active_file ")))
-            free.append(max(0, int(most) - int(used) + cache))
-    return min(free)
+            left = max(0, int(most) - int(used) + cache)
+            free = min(free, left)
+            pressed |= left * 10 < int(most)
+    return free, pressed
 
 
 def _group_most():
@@ -191,8 +201,8 @@ class Run:
 
     def learn_before(self, results, events, store, fetch):
         """What this run found on a machine that is gone, told by the door. A red step stays red, a red try still counts, an effect that
-        happened is not done again. Builds come from the shared store, and checks that passed there run once more.
-        fetch: brings the outputs of an effect."""
+        happened is not done again, and a check that passed there has its answer: it ran in this very run, on the same key. Builds come from the
+        shared store. fetch: brings the outputs of an effect or a check."""
         ended = {e["step"]: e["key"] for e in self.events() if e["ev"] == "end" and e["verdict"] not in ("INFRA", "STOPPED")}
         kinds = {s["step"]: s["kind"] for s in self.plan()["steps"]}
         for r in results:
@@ -200,7 +210,7 @@ class Run:
             if r["step"] not in kinds or ended.get(r["step"]) == r["key"] or r["verdict"] in ("INFRA", "STOPPED"):
                 continue
             if r["verdict"] == "PASS":
-                if kinds[r["step"]] != "effect" or not fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+                if kinds[r["step"]] not in ("effect", "check", "lab") or r["reused_from"] or not fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
                     continue
             else:   # what a red step left lies on the machine that is gone
                 r = {**r, "outputs": [], "digest": formats.outputs_digest([])}

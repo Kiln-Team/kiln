@@ -188,3 +188,81 @@ public string? AnimateFlag(SceneMesh flag, float seconds)
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 261 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 299 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
+public SceneMesh? DrawCorner(TerrainRegion watch)
+{
+    foreach (var c in watch.Read().Chunks)
+    {
+        if (c.SizeX < 2 || c.SizeY < 2 || c.SizeZ < 2) continue;
+        int y = c.SizeX, z = y * c.SizeY;
+        float D(int i) => c.Samples.Span[i] >> 8;
+        if (D(0) < 128 || D(1) >= 128 || D(y) >= 128 || D(z) >= 128) continue;
+        MeshVertex Edge(int i, Vector3 v) => new(c.Origin + v * (.5f * (D(0) - 128) / (D(0) - D(i))), Vector2.Zero, Vector4.One);
+        return Render.DrawMesh([Edge(1, Vector3.UnitX), Edge(y, Vector3.UnitY), Edge(z, Vector3.UnitZ)],
+            [0, 1, 2], Matrix4x4.Identity, stage: MeshStage.AfterScene);
+    }
+    return null;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 355 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _portrait;
+private ulong _taking;
+
+public CameraPhotoReading? StartPortrait(CameraResult applied)
+{
+    if (!applied.Ok || applied.CommitScope != CameraCommitScope.ClientFrame ||
+        applied.Lease.Endpoint != CameraEndpoint.Local) return null;
+    _portrait ??= Render.CreateTexture(1280, 720);
+    var request = _portrait.CaptureAtRevision(applied.Lease, applied.Revision,
+        hideLocal: false, readBack: true);
+    if (request.State == PhotoState.Settling) _taking = request.Generation;
+    return request;
+}
+
+public CameraPhotoStamp? CheckPortrait()
+{
+    var shot = _portrait?.ReadCameraPhoto();
+    if (shot is not { State: PhotoState.Ready, Picture: { } picture } ||
+        shot.Generation != _taking || picture.Lease != shot.Lease ||
+        picture.Revision != shot.Revision) return null;
+    return picture;
+}
+
+public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
+#line default
+    }
+}

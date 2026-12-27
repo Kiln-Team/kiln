@@ -476,6 +476,8 @@ internal sealed class ModBlocks(string id, ulong owner)
     public readonly HashSet<Guid> Carriers = new();
     /// <summary>Game VFX named by a block, filled in when content is ready.</summary>
     public readonly List<VfxLate> VfxLates = new();
+    // A resolution already taken out of VfxLates must not install a look after reset.
+    public volatile int WornGeneration;
     public bool VfxPreloaded;
     /// <summary>Blocks of this mod's data files not compiled yet: a reference by name compiles them first. Written on the tick thread;
     /// <see cref="Blocks.Find"/> may ask it from another.</summary>
@@ -542,6 +544,7 @@ internal sealed class ModBlocks(string id, ulong owner)
     {
         var owner = Owner;
         var dataOwner = DataOwner;
+        BlockRuntime.ForgetWeapons(this);
         QuestCompiler.Forget(this);
         Handles.Clear();
         Lowered.Clear();
@@ -559,6 +562,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         ReadyChecks.Clear();
         RowMerges.Clear();
         GearRuntime.Forget(this);
+        WornVfx.Forget(this);
         PlayerTriggers.Forget(Id);
         StatusHooks.Forget(Id);
         LootRuntime.Forget(Id);
@@ -596,6 +600,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         NpcRuntime.Forget(Id);
         HitShapesRuntime.Unload(Id);
         PetsRuntime.ModUnloaded(Id, owner, dataOwner: dataOwner);
+        NpcRuntime.ForgetPets(Id);
         ToolFamilyRuntime.Forget(Id, owner, dataOwner);
     }
 

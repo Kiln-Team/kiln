@@ -18,6 +18,7 @@ import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, ServerModTarget, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, displayTaskTitle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
+import { importReason } from "../../ui/format";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
@@ -38,7 +39,7 @@ import { RentedLinkDialog, TrustCard } from "./RentedLink";
 import { WorldResetCardView } from "../../admin/pages/WorldResetCard";
 import ServerPlayersPack from "./ServerPlayersPack";
 import {
-  changeCounts, changePath, kilnOffer, needsSecret, needsStopped, rentedApply, rentedBackups, rentedDiscard, rentedDropPlan, rentedGet, rentedKilnPlan,
+  changeCounts, changePath, kilnOffer, needsSecret, needsStopped, rentedApply, rentedBackups, rentedDiscard, rentedDropPlan, rentedGet, rentedKilnPlan, rentedOpenPanel,
   rentedPlan, rentedSecret, rentedStatus, rentedTrust, rk, trustOf, unreachable,
   type Change, type RentedApplied, type RentedPlan, type RentedRequest, type RentedStatus, type TrustRequest,
 } from "./rentedApi";
@@ -108,7 +109,7 @@ function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: (
             {i.reason && <div className="k-hint">{i.reason}</div>}
           </li>
         ))}
-        {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {s.reason}</li>)}
+        {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {importReason(s.reason)}</li>)}
       </ul>
       {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
       {packs.length > 0 && <div className="k-stack" style={{ gap: 12, marginTop: 12 }}>{packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}</div>}
@@ -491,7 +492,7 @@ function RentedServerPage({ id }: { id: string }) {
       {/* (0.2.0-dev.33.18, peter) the body scrolls under the head (base.css .k-server-body): it was cut off at the window's edge */}
       <div className="k-server-page k-stack k-server-body">
         <Banner tone="info" title={t("servers.rented.hostTitle")}
-          actions={spec?.panelUrl ? <Button size="s" data-menu-link={spec.panelUrl} onClick={() => void api.appOpenUrl(spec.panelUrl!)} data-testid="rented-panel">{t("servers.rented.openPanel")}</Button> : undefined}>
+          actions={spec?.panelUrl ? <Button size="s" data-menu-link={spec.panelUrl} onClick={() => void rentedOpenPanel(id).catch((e) => toast.error(e))} data-testid="rented-panel">{t("servers.rented.openPanel")}</Button> : undefined}>
           {t("servers.rented.hostText")}
           {status?.kilnwarden && <> {status.kilnwardenUrl ? t("servers.rented.kilnwardenAt", { version: status.kilnwarden }) : t("servers.rented.kilnwarden", { version: status.kilnwarden })}
             {status.kilnwardenUrl && <> <Button size="s" variant="ghost" data-menu-link={status.kilnwardenUrl} onClick={() => void api.appOpenUrl(status.kilnwardenUrl!)} data-testid="rented-kilnwarden">{t("servers.rented.openKilnwarden")}</Button></>}</>}
@@ -598,7 +599,7 @@ function RentedServerPage({ id }: { id: string }) {
         {status && <ServerPlayersPack id={id} name={name} rented />}
         {/* (0.2.0-dev.32.37) Reset world: the game host's panel does it (the launcher writes only kiln/ and mods/ there) */}
         <WorldResetCardView reset={{ kind: "rented", name, running: false, busy: false, reset: async () => false,
-          openPanel: spec?.panelUrl ? () => void api.appOpenUrl(spec.panelUrl!) : undefined }} />
+          openPanel: spec?.panelUrl ? () => void rentedOpenPanel(id).catch((e) => toast.error(e)) : undefined }} />
       </div>
       {plan && <PlanReview plan={plan} busy={writing} onWrite={() => void write()} onCancel={() => void cancel()} />}
       {drop && <DropReview plan={drop} onCancel={() => setDrop(null)} onNext={() => {

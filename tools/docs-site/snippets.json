@@ -2,6 +2,7 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
+    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
@@ -144,7 +145,7 @@
       "3": { "wrap": "method" },
       "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
-    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
+    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
@@ -303,7 +304,8 @@
       "4": { "wrap": "method", "stubs": ["PlayerRef player", "PetId pet"] },
       "5": { "wrap": "method" },
       "6": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
-      "7": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+      "7": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
+      "8": { "wrap": "members" }
     } },
     "docs/kiln/services/routines.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Villager villager"], "nowarn": ["KILN121: the page's Capabilities table says when Assign is off"] },
@@ -316,8 +318,7 @@
       "6": { "wrap": "method", "stubs": ["WorldPosition goal", "void Mark(WorldPosition at) { }"] },
       "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
-    "docs/kiln/services/gamedata.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}}},
-    "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" } } },
+    "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" }, "7": { "wrap": "method" } } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
       "2": { "wrap": "method", "stubs": ["PlayerRef player"] },
@@ -350,6 +351,10 @@
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" },
       "6": { "wrap": "method", "stubs": ["Player player"] }
+    } },
+    "docs/kiln/services/gamedata.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] },
+      "2": { "wrap": "method" }
     } },
     "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
@@ -562,7 +567,10 @@
       "3": { "wrap": "members" },
       "4": { "wrap": "members" },
       "5": { "wrap": "members" },
-      "6": { "wrap": "members" }
+      "6": { "wrap": "members" },
+      "7": { "wrap": "members" },
+      "8": { "wrap": "members" },
+      "9": { "wrap": "members" }
     } },
     "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
       "2": { "wrap": "members" },

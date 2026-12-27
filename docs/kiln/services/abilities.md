@@ -151,6 +151,10 @@ Cast flow (server): unknown ability → cast lock ("busy casting") → cooldown 
 `CanCast` → `AbilityCastEvent` (cancelable; `Cost` writable; `Reason`) → cost check ("not enough mana (12/40)") → pay
 → cooldown + lock start → `CastSequence` → `AbilityCastedEvent` → `OnCast` (exceptions go to the mod's log).
 
+Since 0.2.0-dev.33.38 the server keeps cooldowns and cast locks for the player's account across reconnects, using the
+Steam ID when the game account is unknown. Without either ID they last only for that login. Another player taking the
+slot starts with their own timers.
+
 The cast lock does not stop the caster from moving. A `CastSequence` holds the character still only if the game's
 sequence itself does. In a game client, `GameInput.OnSample` can release `Dodge` and `Jump` for the cast, and
 `WasPressed(GameAction.Jump)` can cancel it ([client-game-input.md](client-game-input.md)). Kiln has no way yet to stop
@@ -385,7 +389,8 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     thread, which is not the tick thread.
   - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
     the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
-    buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274: `Abilities.IsBuffSaved`) can
+    buff ends with it). A buff type that saves with a character (a game buff with `isSaved` set, or since
+    0.2.0-dev.33.39 a buff clone explicitly marked `isSaved: true`: `Abilities.IsBuffSaved`) can
     come back with the player at the next join with the time it had left; Kiln does not take that one off (a new grant
     counts it as a foreign share), unless the grant ends at the next join (`GrantOptions.EndAtRejoin`, below). Without
     the option, keep such a grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
@@ -417,11 +422,15 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults
     the task with an `ArgumentException` (`ParamName` `target`), and a player whose character kiln.characters cannot read
     with a `KilnUnavailableException` (`kiln.characters`). Null options fault it with an `ArgumentNullException`.
-  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3): whether the game saves buffs of that type with the character, the
-    type's `isSaved` in the game's buff table through kiln.gamedata (the save path's check, BuffType `+0x4a`,
-    docs/re/gamedata.md; the registry field `buffs.saved` is the same fact; a clone has its base's unless its definition
-    changed it). `ArgumentException` for id 0 and for an id the table does not have, `KilnUnavailableException`
-    (`kiln.gamedata`) while the table cannot be read. Tick thread; a server and a game client alike.
+  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3) reports eligibility before the
+    [group limit](gamedata.md#player-buff-slots-since-020-dev3338). Game effects follow the live `buffs.saved`
+    flag. Through 33.38 the method also reported a clone's raw flag even though the game skipped clones.
+    Since 33.39 it returns `true` for a clone only when the capture table includes it. This requires
+    `gamedata.buff_clone_save` and an explicit `isSaved` of `true` in the definition or a later edit. Inheritance
+    alone returns `false`. An eligible clone should return with its remaining time if there is room. This has
+    not yet been seen in a real game. `ArgumentException` for id 0 and for an id the
+    table does not have, `KilnUnavailableException` (`kiln.gamedata`) while the table cannot be read. Tick thread; a
+    server and a game client alike.
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
@@ -557,11 +566,12 @@ posted on the tick thread in Pre, the step after the game changed the slot, only
 - *How.* The game has no buff callback Kiln can attach to on every path: the applyBuff native is one caller of the game's
   applyBuffCore among several (a sequence's ApplyBuffEvent, the food and potion uses call it directly), and a buff ends
   when its entity's lifetime runs out. So Kiln compares the buff slots of the entities it watches once a step: one
-  kiln.playerstate read per entity (`t_buffs`: the BuffContainer's 38 slots and each buff's BuffNetworkData, into a stack
-  buffer), against arrays it keeps per entity. A step where nothing changed allocates nothing (a test counts the bytes)
-  and posts nothing; nothing touches the disk. Expired and Removed are told apart by the buff's `endOfLife` against the
-  server's program time. The game drops that end a step before it empties the slot, so Kiln keeps the last one it read.
-  Up to 33.26 it did not, and a buff that ran out was reported as `Removed`.
+  kiln.playerstate read per entity (`t_buffs`: the BuffContainer's 38 slots plus up to 112 expanded Buff bank rows on a
+  server since 0.2.0-dev.33.38 — up to 150 rows — and each buff's BuffNetworkData), against arrays it keeps per entity.
+  A step where nothing changed allocates nothing (a test counts the bytes) and posts nothing; nothing touches the disk.
+  Expired and Removed are told apart by the buff's `endOfLife` against the server's program time. The game drops that
+  end a step before it empties the slot, so Kiln keeps the last one it read. Up to 33.26 it did not, and a buff that
+  ran out was reported as `Removed`.
 - *`Remaining` and `Level` of a gain.* The game often fills in a buff's end and level one to three steps after the buff is in its
   slot. The event does not wait for them: `Remaining` is then null and `Level` 0. Read them a few steps later with
   `Abilities.BuffsOf(e.Target)`.
@@ -573,17 +583,19 @@ posted on the tick thread in Pre, the step after the game changed the slot, only
   and no `WatchBuffs`, nothing is read.
 - *Limits.* A buff the entity had when Kiln began to watch it (a player's saved buffs at the join; the buffs of the world
   before the first subscriber) is no gain. A renewal, replacement or level change of a buff it keeps (the game's refresh
-  and replace, `RenewBuff`; a new buff entity or a new `endOfLife` for the same id) is no event; one buff swapped for
-  another in one step is an end and a gain; the same id in two slots counts as two. A buff on and off within one step is
-  not seen. A death ends what the game clears as `Removed`; the player entity stays (slot + 1), so the respawn gains
-  nothing new. A world that stops posts no ends (the next world's first step starts over). Server only: on a dedicated
-  server and in the world a game hosts (its server world); a joined client has no buff slots and posts nothing, so no
-  client acts on server state.
-- *Cost (review 12-11).* Per watched entity and step: one `t_buffs` call (38 twelve-byte slot copies and one component
-  lookup per buff held) and a compare of at most 40 small records against the previous step's; nothing allocated, no
-  disk. The managed side over a fake game (`The_per_step_diff_is_cheap_and_allocates_nothing`, hz1): 16 players with 8
-  buffs 4.3 us a step, 64 players with 24 buffs 29 us, the same plus 64 watched creatures 32 us, 0 bytes over 2,000
-  steps. A changed step costs at most 40 x 40 compares and the events it posts.
+  and replace, `RenewBuff`; a new buff entity or a new `endOfLife` for the same id), or a buff moving between the game's
+  16-row Buff window and Kiln's 112-row bank (since 0.2.0-dev.33.38), is no event; one buff swapped for another in one
+  step is an end and a gain; the same id in two slots counts as two. A buff on and off within one step is not seen. A
+  death ends what the game clears as `Removed`; the player entity stays (slot + 1), so the respawn gains nothing new. A
+  world that stops posts no ends (the next world's first step starts over). Server only: on a dedicated server and in
+  the world a game hosts (its server world); a joined client has no buff slots and posts nothing, so no client acts on
+  server state.
+- *Cost (review 12-11, updated 33.38).* Per watched entity and step: one `t_buffs` call (38 twelve-byte slot copies,
+  plus any occupied rows in Kiln's bank on a server, and one component lookup per buff held) and a compare of at most
+  150 small records against the previous step's; nothing allocated, no disk. The managed side over a fake game
+  (`The_per_step_diff_is_cheap_and_allocates_nothing`, on a rented server): 16 players with 8 buffs 4.3 us a step, 64 players with 24
+  buffs 29 us, the same plus 64 watched creatures 32 us, 0 bytes over 2,000 steps. A changed or reordered step uses
+  pre-sized O(n) scratch tables (0 bytes allocated for window↔bank reorders at 150 rows) plus any events it posts.
 
 **Immunity: `GrantImmunity(target, buff)`** -> `BuffImmunity` (a one-liner), and `GrantImmunityForAll(buff)` for every
 entity:

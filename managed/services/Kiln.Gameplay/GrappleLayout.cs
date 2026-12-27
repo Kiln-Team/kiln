@@ -18,6 +18,13 @@ internal sealed class GrappleLayout
             return at;
         }
 
+        // For what a build may lack: -1 then, and also when it is something else there.
+        internal int Maybe(string name, int width)
+        {
+            var (at, actual) = Field(name);
+            return at >= 0 && actual == width && at <= Size - width ? at : -1;
+        }
+
         internal static Shape Of(string name)
         {
             var t = GameTypes.Find("keen::" + name) ?? throw new InvalidOperationException($"Missing {name}");
@@ -27,7 +34,7 @@ internal sealed class GrappleLayout
     }
 
     internal readonly int ShotSize, OfferSize, SelectedSize, Bars, Clock, Travel;
-    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position;
+    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position, Curve, Feet;
     internal readonly byte Enter, Update, Exit, Invalid, PullSelf;
     private readonly int _best, _size, _offerType, _offerId, _priority, _transform;
     private readonly int _point, _rotation, _scale, _target, _root, _id, _counter, _flags, _hook, _fallback, _held, _stride;
@@ -43,6 +50,7 @@ internal sealed class GrappleLayout
         ShotType = shot.At("hookShotType", sizeof(byte));
         Enemy = shot.At("isEnemyHookAnchor", sizeof(byte));
         Position = shot.At("anchorPosition", Marshal.SizeOf<Fixed>());
+        Curve = shot.Maybe("hookPullUseTrajectoryCurve", sizeof(bool));
         var state = find("ecs::HookShotState");
         Invalid = checked((byte)state.Value("Invalid"));
         Enter = checked((byte)state.Value("Enter"));
@@ -57,6 +65,7 @@ internal sealed class GrappleLayout
         _point = transform.At("position", Marshal.SizeOf<Fixed>());
         _rotation = transform.At("orientation", Marshal.SizeOf<Quaternion>());
         _scale = transform.At("scale", Marshal.SizeOf<Vector3>());
+        Feet = find("ecs::CurrentTransform").Maybe("transform", transform.Size);
         var aiming = find("ecs::HookShotTargeting");
         var offer = find("ecs::HookShotInteractionOffer");
         OfferSize = aiming.Size;
@@ -101,6 +110,14 @@ internal sealed class GrappleLayout
 
     internal static uint Id(ReadOnlySpan<byte> bytes, int offset) => MemoryMarshal.Read<uint>(bytes[offset..]);
 
+    // How much of the player's CurrentTransform is read for their place.
+    internal int FeetSize => Feet + _point + Marshal.SizeOf<Fixed>();
+    internal WorldPosition FeetOf(ReadOnlySpan<byte> transform)
+    {
+        var p = MemoryMarshal.Read<Fixed>(transform[(Feet + _point)..]);
+        return new(p.X / Units, p.Y / Units, p.Z / Units);
+    }
+
     private void Place(Span<byte> transform, WorldPosition point)
     {
         MemoryMarshal.Write(transform[_point..], new Fixed(point));
@@ -108,24 +125,53 @@ internal sealed class GrappleLayout
         MemoryMarshal.Write(transform[_scale..], Vector3.One);
     }
 
+    // While the button is down the game doesn't choose anew: it goes on with its choice of the step before, and in the step of a
+    // throw that is the offer made here. So an offer with this player's own page is ours, and only its place is new.
     internal bool Offer(Span<byte> aiming, Span<byte> targets, uint page, WorldPosition point)
     {
         var best = aiming.Slice(_best, _size);
         var hook = targets.Slice(_hook, _stride);
-        if (page == 0 || Id(best, _offerId) != 0 || Id(hook, _id) != 0 || Id(targets, _fallback + _id) != 0)
+        bool Theirs(uint id) => id != 0 && id != page;
+        if (page == 0 || Theirs(Id(best, _offerId)) || Theirs(Id(hook, _id)) || Theirs(Id(targets, _fallback + _id)))
             return false; // a stock target always wins
         best.Clear();
         Place(best[_transform..], point);
         best[_offerType] = PullSelf;
         MemoryMarshal.Write(best[_offerId..], page);
         best[_priority] = 1;
-        var next = unchecked((ushort)(MemoryMarshal.Read<ushort>(hook[_counter..]) + 1));
-        hook.Clear();
+        if (Id(hook, _id) != page) Aim(hook, page);
         Place(hook[_target..], point);
-        MemoryMarshal.Write(hook[_root..], page);
-        MemoryMarshal.Write(hook[_id..], page);
-        MemoryMarshal.Write(hook[_counter..], next);
         return true;
+    }
+
+    // The point is gone, but the button is down and the game goes on with our offer: it must not stay as something to throw at.
+    // Leaves what the game leaves when it finds nothing.
+    internal void Withdraw(Span<byte> aiming, Span<byte> targets, uint page)
+    {
+        if (page == 0) return;
+        var best = aiming.Slice(_best, _size);
+        if (Id(best, _offerId) == page)
+        {
+            best.Clear();
+            Place(best[_transform..], default);
+        }
+        foreach (var slot in (ReadOnlySpan<int>)[_hook, _fallback])
+        {
+            var target = targets.Slice(slot, _stride);
+            if (Id(target, _id) != page) continue;
+            Aim(target, 0);
+            Place(target[_target..], default);
+        }
+    }
+
+    // Another target than before: the game counts those.
+    private void Aim(Span<byte> target, uint id)
+    {
+        var next = unchecked((ushort)(MemoryMarshal.Read<ushort>(target[_counter..]) + 1));
+        target.Clear();
+        MemoryMarshal.Write(target[_root..], id);
+        MemoryMarshal.Write(target[_id..], id);
+        MemoryMarshal.Write(target[_counter..], next);
     }
 
     // The game names what a running line hangs on, for its rope, for the turn of the player and for other players. An inventory
@@ -165,10 +211,18 @@ internal sealed class GrappleLayout
     internal bool Matches(ReadOnlySpan<byte> shot, uint page) =>
         page != 0 && Id(shot, Anchor) == page && shot[ShotType] == PullSelf;
 
-    internal bool Refresh(Span<byte> shot, uint page, WorldPosition? point)
+    // The game's curve hangs between the place of the throw and the point. When a fast point swings that line round, the way along
+    // it turns over within a step, and the game lets go because the player no longer goes along it. Straight at the point there is
+    // nothing to turn over. The game chooses between the two during the first 0.3 s of a pull and only reads its choice after
+    // that, in every step: so this also works for a body that takes off with somebody on the line.
+    internal bool Refresh(Span<byte> shot, uint page, WorldPosition? point, bool straight = false)
     {
         if (shot[State] != Update || !Matches(shot, page)) return false;
-        if (point is { } p) MemoryMarshal.Write(shot[Position..], new Fixed(p));
+        if (point is { } p)
+        {
+            MemoryMarshal.Write(shot[Position..], new Fixed(p));
+            if (straight && Curve >= 0) shot[Curve] = 0;
+        }
         else shot[State] = Exit; // the stock update runs Exit and releases the sequence
         return true;
     }

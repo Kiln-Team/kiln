@@ -85,7 +85,7 @@ std::string not_active_reason(const Loaded& m) {
 ModContext* g_ctx = nullptr;
 std::mutex g_mu;  // g_mods, g_seen (the loop thread writes, write_status reads)
 std::vector<std::unique_ptr<Loaded>> g_mods;
-std::set<std::wstring> g_seen;           // DLL paths already handled (loaded, or refused for this file stamp)
+std::set<std::wstring> g_seen;           // DLL paths handled for this start (loaded, faulted, skipped, another loader's)
 std::map<std::wstring, std::string> g_refused;  // path -> reason, for the status file
 std::string g_stepped_aside;
 std::string g_idle;  // why this start has nothing to load (under g_mu: on_ready writes it, write_status reads it)
@@ -293,6 +293,10 @@ std::vector<Candidate> scan() {
             Candidate c;
             std::string why;
             if (folder_dll(r.path, r.id, &c, &why)) {
+                {
+                    std::lock_guard lock(g_mu);
+                    g_refused.erase(r.path.wstring());
+                }
                 c.origin = "profile";
                 if (!r.id.empty()) c.id = r.id;  // profile identity does not rename the manifest's DLL/config key
                 profile_ids.insert(kcompat::lower(c.id));
@@ -400,19 +404,37 @@ Present present_in_process(const fs::path& dll) {
     return {};
 }
 
+// A dependency can arrive beside a failed mod without changing the mod DLL itself.
+struct FileStamp {
+    uint64_t size = 0, written = 0, folder = 0;
+    bool operator==(const FileStamp&) const = default;
+};
+FileStamp file_stamp(const fs::path& dll) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(dll.c_str(), GetFileExInfoStandard, &a)) return {};
+    const auto time = [](const WIN32_FILE_ATTRIBUTE_DATA& f) {
+        return (static_cast<uint64_t>(f.ftLastWriteTime.dwHighDateTime) << 32) | f.ftLastWriteTime.dwLowDateTime;
+    };
+    WIN32_FILE_ATTRIBUTE_DATA dir{};
+    GetFileAttributesExW(dll.parent_path().c_str(), GetFileExInfoStandard, &dir);
+    return {(static_cast<uint64_t>(a.nFileSizeHigh) << 32) | a.nFileSizeLow, time(a), time(dir)};
+}
+std::map<std::wstring, FileStamp> g_failed;  // failed loads only, on the loader thread
+
 // Loads and registers new DLLs (Shroudtopia's CheckAndLoadDlls + LoadAndRegisterMod).
 void check_and_load() {
     for (const auto& c : scan()) {
         std::wstring key = c.dll.lexically_normal().wstring();
         std::transform(key.begin(), key.end(), key.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
-        {
-            std::lock_guard lock(g_mu);
-            if (g_seen.count(key)) continue;
-        }
+        if (g_seen.count(key)) continue;  // only this thread writes g_seen
+        const FileStamp stamp = file_stamp(c.dll);
+        if (const auto it = g_failed.find(key); it != g_failed.end() && it->second == stamp) continue;
+        g_failed.erase(key);
         kcompat::CheckedDll checked;
         if (!checked.open(c.root, c.dll, "CreateModInstance")) {
             std::lock_guard lock(g_mu);
             g_refused[key] = checked.error + " (the DLL was not loaded)";
+            g_failed[key] = stamp;
             continue;
         }
         DWORD code = 0;
@@ -467,6 +489,10 @@ void check_and_load() {
             if (code) {
                 g_seen.insert(key);  // do not repeatedly enter a faulting DllMain
                 g_refused[key] = "LoadLibraryExW faulted (" + fault_text(code) + ")";
+            } else {  // a missing dependency (error 126) and the like: tried again when the file changes
+                g_refused[key] = "LoadLibraryExW failed (error " + std::to_string(err) +
+                                 "); tried again when the DLL or its folder changes, the settings reload, or the game starts again";
+                g_failed[key] = stamp;
             }
             continue;
         }
@@ -662,7 +688,7 @@ void loop() {
     if (!wait(static_cast<uint64_t>(std::max(0, boot)))) return;
     uint64_t last_status = 0;
     for (;;) {
-        config::reload_if_changed();
+        if (config::reload_if_changed()) g_failed.clear();  // explicit retry, including a repair outside the mod folder
         if (WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0 || observe_own_loader()) break;
         if (json_bool("active", false)) {
             check_and_load();
@@ -700,6 +726,18 @@ void report_aside() {
             if (m->origin == "profile") registered.insert(kcompat::lower(m->id));
         if (!g_aside.empty()) return;
     }
+    kcompat::own_off::FolderScan scan;
+    std::map<fs::path, std::vector<std::string>> profiles;
+    std::set<std::string> sizes;
+    for (const auto& r : g_plan.listed) {
+        if (r.enabled || registered.count(kcompat::lower(r.id))) continue;
+        auto [entry, added] = profiles.try_emplace(r.path);
+        if (!added) continue;
+        entry->second = kcompat::own_off::dll_keys(r.path);
+        for (const auto& key : entry->second)
+            if (key.rfind("bytes:", 0) == 0) sizes.insert(key.substr(0, key.rfind(':')));
+    }
+    const auto loader = kcompat::own_off::shroudtopia(g_game, &scan, &sizes);
     std::vector<AsideLine> lines;
     for (const auto& r : g_plan.listed) {
         if (registered.count(kcompat::lower(r.id))) continue;  // started by Kiln before the loader arrived
@@ -707,7 +745,7 @@ void report_aside() {
         // copy left there) while its settings have "active" on (0.2.0-dev.31.12, compat/own_off.h).
         const auto rep = r.enabled
                              ? kcompat::aside_report(r.id, r.path, true, "shroudtopia", g_game / L"mods", "Shroudtopia", "mods")
-                             : kcompat::aside_off(kcompat::own_off::shroudtopia(g_game), r.id, kcompat::own_off::dll_keys(r.path));
+                             : kcompat::aside_off(loader, r.id, profiles.at(r.path));
         lines.push_back({r.id.empty() ? to_utf8(r.path.filename().wstring()) : r.id,
                          rep.state == kcompat::Aside::Off ? "skipped" : kcompat::aside_word(rep.state), rep.reason,
                          rep.copy.empty() ? r.path : rep.copy});

@@ -83,9 +83,8 @@ internal static partial class PetsRuntime
                 return new PetDefinitionResult(false, "DefinitionUnloaded: the pending definition was replaced", null);
             var owner = caller ?? ModContext.CurrentMod;
             if (owner is not null && !string.Equals(owner.Info.Id, mod, StringComparison.OrdinalIgnoreCase)) owner = null;
-            if (owner is not null && Watched.Add(owner))
-                owner.Retiring += () => ModUnloaded(owner.Info.Id, retiring: owner);
-            if (owner is { Alive: false })
+            if (owner is not null && (owner.Gone || Watched.Add(owner) &&
+                !owner.TryOnRetiring(() => ModUnloaded(owner.Info.Id, retiring: owner))))
             {
                 Watched.Remove(owner);
                 return new PetDefinitionResult(false, "DefinitionUnloaded: the defining mod unloaded", null);
@@ -349,6 +348,7 @@ internal static partial class PetsRuntime
     private static PetRoster MakeRoster(IPetWorld world, IPetStore store)
     {
         var r = new PetRoster(world, store);
+        GateNet.PetOf = PetsGate.Target;
         Publisher = new PetViewPublisher();
         r.Changes += p => Publisher.MarkDirty(p.Owner);
         r.Changes += p => PetsGate.Changed(p.View(r.World.WorldEpoch));  // the Gate's petState (kiln.pets serves it)
@@ -370,6 +370,7 @@ internal static partial class PetsRuntime
     {
         Roster?.Detach();
         Roster = null;
+        GateNet.PetOf = null;
         _testOwned = false;
     }
 

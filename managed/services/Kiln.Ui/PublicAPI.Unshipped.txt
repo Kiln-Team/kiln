@@ -1,4 +1,75 @@
 #nullable enable
+Kiln.CameraPhotoReading
+Kiln.CameraPhotoReading.<Clone>$() -> Kiln.CameraPhotoReading!
+Kiln.CameraPhotoReading.CameraPhotoReading() -> void
+Kiln.CameraPhotoReading.Detail.get -> string!
+Kiln.CameraPhotoReading.Detail.init -> void
+Kiln.CameraPhotoReading.DisplayName.get -> string!
+Kiln.CameraPhotoReading.ElapsedMilliseconds.get -> uint
+Kiln.CameraPhotoReading.ElapsedMilliseconds.init -> void
+Kiln.CameraPhotoReading.Equals(Kiln.CameraPhotoReading? other) -> bool
+Kiln.CameraPhotoReading.Frames.get -> uint
+Kiln.CameraPhotoReading.Frames.init -> void
+Kiln.CameraPhotoReading.Generation.get -> ulong
+Kiln.CameraPhotoReading.Generation.init -> void
+Kiln.CameraPhotoReading.Lease.get -> Kiln.CameraLease
+Kiln.CameraPhotoReading.Lease.init -> void
+Kiln.CameraPhotoReading.Picture.get -> Kiln.CameraPhotoStamp?
+Kiln.CameraPhotoReading.Picture.init -> void
+Kiln.CameraPhotoReading.ReadyMilliseconds.get -> uint
+Kiln.CameraPhotoReading.ReadyMilliseconds.init -> void
+Kiln.CameraPhotoReading.Reason.get -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReading.Reason.init -> void
+Kiln.CameraPhotoReading.Revision.get -> ulong
+Kiln.CameraPhotoReading.Revision.init -> void
+Kiln.CameraPhotoReading.State.get -> Kiln.PhotoState
+Kiln.CameraPhotoReading.State.init -> void
+Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Busy = 2 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Cancelled = 7 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.DrawMismatch = 4 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.NoWorldSource = 5 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.None = 0 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.RevisionChanged = 3 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Timeout = 6 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoReason.Unavailable = 1 -> Kiln.CameraPhotoReason
+Kiln.CameraPhotoStamp
+Kiln.CameraPhotoStamp.<Clone>$() -> Kiln.CameraPhotoStamp!
+Kiln.CameraPhotoStamp.Area.get -> Kiln.RenderCaptureArea
+Kiln.CameraPhotoStamp.Area.init -> void
+Kiln.CameraPhotoStamp.AspectRatio.get -> float
+Kiln.CameraPhotoStamp.AspectRatio.init -> void
+Kiln.CameraPhotoStamp.CameraPhotoStamp() -> void
+Kiln.CameraPhotoStamp.Equals(Kiln.CameraPhotoStamp? other) -> bool
+Kiln.CameraPhotoStamp.FarPlane.get -> float
+Kiln.CameraPhotoStamp.FarPlane.init -> void
+Kiln.CameraPhotoStamp.FieldOfViewDegrees.get -> float
+Kiln.CameraPhotoStamp.FieldOfViewDegrees.init -> void
+Kiln.CameraPhotoStamp.Frame.get -> ulong
+Kiln.CameraPhotoStamp.Frame.init -> void
+Kiln.CameraPhotoStamp.HideLocal.get -> bool
+Kiln.CameraPhotoStamp.HideLocal.init -> void
+Kiln.CameraPhotoStamp.Lease.get -> Kiln.CameraLease
+Kiln.CameraPhotoStamp.Lease.init -> void
+Kiln.CameraPhotoStamp.NearPlane.get -> float
+Kiln.CameraPhotoStamp.NearPlane.init -> void
+Kiln.CameraPhotoStamp.Pose.get -> Kiln.CameraPose!
+Kiln.CameraPhotoStamp.Pose.init -> void
+Kiln.CameraPhotoStamp.Revision.get -> ulong
+Kiln.CameraPhotoStamp.Revision.init -> void
+Kiln.RenderTexture.CancelCameraPhoto(ulong generation) -> Kiln.CameraPhotoReading!
+Kiln.RenderTexture.CaptureAtRevision(Kiln.CameraLease lease, ulong revision, bool hideLocal = true, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.CameraPhotoReading!
+Kiln.RenderTexture.ReadCameraPhoto() -> Kiln.CameraPhotoReading!
+override Kiln.CameraPhotoReading.Equals(object? obj) -> bool
+override Kiln.CameraPhotoReading.GetHashCode() -> int
+override Kiln.CameraPhotoReading.ToString() -> string!
+override Kiln.CameraPhotoStamp.Equals(object? obj) -> bool
+override Kiln.CameraPhotoStamp.GetHashCode() -> int
+override Kiln.CameraPhotoStamp.ToString() -> string!
+static Kiln.CameraPhotoReading.operator !=(Kiln.CameraPhotoReading? left, Kiln.CameraPhotoReading? right) -> bool
+static Kiln.CameraPhotoReading.operator ==(Kiln.CameraPhotoReading? left, Kiln.CameraPhotoReading? right) -> bool
+static Kiln.CameraPhotoStamp.operator !=(Kiln.CameraPhotoStamp? left, Kiln.CameraPhotoStamp? right) -> bool
+static Kiln.CameraPhotoStamp.operator ==(Kiln.CameraPhotoStamp? left, Kiln.CameraPhotoStamp? right) -> bool
 Kiln.EntityScreenRefusal.ModUnloaded = 64 -> Kiln.EntityScreenRefusal
 Kiln.HudPanel.OccupiedRect.get -> Kiln.UiRect?
 Kiln.HudPanel.OccupiedRect.set -> void
@@ -2242,6 +2313,7 @@ Kiln.NativeUiDraw.Image(float x, float y, float width, float height, uint imageI
 Kiln.NativeUiDraw.IsDrawingPass.get -> bool
 Kiln.NativeUiDraw.IsTextDialog.get -> bool
 Kiln.NativeUiDraw.KeyHint(Kiln.KeyChord key, string! label, bool dividerBefore = false) -> bool
+Kiln.NativeUiDraw.MeasureText(string! text, float width, Kiln.NativeUiTextStyle? style = null) -> System.Numerics.Vector2
 Kiln.NativeUiDraw.NineSlice(float x, float y, float width, float height, Kiln.NativeUiImageRef image, float left, float top, float right, float bottom, Kiln.Color color, float brightness = 1) -> void
 Kiln.NativeUiDraw.Part.get -> Kiln.NativeUiPart
 Kiln.NativeUiDraw.Phase.get -> Kiln.NativeUiPhase
@@ -2301,6 +2373,7 @@ static Kiln.Ui.NativePanel.UnavailableReason.get -> string!
 Kiln.GameHint.OnItemCard.get -> bool
 Kiln.GameHint.OnItemCard.init -> void
 Kiln.GameHudPart.MapEdge = 14 -> Kiln.GameHudPart
+Kiln.GameHudPart.ShroudMessage = 15 -> Kiln.GameHudPart
 Kiln.SlotCorner
 Kiln.SlotCorner.TopLeft = 0 -> Kiln.SlotCorner
 Kiln.SlotCorner.TopRight = 1 -> Kiln.SlotCorner
@@ -2332,58 +2405,6 @@ Kiln.NativeUiDraw.TryColor(string! path, out Kiln.Color color) -> bool
 Kiln.NativeUiDraw.TryMetric(string! path, out float units) -> bool
 Kiln.NativeUiDraw.TrySize(string! path, out System.Numerics.Vector2 size) -> bool
 Kiln.NativeUiDraw.TryImage(string! path, out Kiln.NativeUiImageRef image) -> bool
-Kiln.GameHudPart.StaminaRing = 13 -> Kiln.GameHudPart
-Kiln.PlayDisplayHoldOptions
-Kiln.PlayDisplayHoldOptions.HideKilnOverlay.get -> bool
-Kiln.PlayDisplayHoldOptions.HideKilnOverlay.init -> void
-Kiln.PlayDisplayHoldOptions.PlayDisplayHoldOptions() -> void
-Kiln.PlayDisplayHoldOptions.Reason.get -> string?
-Kiln.PlayDisplayHoldOptions.Reason.init -> void
-Kiln.PlayDisplayHoldOptions.Timeout.get -> System.TimeSpan?
-Kiln.PlayDisplayHoldOptions.Timeout.init -> void
-Kiln.PlayDisplayHolder
-Kiln.PlayDisplayHolder.<Clone>$() -> Kiln.PlayDisplayHolder!
-Kiln.PlayDisplayHolder.Deconstruct(out string! Owner, out System.DateTimeOffset? Until, out bool HideKilnOverlay, out string? Reason) -> void
-Kiln.PlayDisplayHolder.DisplayName.get -> string!
-Kiln.PlayDisplayHolder.Equals(Kiln.PlayDisplayHolder? other) -> bool
-Kiln.PlayDisplayHolder.HideKilnOverlay.get -> bool
-Kiln.PlayDisplayHolder.HideKilnOverlay.init -> void
-Kiln.PlayDisplayHolder.Owner.get -> string!
-Kiln.PlayDisplayHolder.Owner.init -> void
-Kiln.PlayDisplayHolder.PlayDisplayHolder(string! Owner, System.DateTimeOffset? Until, bool HideKilnOverlay, string? Reason) -> void
-Kiln.PlayDisplayHolder.Reason.get -> string?
-Kiln.PlayDisplayHolder.Reason.init -> void
-Kiln.PlayDisplayHolder.Until.get -> System.DateTimeOffset?
-Kiln.PlayDisplayHolder.Until.init -> void
-override Kiln.PlayDisplayHolder.Equals(object? obj) -> bool
-override Kiln.PlayDisplayHolder.GetHashCode() -> int
-override Kiln.PlayDisplayHolder.ToString() -> string!
-static Kiln.PlayDisplayHolder.operator !=(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
-static Kiln.PlayDisplayHolder.operator ==(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
-Kiln.PlayDisplayState
-Kiln.PlayDisplayState.<Clone>$() -> Kiln.PlayDisplayState!
-Kiln.PlayDisplayState.Deconstruct(out bool IsHidden, out bool KilnOverlayHidden, out System.DateTimeOffset? HiddenUntil, out System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
-Kiln.PlayDisplayState.Equals(Kiln.PlayDisplayState? other) -> bool
-Kiln.PlayDisplayState.HiddenUntil.get -> System.DateTimeOffset?
-Kiln.PlayDisplayState.HiddenUntil.init -> void
-Kiln.PlayDisplayState.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>!
-Kiln.PlayDisplayState.Holders.init -> void
-Kiln.PlayDisplayState.IsHidden.get -> bool
-Kiln.PlayDisplayState.IsHidden.init -> void
-Kiln.PlayDisplayState.KilnOverlayHidden.get -> bool
-Kiln.PlayDisplayState.KilnOverlayHidden.init -> void
-Kiln.PlayDisplayState.PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, System.DateTimeOffset? HiddenUntil, System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
-override Kiln.PlayDisplayState.Equals(object? obj) -> bool
-override Kiln.PlayDisplayState.GetHashCode() -> int
-override Kiln.PlayDisplayState.ToString() -> string!
-static readonly Kiln.PlayDisplayState.Visible -> Kiln.PlayDisplayState!
-static Kiln.PlayDisplayState.operator !=(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
-static Kiln.PlayDisplayState.operator ==(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
-const Kiln.Ui.GameHud.PlayDisplayCapability = "ui.game_hud_play_hide" -> string!
-static Kiln.Ui.GameHud.HidePlayDisplay(Kiln.PlayDisplayHoldOptions? options = null) -> System.IDisposable!
-static Kiln.Ui.GameHud.PlayDisplay.get -> Kiln.PlayDisplayState!
-static Kiln.Ui.GameHud.PlayDisplayAvailable.get -> bool
-static Kiln.Ui.GameHud.PlayDisplayUnavailableReason.get -> string!
 Kiln.GameTriggerChange
 Kiln.GameTriggerChange.<Clone>$() -> Kiln.GameTriggerChange!
 Kiln.GameTriggerChange.Deconstruct(out Kiln.GameTriggerEffect Effect, out bool Enabled) -> void
@@ -2602,3 +2623,52 @@ Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
 Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
 Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
 Kiln.SceneMesh.ClearMaterial() -> string?
+Kiln.PhotoState
+Kiln.PhotoState.Idle = 0 -> Kiln.PhotoState
+Kiln.PhotoState.Settling = 1 -> Kiln.PhotoState
+Kiln.PhotoState.Recorded = 2 -> Kiln.PhotoState
+Kiln.PhotoState.Ready = 3 -> Kiln.PhotoState
+Kiln.PhotoState.Busy = 4 -> Kiln.PhotoState
+Kiln.PhotoState.Unavailable = 5 -> Kiln.PhotoState
+Kiln.PhotoState.TimedOut = 6 -> Kiln.PhotoState
+Kiln.PhotoState.Cancelled = 7 -> Kiln.PhotoState
+Kiln.PhotoState.NoWorldSource = 8 -> Kiln.PhotoState
+Kiln.PhotoReading
+Kiln.PhotoReading.State.get -> Kiln.PhotoState
+Kiln.PhotoReading.Generation.get -> ulong
+Kiln.PhotoReading.Frame.get -> ulong
+Kiln.PhotoReading.Frames.get -> uint
+Kiln.PhotoReading.ReadyMilliseconds.get -> uint
+Kiln.PhotoReading.ElapsedMilliseconds.get -> uint
+Kiln.PhotoReading.Body.get -> bool
+Kiln.PhotoReading.Equipment.get -> bool
+Kiln.PhotoReading.Unequipped.get -> bool
+Kiln.PhotoReading.DisplayName.get -> string!
+Kiln.RenderTextureReason.PhotoBusy = 16 -> Kiln.RenderTextureReason
+Kiln.RenderTexture.CapturePhoto(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.PhotoReading!
+Kiln.RenderTexture.ReadPhoto() -> Kiln.PhotoReading!
+Kiln.RenderTexture.CancelPhoto() -> Kiln.PhotoReading!
+Kiln.TerrainChunk
+Kiln.TerrainChunk.AgeMilliseconds.get -> ulong
+Kiln.TerrainChunk.Origin.get -> System.Numerics.Vector3
+Kiln.TerrainChunk.Samples.get -> System.ReadOnlyMemory<ushort>
+Kiln.TerrainChunk.SizeX.get -> int
+Kiln.TerrainChunk.SizeY.get -> int
+Kiln.TerrainChunk.SizeZ.get -> int
+Kiln.TerrainRegion
+Kiln.TerrainRegion.DisplayName.get -> string!
+Kiln.TerrainRegion.Dispose() -> void
+Kiln.TerrainRegion.Read() -> Kiln.TerrainSnapshot!
+Kiln.TerrainRegion.Update(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true) -> bool
+Kiln.TerrainSnapshot
+Kiln.TerrainSnapshot.CapacityBytes.get -> int
+Kiln.TerrainSnapshot.Chunks.get -> System.Collections.Generic.IReadOnlyList<Kiln.TerrainChunk!>!
+Kiln.TerrainSnapshot.Detail.get -> string!
+Kiln.TerrainSnapshot.LastOmission.get -> string!
+Kiln.TerrainSnapshot.Maximum.get -> System.Numerics.Vector3
+Kiln.TerrainSnapshot.Minimum.get -> System.Numerics.Vector3
+Kiln.TerrainSnapshot.Omitted.get -> ulong
+Kiln.TerrainSnapshot.RefreshRequested.get -> bool
+Kiln.TerrainSnapshot.Refreshed.get -> bool
+Kiln.TerrainSnapshot.Revision.get -> ulong
+static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!

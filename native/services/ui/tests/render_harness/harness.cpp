@@ -101,6 +101,8 @@ bool preview_texture(KilnHandle, uint64_t*) { return false; }
 // kiln.render's render textures are the overlay's Vulkan glue (render_texture.cpp): none exist here, so a texture's image
 // draws as its empty place and the table's members are stand-ins
 namespace rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 bool texture_sample(KilnHandle, uint64_t*) { return false; }
 KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
@@ -144,6 +146,11 @@ KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KIL
 void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 }  // namespace stages
+namespace region {
+KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+}
 namespace mesh {
 KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_NOT_FOUND; }

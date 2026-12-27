@@ -192,6 +192,7 @@ public sealed class StructureTests : IDisposable
         public bool Ready { get; set; }
         public bool On { get; set; } = true;
         public string? WorldId { get; set; } = "world-a";
+        public long Session { get; set; } = 1;
         public HashSet<string> Loaded { get; } = ["pack-mod", "other"];
         public Dictionary<(string World, string Id), PlaceOnceRecord> Records { get; } = new();
         public List<(string Id, WorldPosition At, int Rotation, EntityId Actor)> Pastes { get; } = [];
@@ -260,6 +261,39 @@ public sealed class StructureTests : IDisposable
         Assert.Equal(2, world.Pastes.Count);
     }
 
+    // A world loaded again in the same process, and the next of two new worlds that have no id until their first save, are
+    // other server sessions: the runner kept what it had tried by world id alone, so a "once" structure that failed was
+    // never tried again (List kept the old failure) and the second unsaved world got no "once" structures at all.
+    [Fact]
+    public void An_unfinished_placement_cannot_block_or_finish_in_the_next_session()
+    {
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        var old = world.Hold = new TaskCompletionSource<StructureResult>();
+        runner.Tick();
+        world.Hold = null;
+        world.Session++;
+        runner.Tick();
+        Assert.Single(world.Pastes);
+        old.SetCanceled();
+        Assert.Null(runner.List().Single(s => s.Id == "pack-mod:tower").LastFailure);
+    }
+
+    [Fact]
+    public void A_once_structure_that_failed_is_tried_again_when_the_world_loads_again()
+    {
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        world.Refuse = "the tiles did not load in time";
+        runner.Tick();
+        world.Refuse = null;
+        runner.Tick();
+        Assert.Empty(world.Pastes);  // tried once in this session
+        world.Session++;
+        runner.Tick();
+        Assert.Single(world.Pastes);
+    }
+
     [Fact]
     public void Nothing_is_placed_at_the_start_while_the_row_is_off()
     {
@@ -292,6 +326,23 @@ public sealed class StructureTests : IDisposable
             Assert.Contains("structures/liar.kschem", Assert.Single(p.Errors), StringComparison.Ordinal);
             Assert.Empty(p.Rules);
         }
+    }
+
+    // A pack's schematics are kept by path so that a re-application reads only changed files. A file renamed or removed
+    // while the pack was edited (castle_v1 .. castle_v20, a few MB each) stayed held for the rest of the game.
+    [Fact]
+    public void A_schematic_whose_file_was_renamed_is_not_kept()
+    {
+        var dir = Path.Combine(_root, "pack-mod", "structures");
+        var first = Path.Combine(dir, "castle_v1.kschem");
+        var second = Path.Combine(dir, "castle_v2.kschem");
+        File.Copy(Path.Combine(dir, "tower.kschem"), first);
+        BuildStructures.LoadSchematic(first);
+        Assert.True(BuildStructures.HoldsSchematic(first));
+        File.Move(first, second);
+        BuildStructures.LoadSchematic(second);
+        Assert.True(BuildStructures.HoldsSchematic(second));
+        Assert.False(BuildStructures.HoldsSchematic(first));
     }
 
     [Fact]

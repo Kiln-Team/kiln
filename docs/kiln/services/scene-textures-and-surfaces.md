@@ -43,6 +43,44 @@ cooked stages through the render table. Its status is local to the model.
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
 
+## Terrain regions (since 1.0)
+
+[Render.WatchTerrain](../modding/scene-textures-and-surfaces.md#read-a-patch-of-terrain-since-10)
+uses the entries at bytes 544 and 552 of `kiln.render` v9. Check for at least 560 bytes and both
+function pointers. On an older host the managed watch explains the missing
+observer. Dedicated servers have no terrain renderer.
+
+1. Set `KilnTerrainRequest.size`, two finite increasing corners in metres,
+   a positive byte capacity and `refresh` (0 or 1). Call `terrain_watch`
+   with handle zero to create a watch or its current handle to replace the
+   request. Each successful call starts a fresh revision. Large boxes warn
+   above the 24 metre fixture size. A refused update preserves the old watch.
+2. Set `KilnTerrainSnapshot.size`. Call `terrain_read` with no data buffer
+   for status and length. Supply a buffer to get a consistent copy. Retry
+   `KILN_ERR_BUFFER_TOO_SMALL` with the watch's capacity if more grids arrived.
+   Walk `chunks` records within `bytes`. Each starts with `KilnTerrainChunk`,
+   then the product of the three extents in 16-bit samples, then padding to
+   eight bytes. The first coordinates are in half-metre cells, including
+   negative coordinates. X varies fastest. Ages are milliseconds at copy time.
+3. Pass a null snapshot to release the watch. World exit and owner retirement
+   also release it. The last release stops observation and drops both links.
+
+`render.terrain_region` observes the named worker read and the mesher's process
+call. Only a successful level-six read from the identified primary source can
+publish a grid. A replacement at the same origin supersedes stale data, even
+when the new grid no longer fits. Malformed data, failed reads and full buffers
+are counted per revision. Coarser levels, other sources and distant grids are
+ignored. The worker copies into reserved storage and calls no managed code.
+
+`render.terrain_refresh` additionally checks the process target, the boxed,
+unbounded and recursive mark calls, the root array and its stride. After the
+original process call, under the game's mesher lock, the renderer asks the game
+to revisit intersecting nodes once per revision. Missing layout evidence leaves
+the watch passive. The work grows with the roots and intersecting subtrees.
+There are no terrain edits, save changes or additional drawing hooks. Geometry
+uses the same scene mesh path as any other model. The synthetic tests exercise
+both known strides. Live frame cost and resulting pixels are unverified.
+
 ## Primary frame stages (native, since 1.0)
 
 On a client, `stages_watch` requests a mask of places in the player's own world view.
@@ -70,6 +108,53 @@ verified final colour. The watch ends on release or owner retirement. A new
 world invalidates the sample and leaves the watch waiting for the next view.
 No command is added by a watch. Checks so far use archived clients and host
 frames. A 33.x server needs no update. A 33.x client lacks this table extension.
+
+## Local photos (since 1.0)
+
+`texture_photo` appends one function at byte 536 of kiln.render v9. Check the
+pointer and a table size of at least 544 bytes. Pass the texture owner's ID,
+its texture handle, a `KilnRenderCapture` with the area and optional READBACK,
+and a sized `KilnRenderPhoto`. Read with a null request and cancel with STOP.
+Check the returned state for a conflict or an unavailable client. Older tables
+lack this call.
+
+Only one photo uses the primary frame at once. `photo.cpp` wraps
+`render.hideThreshold` and `players.equipmentVisibility` after their original
+answers and uses the game's local player filter. It never changes gameplay
+Invisible, inventory, the camera or replication. Normal answers resume on
+release. The game applies those answers on its next visibility update.
+The primary view wrapper excludes regular mesh draws. Its matched upscaler
+pass carries the photo generation and recording frame through the command executor.
+A delayed command can copy only while its original run of ready frames continues.
+If the area or hide evidence lapses, the next run needs its own command.
+An abandoned copy cannot replace the previous image or
+its readback. Publication needs a submitted overlay frame.
+
+The [mod example](../modding/scene-textures-and-surfaces.md#take-a-photo-without-your-character-since-10)
+explains the visible hide and settling times. A three-second timer ends the
+request even without another frame. A world change, unload or device loss
+also ends the request and the usual texture lifetime rules still apply.
+These controls are local to the client, including a host. No protocol or
+save data changes. In-game visibility and ordering still need verification.
+
+### Camera photos (since 1.0)
+
+For [a photo at an applied camera revision](../modding/scene-textures-and-surfaces.md#take-a-photo-with-your-camera-settings-since-10),
+check for at least 568 bytes and a non-null `camera_photo` at byte 560.
+Pass the texture owner, handle, a sized `KilnCameraPhotoRequest` and a
+sized `KilnCameraPhoto`. Set the lease, player, session and revision from
+the successful local camera result. Size the nested capture and set
+`hide_local` to 1 for the visibility checks above, or 0 to skip both hide
+links and all equipment queries. Read with a null request. To cancel, set
+STOP in the nested capture and pass the admitted generation.
+
+The photo follows the player's primary view. It reads the selected camera
+and checks the perspective, the matching pre-HUD colour and the completed
+camera frame. A command can copy only its own draw. Publication waits for
+both the completed draw and the copy, the game's graphics submission and a
+later submitted overlay frame. A changed revision stops the request. The
+previous image and its stamp remain available until a successful replacement
+or the texture ends. A missing camera link leaves ordinary photos available.
 
 ## World capture
 
@@ -135,9 +220,19 @@ The capture and surfaces end with their owners or world. No placeholder slots or
 Older clients keep their original tint regardless of server version. See the [example](../modding/scene-textures-and-surfaces.md#dim-a-picture-with-the-wall-since-10).
 
 **Depth.** `Tested`: a texel covered by the scene (`surface depth > scene depth + DepthBias + DepthBiasPerMetre x surface
-depth`) is not drawn; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
+depth`) is hidden; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
 `TestedOrPlain`: tested when the frame has depth, else drawn untested. `Plain`: never tested. The depth is the one world
-faces read (reverse Z, the camera's near and far planes); the sky covers nothing.
+faces read (reverse Z, the camera's near and far planes, carrying the frame's sub-pixel render jitter); the sky covers
+nothing. Along foreground silhouettes the shader compensates the frame's jitter and weighs a 4x4 texel neighbourhood
+(extrapolating the surface's own depth to each texel) as a share of alpha, so foreground edges crossing a surface should
+be much steadier from frame to frame while keeping fully free and fully covered pixels unchanged (not yet seen in a real
+game).
+
+**Drawing cost.** Each depth-tested pixel uses four depth gathers. At 3840×2160, drawing 256 labels of 128×32 pixels
+took about 0.03 to 0.04 ms on an RTX 3080 Ti and 1.46 ms on the integrated graphics of a Ryzen 7 7800X3D. A single
+full-screen picture took about 0.21 and 10.85 ms respectively. These are headless draw times with one white texture
+and half-resolution depth, after subtracting an empty pass. They exclude capture, texture updates and the rest of the
+game. Limit the total area of tested pictures, counting overlaps.
 
 **Placing on walls and pillars.** To aim a surface at terrain, building blocks or props on the client, use
 `Crosshair.TryGet` ([client-crosshair.md](client-crosshair.md); not yet seen in a real game). Unlike
@@ -153,6 +248,7 @@ creature or object standing closer than that bias in front of the surface is pai
 **Measuring a rectangle (since 1.0).** Call `Render.ProbeSurface(area)` and poll the returned `SurfaceProbe.Read()`
 on later frames. Dispose the probe to free the result or cancel. It draws nothing. Only the geometry of `Area`
 matters. A 17 × 17 grid covers the proposed rectangle, projected into the game's scene depth at its render resolution.
+Kiln accounts for the frame's sub-pixel shift when choosing those samples and fitting the wall to them.
 The first reading can take several frames while the depth copy starts. See the [wall example](../modding/scene-textures-and-surfaces.md#hang-a-picture-on-a-rough-wall-since-10).
 
 | SurfaceReading.State | Meaning |
@@ -237,9 +333,12 @@ non-null pointers; the version stays 9.
 
 ## Remaining real-client observations
 
-- A moving wall crossing a Tested surface under each anti-aliasing path (FSR, DLSS, and one that does not upscale, where
-  the surface must be omitted or drawn plain), plus walking, turning, aiming and camera shake to confirm surfaces stay
-  locked to the scene with the `VisualFrameReady` camera.
+- Under FSR and DLSS, foreground edges crossing a `Tested` picture should be much steadier. Check a character or
+  lantern against the picture while standing still and walking. Also check a picture close to a slanted wall at a
+  grazing angle, and alignment with the `VisualFrameReady` camera during turns, aiming and camera shake. The 4×4
+  filter has not yet been seen in a real game.
+- Switch to anti-aliasing without an upscaler pass. Once the last usable depth copy expires, `Tested` surfaces should
+  disappear (`LastFrame = NoDepth`) and `TestedOrPlain` surfaces should draw untested.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.

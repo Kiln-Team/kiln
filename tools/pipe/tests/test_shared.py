@@ -40,11 +40,11 @@ class SharedStore(WithCache):
         self.home_run()
         self.assertEqual({"header", "prog"}, {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")})
         self.assertEqual([], [n for n in self.bucket.objects if n.startswith("incoming/")], "nothing is left behind")
-        self.door.cut("")
+        self.door.another_run()
         self.home_run(machine="two")
         took = {e["step"]: e["from"]["machine"] for e in self.lines("two") if e["ev"] == "take"}
         self.assertEqual({"header": "one", "prog": "one"}, took)
-        self.assertEqual({"says": "two", "unit": "two"}, self.where("two"), "checks always run")
+        self.assertEqual({"says": "two", "unit": "two"}, self.where("two"), "a check that says nothing of itself always runs")
 
     def test_a_flipped_byte_is_a_miss(self):
         self.home_run()
@@ -177,7 +177,7 @@ out = ["file"]
 
     def test_a_door_that_comes_a_moment_later(self):
         self.home_run()
-        self.door.cut("")
+        self.door.another_run()
         p = self.home_run(machine="two", connect=False, wait=False)
         time.sleep(1)
         self.door.connect("", self.box("two"))
@@ -275,7 +275,7 @@ class NotSealed(WithCache):
     def test_what_was_built_outside_the_image_stays_here(self):
         self.home_run()
         self.assertEqual([], [n for n in self.bucket.objects if n.startswith("rec/")])
-        self.door.cut("")
+        self.door.another_run()
         self.home_run(machine="two")
         self.assertEqual({"header", "prog", "says", "unit"}, set(self.where("two")))
 
@@ -296,19 +296,15 @@ class NotSealed(WithCache):
         self.home_run(machine="two")
         self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
 
-    def test_but_never_for_a_release(self):
-        """What a release's checks run is made on its own machine: no object comes there from another one, and none goes away from it."""
+    def test_also_from_one_check_of_a_release_to_the_next(self):
+        """The door keeps a release's lane apart (pipe_store.py: a release is told of a release's packs only); here each lane has a door of its own."""
         self.cached(2, 'unsealed_caches = ["cc"]')
-        self.home_run()
-        self.assertEqual(1, len(self.door.packs))
-        self.door.cut("")
-        self.home_run(machine="two", PIPE_TRUST="release")
-        self.assertEqual(["made 1", "made 2"], self.log("two"))
+        self.home_run(PIPE_TRUST="release")
+        self.assertEqual([("cc", "unsealed")], [(p["name"], p["image"]) for p in self.door.packs])
         self.door.cut("")
         self.cached(3)
         self.home_run(machine="two", PIPE_TRUST="release")
-        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"), "its own lane on its own machine")
-        self.assertEqual(1, len(self.door.packs))
+        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
 
 
 if __name__ == "__main__":

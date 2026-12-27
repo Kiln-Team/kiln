@@ -112,9 +112,9 @@ inline void copy_in_moves(uintptr_t dst, const void* src, size_t n) {
         dst += step, from += step, n -= step;
     }
 }
-// Copies every write into game memory. Read-only private pages (the game's resource memory: item, recipe and loot
-// data) are made writable for the copy and set back. Image, mapped and no-access memory is refused. Returns how many
-// writes landed; *failed (optional) = the first failure's address.
+// Already writable pages take direct writes, including writable image and mapped data. Only private read-only
+// resource pages may be unlocked for a copy and restored. Guard and no-access pages are refused.
+// Returns how many writes landed. *failed (optional) is the first failure's address.
 size_t write_batch(std::vector<Write>& writes, uintptr_t* failed);
 struct WriteStats {
     uint64_t direct = 0, unprotected = 0, protect_calls = 0, refused = 0;
@@ -303,6 +303,7 @@ struct Slot {
     bool foreign = false;   // another writer wrote it after Kiln's registry layer: registry layers left out for this world
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
     bool old_changed = false;  // a layer of an older path (not the registry) was put or dropped since the last flush
+    bool layers_changed = false;  // membership changed since the last flush, even if the resulting bytes did not
     bool gate = false;      // store_set_gate: written after a flush's other writes when it opens, before them when it closes
     uint64_t fold_scope = 0;  // StoreFoldCacheScope instance when `folded` was computed (0: invalid)
     uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
@@ -557,6 +558,12 @@ uint64_t store_balance_revision();
 // over a changed value; identical values and failed writes never move it. Any thread (an atomic load). content_export_revision's
 // part for what export_changes_json reads from the store.
 uint64_t store_value_revision();
+// store_value_revision for what the player Buff room reads (gamedata_buff_slots.cpp): the buff definitions, or with `keys` the
+// templates and items that can name a buff. A batch that changes neither moves neither. A buff layer added or dropped also
+// counts (an explicit isSaved can equal the inherited byte). Any thread (an atomic load).
+uint64_t store_buff_revision(bool keys);
+// The same for bytes no slot holds: a mod's field edit while a world runs (resource_rules.cpp).
+void store_buff_edited(bool defs, bool keys);
 // +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
 uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through

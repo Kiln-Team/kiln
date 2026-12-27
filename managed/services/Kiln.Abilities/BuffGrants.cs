@@ -46,7 +46,7 @@ internal interface IBuffGrantGame
     /// <summary>The game's removeBuff (RemoveBuff).</summary>
     Task<BuffRemoveResult> Remove(EntityId target, uint buffId);
     /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
-    void WhenRetired(ModContext mod, Action retired);
+    bool TryWhenRetired(ModContext mod, Action retired);
     void Warn(string text);
     /// <summary>Throws <see cref="InvalidOperationException"/> off the tick thread (Game.AssertTickThread).</summary>
     void AssertTickThread();
@@ -325,16 +325,16 @@ internal sealed class BuffGrants
         Prune(s, now);
         var game = Observe(key, s, now);
         var leftover = CapLeftover(key, s, now);
+        Watch(mod);
         var g = new BuffGrant(this, target, buffId, source, mod, now + Ms(duration), _session, character);
         s.Grants.Add(g);
-        Watch(mod);
         try
         {
             var applied = Apply(key, s, now, game, source);
+            await applied;
             // the shares' end is written (or covered): the note this join brought is done with, unless Kiln's own
             // cleaning of it is still under way (it goes when that is done)
-            if (leftover is { } done && applied.IsCompletedSuccessfully) Forget(done);
-            await applied;
+            if (leftover is { } done) Forget(done);
         }
         catch
         {
@@ -498,14 +498,18 @@ internal sealed class BuffGrants
 
     private void Watch(ModContext? mod)
     {
-        if (mod != null && _hooked.Add(mod))
-            _game.WhenRetired(mod, () =>
-            {
-                _hooked.Remove(mod);
-                if (_session != _game.Session) return;
-                foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
-                    _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
-            });
+        if (mod == null) return;
+        if (mod.Gone || !_hooked.Contains(mod) && !_game.TryWhenRetired(mod, Retire))
+            throw new InvalidOperationException("the mod has unloaded");
+        _hooked.Add(mod);
+
+        void Retire()
+        {
+            _hooked.Remove(mod);
+            if (_session != _game.Session) return;
+            foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
+                _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
+        }
     }
 
     // ---- the world ----
@@ -569,8 +573,8 @@ internal sealed class BuffGrants
     };
 
     // A grant on a noted character's buff: the leftover the join brought back (Observe took it for a foreign share) is no share
-    // beyond what the note keeps. The note's key, to forget once the grant's write is staged; null: none
-    private (Guid, uint)? CapLeftover((EntityId Target, uint Id) key, Share s, long now)
+    // beyond what the note keeps. Keep the exact note until the grant's write completes.
+    private Rejoin? CapLeftover((EntityId Target, uint Id) key, Share s, long now)
     {
         ReadRejoins();
         if (_rejoins.Count == 0 || _game.CharacterOf(key.Target) is not { } c || c == Guid.Empty) return null;
@@ -581,12 +585,15 @@ internal sealed class BuffGrants
             throw new InvalidOperationException($"the previous rejoin removal of buff 0x{key.Id:x8} on {key.Target} is still running; retry after it completes");
         var cap = r.Note.KeepMs > 0 ? now + r.Note.KeepMs : -1;
         if (s.ForeignEndMs != Forever && s.ForeignEndMs > cap) s.ForeignEndMs = cap;
-        return r.Cleaning is null ? (c, key.Id) : null;
+        return r.Cleaning is null ? r : null;
     }
 
-    private void Forget((Guid, uint) key)
+    private void Forget(Rejoin expected)
     {
-        if (_rejoins.Remove(key)) SaveRejoins();
+        // A delayed write may finish after another departure created a note for this same character and buff.
+        var key = (expected.Note.Character, expected.Note.BuffId);
+        if (_rejoins.TryGetValue(key, out var current) && ReferenceEquals(current, expected) &&
+            current.Cleaning is null && _rejoins.Remove(key)) SaveRejoins();
     }
 
     // The target leaves (or the world ends) while grants that end at the next join still hold: the buff goes with the
@@ -735,21 +742,13 @@ internal static class GameBuffTypes
         }
     }
 
-    /// <summary>The type's <c>isSaved</c> (the save path's check, BuffType +0x4a: docs/re/gamedata.md; the registry's
-    /// <c>buffs.saved</c>); null when the table cannot say or has no such id.</summary>
+    /// <summary>Whether the buff saves with a character (for a game buff, its live <c>BuffType.isSaved</c> /
+    /// <c>buffs.saved</c>; for a buff clone, true only when its own definition or a later edit sets <c>isSaved</c> to true—an
+    /// inherited flag alone does not save); null when the table cannot say or has no such id.</summary>
     internal static bool? SavedOrNull(uint buffId)
     {
         if (Override is { } o) return o(buffId) is { Known: true } f ? f.Saved : null;
-        if (buffId == 0) return null;
-        try
-        {
-            return Content.GameDataAvailable && Content.Buffs.Get(buffId) is { } e ? e.Get("isSaved").Bool : null;
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or KeyNotFoundException
-                                       or ArgumentException)
-        {
-            return null;
-        }
+        return BuffSaveability.EffectiveSaved(buffId);
     }
 
     /// <summary><see cref="Abilities.IsBuffSaved"/>: the error rule's shapes.</summary>
@@ -842,7 +841,7 @@ internal sealed class GameBuffGrants : IBuffGrantGame
         }
     }
 
-    public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
+    public bool TryWhenRetired(ModContext mod, Action retired) => mod.TryOnRetiring(retired);
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Abilities: buff grants: " + text);
 
@@ -985,11 +984,13 @@ public static partial class Abilities
         }
     }
 
-    /// <summary>Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's
-    /// <c>isSaved</c> in the game's buff table (45 of its 274; the registry field <c>buffs.saved</c> is the same fact), read
-    /// from kiln.gamedata (a buff clone has its base's unless its definition changed it). Such a buff goes back to the
-    /// player's own game with the character and comes back at the next join with the time it had left; a grant does not,
-    /// so a long grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
+    /// <summary>Whether this type is eligible for capture before the group limit. For a game buff this reads its live
+    /// <c>isSaved</c> flag (<c>buffs.saved</c>, edits in both directions count). For a buff clone this returns <c>true</c>
+    /// only when the capture table includes it. Since 33.39 this requires <c>gamedata.buff_clone_save</c> and an explicit
+    /// <c>isSaved</c> of <c>true</c> in the definition or a later edit (a clone that only inherits
+    /// its base's flag stays unsaved, and placeholders/orphans never save). The character file still caps each group at its
+    /// own limit (16 for Buff and Debuff). A saved effect can return at the next join with the time it had left, so a long
+    /// grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
     /// <see cref="ArgumentException"/> for buff id 0 and for an id the game's buff table does not have, and
     /// <see cref="KilnUnavailableException"/> (<c>kiln.gamedata</c>) while the table cannot be read (not loaded, its world
     /// data not ready yet). Tick thread; a dedicated server and a game client alike. Since 0.2.0-dev.32.3.</summary>
@@ -1024,5 +1025,62 @@ public static partial class Abilities
     {
         Game.AssertTickThread();
         return Grants.Of(target);
+    }
+}
+
+/// <summary>Removes restored placeholder buffs on player join so a previously saved buff clone from a removed mod
+/// cannot linger as an endless or slot-occupying junk effect on worlds where <c>GameDataMissing</c> registered a
+/// placeholder. Runs only at join, and reads the player's effects only when a placeholder exists.</summary>
+internal static class PlaceholderBuffCleanup
+{
+    private static int _started;
+
+    internal static void Start()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 1) return;
+        var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
+        ModContext.CurrentMod = null;
+        try
+        {
+            Events.On<PlayerJoinedEvent>(static e =>
+            {
+                if (Lifecycle.Phase is not (ServerPhase.Starting or ServerPhase.Running)) return;
+                if (e.Player.Entity.IsNone) return;
+                _ = OnJoin(e.Player.Entity);
+            });
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    private static async Task OnJoin(EntityId player)
+    {
+        try
+        {
+            var placeholders = BuffSaveability.PlaceholderBuffIds();
+            if (placeholders.Count == 0) return;
+            var results = await Clean(player, placeholders, Abilities.BuffsOf, Abilities.RemoveBuff);
+            var removed = 0;
+            foreach (var result in results)
+                if (result.Ok) removed++;
+                else Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup failed: {result}");
+            if (removed > 0)
+                Backend.Current.Log(0, LogLevel.Info,
+                    $"Kiln.Abilities: removed {removed} restored placeholder buff(s) from player {player}");
+        }
+        catch (Exception ex)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup skipped: {ex.Message}");
+        }
+    }
+
+    internal static Task<IReadOnlyList<BuffRemoveResult>> Clean(EntityId player, IReadOnlySet<uint> placeholders,
+        Func<EntityId, IReadOnlyList<EntityBuff>> buffsOf, Func<EntityId, uint, Task<BuffRemoveResult>> remove)
+    {
+        if (player.IsNone || placeholders.Count == 0) return Task.FromResult<IReadOnlyList<BuffRemoveResult>>([]);
+        return Abilities.RemoveAll(player, buffsOf(player), BuffSlots.All, remove, b => placeholders.Contains(b.Id));
     }
 }

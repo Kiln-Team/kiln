@@ -1177,6 +1177,37 @@
       ]
     },
     {
+      "id": "ui.nativeTextLayout",
+      "displayName": "Native Text Layout",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/NativeTextLayout",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Lays out a borrowed GameText view with the current UI font and constraints. Read the returned layout immediately on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "text",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "options",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "ui.nativeTextDraw",
       "displayName": "Native Text Line Draw",
       "side": "client",
@@ -2908,7 +2939,16 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "picture",
+          "displayName": "Map Canvas Draw: Look up a map tile",
+          "callee": "ui.mapPicture",
+          "symbol": "ui/MapCanvasDraw.PictureCall",
+          "notes": "Look up a map tile."
+        }
+      ]
     },
     {
       "id": "ui.entityScreenToggle",
@@ -3625,6 +3665,15 @@
             }
           ],
           "notes": "Hooked by BOTH ui_values_lines.cpp (collects provider lines) and ui_values_tooltip.cpp (draws compact hover inline lines; R15 is zeroed before this site so item presence falls back to copied record)."
+        }
+      ],
+      "calls": [
+        {
+          "name": "textColumnEnd",
+          "displayName": "Item Detail Tooltip Draw: Close the text column",
+          "callee": "ui.frameEnd",
+          "symbol": "ui/ItemDetail.TextColumnEndCall",
+          "notes": "Close the text column."
         }
       ]
     },
@@ -23863,6 +23912,39 @@
       ]
     },
     {
+      "id": "quests.npcDirectoryListGrow",
+      "displayName": "Quests: Npc Directory List Grow",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/NpcDirectoryListGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "quests.npc_directory_room",
+      "doc": "Changes the capacity of one of the journal's lists of NPCs (a list of NPC resource pointers with room for 64 inline: one tab of the NPC Directory, and the document browser's list); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/quests/directory_room.cpp), so the game grows the list itself.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/npc-roster.md 'The journal's lists'). The function is named from the grow callback of the NPC Directory page's list (sigdb quests/NpcDirectoryListSetup, quests/NpcDirectoryListPolicy); that callback and the page's release are its only callers (the reserve helper that also reaches it has no caller). 0xd9c390 on 27410447; it resolves on all client builds from 26404966 (docs/re/npc-roster.md has each build's address)."
+    },
+    {
       "id": "quests.npcSummonListGrow",
       "displayName": "Quests: Npc Summon List Grow",
       "side": "client",
@@ -28749,7 +28831,16 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "pinEditor",
+          "displayName": "World Map Input: Edit a custom pin name",
+          "callee": "ui.pinEditor",
+          "symbol": "ui/MapInput.PinEditorCall",
+          "notes": "Edit a custom pin name."
+        }
+      ]
     },
     {
       "id": "ui.mapFilterMenu",
@@ -29081,9 +29172,7 @@
       "symbol": "ui/FocusGroupBegin",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [
-        "observe"
-      ],
+      "modes": ["observe"],
       "doc": "Opens a group of widgets the controller moves between and returns the group. config holds the mode (u32) at 0 and the number of columns (u64) at 0x18. Watch out: the game closes the group itself later in the frame, so this entry is for watching only. Kiln's own way: Ui.Window and UiDraw, which place their widgets in focus groups on their own.",
       "params": [
         {
@@ -29107,7 +29196,9 @@
       "symbol": "ui/TileRowBegin",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": ["observe"],
+      "modes": [
+        "observe"
+      ],
       "doc": "Opens the named horizontal row on the Play screen. The game closes this scope after drawing both tiles.",
       "params": [
         { "name": "scope", "type": "opaquePtr", "reg": "rcx" },
@@ -29228,6 +29319,27 @@
         "call"
       ],
       "doc": "Asks the menu to start the selected session. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSaveSettings",
+      "displayName": "Save Menu Settings",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PostSaveSettings",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Queues the Session Mode screen's settings save on the client UI thread. Use Client.Sessions.StartWorld to set access when hosting.",
       "params": [
         {
           "name": "uiRoot",
@@ -32473,6 +32585,13 @@
       "returns": "void",
       "calls": [
         {
+          "name": "instanceStage",
+          "displayName": "Scene Draw: Instance Stage",
+          "callee": "render.instanceStage",
+          "symbol": "preview/SceneRender.InstanceStageCall",
+          "notes": "Prepares the scene's model instances for this view."
+        },
+        {
           "name": "sceneProjection",
           "displayName": "Scene Draw: Scene Projection",
           "callee": "render.projectionMatrix",
@@ -33066,6 +33185,13 @@
           "callee": "ui.hudShroudTimer",
           "symbol": "ui/SurvivalMeters.ShroudTimerCall",
           "notes": "Draws the Shroud timer: the first of the two places."
+        },
+        {
+          "name": "shroudMessage",
+          "displayName": "Survival Meters: Draw the message below the timer",
+          "callee": "ui.hudShroudMessage",
+          "symbol": "ui/SurvivalMeters.ShroudMessageCall",
+          "notes": "Draw the message below the timer."
         }
       ]
     },
@@ -33318,6 +33444,27 @@
       ],
       "returns": "s32",
       "calls": [
+        {
+          "name": "titleText",
+          "displayName": "Text Input Dialog: Title",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.TitleTextCall",
+          "notes": "Builds the title above the input field."
+        },
+        {
+          "name": "emptyHint",
+          "displayName": "Text Input Dialog: Empty Field Hint",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.EmptyHintCall",
+          "notes": "Builds the hint shown when the input field is empty."
+        },
+        {
+          "name": "messageLine",
+          "displayName": "Text Input Dialog: Message Line",
+          "callee": "ui.nativeTextLine",
+          "symbol": "ui/TextInputDialog.MessageLineCall",
+          "notes": "Builds each line of the dialog message inside the line loop."
+        },
         {
           "name": "firstFieldState",
           "displayName": "Text Input Dialog: First Field State",
@@ -33801,6 +33948,777 @@
         }
       ],
       "returns": "f32"
+    },
+    {
+      "id": "world.shroudSet",
+      "displayName": "Set Shroud Patch",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudSet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Changes one patch in the mapping's removed set. Zero clears it. Only on the thread updating this mapping.",
+      "params": [
+        {
+          "name": "mapping",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "patch",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "shroudOn",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "world.shroudUpdate",
+      "displayName": "Update Shroud Mapping",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Applies removed patches to the Shroud levels and cleared bits of one mapping.",
+      "params": [
+        {
+          "name": "mapping",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "saves.checkHeader",
+      "displayName": "Check Save Header",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/CheckHeader",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Checks the header of a save being read. The returned header belongs to the game.",
+      "params": [
+        {
+          "name": "bytes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "saves.start",
+      "displayName": "Start Save",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/Start",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Starts writing a save, including its key and world or character id.",
+      "stackArgs": 2,
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "writer",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "key",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "id",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "name",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "account",
+          "type": "u64",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "build.tilePoll",
+      "displayName": "Poll Tile Read",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TilePoll",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Takes one finished read from the queue. The output is valid only on success.",
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "build.tileReads",
+      "displayName": "Finished Tile Reads",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TileReads",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Collects finished voxel tile reads, from the first poll through the end of the queue.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstPoll",
+          "displayName": "Finished Tile Reads: First finished tile",
+          "callee": "build.tilePoll",
+          "symbol": "build/TileReads.FirstPollCall",
+          "notes": "First finished tile."
+        },
+        {
+          "name": "nextPoll",
+          "displayName": "Finished Tile Reads: Next finished tile",
+          "callee": "build.tilePoll",
+          "symbol": "build/TileReads.NextPollCall",
+          "notes": "Next finished tile."
+        }
+      ]
+    },
+    {
+      "id": "render.fogUpdate",
+      "displayName": "Fog Update",
+      "side": "client",
+      "thread": "render",
+      "symbol": "fog/client.FogUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the renderer's fog state. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "fogModelLoad",
+          "displayName": "Fog Update: Load Fog Model",
+          "callee": "render.fogModelLoad",
+          "symbol": "fog/client.FogUpdate.FogModelLoadCall",
+          "notes": "Loads the fog model selected by the renderer."
+        }
+      ]
+    },
+    {
+      "id": "render.sceneLevelUpdate",
+      "displayName": "Scene Level Update",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/SceneLevelUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the scene for a level. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "fogModelUpdate",
+          "displayName": "Scene Level Update: Update Fog Models",
+          "callee": "render.fogModelUpdate",
+          "symbol": "render/SceneLevelUpdate.FogModelUpdateCall",
+          "notes": "Updates the scene's fog models for this level."
+        }
+      ]
+    },
+    {
+      "id": "render.fogModelLoad",
+      "displayName": "Load Fog Model",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FogModelLoad",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Loads a fog model for drawing. The handle is borrowed.",
+      "params": [
+        {
+          "name": "manager",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.fogModelUpdate",
+      "displayName": "Update Fog Models",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FogModelUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Updates the fog models of the scene for one level.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "level",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapPictureJob",
+      "displayName": "Map Picture Loading Job",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/MapPictureJob",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Loads pictures for the map. Listed for the copy inside the job.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "copy",
+          "displayName": "Map Picture Loading Job: Copy the loaded picture",
+          "callee": "ui.mapPictureCopy",
+          "symbol": "ui/MapPictureJob.CopyCall",
+          "notes": "Copy the loaded picture."
+        }
+      ]
+    },
+    {
+      "id": "ui.mapPictureCopy",
+      "displayName": "Copy Map Picture",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/MapPictureCopy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Copies picture data in a loading job.",
+      "params": [
+        {
+          "name": "job",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapPicture",
+      "displayName": "Map Picture",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapPicture",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Looks up one picture for the map canvas.",
+      "params": [
+        {
+          "name": "ui",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "image",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "key",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.hudShroudMessage",
+      "displayName": "Shroud Message",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HudShroudMessage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Draws the message below the Shroud timer.",
+      "params": [
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "animation",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.shroudSounds",
+      "displayName": "Shroud Sounds",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ShroudSounds",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Plays the sounds on entering normal or deadly Shroud.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "deadly",
+          "displayName": "Shroud Sounds: Enter deadly Shroud",
+          "callee": "ui.playSound",
+          "symbol": "ui/ShroudSounds.DeadlyCall",
+          "notes": "Enter deadly Shroud."
+        },
+        {
+          "name": "enter",
+          "displayName": "Shroud Sounds: Enter normal Shroud",
+          "callee": "ui.playSoundPaused",
+          "symbol": "ui/ShroudSounds.EnterCall",
+          "notes": "Enter normal Shroud."
+        }
+      ]
+    },
+    {
+      "id": "ui.playSoundPaused",
+      "displayName": "Play Sound with Delay",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlaySoundPaused",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Plays a UI sound with a wait before it may play again.",
+      "params": [
+        {
+          "name": "last",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sound",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "wait",
+          "type": "s64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "quests.playerHas",
+      "displayName": "Test Player Knowledge",
+      "side": "both",
+      "thread": "any",
+      "symbol": "quests/PlayerHas",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Tests one knowledge entry for a player in the current registry.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "knowledge",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "player",
+          "type": "s32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "assets.resourceGet",
+      "displayName": "Hold Loaded Resource",
+      "side": "both",
+      "thread": "any",
+      "symbol": "assets/ResourceGet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Holds a loaded resource. Release a successful result with assets.resourceRelease on the same registry.",
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "assets.resourceRelease",
+      "displayName": "Release Resource",
+      "side": "both",
+      "thread": "any",
+      "symbol": "assets/ResourceRelease",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Releases one hold returned by assets.resourceGet.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.pinEditor",
+      "displayName": "Pin Name Editor",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PinEditor",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Draws the name editor for a custom map pin. Returns true while open.",
+      "params": [
+        {
+          "name": "anchor",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pin",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.altarRename",
+      "displayName": "Rename Flame Altar",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/AltarRename",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Draws the game’s rename window for one Flame Altar. Returns true while open.",
+      "params": [
+        {
+          "name": "unused",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entity",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "name",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.lootHud",
+      "displayName": "Loot Window",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/LootHud",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the loot window, including the pointed item.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "itemView",
+          "displayName": "Loot Window: Show the selected item",
+          "callee": "ui.itemView",
+          "symbol": "ui/LootHud.ItemViewCall",
+          "notes": "Show the selected item."
+        }
+      ]
+    },
+    {
+      "id": "ui.itemView",
+      "displayName": "Item View",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemView",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Prepares and draws the details of one item.",
+      "params": [
+        {
+          "name": "request",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "b",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "c",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "d",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "world.shroudStep",
+      "displayName": "World Shroud Step",
+      "side": "both",
+      "thread": "serverTick",
+      "symbol": "world/ShroudStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the server world’s Shroud mapping.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "World Shroud Step: Apply the world mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudStep.UpdateCall",
+          "notes": "Apply the world mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudCreate",
+      "displayName": "Create Shroud Mapping",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Creates a new Shroud mapping for a world or a player.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "Create Shroud Mapping: First update of a new mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudCreate.UpdateCall",
+          "notes": "First update of a new mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudClientStep",
+      "displayName": "Client Shroud Step",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "world/ShroudClientStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the player’s own Shroud mapping.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "Client Shroud Step: Apply the client mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudClientStep.UpdateCall",
+          "notes": "Apply the client mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudRootGone",
+      "displayName": "World Shroud Root Gone",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program server_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "World Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudRootGone.ClearCall",
+          "notes": "Clear the root's patch in the server world."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudClientRootGone",
+      "displayName": "Client Shroud Root Gone",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudClientRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "Client Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudClientRootGone.ClearCall",
+          "notes": "Clear the root's patch in the player's own world."
+        }
+      ]
+    },
+    {
+      "id": "render.primaryFrame",
+      "displayName": "Primary Frame",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/PrimaryFrame",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the player's own view for a frame. Listed for the named call inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "primaryView",
+          "displayName": "Primary Frame: Primary View",
+          "callee": "render.view",
+          "symbol": "render/PrimaryFrame.PrimaryViewCall",
+          "notes": "Draw the player's main view into its frame target."
+        }
+      ]
     }
   ]
 }

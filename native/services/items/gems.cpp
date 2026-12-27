@@ -21,6 +21,7 @@
 //    version stays unconsumed, so the game offers it again next step) until Pre has an answer: allowed, it runs; canceled,
 //    the handler runs once on a copy of the request without a forge, which only marks the version consumed.
 //  - Costs: the handler's own cost functions (captured from its calls) price an action before it runs.
+#include "../owner_retire.h"
 #include "gems.h"
 
 #include <windows.h>
@@ -183,6 +184,7 @@ struct Request {
     uint32_t material = 0;  // the material the player's request named (an offered gem's action); 0: the forge's essence
 };
 struct Callback {
+    KilnOwner owner;
     KilnGemDoneFn fn;
     void* user;
 };
@@ -1885,7 +1887,7 @@ void deliver() {
              static_cast<unsigned long long>(r.ticket), gems::action_name(r.action), r.player, r.carrier, r.gem, r.level_before,
              r.level_after, r.forge, r.status, r.cost_count, r.cost_item, r.yield_count, r.yield_item, r.message[0] ? ": " : "", r.message);
     for (auto& [r, cb] : calls)
-        if (!guarded_done(cb.fn, &r, cb.user)) LOGE("gems: a result callback faulted (ticket %llu)", static_cast<unsigned long long>(r.ticket));
+        if (!kiln::retire::gone(cb.owner) && !guarded_done(cb.fn, &r, cb.user)) LOGE("gems: a result callback faulted (ticket %llu)", static_cast<unsigned long long>(r.ticket));
 }
 
 // ================================================================================ the table ====
@@ -1947,9 +1949,10 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnGemRequest* in, KilnGem
     }
     {
         std::lock_guard lock(g_mu);
+        if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         g_pending.push_back(q);
-        if (done) g_callbacks.emplace(q.ticket, Callback{done, user});
+        if (done) g_callbacks.emplace(q.ticket, Callback{owner, done, user});
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
@@ -2053,6 +2056,10 @@ KilnResult KILN_CALL t_extras(uint32_t* out_flags, char* why, uint32_t why_cap) 
 KilnResult KILN_CALL t_offer(KilnOwner owner, KilnGemSource* sources, uint32_t count) {
     if (count && !sources) return KILN_ERR_INVALID_ARGUMENT;
     if (sources_off()) return KILN_ERR_UNAVAILABLE;
+    if (count > gems::kMaxSources) {  // before the per-player session reads below, which are quadratic in the count too
+        LOGW("gems: an offer of %u gem(s) was refused: more than 4096 gems in one offer", count);
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
     for (uint32_t i = 0; i < count; ++i)
         if (sources[i].pay_from != KILN_GEM_PAY_PLAYER && (!G.payers || g_route_hooks.load() == 2)) return KILN_ERR_UNAVAILABLE;
     if (!count) return KILN_OK;
@@ -2076,6 +2083,7 @@ KilnResult KILN_CALL t_offer(KilnOwner owner, KilnGemSource* sources, uint32_t c
     };
     const char* bad = "";
     std::lock_guard lock(g_mu);
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!g_sources.offer(owner, sources, count, now_ms(), session_of, &random_token, &bad)) {
         LOGW("gems: an offer of %u gem(s) was refused: %s", count, bad);
         return std::strstr(bad, "more than") ? KILN_ERR_BUFFER_TOO_SMALL : KILN_ERR_INVALID_ARGUMENT;
@@ -2346,6 +2354,12 @@ void gems_pre(uint64_t step) {
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
     deliver();
+}
+
+void gems_cancel_owner(KilnOwner owner) {
+    std::lock_guard lock(g_mu);
+    std::erase_if(g_callbacks, [owner](const auto& entry) { return entry.second.owner == owner; });
+    if (owner) g_sources.drop_owner(owner);
 }
 
 void gems_world_closed() {

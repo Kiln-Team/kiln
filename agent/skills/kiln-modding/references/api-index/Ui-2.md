@@ -1,5 +1,18 @@
 # Ui (Kiln.Ui): part 2 of 6
 
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
 ## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
 - `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
 - `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
@@ -279,6 +292,7 @@ enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
 - `IsDrawingPass { get; } -> bool` — True when the game UI context is currently in its drawing pass (as opposed to a layout/input pass).
 - `IsTextDialog { get; } -> bool` — True when executing inside the game's text input dialog.
 - `KeyHint(KeyChord key, string label, bool dividerBefore = false) -> bool` — Draws a key-hint row (and optional vertical divider) inside the pass.
+- `MeasureText(string text, float width, NativeUiTextStyle? style = null) -> Vector2` — Measures wrapped text without drawing it.
 - `NineSlice(float x, float y, float width, float height, NativeUiImageRef image, float left, float top, float right, float bottom, Color color, float brightness = 1) -> void` — Draws an existing game nine-slice picture with unstretched borders (`ui.nineSlice`).
 - `Part { get; } -> NativeUiPart` — The game UI part currently running.
 - `Phase { get; } -> NativeUiPhase` — Whether this callback runs before or after the game's content in `NativeUiDraw.Part`.
@@ -554,7 +568,22 @@ enum: None, Resistance, Weapon, Vibration
 - `R2 { get; init; } -> bool` — True: R2 plays an effect.
 - `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
 
-## PlayDisplayHolder `1.0.0` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
+## PhotoReading `1.0.0` — The result of taking or checking a photo of the player's view.
+- `Body { get; } -> bool` — The last check saw the local body hide call.
+- `DisplayName { get; } -> string` — A readable name for this state, never null.
+- `ElapsedMilliseconds { get; } -> uint` — Milliseconds since the photo began, frozen when it ends.
+- `Equipment { get; } -> bool` — The last check saw the local equipment hide call.
+- `Frame { get; } -> ulong` — The primary frame copied, or zero before recording.
+- `Frames { get; } -> uint` — Consecutive ready frames.
+- `Generation { get; } -> ulong` — The accepted request number, or zero for no request.
+- `ReadyMilliseconds { get; } -> uint` — How long the view has stayed ready in milliseconds.
+- `State { get; } -> PhotoState` — The result of the request or the last progress check.
+- `Unequipped { get; } -> bool` — A client query confirmed no equipment was linked to the player.
+
+## PhotoState `1.0.0` — The progress of one local photo.
+enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, NoWorldSource
+
+## PlayDisplayHolder `0.2.80` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
 - `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
 - `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
 - `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
@@ -562,15 +591,7 @@ enum: None, Resistance, Weapon, Vibration
 - `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
 - `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
 
-## PlayDisplayHoldOptions `1.0.0` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
+## PlayDisplayHoldOptions `0.2.80` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
 - `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
-
-## PlayDisplayState `1.0.0` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
-- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
-- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
-- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
-- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
-- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
-- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.

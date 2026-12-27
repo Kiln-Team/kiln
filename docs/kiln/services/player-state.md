@@ -42,6 +42,12 @@ foreach (var p in Players.All)
 
 **Threads.** Live on the world's own thread: the tick thread on a server or host, the main thread on a joined client. That is where `OnTick` and event handlers run. From any other thread, `Read`, `Is` and `Check` give the copy from the last tick, and null the first time: an off-thread read starts the scan for a minute. `Equipment`, `Buffs` and item names are for the world's thread.
 
+**Expanded buff slots (since 0.2.0-dev.33.38).** On a server or hosting game, `PlayerStates.BuffsOf` and `player.Buffs`
+return both the game's physical `BuffContainer` rows (indices `0..15` for `Buff`) and Kiln's expanded bank rows
+(indices `16..127`), up to 150 rows across all five slot groups, and `KilnPlayerSnapshot.buffs` counts both. When
+expanded buff slots are off or the bank is empty, the list is unchanged. Use `Content.Buffs.GetSlotBudget` for window,
+bank and saved counts ([gamedata.md](gamedata.md#player-buff-slots-since-020-dev3338)).
+
 **Unknown is never a guess.** If a field or enum did not resolve on a build, `Check` is null and `Is` is false. kiln.log says what is missing: `playerstate: source 2: keen::ecs::DynamicLocomotion.state is not in the game's reflection on this build: its states read unknown`.
 
 ## Aim (dev.27)
@@ -459,7 +465,7 @@ disconnect or world replacement expires the token, including when another connec
 Both calls run on the world's thread. A joined client's prediction world has no server input session.
 
 The sample carries local move (`X` right, `Y` forward), world-space camera forward, held jump, sprint and sneak, and
-since 1.0 the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
+since mod API 0.2.80 (0.2.0-dev.33.37) the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
 (the input of the game's `Block` binding) or the controller's aim trigger, whatever is in the hand. The server picks
 the two by the device the player's own game sent with the sample, so a 33.x client is read the same way. A press the
 game has used to cancel an action reads as up until the next press. Check `Fields` before using each value. A

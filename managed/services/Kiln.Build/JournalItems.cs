@@ -67,6 +67,14 @@ internal interface IJournalItems
 
     /// <summary>Completes on the next tick (tick thread).</summary>
     Task NextTick();
+
+    /// <summary>The spawn serial the entity has now (<see cref="EntityRef.Serial"/>; tick thread): 0 when it is gone or has
+    /// none known.</summary>
+    ulong Serial(EntityId entity) => 0;
+
+    /// <summary>Whether the id still belongs to the spawn of <paramref name="serial"/> (<see cref="EntityRef.IsAlive"/>;
+    /// tick thread): true when that cannot be told.</summary>
+    bool IsCurrent(EntityId entity, ulong serial) => true;
 }
 
 internal static class JournalItems
@@ -74,8 +82,8 @@ internal static class JournalItems
     /// <summary>The items service; tests replace it.</summary>
     internal static IJournalItems IO = new GameJournalItems();
 
-    /// <summary>What a restore did: the reasons it fell short, and what the container held right after (null: not known).</summary>
-    internal sealed record Outcome(IReadOnlyList<string> Why, string? After);
+    /// <summary>Why a restore fell short, what the container held right after (null when unknown) and its serial at restore.</summary>
+    internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
     /// <summary>The items <paramref name="prop"/> holds, read before it is removed; null when it has no inventory.</summary>
     internal static JournalInventory? Snapshot(PlacedProp prop)
@@ -117,10 +125,15 @@ internal static class JournalItems
             .Select(s => $"{IndexOf(c, s.Slot.Inventory)}:{s.Slot.Index}:{s.Item.Value:x8}x{s.Count}"));
     }
 
+    // IsAlive can accept an unreadable incarnation. Redo needs to confirm the stamp it saved.
+    internal static string? IdentityConflict(EntityId container, ulong serial) =>
+        serial != 0 && IO.Serial(container) != serial ? "a container whose identity changed or could not be checked was left alone" : null;
+
     /// <summary>Why the container must be left alone (its items are not what <paramref name="expected"/> says any more, or
     /// cannot be checked); null when they are.</summary>
-    internal static string? Changed(EntityId container, string? expected)
+    internal static string? Changed(EntityId container, string? expected, ulong serial)
     {
+        if (IdentityConflict(container, serial) is { } conflict) return conflict;
         string? now;
         try { now = Fingerprint(IO.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { now = null; }
@@ -132,7 +145,7 @@ internal static class JournalItems
     /// <paramref name="name"/>), once the game has set up its inventory; waits for that until <paramref name="until"/>.
     /// Tick thread. Runs with no synchronization context, so its awaits come back on the ticks of kiln.build itself, not on
     /// the calling mod's scheduler (which drops them when that mod unloads).</summary>
-    internal static Task<Outcome> Restore(EntityId container, string name, JournalInventory items, DateTime until)
+    internal static Task<Outcome> Restore(EntityId container, string name, JournalInventory items, TimeSpan until)
     {
         var sync = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
@@ -148,7 +161,7 @@ internal static class JournalItems
         return await task;  // completed: goes on here, on the tick thread
     }
 
-    private static async Task<Outcome> RestoreCore(EntityId container, string name, JournalInventory items, DateTime until)
+    private static async Task<Outcome> RestoreCore(EntityId container, string name, JournalInventory items, TimeSpan until)
     {
         var io = IO;
         var why = new List<string>();
@@ -158,20 +171,48 @@ internal static class JournalItems
             return new(why, null);
         }
         InventoryContents now;
+        // The put-back prop, as it is now: once it is gone or its id is another entity's, or the world ended, the wait ends
+        // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
+        var session = Lifecycle.ServerSession;
+        var serial = io.Serial(container);
+        var seen = serial != 0;
+        bool Gone()
+        {
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return true;
+            if (serial != 0) return !io.IsCurrent(container, serial);
+            // Placement can precede the world transform. While Build still sees the new prop,
+            // wait for its first identity before handing it any stacks.
+            serial = io.Serial(container);
+            if (serial == 0)
+            {
+                // Even when no identity service can answer, the placed prop itself must still exist.
+                if (Build.Prop(container) is null) return true;
+                if (!io.IsCurrent(container, 0)) return seen;
+            }
+            seen = true;
+            return false;
+        }
+        Outcome Lost()
+        {
+            why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was ready"
+                : $"{name} was gone, so its remaining items were not put back");
+            return new(why, null);  // redo must never remove a replacement, even an empty one
+        }
         while (true)
         {
+            if (Gone()) return Lost();
             InventoryContents? read;
-            try { read = io.Read(container); }
+            try { read = seen ? io.Read(container) : null; }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
             {
                 why.Add($"the items of {name} could not be put back ({e.Message})");
                 return new(why, null);
             }
             if (read is { Initialized: true }) { now = read; break; }
-            if (DateTime.UtcNow >= until)
+            if (Build.Elapsed >= until)
             {
                 if (items.Stacks.Count > 0) why.Add($"the inventory of {name} was not ready in time, so its items were not put back");
-                return new(why, items.Stacks.Count == 0 ? "" : null);
+                return new(why, items.Stacks.Count == 0 ? "" : null, serial);
             }
             await io.NextTick();
         }
@@ -181,6 +222,7 @@ internal static class JournalItems
         foreach (var (s, task) in gives)
         {
             var r = await Settle(io, task);
+            if (Gone()) return Lost();
             if (r.Given < s.Count) why.Add($"{s.Count - r.Given} x {s.Name} could not be put back into {name} ({r.Why ?? "no room"})");
             else if (r.Why is { } note) why.Add($"{s.Name} was put back into {name} {note}");
             if (r.Given == 0) continue;
@@ -224,10 +266,11 @@ internal static class JournalItems
                 after.Add(Gem(io, container, new JournalStack(-1, 0, g.Gem, 1, g.GemLevel, null, true, null, null, "a gem"), s.Name, name, why));
         }
         foreach (var t in after) await t;
+        if (Gone()) return Lost();
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
-        return new(why, fingerprint);
+        return new(why, fingerprint, serial);
     }
 
     // The slot the stack was in, as the container put back has it (same inventory position, same index); none when it has
@@ -281,6 +324,21 @@ internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
 
+    public ulong Serial(EntityId entity)
+    {
+        try { return EntityRef.Of(entity).Serial; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return 0; }
+    }
+
+    public bool IsCurrent(EntityId entity, ulong serial)
+    {
+        try { return new EntityRef(entity, serial).IsAlive; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+        {
+            return serial == 0 && Build.Prop(entity) is not null;
+        }
+    }
+
     // The template's InventorySetup (the component the game keeps an inventory's setup in), as kiln.gamedata has it.
     public bool? HoldsItems(Guid template)
     {
@@ -323,10 +381,14 @@ internal sealed class GameJournalItems : IJournalItems
         if (!s.Entity) return Map(await Answer(AsKiln(() => Items.Give(container, s.Item, s.Count, null, options, at))), null);
         if (s.Gear is { } g && ItemSockets.HasV7)
         {
+            var session = Lifecycle.ServerSession;
+            var serial = Serial(container);
             var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
                 g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
             var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle ||
+                !IsCurrent(container, serial)) return new JournalGive(0, EntityId.None, "the container is gone");
         }
         // no item entity values (unreadable) or no way to make them again here: its level and rarity
         var gear = new Gear(s.Level is >= 1 and <= 255 ? s.Level : null, s.Rarity);

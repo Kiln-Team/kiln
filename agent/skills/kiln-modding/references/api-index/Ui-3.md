@@ -1,5 +1,13 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
+
 ## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
 - `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
 - `Count { get; } -> int` — The number of rows.
@@ -79,6 +87,7 @@ enum: Health, Mana, Stamina, Focus
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
 - `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
 - `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
+- `static WatchTerrain(Vector3 minimum, Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> TerrainRegion` `1.0.0` — Watches half-metre terrain samples as the client meshes a box.
 - `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
 - `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
 - `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
@@ -170,8 +179,12 @@ enum: Health, Mana, Stamina, Focus
 - `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
 
 ## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+- `CancelCameraPhoto(ulong generation) -> CameraPhotoReading` `1.0.0` — Stop just this generation.
+- `CancelPhoto() -> PhotoReading` `1.0.0` — Stop this texture's photo immediately and keep the previous picture.
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
+- `CaptureAtRevision(CameraLease lease, ulong revision, bool hideLocal = true, RenderCaptureArea? area = null, bool readBack = false) -> CameraPhotoReading` `1.0.0` — Start a pre-HUD photo of your applied local VisualOnly camera.
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
+- `CapturePhoto(RenderCaptureArea? area = null, bool readBack = false) -> PhotoReading` `1.0.0` — Take one pre-HUD picture while hiding this player's body and equipment on their own screen for up to three seconds.
 - `Captures { get; } -> long` — Captures completed into it.
 - `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
 - `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
@@ -188,6 +201,8 @@ enum: Health, Mana, Stamina, Focus
 - `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
 - `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
 - `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadCameraPhoto() -> CameraPhotoReading` `1.0.0` — Read the most recent admitted camera photo and the displayed picture's stamp.
+- `ReadPhoto() -> PhotoReading` `1.0.0` — Read the last photo's result without starting a capture or hiding anything.
 - `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
 - `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
@@ -203,7 +218,7 @@ enum: Health, Mana, Stamina, Focus
 enum: Empty, Picture, World, Pixels
 
 ## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture (`RenderTexture.Capture`) or a picture (`RenderTexture.SetPixels`, `RenderTexture.SetPng`) was refused.
-enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`
+enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`, PhotoBusy `1.0.0`
 
 ## RenderTextureReasons `0.2.61` — Readable names of `RenderTextureReason` values.
 - `static DisplayName(this RenderTextureReason reason) -> string` — A short readable name of `reason` for logs and UIs; never null or empty (a value this Kiln does not know reads...
@@ -414,6 +429,32 @@ enum: Pending, Hit, Miss, Unknown
 - `Position { get; } -> WorldPosition` — Point on the fitted plane along the ray through the picture's centre, in world metres.
 - `Protrusion { get; } -> float` — Metres the highest sample stands out along Normal above the fitted plane.
 - `State { get; } -> SurfaceProbeState` — Whether the probe is waiting, hit, missed or could not tell.
+
+## TerrainChunk `1.0.0` — A complete grid used by the client's terrain mesher.
+- `AgeMilliseconds { get; } -> ulong` — Elapsed milliseconds from the worker copy to this snapshot.
+- `Origin { get; } -> Vector3` — World position in metres of the first sample.
+- `Samples { get; } -> ReadOnlyMemory<ushort>` — Material in the low byte and density in the high byte.
+- `SizeX { get; } -> int` — Number of samples along X.
+- `SizeY { get; } -> int` — Number of samples along Y.
+- `SizeZ { get; } -> int` — Number of samples along Z.
+
+## TerrainRegion `1.0.0` — A client-local watch on the terrain mesher.
+- `DisplayName { get; } -> string` — The mod's name for this region.
+- `Dispose() -> void` — Stops watching and releases this mod's storage.
+- `Read() -> TerrainSnapshot` — Copies the current revision without asking the game for more terrain.
+- `Update(Vector3 minimum, Vector3 maximum, bool refresh = true) -> bool` — Starts a fresh revision, including when the bounds are unchanged.
+
+## TerrainSnapshot `1.0.0` — One private copy of a terrain watch, including any skipped reads.
+- `CapacityBytes { get; } -> int` — Storage reserved for this watch, including chunk headers and padding.
+- `Chunks { get; } -> IReadOnlyList<TerrainChunk>` — Latest whole grids touching the box.
+- `Detail { get; } -> string` — Why the watch ended, is waiting or can only observe passively.
+- `LastOmission { get; } -> string` — Most recent reason for skipping data, empty when nothing has been skipped.
+- `Maximum { get; } -> Vector3` — Requested upper corner in world metres.
+- `Minimum { get; } -> Vector3` — Requested lower corner in world metres.
+- `Omitted { get; } -> ulong` — Failed reads, malformed grids and chunks that did not fit in this revision.
+- `Refreshed { get; } -> bool` — The renderer accepted the refresh for this revision.
+- `RefreshRequested { get; } -> bool` — Whether the mod asked the client to remesh this box.
+- `Revision { get; } -> ulong` — Changes with the requested box or terrain source.
 
 ## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
 enum: Left, Center, Right

@@ -12,6 +12,7 @@
 //    cell cache and may only run on the tick thread.
 // A fault in the ray, a grid whose numbers cannot be right, or other bytes at the game's minimum-length constant turn
 // queries.voxel_ray off for the process; the entity question does not depend on any of it.
+#include "../owner_retire.h"
 #include <windows.h>
 
 #include <atomic>
@@ -164,6 +165,7 @@ using kq::world_ready;
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (e && e->event == KILN_WORLD_STOPPING) kq::cells_world_closed(e->kind);
+    if (e && e->event == KILN_WORLD_STOPPING) kq::shroud_closed(e->kind, e->session);
     if (!e || e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
         g_stopped_session.store(e->session, std::memory_order_release);
@@ -315,10 +317,9 @@ KilnResult KILN_CALL t_ray_usage(KilnQueryRayUsage* out, KilnQueryRayUse* uses, 
 uint32_t g_transform_hash = 0;
 std::vector<KilnEntity> g_ids;       // tick thread scratch
 std::vector<kq::Origin> g_origins;
-size_t g_origins_read = 0;           // entity origins read so far (tick thread): what entities_by counts for its mod
 
 // entities and entities_with_by: the entities that have the per-entity component `listed`, by their origins
-KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
+KilnResult entities_listed(KilnOwner owner, const KilnStr* component, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
                            KilnQueryEntityResult* out) {
     if (!req || !out || req->size < sizeof(KilnQueryEntityRequest) || out->size < sizeof(KilnQueryEntityResult) || (capacity && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
@@ -326,6 +327,8 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     out->size = size;
     out->reason = KilnStr{"", 0};
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    // a program slice may run on the tick thread: other programs write the positions read below
+    if (kq::in_program()) return out->reason = KQ_STR(kq::kInsideProgram), KILN_ERR_WRONG_THREAD;
     if (req->shape != KILN_QUERY_SHAPE_SPHERE && req->shape != KILN_QUERY_SHAPE_BOX) return KILN_ERR_INVALID_ARGUMENT;
     kq::Shape shape;
     shape.box = req->shape == KILN_QUERY_SHAPE_BOX;
@@ -335,13 +338,18 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     if (!shape.box) shape.half[0] = shape.half[1] = shape.half[2] = 0;
     if (!kq::valid_shape(shape)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_world || !g_transform_hash || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find"))) return KILN_ERR_UNAVAILABLE;
-    if (!listed) return KILN_ERR_INVALID_ARGUMENT;  // no component named
+    uint32_t listed = g_transform_hash;
+    if (component) {
+        if (!component->ptr || !component->len || !g_world->component_hash) return KILN_ERR_INVALID_ARGUMENT;
+        listed = g_world->component_hash(*component);
+        if (!listed) return KILN_ERR_INVALID_ARGUMENT;
+    }
     const Clock c = now();
     if (!world_ready(c)) {
         out->reason = KQ_STR("WorldNotReady");
         return KILN_OK;
     }
-    // every entity with that component, then each one's position in the same callback: nothing moves in between
+    // Every entity with that component, then each one's position in the same callback.
     uint32_t count = 0;
     if (g_ids.size() < 4096) g_ids.resize(4096);
     for (int attempt = 0; attempt < 4; ++attempt) {
@@ -358,7 +366,6 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     g_origins.clear();
     for (uint32_t i = 0; i < count; ++i) {
         KilnVec3 p{};
-        ++g_origins_read;
         const KilnResult rc = g_world->position(g_ids[i], &p);
         if (rc == KILN_ERR_NOT_FOUND) continue;  // gone, or it never had a place
         if (rc != KILN_OK) return rc;           // unavailable is not a successful empty overlap
@@ -369,11 +376,17 @@ KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, K
     out->total = static_cast<uint32_t>(inside.size());
     out->written = out->total < capacity ? out->total : capacity;
     for (uint32_t i = 0; i < out->written; ++i) ids[i] = inside[i];
+    // Each successful query asked for exactly count positions, including the missing ones.
+    // Charge here so a wrong-thread call never even samples another call's scratch state.
+    if (!kq::frame_charge(owner, count)) {
+        out->ok = 0, out->written = 0, out->total = 0;
+        out->reason = KQ_STR("FrameBudget");
+    }
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out) {
-    return entities_listed(g_transform_hash, req, ids, capacity, out);
+    return entities_listed(0, nullptr, req, ids, capacity, out);
 }
 
 // ---- the Gate (lane G10's review): a query's reads counted against the asking mod's frame-read budget ----
@@ -400,28 +413,13 @@ namespace {
 KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
     return ray_voxels(owner, req, out);
 }
-// The positions one call read are charged to its mod; over a strict budget the call gives nothing.
-KilnResult charged(KilnOwner owner, size_t read_before, KilnResult rc, KilnQueryEntityResult* out) {
-    if (rc != KILN_OK || !out->ok) return rc;
-    if (!charge(owner, static_cast<uint32_t>(g_origins_read - read_before))) {
-        out->ok = 0, out->written = 0, out->total = 0;
-        out->reason = KQ_STR("FrameBudget");
-    }
-    return KILN_OK;
-}
 KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
                                    KilnQueryEntityResult* out) {
-    const size_t read_before = g_origins_read;
-    const KilnResult rc = t_entities(req, ids, capacity, out);
-    return charged(owner, read_before, rc, out);
+    return entities_listed(owner, nullptr, req, ids, capacity, out);
 }
 KilnResult KILN_CALL t_entities_with_by(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* req, KilnEntity* ids,
                                         uint32_t capacity, KilnQueryEntityResult* out) {
-    // hash 0: no name, or no kiln.world to ask; entities_listed says which
-    const uint32_t hash = component.ptr && component.len && g_world && g_world->component_hash ? g_world->component_hash(component) : 0;
-    const size_t read_before = g_origins_read;
-    const KilnResult rc = entities_listed(hash, req, ids, capacity, out);
-    return charged(owner, read_before, rc, out);
+    return entities_listed(owner, &component, req, ids, capacity, out);
 }
 
 // Exclusions name entities by id. They are taken only under kiln.world's entity lifetime ledger, and only for ids that
@@ -706,8 +704,9 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
                                &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage, &t_colliders_by,
-                               &t_entities_with_by};
-static_assert(sizeof(KilnQueriesApi) == 240 && offsetof(KilnQueriesApi, entities_with_by) == 232,
+                               &t_entities_with_by, &kq::t_shroud_patches};
+static_assert(sizeof(KilnQueriesApi) == 248 && offsetof(KilnQueriesApi, shroud_patches) == 240 &&
+                  offsetof(KilnQueriesApi, entities_with_by) == 232,
               "entities_with_by appends to the 232-byte kiln.queries prefix");
 static_assert(offsetof(KilnQueriesApi, colliders_by) == 224 &&
                   offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 32 &&
@@ -800,6 +799,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, [](KilnOwner retired, void*) {
+        kq::t_path_retire(retired);
+        kq::t_door_release_owner(retired);
+    });
     gf::bind_from(api);
     info->id = KQ_STR(KILN_QUERIES_SERVICE);
     info->version = KilnStr{"1", 1};

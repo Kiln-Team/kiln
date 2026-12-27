@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 #include <vector>
 
@@ -621,6 +622,8 @@ class WeatherQueue {
 public:
     KilnResult push(const Op& op) {
         std::lock_guard lock(mu_);
+        // Either the observer still has to sweep this queue, or it marked the owner before we got here.
+        if (kiln::retire::gone(op.owner)) return KILN_ERR_REVOKED;
         if (ops_.size() >= kWeatherQueueMax) return KILN_ERR_BUFFER_TOO_SMALL;
         ops_.push_back(op);
         return KILN_OK;
@@ -653,6 +656,13 @@ private:
     std::mutex mu_;
     std::vector<Op> ops_;
 };
+
+// A removed mod (owner_retire.h): its waiting requests leave the queue unrun (out), so the weather does not change for a
+// mod that is gone. on_owner_retiring ends them as dropped: the next Pre still completes a Gate ticket, which is Kiln's.
+template <class Op>
+void weather_drop_owner(WeatherQueue<Op>& q, KilnOwner owner, std::vector<Op>* out) {
+    q.expire([owner](const Op& op) { return op.owner == owner; }, out);
+}
 
 // ---- the game client's own clock (v4, since 0.2.0-dev.32.12; docs/re/time.md "The client's clock"): what needs no game
 // memory. The client world's g38_daytime::Daytime is copied as bytes at the end of each client step; these turn the copy
@@ -848,6 +858,8 @@ namespace gf = kiln::gate::functions;
 bool g_can_set = false, g_can_weather = false, g_can_probe = false, g_can_scale = false;
 thread_local bool t_kiln_set_tod = false;
 thread_local bool t_kiln_set_scale = false;
+// STOPPING still owns the objects. Keep them alive until the last any-thread get has copied its fields.
+std::shared_mutex g_clock_lifetime;
 std::atomic<uint8_t*> g_daytime{nullptr};
 std::atomic<uint8_t*> g_ws{nullptr};
 std::atomic<uint8_t*> g_gs{nullptr};
@@ -1366,7 +1378,10 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
             uint32_t inst[kMaxWeatherLayers], n = 0;
             if (op.r.layer < kMaxWeatherLayers && read_layer_states(ws, res, phen, inst, &n) && op.r.layer < n) before = phen[op.r.layer];
         }
-        if (g_choose_broken.load()) {
+        if (kiln::retire::gone(op.owner)) {  // removed after this update took the queue, before its request ran
+            r.status = KILN_TIME_WEATHER_DROPPED;
+            std::snprintf(r.message, sizeof r.message, "the mod that asked was removed");
+        } else if (g_choose_broken.load()) {
             r.status = KILN_TIME_WEATHER_FAILED;
             std::snprintf(r.message, sizeof r.message, "choosing the weather was switched off (see kiln.log)");
         } else if (!run_weather_op(ws, res, now, op, &r, log, sizeof log, &marks)) {
@@ -1517,6 +1532,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t *ws = nullptr, *res = nullptr;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!weather_ready(&ws, &res)) return KILN_ERR_UNAVAILABLE;
     KilnTimeWeatherLayer l{};
     if (r->layer >= kMaxWeatherLayers || !layer_of(res, r->layer, &l)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1531,7 +1547,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
     op.at_ms = kiln::play_clock.ms();
     op.done = done;
     op.user = user;
-    if (g_wq.push(op) != KILN_OK) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now: nothing was queued
+    if (const KilnResult rc = g_wq.push(op); rc != KILN_OK) return rc;
     if (out_ticket) *out_ticket = op.ticket;
     return KILN_OK;
 }
@@ -1573,7 +1589,7 @@ void weather_pre(uint64_t step) {
     }
     for (const auto& [r, op] : done) {
         if (op.gate) gate_weather_done(op, r);
-        if (op.done && !guarded_weather_done(op.done, &r, op.user))
+        if (op.done && !kiln::retire::gone(op.owner) && !guarded_weather_done(op.done, &r, op.user))
             logf(KILN_LOG_ERROR, "time: a weather result callback (owner %llu) faulted; ignored",
                  static_cast<unsigned long long>(op.owner));
     }
@@ -1597,6 +1613,7 @@ void weather_world_closed() {
 // ---- table ----
 KilnResult KILN_CALL get(KilnTimeState* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_lock lifetime(g_clock_lifetime);
     uint8_t* d = g_daytime.load();
     if (!d) return KILN_ERR_UNAVAILABLE;
     KilnTimeState s{};
@@ -1819,8 +1836,19 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     g_local_time.retire(owner);
     const bool speed = retire_scale_hold(owner);
     const uint32_t layers = retire_weather_holds(owner);
-    if (speed || layers)
-        logf(KILN_LOG_INFO, "time: a removed owner's holds ended (clock speed: %s; weather layers: %u)", speed ? "yes" : "none", layers);
+    std::vector<WeatherOp> waiting;
+    weather_drop_owner(g_wq, owner, &waiting);
+    if (!waiting.empty()) {
+        std::lock_guard lock(g_wmu);
+        for (const WeatherOp& op : waiting) {
+            KilnTimeWeatherResult r = weather_result_of(op, KILN_TIME_WEATHER_DROPPED);
+            std::snprintf(r.message, sizeof r.message, "the mod that asked was removed");
+            g_wdone.emplace_back(r, op);  // the next Pre completes a Gate ticket; the mod's callback does not run (retire::gone)
+        }
+    }
+    if (speed || layers || !waiting.empty())
+        logf(KILN_LOG_INFO, "time: a removed owner's holds ended (clock speed: %s; weather layers: %u; waiting weather requests: %zu)",
+             speed ? "yes" : "none", layers, waiting.size());
 }
 
 KilnResult KILN_CALL reset_weather_by(KilnOwner owner) {
@@ -2047,7 +2075,9 @@ KilnResult gate_write_layer(uint32_t layer, const KilnGateBindWrite* w, KilnGate
     op.at_ms = kiln::play_clock.ms();
     op.gate = 1;
     op.gate_ticket = w->bind == KILN_GATE_BIND_ARM ? 0 : w->ticket;
-    if (g_wq.push(op) != KILN_OK) return gate_refuse(out, "gate:queue_full: 256 weather requests are waiting"), KILN_OK;
+    const KilnResult rc = g_wq.push(op);
+    if (rc == KILN_ERR_REVOKED) return gate_refuse(out, "gate:revoked: the mod that asked was removed"), KILN_OK;
+    if (rc != KILN_OK) return gate_refuse(out, "gate:queue_full: 256 weather requests are waiting"), KILN_OK;
     if (op.gate_ticket) {
         out->outcome = KILN_GATE_PENDING;  // the start runs in the server's next weather update (after the sim step)
     } else {
@@ -2195,6 +2225,12 @@ KilnResult KILN_CALL get_local(KilnTimeLocalState* out) {
     return KILN_OK;
 }
 
+void release_clock() {
+    std::unique_lock lock(g_clock_lifetime);
+    g_daytime.store(nullptr);
+    g_ws.store(nullptr);
+}
+
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING)) {
         std::lock_guard lock(g_local_transition);
@@ -2222,8 +2258,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
             g_synced.store(UINT32_MAX);
             g_pending_sync.store(-1);
             g_logged_state = g_logged_owner = g_ignored_logged = false;
-            g_daytime.store(nullptr);
-            g_ws.store(nullptr);
+            release_clock();
             g_gs.store(nullptr);
             g_server_daytime.store(nullptr);
             g_server_ws.store(nullptr);
@@ -2234,8 +2269,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     g_closed = true;
     weather_world_closed();
-    g_daytime.store(nullptr);
-    g_ws.store(nullptr);
+    release_clock();
     g_gs.store(nullptr);
     g_server_daytime.store(nullptr);
     g_server_ws.store(nullptr);

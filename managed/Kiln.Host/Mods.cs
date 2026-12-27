@@ -2571,6 +2571,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         FlushDeferred();
     }
 
+    // By name only: a link in the mods folder was put there by whoever runs the game, and the start follows it too.
+    private bool InsideMods(string dir)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_modsDirectory)) + Path.DirectorySeparatorChar;
+        return dir.Length > root.Length && dir.StartsWith(root,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     public ModOperationResult Execute(ModOperation op, string arg)
     {
         switch (op)
@@ -2578,7 +2586,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Load:
             {
                 var dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(_modsDirectory, arg));
-                if (!dir.StartsWith(System.IO.Path.GetFullPath(_modsDirectory), StringComparison.Ordinal))
+                if (!InsideMods(dir))
                     return new ModOperationResult(false, "load takes a folder name inside kiln/mods", []);
                 var ok = TryLoad(dir, out var error, out var affected);
                 return new ModOperationResult(ok, ok ? $"loaded {string.Join(", ", affected)}" : error, affected);
@@ -2785,8 +2793,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             };
             if (!string.IsNullOrEmpty(_options.BootId)) doc["bootId"] = _options.BootId;
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", doc.ToJsonString(IndentedJson) + "\n");
-            File.Move(file + ".tmp", file, overwrite: true);
+            WriteReport(file, doc.ToJsonString(IndentedJson) + "\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -2818,6 +2825,27 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return sb.Length == 0 ? "   (none)\n" : sb.ToString();
     }
 
+    private static void WriteReport(string file, string text)
+    {
+        // On Unix a rename may replace a read-only file. Respect the owner's choice on every platform.
+        if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly))
+            throw new UnauthorizedAccessException($"{file} is read-only");
+        var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+        var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (stream)
+            using (var writer = new StreamWriter(stream)) writer.Write(text);
+            File.Move(tmp, file, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
     private void WriteStateFile()
     {
         RefreshLibraryReports();
@@ -2825,12 +2853,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (_options.StateFile is not { } file) return;
         try
         {
-            File.WriteAllText(file + ".tmp", $"# Kiln mods ({DateTime.Now:yyyy-MM-dd HH:mm:ss}), load order; written by Kiln.Host\n" + Describe());
-            File.Move(file + ".tmp", file, overwrite: true);
+            WriteReport(file, $"# Kiln mods ({DateTime.Now:yyyy-MM-dd HH:mm:ss}), load order; written by Kiln.Host\n" + Describe());
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // best effort: only crash reports read it
+            // best effort: only crash reports read it (a read-only or busy mods.txt is skipped, as WriteModsJson skips its file)
         }
     }
 }

@@ -24,7 +24,7 @@ struct Buffer {
     std::weak_ptr<const kfaces::FaceData> data;
     uint64_t last = 0;
 };
-struct Push { float values[24]{}; };
+struct Push { float values[25]{}; };
 struct FrameDraw { VkPipeline pipe; VkBuffer buffer; uint32_t count; VkDescriptorSet set; Push push; };
 using Retired = faces_output::Retired;
 struct Gpu : faces_output::Gpu {
@@ -102,6 +102,8 @@ void record(VkCommandBuffer cb, VkRenderPass pass, VkExtent2D size) { mesh::reco
 void after_present() {}
 }
 namespace kui::rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 void frame_begin(const Frame&) {}
 bool due() { return false; }
 bool record(const Frame&) { return false; }
@@ -221,7 +223,7 @@ void announce_failure() {}
 void tell_overlay() {}
 void graphics_after_present() {}
 void fog_shader_after_present() {}
-bool fog_shader_on() { return false; }
+bool compute_patches_on() { return false; }
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
 bool mesh_glow_swap_on() { return false; }

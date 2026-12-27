@@ -58,4 +58,24 @@ public static class LocalCamera
         if (priority != null) a.Set("priority", priority.Value);
         return global::Kiln.GateActions.Of(Name, key, "clip", a);
     }
+    /// <summary>Cut the local view along a horizontal or sloping plane, move terrain detail or do both. Accepts optional clip distances.</summary>
+    public static global::Kiln.GateAction Level(global::Kiln.GateKey key, long durationMs, double? cutAbove = null, double? cutPointX = null, double? cutPointZ = null, double? cutRiseX = null, double? cutRiseZ = null, double? detailX = null, double? detailY = null, double? detailZ = null, double? detailRadius = null, double? near = null, double? far = null, double? fov = null, long? priority = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("durationMs", durationMs);
+        if (cutAbove != null) a.Set("cutAbove", cutAbove.Value);
+        if (cutPointX != null) a.Set("cutPointX", cutPointX.Value);
+        if (cutPointZ != null) a.Set("cutPointZ", cutPointZ.Value);
+        if (cutRiseX != null) a.Set("cutRiseX", cutRiseX.Value);
+        if (cutRiseZ != null) a.Set("cutRiseZ", cutRiseZ.Value);
+        if (detailX != null) a.Set("detailX", detailX.Value);
+        if (detailY != null) a.Set("detailY", detailY.Value);
+        if (detailZ != null) a.Set("detailZ", detailZ.Value);
+        if (detailRadius != null) a.Set("detailRadius", detailRadius.Value);
+        if (near != null) a.Set("near", near.Value);
+        if (far != null) a.Set("far", far.Value);
+        if (fov != null) a.Set("fov", fov.Value);
+        if (priority != null) a.Set("priority", priority.Value);
+        return global::Kiln.GateActions.Of(Name, key, "level", a);
+    }
 }

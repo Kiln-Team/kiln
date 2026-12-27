@@ -249,8 +249,6 @@ internal static partial class KilnApis
         "M:Kiln.Build.Load(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.Load(CellBox, TimeSpan?): via Build.IsLoaded(CellBox)
         "M:Kiln.Build.LootOf(Kiln.EntityId)", // Build.LootOf(EntityId): via Build.Ensure(string)
         "M:Kiln.Build.Paint(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Paint(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
-        "M:Kiln.Build.PlaceOnce(System.String,Kiln.Schematic,Kiln.WorldPosition,Kiln.PasteOptions)", // Build.PlaceOnce(string, Schematic, WorldPosition, PasteOptions?): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>, ModContext?)
-        "M:Kiln.Build.PlaceOnce(System.String,System.Func{System.Threading.Tasks.Task{System.Boolean}})", // Build.PlaceOnce(string, Func<Task<bool>>): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>, ModContext?)
         "M:Kiln.Build.PlaceProp(System.Guid,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(Guid, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceProp(System.String,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(string, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceStructure(System.String,Kiln.PlaceStructureOptions)", // Build.PlaceStructure(string, PlaceStructureOptions?): via BuildStructures.Require(string)
@@ -650,6 +648,7 @@ internal static partial class KilnApis
         "M:Kiln.GameDataRegistry.Get(System.String)", // GameDataRegistry.Get(string): via Content.RequireGD(string)
         "M:Kiln.GameDataRegistry.Get(System.UInt32)", // GameDataRegistry.Get(uint): via GameDataRegistry.Get(string)
         "M:Kiln.GameDataRegistry.GetEnumerator", // GameDataRegistry.GetEnumerator(): via GameDataRegistry.Count.get
+        "M:Kiln.GameDataRegistry.GetSlotBudget(Kiln.EntityId)", // GameDataRegistry.GetSlotBudget(EntityId): Services.RequireTickThread
         "M:Kiln.GameDataRegistry.IsClone(System.Guid)", // GameDataRegistry.IsClone(Guid): via GameDataRegistry.Get(Guid)
         "M:Kiln.GameDataRegistry.get_Count", // GameDataRegistry.Count.get: via Content.RequireGD(string)
         "M:Kiln.GameDataRegistry.get_Item(System.Int32)", // GameDataRegistry.this[int].get: via Content.RequireGD(string)
@@ -1221,6 +1220,8 @@ internal static partial class KilnApis
         "M:Kiln.Settings.TrySet(System.String,System.Object,Kiln.SettingChange@,System.String@,System.Boolean,System.Boolean)", // Settings.TrySet(string, object, out SettingChange?, out string, bool, bool): via Settings.Require(string, bool)
         "M:Kiln.Settings.get_All", // Settings.All.get: via Settings.Require(string, bool)
         "M:Kiln.Settings.get_Values", // Settings.Values.get: via Settings.Require(string, bool)
+        "M:Kiln.ShroudPatches.Read(System.String)", // ShroudPatches.Read(string): Services.RequireTickThread
+        "M:Kiln.ShroudPatches.Set(System.String,System.Nullable{System.Boolean})", // ShroudPatches.Set(string, bool?): Services.RequireTickThread
         "M:Kiln.ShroudRoot.DestroyedBy(Kiln.Player)", // ShroudRoot.DestroyedBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.SkillRespec.Price(Kiln.EntityId)", // SkillRespec.Price(EntityId): Services.RequireTickThread
         "M:Kiln.Skills.ActiveEffects(Kiln.EntityId)", // Skills.ActiveEffects(EntityId): Game.AssertTickThread

@@ -12,8 +12,8 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { ProfileSummary } from "../api/commands";
-import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
-import { invalidateGame, qk, showActive, useActiveProfile, useGame, useGameStatus, useProfile, useProfiles } from "../api/hooks";
+import { otherFolderProfile, otherFolderTitle, profileBackupsFolder } from "../shell/dataFolderText";
+import { invalidateGame, qk, showActive, useActiveProfile, useDataFolder, useGame, useGameStatus, useProfile, useProfiles } from "../api/hooks";
 import { totalCount } from "../api/kinds";
 import { ProfileSettingsModal } from "../pages/profiles/ProfileLayout";
 import { ProfileIsolationModal } from "./SaveArchives";
@@ -24,6 +24,7 @@ import { notifyActivation } from "../shell/notices";
 import { rich, useT } from "../i18n";
 import { PackLine, UninstallPackModal, packMenu, usePackLacking } from "../crucible/Profiles";
 import { useCrucibleOn, useInstances, useUpdates } from "../crucible/state";
+import { ProfileMemoryCard } from "./MemoryNotice";
 import type { PackInstance } from "../api/commands";
 import { Banner, Button, Card, ConfirmDanger, EmptyState, Field, Menu, Modal, PageHeader, Skeleton, TextInput, Toggle, errorText, fmtAgo, notifyPlacementCleanup, toast } from "../ui";
 
@@ -51,6 +52,7 @@ interface CreationSummary {
 export function ProfilesCard({ standalone = false }: { standalone?: boolean } = {}) {
   const t = useT();
   const qc = useQueryClient();
+  const dataFolder = useDataFolder();
   const nav = useNavigate();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
@@ -280,7 +282,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
           onApplied={(res) => setSummary((s) => (s?.profileId === res.profile.id ? null : s))}
         />
       )}
-      <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("profilesSettings.deleteAsk", { name: del?.name ?? "" })} message={t("profilesSettings.deleteMessage")} word={del?.id ?? ""}
+      <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("profilesSettings.deleteAsk", { name: del?.name ?? "" })} message={t("profilesSettings.deleteMessage", { folder: profileBackupsFolder(dataFolder.data?.path) })} word={del?.id ?? ""}
         action={t("common.delete")} onConfirm={async () => {
           try {
             const id = del!.id;
@@ -303,6 +305,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
     return (
       <>
         <PageHeader title={t("profilesSettings.title")} sub={sub} actions={actions} />
+        {installed && <ProfileMemoryCard profileId={loaded} standalone />}
         <Card id="profiles" aria-label={t("profilesSettings.saved")} title={t("profilesSettings.saved")}>
           {body}
         </Card>
@@ -313,6 +316,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
   return (
     <Card id="profiles" aria-label={t("profilesSettings.title")} title={t("profilesSettings.title")} sub={sub} actions={actions}>
       {body}
+      {installed && <ProfileMemoryCard profileId={loaded} />}
     </Card>
   );
 }

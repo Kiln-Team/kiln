@@ -42,7 +42,7 @@ internal sealed class GameTamingWorld : ITamingWorld
     {
         reason = null;
         Player? p = null;
-        try { p = !player.Entity.IsNone ? Players.Find(player.Entity.Id) : Players.FindPerson(player); }
+        try { p = Named(player); }
         catch (NotSupportedException) { /* no kiln.players */ }
         if (p is not { InGame: true })
         {
@@ -54,6 +54,32 @@ internal sealed class GameTamingWorld : ITamingWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
         if (entity.IsNone) entity = new EntityRef(p.Entity, 0);
         return new TamingOwner(new PlayerRef(p.SteamId, p.CharacterId, entity), entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
+    }
+
+    /// <summary>The player <paramref name="player"/> names, now (null: not in game).</summary>
+    internal static Player? Named(PlayerRef player) => NamedPlayer(player, Players.Find, Players.FindPerson, SerialOf, p => p.CharacterId);
+
+    private static ulong SerialOf(Player p)
+    {
+        try { return EntityRef.Of(p.Entity).Serial; }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or KilnUnavailableException) { return 0; }
+    }
+
+    /// <summary>The player a ref names: the one in its session entity's slot while that is the same session (its serial)
+    /// or, for a ref without one, the same person; else the person wherever they are. Never whoever has the slot now: a
+    /// kept ref of a player who left would act for the next player in the slot (they would pay, their character get the pet).</summary>
+    internal static Player? NamedPlayer(PlayerRef player, Func<EntityId, Player?> bySlot, Func<PlayerRef, Player?> byPerson,
+        Func<Player, ulong> serialOf, Func<Player, Guid> characterOf)
+    {
+        var knowsPerson = player.SteamId != 0 || player.HasCharacter;
+        if (!player.Entity.IsNone && bySlot(player.Entity.Id) is { InGame: true } p)
+        {
+            // Entity serials belong to one world. A later world can reuse one for a different person.
+            var samePerson = !knowsPerson || (player.SteamId != 0 && p.SteamId != 0
+                ? player.SteamId == p.SteamId : player.HasCharacter && characterOf(p) == player.CharacterId);
+            if (samePerson && (!player.Entity.HasSerial || serialOf(p) == player.Entity.Serial)) return p;
+        }
+        return knowsPerson && byPerson(player with { Entity = EntityRef.None }) is { InGame: true } found ? found : null;
     }
 
     public TamingOwner? Returned(PlayerRef person)

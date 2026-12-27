@@ -103,11 +103,36 @@ internal static class BoneRuntime
         BoneSync.Reset();
     }
 
-    /// <summary>A line said once (each <paramref name="key"/>).</summary>
+    /// <summary>Tests: the characters with a miss counted, the once-lines remembered, and how many are.</summary>
+    internal static int MissCount
+    {
+        get { lock (Gate) return Misses.Count; }
+    }
+
+    internal static int ToldCount
+    {
+        get { lock (Gate) return Told.Count; }
+    }
+
+    internal const int ToldLimit = 4096;
+
+    // a character whose list ended: no more looks at it, and a miss it had is not the next one's with its id
+    private static void DropServerLocked(uint entity)
+    {
+        Server.Remove(entity);
+        Misses.Remove(entity);
+    }
+
+    /// <summary>A line said once (each <paramref name="key"/>). Keys name characters, so they are not kept for the life of
+    /// the game: past <see cref="ToldLimit"/> they start again (a line may then be said once more).</summary>
     internal static void Once(string key, LogLevel level, string text)
     {
         lock (Gate)
-            if (!Told.Add(key)) return;
+        {
+            if (Told.Contains(key)) return;
+            if (Told.Count >= ToldLimit) Told.Clear();
+            Told.Add(key);
+        }
         _host.Log(level, text);
     }
 
@@ -134,7 +159,7 @@ internal static class BoneRuntime
                 if (list.Count >= BoneWire.ClipsPer(_host.MaxMessageBytes))
                 {
                     Once($"full:{character.Value}", LogLevel.Warn, $"bone clips: character {character.Value} already plays {list.Count} clips, as many as one message holds: {clip.Full} is not started");
-                    if (list.Count == 0) Server.Remove(character.Value);
+                    if (list.Count == 0) DropServerLocked(character.Value);
                     return false;
                 }
                 list.Add(p = new Play { Clip = clip.Number, FadeIn = fade, FadeOut = fade, Weight = weight, Speed = speed, Start = now, StartedTick = _host.TickMs });
@@ -232,6 +257,8 @@ internal static class BoneRuntime
     private static void GoneLocked(uint entity, List<KilnEvent> events)
     {
         Misses.Remove(entity);
+        // this PC's turns were the player's, not the slot's (a host: the next one in it starts unturned)
+        if (Turned.Remove(entity)) PushLocked(entity);
         if (!Server.Remove(entity, out var gone)) return;
         foreach (var p in gone.Where(p => p.End == 0))
             if (BoneCatalog.FindClip(p.Clip) is { } c) events.Add(new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
@@ -242,6 +269,12 @@ internal static class BoneRuntime
     internal static bool Plays
     {
         get { lock (Gate) return Server.Count != 0; }
+    }
+
+    /// <summary>This PC turns some character's bones.</summary>
+    internal static bool Turns
+    {
+        get { lock (Gate) return Turned.Count != 0; }
     }
 
     /// <summary>The clips this game knows a character to play (not those that are ending), in the order they apply.</summary>
@@ -300,7 +333,7 @@ internal static class BoneRuntime
                 }
                 foreach (var entity in touched)
                 {
-                    if (Server[entity].Count == 0) Server.Remove(entity);
+                    if (Server[entity].Count == 0) DropServerLocked(entity);
                     ChangedLocked(entity);
                 }
                 if (Server.Count != 0 && now - _pruned >= PruneEveryMs)
@@ -640,7 +673,7 @@ internal static class BoneRuntime
                 if (gone.Count == 0) continue;
                 foreach (var p in gone.Where(p => p.End == 0)) events.Add(Ended(entity, p));
                 list.RemoveAll(gone.Contains);
-                if (list.Count == 0) Server.Remove(entity);
+                if (list.Count == 0) DropServerLocked(entity);
                 ChangedLocked(entity);
             }
             foreach (var (entity, list) in Received)

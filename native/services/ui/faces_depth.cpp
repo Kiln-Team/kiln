@@ -40,6 +40,8 @@
 #include "game_functions/render.g.h"
 #include "render_texture_core.h"
 #include "render_texture_vk.h"
+#include "frame_stages.h"
+#include "photo_draw.h"
 #include "ui.h"
 #include "vk_work_gate.h"
 
@@ -212,7 +214,7 @@ bool read_color(const uint8_t* inputs, uint8_t (&handle)[16], kui::rtex::WorldSo
     return true;
 }
 
-// The depth texture of this frame's inputs: its view and the frame's sizes and planes. False: skipped, `why` says so.
+// The depth texture of this frame's inputs: its view, sizes, planes and sub-pixel render jitter. False: skipped, `why` says so.
 bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view, kfaces::DepthFrame* df, const char** why) {
     std::memcpy(handle, inputs + L.in_depth, sizeof handle);
     uint32_t render[2] = {};
@@ -220,11 +222,20 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
     std::memcpy(render, inputs + L.in_render, sizeof render);
     std::memcpy(&plane_a, inputs + L.in_near, sizeof plane_a);
     std::memcpy(&plane_b, inputs + L.in_far, sizeof plane_b);
+    // The client writes an optional pair. Only tag 1 denotes a value. A missing pair may contain stale floats.
+    // The tag itself is not pinned by DlssFlushCall, so ignore an unfamiliar tag or an overlapping layout.
+    constexpr int64_t end = kfaces::kInJitterBytes;
+    float jx = 0, jy = 0;
+    if (L.in_depth >= end && L.in_render >= end && L.in_near >= end && L.in_far >= end &&
+        (L.in_color < 0 || L.in_color >= end) && inputs[end - 1] == 1) {
+        std::memcpy(&jx, inputs, sizeof jx);
+        std::memcpy(&jy, inputs + sizeof jx, sizeof jy);
+    }
     uint64_t v = 0;
     uint32_t w = 0, h = 0;
     uint8_t format = 0;
     if (!read_texture(handle, &v, &w, &h, &format)) return *why = "the depth texture could not be read", false;
-    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df))
+    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df, jx, jy))
         return *why = "this frame's depth is not one Kiln reads (its format, size or planes)", false;
     *view = reinterpret_cast<VkImageView>(v);
     return true;
@@ -234,10 +245,20 @@ KilnResult ensure_exec();
 
 // `depth`: a batch or a scene surface wants the depth; `world`: a world capture is due.
 void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world) {
+    auto* f = kui::stages::current;
+    const uint64_t id = f ? f->photo : 0;
+    auto* visit = id ? kui::photo::visiting : nullptr;
+    if (world && f && f->kind == kui::stages::Kind::photo) {
+        const auto& pass = kui::stages::photo_pass;
+        world = id && pass.frame == f && pass.scope == ctx && pass.state == state && pass.input == in &&
+                (visit ? &visit->frame == f && visit->inside && visit->projected && !visit->failed :
+                         kui::rtex::photo_pass(id, f->session, f->number, f->area_ready));
+        if (!world && !depth) return;
+    }
     uint8_t mode = 0;
     if (!copy_guarded(&mode, state, 1)) return stop("the upscaler state could not be read");
     if (!kfaces::upscaler_on(mode)) {
-        if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)");
+        if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)", id);
         return skip("the game's anti-aliasing does not upscale (turn on DLSS, FSR or another upscaler): no scene depth");
     }
     uint8_t inputs[kfaces::kInMax] = {};
@@ -250,8 +271,21 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         depth = false;
     }
     if (world && !read_color(inputs, color_handle, &rec.color, &why)) {
-        kui::rtex::world_no_source(why);
+        kui::rtex::world_no_source(why, id);
         world = false;
+    }
+    if (world && id) {
+        rec.color.photo = id;
+        rec.color.frame = f->number;
+        if (visit) {
+            const auto& colour = kui::stages::photo_pass.colour;
+            static_assert(sizeof colour == sizeof color_handle);
+            if (std::memcmp(&colour, color_handle, sizeof colour) != 0) visit->failed = true;
+            if (visit->failed || !kui::rtex::camera_source(*visit, rec.color)) {
+                world = false;
+                rec.color = {};
+            }
+        }
     }
     if (!depth && !world) return;
     // each with the kind and use the FSR 3 branch declares it with; KILN_ERR_REVOKED: kiln.ui is going (its owner

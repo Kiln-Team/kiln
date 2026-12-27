@@ -29,6 +29,66 @@ public sealed class CreatureDespawnOnUnloadTests
     private static int Destroys(KilnHarness kiln, EntityId e) =>
         kiln.Spawned.Calls.Count(c => c.Kind == FakeSpawnKind.Destroy && c.Entity == e);
 
+    private sealed class Serials : IEntitySerialSource
+    {
+        public EntityId Hidden, Reused, Unknown;
+        public bool TryGetSerial(EntityId entity, out ulong serial)
+        {
+            serial = entity == Unknown ? 0UL : entity.Value + (entity == Reused ? 1UL : 0UL);
+            return entity != Hidden;
+        }
+    }
+
+    [Fact]
+    public void Unloaded_creatures_that_return_still_belong_to_the_mod_but_reused_ids_do_not()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-return"));
+        kiln.Step();
+        var old = IdentitySources.Entities;
+        var ids = new Serials();
+        IdentitySources.Entities = ids;
+        try
+        {
+            EntityId Wolf() => Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+            var returns = Wolf();
+            ids.Hidden = returns;
+            ids.Reused = Wolf();
+            for (var i = 0; i < 70; ++i) Wolf();
+            ids.Hidden = default;
+            var unknown = Wolf();
+            CreatureVariants.ForgetDespawn(unknown);
+            ids.Unknown = unknown;
+            kiln.Run(() => CreatureVariants.TrackDespawn(mod.Context, unknown));
+            ids.Unknown = default;
+            kiln.Unload(mod, checkCollected: false);
+            kiln.Step();
+            Assert.Equal(1, Destroys(kiln, returns));
+            Assert.Equal(0, Destroys(kiln, ids.Reused));
+            Assert.Equal(0, Destroys(kiln, unknown));
+        }
+        finally { IdentitySources.Entities = old; }
+    }
+
+    [Fact]
+    public void A_new_world_cannot_lose_an_entity_to_the_last_worlds_unload()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-next"));
+        kiln.Step();
+        var e = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+        var session = typeof(Lifecycle).GetField("_serverSession", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var old = session.GetValue(null);
+        try
+        {
+            session.SetValue(null, (long)old! + 1);
+            kiln.Unload(mod, checkCollected: false);
+            kiln.Step();
+            Assert.Equal(0, Destroys(kiln, e));
+        }
+        finally { session.SetValue(null, old); }
+    }
+
     [Fact]
     public void A_mod_that_only_spawns_loses_its_DespawnOnUnload_creatures_when_it_unloads()
     {
@@ -47,6 +107,35 @@ public sealed class CreatureDespawnOnUnloadTests
         var left = kiln.Spawned.All.Select(s => s.Entity).ToList();
         Assert.DoesNotContain(goes, left);
         Assert.Contains(stays, left);   // DespawnOnUnload false: unchanged, the creature stays
+    }
+
+    /// <summary>A creature that went before its mod unloads (killed, destroyed) is not destroyed again at the unload: by
+    /// then its id can be another entity's (the game hands ids out again). Nor does the record of the gone ones grow without
+    /// end on a long run.</summary>
+    [Fact]
+    public void A_creature_gone_before_the_unload_is_not_destroyed_again_and_the_record_stays_small()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-gone-first"));
+        kiln.Step();
+        var gone = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+        kiln.Run(() => Spawn.Destroy(gone));
+        for (var i = 0; i < 300; i++)
+        {
+            var e = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+            kiln.Run(() => Spawn.Destroy(e));
+        }
+        var stays = Spawned(kiln.As(mod, () => Creatures.Spawn("Enemy_Vukah_Melee", At)));
+        var record = (System.Collections.IDictionary)typeof(CreatureVariants)
+            .GetField("Despawn", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var kept = kiln.Run(() => ((System.Collections.ICollection)record[mod.Context]!).Count);
+        Assert.True(kept <= 128, $"{kept} creatures kept for the unload");
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.Equal(1, Destroys(kiln, gone));
+        Assert.Equal(1, Destroys(kiln, stays));
+        Assert.Empty(kiln.Spawned.All);
     }
 
     [Fact]

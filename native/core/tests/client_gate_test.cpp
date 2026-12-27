@@ -539,6 +539,24 @@ void camera_mapper() {
               kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && r.parts == KILN_CAMERA_CLIP &&
               r.near_plane == 2 && r.far_plane == 500 &&
               !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: clip pair alone and local only");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel,
+                  R"({"durationMs":350,"cutAbove":0,"detailX":170.25,"detailY":-3,"detailZ":4,"detailRadius":120,"near":1,"far":900})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) &&
+              r.parts == (KILN_CAMERA_CLIP | KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS) &&
+              r.detail_centre[0] == 170.25 && r.detail_centre[1] == -3 && r.detail_radius == 120 && r.cut_above == 0 &&
+              !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: local level cut with terrain centre and planes");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel, R"({"durationMs":350,"detailRadius":20})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: radius alone refused");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel,
+                  R"({"durationMs":500,"cutAbove":3,"cutPointX":12.25,"cutPointZ":-2,"cutRiseX":0.5,"cutRiseZ":-1})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) &&
+              r.parts == (KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_CUT_SLOPE) && r.cut_point_x == 12.25 && r.cut_point_z == -2 &&
+              r.cut_rise_x == .5f && r.cut_rise_z == -1 && !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 7, &r, &why),
+          "camera: complete slope on a local cut");
+    for (auto bad : {R"({"durationMs":500,"cutPointX":1,"cutPointZ":2,"cutRiseX":0,"cutRiseZ":0})",
+                     R"({"durationMs":500,"cutAbove":12,"cutPointX":1,"cutPointZ":2,"cutRiseZ":0})"})
+        check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActLevel, bad, &a, &why) &&
+                  !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: incomplete slope refused");
     check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":2,"durationMs":350})", &a, &why) &&
               !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: coincident planes refused");
     check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActVisual, R"({"durationMs": 800, "shakeAmplitude": 0.2, "shakeFalloffMs": 300})", &a, &why) &&

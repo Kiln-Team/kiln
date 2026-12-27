@@ -27,6 +27,9 @@ internal static class GateNet
     /// players' positions only.</summary>
     internal static IGateIdentity Identity { get; set; } = new PlayersOnly();
 
+    // Kiln.Pets supplies this on the server tick. Like Identity, it is read only for a matching request.
+    internal static Func<string, string?, GatePetTarget?>? PetOf { get; set; }
+
     private sealed class PlayersOnly : IGateIdentity
     {
         public WorldPosition? PositionOf(EntityId entity)
@@ -99,6 +102,8 @@ internal static class GateNet
                 .Register<ResyncMsg>(MsgResync, static (_, w) => w.Byte(0), static (ref NetReader r) => { r.Byte(); return new ResyncMsg(); },
                     static (_, ctx) => _server?.OnResync(ctx.Sender, Environment.TickCount64), NetDirection.ToServer);
             Network.Disconnected += OnDisconnected;
+            // a client that leaves this server: Network.Disconnected is the client's own link only, never raised for a server's peer
+            Events.On<NetPeerLeftEvent>(static e => _server?.Left(e.Peer));
             ServiceTick.Add("kiln gate net", ServerTick);
             try
             {

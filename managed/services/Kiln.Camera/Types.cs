@@ -59,6 +59,10 @@ public enum CameraCapability : ulong
     /// the profile works as if they were not set. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     LocalTilt = 1 << 12,
+    /// <summary>The local view can hide the part of the scene above a world height (<c>camera.local_cut</c>). Since 1.0.</summary>
+    LocalCut = 1 << 13,
+    /// <summary>The local view can move both terrain detail centres and raise the radii (<c>camera.local_detail</c>). Since 1.0.</summary>
+    LocalDetail = 1 << 14,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -413,6 +417,18 @@ public sealed record CameraBlend(TimeSpan In, TimeSpan Out);
 /// <param name="Transition">How the game moves into it; <see cref="CameraTransitionOverride.None"/>: the mode's own transition.</param>
 public sealed record CameraModeRequest(CameraMode Mode, CameraTransitionOverride Transition = CameraTransitionOverride.None);
 
+/// <summary>How a local camera cut follows a ramp. The height at the given point is
+/// <see cref="CameraOverride.CutAbove"/>. Slopes steeper than 0.5 are accepted with a warning. Since 1.0.</summary>
+/// <param name="PointX">World X in metres where the cut height is given.</param>
+/// <param name="PointZ">World Z in metres where the cut height is given.</param>
+/// <param name="RiseX">Metres the cut rises for each metre east. Negative slopes descend east.</param>
+/// <param name="RiseZ">Metres the cut rises for each metre south. Negative slopes descend south.</param>
+public readonly record struct CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ)
+{
+    /// <summary>Both rises in metres per metre, for a camera settings panel. Never empty.</summary>
+    public string DisplayName => $"East {RiseX:G4}, south {RiseZ:G4} m/m";
+}
+
 /// <summary>
 /// One camera request. Either a <see cref="Mode"/> lock alone (with <see cref="CameraInputPolicy.StockMode"/> and no
 /// blend), or visual parts: a <see cref="Path"/> or a <see cref="Profile"/> or neither, plus a <see cref="Lens"/>
@@ -437,6 +453,18 @@ public sealed partial record CameraOverride(CameraModeRequest? Mode = null, Came
     public float? NearPlane { get; init; }
     /// <summary>Local far clip distance in metres. Must exceed the positive near distance. Since 1.0.</summary>
     public float? FarPlane { get; init; }
+    /// <summary>Hide the scene above this world Y in metres in the local view. Replaces the near plane while the
+    /// camera is more than a metre above the cut, measured perpendicular to the plane. Since 1.0.</summary>
+    public float? CutAbove { get; init; }
+    /// <summary>Lean the cut through the given point. Requires <see cref="CutAbove"/>.
+    /// Leave out for a horizontal plane. Since 1.0.</summary>
+    public CameraCutSlope? CutSlope { get; init; }
+    /// <summary>Build fine terrain around this world point for the local view. Ground near the player may get coarser.
+    /// Since 1.0.</summary>
+    public WorldPosition? DetailCentre { get; init; }
+    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCentre"/>. Must be positive.
+    /// Large radii cost frames. Omit to use the local or distant default. Since 1.0.</summary>
+    public float? DetailRadius { get; init; }
 }
 
 /// <summary>The answer to a camera request.</summary>

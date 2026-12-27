@@ -5441,6 +5441,7 @@
     "sub": "Profili, la libreria, il launcher, i giochi che conosce e le impostazioni di Kiln per questo gioco.",
     "launcher": {
       "backUpSaves": "Fai il backup dei salvataggi prima di giocare quando cambiano le mod",
+      "memoryNotice": "Avvisa prima di giocare se la memoria è poca",
       "title": "Launcher",
       "unavailable": "Impostazioni non disponibili",
       "defaultGame": "Gioco predefinito",
@@ -5885,6 +5886,8 @@
     "rows": {
       "backUpSaves": "Spento: Gioca non copia i tuoi salvataggi.",
       "backUpSavesMore": "Kiln copia i tuoi salvataggi quando giochi, se le mod sono cambiate o se il gioco parte senza le sue mod. Se è spento, fai un backup per conto tuo. I backup che fai nella pagina Salvataggi e il loro ripristino funzionano come prima. Un mondo salvato senza le sue mod può perdere ciò che le mod avevano aggiunto.",
+      "memoryNotice": "Mostra un avviso vicino a Gioca quando il tuo PC ha meno memoria libera di quanta Enshrouded e le tue mod potrebbero usarne.",
+      "memoryNoticeMore": "Kiln confronta la memoria libera del PC con il picco dell'ultima sessione più ciò che usano le mod attive. Solo un limite di memoria Windows basso chiede conferma prima dell'avvio; l'avvio non viene mai bloccato. La pagina Profili mostra sempre quanto usano le tue mod.",
       "removeReplaced": "Dopo un aggiornamento, rimuovi dalla Libreria le versioni inutilizzate, tranne quelle conservate per «Torna a».",
       "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per «Torna a». Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
       "languageLauncher": "I testi del launcher. Vale subito.",
@@ -6357,7 +6360,7 @@
     "loadedStaysLoaded": "Il profilo caricato resta caricato.",
     "loadIt": "Caricalo",
     "deleteAsk": "Eliminare {name}?",
-    "deleteMessage": "Le sue config vanno nei backup. Le mod restano.",
+    "deleteMessage": "Le sue impostazioni vanno in {folder}. Mondi e personaggi restano: i salvataggi del gioco non vengono toccati, e i mondi che questo profilo teneva per sé finiscono anch'essi in quella cartella. Le mod restano.",
     "deleted": "Profilo eliminato",
     "saveAsTitle": "Copia questo profilo",
     "name": "Nome",
@@ -11791,5 +11794,73 @@
       "other": "{count} mod interrompono l'avvio del gioco, ma un mondo ne ha bisogno"
     },
     "kept": "Senza di essa un mondo potrebbe perdere delle cose: {world}. Aggiorna la mod o disattivala; Kiln copia prima il mondo."
+  },
+  "memoryNotice": {
+    "statLabel": "Memoria",
+    "statValue": "circa {amount}",
+    "whatUsesIt": "Cosa la usa",
+    "hideDetails": "Nascondi dettagli",
+    "dismiss": "Capito",
+    "dontShowAgain": "Non mostrare più",
+    "noRecordYet": "La memoria usata da Enshrouded viene registrata dopo la tua prima sessione su questo PC.",
+    "profile": {
+      "title": "Uso della memoria",
+      "headline": "Kiln e le tue mod usano circa {amount} di memoria oltre al gioco.",
+      "headlineNoMods": "Kiln usa circa {amount} di memoria oltre al gioco.",
+      "effectsAdded": "Gli effetti visivi usano circa {amount} in più di memoria grafica."
+    },
+    "breakdown": {
+      "aria": "Uso della memoria per mod",
+      "kilnBase": "Solo Kiln",
+      "beforeCook": "prima del primo utilizzo",
+      "videoTag": "{amount} grafica",
+      "diskContainerNote": "Su Windows 11, Kiln può leggere i file grandi dal disco quando servono."
+    },
+    "note": {
+      "aria": "Avviso memoria prima di giocare",
+      "title": "Poca memoria libera",
+      "commitTitle": "Limite memoria Windows basso",
+      "ram": "Il tuo PC ha {free} di memoria libera. Enshrouded con le tue mod può usare circa {need}, quindi potrebbe scattare. Chiudere altri programmi aiuta.",
+      "proton": "Il tuo PC ha {free} di memoria e swap liberi. Enshrouded con le tue mod può usare circa {need}, quindi potrebbe scattare. Chiudere altri programmi aiuta.",
+      "deck": "Il tuo Steam Deck ha {free} di memoria condivisa libera. Enshrouded con le tue mod può usare circa {need}, quindi potrebbe scattare. Chiudere altri programmi aiuta.",
+      "commit": "Windows ha ancora {free} a disposizione. Può essere utile chiudere altri programmi o lasciare che Windows gestisca il {pageFile}.",
+      "videoFree": "Sono disponibili circa {free} di memoria grafica. Enshrouded con le tue mod può richiedere {need}. Chiudere altri programmi può aiutare."
+    },
+    "dialog": {
+      "commitTitle": "Limite memoria Windows basso",
+      "commitBody": "Windows ha ancora {free} a disposizione. Enshrouded con le tue mod può richiedere circa {need}. Può essere utile chiudere altri programmi o lasciare che Windows gestisca il {pageFile}.",
+      "startAnyway": "Avvia comunque"
+    },
+    "expand": "Espandi",
+    "pageFile": {
+      "link": "file di paging",
+      "title": "Cos’è il file di paging?",
+      "explain": "Quando la RAM è piena, Windows usa spazio sul disco come memoria aggiuntiva. Se il file è troppo piccolo o manca, i giochi possono chiudersi all’improvviso anche se la RAM sembra ancora disponibile.",
+      "windows": "Windows 10 e 11",
+      "open": "Premi Windows + R, digita {command} e premi Invio.",
+      "performance": "Nella scheda Avanzate, sotto Prestazioni, scegli Impostazioni.",
+      "change": "Apri di nuovo Avanzate e scegli Cambia sotto Memoria virtuale.",
+      "automatic": "Seleziona «Gestisci automaticamente le dimensioni del file di paging per tutte le unità». Premi OK e riavvia il PC."
+    }
+  },
+  "errors": {
+    "diskSpace": "Spazio libero su disco insufficiente: necessari {needed}, disponibili {free}. Libera spazio e riprova.",
+    "importLimit": {
+      "dll": "Il file DLL o ASI singolo è troppo grande (limite: 512 MiB).",
+      "modSize": "La mod è troppo grande (limite: 64 GiB per file, 128 GiB in totale).",
+      "zipSize": "Lo zip estratto è troppo grande (limite: {limit} MiB).",
+      "zipEntries": "Troppi file in questo zip (limite: 10.000 voci).",
+      "memoryFile": "Il file deve entrare in memoria (massimo 512 MiB).",
+      "zipPassword": "Questo ZIP richiede una password. Estrailo e poi trascina qui la cartella.",
+      "zipPaths": "Lo ZIP contiene un collegamento, un file speciale o un percorso con più di 32 livelli.",
+      "rarTimeout": "L’estrazione dell’archivio RAR ha richiesto troppo tempo.",
+      "zipMismatch": "Lo ZIP è danneggiato o la dimensione di una voce è diversa da quella dichiarata.",
+      "sevenzSize": "Il 7z estratto è troppo grande (limite: {limit} MiB).",
+      "sevenzMismatch": "L’archivio 7z è danneggiato o la dimensione di una voce è diversa da quella dichiarata.",
+      "rarSize": "Il file .rar estratto supera i limiti di importazione (10.000 voci, {limit} MiB).",
+      "nexusDownload": "Il file supera il limite di download di {limit} GiB di Kiln.",
+      "nexusUnpacked": "L'archivio estratto supera il limite di {limit} MiB di Kiln.",
+      "linkSize": "Il file da {host} supera i {limit} GiB, il massimo scaricabile da un link. Non è stato installato nulla."
+    }
   }
 }

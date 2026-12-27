@@ -226,6 +226,7 @@ fn without_missing_modules(error: &str) -> String {
     out
 }
 
+/// For older diagnostic text only. Retries use the runner's typed ModFailure.
 /// The mod id a failure names: EML's chunk names are `mods.<id>.<module>`. kiln-eml's EML errors name the module a
 /// `require` could not load, in one of two ways:
 /// - `failed to load module: mods.<id>.<module> (...)`: that mod's files cannot be read. It is at fault even when
@@ -714,7 +715,10 @@ pub fn run(cfg: &RunConfig, mut mods: Vec<Utf8PathBuf>, entries: Vec<Entry>) -> 
                     .filter(|m| m.state == "pending")
                     .filter_map(|m| Some((m.id.clone()?, Utf8PathBuf::from(&m.path))))
                     .collect();
-                match failing_mod(&text, ids.iter().map(|(i, _)| i.as_str())) {
+                match e.downcast_ref::<lua::ModFailure>()
+                    .map(|failure| failure.id.clone())
+                    .filter(|id| ids.iter().any(|(i, _)| i == id))
+                {
                     Some(id) => {
                         let path = ids.iter().find(|(i, _)| *i == id).map(|(_, p)| p.clone()).unwrap();
                         tracing::error!(mod_id = %id, error = %text, "EML mod failed; running the others without it");
@@ -857,17 +861,27 @@ fn run_kiln(cfg: &RunConfig, kiln: &KilnMode, mods: Vec<Utf8PathBuf>, entries: V
         (Ok(plan), Barriered::Done(finished)) => (plan, finished),
         (plan, barrier) => {
             // nothing witnessed this start's game files, or the barrier stopped: nothing of the plan runs, and no unlisted
-            // contributor either
+            // contributor either. Nothing is restored either: the game may already have its data files open, and the next
+            // start's pass (or idle, once no EML mod is left) puts them right with its ownership check. The reason says
+            // whether an earlier start's data may be what the game runs this time.
+            let earlier = || seam::earlier_publication(&cfg.game_dir);
             let why = match (plan, barrier) {
-                (Err(why), _) => format!("Kiln could not read this start's launch plan again ({why}), so no startup pass ran \
-                    this start; its data was not applied, so the game is as without the mod. Start the game again from the \
-                    Kiln launcher"),
+                (Err(why), _) => {
+                    let why = format!("Kiln could not read this start's launch plan again ({why}), so no startup pass ran \
+                        this start; {}", seam::not_applied(earlier()));
+                    tracing::warn!("{why}");
+                    why
+                }
                 (_, Barriered::Faulted(why)) => {
                     out.phase = Phase::Failed;
                     out.error = Some(why.clone());
                     why
                 }
-                _ => seam::NO_START.to_owned(),
+                _ => {
+                    let why = if earlier() { seam::NO_START_EARLIER } else { seam::NO_START };
+                    tracing::warn!("{why}");
+                    why.to_owned()
+                }
             };
             for e in out.mods.iter_mut().filter(|e| e.state == "pending") {
                 e.state = "skipped".into();
@@ -1542,6 +1556,10 @@ mod tests {
 #[cfg(test)]
 #[path = "runner_ownership_tests.rs"]
 pub(crate) mod ownership_tests;
+
+#[cfg(test)]
+#[path = "runner_refs_tests.rs"]
+mod refs_tests;
 
 #[cfg(test)]
 mod skip_reason_tests {

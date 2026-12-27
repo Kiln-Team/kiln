@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
-/// <summary>Settings for a collisionless pull-self point. Since 1.0.</summary>
+/// <summary>Settings for a collisionless pull-self point. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class GrappleAnchorOptions
 {
     /// <summary>Maximum distance in metres to start a shot. An ongoing pull may go farther.</summary>
@@ -35,7 +35,7 @@ public sealed class GrappleAnchorOptions
     public bool GameRope { get; init; } = true;
 }
 
-/// <summary>One hook taking hold, arriving or ending without arrival. Since 1.0.</summary>
+/// <summary>One hook taking hold, arriving or ending without arrival. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum GrappleChangeKind
 {
     /// <summary>The game started the pull.</summary>
@@ -59,7 +59,7 @@ public enum GrappleChangeKind
     Removed,
 }
 
-/// <summary>A change for one player at one point, on the server tick thread. Since 1.0.</summary>
+/// <summary>A change for one player at one point, on the server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class GrappleChange
 {
     internal GrappleChange(GrappleAnchor anchor, EntityId player, WorldPosition position, GrappleChangeKind kind) =>
@@ -74,7 +74,8 @@ public sealed class GrappleChange
     /// <summary>Where the point is now, after this step's movement.</summary>
     public WorldPosition Target { get; }
     /// <summary>Where the point was when this step began, which is where the game pulled the player to. On a body at 24 m/s this
-    /// is up to 1.2 m behind <see cref="Target"/> in a 50 ms step.</summary>
+    /// is up to 1.2 m behind <see cref="Target"/> in a 50 ms step. To a fast point the pull goes over a place up to 4 m above it
+    /// until the last 2 m.</summary>
     public WorldPosition AimedAt { get; }
     /// <summary>What happened, including the reason for an early end.</summary>
     public GrappleChangeKind Kind { get; }
@@ -82,7 +83,7 @@ public sealed class GrappleChange
     public string DisplayName => $"{Anchor.DisplayName}, player {Player}: {Kind}";
 }
 
-/// <summary>An owned pull-self point. Use on the server tick thread. Since 1.0.</summary>
+/// <summary>An owned pull-self point. Use on the server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ServerOnly, TickThreadOnly]
 public sealed class GrappleAnchor : IDisposable
 {
@@ -94,8 +95,9 @@ public sealed class GrappleAnchor : IDisposable
     internal readonly long World = Lifecycle.ServerSession;
     internal readonly AnchorSpot Spot;
     internal AttachmentOffset? LastSlot;
-    internal double Remaining, Missing;
-    internal WorldPosition Previous, Aimed;
+    internal double Remaining, Missing, TooFast;
+    internal WorldPosition Aimed;
+    internal readonly GrappleSpeed Speed;
 
     internal GrappleAnchor(ulong id, ModContext? owner, EntityRef body, WorldPosition point,
         GrappleAnchorOptions options, Dictionary<EntityId, ulong>? audience, Action<GrappleChange>? handler)
@@ -103,7 +105,8 @@ public sealed class GrappleAnchor : IDisposable
         Id = id;
         Owner = owner;
         Entity = body;
-        Position = Previous = Aimed = point;
+        Position = Aimed = point;
+        Speed = new(point);
         Options = options;
         Remaining = options.Lifetime?.TotalSeconds ?? double.PositiveInfinity;
         Spot = AnchorSpot.Of(options);
@@ -122,8 +125,9 @@ public sealed class GrappleAnchor : IDisposable
     /// <see cref="Live"/> is false for a <see cref="GrappleAnchorOptions.Slot"/>, it is the slot's last place on the body, at
     /// first the body's root.</summary>
     public WorldPosition Position { get; internal set; }
-    /// <summary>How fast the point went over the last step, in metres a second. Players' games use it to guess the point
-    /// ahead of the server's answer.</summary>
+    /// <summary>How fast the point goes, in metres a second. That is over the last step, or over the last tenth of a second
+    /// when the server's steps were not equally long. Players' games use it to guess the point ahead of the server's
+    /// answer.</summary>
     public Vector3 Velocity { get; internal set; }
     /// <summary>Whether the point was read where it is now. False on a <see cref="GrappleAnchorOptions.Slot"/> the body's
     /// animation does not place: nobody can take hold then, and a pull ends after half a second. Also false on a joint of
@@ -190,7 +194,7 @@ public sealed class GrappleAnchor : IDisposable
     }
 }
 
-/// <summary>Points the game's own hook can pull a player to. Server tick thread, since 1.0.</summary>
+/// <summary>Points the game's own hook can pull a player to. Server tick thread, since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ServerOnly, TickThreadOnly]
 public static class GrappleAnchors
 {
@@ -346,9 +350,10 @@ public static class GrappleAnchors
                 a.Aimed = a.Position;
                 if (dt > 0)
                 {
-                    a.Velocity = Way(a.Previous, a.Position) / (float)dt;
-                    a.Previous = a.Position;
-                    if (a.Velocity.LengthSquared() > 24.05f * 24.05f)
+                    a.Velocity = a.Speed.Step(a.Position, dt);
+                    // For half a second: an uneven step alone can make a slower body read this fast.
+                    a.TooFast = a.Velocity.LengthSquared() > 24.05f * 24.05f ? a.TooFast + dt : 0;
+                    if (a.TooFast > .5)
                         SoftLimits.WarnOnce("GrappleAnchors.Speed", () => "A grapple point is moving faster than the tested 24 m/s. The game pulls at about 30 m/s, so a player may never catch up.", a.Owner);
                 }
             }

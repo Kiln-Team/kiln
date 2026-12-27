@@ -62,6 +62,48 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("longer than 1000 ms"));
 }
 
+TEST_CASE("lua host: sandbox: a __gc finalizer works, and the log says once that the time limit does not cover it") {
+    Rig r(L"gc");
+    add_script(r.dir, "fin", "for i = 1, 3 do setmetatable({}, {__gc = function() emf.log('finalized', i) end}) end\n"
+                             "collectgarbage()\ncollectgarbage()\n"
+                             "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
+                             "assert(getmetatable(t).__index.word == 'meta')\n"
+                             "assert(not pcall(setmetatable, 1, {}))\n"
+                             "assert(type(getmetatable(io.stdout)) ~= 'table', 'file finalizer exposed')\n"
+                             "assert(io.type(io.stdout) == 'file')\n");
+    add_script(r.dir, "none", "setmetatable({}, {__mode = 'k'})\nsetmetatable({}, nil)\nemf.log('no finalizer here')\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(logged("finalized 1"));
+    CHECK(logged("finalized 3"));
+    CHECK(logged("index says meta"));
+    CHECK(logged("no finalizer here"));
+    size_t told = 0;
+    for (const auto& line : g->log) told += line.find("The time limit does not cover it") != std::string::npos;
+    CHECK(told == 1);
+    CHECK(host.status("fin") == "running");
+    CHECK(host.status("none") == "running");
+}
+
+TEST_CASE("lua host: the world metatable used again next tick cannot acquire a finalizer") {
+    Rig r(L"worldmeta");
+    add_script(r.dir, "meta", "emf.on_tick(function(w) assert(type(getmetatable(w)) ~= 'table') end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(host.status("meta") == "running");
+}
+
+TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
+    Rig r(L"dotid");
+    add_script(r.dir, "dot.", "emf.log('dot ran')\n");
+    add_script(r.dir, "plain", "emf.log('plain ran')\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(!logged("dot ran"));
+    CHECK(logged("plain ran"));
+}
+
 TEST_CASE("lua host: the time limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
     Rig r(L"clocklimit");
     add_script(r.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
@@ -81,6 +123,34 @@ TEST_CASE("lua host: the time limit follows the host's clock only: a clock that 
     CHECK(jumping.status("busy").find("paused") == 0);
     CHECK_FALSE(logged("busy done"));
     CHECK(logged("longer than 1000 ms"));
+}
+
+TEST_CASE("lua host: the time limit stops a string search that backtracks for long (it runs no Lua instruction)") {
+    // ("a*"):rep(6) .. "b" against thirty a's: millions of steps inside one string.find, a few instructions around it
+    Rig r(L"patternlimit");
+    add_script(r.dir, "pattern", "local s = ('a'):rep(30)\nlocal hit = s:find(('a*'):rep(6) .. 'b')\nemf.log('find done', tostring(hit))\n");
+    uint64_t t = 0;
+    Host host(&r.api, r.dir);
+    host.set_clock([&t] { return t += 100; });  // each look counts 50 ms, as in the clock test above
+    host.load_all();
+    CHECK(host.status("pattern").find("paused") == 0);
+    CHECK_FALSE(logged("find done"));
+    CHECK(logged("pattern/main.lua:2: the script ran longer than 1000 ms"));
+}
+
+TEST_CASE("lua host: scans inside a pattern also let the host check the time") {
+    Rig r(L"longscans");
+    add_script(r.dir, "balance", "local s=('('):rep(4096)\ns:match('%b()')\n");
+    add_script(r.dir, "literal", "local s=('a'):rep(4096)\ns:match(('a'):rep(1024)..'b')\n");
+    // one start, 8192 steps back, each comparing the capture again: some 8 MB compared, only the steps counted before
+    add_script(r.dir, "backref", "local s=('a'):rep(8192)\ns:find('^(a*)%1b')\n");
+    uint64_t t = 0;
+    Host host(&r.api, r.dir);
+    host.set_clock([&t] { return t += 100; });
+    host.load_all();
+    CHECK(logged("balance/main.lua:2: the script ran longer than 1000 ms"));
+    CHECK(logged("literal/main.lua:2: the script ran longer than 1000 ms"));
+    CHECK(logged("backref/main.lua:2: the script ran longer than 1000 ms"));
 }
 
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {
@@ -152,6 +222,36 @@ TEST_CASE("lua host: a command whose name only changes case on a reload keeps it
     r.run_command("cmds.greet");  // the console's own spelling (it ignores case)
     REQUIRE_FALSE(r.fake.replies.empty());
     CHECK(r.fake.replies.back() == "v2");
+}
+
+// An error handler runs before the error unwinds: emf.command raises its refusals after the host's lock, as emf.emits
+// does, so a handler that adds a command of its own works.
+TEST_CASE("lua host: an error handler can add a command when emf.command refuses one") {
+    Rig r(L"cmderrors");
+    r.fake.commands.push_back({"cmdx.taken", "", nullptr, nullptr});  // the console has it already, from another mod
+    const char* check = R"lua(
+        local function check(f)
+            local handled = false
+            local ok = xpcall(f, function(e)
+                emf.command('fallback', '', function() end)
+                handled = true
+                return e
+            end)
+            assert(ok or handled)
+            if not ok then emf.log('refused and handled') end
+        end
+    )lua";
+    // "cmdx.sub.x" for both: whichever loads second is refused, as the name belongs to the first
+    add_script(r.dir, "cmdx", std::string(check) + "check(function() emf.command('taken', '', function() end) end)\n"
+                                                   "check(function() emf.command('sub.x', '', function() end) end)\n");
+    add_script(r.dir, "cmdx.sub", std::string(check) + "check(function() emf.command('x', '', function() end) end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(host.status("cmdx") == "running");
+    CHECK(host.status("cmdx.sub") == "running");
+    size_t handled = 0;
+    for (const auto& line : g->log) handled += line.find("refused and handled") != std::string::npos;
+    CHECK(handled == 2);
 }
 
 TEST_CASE("lua host: a script that needs more memory than its limit is paused with a clear error; others run") {

@@ -161,10 +161,10 @@ int l_deadline(lua_State* L) {
     return lua_error(L);
 }
 
-// Run once in each new state (with l_deadline as its argument). It removes what can end the game, launch programs,
+// Run once in each new state (with l_deadline and l_log as its arguments). It removes what can end the game, launch programs,
 // load bytecode or lift the time limit; file access stays (mods keep their data in files).
 constexpr const char* kSandbox = R"lua(
-local deadline = ...
+local deadline, log = ...
 os.exit = nil
 os.execute = nil
 io.popen = nil
@@ -184,6 +184,20 @@ end
 dofile = function(file)
   local f = assert(raw_loadfile(file, 't'))
   return f()
+end
+-- A __gc finalizer works as in plain Lua. It runs with debug hooks off (lgc.c GCTM), so the time limit never stops one,
+-- at a GC step, a reload or the game's exit alike: the log says so, once per load. Lua marks an object for finalization
+-- only when __gc is in the metatable (read raw) at setmetatable, so that is where to look.
+local raw_setmetatable, rawget, type, told = setmetatable, rawget, type, false
+-- The host's own metatables (files here, events, world objects and their fields in bindings.cpp) are locked: a __gc put
+-- into one would finalize every object C code makes with it, without this wrapper seeing it.
+getmetatable(io.stdout).__metatable = false
+setmetatable = function(t, mt)
+  if not told and type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
+    told = true
+    log('this mod uses a __gc finalizer. The time limit does not cover it: an endless loop in one freezes the game')
+  end
+  return raw_setmetatable(t, mt)
 end
 local function after(...) deadline() return ... end
 pcall = function(...) return after(raw_pcall(...)) end
@@ -278,8 +292,9 @@ int l_hud(lua_State* L) {
     const uint32_t place = hud_place(L, 3);
     const uint32_t rgba = hud_rgba(L, 4);
     const bool ok = s->host->api->hud_set && s->host->api->hud_set(id.c_str(), text, place, rgba);
-    if (text[0]) s->hud.insert(id);
-    else s->hud.erase(id);
+    // a line the core refused (past its 32, a bad id) is not one to take away at the unload
+    if (!text[0]) s->hud.erase(id);
+    else if (ok) s->hud.insert(id);
     lua_pushboolean(L, ok);
     return 1;
 }
@@ -571,23 +586,31 @@ int l_command(lua_State* L) {
         return 1;
     }
     const std::string key = lower(name);  // the console ignores case: "Greet" after a reload is still "greet"
+    // Decided under the host's mutex, raised after it, as in l_emits: an xpcall handler runs before the error unwinds,
+    // and the mod's own code there can come back to this mutex. register_with_core stays inside: it is the core's C
+    // function, which raises no Lua error, and it keeps a name's owner and its registration together.
+    std::string refused;
     {
         std::lock_guard<std::mutex> l(h->m);
         auto it = h->command_owner.find(key);
-        if (it != h->command_owner.end() && it->second != s->id)
-            return luaL_error(L, "the command %s belongs to the mod %s", name.c_str(), it->second.c_str());
-        if (it == h->command_owner.end()) {
+        if (it != h->command_owner.end() && it->second != s->id) {
+            refused = "the command " + name + " belongs to the mod " + it->second;
+        } else if (it == h->command_owner.end()) {
             auto* slot = new CommandSlot{h, key};  // lives for the whole process (commands are never removed)
-            if (!register_with_core(h, name, help, slot, players)) {
+            if (register_with_core(h, name, help, slot, players)) {
+                h->command_slots[key] = slot;
+                h->command_owner[key] = s->id;
+            } else {
                 delete slot;
-                return luaL_error(L, "the command %s could not be added (taken by another mod)", name.c_str());
+                refused = "the command " + name + " could not be added (taken by another mod)";
             }
-            h->command_slots[key] = slot;
-        } else if (auto slot = h->command_slots.find(key); slot != h->command_slots.end()) {
-            register_with_core(h, name, help, slot->second, players);  // again after a reload: help and flags
+        } else {
+            if (auto slot = h->command_slots.find(key); slot != h->command_slots.end())
+                register_with_core(h, name, help, slot->second, players);  // again after a reload: help and flags
+            h->command_owner[key] = s->id;
         }
-        h->command_owner[key] = s->id;
     }
+    if (!refused.empty()) return luaL_error(L, "%s", refused.c_str());
     lua_pushvalue(L, 3);
     auto old = s->commands.find(key);
     if (old != s->commands.end()) luaL_unref(L, LUA_REGISTRYINDEX, old->second);
@@ -947,7 +970,7 @@ bool Host::Impl::load(Script& s) {
     lua_setfield(L, LUA_REGISTRYINDEX, kScriptKey);
     lua_sethook(L, count_hook, LUA_MASKCOUNT, kHookEvery);
     if (luaL_loadbufferx(L, kSandbox, std::strlen(kSandbox), "=sandbox", "t") != LUA_OK ||
-        (lua_pushcfunction(L, l_deadline), lua_pcall(L, 1, 0, 0)) != LUA_OK) {
+        (lua_pushcfunction(L, l_deadline), lua_pushcfunction(L, l_log), lua_pcall(L, 2, 0, 0)) != LUA_OK) {
         pause(s, std::string("the Lua sandbox could not be set up: ") + (lua_isstring(L, -1) ? lua_tostring(L, -1) : "?"));
         lua_pop(L, 1);
         return false;

@@ -137,6 +137,8 @@ internal static unsafe class GameDataSectionStarter
         ServiceTick.Add("kiln gamedata sections", static (in TickInfo t) => Tick(t.Step));
         // the buff budget's CapacityChangedEvent: a snapshot read every 25 steps while someone listens, nothing otherwise
         ServiceTick.Add("kiln gamedata buff budget", static (in TickInfo t) => BuffBudgetWatch.Tick(t.Step));
+        // drains kiln.internal.buff_room refusals and >16 saved-buff warnings into kiln.log (zero alloc when empty)
+        ServiceTick.Add("kiln buff slot diagnostics", static (in TickInfo t) => BuffSlotDiagnostics.Tick(t.Step));
     }
 
     private static bool _blocksStarted;
@@ -745,6 +747,30 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         var rc = t->BuffBudget(&n);
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.GetBudget: {ContentNative.Message(rc)}");
         return BuffBudgetWatch.Seen(CapacityMapping.ToResult(n));
+    }
+
+    /// <summary>
+    /// <see cref="Content.Buffs"/> only: one entity's simultaneous Buff-group slot budget and current holders (since
+    /// 0.2.0-dev.33.38, mod API 0.2.81). On a server or hosting game, players have 128 Buff slots when
+    /// <c>gamedata.expanded_buff_slots</c> is active (16 in the game's replicated window, 112 in Kiln's bank) and 16
+    /// otherwise (the game's own window); creatures and NPCs always have 16. <see cref="BuffSlotBudgetResult.Holders"/>
+    /// lists every Buff-group occupant in index order with its flags and remaining time; <see cref="BuffSlotBudgetResult.SavedCount"/>
+    /// and <see cref="BuffSlotBudgetResult.SavedOver"/> count saved effects against the character file's 16-effect save limit.
+    /// Works at stock 16 even when expanded buff slots are off (<c>gamedata.buff_slot_budget</c> depends only on
+    /// <c>kiln.playerstate</c>). Answers <see cref="BuffSlotBudgetStatus.RemoteIncomplete"/> on a joined client and
+    /// <see cref="BuffSlotBudgetStatus.NotReady"/> before a server world runs. Tick thread.
+    /// </summary>
+    /// <exception cref="ArgumentException">Called on another registry than <see cref="Content.Buffs"/>.</exception>
+    /// <exception cref="InvalidOperationException">Called off the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException"><c>gamedata.buff_slot_budget</c>: <c>kiln.playerstate</c> is missing
+    /// or its reflection did not resolve.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("gamedata.buff_slot_budget")]
+    public BuffSlotBudgetResult GetSlotBudget(EntityId target)
+    {
+        RequireBuffs(nameof(GetSlotBudget));
+        Services.RequireTickThread("GameDataRegistry.GetSlotBudget");
+        return BuffSlotBudgetReader.Read(target);
     }
 
     /// <summary>
@@ -1434,6 +1460,11 @@ public sealed class GameDataEventCopy
 public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint Id, string Name, string Base, string State,
     string Owner, string? Mod, bool IsPlaceholder, string? Error, IReadOnlyList<string> Warnings, string DefinitionJson)
 {
+    /// <summary>Additive native field on buff definitions: effective saveability matching character capture
+    /// (true only for explicitly-saved non-placeholder, non-orphaned clones with live <c>isSaved == true</c>);
+    /// null when not reported by native or for non-buff sections.</summary>
+    internal bool? WillSave { get; init; }
+
     internal static GameDataDefinition? From(JsonObject o)
     {
         var section = (string?)o["section"] switch
@@ -1450,7 +1481,153 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
         var mod = (string?)o["mod"];
         return new GameDataDefinition(section, g, id, (string?)o["name"] ?? "", (string?)o["base"] ?? "", (string?)o["state"] ?? "",
             (string?)o["owner"] ?? "", string.IsNullOrEmpty(mod) ? null : mod, (bool?)o["placeholder"] ?? false, (string?)o["error"],
-            (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}");
+            (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}")
+        {
+            WillSave = (bool?)o["willSave"],
+        };
+    }
+}
+
+/// <summary>Effective buff saveability and placeholder lookup shared by <see cref="BuffSlotBudgetReader"/> and
+/// <c>Kiln.Abilities</c> (<c>Abilities.IsBuffSaved</c>, <c>BuffGrants</c>, placeholder join cleanup). Game buffs follow
+/// their live <c>BuffType.isSaved</c> byte in O(1); buff clones consult the native <c>willSave</c> definition field
+/// cached per <c>(content generation, buff count, buffCapture generation)</c>.</summary>
+internal static unsafe class BuffSaveability
+{
+    private static readonly HashSet<uint> EmptySet = [];
+    private static ulong _cacheContentGen = ulong.MaxValue;
+    private static int _cacheBuffCount = -1;
+    private static ulong _cacheCaptureGen = ulong.MaxValue;
+    private static Dictionary<(uint Id, Guid Guid), bool>? _clones;
+
+    internal static Func<uint, bool?>? EffectiveSavedOverride;
+
+    internal static void ResetForTests()
+    {
+        EffectiveSavedOverride = null;
+        _cacheContentGen = ulong.MaxValue;
+        _cacheBuffCount = -1;
+        _cacheCaptureGen = ulong.MaxValue;
+        _clones = null;
+    }
+
+    internal static bool? EffectiveSaved(uint buffId)
+    {
+        if (EffectiveSavedOverride is { } ov) return ov(buffId);
+        if (buffId == 0 || !Content.GameDataAvailable) return null;
+        try
+        {
+            return Content.Buffs.Get(buffId) is { } entry ? EffectiveSaved(entry) : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool? EffectiveSaved(GameDataEntry entry)
+    {
+        if (EffectiveSavedOverride is { } ov) return ov(entry.Id);
+        bool rawSaved;
+        try
+        {
+            rawSaved = entry.Get("isSaved").Bool;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+        if (!entry.IsClone) return rawSaved;
+        if (!rawSaved) return false;
+        var map = CloneMap();
+        // Older native services never saved clones. A raw inherited flag alone is not evidence of capture.
+        return map is null ? null : map.GetValueOrDefault((entry.Id, entry.Guid));
+    }
+
+    internal static IReadOnlySet<uint> PlaceholderBuffIds()
+    {
+        if (!Content.GameDataAvailable) return EmptySet;
+        try
+        {
+            if (Content.Buffs.Count == 0) return EmptySet;
+            if (TryReadStatus(out _, out var mayHavePlaceholders) && !mayHavePlaceholders) return EmptySet;
+            // A mod can reclaim its placeholder without changing the count or the set of saved types.
+            // Never remove from a cached listing or from the hashed ID of a refused definition.
+            if (!Content.TryGameDataDefinitions(out var defs)) return EmptySet;
+            HashSet<uint>? ids = null;
+            foreach (var d in defs)
+            {
+                if (d.Section != GameDataSection.Buffs || !d.IsPlaceholder || d.Id == 0 || d.Guid == Guid.Empty ||
+                    d.State != "registered" || d.Error is not null) continue;
+                if (Content.Buffs.Get(d.Id) is { IsClone: true } live && live.Guid == d.Guid)
+                    (ids ??= []).Add(d.Id);
+            }
+            return ids ?? EmptySet;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException or JsonException)
+        {
+            return EmptySet;
+        }
+    }
+
+    private static Dictionary<(uint Id, Guid Guid), bool>? CloneMap()
+    {
+        var contentGen = Content.Status()?.Generation ?? 0;
+        var buffCount = Content.Buffs.Count;
+        var hasCapGen = TryReadStatus(out var capGen, out _);
+        if (hasCapGen && _clones is not null && _cacheContentGen == contentGen && _cacheBuffCount == buffCount &&
+            _cacheCaptureGen == capGen)
+            return _clones;
+
+        if (!Content.TryGameDataDefinitions(out var defs)) return null;
+
+        var map = new Dictionary<(uint, Guid), bool>();
+        foreach (var d in defs)
+        {
+            if (d.Section != GameDataSection.Buffs || d.Id == 0 || d.Guid == Guid.Empty) continue;
+            map[(d.Id, d.Guid)] = d.State == "registered" && !d.IsPlaceholder && d.WillSave == true;
+        }
+        if (hasCapGen)
+        {
+            _clones = map;
+            _cacheContentGen = contentGen;
+            _cacheBuffCount = buffCount;
+            _cacheCaptureGen = capGen;
+        }
+        else
+        {
+            _clones = null;
+        }
+        return map;
+    }
+
+    private static bool TryReadStatus(out ulong captureGen, out bool mayHavePlaceholders)
+    {
+        captureGen = 0;
+        mayHavePlaceholders = true;
+        var gd = Content.GD;
+        if (gd == null || gd->Status == null) return false;
+        var (rc, text) = GameDataNative.Json((b, c, l) => gd->Status((byte*)b, c, (nuint*)l), 4096);
+        if (rc != ContentNative.Ok || string.IsNullOrEmpty(text)) return false;
+        try
+        {
+            var clones = JsonNode.Parse(text)?["clones"];
+            var copy = clones?["buffCopy"];
+            if ((copy?["placeholders"] ?? copy?["clones"]) is JsonValue count && count.TryGetValue<int>(out var n))
+                mayHavePlaceholders = n != 0;
+            if (clones?["buffCapture"]?["generation"] is JsonValue gv && gv.TryGetValue<ulong>(out var g))
+            {
+                captureGen = g;
+                return true;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return false;
     }
 }
 

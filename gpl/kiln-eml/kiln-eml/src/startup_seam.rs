@@ -91,10 +91,40 @@ const _: () = assert!(std::mem::size_of::<KilnEmlStartupKeyV1>() == 56);
 const _: () = assert!(std::mem::size_of::<KilnEmlStartupWitnessV1>() == 40);
 const _: () = assert!(std::mem::size_of::<KilnEmlStartupApiV1>() == 56);
 
-/// The reason of every package of a kiln-mode start whose early phase witnessed nothing.
+/// The reason of every package of a kiln-mode start whose early phase witnessed nothing, on a game folder no earlier
+/// start published to (no vanilla backup, no ownership receipt: [`earlier_publication`]).
 pub const NO_START: &str = "kiln-eml's early phase did not witness this start's game files (it did not run, or it \
     stopped), so no startup pass ran this start: its data was not applied, so the game is as without the mod. Start the \
     game again from the Kiln launcher";
+
+/// [`NO_START`] on a game folder an earlier start published to: the game may run that start's data this time. Nothing
+/// is restored here (the game may already have the files open); the next start's pass, or `idle` once no EML mod is
+/// left, puts it right with its ownership check.
+pub const NO_START_EARLIER: &str = "kiln-eml's early phase did not witness this start's game files (it did not run, or \
+    it stopped), so no startup pass ran this start: its data was not applied, and the game data an earlier start \
+    published may still be in use this start. Start the game again from the Kiln launcher";
+
+/// How the reasons of a start that ran no startup pass end ([`NO_START`], [`NO_START_EARLIER`], a launch plan that
+/// could not be read again): `earlier` when an earlier start published game data ([`earlier_publication`]).
+pub fn not_applied(earlier: bool) -> &'static str {
+    if earlier {
+        "its data was not applied, and the game data an earlier start published may still be in use this start. Start \
+            the game again from the Kiln launcher"
+    } else {
+        "its data was not applied, so the game is as without the mod. Start the game again from the Kiln launcher"
+    }
+}
+
+/// Whether an earlier start published game data to `game`: a vanilla backup (`<file>.kfc.bak`) or an ownership receipt
+/// (`kiln/eml/ownership/<file>.json`) of `enshrouded` or `enshrouded_server` is there. A file that cannot be looked at
+/// counts as there (the cautious reason).
+pub fn earlier_publication(game: &Utf8Path) -> bool {
+    ["enshrouded", "enshrouded_server"].iter().any(|f| {
+        [game.join(format!("{f}.kfc.bak")), game.join(format!("kiln/eml/ownership/{f}.json"))]
+            .iter()
+            .any(|p| p.try_exists().unwrap_or(true))
+    })
+}
 
 // ---- the state ----
 
@@ -604,7 +634,9 @@ fn pass(
                 .filter(|p| p.kind == PackageKind::Eml)
                 .map(|p| game.join(&p.root))
                 .collect(),
-            EmlSelection::Unlisted => ports.unlisted.to_vec(),
+            EmlSelection::Unlisted(excluded) => ports.unlisted.iter()
+                .filter(|path| !excluded.contains_key(path.as_str()))
+                .cloned().collect(),
         };
         if paths.is_empty() {
             return Ok(None);
@@ -612,9 +644,14 @@ fn pass(
         match ModEnvironment::load_from(game, ports.cache_dir, paths) {
             Ok(env) => Ok(Some(env)),
             Err(report) => {
-                let mut why: Vec<String> = report.error.iter().map(|e| e.to_string()).collect();
-                why.extend(report.mods.iter().map(|m| format!("{}: {}", m.path, m.error)));
-                anyhow::bail!("{}", why.join("; "))
+                if let Some(shared) = report.error {
+                    return Err(shared.into());
+                }
+                // Keep the exact input path. A broken manifest can lack an id.
+                if let Some(first) = report.mods.into_iter().next() {
+                    return Err(first.into());
+                }
+                anyhow::bail!("could not load the EML environment")
             }
         }
     };
@@ -776,12 +813,8 @@ pub fn settle_entries(out: &mut Outcome, finished: &Finished, plan: &Plan, game:
             ),
         };
         let root = facts.package(&row.id).map(|p| game.join(&p.root));
-        // the same folder, whatever separators its path was written with (kiln_mode's own rule)
-        let at_root = |path: &str| {
-            root.as_ref().is_some_and(|r| {
-                crate::discover::relative_under(Utf8Path::new(path), r).is_some_and(|rel| rel.as_str().is_empty())
-            })
-        };
+        // the same folder, however its path was written (kiln_mode's own rule)
+        let at_root = |path: &str| root.as_ref().is_some_and(|r| crate::discover::same_folder(Utf8Path::new(path), r));
         let at = out
             .mods
             .iter()
@@ -823,6 +856,11 @@ pub fn settle_entries(out: &mut Outcome, finished: &Finished, plan: &Plan, game:
         if !unlisted.iter().any(|u| u.as_str() == e.path) {
             e.state = "skipped".into();
             e.reason = Some(format!("kiln-eml's startup outcome has no row for it ({why})"));
+            continue;
+        }
+        if let Some(reason) = outcome.unlisted_failures.get(&e.path) {
+            e.state = "failed".into();
+            e.reason = Some(reason.clone());
             continue;
         }
         match outcome.state {

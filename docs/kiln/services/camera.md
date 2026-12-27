@@ -50,16 +50,20 @@ server's visual (`Camera.Set`) at once.
 
 ## The rendered camera: GetVisual, Project, LookAt
 
-On a game client, `Camera.GetVisual()` (`camera.rendered_snapshot`, any thread) returns the camera the newest frame was
-really drawn with: after the game's own shake and extra rotation and after any kiln.camera override, with the
-frame's field of view, aspect ratio and near/far planes. It is the logical, unjittered main view (no anti-aliasing
-jitter, lens distortion or motion blur). Kiln reads it in the renderer's frame preparation, once per camera selection
-and only for the live client world's renderer (other views and previews are skipped), and keeps values only. It
-never waits: `Ok == false` with `SnapshotBusy` (a frame is being written that instant), `SnapshotStale` (older than
-250 ms: the game is paused or not drawing) or `NoCameraFrame` (no frame of the live client world yet, the world
-stopped, or the game's view is one v1 does not describe: a scaled camera, a lens outside 0.01 rad to pi - 0.01 rad, a
-rotation that is not a unit quaternion). `TargetSampleStep` names the client step whose positions the frame's camera
-was built from. `Render.Camera` stays what it was: the player's input camera, which is not the same thing.
+On a client, `Camera.GetVisual()` (`camera.rendered_snapshot`, any thread) reads the latest main view after shake,
+extra rotation and overrides. It includes field of view, aspect and clip planes, without anti-aliasing jitter,
+lens distortion or motion blur. Kiln copies values once per selection as the live world's renderer prepares the frame.
+`TargetSampleStep` identifies the client step that supplied the positions. The read never waits. It returns
+`Ok == false` with `SnapshotBusy` during a write, `SnapshotStale` after 250 ms, or `NoCameraFrame` if the world
+has stopped, has no frame yet or uses an unsupported view (scale, a non-unit rotation or a field of view outside
+0.01 to π − 0.01 radians).
+
+`Render.Camera` uses the preceding present's view if at most 500 ms old, otherwise the input camera.
+Check `Valid`. Distance comes from input or is zero on a rendered view without fresh input. The camera and
+recorder count frames independently. To identify the camera of a picture, use
+[`RenderTexture.CaptureAtRevision`](scene-textures-and-surfaces.md#camera-photos-since-10)
+with your active local VisualOnly lease. Read the stamp on `ReadCameraPhoto().Picture`
+after the request reaches `Ready`.
 
 `CameraVisualSnapshot.Project(point, viewportOrigin, viewportSize)` puts a world point on that frame's screen.
 The point must be strictly beyond the near plane and at or before the far plane. Within that depth range it keeps
@@ -417,9 +421,9 @@ With `VisualOnly`, a far camera shows the world as the game has it around the pl
   position, or the game's own free camera or build-mode spark while one is used. `VisualOnly` leaves the reported input
   camera alone. Creatures, other players, dropped items and other entities can be missing far from the character
   if the server only sends them to nearby players.
-- **What the client draws.** Culling and level of detail follow the drawn camera: things far from it are drawn coarser,
-  and detail the game loads as the view moves can come in late. Kiln never changes the near and far planes, so nothing
-  past the game's own far plane is drawn, and the Shroud's fog, sound and the HUD stay the player's.
+- **What the client draws.** Distant objects can appear coarser, and detail the game loads as the view moves
+  can come in late. A local lease can set [clip planes](#clip-planes-on-this-client-since-10).
+  Moving the far plane out does not load missing detail. The Shroud's fog, sound and the HUD stay the player's.
 - **What that means for a mod.** A view over the player's own surroundings works: a top-down view of the whole base
   from 300 m up, a cutscene that sweeps around the camp, a mount framed from far behind. For a place kilometres away, move
   the player there first (a teleport) if the view must show its creatures and props.
@@ -630,10 +634,9 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 ## Clip planes on this client (since 1.0)
 
-Set both distances in metres, with a positive near distance and a larger far
-distance. The local camera lease can change just the planes or include a field
-of view. The usual lease priority, duration and owner cleanup apply. The game
-keeps its own planes outside the frame, and other players keep their own views.
+Set both distances in metres, with a positive near distance and a larger far distance. A local lease can
+also set the field of view. The usual priority, duration and owner cleanup apply. The game keeps its own
+planes outside the frame, and other players keep their own views.
 
 ```csharp
 var key = GateKey.World;
@@ -650,3 +653,80 @@ The reads give the most recent rendered frame. Use the lease number in the
 receipt with `LocalCamera.End` to stop early. `Camera.SetLocal` accepts the
 same pair as `CameraOverride.NearPlane` and `FarPlane`. Remote requests
 cannot change another player's clip planes.
+
+## Look into a dungeon (since 1.0)
+
+Use the player's own camera for a floor plan. On the client world's thread, put the eye above
+the room, aim down and cut the roof away 2.6 metres above the floor. Here the centre lies on
+a ramp that rises 15 cm per metre east. Omit `CutSlope` for a level floor.
+
+```csharp
+var centre = new WorldPosition(100, 10, 170);
+var eye = new WorldPosition(centre.X, centre.Y + 40, centre.Z);
+var pose = CameraPose.LookAt(eye, centre, System.Numerics.Vector3.UnitZ);
+var path = new CameraPath([new CameraKey(TimeSpan.Zero, pose)]);
+var request = new CameraOverride(Path: path, Lens: new CameraLens(55))
+{
+    CutAbove = (float)centre.Y + 2.6f,
+    CutSlope = new CameraCutSlope(centre.X, centre.Z, .15f, 0),
+    DetailCentre = centre
+};
+if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && Capabilities.Is("camera.local_fov") &&
+    Capabilities.Is("camera.local_cut") && Capabilities.Is("camera.local_detail"))
+{
+    var result = await Camera.SetLocal(request);
+    if (!result.Ok) Log.Info($"Could not show the room. {result.Reason}");
+}
+```
+
+- **CutAbove** is a world Y in metres. The cut is horizontal by default, even if you tilt the camera.
+  When the eye is more than 1 m above the plane, measured perpendicular to it, the cut replaces the ordinary near plane for this draw.
+  Closer, at the cut or below it, you get the usual view. You can still set `NearPlane` and `FarPlane`
+  together. The pair supplies the ordinary lens and the far distance used to build the cut.
+  `Camera.GetVisual` and `Project` keep that lens and the same screen coordinates. A point above
+  the cut can still project on screen.
+- **CutSlope** requires `CutAbove`. Choose a point on the floor and supply its X and Z in metres.
+  Give the height of the cut there and how many metres it rises per metre east and south.
+  Negative values descend in that direction. For a label at `(x, y, z)`, hide it while the cut applies if
+  `y > CutAbove + RiseX * (x - PointX) + RiseZ * (z - PointZ)`. The mod fits the slope to the floor.
+  All values must be finite. Above a combined rise of 0.5 m per metre
+  (`sqrt(RiseX² + RiseZ²)`) Kiln warns once per lease and still accepts the request.
+- **DetailCentre** moves both terrain detail calls to one point. The ground around the character
+  may get coarser. The game still decides what is loaded and may need several frames to fill a room.
+  Kiln warns once per lease beyond 400 m because the room may be outside loaded terrain.
+- **DetailRadius** is an optional positive minimum in metres around `DetailCentre`. The two outer
+  radii grow to at least 2.6 and 3.2 times that minimum. Kiln never shrinks the game's radii.
+  If you omit it, Kiln keeps the game's values nearby and raises them to at least 80, 208 and 256 m
+  beyond 80 m from the player (or the usual terrain focus if the player position is unavailable).
+  Panning back keeps those settings until 64 m. Keep the radius steady while panning to avoid
+  expensive rebuilds. Above 120 m Kiln warns once per lease and still accepts the request.
+
+The cut and focus switch on with the selected request. They stay fixed during a pose blend.
+They switch off when you end the lease (even with a blend out), omit them in an update, lose the
+view to a higher priority, unload the mod or leave the world. Read the active values with
+`Camera.InfoOf`. Check `camera.local_cut` and `camera.local_detail` for support. The latter needs
+both terrain calls. A 33.x client lacks the new fields. A 1.0 client can use them even with a 33.x
+server. Like clip distances they are local only and cannot be sent to another player.
+
+The main view temporarily skips a visibility test that can leave stripes on stairs under a cut.
+Kiln also [adjusts voxel shading](../render.md#voxel-shading-under-a-camera-cut-since-10) at startup.
+If that adjustment is missing, the cut still works. The available `camera.local_cut` row carries a note
+and the first cut logs a warning. Walls, floors and lava may have flat colours. The result in a live
+client, including upscalers and photos of a sloping room, still needs checking.
+
+For JSON use `cutAbove`, an optional `"cutSlope": {"pointX":100,"pointZ":170,"riseX":0.15,"riseZ":0}`,
+`detailCentre` (an array of X, Y, Z) and `detailRadius`. Gate and EMF use
+`localCamera.level` (`LocalCamera.Level`) with `cutAbove`, `detailX`, `detailY`, `detailZ` and
+`detailRadius`. To lean the plane supply `cutPointX`, `cutPointZ`, `cutRiseX` and `cutRiseZ` together with
+`cutAbove`. The same request can include `near`, `far` and `fov`.
+
+### Can I take a photo with the World Map open?
+
+Yes, while the client world keeps ticking and drawing its main scene. Neither a local lease nor
+a camera photo checks whether the map is open. The map covers the player's view. A
+[photo](scene-textures-and-surfaces.md#camera-photos-since-10) takes the scene before the HUD.
+After a successful `SetLocal`, call `texture.CaptureAtRevision(result.Lease, result.Revision)`
+on a render texture you own. Keep that VisualOnly revision active until `ReadCameraPhoto()`
+reports `Ready`. The area must be ready and the game must supply consecutive complete frames.
+If drawing stops, the request can time out. Kiln's cut, lighting and photo with the map open
+still need a real client check.
