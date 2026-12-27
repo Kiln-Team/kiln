@@ -183,10 +183,10 @@ public static partial class Water
                 // not only the selected column; later simulation flow is not a protection boundary.
                 var writeBox = mode == Mode.Fill ? column with { X = checked(column.X - 1), Z = checked(column.Z - 1), SizeX = 3, SizeZ = 3 } : column;
                 if (mode == Mode.Fill && (why = World.Check(writeBox, o)).Length > 0) break;
-                var start = DateTime.UtcNow;
+                var start = Build.Elapsed;
                 while (mode != Mode.Clear && !World.IsLoaded(column))
                 {
-                    if (DateTime.UtcNow - start >= o.LoadTimeout) { why = "the water area's voxel tiles aren't loaded yet (timed out)"; break; }
+                    if (Build.Elapsed - start >= o.LoadTimeout) { why = "the water area's voxel tiles aren't loaded yet (timed out)"; break; }
                     await World.NextTick();
                     if (SessionEnded(generation)) { why = "server stopped during the water edit"; break; }
                 }
@@ -342,13 +342,13 @@ public static partial class Water
     }
     private static async Task<(ushort[]? Units, string Reason)> Sample(CellBox box, TimeSpan timeout, long generation)
     {
-        var start = DateTime.UtcNow;
+        var start = Build.Elapsed;
         while (true)
         {
             if (SessionEnded(generation)) return (null, "server stopped during the water edit");
             var r = World.Sample(box);
             if (r.Units is not null || !Retry(r.Reason)) return r;
-            if (DateTime.UtcNow - start >= timeout) return (null, "that water isn't loaded or its read budget is spent (timed out)");
+            if (Build.Elapsed - start >= timeout) return (null, "that water isn't loaded or its read budget is spent (timed out)");
             await World.NextTick();
         }
     }
@@ -357,7 +357,7 @@ public static partial class Water
     private static bool Retry(string why) => why is "FrameBudget" or "WorldNotReady";
     private static async Task<(WaterStatus Status, int Units, string Refusal)> Write(Func<(WaterStatus Status, int Units)> write, WaterOptions options, CellBox box, long generation)
     {
-        var start = DateTime.UtcNow;
+        var start = Build.Elapsed;
         while (true)
         {
             if (SessionEnded(generation)) return (WaterStatus.Off, 0, "server stopped or the mod unloaded during the water edit");
@@ -366,7 +366,7 @@ public static partial class Water
             if (refusal.Length > 0) return (WaterStatus.Fault, 0, refusal);
             var r = write();
             if (r.Status is not (WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget or WaterStatus.NoWaterAdded)
-                || r.Units != 0 || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "");
+                || r.Units != 0 || Build.Elapsed - start >= options.LoadTimeout) return (r.Status, r.Units, "");
             await World.NextTick();
         }
     }

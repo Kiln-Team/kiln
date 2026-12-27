@@ -549,7 +549,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
                 {
                     Inverse.PlacedItems[id] = default;
-                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(Build.Elapsed, ItemsTimeout))));
                 }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
@@ -788,10 +788,10 @@ public static partial class Build
             var limit = timeout ?? TimeSpan.FromSeconds(20);
             foreach (var c in e.Cells)
             {
-                var since = DateTime.UtcNow;
+                var since = Build.Elapsed;
                 while (!IsLoaded(c.Box))
                 {
-                    if (DateTime.UtcNow - since > limit)
+                    if (Build.Elapsed - since > limit)
                         throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
                     await new HistoryWait(run);
                     if (Ended(run, session)) throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
@@ -801,8 +801,8 @@ public static partial class Build
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
-            var waitStart = DateTime.UtcNow;
-            DateTime? tilesSince = null;
+            var waitStart = Build.Elapsed;
+            TimeSpan? tilesSince = null;
             var recorded = false;
             var waterSteps = 0;
             var left = _jobSettings.CellsPerTick;
@@ -823,14 +823,14 @@ public static partial class Build
                         if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
-                        if (DateTime.UtcNow - waitStart >= Twice(limit))
+                        if (Build.Elapsed - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
                         else await ItemsTick(run);
                         continue;
                     }
                     if (reversal.WaitingForWater)
                     {
-                        if (DateTime.UtcNow - waitStart >= limit)
+                        if (Build.Elapsed - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         await WaterTick(run);
                         continue;
@@ -839,15 +839,15 @@ public static partial class Build
                     if (!reversal.NeedsRoom)
                     {
                         // A voxel tile streamed out between steps: wait for it, as for the first load.
-                        tilesSince ??= DateTime.UtcNow;
-                        if (DateTime.UtcNow - tilesSince.Value > limit)
+                        tilesSince ??= Build.Elapsed;
+                        if (Build.Elapsed - tilesSince.Value > limit)
                             throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     }
                     await new HistoryWait(run);
                     left = _jobSettings.CellsPerTick;
                     continue;
                 }
-                waitStart = DateTime.UtcNow; tilesSince = null;
+                waitStart = Build.Elapsed; tilesSince = null;
                 if (!reversal.StepWasWater) left -= count;
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
                 else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }

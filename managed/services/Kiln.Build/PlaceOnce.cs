@@ -178,11 +178,11 @@ public static partial class Build
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("PlaceOnce needs a mod context (call it from mod code)");
         // the world must run (save loaded, so WorldData holds this world's records)
-        var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
+        var until = Build.Elapsed + TimeSpan.FromMinutes(5);
         while (!(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
         {
             if (mine.Task.IsCompleted) return new PlaceOnceResult(false, false, null, null, "the world ended or the mod unloaded");
-            if (DateTime.UtcNow > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
+            if (Build.Elapsed > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
             await mod.Scheduler.NextTick();
         }
         // One placement of a key at a time: the record is written only once the edit is done (a paste waits for tiles over
