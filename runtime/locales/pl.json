@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Sprawdź prądy powietrzne podczas szybowania",
     "steps": "Gracz {0} · Liczba kroków z różnicą w prądzie powietrznym wynosi {1}."
   },
   "equipment_manager": {
@@ -1279,13 +1278,9 @@
     "unbind_keyboard": "Usuń klawisz klawiatury",
     "unbind_controller": "Usuń przycisk kontrolera",
     "add_key": "Dodaj drugi klawisz",
-    "add_key_short": "Dodaj klawisz",
     "add_button": "Dodaj drugi przycisk",
-    "add_button_short": "Dodaj przycisk",
     "remove_key": "Usuń ten klawisz",
-    "remove_key_short": "Usuń klawisz",
     "remove_button": "Usuń ten przycisk",
-    "remove_button_short": "Usuń przycisk",
     "reset": "Przywróć domyślne",
     "reset_owner": "Przywróć klawisze: {owner}",
     "reset_group_ask": "Przywrócić domyślne przypisania wszystkich klawiszy dla {owner}?",
@@ -1295,7 +1290,8 @@
     "hide_raw": "Ukryj surowe ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: przywrócono domyślne klawisze"
+      "reset": "{owner}: przywrócono domyślne klawisze",
+      "unhidden": "{action}: wyłączono wyszukiwanie lub filtr, które ukrywały tę akcję"
     },
     "pad": {
       "up": "Krzyżak w górę",
@@ -1538,6 +1534,17 @@
       "keep": "Edytuj dalej",
       "act": "Odrzuć"
     }
+  },
+  "hudmouse": {
+    "key": "Obsługa paneli HUD",
+    "mode": "Tryb myszy",
+    "hold": "Przytrzymaj {key} · Mysz",
+    "press": "Naciśnij {key} · Mysz",
+    "hold_help": "Przytrzymaj, aby używać myszy.",
+    "toggle_help": "Naciśnij, aby włączyć lub wyłączyć mysz.",
+    "sticks": "Przytrzymaj wciśnięty lewy drążek i wciśnij prawy.",
+    "use_hold": "Zmień na przytrzymanie",
+    "use_toggle": "Zmień na przełączanie"
   },
   "hudarrange": {
     "title": "Ułóż HUD",

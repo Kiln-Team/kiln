@@ -58,7 +58,7 @@
 #   on distros with this machine's glibc or newer; the glibc check fails, and such a folder must never be published.
 # --no-nexus: skip the Nexus Mods dry run at the end (test builds).
 # --without-site: build the direct launcher although kiln.nexus's key is not written into the commit (CATALOG_KEY in
-#   crates/kiln-manage/src/crucible/catalog/keys.rs): its screens of kiln.nexus then stay off. Without this switch an
+#   crates/kiln-mod-updates/src/crucible/catalog/keys.rs): its screens of kiln.nexus then stay off. Without this switch an
 #   empty key stops the release before anything is built (lib/sitekey.py); a wrong key or the pack key always does.
 #
 # The folder: README.txt, RELEASE-NOTES.md, SHA256SUMS, LICENSE, CREDITS.md, THIRD-PARTY-NOTICES.txt,
@@ -399,7 +399,7 @@ quiet() { "$@" >>"$log" 2>&1 || { tail -40 "$log" >&2; die "failed: $*"; }; }
 # kiln.nexus (launcher/scripts/site-markers.ts): the Nexus Mods build and kilnctl hold nothing of it, and a direct build
 # does, in its built pages (catalog-off-check.ts) and in the finished programs (catalog-off-programs.ts). A commit
 # without the catalog client has no kiln.nexus to look for.
-site_client=crates/kiln-manage/src/crucible/catalog
+site_client=crates/kiln-mod-updates/src/crucible/catalog
 site_check() {
   [[ -d $src/$site_client ]] || return 0
   [[ -f $src/launcher/scripts/$1 ]] || die "launcher/scripts/$1 is missing: nothing says what of kiln.nexus these builds hold"
@@ -1206,7 +1206,7 @@ if stage_run cli; then
   (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
   # the tool that makes the runtime's download and its pin (4. below; not shipped): built alone, so that its cargo
   # features never reach kilnctl and kiln
-  (cd "$src" && quiet linux cargo build --release --locked -p kiln-manage --features runtime-pack --example runtime-pack)
+  (cd "$src" && quiet linux cargo build --release --locked -p kiln-runtime-fetch --example runtime-pack)
   (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
   rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
   install -m 755 "$lin_target/release/examples/runtime-pack" "$linux_bin/runtime-pack"
@@ -1365,7 +1365,7 @@ if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -
   die "the runtime misses plugins (see above)"
 fi
 # what the direct launchers download: the same runtime as a .tar.zst, proven to give this very zip back, and the pin of
-# both (kiln_manage::runtime_pack) that is baked into those launchers
+# both (kiln_runtime_fetch::runtime_pack) that is baked into those launchers
 step "runtime download (.tar.zst) and its pin"
 quiet "$linux_bin/runtime-pack" make "$runtime_zip" --release "$name" --out "$work/dist"
 install -m 644 "$notices" "$runtime_notices"
@@ -1835,7 +1835,7 @@ smart="           Windows SmartScreen may warn that the publisher is unknown: th
 rpm_line=""
 [[ -n $rpm ]] && rpm_line=$'\n'"           or linux/$R (Fedora, openSUSE)"
 fill() { # template out: @KEY@ from the R_KEY variables
-  R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
+  R_RUNTIME_FILE_VERSION=$version R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
   R_SDK_VERSION=$sdk_version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$(basename "$vsix") R_RPM_LINE=$rpm_line \
   R_SMARTSCREEN=$smart R_RULE=$(printf '=%.0s' $(seq 1 $((5 + ${#name})))) python3 - "$1" "$2" <<'PY'
 import os, sys

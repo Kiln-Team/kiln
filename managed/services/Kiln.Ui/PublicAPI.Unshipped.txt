@@ -2491,3 +2491,114 @@ Kiln.PadTriggerEffectKind.Resistance = 1 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Vibration = 3 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Weapon = 2 -> Kiln.PadTriggerEffectKind
 static Kiln.PadTriggers.TryGet(Kiln.TriggerHandle handle, out int controller, out Kiln.PadTrigger trigger, out Kiln.PadTriggerEffect effect, out System.TimeSpan duration) -> bool
+Kiln.SurfaceProbe
+Kiln.SurfaceProbe.Area.get -> Kiln.SceneSurface!
+Kiln.SurfaceProbe.DisplayName.get -> string!
+Kiln.SurfaceProbe.Dispose() -> void
+Kiln.SurfaceProbe.Read() -> Kiln.SurfaceReading!
+Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Hit = 1 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Miss = 2 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Pending = 0 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Unknown = 3 -> Kiln.SurfaceProbeState
+Kiln.SurfaceReading
+Kiln.SurfaceReading.DepthBias.get -> float
+Kiln.SurfaceReading.Detail.get -> string!
+Kiln.SurfaceReading.DisplayName.get -> string!
+Kiln.SurfaceReading.Distance.get -> float
+Kiln.SurfaceReading.Frame.get -> ulong
+Kiln.SurfaceReading.Normal.get -> System.Numerics.Vector3
+Kiln.SurfaceReading.Position.get -> Kiln.WorldPosition
+Kiln.SurfaceReading.Protrusion.get -> float
+Kiln.SurfaceReading.State.get -> Kiln.SurfaceProbeState
+static Kiln.Render.ProbeSurface(Kiln.SceneSurface! area) -> Kiln.SurfaceProbe!
+Kiln.SurfacePass.LightFrom.get -> Kiln.RenderTexture?
+Kiln.SurfacePass.LightFrom.init -> void
+Kiln.SurfaceDraw.Brightness.get -> float?
+Kiln.PlayMenuEntry
+Kiln.PlayMenuEntry.Active.get -> bool
+Kiln.PlayMenuEntry.Description.get -> string!
+Kiln.PlayMenuEntry.DisplayName.get -> string!
+Kiln.PlayMenuEntry.Dispose() -> void
+Kiln.PlayMenuEntry.Order.get -> int
+Kiln.PlayMenuEntry.Picture.get -> Kiln.NativeUiPicture?
+Kiln.PlayMenuEntry.Slide.get -> uint
+static Kiln.Ui.Menus.AddBeforePlay(string! title, System.Action! onClick, int order = 0) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.AddPlayTile(string! title, string! description, System.Action! onClick, int order = 0, uint slide = 0, Kiln.NativeUiPicture? picture = null) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.OnPlayMenu(System.Action! run) -> System.IDisposable?
+Kiln.UiWindowOptions.HudMouse.get -> bool
+Kiln.UiWindowOptions.HudMouse.init -> void
+Kiln.HudMousePanel
+Kiln.HudMousePanel.<Clone>$() -> Kiln.HudMousePanel!
+Kiln.HudMousePanel.Deconstruct(out string! ModId, out string! DisplayName) -> void
+Kiln.HudMousePanel.DisplayName.get -> string!
+Kiln.HudMousePanel.DisplayName.init -> void
+Kiln.HudMousePanel.Equals(Kiln.HudMousePanel? other) -> bool
+Kiln.HudMousePanel.HudMousePanel(string! ModId, string! DisplayName) -> void
+Kiln.HudMousePanel.ModId.get -> string!
+Kiln.HudMousePanel.ModId.init -> void
+override Kiln.HudMousePanel.Equals(object? obj) -> bool
+override Kiln.HudMousePanel.GetHashCode() -> int
+override Kiln.HudMousePanel.ToString() -> string!
+static Kiln.HudMousePanel.operator !=(Kiln.HudMousePanel? left, Kiln.HudMousePanel? right) -> bool
+static Kiln.HudMousePanel.operator ==(Kiln.HudMousePanel? left, Kiln.HudMousePanel? right) -> bool
+static Kiln.Hud.MouseActive.get -> bool
+static Kiln.Hud.MouseChanged -> System.Action<bool>?
+static Kiln.Hud.MousePanels.get -> System.Collections.Generic.IReadOnlyList<Kiln.HudMousePanel!>!
+Kiln.MeshVertex
+Kiln.MeshVertex.MeshVertex() -> void
+Kiln.MeshVertex.MeshVertex(System.Numerics.Vector3 position, System.Numerics.Vector2 uv, System.Numerics.Vector4 tint) -> void
+Kiln.MeshVertex.Position.get -> System.Numerics.Vector3
+Kiln.MeshVertex.Uv.get -> System.Numerics.Vector2
+Kiln.MeshVertex.Tint.get -> System.Numerics.Vector4
+Kiln.MeshStage
+Kiln.MeshStage.None = 0 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeWater = 1 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeEffects = 2 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeGlow = 4 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeAA = 8 -> Kiln.MeshStage
+Kiln.MeshStage.Auto = 32 -> Kiln.MeshStage
+Kiln.MeshDepth
+Kiln.MeshDepth.Off = 0 -> Kiln.MeshDepth
+Kiln.MeshDepth.Test = 1 -> Kiln.MeshDepth
+Kiln.MeshDepth.TestAndWrite = 2 -> Kiln.MeshDepth
+Kiln.MeshReading.Depth.get -> Kiln.MeshDepth
+Kiln.MeshReading.EffectiveDepth.get -> Kiln.MeshDepth
+Kiln.MeshReading.HalfDepth.get -> bool
+Kiln.MeshReading.MotionRequested.get -> bool
+Kiln.MeshReading.Motion.get -> bool
+Kiln.MeshReading.Priority.get -> int
+Kiln.SceneMesh.Move(System.Numerics.Matrix4x4 transform, bool cut = false) -> bool
+Kiln.MeshStage.AfterScene = 16 -> Kiln.MeshStage
+Kiln.MeshReading
+Kiln.MeshReading.Generation.get -> ulong
+Kiln.MeshReading.Frame.get -> ulong
+Kiln.MeshReading.Requested.get -> Kiln.MeshStage
+Kiln.MeshReading.Effective.get -> Kiln.MeshStage
+Kiln.MeshReading.Drawn.get -> bool
+Kiln.MeshReading.Detail.get -> string!
+Kiln.SceneMesh
+Kiln.SceneMesh.DisplayName.get -> string!
+Kiln.SceneMesh.Dispose() -> void
+Kiln.SceneMesh.Read() -> Kiln.MeshReading!
+Kiln.SceneMesh.Update(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, Kiln.MeshStage stage = Kiln.MeshStage.AfterScene, Kiln.MeshDepth depth = Kiln.MeshDepth.Off, bool motion = false) -> bool
+static Kiln.Render.DrawMesh(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null, Kiln.MeshStage stage = Kiln.MeshStage.AfterScene, Kiln.MeshDepth depth = Kiln.MeshDepth.Off, bool motion = false) -> Kiln.SceneMesh!
+Kiln.MeshUvOp
+Kiln.MeshUvOp.Offset = 1 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.Scale = 2 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.Swap = 3 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.FlipU = 4 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.FlipV = 5 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.QuarterTurn = 6 -> Kiln.MeshUvOp
+Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Multiply = 16 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Add = 17 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Invert = 18 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Grayscale = 19 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Mix = 20 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Cycle = 21 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.DepthFade = 22 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
+Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
+Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
+Kiln.SceneMesh.ClearMaterial() -> string?

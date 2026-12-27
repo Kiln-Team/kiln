@@ -16,7 +16,6 @@ pub enum Provider {
     /// A newer version found in a Crucible pack, for a mod with no source of its own (`crate::crucible::mod_updates`).
     Crucible,
     /// The project this copy came from, or was matched to by the player, on the site that publishes mods.
-    #[cfg(feature = "catalog")]
     Catalog,
 }
 
@@ -26,7 +25,6 @@ impl Provider {
             Provider::Github => "github",
             Provider::Nexus => "nexus",
             Provider::Crucible => "crucible",
-            #[cfg(feature = "catalog")]
             Provider::Catalog => "catalog",
         }
     }

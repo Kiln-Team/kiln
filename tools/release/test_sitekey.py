@@ -61,7 +61,7 @@ class SiteKey(unittest.TestCase):
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CLIENT = "crates/kiln-manage/src/crucible/catalog"
+CLIENT = "crates/kiln-mod-updates/src/crucible/catalog"
 
 
 class ReleaseChecks(unittest.TestCase):

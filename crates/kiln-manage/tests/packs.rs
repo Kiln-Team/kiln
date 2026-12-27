@@ -322,7 +322,7 @@ fn install_update_undo_uninstall_an_instance() {
 
     // a version taken down since is not put back, and then nothing changes (a build without the update engine takes
     // nothing as taken down: it has nothing that could say so)
-    if cfg!(feature = "mod-updates") {
+    {
         let e = pack::undo_unless(&dirs, &ip, &|r| r.id == "pack.ember-run" && r.version == "1.0.0").unwrap_err();
         assert_eq!((e.code, &e.detail.as_ref().unwrap()["reason"]), (ErrorCode::Refused, &serde_json::json!("pulled")), "{e:?}");
         assert!(e.message.contains("1.0.0") && e.message.contains("Nothing was changed"), "{}", e.message);

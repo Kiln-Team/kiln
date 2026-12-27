@@ -81,7 +81,7 @@ def cmd_manifest(a):
         m["kiln"]["baseRelease"] = beta_floor(a.base_release, a.version)
     if a.runtime:
         m["kiln"]["runtime"] = a.runtime
-    if api := mod_api():
+    if api := getattr(a, "api", None) or mod_api():
         m["kiln"]["api"] = api
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
@@ -683,7 +683,7 @@ UPDATE_FEEDS = [
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
 ]
-# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates, and the launcher's commands for
+# Installing mod updates comes with the self-update (kiln-mod-updates, and the launcher's commands for
 # it). One mark for each part only that has, none of them a sentence a player reads: a file it keeps, a key it writes, a
 # command. A direct build's launcher holds every one. Nothing in the Nexus Mods package may, and that includes the Kiln
 # runtime it carries: choose names no other part of Kiln has ("undo.json" is no mark, a runtime DLL holds it).
@@ -704,7 +704,7 @@ BUILD_MARKERS = {
 # Where a launcher gets its Kiln runtime (launcher/src-tauri/src/distribution.rs runtime_marker): the direct build
 # downloads the one it is paired with and carries none; the Nexus Mods build carries it and downloads none.
 RUNTIME_MARKERS = {"direct": b"KILN-LAUNCHER-RUNTIME:fetch", "nexus": b"KILN-LAUNCHER-RUNTIME:carried"}
-# what the download leaves in a binary (crates/kiln-manage/src/runtime_fetch.rs, runtime_pack.rs; the pin names the pack)
+# what the download leaves in a binary (crates/kiln-runtime-fetch/src/runtime_fetch.rs, runtime_pack.rs; the pin names the pack)
 RUNTIME_FETCH = [
     ("the runtime's download (its build marker)", re.compile(re.escape(RUNTIME_MARKERS["direct"]))),
     ("the runtime's download (its network rules)", re.compile(rb"Kiln's runtime downloads")),
@@ -1130,6 +1130,7 @@ def main():
     m.add_argument("--date")
     m.add_argument("--page", default="https://frostdev.io/kiln")
     m.add_argument("--runtime")
+    m.add_argument("--api", help="mod API of a sealed export that has no git history")
     m.add_argument("--entry", action="append", required=True)
     m.add_argument("--out", required=True)
     m.set_defaults(fn=cmd_manifest)

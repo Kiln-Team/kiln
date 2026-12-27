@@ -59,6 +59,7 @@
 #include "image_budget.h"
 #include "render_texture_vk.h"
 #include "scene_surface.h"
+#include "frame_stages.h"
 #include "faces.h"
 #include "fog_shader.h"
 #include "mesh_glow_shader.h"
@@ -158,6 +159,7 @@ bool fail(int level, const char* reason, const char* detail_fmt, ...) {
         }
     }
     vkwork::gate.stop(); // auxiliary depth copies must finish CPU recording before the failure is published
+    stages::invalidate(KILN_RENDER_STAGES_DEVICE);
     g_failed.store(true, std::memory_order_release);
     g_ext.stop_polling(); // completion readers on other threads must not make more calls on a failed device
     return false;
@@ -888,6 +890,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     ff.serial = capture.serial;
     ff.presents = capture.presents;
     const bool surfaces = scene::due() && scene::plan(ff);
+    const bool probes = scene::probes_due();
     if (empty) {
         // nothing visible this frame, but new or freed textures still go to the GPU, as RenderDrawData would do first:
         // an image is drawn only once uploaded (image_budget.h), so an image that is all a frame would draw (the main
@@ -895,7 +898,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         if (dd && dd->Textures)
             for (ImTextureData* tex : *dd->Textures)
                 if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
-        if (!captures && !faces_due && !surfaces) return false;
+        if (!captures && !faces_due && !surfaces && !probes) return false;
     }
     if (g_failed.load(std::memory_order_acquire)) return false;  // ImGui's backend failed building it (check_vk)
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: frame built (%d lists), recording", empty ? 0 : dd->CmdListsCount);
@@ -943,6 +946,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // kiln.render's world faces: this frame's plan, their buffers, the depth copy's barrier (faces.cpp), before the pass
     bool faces_drawn = false, faces_read_depth = false;
     ff.commands = cb;
+    const bool probed = probes && scene::record_probes(ff);
     if (faces_due) {
         faces_drawn = faces::prepare(ff);
         faces_read_depth = faces_drawn && faces::samples_depth();
@@ -950,7 +954,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // scene surfaces: their pipeline and barriers (scene_surface.cpp), before the pass
     const bool surfaces_drawn = surfaces && scene::prepare(ff);
     const bool surfaces_read_depth = surfaces_drawn && scene::samples_depth();
-    if (empty && !captured && !faces_drawn && !surfaces_drawn) {
+    if (empty && !captured && !faces_drawn && !surfaces_drawn && !probed) {
         d.fn.vkEndCommandBuffer(cb);  // nothing to submit after all (budget, refusals): the fence stays signalled
         return false;
     }
@@ -976,7 +980,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                                              (external || faces_read_depth || surfaces_read_depth ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
                                                                                                    : VkPipelineStageFlags{0}) |
-                                             (captured ? VK_PIPELINE_STAGE_TRANSFER_BIT : VkPipelineStageFlags{0}));
+                                             (captured || probed ? VK_PIPELINE_STAGE_TRANSFER_BIT : VkPipelineStageFlags{0}));
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = info->waitSemaphoreCount;
     si.pWaitSemaphores = info->pWaitSemaphores;
@@ -1338,7 +1342,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
     if (upscale::reentry::inside()) return R.destroy_device.load()(dev, a);  // the backend's own (upscale_reentry.h)
     upscale_device_destroy(dev);  // the upscaler backend's Vulkan objects on this device go first (it waits for the GPU)
     VkDevice was = dev;
-    g_swap_device.compare_exchange_strong(was, VK_NULL_HANDLE);
+    if (g_swap_device.compare_exchange_strong(was, VK_NULL_HANDLE)) stages::invalidate(KILN_RENDER_STAGES_DEVICE);
     {
         std::lock_guard<std::mutex> lk(g_mu);
         g_unseen_queues.erase(dev);
@@ -1722,6 +1726,7 @@ bool guarded_draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* wait
     g_ext.end_frame(*faulted);  // a faulted frame's images stay in flight until their device goes
     // render textures: the captures recorded in this frame count once it was submitted (draw() sets `wait` right after)
     if (g_frame_serial) rtex::frame_end(g_frame_serial, *wait != VK_NULL_HANDLE);
+    if (g_frame_serial) scene::probes_submitted(g_frame_serial, *wait != VK_NULL_HANDLE);
     g_mu.unlock();
     g_drawing.store(false, std::memory_order_relaxed);
     return r;

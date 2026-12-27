@@ -14,7 +14,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 /// This launcher's self-update; without one, the refusal that `update_install`, `update_switch` and `update_restart` answer.
-pub(super) fn linked() -> Result<&'static dyn SelfUpdate, Error> {
+fn linked() -> Result<&'static dyn SelfUpdate, Error> {
     program::get().self_update.ok_or_else(disabled::refuse)
 }
 

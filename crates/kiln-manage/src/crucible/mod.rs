@@ -16,11 +16,6 @@
 //! State in `<data>/crucible/`: `shared.json` (what each profile was shared as), `trust.json` (creators the player
 //! always trusts), `cache/` (archives by sha256, kept for dedupe and re-installs), `packs/` (assembled packs).
 
-#[cfg(feature = "catalog")] // not in a build without it: the launcher turns it on where it may (see Cargo.toml)
-pub mod catalog;
-/// The same client under the name programs use.
-#[cfg(feature = "catalog")]
-pub use catalog as site;
 pub mod dev;
 pub mod links;
 /// Update checks for Library mods with no source of their own: newer versions in Crucible packs, and their install.
@@ -234,8 +229,7 @@ pub enum Target {
     /// A version id (pv_...).
     Version(String),
     /// One mod of the site, not a pack.
-    #[cfg(feature = "catalog")]
-    Mod(catalog::ModLink),
+    Mod(String),
 }
 
 /// The share code's alphabet: no look-alikes (0/O, 1/I/L, ...), as Crucible's ids.mjs.
@@ -270,8 +264,7 @@ pub fn parse_target(text: &str) -> Option<Target> {
     if t.starts_with("pv_") && t.len() <= 40 && t[3..].bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Some(Target::Version(t.to_string()));
     }
-    #[cfg(feature = "catalog")]
-    if let Some(link) = catalog::ModLink::parse(t) {
+    if let Some(link) = crate::updates::before_hook().and_then(|h| h.mod_link(t)) {
         return Some(Target::Mod(link));
     }
     let rest = t
@@ -428,7 +421,6 @@ impl<'a> Crucible<'a> {
                 serde_json::json!({ "pack": pack, "version": version.and_then(|x| x.get("version").cloned()) })
             }
             Target::Version(id) => self.call(Method::Get, &format!("/versions/{id}"), None, self.session.is_some())?,
-            #[cfg(feature = "catalog")]
             Target::Mod(_) => return Err(err(ErrorCode::NotFound, "That link is to a mod, not a pack. Click it where you found it.")),
         };
         let pack: CruciblePack = serde_json::from_value(v.get("pack").cloned().unwrap_or(Value::Null)).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?;
@@ -1900,5 +1892,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Optio
 }
 
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-version"))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 mod tests;
+#[cfg(feature = "test-version")]
+#[doc(hidden)]
+pub use tests::mod_updates::with_pack_update;

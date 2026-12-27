@@ -11,7 +11,7 @@ import binascii
 import re
 import sys
 
-KEYS_RS = "crates/kiln-manage/src/crucible/catalog/keys.rs"
+KEYS_RS = "crates/kiln-mod-updates/src/crucible/catalog/keys.rs"
 PACK_RS = "crates/kiln-manage/src/crucible/mod.rs"
 
 

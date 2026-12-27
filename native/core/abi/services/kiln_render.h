@@ -266,7 +266,7 @@ typedef struct KilnRenderShapeStatus {
  * all of its; every texture also ends when the client world it was made in stops or another starts. An ended texture's
  * GPU image is destroyed once no overlay frame in flight uses it. Ended handles answer texture_info (state ENDED) until
  * the owner's next texture_clear.
- * Limits: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 1.0 nothing is
+ * Limits: 16 live textures and 256 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 1.0 nothing is
  * refused past them: Kiln writes one warning a mod in its log. What still refuses: a side over 4096, a graphics card with
  * no memory left, and kiln.ui's 960 overlay images.
  * Budget: per overlay frame at most 4 captures and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting
@@ -594,6 +594,7 @@ typedef struct KilnRenderGpuFrames {
 /* KilnRenderSurface.flags */
 enum {
     KILN_RENDER_SURFACE_HIDDEN = 1u, /* kept but not drawn */
+    KILN_RENDER_SURFACE_LIGHT = 2u,  /* KilnRenderLitSurface, since 1.0 */
 };
 /* KilnRenderSurfaceInfo.state */
 enum {
@@ -626,7 +627,7 @@ enum {
 
 typedef struct KilnRenderSurface {
     uint32_t size;          /* sizeof(KilnRenderSurface) */
-    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN */
+    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN, KILN_RENDER_SURFACE_LIGHT */
     double center[3];       /* world metres (finite, within 1e9 m) */
     float right[3];         /* the texture's +x direction in the world (normalized by Kiln; not 0, not parallel to up) */
     float up[3];            /* the texture's -y direction (its top) in the world (normalized by Kiln) */
@@ -641,13 +642,36 @@ typedef struct KilnRenderSurface {
     KilnHandle replaces;    /* 0, or a live surface of the same owner that ends as this one starts (REPLACED) */
 } KilnRenderSurface;        /* 128 bytes */
 
+/* 1.0. Pass &base with LIGHT and base.size = sizeof(KilnRenderLitSurface). A full-view world
+ * capture with read-back supplies an estimated brightness, shared by any number of surfaces. */
+typedef struct KilnRenderLitSurface {
+    KilnRenderSurface base;
+    KilnHandle light;
+} KilnRenderLitSurface;
+
+/* 1.0. A one-shot reading across a surface's projected rectangle. Only HIT has geometry. */
+enum {
+    KILN_RENDER_PROBE_PENDING = 0, KILN_RENDER_PROBE_HIT = 1,
+    KILN_RENDER_PROBE_MISS = 2, KILN_RENDER_PROBE_UNKNOWN = 3
+};
+typedef struct KilnRenderProbe {
+    uint32_t size, state;
+    uint64_t frame;       /* present count when sampled */
+    double position[3];   /* centre ray on the fitted plane, world metres */
+    float normal[3];      /* unit normal toward the viewer */
+    float distance;       /* from the camera, metres */
+    float protrusion;     /* greatest height toward the viewer along the normal */
+    float bias;           /* greatest camera-space depth deficit of the requested rectangle */
+    char detail[104];     /* UNKNOWN reason, NUL terminated */
+} KilnRenderProbe;
+
 typedef struct KilnRenderSurfaceInfo {
     uint32_t size;          /* set to sizeof(KilnRenderSurfaceInfo) before calling */
     uint32_t state;         /* KILN_RENDER_SURFACE_LIVE .. _UNAVAILABLE */
     uint32_t reason;        /* KILN_RENDER_SURFACE_* reason (0 while live) */
     uint32_t why_not;       /* KILN_RENDER_SURFACE_SHOWN_* */
     uint32_t tested;        /* 1: the last frame tested it against the scene depth */
-    uint32_t reserved;
+    uint32_t reserved;      /* brightness since 1.0: 0 no estimate, 1..256 multiplier (value - 1) / 255 */
     uint64_t frame;         /* the overlay frame (kiln.ui present count) that last drew it; 0: none yet */
     char detail[128];       /* why, in words, NUL-terminated; "" when nothing is wrong */
 } KilnRenderSurfaceInfo;    /* 160 bytes */
@@ -773,6 +797,76 @@ typedef struct KilnRenderModelColorsStatus {
     uint64_t marks;   /* instances asked to be packed again since the start */
     char detail[160]; /* why they are off; empty while available */
 } KilnRenderModelColorsStatus;
+
+/* Places in a primary world frame (1.0). These bits describe recording opportunities.
+ * They do not grant access to the game's command list. */
+#define KILN_RENDER_BEFORE_WATER   1u
+#define KILN_RENDER_BEFORE_EFFECTS 2u
+#define KILN_RENDER_BEFORE_GLOW    4u
+#define KILN_RENDER_BEFORE_AA      8u
+#define KILN_RENDER_AFTER_SCENE   16u
+
+#define KILN_RENDER_STAGES_READY       0u
+#define KILN_RENDER_STAGES_NO_FRAME    1u
+#define KILN_RENDER_STAGES_UNSUPPORTED 2u
+#define KILN_RENDER_STAGES_MISSING     3u
+#define KILN_RENDER_STAGES_DEVICE      4u
+#define KILN_RENDER_STAGES_LAYOUT      5u
+
+typedef struct KilnRenderStages {
+    uint32_t size;         /* sizeof(KilnRenderStages) */
+    uint32_t requested;    /* the bits passed to stages_watch */
+    uint32_t supported;    /* requested places with working links on this build */
+    uint32_t available;    /* supported places seen in this primary frame */
+    uint32_t reason;       /* KILN_RENDER_STAGES_* */
+    uint32_t session;      /* client world number, zero without a frame */
+    uint64_t frame;        /* gpu_frames.next when recording, zero without a frame */
+    char detail[128];      /* first missing prerequisite */
+} KilnRenderStages;
+
+/* 1.0. Right-handed or left-handed conventions follow the game's world coordinates.
+ * Position is in local metres, UV starts at top left, RGBA is straight linear colour. */
+typedef struct KilnRenderMeshVertex {
+    float position[3], uv[2], tint[4];
+} KilnRenderMeshVertex;
+#define KILN_MESH_DEPTH_OFF   0u
+#define KILN_MESH_DEPTH_TEST  1u
+#define KILN_MESH_DEPTH_WRITE 2u
+typedef struct KilnRenderMesh {
+    uint32_t size, stage;       /* one stage, or zero for earliest compatible pre-AA placement */
+    int32_t priority;          /* smaller first, then creation order */
+    uint32_t png;              /* 0 for tightly packed RGBA8 sRGB or white, 1 for PNG */
+    float transform[16];       /* row vector, translation in elements 12 through 14 */
+    const KilnRenderMeshVertex* vertices;
+    const uint32_t* indices;
+    uint32_t vertex_count, index_count;
+    const uint8_t* picture;    /* null with zero dimensions and bytes for white */
+    size_t bytes;
+    uint32_t width, height;    /* dimensions for pixels, zero for PNG */
+    uint32_t depth, motion;    /* KILN_MESH_DEPTH_*, request motion for opaque coverage */
+    uint32_t move, cut;        /* move only replaces the transform, cut discards the previous pose */
+} KilnRenderMesh;
+typedef struct KilnRenderMeshState {
+    uint32_t size, requested, effective, drawn;
+    uint64_t generation, frame;
+    char detail[128];          /* empty on success */
+    uint32_t depth, effective_depth, half_depth, motion;
+    int32_t priority;
+    uint32_t motion_requested;
+} KilnRenderMeshState;
+
+/* 1.0. One private program per mesh. Stages are straight-line programs padded
+ * with zero. UV ops 1..6 and RGB ops 16..23 are listed in scene-textures-and-surfaces.
+ * No user-supplied descriptors, addresses, shader bytecode or output state. */
+#define KILN_MATERIAL_STOCK   0u
+#define KILN_MATERIAL_GROUND  1u
+#define KILN_MATERIAL_PROGRAM 2u
+typedef struct KilnRenderMaterial {
+    uint32_t size, kind;
+    uint32_t vertex[4], fragment[4];
+    float parameters[4];   /* ground mode uses linear gain RGB and positive reach */
+    char detail[128];      /* written on return, empty on acceptance */
+} KilnRenderMaterial;
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -978,6 +1072,21 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* texture_set_pixels)(KilnHandle texture, const void* rgba, size_t size, uint32_t flags);
     KilnResult(KILN_CALL* texture_set_png)(KilnHandle texture, const void* png, size_t size, uint32_t flags);
     KilnResult(KILN_CALL* texture_reads)(KilnHandle texture, KilnRenderTextureReads* out);
+    /* 1.0. Only the geometry of area is used. Poll with the same owner. NULL out releases the request.
+     * Check header.size through surface_probe_read and both pointers first. */
+    KilnResult(KILN_CALL* surface_probe)(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out);
+    KilnResult(KILN_CALL* surface_probe_read)(KilnOwner owner, KilnHandle probe, KilnRenderProbe* out);
+    /* 1.0. Check header.size through stages_read and both members. Watch a nonempty mask on this
+     * client, poll the cached result with the same owner. NULL out in stages_read ends the watch.
+     * A read alone never subscribes. An ended watch or a different owner returns KILN_ERR_NOT_FOUND. */
+    KilnResult(KILN_CALL* stages_watch)(KilnOwner owner, uint32_t mask, KilnHandle* out);
+    KilnResult(KILN_CALL* stages_read)(KilnOwner owner, KilnHandle watch, KilnRenderStages* out);
+    /* 1.0. mesh_draw copies all inputs. Zero handle creates, nonzero replaces a draw owned by
+     * this caller. mesh_read polls its current generation or releases it when out is NULL. */
+    KilnResult(KILN_CALL* mesh_draw)(KilnOwner owner, KilnHandle handle, const KilnRenderMesh* model, KilnHandle* out);
+    KilnResult(KILN_CALL* mesh_read)(KilnOwner owner, KilnHandle handle, KilnRenderMeshState* out);
+    /* Cook against this model's depth and texture layout. Poll mesh_read for driver rejection. */
+    KilnResult(KILN_CALL* mesh_material)(KilnOwner owner, KilnHandle handle, KilnRenderMaterial* material);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1013,8 +1122,15 @@ static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverl
 static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448,
               "model colours (0.2.0-dev.33.28) are appended at 424");
 static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_set_png) == 464 &&
-              offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480,
+              offsetof(KilnRenderApi, texture_reads) == 472,
               "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
+static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496,
+              "surface depth readings (1.0) are appended at 480");
+static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 184 && sizeof(KilnRenderMeshVertex) == 36 &&
+              offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_read) == 520);
+static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && sizeof(KilnRenderApi) == 536);
+static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
+              "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
               "KilnRenderTextureReads is 24 bytes");
 static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&

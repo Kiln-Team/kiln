@@ -111,7 +111,7 @@ test("a direct build holds one of each, and its words", () => {
 
 test("no program that ships holds the test hook, a direct launcher neither", () => {
   // the sentence is the one of the hook's own code
-  expect(readFileSync(join(import.meta.dir, "../../crates/kiln-manage/src/crucible/catalog/dev.rs"), "utf8")).toContain(TEST_HOOK);
+  expect(readFileSync(join(import.meta.dir, "../../crates/kiln-mod-updates/src/crucible/catalog/dev.rs"), "utf8")).toContain(TEST_HOOK);
   const direct = pages("hooked", `const words=${JSON.stringify(siteWords())};const a="https://kiln.nexus/mods/";`);
   const b = program(...Object.values(markers).map((l) => l[0]), TEST_HOOK, ...direct.parts);
   expect(judge(look(b, markers, words), "present", direct.dist, markers)).toEqual(["holds the test hook for a local site: not a build to ship"]);

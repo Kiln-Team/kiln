@@ -26,14 +26,14 @@ fn local(source: &ModpackSource) -> Result<(PathBuf, Option<String>), Error> {
 /// Runs one piece of work on packs with where their linked mods can be had from, on this very thread. `quick`: at Play.
 /// Whatever reads, installs, updates, repairs or puts a pack or its mods somewhere runs in it; Pack Studio's test and its
 /// saved file don't: both are made from the maker's own Library, and nothing may be fetched for them.
-pub(crate) fn with_sources<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
-    #[cfg(feature = "mod-updates")]
-    return crate::commands::site::with_packs(dirs, quick, f);
-    #[cfg(not(feature = "mod-updates"))]
-    {
-        let _ = (dirs, quick);
-        f()
-    }
+pub fn with_sources<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
+    let Some(u) = crate::program::get().mod_updates else { return f() };
+    let mut work = Some(f);
+    let mut result = None;
+    u.with_sources(dirs, quick, &mut || {
+        result = Some(work.take().expect("a pack operation runs only once")());
+    });
+    result.expect("the pack operation must run")
 }
 
 #[tauri::command]
@@ -157,10 +157,10 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
 pub async fn pack_undo(profile_id: String) -> Result<Profile, Error> {
     blocking(move || {
         let dirs = dirs()?;
-        #[cfg(feature = "mod-updates")]
-        return crate::commands::site::with_down(&dirs, |down| pack::undo_unless(&dirs, &profile_id, down));
-        #[cfg(not(feature = "mod-updates"))]
-        pack::undo(&dirs, &profile_id)
+        match crate::program::get().mod_updates {
+            Some(u) => u.undo_pack(&dirs, &profile_id),
+            None => pack::undo(&dirs, &profile_id),
+        }
     })
     .await
 }

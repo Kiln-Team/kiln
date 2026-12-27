@@ -1,5 +1,26 @@
 # Ui (Kiln.Ui): part 4 of 6
 
+## Ui.AmmoList `0.2.15` — The HUD's ammunition (arrows) and spell lists: rows a mod adds or puts in place of the game's, and picks of rows the game cannot equip itself (`AmmoList.Picked`).
+- `static Available { get; } -> bool` — Whether `AmmoList.Provide` works on this game build (capability `ui.ammo.list`)...
+- `const ListCapability = "ui.ammo.list" -> string` — The capability row of `AmmoList.Provide`: the game build's list builder is measured.
+- `const PickCapability = "ui.ammo.pick" -> string` — The capability row of `AmmoList.Picked`: the build's pick of a list row is measured, so Kiln can keep the game from...
+- `static Picked -> Action<AmmoListPick>?` — One of this mod's rows that the game cannot equip itself (the item is not in the backpack) was selected: the game...
+- `static PicksAvailable { get; } -> bool` — Whether `AmmoList.Picked` works on this game build (capability `ui.ammo.pick`).
+- `static Provide(AmmoListKind kinds, Func<AmmoListContext, IReadOnlyList<AmmoListRow>> rows, AmmoListOptions? options = null) -> AmmoListProvider` — Adds rows to the lists in `kinds` (or puts them in place of the game's rows, `AmmoListOptions.Mode`) until the...
+
+## Ui.Crafting — The game's crafting menus: `Ui.Crafting.Current`, `AddPanel`, `AddTab`, `AddSubcategory`, `AddSubcategoryTo`, `Tabs`.
+- `static AddPanel(UiText title, Action<UiDraw, CraftingScreen> draw, CraftingPanelOptions? options = null) -> IDisposable` — A panel drawn next to every open crafting menu (or those `CraftingPanelOptions.When` picks), with the menu's...
+- `static AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` — A new subcategory with its own label at the end of tab `tab` of `workshop`'s crafting menu.
+- `static AddSubcategoryTo(CraftingMenuAddition tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` `0.2.71` — A new subcategory (a heading with its own list) at the end of `tab`, a tab a mod added with `Crafting.AddTab`...
+- `static AddTab(uint workshop, UiText label, IEnumerable<uint> recipes, int iconFromTab = -1) -> CraftingMenuAddition?` — A new tab in the crafting menu of `workshop` (keen::WorkshopId; 0 = the player's own crafting), with one subcategory...
+- `static Current { get; } -> CraftingScreen?` — The crafting menu open now (station or own, workshop, selected recipe), or null.
+- `static Describe(uint workshop = 0) -> string` — The menu configuration and Kiln's additions as JSON (0 = every workshop).
+- `static FocusPanel(IDisposable panel) -> bool` `1.0.0` — Gives the keyboard and the controller to `panel` (what `Crafting.AddPanel` returned) while the game's crafting or...
+- `static MenuAvailable { get; } -> bool` — The menu extension works on this build (kiln.craftmenu: the client's kiln.content).
+- `static PanelFocused(IDisposable panel) -> bool` `1.0.0` — Whether `panel` has the keyboard and the controller now (`Crafting.FocusPanel`).
+- `static ReturnFocus() -> void` `1.0.0` — Gives the keyboard and the controller back to the game's screen from whichever panel has them (none: nothing).
+- `static Tabs(uint workshop, string? language = null) -> IReadOnlyList<CraftingMenuTab>` `0.2.71` — The tabs of `workshop`'s crafting menu (0: the player's own crafting) as the menu shows them once it rebuilds its...
+
 ## Ui.DamageNumbers `0.2.51` — Intercept, recolour, reword or hide the game client's floating damage numbers, or read live floating numbers each frame (screen position, age, metadata).
 - `static Available { get; } -> bool` — True when this client build supports intercepting and reading floating damage numbers.
 - `const Capability = "ui.damage_numbers" -> string` — The sigdb / capability row name (`ui.damage_numbers`).
@@ -101,9 +122,12 @@
 
 ## Ui.Menus — Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): `Ui.Menus.Add`.
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
+- `static AddBeforePlay(string title, Action onClick, int order = 0) -> PlayMenuEntry?` `1.0.0` — Add a row immediately above Play.
+- `static AddPlayTile(string title, string description, Action onClick, int order = 0, uint slide = 0, NativeUiPicture? picture = null) -> PlayMenuEntry?` `1.0.0` — Put a tile before the game's Start and Join tiles.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
 - `static Available { get; } -> bool` — The game-menu entries work on this build (features ui.main_menu / ui.system_menu).
 - `static KilnEntryVisible { get; set; } -> bool` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
+- `static OnPlayMenu(Action run) -> IDisposable?` `1.0.0` — Run during each main menu or Play Selection frame.
 
 ## Ui.NativePanel `1.0.0` — Drawing inside the game's own immediate-mode UI (`kiln.ui.native`): callbacks inside chosen game UI parts (before or after the game's content, ordered across mods)...
 - `static AddList(NativeUiPart part, Action<NativeUiListBuilder> build, NativeUiPhase phase = NativeUiPhase.After, int order = 0) -> NativeUiList` — Registers a retained command list that replays directly in native C++ inside `part` with zero C# callbacks per frame.

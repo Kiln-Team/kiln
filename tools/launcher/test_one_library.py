@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""The launcher library has two feature sets. Only a direct launcher can install site mods and fetch its runtime.
+"""The launcher's library (launcher/src-tauri/src) is one build for the direct and the Nexus Mods program.
 
-The program's separate self-update crate must still leave every dependency of the library alone.
-Compare the direct build with one that asks for the same library features without linking the updater.
-Then check that neither the updater nor any direct-only feature reaches the Nexus Mods program.
+Cargo compiles a crate once for each set of features the crates under it have. What only the direct program links (the
+self-update, mod updates and runtime download) must leave the library's dependencies unchanged. Otherwise Cargo builds it twice
+for the two programs. launcher/src-tauri/src/Cargo.toml asks for shared features itself. This test names the missing
+ones. It also holds the two rules of the split: the Nexus Mods program omits those crates and the library
+does not depend on them. Reads Cargo's own answer (cargo tree, cargo metadata), compiles nothing.
 
   python3 -I tools/launcher/test_one_library.py        (needs cargo and the crates of Cargo.lock)
 """
@@ -16,7 +18,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TARGETS = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
-UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater"}
+UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater", "kiln-mod-updates", "kiln-launcher-runtime", "kiln-runtime-fetch"}
 
 
 def graph(package, target, *features):
@@ -82,28 +84,15 @@ class OneLibrary(unittest.TestCase):
                          "launcher/src-tauri/Cargo.toml says autolib = false")
         self.assertIn("rlib", kinds["kiln-launcher-lib"])
 
-    def test_the_self_update_does_not_change_the_library(self):
+    def test_both_programs_use_the_same_build_of_the_library(self):
         for target in TARGETS:
             with self.subTest(target=target):
-                direct = graph("kiln-launcher", target)
-                features = ",".join(filter(None, [nexus_features(), "kiln-launcher-lib/runtime-fetch"]))
-                without = graph("kiln-launcher", target, "--no-default-features", "--features", features)
-                self.assertFalse(UPDATE_ONLY & names(without))
-                self.assertGreater(len(under(without, "kiln-launcher-lib")), 100)
-                self.assertSetEqual(under(direct, "kiln-launcher-lib"), under(without, "kiln-launcher-lib"))
-
-    def test_only_the_direct_program_gets_mod_updates_the_catalog_and_runtime_fetch(self):
-        def features(program, name):
-            [crate] = [c for c in program if c.split()[0] == name]
-            return set(crate.split("[")[1].rstrip("]").split(","))
-
-        for target in TARGETS:
-            with self.subTest(target=target):
-                direct, nexus = programs(target)
-                for name, extra in (("kiln-launcher-lib", {"mod-updates", "runtime-fetch"}),
-                                    ("kiln-manage", {"mod-updates", "catalog", "runtime-fetch", "runtime-pack"})):
-                    self.assertFalse(features(nexus, name) & extra)
-                    self.assertEqual(features(direct, name), features(nexus, name) | extra)
+                direct, nexus = (under(p, "kiln-launcher-lib") for p in programs(target))
+                self.assertGreater(len(nexus), 100)
+                self.assertEqual((sorted(direct - nexus), sorted(nexus - direct)), ([], []),
+                                 "under the library, only in the direct program and only in the Nexus Mods program: the self-update "
+                                 "turns on features the library does not ask for. Name them in launcher/src-tauri/src/Cargo.toml, "
+                                 "or the library is compiled once per program")
 
     def test_only_the_direct_program_has_the_self_update(self):
         for target in TARGETS:
@@ -111,6 +100,8 @@ class OneLibrary(unittest.TestCase):
                 direct, nexus = programs(target)
                 library = graph("kiln-launcher-lib", target, "--all-features")
                 self.assertLessEqual(UPDATE_ONLY, names(direct))
+                [updates] = [c for c in direct if c.startswith("kiln-mod-updates ")]
+                self.assertIn("catalog", updates.split("[")[1].rstrip("]").split(","))
                 self.assertFalse(UPDATE_ONLY & names(nexus), "the Nexus Mods program links the self-update")
                 self.assertFalse(UPDATE_ONLY & names(library), "the launcher's library links the self-update: every program would have it")
 

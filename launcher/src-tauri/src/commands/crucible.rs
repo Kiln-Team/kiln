@@ -31,7 +31,7 @@ static SEEN: LazyLock<Mutex<BTreeMap<String, CruciblePack>>> = LazyLock::new(|| 
 static UPDATES: LazyLock<Mutex<BTreeMap<String, (std::time::Instant, Vec<crucible::UpdateAvailable>)>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// The launcher's version as Crucible's User-Agent names it (Pack Studio's publish too).
-pub(crate) fn launcher_version() -> String {
+pub fn launcher_version() -> String {
     version()
 }
 
@@ -40,7 +40,7 @@ fn version() -> String {
 }
 
 /// Where Crucible is, and the transport that reaches it.
-pub(crate) fn service() -> Result<(Endpoints, Box<dyn Transport>), Error> {
+pub fn service() -> Result<(Endpoints, Box<dyn Transport>), Error> {
     #[cfg(any(debug_assertions, feature = "crucible-dev"))]
     if let Ok(spec) = std::env::var("KILN_CRUCIBLE_DEV")
         && !spec.trim().is_empty()
@@ -491,8 +491,7 @@ fn reader() -> bool {
         return false;
     }
     // a link put back for the launcher this one restarts into
-    #[cfg(feature = "mod-updates")]
-    if super::mod_install::paused() {
+    if crate::program::get().mod_updates.is_some_and(|u| u.links_paused()) {
         return false;
     }
     let mut inst = INSTANCE.lock().unwrap();
@@ -538,18 +537,9 @@ fn keep(got: Vec<String>) -> usize {
 /// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
     let (datapacks, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
-    // one mod of the site: its own window (commands/mod_install.rs). Without mod updates such a link is not known at all.
-    #[cfg(feature = "mod-updates")]
-    let rest = {
-        use kiln_manage::crucible::site::ModLink;
-        let (site, mut rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| ModLink::parse(url).is_some());
-        if !site.is_empty() && super::site::in_build() {
-            super::mod_install::hold(app, site);
-        } else if !site.is_empty() {
-            // a build that cannot ask the site cannot open such a link either
-            rest.push(links::UNKNOWN.to_string());
-        }
-        rest
+    let rest = match crate::program::get().mod_updates {
+        Some(u) => u.take_links(app, rest),
+        None => rest,
     };
     // the window that asks about a mod link also says when Kiln cannot open one (shell/ModLinkHost.tsx)
     let (mods, crucible): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::install_link::accepted(url) || url == links::UNKNOWN);

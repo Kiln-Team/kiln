@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { decode, files, pageMarkers, siteWords, withoutMap } from "./site-markers";
 
 const repo = new URL("../../", import.meta.url).pathname;
-const catalog = join(repo, "crates/kiln-manage/src/crucible/catalog");
+const catalog = join(repo, "crates/kiln-mod-updates/src/crucible/catalog");
 
 /** Kiln's own Rust, without its test files. */
 function rust(): string[] {

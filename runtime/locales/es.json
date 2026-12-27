@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Comprobar las corrientes de aire al planear",
     "steps": "Jugador {0} · La corriente de aire fue distinta en {1} pasos."
   },
   "equipment_manager": {
@@ -1139,7 +1138,8 @@
     "hide_raw": "Ocultar el ID interno",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: teclas restablecidas"
+      "reset": "{owner}: teclas restablecidas",
+      "unhidden": "{action}: se desactivó la búsqueda o el filtro que la ocultaba"
     },
     "pad": {
       "up": "Cruceta arriba",
@@ -1152,13 +1152,9 @@
       "back": "Vista"
     },
     "add_key": "Añadir una segunda tecla",
-    "add_key_short": "Añadir tecla",
     "add_button": "Añadir un segundo botón",
-    "add_button_short": "Añadir botón",
     "remove_key": "Quitar esta tecla",
-    "remove_key_short": "Quitar tecla",
     "remove_button": "Quitar este botón",
-    "remove_button_short": "Quitar botón",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -1433,6 +1429,17 @@
       "keep": "Seguir editando",
       "act": "Descartar"
     }
+  },
+  "hudmouse": {
+    "key": "Usar paneles del HUD",
+    "mode": "Modo de ratón",
+    "hold": "Mantén {key} · Ratón",
+    "press": "Pulsa {key} · Ratón",
+    "hold_help": "Mantén pulsado para usar el ratón.",
+    "toggle_help": "Pulsa para activar o desactivar el ratón.",
+    "sticks": "Mantén pulsado el stick izquierdo y pulsa el derecho.",
+    "use_hold": "Cambiar a mantener",
+    "use_toggle": "Cambiar a alternar"
   },
   "hudarrange": {
     "title": "Organizar el HUD",

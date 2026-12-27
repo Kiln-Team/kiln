@@ -244,8 +244,9 @@ pub fn run_status(cmd: &mut Command, what: &str) -> Result<()> {
 /// until its exec (close-on-exec closes them only then), and on Unix the lock belongs to the open file, so it outlives
 /// this process's close for that moment. A lock taken again right after (the next move, the next quick operation)
 /// would then be refused as if another launcher held it. Unlocking releases it for every copy at once.
+#[doc(hidden)]
 #[derive(Debug)]
-pub(crate) struct LockedFile(pub(crate) std::fs::File);
+pub struct LockedFile(pub std::fs::File);
 
 impl Drop for LockedFile {
     fn drop(&mut self) {
@@ -390,7 +391,8 @@ pub fn write_atomic_exclusive(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 /// Streams a file through the same exclusively created temporary sibling as [`write_atomic_exclusive`].
-pub(crate) fn copy_atomic_exclusive(from: &Path, to: &Path) -> Result<()> {
+#[doc(hidden)]
+pub fn copy_atomic_exclusive(from: &Path, to: &Path) -> Result<()> {
     let file = std::fs::File::open(from).map_err(io_at(from, "opening"))?;
     let perms = file.metadata().map_err(io_at(from, "inspecting"))?.permissions();
     write_atomic_reader_exclusive(to, file, Some(perms))
@@ -507,7 +509,8 @@ pub fn rename_replace(from: &Path, to: &Path) -> Result<()> {
 
 /// [`rename_replace`] of a file that was just written: on Windows an antivirus may be reading it, which lets nobody
 /// rename it for a moment, so it is tried again for up to five seconds. Elsewhere nobody's reading is in the way.
-pub(crate) fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
+#[doc(hidden)]
+pub fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         replace_durable_with_retry(from, to, Duration::from_secs(5))
@@ -865,14 +868,16 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
 
 /// A character that is not text to read: a control character, a mark that turns the direction of the words around it, or
 /// one that shows nothing. (Not the two joiners: words in some languages, and emoji, need them.)
-pub(crate) fn unreadable(c: char) -> bool {
+#[doc(hidden)]
+pub fn unreadable(c: char) -> bool {
     crate::manifest::is_join_text_bad(c)
         || matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'
             | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2064}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// `text`, cut after `max` characters.
-pub(crate) fn capped(text: String, max: usize) -> String {
+#[doc(hidden)]
+pub fn capped(text: String, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
         None => text,
@@ -880,7 +885,8 @@ pub(crate) fn capped(text: String, max: usize) -> String {
 }
 
 /// Text somebody else wrote, as one line of at most `max` characters that cannot change the words around it.
-pub(crate) fn one_line(text: &str, max: usize) -> String {
+#[doc(hidden)]
+pub fn one_line(text: &str, max: usize) -> String {
     let line: String = text.chars().take(16 * max).filter(|c| !unreadable(*c)).collect();
     capped(line.split_whitespace().collect::<Vec<_>>().join(" "), max)
 }

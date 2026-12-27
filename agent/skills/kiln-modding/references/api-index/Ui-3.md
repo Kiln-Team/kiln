@@ -1,5 +1,19 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
+- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
+- `Count { get; } -> int` — The number of rows.
+- `GetEnumerator() -> IEnumerator<AmmoEntry>`
+- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
+- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
+- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
+- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
+- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
+- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
+- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
+- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
+- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
 
@@ -21,6 +35,15 @@ enum: Health, Mana, Stamina, Focus
 - `Value { get; init; } -> int` — The bar's value as the HUD drew it.
 - `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.
 
+## PlayMenuEntry `1.0.0` — An entry above Play or a tile on Play Selection.
+- `Active { get; } -> bool` — Whether the entry remains registered.
+- `Description { get; } -> string` — Second line of a tile.
+- `DisplayName { get; } -> string` — Text on the button or tile.
+- `Dispose() -> void` — Remove the entry and stop the callback.
+- `Order { get; } -> int` — Lower numbers appear first.
+- `Picture { get; } -> NativeUiPicture?` — Optional picture supplied by the mod.
+- `Slide { get; } -> uint` — Zero-based intro slide for a tile.
+
 ## Render — Render events, the game's camera and frame diagnostics (client).
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
 - `static Camera { get; } -> RenderCamera` — The latest camera.
@@ -29,6 +52,7 @@ enum: Health, Mana, Stamina, Focus
 - `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
 - `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
+- `static DrawMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> SceneMesh` `1.0.0` — Draws an indexed model inside the player's frame before the HUD.
 - `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
 - `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
 - `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
@@ -42,6 +66,7 @@ enum: Health, Mana, Stamina, Focus
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
+- `static ProbeSurface(SceneSurface area) -> SurfaceProbe` `1.0.0` — Measures the visible scene across the proposed picture in a following frame, without drawing or sampling the texture.
 - `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
@@ -213,6 +238,16 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `X { get; init; } -> float` — The pivot point, as a fraction of the viewport's width.
 - `Y { get; init; } -> float` — The pivot point, as a fraction of the viewport's height.
 
+## SceneMesh `1.0.0` — A retained, client-local model.
+- `ClearMaterial() -> string?` — Return to the stock textured model.
+- `DisplayName { get; } -> string` — The mod's name for this model.
+- `Dispose() -> void` — Removes the draw.
+- `Move(Matrix4x4 transform, bool cut = false) -> bool` — Changes the pose while keeping the uploaded picture, geometry and stage.
+- `ProjectLight(Vector3 gain, float reach) -> string?` — Project the model's picture onto nearby visible geometry.
+- `Read() -> MeshReading` — Returns the latest status without waiting for a frame.
+- `SetMaterial(ReadOnlySpan<MeshUvOp> vertex, ReadOnlySpan<MeshRgbOp> fragment, Vector4 parameters) -> string?` — Cook a vertex and fragment program for just this model.
+- `Update(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> bool` — Replaces this model and its picture and resets the material to stock.
+
 ## SceneSurface `0.2.61` — Where a render texture's picture shows in the world (`Render.DrawSurface`): a flat four-cornered surface around `Center`, `Width` along `Right` and `Height` along `Up`.
 - `SceneSurface(WorldPosition Center, Vector3 Right, Vector3 Up, float Width, float Height, RenderTexture Texture, string DisplayName)`
 - `Center { get; init; } -> WorldPosition` — The surface's centre (world metres, within 1e9 of 0).
@@ -315,6 +350,7 @@ enum: None, Ctrl, Shift, Alt
 - `static WriteToLog(Logger? log = null) -> void` — Writes `StatusLines.Summary` into the log (one line per status line, tagged "status").
 
 ## SurfaceDraw `0.2.61` — A `SceneSurface` drawn with a `SurfacePass` for a mod (since 0.2.0-dev.33.3), by Kiln's overlay at every frame while it lives: under world faces, Kiln's windows and...
+- `Brightness { get; } -> float?` `1.0.0` — The brightness multiplier used on the last draw (0 black to 1 unchanged), or null without an estimate.
 - `DepthTested { get; } -> bool` — The last frame tested it against the scene depth.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The surface's name (`SceneSurface.DisplayName`).
@@ -354,9 +390,30 @@ enum: Live, Ended, Unavailable
 - `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre).
 - `DisplayName { get; init; } -> string` — The name given, or "Surface pass".
 - `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
+- `LightFrom { get; init; } -> RenderTexture?` `1.0.0` — An optional full-view `RenderTexture.CaptureWorldEvery` with read-back.
 - `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
 - `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
 - `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
+
+## SurfaceProbe `1.0.0` — One request to measure the visible scene under a picture.
+- `Area { get; } -> SceneSurface` — The proposed rectangle, unchanged.
+- `DisplayName { get; } -> string` — The picture's name.
+- `Dispose() -> void` — Releases the reading or cancels the request.
+- `Read() -> SurfaceReading` — Reads without waiting.
+
+## SurfaceProbeState `1.0.0` — What the depth samples across a proposed picture say.
+enum: Pending, Hit, Miss, Unknown
+
+## SurfaceReading `1.0.0` — One frame's reading across the proposed picture.
+- `DepthBias { get; } -> float` — Largest difference in camera depth in metres where the proposed rectangle falls behind the scene.
+- `Detail { get; } -> string` — Why the state is Unknown, empty otherwise.
+- `DisplayName { get; } -> string` — The state in words.
+- `Distance { get; } -> float` — Metres from the camera to Position.
+- `Frame { get; } -> ulong` — The present count at the time of the reading, zero before sampling.
+- `Normal { get; } -> Vector3` — Unit normal of the fitted plane toward the viewer.
+- `Position { get; } -> WorldPosition` — Point on the fitted plane along the ray through the picture's centre, in world metres.
+- `Protrusion { get; } -> float` — Metres the highest sample stands out along Normal above the fitted plane.
+- `State { get; } -> SurfaceProbeState` — Whether the probe is waiting, hit, missed or could not tell.
 
 ## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
 enum: Left, Center, Right
@@ -485,24 +542,3 @@ enum: End, AfterStats
 - `static Status { get; } -> UiStatus` — Overlay diagnostics.
 - `static WheelRingsEnabled { get; } -> bool` `1.0.0` — Whether a wheel shows its entries' sub-entries as outer rings: the player's switch (the launcher's Settings...
 - `static Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null) -> UiWindow` — Creates a window drawn by `draw` every frame while open.
-
-## Ui.AmmoList `0.2.15` — The HUD's ammunition (arrows) and spell lists: rows a mod adds or puts in place of the game's, and picks of rows the game cannot equip itself (`AmmoList.Picked`).
-- `static Available { get; } -> bool` — Whether `AmmoList.Provide` works on this game build (capability `ui.ammo.list`)...
-- `const ListCapability = "ui.ammo.list" -> string` — The capability row of `AmmoList.Provide`: the game build's list builder is measured.
-- `const PickCapability = "ui.ammo.pick" -> string` — The capability row of `AmmoList.Picked`: the build's pick of a list row is measured, so Kiln can keep the game from...
-- `static Picked -> Action<AmmoListPick>?` — One of this mod's rows that the game cannot equip itself (the item is not in the backpack) was selected: the game...
-- `static PicksAvailable { get; } -> bool` — Whether `AmmoList.Picked` works on this game build (capability `ui.ammo.pick`).
-- `static Provide(AmmoListKind kinds, Func<AmmoListContext, IReadOnlyList<AmmoListRow>> rows, AmmoListOptions? options = null) -> AmmoListProvider` — Adds rows to the lists in `kinds` (or puts them in place of the game's rows, `AmmoListOptions.Mode`) until the...
-
-## Ui.Crafting — The game's crafting menus: `Ui.Crafting.Current`, `AddPanel`, `AddTab`, `AddSubcategory`, `AddSubcategoryTo`, `Tabs`.
-- `static AddPanel(UiText title, Action<UiDraw, CraftingScreen> draw, CraftingPanelOptions? options = null) -> IDisposable` — A panel drawn next to every open crafting menu (or those `CraftingPanelOptions.When` picks), with the menu's...
-- `static AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` — A new subcategory with its own label at the end of tab `tab` of `workshop`'s crafting menu.
-- `static AddSubcategoryTo(CraftingMenuAddition tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` `0.2.71` — A new subcategory (a heading with its own list) at the end of `tab`, a tab a mod added with `Crafting.AddTab`...
-- `static AddTab(uint workshop, UiText label, IEnumerable<uint> recipes, int iconFromTab = -1) -> CraftingMenuAddition?` — A new tab in the crafting menu of `workshop` (keen::WorkshopId; 0 = the player's own crafting), with one subcategory...
-- `static Current { get; } -> CraftingScreen?` — The crafting menu open now (station or own, workshop, selected recipe), or null.
-- `static Describe(uint workshop = 0) -> string` — The menu configuration and Kiln's additions as JSON (0 = every workshop).
-- `static FocusPanel(IDisposable panel) -> bool` `1.0.0` — Gives the keyboard and the controller to `panel` (what `Crafting.AddPanel` returned) while the game's crafting or...
-- `static MenuAvailable { get; } -> bool` — The menu extension works on this build (kiln.craftmenu: the client's kiln.content).
-- `static PanelFocused(IDisposable panel) -> bool` `1.0.0` — Whether `panel` has the keyboard and the controller now (`Crafting.FocusPanel`).
-- `static ReturnFocus() -> void` `1.0.0` — Gives the keyboard and the controller back to the game's screen from whichever panel has them (none: nothing).
-- `static Tabs(uint workshop, string? language = null) -> IReadOnlyList<CraftingMenuTab>` `0.2.71` — The tabs of `workshop`'s crafting menu (0: the player's own crafting) as the menu shows them once it rebuilds its...

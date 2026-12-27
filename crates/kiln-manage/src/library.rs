@@ -576,7 +576,8 @@ const KILN_RUNTIME_ONLY_SUBDIRS: &[&str] = &[
 ];
 
 /// Bundled runtime components that may appear under `kiln/mods/` in a Kiln server pack or unpacked runtime bundle.
-pub(crate) const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
+#[doc(hidden)]
+pub const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
 
 /// Bundled engine helper subfolders inside `kiln/plugins/`.
 const KILN_BUNDLED_PLUGIN_SUBDIRS: &[&str] = &["shroudforge", "emf-lua", "enshwick"];
@@ -1098,7 +1099,8 @@ pub(crate) fn is_xhl_core(bytes: &[u8]) -> bool {
         && ["XHL-Native-Plugin-Host.log", "native-plugin.ini"].iter().all(|s| crate::pe::contains_text(bytes, s))
 }
 
-pub(crate) const XHL_CORE_ID: &str = "xhl-core";
+#[doc(hidden)]
+pub const XHL_CORE_ID: &str = "xhl-core";
 
 /// The id and name of a package's own DLL under a proxy name (Auto Loot Plus's dinput8.dll, an XHL-Core bundled with an
 /// XHL mod): what stays the same across versions and downloads, so that a new version or a second copy replaces the
@@ -3751,8 +3753,9 @@ pub(crate) fn importing_exact() -> bool {
 
 /// What the caller of an import knows that the imported files do not say ([`with_import_hints`]). An add-on's folder
 /// (crate::addons) names no title or version of its own.
+#[doc(hidden)]
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ImportHints {
+pub struct ImportHints {
     /// The title of the page a download is from (Nexus Mods and the like).
     pub title: Option<String>,
     /// The version that page gives the file.
@@ -3770,7 +3773,8 @@ thread_local! {
 }
 
 /// Runs `f` (an import) with `hints`; the ones before are back afterwards.
-pub(crate) fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) -> T {
+#[doc(hidden)]
+pub fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) -> T {
     struct Reset(Option<ImportHints>);
     impl Drop for Reset {
         fn drop(&mut self) { if let Some(h) = self.0.take() { HINTS.with(|x| *x.borrow_mut() = h); } }
@@ -3881,7 +3885,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
     Ok(report)
 }
 
-pub(crate) fn records(dirs: &DataDirs, kind: ModKind) -> Vec<(PathBuf, ImportRecord)> {
+#[doc(hidden)]
+pub fn records(dirs: &DataDirs, kind: ModKind) -> Vec<(PathBuf, ImportRecord)> {
     let mut out = Vec::new();
     for idd in std::fs::read_dir(kind_dir(dirs, kind)).into_iter().flatten().flatten() {
         for f in std::fs::read_dir(idd.path()).into_iter().flatten().flatten() {
@@ -4198,20 +4203,15 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     Ok(ReplacedDll { entry: next, notices })
 }
 
-/// The versions that updates waiting for a game to close bring (`updates::apply`), as `<profile> (waiting update)`, and
+/// The versions that updates waiting for a game to close bring (`kiln_mod_updates::apply`), as `<profile> (waiting update)`, and
 /// the mods an update took out that Undo puts back, as `<profile> (undo)`.
-#[cfg(feature = "mod-updates")]
 fn waiting_updates(dirs: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
-    Ok(crate::updates::apply::needed(dirs)?.into_iter().map(|(by, r)| {
+    let Some(hook) = crate::updates::before_hook() else { return Ok(Vec::new()) };
+    Ok(hook.needed(dirs)?.into_iter().map(|(by, r)| {
         let mut mods = crate::profile::ProfileMods::default();
         mods.list_mut(r.kind).push(crate::profile::ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
         (by, mods)
     }).collect())
-}
-
-#[cfg(not(feature = "mod-updates"))]
-fn waiting_updates(_: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
-    Ok(Vec::new())
 }
 
 /// What lists library versions: the launcher's profiles, and the profile files the known games hold now (the game

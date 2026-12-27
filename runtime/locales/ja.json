@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "滑空中の気流を確認",
     "steps": "プレイヤー {0} · 気流に差があったステップ数は {1} です。"
   },
   "equipment_manager": {
@@ -1127,7 +1126,8 @@
     "hide_raw": "内部 ID を隠す",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: キーを既定に戻しました"
+      "reset": "{owner}: キーを既定に戻しました",
+      "unhidden": "{action}: 隠していた検索やフィルターを解除しました"
     },
     "pad": {
       "up": "十字キー上",
@@ -1140,13 +1140,9 @@
       "back": "ビュー"
     },
     "add_key": "2つ目のキーを追加",
-    "add_key_short": "キーを追加",
     "add_button": "2つ目のボタンを追加",
-    "add_button_short": "ボタンを追加",
     "remove_key": "このキーを削除",
-    "remove_key_short": "キーを削除",
     "remove_button": "このボタンを削除",
-    "remove_button_short": "ボタンを削除",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action}（{context}）",
@@ -1418,6 +1414,17 @@
       "keep": "編集を続ける",
       "act": "破棄"
     }
+  },
+  "hudmouse": {
+    "key": "HUDパネルを操作",
+    "mode": "マウスモード",
+    "hold": "{key} 長押し · マウス",
+    "press": "{key} を押す · マウス",
+    "hold_help": "長押ししている間はクリックできます。",
+    "toggle_help": "押すたびにマウス操作を切り替えます。",
+    "sticks": "左スティックを押し込んだまま右スティックを押し込みます。",
+    "use_hold": "長押しに変更",
+    "use_toggle": "切り替え式に変更"
   },
   "hudarrange": {
     "title": "HUD を配置",

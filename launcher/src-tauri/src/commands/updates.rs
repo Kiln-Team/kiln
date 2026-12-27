@@ -207,8 +207,7 @@ fn remember(report: &CheckReport) {
 
 /// The last check's answers, or what is remembered on disk when there was none since the start. Blocks; no request.
 /// (The installing of mod updates reads it for every list it draws: an offline check hashes every Kiln mod.)
-#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
-pub(crate) fn last_report() -> Result<CheckReport, Error> {
+pub fn last_report() -> Result<CheckReport, Error> {
     if let Some(r) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return Ok(r);
     }
@@ -251,16 +250,10 @@ fn check_now(request: &UpdatesRequest) -> Result<CheckReport, Error> {
     if let Some(p) = packs.as_ref().filter(|p| p.enabled()) {
         providers.push(p);
     }
-    // kiln.nexus, in the builds that install mod updates
-    #[cfg(feature = "mod-updates")]
-    let connections = super::site::Connections::new(false);
-    #[cfg(feature = "mod-updates")]
-    let site = connections.as_ref().map(|c| c.site(&dirs));
-    #[cfg(feature = "mod-updates")]
-    if let Some(s) = &site {
-        providers.push(s);
+    match crate::program::get().mod_updates {
+        Some(u) => u.check(&dirs, &providers, request),
+        None => run(&dirs, &providers, request, kiln_manage::util::now_unix()),
     }
-    run(&dirs, &providers, request, kiln_manage::util::now_unix())
 }
 
 /// The player's Install of an update a Crucible pack offers for a mod with no source of its own (a task; result

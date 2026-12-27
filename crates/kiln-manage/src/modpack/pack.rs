@@ -214,7 +214,8 @@ impl PackMod {
 
 /// The version and name the pack recorded for each of `mods`: an entry whose files name neither (an add-on,
 /// crate::addons) gets them, so it is the entry the pack's profile names.
-pub(crate) fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
+#[doc(hidden)]
+pub fn entry_hints<'a>(mods: impl Iterator<Item = &'a PackMod>) -> crate::library::ImportHints {
     crate::library::ImportHints { entries: mods.map(|m| (m.library_ref(), m.name.clone())).collect(), ..Default::default() }
 }
 
@@ -2210,7 +2211,7 @@ fn managed_key(kind: ModKind, id: &str) -> String {
 }
 
 /// What a modpack brings to one profile, read once for all of its mods. Empty: the profile is no pack's.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Default)]
 pub struct Pins {
     pack: String,
@@ -2220,7 +2221,6 @@ pub struct Pins {
     managed: BTreeSet<String>,
 }
 
-#[cfg(feature = "mod-updates")]
 impl Pins {
     pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
         // (a server stands in an update's plan as `@server.<id>`, no profile's id: it has no pack of its own)
@@ -2248,7 +2248,7 @@ impl Pins {
 
 /// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives
 /// it back to the pack, whose next update puts the pack's version in again.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 pub fn set_managed(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str, managed: bool) -> Result<()> {
     let _lock = crate::quick::hold(dirs)?;
     let mut inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
@@ -3570,10 +3570,6 @@ pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> boo
     let now = crate::profile::get(dirs, pid)?;
     let before: Profile = crate::util::read_json(&undo.join(crate::profile::META))?
         .ok_or_else(|| Error::not_found(format!("{}: no profile copy", undo.display())))?;
-    // (a build without the update engine takes nothing as taken down)
-    #[cfg(not(feature = "mod-updates"))]
-    let _ = (&now, &before, down);
-    #[cfg(feature = "mod-updates")]
     for kind in ModKind::ALL {
         for m in before.mods.list(kind) {
             // (what the profile has already stays as it is)
@@ -3581,8 +3577,9 @@ pub fn undo_unless(dirs: &DataDirs, pid: &str, down: &dyn Fn(&LibraryRef) -> boo
                 continue;
             }
             let to = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-            crate::updates::before::not_down(down, &to, &crate::updates::apply::name_of(dirs, &to),
-                "Update the pack, or remove the mod.")?;
+            let name = crate::library::record(dirs, &to).ok().and_then(|x| x.name)
+                .map(|n| crate::util::one_line(&n, 100)).filter(|n| !n.is_empty()).unwrap_or_else(|| to.id.clone());
+            crate::updates::not_down(down, &to, &name, "Update the pack, or remove the mod.")?;
         }
     }
     backup_active(dirs, pid, "before undoing a pack update")?;

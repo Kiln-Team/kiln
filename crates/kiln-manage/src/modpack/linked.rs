@@ -32,6 +32,9 @@ pub struct Need<'a> {
 
 /// Where linked mods come from. `pack` is the pack's name, for messages.
 pub trait LinkedSource {
+    /// Explain this source's refusal to the player.
+    fn plain<'a>(&self, why: &'a str) -> &'a str { why }
+
     /// Looks all of them up; nothing is downloaded. -> each that can't be had, by kind and id, with why as a word
     /// ([`plain`]). An error: nothing could be found out, so nothing is installed. `canceled` is asked between two
     /// look-ups (`ErrorCode::Canceled` then).
@@ -144,32 +147,19 @@ pub struct LinkedPage {
 
 /// A source's word for why a mod can't be had, as a part of an English sentence (the launcher has its own words for
 /// each).
-#[cfg(feature = "catalog")]
 pub fn plain(why: &str) -> &str {
-    match why {
-        "taken-down" => "it was taken down",
-        "harmful" => "it may be harmful",
-        "withdrawn" => "its author withdrew it",
-        "on-hold" => "it is on hold",
-        "gone" => "it isn't there any more",
-        "other-file" => "its file isn't the one the pack names",
-        other => other,
-    }
-}
-
-/// A build without the site has no source that gives such a word, and carries none of its sentences.
-#[cfg(not(feature = "catalog"))]
-pub fn plain(why: &str) -> &str {
-    why
+    current().map_or(why, |source| source.plain(why))
 }
 
 /// What a pack or a page says, for a message or a window: one line, not too long, without marks that change the words
 /// around it. Whoever made the pack chose it.
-pub(crate) fn said(text: &str) -> String {
+#[doc(hidden)]
+pub fn said(text: &str) -> String {
     crate::util::one_line(text, 80)
 }
 
-pub(crate) fn name_of(m: &PackMod) -> String {
+#[doc(hidden)]
+pub fn name_of(m: &PackMod) -> String {
     m.name.as_deref().map(said).filter(|n| !n.is_empty()).unwrap_or_else(|| said(&m.id))
 }
 
@@ -326,12 +316,14 @@ fn get(dirs: &DataDirs, ix: &PackIndex, needs: &[Need], missing: &[Need], progre
 }
 
 /// What the linked mods unpack to, together, is more than a pack may unpack to.
-pub(crate) fn unpacks_to_too_much() -> Error {
+#[doc(hidden)]
+pub fn unpacks_to_too_much() -> Error {
     Error::new(ErrorCode::Refused, format!("The mods this pack links to unpack to more than Kiln allows ({} GiB). Nothing was installed.", MAX_EXPANDED >> 30))
 }
 
 /// What a Library entry takes on the disk (0 for one that isn't there).
-pub(crate) fn unpacked(dirs: &DataDirs, r: &LibraryRef) -> u64 {
+#[doc(hidden)]
+pub fn unpacked(dirs: &DataDirs, r: &LibraryRef) -> u64 {
     crate::library::path_of(dirs, r).map(|at| size_of(&at)).unwrap_or(0)
 }
 

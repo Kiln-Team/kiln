@@ -4,7 +4,7 @@
 // file with its review engine on. A version is published the way an author does it (API token, presigned upload,
 // publish); only the checks' verdicts come from the service's testkit, and they describe the file that was uploaded.
 // A small proxy in front of the service and the CDN writes down what the launcher asked for and can refuse or cut one
-// answer. Then the ignored tests commands::site::e2e run, one process and one empty data folder per scenario, and drive
+// answer. Then the ignored tests site::e2e run, one process and one empty data folder per scenario, and drive
 // the site through the control server below.
 //
 //   node launcher/scripts/site-e2e.mjs --crucible <the service's folder> [--only s01,s05]      (from the repo root)
@@ -542,14 +542,14 @@ const run = (command, args, options) => new Promise((resolve) => {
   c.on('error', (e) => resolve({ code: 1, out: String(e), stdout }));
 });
 say('building the launcher\'s tests');
-const built = await run('cargo', ['test', '--locked', '--no-fail-fast', '-p', 'kiln-launcher-lib', '--features', 'mod-updates,runtime-fetch,sfi', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
+const built = await run('cargo', ['test', '--locked', '--no-fail-fast', '-p', 'kiln-launcher-update', '--features', 'kiln-launcher-lib/sfi', '--lib', '--no-run', '--message-format=json'], { cwd: repo, env: process.env });
 let binary = null;
 const errors = [];
 for (const line of built.stdout.split('\n')) {
   if (!line.startsWith('{')) continue;
   const msg = JSON.parse(line);
   // (the library's crate type is rlib, so its kind is not "lib": found by its name)
-  if (msg.reason === 'compiler-artifact' && msg.executable && msg.profile?.test && msg.target.name === 'kiln_launcher_lib') binary = msg.executable;
+  if (msg.reason === 'compiler-artifact' && msg.executable && msg.profile?.test && msg.target.name === 'kiln_launcher_update') binary = msg.executable;
   if (msg.reason === 'compiler-message' && msg.message.level === 'error') errors.push(msg.message.rendered);
 }
 if (built.code !== 0 || !binary) {
@@ -558,7 +558,7 @@ if (built.code !== 0 || !binary) {
 }
 say('built');
 const listed = await run(binary, ['--list', '--ignored'], { cwd: path.join(repo, 'launcher', 'src-tauri') });
-const tests = [...listed.out.matchAll(/^(commands::site::e2e::(?:[a-z_]+::)?(s\d\d)[a-z0-9_]*): test$/gm)].map((x) => ({ name: x[1], scenario: x[2] }))
+const tests = [...listed.out.matchAll(/^(site::e2e::(?:[a-z_]+::)?(s\d\d)[a-z0-9_]*): test$/gm)].map((x) => ({ name: x[1], scenario: x[2] }))
   .filter((t) => !only.length || only.includes(t.scenario)).sort((a, b) => a.scenario.localeCompare(b.scenario) || a.name.localeCompare(b.name));
 if (!tests.length) { console.error('no end-to-end test found'); process.exit(1); }
 const results = [];
