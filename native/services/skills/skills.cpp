@@ -18,6 +18,7 @@
 //    guard then repairs the joining character's list by the game's own join-check rules (save_repair.h) instead of letting the
 //    game reset the whole tree.
 //  - Every game call and memory read is SEH-guarded; a fault turns that part off (logged).
+#include "../owner_retire.h"
 #include "kiln_mod_files.hpp"
 #include <windows.h>
 
@@ -2364,11 +2365,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    kiln::retire::attach(api, owner, [](KilnOwner retired, void*) {
+        kiln::retire::mark(retired);
+        canvas::retire(retired);
+    });
     gf::bind_from(api);
     info->id = kstr(KILN_SKILLS_SERVICE);
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
     info->on_unload = [](void*) {
+        kiln::retire::shut_down();
         look::shutdown_labels();
         purchase_burst::shutdown();  // KR-G3ZC: Kiln's two bytes back while they still read what Kiln wrote
     };
