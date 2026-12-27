@@ -171,9 +171,15 @@ fn home() -> Home {
     let at = std::env::var("KILN_DATA_DIR").expect("run by launcher/scripts/site-e2e.mjs: never the player's data");
     // a test run keeps to a scratch folder of its own (folder.rs); this one takes the script's, and only the script's
     assert!(PathBuf::from(&at).starts_with(std::env::temp_dir()) && at.contains("kiln-site-e2e-"), "not the script's folder: {at}");
-    crate::launcher(); // register the same providers and hooks as the direct program
+    let program = crate::launcher();
+    // The library is a dependency here. Just like a real start, it holds commands until the snapshot gate opens.
+    let folder = kiln_launcher_lib::folder::current();
+    let root = &folder.located().expect("site test folder").dirs.root;
+    assert_eq!(root, &PathBuf::from(&at));
+    let channel = if program.version.contains('-') { "dev" } else { "stable" };
+    kiln_launcher_lib::snapshot::startup::start(root, program.version, channel, program.beta()).expect("launcher startup");
     let d = kiln_launcher_lib::state::dirs().expect("data folder");
-    assert_eq!(d.root, PathBuf::from(&at));
+    assert_eq!(&d.root, root);
     if let Some(game) = game::known(&d).unwrap().into_iter().next() {
         let pid = profile::list(&d).unwrap().into_iter().next().expect("the first run's profile").id;
         return Home { d, game, pid };
