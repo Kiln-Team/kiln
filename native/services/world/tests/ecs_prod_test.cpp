@@ -13,10 +13,12 @@
 
 #include "kiln_api.h"
 #include "services/kiln_hooks.h"
+#include "../../owner_retire.h"
 #include "../world_internal.h"
 #include "../wraps.h"
 
 namespace kw {
+void writes_owner_retire(KilnOwner) {}
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout L{};
@@ -91,6 +93,7 @@ int main() {
               kw::t_ecs_write_subscribe(other, &on_event, nullptr, &kept) == KILN_OK && kept != 0 && kept != failed,
           "a subscription before on_ready is taken");
     if (g_observer) g_observer(plugin, g_observer_user);  // the plugin's kiln_plugin_main failed: the core revoked it
+    check(kiln::retire::gone(plugin) && !kiln::retire::gone(other), "the observer closes the retired owner's programs and tracked writes");
     kw::ecs_prod_ready();  // on_ready
     check(g_observers == 1, "the observer is subscribed once");
     KilnHandle again = 0;
