@@ -1683,6 +1683,36 @@ mod reader_tests {
     }
 
     #[test]
+    fn an_exact_download_on_a_full_drive_rolls_back_only_its_new_entries() {
+        use crate::{library, paths::DataDirs, fetch::with_free_space_for_tests, task::NoProgress};
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-exact-download").unwrap();
+        let dirs = DataDirs::at(t.path().join("data"));
+        let files = t.path().join("download");
+        std::fs::create_dir(&files).unwrap();
+        for (id, n) in [("alpha", 1), ("beta", 1), ("gamma", 1 << 20)] {
+            let manifest = format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}}"#);
+            let bytes: Vec<u8> = (0..n).map(|i| (i as u32).wrapping_mul(2654435761).rotate_left(i as u32 % 31) as u8).collect();
+            pack(&files.join(format!("{id}.kiln")), &[("kiln.mod.json", manifest.as_bytes()), ("M.dll", &bytes)]);
+        }
+        let old = library::import(&dirs, &[files.join("alpha.kiln")], &mut NoProgress).unwrap().imported;
+        assert_eq!(old.len(), 1);
+        let free = crate::data_folder::needed_bytes(65536, 5, 4096);
+        let mut seen = false;
+        let err = with_free_space_for_tests(Some(free), || library::import_download(&dirs, &files, &mut |_, msg: &str| {
+            if msg.starts_with("importing ") && msg.ends_with("gamma.kiln") {
+                seen = library::list(&dirs, None).unwrap().iter().any(|m| m.id == "beta");
+            }
+        })).unwrap_err();
+        assert!(seen, "the second mod entered the Library before the third failed");
+        assert!(crate::quick::is_disk_space_error(&err), "{err:?}");
+        assert_eq!(library::list(&dirs, None).unwrap().len(), 1);
+        assert!(library::path_of(&dirs, &old[0]).unwrap().exists());
+        assert!(!library::importing_exact());
+        let retry = library::import_download(&dirs, &files, &mut NoProgress).unwrap();
+        assert_eq!((retry.imported.len(), retry.existing), (2, old));
+    }
+
+    #[test]
     fn mixed_import_canceled_at_item_start_does_not_publish_it() {
         use crate::{library, paths::DataDirs, task::Progress};
         struct Cancel(bool);

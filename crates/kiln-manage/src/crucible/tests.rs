@@ -456,6 +456,10 @@ fn an_upload_plan_that_does_not_cover_the_file_sends_nothing() {
 
 #[test]
 fn share_receive_update_and_undo() {
+    crate::quick::deadline::run(shared_pack_update_and_undo);
+}
+
+fn shared_pack_update_and_undo() {
     let t = tmp("flow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1525,6 +1529,10 @@ fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
 /// on, and Play finds nothing left to do.
 #[test]
 fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
+    crate::quick::deadline::run(immediate_thin_update);
+}
+
+fn immediate_thin_update() {
     let t = tmp("upnow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1576,6 +1584,10 @@ impl Progress for Stages {
 /// Play applies it without downloading anything; while the game still runs it is refused.
 #[test]
 fn an_update_while_the_game_runs_waits_and_the_next_play_applies_it() {
+    crate::quick::deadline::run(queued_thin_update);
+}
+
+fn queued_thin_update() {
     let t = tmp("upqueue");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);

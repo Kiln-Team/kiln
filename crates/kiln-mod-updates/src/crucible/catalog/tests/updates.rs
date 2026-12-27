@@ -23,6 +23,10 @@ pub fn lamp(tag: &str) -> (World, String) {
 
 #[test]
 fn an_update_is_found_installed_counted_and_undone() {
+    crate::quick::deadline::run(site_update_and_undo);
+}
+
+fn site_update_and_undo() {
     let (mut w, _) = lamp("site-update");
     let s = w.status("lamp");
     assert_eq!((s.state, s.page_url.as_deref()), (UpdateState::Current, Some("https://kiln.nexus/mods/lamp")));
@@ -225,6 +229,10 @@ pub fn pass(w: &World) -> auto::Report {
 
 #[test]
 fn a_release_a_day_old_installs_itself() {
+    crate::quick::deadline::run(automatic_site_update);
+}
+
+fn automatic_site_update() {
     let (mut w, _) = lamp("site-auto");
     w.automatic("lamp");
 
@@ -392,6 +400,10 @@ fn a_version_pulled_while_it_waits_for_the_game_does_not_go_in() {
 
 #[test]
 fn a_waiting_update_goes_in_when_the_game_closes_even_offline() {
+    crate::quick::deadline::run(queued_site_update);
+}
+
+fn queued_site_update() {
     let (mut w, _) = lamp("site-waiting-offline");
     w.publish(new("lamp", "1.1.0", &["lamp"]));
     let plan = w.plan(&["lamp"]);

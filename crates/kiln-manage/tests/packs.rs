@@ -17,6 +17,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+#[path = "../src/quick/deadline.rs"]
+mod deadline;
+
 struct Tmp(PathBuf);
 impl Drop for Tmp {
     fn drop(&mut self) {
@@ -1374,6 +1377,8 @@ struct Shelf {
     /// Taken down between the look and the switch.
     pulled: Cell<bool>,
     asked: RefCell<Vec<String>>,
+    /// This provider takes the lock itself when told that an update is complete.
+    on_installed: Option<DataDirs>,
 }
 
 impl Shelf {
@@ -1411,6 +1416,9 @@ impl LinkedSource for Shelf {
         Ok(())
     }
     fn installed(&self, mods: &[&pack::PackMod]) {
+        if let Some(dirs) = &self.on_installed {
+            let _held = kiln_manage::quick::hold(dirs).unwrap();
+        }
         self.note("installed", mods.iter().map(|m| m.id.clone()));
     }
     fn check_entries(&self, _: &[LibraryRef]) -> kiln_manage::Result<()> {
@@ -1645,9 +1653,7 @@ fn an_optional_linked_mod_that_is_off_is_not_fetched_and_one_that_is_gone_can_be
     assert!(!done.instance.optional["beta"]);
 }
 
-#[test]
-fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
-    let l = linked_packs("linked-update");
+fn linked_update(l: &Linked) -> (PathBuf, PathBuf) {
     // version 2.0.0 of the pack has a new alpha, linked
     let v2 = kiln_mod(&l.t.0, "alpha", "1.1.0");
     let refs = import(&l.creator, std::slice::from_ref(&v2));
@@ -1657,7 +1663,44 @@ fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
     let two_full = pack::build(&l.creator, &request(&l.pid, &l.t.0, "2.0.0"), &l.t.0.join("out2"), &mut NoProgress).unwrap().file;
     let two = l.t.0.join("two.kilnpack");
     pointed_copy(&two_full, &two, &["alpha"]);
+    (v2, two)
+}
 
+#[test]
+fn a_linked_update_releases_the_lock_before_notifying_and_undo_checks_the_locked_copy() {
+    deadline::run(|| {
+        let l = linked_packs("linked-lock");
+        let (v2, two) = linked_update(&l);
+        let dirs = l.friend("friend");
+        let pid = pack::install(&dirs, None, &ask(&l.built, None), &mut NoProgress).unwrap().profile.id;
+        let shelf = Rc::new(Shelf {
+            files: [("alpha".to_string(), v2)].into(), on_installed: Some(dirs.clone()), ..Default::default()
+        });
+        let result = with(&shelf, || pack::update_now(&dirs, &update_of(&pid, &two), &mut |_| Ok(false), &mut NoProgress)).unwrap();
+        assert_eq!(result.updated.unwrap().instance.version, "2.0.0");
+        assert_eq!(shelf.asked(), ["look alpha", "fetch alpha", "again alpha", "installed alpha"]);
+        let checked = Cell::new(false);
+        let refused = pack::undo_unless(&dirs, &pid, &|r| {
+            assert!(kiln_manage::quick::try_hold(&dirs).unwrap().is_none());
+            checked.set(true);
+            r.id == "alpha"
+        });
+        assert!(checked.get() && refused.is_err());
+        assert_eq!(pack::instance(&dirs, &pid).unwrap().unwrap().version, "2.0.0");
+        pack::undo_unless(&dirs, &pid, &|_| false).unwrap();
+        assert_eq!(pack::instance(&dirs, &pid).unwrap().unwrap().version, "1.0.0");
+        assert!(kiln_manage::quick::try_hold(&dirs).unwrap().is_some());
+    });
+}
+
+#[test]
+fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
+    deadline::run(queued_linked_update);
+}
+
+fn queued_linked_update() {
+    let l = linked_packs("linked-update");
+    let (v2, two) = linked_update(&l);
     let dirs = l.friend("friend");
     let ip = pack::install(&dirs, None, &ask(&l.built, None), &mut NoProgress).unwrap().profile.id;
     let version = |dirs: &DataDirs| pack::instance(dirs, &ip).unwrap().unwrap().version;
@@ -1698,6 +1741,10 @@ fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
 
 #[test]
 fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
+    deadline::run(linked_server_install_and_repair);
+}
+
+fn linked_server_install_and_repair() {
     let l = linked_packs("linked-gone");
     let gone = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
     let mut req = server_ask(&l.both);

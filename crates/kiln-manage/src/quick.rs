@@ -312,6 +312,10 @@ pub(crate) fn lock(dirs: &DataDirs) -> Result<QuickLock> {
     Ok(QuickLock(crate::util::LockedFile(f), asked))
 }
 
+#[cfg(any(test, feature = "test-version"))]
+#[doc(hidden)]
+pub mod deadline;
+
 /// The quick flow's lock ([`hold`], [`try_hold`]), released when dropped.
 #[derive(Debug)]
 pub struct QuickLock(#[allow(dead_code)] crate::util::LockedFile, #[allow(dead_code)] crate::give_way::Asked);

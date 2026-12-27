@@ -378,6 +378,10 @@ fn a_file_that_stops_halfway_or_unpacks_to_too_much_leaves_nothing() {
 
 #[test]
 fn a_pack_dropped_on_a_server_goes_on_without_an_optional_mod_that_is_gone() {
+    crate::quick::deadline::run(linked_server_drop);
+}
+
+fn linked_server_drop() {
     let mut w = world("packs-dropped");
     let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
     let kit = publish(&mut w, "kit", "2.0.0", &["axe"]);

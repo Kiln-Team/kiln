@@ -415,6 +415,10 @@ fn waits(report: &Report, rule: Rule) -> bool {
 
 #[test]
 fn a_server_updates_itself_from_the_site_only_when_every_rule_allows() {
+    crate::quick::deadline::run(automatic_server_update);
+}
+
+fn automatic_server_update() {
     let mut w = world("server-auto");
     let to = with_kiln(&w);
     let folder = to.dir.clone().unwrap();
