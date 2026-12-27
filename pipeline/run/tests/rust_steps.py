@@ -115,6 +115,7 @@ PLANTS = {
 }
 # what no program holds: nothing runs again
 NOTHING = ("crates/kiln-manage/tests/a.rs", "crates/kiln-mod-updates/tests/a.rs", "crates/kiln-runtime-fetch/tests/a.rs",
+           "launcher/scripts/catalog-off-programs.test.ts", "launcher/scripts/site-e2e.mjs",
            "schema/tests/a.mjs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
            "tools/kfc/tests/a.py", "launcher/src-tauri/nsis/hooks.nsh", "launcher/src-tauri/linux/kiln-launcher.desktop.hbs", "native/core/src/a.cpp", "managed/Kiln.Host/Program.cs", "README.md")
 

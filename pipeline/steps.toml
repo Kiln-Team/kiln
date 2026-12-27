@@ -412,9 +412,9 @@ why     = "the packages of the launcher's pages"
 [step.launcher-web]
 run     = "pipeline/run/launcher-web.sh"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "launcher/**", "!launcher/src-tauri/**",
-           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/*.test.ts", "tools/release/lib/release.py",
+           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/*.test.*", "!launcher/scripts/*.mjs",
            # what the pages show from elsewhere: the logo, the credits, the examples of the preview without a launcher
-           "branding/logo/*.svg", "CREDITS.md", "schema/examples/*.json", "schema/registry/ids.lock.json"]
+           "branding/logo/*.svg", "CREDITS.md", "tools/release/lib/release.py", "schema/examples/*.json", "schema/registry/ids.lock.json"]
 deps    = ["fetch-launcher-bun"]
 kind    = "build"
 out     = ["direct/**", "nexus/**"]
