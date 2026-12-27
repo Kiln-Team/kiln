@@ -614,7 +614,8 @@ impl Site<'_> {
             }
         }
         let found: Vec<(ModKind, &str)> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
-        if !report.skipped.is_empty() || !record.holds_exactly(&found) {
+        // (what the import left out besides them, an engine's loader for one, is none of the mods: the site's check says so too)
+        if !record.holds_exactly(&found) {
             // nothing of it stays: with the site's id for a file that states none, it would look like this mod
             for r in &report.imported {
                 let _ = crate::library::remove(ctx.dirs, r, false);

@@ -358,6 +358,14 @@ fn a_download_of_several_mods_goes_in_as_one_and_undo_puts_it_all_back() {
 }
 
 #[test]
+fn a_part_that_the_import_leaves_out_does_not_stop_the_update() {
+    let (mut w, _) = lamp("site-left-out");
+    w.publish(New { left_out: true, ..new("lamp", "1.1.0", &["lamp"]) });
+    updated(&w.update(&w.plan(&["lamp"])));
+    assert_eq!(w.mods(), ["lamp 1.1.0"]);
+}
+
+#[test]
 fn a_crash_at_any_step_leaves_the_old_mods_or_the_new_ones() {
     for step in Step::ALL {
         let w = wild(&format!("site-crash-{step:?}").to_lowercase());

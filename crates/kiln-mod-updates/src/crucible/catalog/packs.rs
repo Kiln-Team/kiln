@@ -451,7 +451,7 @@ fn import_checked(dirs: &DataDirs, pack_name: &str, record: &Record, needs_of: &
     let refs = || new.iter().chain(&had);
     let found: Vec<(ModKind, &str)> = refs().map(|r| (r.kind, r.id.as_str())).collect();
     let wrong = needs_of.iter().find(|n| !refs().any(|r| is_entry(dirs, r, n.m))).map(|n| n.m)
-        .or_else(|| (!report.skipped.is_empty() || !record.holds_exactly(&found)).then_some(needs_of[0].m));
+        .or_else(|| (!record.holds_exactly(&found)).then_some(needs_of[0].m));
     if let Some(m) = wrong {
         drop_all(dirs, &new);
         return Err(Error::new(ErrorCode::Refused, format!(

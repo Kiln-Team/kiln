@@ -66,15 +66,17 @@ pub struct New<'a> {
     pub kiln: Option<&'a str>,
     /// The record leaves that out (the list never has it).
     pub unsaid: bool,
+    /// The file has one more folder, which Kiln cannot use and leaves out.
+    pub left_out: bool,
 }
 
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
 /// what the first one's manifest says it needs, each in the versions it names.
-fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str) -> Vec<u8> {
+fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
@@ -92,6 +94,10 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
             w.start_file(format!("{id}/{name}"), o).unwrap();
             w.write_all(&data).unwrap();
         }
+    }
+    if left_out {
+        w.start_file("old/kiln.mod.json", o).unwrap();
+        w.write_all(b"not a manifest").unwrap();
     }
     w.finish().unwrap();
     out.into_inner()
@@ -238,7 +244,7 @@ impl World {
         let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, "*")).chain(v.kiln.map(|range| ("kiln", range))).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
-            None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side),
+            None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side, v.left_out),
         };
         let sha = crate::hash::sha256_hex(&zip);
         let size = zip.len() as u64;
@@ -385,7 +391,7 @@ impl World {
     /// `depends`: what the first mod says it needs.
     pub fn from_file_that_needs(&self, mods: &[&str], version: &str, salt: &str, depends: &[&str]) -> Vec<LibraryRef> {
         let path = self.b.dirs.root.parent().unwrap().join(format!("file-{}-{version}-{salt}.zip", mods[0]));
-        std::fs::write(&path, zip_of(mods, version, salt, &[], &depends.iter().map(|d| (*d, "*")).collect::<Vec<_>>(), "both")).unwrap();
+        std::fs::write(&path, zip_of(mods, version, salt, &[], &depends.iter().map(|d| (*d, "*")).collect::<Vec<_>>(), "both", false)).unwrap();
         let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
         let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
         for r in &refs {

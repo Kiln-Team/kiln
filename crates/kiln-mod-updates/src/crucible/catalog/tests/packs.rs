@@ -43,7 +43,7 @@ impl Connect for Fake {
 /// A published version and what a pack made from its file names.
 struct Published {
     mv: String,
-    project: &'static str,
+    project: String,
     mods: Vec<LibraryRef>,
     sha256: String,
     size: u64,
@@ -51,14 +51,20 @@ struct Published {
 
 /// Publishes `project` `version` holding `mods`; its file as a maker's Library took it.
 fn publish(w: &mut World, project: &'static str, version: &str, mods: &'static [&'static str]) -> Published {
-    let mv = w.publish(new(project, version, mods));
+    publish_as(w, new(project, version, mods), mods).0
+}
+
+/// (the version, how many parts of its file the maker's Library left out)
+fn publish_as(w: &mut World, v: New, mods: &'static [&'static str]) -> (Published, usize) {
+    let (project, version) = (v.project.to_string(), v.version.to_string());
+    let mv = w.publish(v);
     let client = w.b.client();
     let record = client.record(&Want { id: &mv, project: None, exact: true }).unwrap();
     let file = client.download(&record, 0, &mut NoProgress).unwrap();
     let maker = DataDirs::at(w.b.dirs.root.parent().unwrap().join(format!("maker-{project}-{version}")));
     let done = library::import(&maker, &[file], &mut NoProgress).unwrap();
     let mods = mods.iter().map(|m| done.imported.iter().find(|r| r.id == *m).unwrap().clone()).collect();
-    Published { mv, project, mods, sha256: record.primary().sha256.clone(), size: record.primary().size }
+    (Published { mv, project, mods, sha256: record.primary().sha256.clone(), size: record.primary().size }, done.skipped.len())
 }
 
 /// The entry of one of a published version's mods, as a pack writes it.
@@ -102,6 +108,17 @@ fn downloads(w: &World) -> usize {
 
 fn empty(dirs: &DataDirs) -> bool {
     library::list(dirs, None).unwrap().is_empty() && pack::instances(dirs).unwrap().is_empty()
+}
+
+#[test]
+fn a_pack_takes_a_linked_file_with_a_part_that_the_import_leaves_out() {
+    let mut w = world("pack-left-out");
+    let (lamps, left_out) = publish_as(&mut w, New { left_out: true, ..new("lamps", "1.0.0", &["lamps"]) }, &["lamps"]);
+    assert_eq!(left_out, 1);
+    let dirs = player(&w, "l");
+    let file = pack_of(&w, "left-out", vec![entry(&lamps, &lamps.mods[0])]);
+    install(&source(&w, &dirs), &dirs, &file).unwrap();
+    assert_eq!(library::list(&dirs, None).unwrap().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["lamps"]);
 }
 
 #[test]
