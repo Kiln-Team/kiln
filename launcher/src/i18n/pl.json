@@ -6142,7 +6142,7 @@
       "mcpToken": "Trzymany w pliku, który tylko ty możesz czytać. Odnów: stary token od razu przestaje działać.",
       "mcpConnect": "Kopiuje konfigurację do wklejenia. Asystent uruchamia Kiln Launcher z --mcp, który łączy się z tym otwartym launcherem.",
       "tabs": "Wybierz, które strony mają kartę. Ukryta strona nadal otwiera się z linków.",
-      "tabsMore": "Profile, Katalog, Środowisko, Konflikty i Społeczność są na początku ukryte. Karta ukrytej strony pokazuje się, gdy ta strona jest otwarta, a karta Społeczności wraca, gdy wsparcie Kiln ma dla Ciebie nową odpowiedź. Aktualizacje launchera zachowują wybrane karty."
+      "tabsMore": "Tutaj możesz pokazywać i ukrywać karty. Ukryte karty pojawiają się, gdy z nich korzystasz. Karta Społeczność pojawia się też, gdy wsparcie Kiln odpowiada. Aktualizacje launchera zachowują wybrane karty."
     },
     "tag": {
       "nextStart": "następny start",
@@ -7612,7 +7612,7 @@
       "modPage": "Numer strony moda",
       "modPageHint": "Liczba w nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "Id pliku",
-      "fileIdHint": "Id pliku, którego wersje są śledzone. Sprawdzane z twoim logowaniem do Nexus Mods, dla modów zainstalowanych z Katalogu."
+      "fileIdHint": "Wpisz id pliku, który ma być śledzony na Nexus Mods. Kiln sprawdza aktualizacje przy użyciu twojego logowania do Nexus Mods."
     },
     "notFound": {
       "title": "Tu nic nie ma",
