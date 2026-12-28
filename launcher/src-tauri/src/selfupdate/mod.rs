@@ -169,11 +169,12 @@ impl ModUpdates for DirectUpdate {
     }
 
     fn commands(&self) -> &'static [&'static str] {
-        mod_updates::COMMANDS
+        static ALL: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| [mod_updates::COMMANDS, browse::COMMANDS].concat());
+        &ALL
     }
 
     fn invoke(&self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
-        mod_updates::invoke(invoke)
+        if browse::COMMANDS.contains(&invoke.message.command()) { browse::invoke(invoke) } else { mod_updates::invoke(invoke) }
     }
 }
 

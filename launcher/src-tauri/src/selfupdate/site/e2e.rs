@@ -4,7 +4,7 @@
 //! with stand-in files: nothing is started. `note ...` lines are what the run shows.
 
 use super::{Connections, LATER_MS};
-use crate::{mod_install, mod_updates};
+use crate::{browse, mod_install, mod_updates};
 use kiln_launcher_lib::commands::updates;
 use kiln_manage::bundle;
 use kiln_manage::game::{self, GameInstall, GameKind, PathMode, Platform};
@@ -1079,4 +1079,174 @@ fn s13_a_mod_that_asks_for_a_newer_kiln_stays_out() {
     assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
     let (_, view) = h.window(link);
     assert_eq!((&view["row"], &view["needsKiln"]), (&json!("needs-kiln"), &json!(newer)), "from then on the window says it: {view}");
+}
+
+// ---- 14 -----------------------------------------------------------------------------------------------------------------
+
+/// What a read answered; it must be the site's word of now.
+fn data(answer: kiln_manage::Result<Value>) -> Value {
+    let v = answer.unwrap();
+    assert!(v["state"] == "ok" && v["asOf"].is_null() && v["trouble"].is_null(), "{v}");
+    v["data"].clone()
+}
+
+/// A card's button, and how its task ended. -> (what the press came to, the task's result, the bytes told)
+fn press_card(h: &Home, project: &str, target: mod_install::Target, stay: bool) -> (Value, Value, Vec<u64>) {
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = told.clone();
+    let sink = kiln_launcher_lib::commands::app::Sink::Fn(std::sync::Arc::new(move |event: &str, v: Value| {
+        if event == "kiln://mod-browse-bytes" {
+            keep.lock().unwrap().push(v["done"].as_u64().unwrap());
+        }
+    }));
+    let going = browse::press(&sink, &h.d, project, None, stay, target, h.gid()).unwrap();
+    let going = serde_json::to_value(going).unwrap();
+    let Some(task) = going["task"].as_str().map(str::to_string) else { return (going, Value::Null, Vec::new()) };
+    let done = (0..600).find_map(|_| {
+        let t = serde_json::to_value(wait(kiln_launcher_lib::commands::app::task_get(task.clone())).unwrap()).unwrap();
+        if t["finished"].is_null() { std::thread::sleep(Duration::from_millis(100)); None } else { Some(t) }
+    }).expect("the task ends");
+    assert!(done["error"].is_null(), "{done}");
+    let bytes = told.lock().unwrap().clone();
+    (going, done["result"].clone(), bytes)
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s14_the_catalog_is_searched_opened_and_installed_from() {
+    let h = home();
+    let first = publish_spec(json!({ "slug": "oil-lamps", "title": "Oil Lamps", "version": "1.0.0", "mods": [{ "id": "oil-lamps", "big": 3_000_000 }] }));
+    publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "1.0.0", "mods": [{ "id": "wall-lantern" }] }));
+    publish_spec(json!({ "slug": "later-lamps", "title": "Later Lamps", "version": "1.0.0", "api": "99.0", "mods": [{ "id": "later-lamps" }] }));
+    let me = || mod_install::Target::Profile { id: h.pid.clone() };
+    let search = |q: Value| data(wait(browse::mod_browse_search(serde_json::from_value(q).unwrap(), Some(me()), h.gid(), None)));
+    let slugs = |v: &Value| { let mut s: Vec<String> = v["mods"].as_array().unwrap().iter().map(|m| m["slug"].as_str().unwrap().to_string()).collect(); s.sort(); s };
+
+    // nothing is asked before the first page asks
+    assert!(requests(0).0.is_empty(), "{:?}", requests(0).0);
+    assert_eq!(data(wait(browse::mod_browse_open())), json!({ "packs": true }));
+    let lists = data(wait(browse::mod_browse_lists()));
+    assert!(lists["kinds"].as_array().unwrap().len() >= 3 && lists["categories"].as_array().unwrap().len() >= 5, "{lists}");
+    let all = search(json!({}));
+    assert_eq!(slugs(&all), ["later-lamps", "oil-lamps", "wall-lantern"], "{all}");
+    let found = search(json!({ "q": "lantern", "sort": "relevance" }));
+    assert_eq!(slugs(&found), ["wall-lantern"], "{found}");
+    assert_eq!(slugs(&search(json!({ "q": "nothing like it" }))), Vec::<String>::new());
+    // "Works with my Kiln": the profile's own
+    let works = search(json!({ "works": true }));
+    assert_eq!((slugs(&works), &works["works"]["api"]), (vec!["oil-lamps".to_string(), "wall-lantern".into()], &json!(kiln_manage::profile::KILN_API)), "{works}");
+    let counts = data(wait(browse::mod_browse_facets(Default::default(), Some(me()), h.gid())));
+    assert_eq!(counts["kinds"].as_array().unwrap().iter().find(|k| k["id"] == "kiln").map(|k| &k["count"]), Some(&json!(3)), "{counts}");
+
+    // the project's page
+    let card = all["mods"].as_array().unwrap().iter().find(|m| m["slug"] == "oil-lamps").unwrap();
+    let project = card["id"].as_str().unwrap().to_string();
+    let page = data(wait(browse::mod_browse_project(project.clone())));
+    assert_eq!((&page["title"], &page["page"]), (&json!("Oil Lamps"), &json!("https://kiln.nexus/mods/oil-lamps")), "{page}");
+    let versions = data(wait(browse::mod_browse_versions(project.clone(), Some(me()), h.gid(), None)));
+    assert_eq!((&versions["versions"][0]["id"], &versions["versions"][0]["fit"]), (&json!(first.mv), &json!("compatible")), "{versions}");
+    let version = data(wait(browse::mod_browse_version(first.mv.clone())));
+    assert_eq!(version["changelog"], "Version 1.0.0.", "{version}");
+    let changes = data(wait(browse::mod_browse_changelogs(project.clone(), None)));
+    assert_eq!(changes["entries"][0]["changelog"], "Version 1.0.0.", "{changes}");
+
+    // the card before, one press, and the card after
+    data(wait(browse::mod_browse_check()));
+    let mark = |p: &str| wait(browse::mod_browse_marks(vec![p.to_string()], me(), h.gid())).unwrap()["marks"][p].clone();
+    assert_eq!((&mark(&project)["have"], &mark(&project)["offer"]["version"]), (&json!("none"), &json!("1.0.0")), "{}", mark(&project));
+    let since = self::mark();
+    let (going, result, bytes) = press_card(&h, &project, me(), false);
+    assert_eq!(going["state"], "going", "{going}");
+    assert_updated(&result, &going);
+    assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
+    assert!(bytes.len() >= 2 && bytes.windows(2).all(|w| w[0] < w[1]) && *bytes.last().unwrap() > 2_900_000, "{bytes:?}");
+    assert_eq!(wait_counted(since, 1).len(), 1, "counted once");
+    assert_eq!((&mark(&project)["have"], &mark(&project)["version"]), (&json!("installed"), &json!("1.0.0")), "{}", mark(&project));
+    assert_eq!(press_card(&h, &project, me(), false).0["state"], "have");
+    assert!(wait(browse::mod_browse_going()).unwrap().is_empty());
+    let pages = serde_json::to_value(wait(browse::mod_browse_pages(me())).unwrap()).unwrap();
+    assert_eq!(pages["kiln/oil-lamps"]["project"], json!(project), "{pages}");
+
+    // one that needs a newer Kiln opens the window
+    let later_lamps = all["mods"].as_array().unwrap().iter().find(|m| m["slug"] == "later-lamps").unwrap()["id"].as_str().unwrap().to_string();
+    let (ask, ..) = press_card(&h, &later_lamps, me(), false);
+    assert_eq!((&ask["state"], &ask["why"], &ask["link"]), (&json!("ask"), &json!("kiln"), &json!("kiln://crucible/mod/later-lamps")), "{ask}");
+    assert_eq!(h.mods(), ["oil-lamps 1.0.0"]);
+
+    // an update: the card says it, and this mod's window opens first, for a server and its players need the same version
+    publish("oil-lamps", "1.1.0");
+    later(11 * MINUTE);
+    data(wait(browse::mod_browse_check()));
+    let m = mark(&project);
+    assert_eq!((&m["update"], &m["offer"]["version"], &m["version"]), (&json!(true), &json!("1.1.0"), &json!("1.0.0")), "{m}");
+    let (ask, ..) = press_card(&h, &project, me(), false);
+    assert_eq!((&ask["state"], &ask["why"]), (&json!("ask"), &json!("players")), "{ask}");
+    h.install("oil-lamps");
+    let m = mark(&project);
+    assert_eq!((&m["update"], &m["version"]), (&json!(false), &json!("1.1.0")), "{m}");
+
+    // installed to stay on that version
+    let lantern = found["mods"][0]["id"].as_str().unwrap().to_string();
+    let (_, result, _) = press_card(&h, &lantern, me(), true);
+    assert_eq!(result["stays"], true, "{result}");
+    publish("wall-lantern", "1.1.0");
+    later(11 * MINUTE);
+    data(wait(browse::mod_browse_check()));
+    let m = mark(&lantern);
+    assert_eq!((&m["stays"], &m["update"], &m["version"]), (&json!(true), &json!(false), &json!("1.0.0")), "{m}");
+
+    // the site goes away: what it said stays readable, with its age, and nothing goes in
+    ctl("fault", json!({ "side": "api", "match": "/mods", "kind": "503", "times": 50 }));
+    let again = wait(browse::mod_browse_search(serde_json::from_value(json!({ "q": "lantern", "sort": "relevance" })).unwrap(), Some(me()), h.gid(), None)).unwrap();
+    assert_eq!(slugs(&again["data"]), ["wall-lantern"], "{again}");
+    ctl("clear", json!({}));
+    note("searched, opened, installed, marked and updated from the catalog");
+}
+
+// ---- 15 -----------------------------------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s15_a_modpack_is_found_opened_and_marked() {
+    use kiln_manage::crucible::publish::{self as site_publish, PublishRequest};
+    use kiln_manage::crucible::{self, Crucible};
+    use kiln_manage::modpack::studio::{self, Visibility};
+    let h = home();
+    publish("oil-lamps", "1.0.0");
+    h.install("oil-lamps");
+    let session = pack_links::session();
+    let st = pack_links::pack(&h, "Evening");
+    let st = pack_links::link(&h, &st, true);
+    let mut source = st.source.clone();
+    source.summary = Some("Lamps for a long evening.".into());
+    let st = studio::save(&h.d, &st.dir, source).unwrap();
+    let request = PublishRequest { version: "1.0.0".into(), visibility: Visibility::Public, attest: true, ..Default::default() };
+    let done = pack_links::with_crucible(&session, |c| kiln_launcher_lib::commands::pack::with_sources(&h.d, false,
+        || site_publish::publish(&h.d, c, &st.dir, &request, Some(&h.game), &mut NoProgress))).unwrap_or_else(|e| panic!("publish: {e:?}"));
+    note(format!("public {} needs {:?} status {}", done.public, done.needs, done.version.status));
+
+    // it is in the list once its files were looked at
+    let id = done.pack.id.clone();
+    let list = || wait(browse::mod_browse_packs(serde_json::from_value(json!({ "q": "evening" })).unwrap(), None)).unwrap();
+    let listed = list();
+    assert_eq!(listed["state"], "ok", "{listed}");
+    assert_eq!(listed["data"]["packs"][0]["id"], json!(id), "{listed}");
+    assert_eq!((&listed["data"]["packs"][0]["mods"], &listed["data"]["next"]), (&json!(1), &Value::Null), "{listed}");
+    let slug = listed["data"]["packs"][0]["slug"].as_str().unwrap().to_string();
+    let pack = data(wait(browse::mod_browse_pack(slug)));
+    assert_eq!((&pack["id"], &pack["newest"]["version"]), (&json!(id), &json!("1.0.0")), "{pack}");
+    let versions = data(wait(browse::mod_browse_pack_versions(id.clone())));
+    assert_eq!(versions[0]["id"], pack["newest"]["id"], "{versions}");
+
+    // installed the way packs are: the card then leads to its profile
+    assert!(wait(browse::mod_browse_pack_marks()).unwrap().is_empty());
+    let (ep, t) = kiln_launcher_lib::commands::crucible::service().unwrap();
+    let c = Crucible::new(&ep, t.as_ref(), "1.0.0");
+    kiln_launcher_lib::commands::pack::with_sources(&h.d, false, || {
+        let (pv, _) = crucible::preview(&h.d, &c, &done.pack.code, None).unwrap();
+        let request = crucible::InstallRequest { target: pv.version.id.clone(), consent: true, play: Some(false), ..Default::default() };
+        crucible::install(&h.d, &c, None, &request, pv.pack.owner.as_ref(), true, &mut NoProgress).unwrap();
+    });
+    let marks = serde_json::to_value(wait(browse::mod_browse_pack_marks()).unwrap()).unwrap();
+    assert_eq!((&marks[&id][0]["version"], &marks[&id][0]["versionId"]), (&json!("1.0.0"), &pack["newest"]["id"]), "{marks}");
 }

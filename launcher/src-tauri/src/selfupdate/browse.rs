@@ -31,8 +31,55 @@ use kiln_mod_updates::crucible::site::{Client, Failure, ModLink, Unavailable, se
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex};
 use tauri::AppHandle;
+
+/// The commands of this file (their names on the page's side: src/modInstall/site/browse/api.ts).
+pub(crate) const COMMANDS: &[&str] = &[
+    "mod_browse_open",
+    "mod_browse_lists",
+    "mod_browse_search",
+    "mod_browse_facets",
+    "mod_browse_project",
+    "mod_browse_versions",
+    "mod_browse_version",
+    "mod_browse_changelogs",
+    "mod_browse_packs",
+    "mod_browse_pack",
+    "mod_browse_pack_versions",
+    "mod_browse_check",
+    "mod_browse_marks",
+    "mod_browse_pack_marks",
+    "mod_browse_pages",
+    "mod_browse_install",
+    "mod_browse_going",
+];
+
+/// Dispatches a Tauri invoke for one of [`COMMANDS`].
+pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+    fn call(handler: impl FnOnce(tauri::ipc::Invoke<tauri::Wry>) -> bool, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        handler(invoke)
+    }
+    call(tauri::generate_handler![
+        mod_browse_open,
+        mod_browse_lists,
+        mod_browse_search,
+        mod_browse_facets,
+        mod_browse_project,
+        mod_browse_versions,
+        mod_browse_version,
+        mod_browse_changelogs,
+        mod_browse_packs,
+        mod_browse_pack,
+        mod_browse_pack_versions,
+        mod_browse_check,
+        mod_browse_marks,
+        mod_browse_pack_marks,
+        mod_browse_pages,
+        mod_browse_install,
+        mod_browse_going,
+    ], invoke)
+}
 
 /// The kind of the task of an install from a card.
 const TASK: &str = "mod_browse_install";
@@ -449,8 +496,65 @@ pub async fn mod_browse_going() -> Result<Vec<Bytes>, Error> {
     Ok(running().values().filter(|b| !b.task.is_empty()).cloned().collect())
 }
 
-/// For the tests that press buttons: what runs.
 #[cfg(test)]
-pub(crate) fn runs_now() -> Arc<Vec<Bytes>> {
-    Arc::new(running().values().cloned().collect())
+mod tests {
+    use super::*;
+    use std::sync::{Arc, mpsc::channel};
+    use std::time::Duration;
+
+    /// The same names here, in the handler and on the page's side, and no other.
+    #[test]
+    fn the_page_and_this_file_name_the_same_commands() {
+        let me = include_str!("browse.rs");
+        let start = me.find("generate_handler![").unwrap() + "generate_handler![".len();
+        let handled: Vec<&str> = me[start..start + me[start..].find("],").unwrap()].split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        assert_eq!(handled, COMMANDS);
+        let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/modInstall/site/browse/api.ts")).unwrap();
+        let mut named: Vec<&str> = page.split('"').filter(|s| s.starts_with("mod_browse_")).collect();
+        named.sort();
+        named.dedup();
+        let mut ours = COMMANDS.to_vec();
+        ours.sort();
+        assert_eq!(named, ours);
+        assert!(page.contains(&format!("\"{TASK}\"")) && page.contains(&format!("\"{BYTES}\"")));
+        assert!(!super::super::mod_updates::COMMANDS.iter().any(|c| COMMANDS.contains(c)));
+    }
+
+    /// The bytes go up to the import, never back, and the install is forgotten however its task ends.
+    #[test]
+    fn the_bytes_of_a_download_are_told_until_it_is_here() {
+        struct Quiet;
+        impl Progress for Quiet {
+            fn report(&mut self, _: Option<f32>, _: &str) {}
+        }
+        let (tell, told) = channel();
+        let tell = Mutex::new(tell);
+        let sink = Sink::Fn(Arc::new(move |event, value| tell.lock().unwrap().send((event.to_string(), value)).unwrap()));
+        let target = Target::Profile { id: "bytes-test".into() };
+        let key = (target.key(), "prj_x".to_string());
+        running().insert(key.clone(), Bytes { task: "t".into(), project: key.1.clone(), target, done: 0, total: 1000 });
+        assert_eq!(task_of(&key).as_deref(), Some("t"));
+        let runs = Runs { key: key.clone(), sink };
+        let mut quiet = Quiet;
+        let mut p = Counted { inner: &mut quiet, runs: &runs, here: false };
+        for at in [Some(0.25), None, Some(0.1), Some(0.5), Some(7.0)] {
+            p.report(at, "Downloading");
+        }
+        p.stage("import");
+        p.report(Some(0.2), "Reading");
+        let all: Vec<(String, Value)> = std::iter::from_fn(|| told.recv_timeout(Duration::from_millis(50)).ok()).collect();
+        assert!(all.iter().all(|(event, v)| event == BYTES && v["total"] == 1000 && v["task"] == "t" && v["target"]["id"] == "bytes-test"));
+        assert_eq!(all.iter().map(|(_, v)| v["done"].as_u64().unwrap()).collect::<Vec<_>>(), [250, 500, 1000]);
+        drop(runs);
+        assert!(task_of(&key).is_none());
+    }
+
+    #[test]
+    fn what_the_page_gets_has_the_names_it_reads() {
+        assert_eq!(serde_json::to_value(Going::Going { task: "t".into() }).unwrap(), json!({ "state": "going", "task": "t" }));
+        assert_eq!(serde_json::to_value(Going::Ask { link: "l".into(), why: Ask::NoWayBack }).unwrap(), json!({ "state": "ask", "link": "l", "why": "no-way-back" }));
+        assert_eq!(serde_json::to_value(Going::Have).unwrap(), json!({ "state": "have" }));
+        assert_eq!(serde_json::to_value(Going::Failed { trouble: closed() }).unwrap(),
+            json!({ "state": "failed", "trouble": { "why": "closed", "retryAfter": null, "min": null } }));
+    }
 }

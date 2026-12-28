@@ -10,7 +10,7 @@
 //! - a game that runs *or is being started* counts as running for everything else, so nothing is written under a start;
 //! - the automatic pass is a task of its own that Play cancels ([`stop_automatic`]).
 
-use crate::{browse, mod_install};
+use crate::mod_install;
 use kiln_launcher_lib::commands::TaskId;
 use kiln_manage::Error;
 use serde_json::Value;
@@ -48,23 +48,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "mod_install_added",
     "mod_install_close",
     "mod_install_restart",
-    "mod_browse_open",
-    "mod_browse_lists",
-    "mod_browse_search",
-    "mod_browse_facets",
-    "mod_browse_project",
-    "mod_browse_versions",
-    "mod_browse_version",
-    "mod_browse_changelogs",
-    "mod_browse_packs",
-    "mod_browse_pack",
-    "mod_browse_pack_versions",
-    "mod_browse_check",
-    "mod_browse_marks",
-    "mod_browse_pack_marks",
-    "mod_browse_pages",
-    "mod_browse_install",
-    "mod_browse_going",
     "mod_updates_server_told",
     "mod_updates_server_preview",
     "mod_updates_server_back",
@@ -103,23 +86,6 @@ pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         mod_install::mod_install_added,
         mod_install::mod_install_close,
         mod_install::mod_install_restart,
-        browse::mod_browse_open,
-        browse::mod_browse_lists,
-        browse::mod_browse_search,
-        browse::mod_browse_facets,
-        browse::mod_browse_project,
-        browse::mod_browse_versions,
-        browse::mod_browse_version,
-        browse::mod_browse_changelogs,
-        browse::mod_browse_packs,
-        browse::mod_browse_pack,
-        browse::mod_browse_pack_versions,
-        browse::mod_browse_check,
-        browse::mod_browse_marks,
-        browse::mod_browse_pack_marks,
-        browse::mod_browse_pages,
-        browse::mod_browse_install,
-        browse::mod_browse_going,
         mod_updates_server_told,
         mod_updates_server_preview,
         mod_updates_server_back,
