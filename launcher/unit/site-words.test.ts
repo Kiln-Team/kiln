@@ -22,7 +22,13 @@ test("the site's words are in every language the launcher is in", () => {
 
 // as scripts/i18n-same.json for the launcher's own words: the copies of English that are meant to be. Kept here, so
 // that the launcher's list names none of the site's words.
-const SAME = { "install.beta": ["de", "es", "it", "pl", "pt-BR"], "install.version": ["de", "fr"] };
+const SAME = {
+  "browse.do.aria": ["ja", "ko"],
+  "browse.filter.worksKiln": ["ja", "ko", "zh-CN"],
+  "browse.link.discord": ["ja", "ko", "zh-CN"],
+  "install.beta": ["de", "es", "it", "pl", "pt-BR"],
+  "install.version": ["de", "fr"],
+};
 
 test("a text that is still English's is one that is meant to be", () => {
   const files = Object.fromEntries(langs(words).filter((f) => f !== "en.json").map((f) => [f.replace(/\.json$/, ""), read(join(words, f))]));
