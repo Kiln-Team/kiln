@@ -99,6 +99,19 @@ fn remember(token: u64, found: Box<Found>) {
     }
 }
 
+/// What a press on a card downloaded for a server, for [`mod_install_added`] once the server's add flow has put it on
+/// (`added`: it is on already, and counted). -> its token.
+pub(super) fn remember_given(found: Box<Found>, server: &str, versions: Vec<String>, added: bool) -> u64 {
+    let token = NEXT.fetch_add(1, Ordering::SeqCst);
+    if !added {
+        remember(token, found);
+        if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
+            open.given.insert(server.to_string(), versions);
+        }
+    }
+    token
+}
+
 fn gone() -> Error {
     Error::new(kiln_manage::ErrorCode::NotFound, "That window's answer is gone. Click the link again.")
 }
@@ -148,11 +161,21 @@ pub async fn mod_install_picture(token: u64) -> Result<Option<String>, Error> {
 }
 
 /// Where the mod goes.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Target {
     Profile { id: String },
     Server { id: String },
+}
+
+impl Target {
+    /// Tells it from every other.
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Target::Profile { id } => format!("profile {id}"),
+            Target::Server { id } => format!("server {id}"),
+        }
+    }
 }
 
 /// A part of the site's answer the window cannot be built without.

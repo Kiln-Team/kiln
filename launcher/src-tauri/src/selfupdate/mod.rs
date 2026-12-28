@@ -31,6 +31,7 @@ pub mod cleanup;
 pub mod feed;
 pub mod kind;
 pub mod mod_updates;
+mod browse;
 mod mod_install;
 mod site;
 #[cfg(test)]

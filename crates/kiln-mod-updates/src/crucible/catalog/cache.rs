@@ -21,6 +21,8 @@ pub struct Bound {
 pub const RECORDS: Bound = Bound { files: 256, bytes: 16 * 1024 * 1024, age: None };
 /// Answers are used for minutes, so none stays for longer.
 pub const ANSWERS: Bound = Bound { files: 32, bytes: 4 * 1024 * 1024, age: Some(Duration::from_secs(5 * 60)) };
+/// The catalog's pages: also what is shown, with its age, when the site cannot be asked.
+pub const BROWSE: Bound = Bound { files: 300, bytes: 24 * 1024 * 1024, age: Some(Duration::from_secs(14 * 24 * 3600)) };
 /// What a write leaves behind when Kiln is killed in the middle of it (`util::write_atomic_exclusive`).
 const TEMP_SUFFIX: &str = ".kiln-tmp";
 

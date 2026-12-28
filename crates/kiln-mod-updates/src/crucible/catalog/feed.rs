@@ -588,7 +588,7 @@ fn not_served(f: Failure) -> Failure {
 }
 
 /// An `ETag` as HTTP writes one: quoted, printable, short. Anything else is not sent back.
-fn is_etag(tag: &str) -> bool {
+pub(super) fn is_etag(tag: &str) -> bool {
     let quoted = tag.strip_prefix("W/").unwrap_or(tag);
     (2..=200).contains(&quoted.len()) && quoted.starts_with('"') && quoted.ends_with('"') && tag.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }

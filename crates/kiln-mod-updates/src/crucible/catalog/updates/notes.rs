@@ -71,7 +71,7 @@ pub struct Asked {
     pub mods: Vec<String>,
 }
 
-fn mods_of(profile: &Profile) -> Vec<LibraryRef> {
+pub(super) fn mods_of(profile: &Profile) -> Vec<LibraryRef> {
     ModKind::ALL.iter()
         .flat_map(|k| profile.mods.list(*k).iter().map(move |m| LibraryRef { kind: *k, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }))
         .collect()

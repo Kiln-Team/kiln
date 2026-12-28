@@ -21,18 +21,24 @@
 //! | `link` | the site's `kiln://crucible/mod/…` link |
 //! | [`install`] | installing the mod a link names |
 //! | [`server`] | the same onto a server on this PC |
+//! | [`at_once`] | a press on a card: goes in at once, or the window asks first |
 //! | [`packs`] | where a pack's linked mods come from |
 //! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
+//! | [`browse`], [`flights`] | the catalog's pages in the launcher: the reads, and one request for one question |
+//! | [`updates::marks`] | what a profile or a server has of the projects on a page |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
 
 pub mod answers;
+pub mod at_once;
+pub mod browse;
 mod cache;
 pub mod dev;
 mod download;
 mod envelope;
 mod failure;
 mod feed;
+pub mod flights;
 pub mod install;
 pub mod keys;
 mod link;
@@ -201,6 +207,10 @@ impl<'a> Client<'a> {
             clock: Box::new(system_clock),
             elsewhere: None,
         }
+    }
+
+    pub fn dirs(&self) -> &'a DataDirs {
+        self.dirs
     }
 
     /// The service on this machine instead of the real hosts, and its keys ([`dev::from_spec`]).
@@ -448,6 +458,12 @@ impl<'a> Client<'a> {
 
     /// `GET path` on the first host that serves the catalog; the next one after a network failure or a 5xx.
     fn api_get(&self, path: &str) -> Result<Response, Failure> {
+        self.api_ask(path, None, |status| status == 200).map(|(_, resp)| resp)
+    }
+
+    /// [`Client::api_get`] with the API that answered, and every answer of a status the caller `takes`. `tag`: the `ETag`
+    /// of the answer the caller has, for the API that gave it.
+    fn api_ask(&self, path: &str, tag: Option<(&str, &str)>, takes: impl Fn(u16) -> bool) -> Result<(String, Response), Failure> {
         let mut failure = Failure::NO_CATALOG;
         for base in self.apis() {
             match self.index_of(&base) {
@@ -459,8 +475,12 @@ impl<'a> Client<'a> {
                 }
             }
             let url = format!("{base}{path}");
-            match self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_ANSWER)) {
-                Ok(resp) if resp.status == 200 => return Ok(resp),
+            let mut req = Request::get(&url).header("Accept", "application/json").max_response(MAX_ANSWER);
+            if let Some((_, etag)) = tag.filter(|(from, _)| *from == base) {
+                req = req.header("If-None-Match", etag);
+            }
+            match self.send(req) {
+                Ok(resp) if takes(resp.status) => return Ok((base, resp)),
                 Ok(resp) => match self.refused(&url, resp.status, &resp) {
                     f @ Failure::Unavailable(Unavailable::Server(_)) => failure = f,
                     f => return Err(f),
