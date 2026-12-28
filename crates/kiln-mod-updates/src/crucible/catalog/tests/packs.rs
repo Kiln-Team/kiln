@@ -443,7 +443,7 @@ fn links_on(w: &World, on: bool) {
     if on {
         ix["features"].as_array_mut().unwrap().push("pack-links".into());
     }
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         w.b.site.put(&format!("{base}/"), ok(ix.to_string().into_bytes()));
     }
     // an index read moments ago is believed for five minutes

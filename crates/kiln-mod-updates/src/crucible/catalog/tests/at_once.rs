@@ -37,7 +37,7 @@ impl World {
 
     fn adult(&self, slug: &str) {
         let body = json!({"id": id_of("prj_", slug), "slug": slug, "title": slug, "summary": "", "icon": null, "owner": {"name": "Ember"}, "team": null, "adult": true});
-        self.b.site.put(&format!("{FROSTDEV}/projects/{slug}"), super::site::ok(body.to_string()));
+        self.b.site.put(&format!("{NEXUS}/projects/{slug}"), super::site::ok(body.to_string()));
         self.b.advance(2 * MINUTE);
     }
 }

@@ -247,7 +247,7 @@ fn a_split_feed_is_fetched_whole_and_unchanged_shards_come_from_the_cache() {
     b.serve_split();
     let feed = b.client().check_feed().unwrap();
     assert_eq!(feed.seq, 4190);
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")]);
+    assert_eq!(b.site.urls(), [format!("{NEXUS}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")]);
     assert_eq!(feed.newest(PROJECT).unwrap().unwrap().mv, RECORD);
     assert!(feed.project(LIBRARY).unwrap().is_some());
     assert!(feed.revoked.iter().any(|r| r.mv == QUARANTINED));
@@ -277,7 +277,7 @@ fn a_split_feed_is_fetched_whole_and_unchanged_shards_come_from_the_cache() {
     b.site.forget();
     b.site.put(FEED_URL, status(304));
     assert_eq!(b.client().check_feed().unwrap().projects, feed.projects);
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), FEED_URL.to_string()]);
+    assert_eq!(b.site.urls(), [format!("{NEXUS}/"), FEED_URL.to_string()]);
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn the_requests_say_nothing_about_the_player() {
     b.client().check_feed().unwrap();
     b.advance(LATER);
     b.client().check_feed().unwrap();
-    let fixed = [format!("{FROSTDEV}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")];
+    let fixed = [format!("{NEXUS}/"), FEED_URL.to_string(), shard_url("0f"), shard_url("72"), shard_url("a9"), shard_url("b5")];
     for s in b.site.seen() {
         assert!(fixed.contains(&s.url), "{}", s.url);
         assert_eq!(s.body_len, 0);
@@ -440,6 +440,37 @@ fn a_pc_whose_clock_is_far_ahead_is_told_couldnt_check() {
     // set right again, it checks (the 10 minutes ended with the change)
     b.clock.store(NOW, Ordering::SeqCst);
     assert_eq!(check(&b), Ok(4182));
+}
+
+/// Only a plain `true` is the label; anything else never makes the list unreadable.
+#[test]
+fn the_adult_label_of_the_list() {
+    for (value, labeled) in [(serde_json::json!(true), 1), (serde_json::json!(false), 0), (serde_json::json!("yes"), 0), (serde_json::Value::Null, 0)] {
+        let b = Bench::new("feed-adult");
+        b.open_site();
+        b.site.put(FEED_URL, ok(signed("feed.json", |p| p["projects"][0]["adult"] = value.clone())));
+        let feed = b.client().check_feed().unwrap_or_else(|e| panic!("{value}: {e:?}"));
+        assert_eq!((feed.projects.len(), feed.projects.iter().filter(|p| p.adult).count()), (18, labeled), "{value}");
+    }
+}
+
+/// The list moves to another address (the index names it): the other one's tag says nothing there.
+#[test]
+fn an_etag_goes_back_only_to_the_address_that_gave_it() {
+    let b = Bench::new("etag-address");
+    b.open_site_with_feed();
+    assert_eq!(check(&b), Ok(4182));
+    let mut ix = json("index.json");
+    let moved = "https://kiln.nexus/api/v1/feed";
+    ix["feed"] = moved.into();
+    b.site.put(&format!("{NEXUS}/"), ok(ix.to_string()));
+    b.site.put(moved, with_header(200, "ETag", "\"f4182\"", fixture("feed.json")));
+    for tag in [None, Some("\"f4182\"")] {
+        b.advance(LATER);
+        assert_eq!(check(&b), Ok(4182));
+        let asked = b.site.seen().pop().unwrap();
+        assert_eq!((asked.url.as_str(), asked.header("If-None-Match")), (moved, tag));
+    }
 }
 
 #[test]

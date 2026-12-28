@@ -297,7 +297,7 @@ fn an_unknown_mod_and_somebody_elses_version_are_not_found() {
 
 #[test]
 fn a_site_that_cannot_be_asked_installs_nothing() {
-    let page = format!("{FROSTDEV}/projects/lamps");
+    let page = format!("{NEXUS}/projects/lamps");
     let cases: [(&str, Option<Answer>, &str); 4] =
         [("offline", None, "offline"), ("closed", Some(status(401)), "closed"), ("slow", Some(Answer::Slow), "offline"),
             ("broken", Some(super::site::ok("not json")), "bad-answer")];
@@ -308,7 +308,7 @@ fn a_site_that_cannot_be_asked_installs_nothing() {
             Some(a) => {
                 w.b.site.put(&page, a);
                 // (a slow host is left for the next one, which has no such mod of its own here)
-                w.b.site.set_down("kiln.nexus", true);
+                w.b.site.set_down("frostdev.io", true);
             }
             None => w.offline(true),
         }

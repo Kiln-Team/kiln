@@ -59,7 +59,7 @@ fn cases() -> Vec<Case> {
 
 impl Case {
     fn put(&self, b: &Bench, a: Answer) {
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             b.site.put(&format!("{base}{}", self.path), a.clone());
         }
     }
@@ -149,7 +149,7 @@ fn every_read_says_why_the_site_gave_nothing() {
             }
         }
         let b = bench("closed");
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             b.site.put(&format!("{base}/"), status(403));
         }
         assert_eq!((c.read)(&b.client()).unwrap_err().why, "closed", "{}", c.name);
@@ -164,7 +164,7 @@ fn an_older_answer_has_its_age_and_a_no_beats_it() {
         let b = bench("older");
         c.put(&b, c.good());
         let (good, ..) = (c.read)(&b.client()).unwrap();
-        let url = format!("{FROSTDEV}{}", c.path);
+        let url = format!("{NEXUS}{}", c.path);
         // the same page a moment later: no request
         assert_eq!((c.read)(&b.client()).unwrap().0, good);
         assert_eq!(b.site.asked(&url), 1, "{}", c.name);
@@ -205,7 +205,7 @@ fn a_question_has_its_words_and_nothing_of_the_player() {
         assert!(!asked.key().contains("api=") && asked.kiln().is_none(), "{}", asked.key());
     }
     let b = bench("words");
-    b.site.put(&format!("{FROSTDEV}{}", asked.key()), ok(fixture("search.json")));
+    b.site.put(&format!("{NEXUS}{}", asked.key()), ok(fixture("search.json")));
     assert_eq!(b.client().browse(&asked).unwrap().data.works, Some(kiln));
     for s in b.site.seen() {
         let mut names: Vec<String> = s.headers.iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
@@ -231,14 +231,14 @@ fn pages_follow_each_other_and_an_old_page_link_says_so() {
     let q = Query { works: true, ..Query::default() };
     let kiln = Works { kiln: "0.2.0-dev.33.26".into(), api: "0.2.70".into() };
     let first = q.page(Some(kiln.clone()), None).unwrap();
-    b.site.put(&format!("{FROSTDEV}{}", first.key()), ok(fixture("search.json")));
+    b.site.put(&format!("{NEXUS}{}", first.key()), ok(fixture("search.json")));
     let one: CardPage = b.client().browse(&first).unwrap().data;
     assert_eq!(one.mods.len(), 12);
     let next = one.next.unwrap();
     let second = q.page(Some(Works { kiln: "1.0.0".into(), api: "1.0.0".into() }), Some(&next)).unwrap();
     let theirs = json("search.json")["next"].as_str().unwrap().to_string();
     assert_eq!(second.key(), format!("/mods?api=0.2.70&limit=20&cursor={theirs}"));
-    let url = format!("{FROSTDEV}{}", second.key());
+    let url = format!("{NEXUS}{}", second.key());
     b.site.put(&url, ok(fixture("search-page2.json")));
     let two = b.client().browse(&second).unwrap().data;
     assert_eq!((two.mods.len(), two.next, two.works), (5, None, Some(kiln)));
@@ -264,7 +264,7 @@ fn pages_follow_each_other_and_an_old_page_link_says_so() {
 fn an_empty_list_is_an_answer() {
     let b = bench("empty");
     let asked = Query::default().page(None, None).unwrap();
-    b.site.put(&format!("{FROSTDEV}{}", asked.key()), ok(fixture("search-empty.json")));
+    b.site.put(&format!("{NEXUS}{}", asked.key()), ok(fixture("search-empty.json")));
     let got = b.client().browse(&asked).unwrap().data;
     assert!(got.mods.is_empty() && got.next.is_none());
 }
@@ -283,7 +283,7 @@ fn pictures_and_links_from_elsewhere_are_left_out() {
     p["links"] = json!({"source": "https://example.org/a#b", "issues": "javascript:alert(1)", "wiki": "http://example.org", "discord": "https://me@example.org",
         "donate": null, "homepage": "https://example.org/\u{202e}", "later": "https://example.org"});
     p["title"] = "A\n\u{202e}title".into();
-    b.site.put(&format!("{FROSTDEV}/projects/{PROJECT}"), ok(p.to_string()));
+    b.site.put(&format!("{NEXUS}/projects/{PROJECT}"), ok(p.to_string()));
     let page = b.client().browse_project(PROJECT).unwrap().data;
     assert!(page.card.icon.is_none() && page.card.cover.is_none() && page.banner.is_none());
     assert_eq!(page.images.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["b"]);
@@ -296,8 +296,8 @@ fn pictures_and_links_from_elsewhere_are_left_out() {
 fn an_answer_about_something_else_is_none() {
     let b = bench("other");
     let other = "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa";
-    b.site.put(&format!("{FROSTDEV}/mod-versions/{other}"), ok(fixture("mod-version.json")));
-    b.site.put(&format!("{FROSTDEV}/projects/other-mod"), ok(fixture("project.json")));
+    b.site.put(&format!("{NEXUS}/mod-versions/{other}"), ok(fixture("mod-version.json")));
+    b.site.put(&format!("{NEXUS}/projects/other-mod"), ok(fixture("project.json")));
     assert_eq!(b.client().browse_version(other).unwrap_err().why, "bad-answer");
     assert_eq!(b.client().browse_project("other-mod").unwrap_err().why, "bad-answer");
     b.site.forget();
@@ -309,17 +309,46 @@ fn an_answer_about_something_else_is_none() {
     assert!(b.site.urls().is_empty());
 }
 
+/// The other host gets no tag of kiln.nexus's, and what each of them said takes the place of what was kept.
+#[test]
+fn a_kept_answer_of_one_host_is_no_answer_of_the_other() {
+    let b = bench("two-hosts");
+    let path = format!("/projects/{PROJECT}");
+    let (first, second) = (format!("{NEXUS}{path}"), format!("{FROSTDEV}{path}"));
+    let page = |title: &str, tag: &str| {
+        let mut p = json("project.json");
+        p["title"] = title.into();
+        with_header(200, "ETag", tag, p.to_string())
+    };
+    let title = || b.client().browse_project(PROJECT).map(|got| (got.data.card.title, got.as_of)).unwrap();
+    let tag_sent = |url: &str| b.site.seen().into_iter().rfind(|s| s.url == url).unwrap().header("If-None-Match").map(str::to_string);
+    b.site.put(&first, page("One", "\"n\""));
+    b.site.put(&second, page("Two", "\"f\""));
+    assert_eq!(title(), ("One".to_string(), None));
+    b.advance(2 * MINUTE);
+    b.site.set_down("kiln.nexus", true);
+    assert_eq!((title(), tag_sent(&second)), (("Two".to_string(), None), None));
+    b.advance(2 * MINUTE);
+    b.site.put(&second, status(304));
+    assert_eq!((title(), tag_sent(&second).as_deref()), (("Two".to_string(), None), Some("\"f\"")));
+    b.advance(6 * MINUTE);
+    b.site.set_down("kiln.nexus", false);
+    b.site.forget();
+    assert_eq!((title(), tag_sent(&first)), (("One".to_string(), None), None));
+    assert_eq!(b.site.asked(&second), 0);
+}
+
 #[test]
 fn the_filters_words_come_in_one_go_and_are_as_old_as_the_oldest() {
     let b = bench("lists");
     for (path, name) in [("kinds", "kinds.json"), ("categories", "categories.json"), ("game-builds", "game-builds.json")] {
-        b.site.put(&format!("{FROSTDEV}/{path}"), ok(fixture(name)));
-        b.site.put(&format!("{NEXUS}/{path}"), status(503));
+        b.site.put(&format!("{NEXUS}/{path}"), ok(fixture(name)));
+        b.site.put(&format!("{FROSTDEV}/{path}"), status(503));
     }
     let got = b.client().browse_lists().unwrap();
     assert_eq!((got.data.kinds.len(), got.data.categories.len(), got.data.builds.len(), got.as_of), (5, 8, 3, None));
     b.advance(2 * HOUR);
-    b.site.put(&format!("{FROSTDEV}/categories"), status(500));
+    b.site.put(&format!("{NEXUS}/categories"), status(500));
     let got = b.client().browse_lists().unwrap();
     assert_eq!((got.data.categories.len(), got.as_of.as_deref(), got.trouble.unwrap().why), (8, Some("2026-12-19T12:00:00Z"), "server"));
 }
@@ -327,8 +356,8 @@ fn the_filters_words_come_in_one_go_and_are_as_old_as_the_oldest() {
 #[test]
 fn what_changed_comes_a_few_versions_at_a_time() {
     let b = bench("changes");
-    b.site.put(&format!("{FROSTDEV}/projects/{PROJECT}/versions?limit=5"), ok(fixture("versions.json")));
-    b.site.put(&format!("{FROSTDEV}/mod-versions/{RECORD}"), ok(fixture("mod-version.json")));
+    b.site.put(&format!("{NEXUS}/projects/{PROJECT}/versions?limit=5"), ok(fixture("versions.json")));
+    b.site.put(&format!("{NEXUS}/mod-versions/{RECORD}"), ok(fixture("mod-version.json")));
     let got = b.client().browse_changes(PROJECT, None).unwrap().data;
     assert_eq!(got.entries.len(), 4);
     assert!(got.entries[0].changelog.as_ref().unwrap().contains("dive"));
@@ -340,7 +369,7 @@ fn a_site_without_modpacks_is_asked_for_none() {
     let b = Bench::new("browse-no-packs");
     let mut ix = json("index.json");
     ix["features"] = json!(["mods", "feed"]);
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         b.site.put(&format!("{base}/"), ok(ix.to_string()));
     }
     assert_eq!(b.client().browse_open(), Ok(false));
@@ -365,7 +394,7 @@ fn the_kept_answers_stay_within_their_bound() {
     let c = b.client();
     for n in 0..310 {
         let asked = Query { q: format!("w{n}"), ..Query::default() }.page(None, None).unwrap();
-        b.site.put(&format!("{FROSTDEV}{}", asked.key()), ok(fixture("search-empty.json")));
+        b.site.put(&format!("{NEXUS}{}", asked.key()), ok(fixture("search-empty.json")));
         c.browse(&asked).unwrap();
     }
     let kept = std::fs::read_dir(b.cache("browse")).unwrap().count();

@@ -78,6 +78,9 @@ pub struct Question {
     pub name: String,
     pub project: String,
     pub owner: Option<String>,
+    /// The project carries the Adult label, as the feed says.
+    #[serde(default)]
+    pub adult: bool,
     /// Set when the file is the one the site lists.
     pub file: Option<SameFile>,
 }

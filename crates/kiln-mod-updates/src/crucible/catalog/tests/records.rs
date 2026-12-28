@@ -84,7 +84,7 @@ fn shown(state: &str, state_at: &str) -> String {
 
 #[test]
 fn a_withdrawn_version_is_had_only_by_name_and_for_30_days() {
-    let api = format!("{FROSTDEV}/mod-versions/{WITHDRAWN}");
+    let api = format!("{NEXUS}/mod-versions/{WITHDRAWN}");
     // the fixtures' clock is 2026-12-19T12:00:00Z
     for (answer, expected) in [
         (ok(shown("withdrawn", "2026-12-10T12:00:00.000Z")), Ok(())),
@@ -97,7 +97,7 @@ fn a_withdrawn_version_is_had_only_by_name_and_for_30_days() {
         (status(500), Err(unavailable(Unavailable::Server(500)))),
     ] {
         let b = bench("withdrawn", &[(WITHDRAWN, "record-withdrawn.json")]);
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             b.site.put(&format!("{base}/mod-versions/{WITHDRAWN}"), answer.clone());
         }
         assert_eq!(get(&b, WITHDRAWN, None, false), Err(untrusted(Check::Revoked)));

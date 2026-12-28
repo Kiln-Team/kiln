@@ -119,6 +119,7 @@ pub struct Listed {
     pub owner: String,
     /// Its author asks modpacks to leave it out.
     pub no_packs: bool,
+    pub adult: bool,
     pub ids: Vec<String>,
     /// The catalog's kind word of an id that is not a Kiln mod.
     pub kinds: BTreeMap<String, String>,
@@ -209,6 +210,9 @@ impl World {
             let mut listed = json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta});
             if l.no_packs {
                 listed["packs"] = "none".into();
+            }
+            if l.adult {
+                listed["adult"] = true.into();
             }
             (p.clone(), listed)
         }).collect();
@@ -304,7 +308,7 @@ impl World {
     }
 
     fn api(&self, path: &str, body: Value) {
-        self.b.site.put(&format!("{FROSTDEV}{path}"), ok(body.to_string().into_bytes()));
+        self.b.site.put(&format!("{NEXUS}{path}"), ok(body.to_string().into_bytes()));
     }
 
     /// The project's page, as the API answers it.

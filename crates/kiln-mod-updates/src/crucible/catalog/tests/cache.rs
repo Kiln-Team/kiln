@@ -100,7 +100,7 @@ fn answers_stay_for_minutes_and_a_killed_write_leaves_nothing_for_good() {
     let b = Bench::new("cache-age");
     b.open_site_with_feed();
     for (address, file) in [(PROJECT, "project.json"), ("fogline-compass", "project-native.json")] {
-        b.site.put(&format!("{FROSTDEV}/projects/{address}"), ok(fixture(file)));
+        b.site.put(&format!("{NEXUS}/projects/{address}"), ok(fixture(file)));
     }
     b.client().project(PROJECT).unwrap();
     let first = b.cache("answers").join(&names(&b.cache("answers"))[0]);

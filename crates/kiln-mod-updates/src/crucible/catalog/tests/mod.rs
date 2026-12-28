@@ -133,7 +133,7 @@ impl Bench {
 
     /// Both hosts serve the contract's index; its addresses are on the file host.
     pub fn open_site(&self) {
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             self.site.put(&format!("{base}/"), site::ok(fixture("index.json")));
         }
     }

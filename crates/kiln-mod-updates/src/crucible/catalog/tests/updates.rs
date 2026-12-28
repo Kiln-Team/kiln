@@ -271,8 +271,12 @@ fn a_mod_from_elsewhere_is_asked_about_once_and_a_name_alone_never_installs_itse
     w.from_file(&["bell"], "0.9.0", "mine"); // only the name
     w.from_file(&["cask"], "1.0.0", "mine");
     w.from_file(&["kettle"], "1.0.0", "mine"); // the site does not know it
+    w.projects.get_mut("bell").unwrap().adult = true;
+    w.serve();
     let statuses = w.check();
     assert!(statuses.iter().all(|s| s.source.as_ref().is_none_or(|x| x.provider != Provider::Catalog)), "nothing before an answer: {statuses:?}");
+    let labels: Vec<_> = w.site().questions().into_iter().map(|q| (q.question.library_ref.id, q.question.adult)).collect();
+    assert_eq!(labels.iter().filter(|(_, adult)| *adult).map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["bell"], "{labels:?}");
     assert_eq!(w.questions(), [("BELL".to_string(), false), ("LAMP".to_string(), true)]);
 
     assert!(w.answer("lamp", true));
