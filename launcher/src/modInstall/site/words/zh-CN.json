@@ -226,5 +226,297 @@
   },
   "settings": {
     "statsHint": "Crucible 会按天统计每个整合包和模组的安装次数，不会发送任何与你有关的信息。"
+  },
+  "browse": {
+    "title": "浏览",
+    "tabsHint": "「浏览」标签页默认显示。另外的 Nexus Mods 标签页默认隐藏。",
+    "tabs": {
+      "aria": "模组或整合包",
+      "mods": "模组",
+      "packs": "整合包"
+    },
+    "search": {
+      "mods": "搜索模组",
+      "packs": "搜索整合包",
+      "clear": "清除搜索"
+    },
+    "shape": {
+      "aria": "列表显示方式",
+      "grid": "卡片",
+      "list": "列表"
+    },
+    "sort": {
+      "label": "排序方式",
+      "relevance": "最相关",
+      "trending": "近期热门",
+      "downloads": "下载量最多",
+      "upvotes": "点赞最多",
+      "updated": "最近更新",
+      "new": "最新发布",
+      "name": "名称"
+    },
+    "more": "显示更多",
+    "moreFailed": "后面的内容没有加载出来。请点按钮重试。",
+    "filter": {
+      "title": "筛选",
+      "works": "适用于我的 Kiln",
+      "worksKiln": "Kiln {kiln}",
+      "worksUnknown": "Kiln 无法判断 {place} 装的是哪个版本的 Kiln，因此显示适用于所有版本的模组。",
+      "hideHave": "隐藏已有的",
+      "hideAdult": "隐藏成人模组",
+      "side": "运行于",
+      "category": "类别",
+      "kind": "模组类型",
+      "off": "移除 {name}",
+      "clear": "清除",
+      "done": "完成"
+    },
+    "side": {
+      "client": "你的游戏",
+      "server": "服务端"
+    },
+    "nothing": {
+      "words": "没有与「{q}」相符的模组",
+      "filters": "没有符合这些筛选条件的模组",
+      "have": "符合条件的模组你都已经有了。关闭「隐藏已有的」即可查看。",
+      "hint": "请减少筛选条件或换个关键词。",
+      "works": "也显示适用于其他 Kiln 版本的模组"
+    },
+    "by": "作者：{name}",
+    "back": "返回",
+    "toList": "前往「浏览」",
+    "old": "{why}。数据时间：{when}。",
+    "trouble": {
+      "again": "重试",
+      "offline": {
+        "title": "无法连接 kiln.nexus",
+        "text": "请检查网络连接。即使连不上，你的模组和游戏也能正常使用。"
+      },
+      "server": {
+        "title": "kiln.nexus 出了问题",
+        "text": "它返回了错误。请过几分钟再试。没有它，你的模组和游戏也能正常使用。"
+      },
+      "closed": {
+        "title": "kiln.nexus 还没有开放",
+        "text": "目前没有可浏览的内容。你的模组和游戏照常可用。"
+      },
+      "wait": {
+        "title": "kiln.nexus 请你稍等片刻",
+        "text": "短时间内请求太多。现在可以重试了。",
+        "left": {
+          "other": "短时间内请求太多。{count} 秒后可以重试。"
+        }
+      },
+      "odd": {
+        "title": "Kiln 无法读取返回的内容",
+        "text": "kiln.nexus 发来了当前版本的 Kiln 无法理解的内容。请重试；如果有更高版本的 Kiln，请更新。"
+      },
+      "updateKiln": {
+        "title": "「浏览」需要更高版本的 Kiln",
+        "text": "kiln.nexus 需要 Kiln {min} 或更高版本。更新 Kiln 后即可在这里浏览。"
+      },
+      "notFound": {
+        "title": "这个页面不存在",
+        "text": "kiln.nexus 上没有这个名称的内容。它可能改名了。"
+      },
+      "gone": {
+        "title": "它已被下架",
+        "text": "kiln.nexus 上已经没有它了。如果你已经有它，它仍会留在你的模组里。"
+      }
+    },
+    "adult": {
+      "chip": "仅限成人",
+      "hint": "作者称它仅供成人使用。"
+    },
+    "channel": {
+      "beta": "测试版",
+      "alpha": "Alpha 版"
+    },
+    "stat": {
+      "downloads": {
+        "other": "{n} 次下载"
+      },
+      "upvotes": {
+        "other": "{n} 个赞"
+      },
+      "updated": "{when}更新"
+    },
+    "do": {
+      "install": "安装",
+      "installed": "已安装",
+      "waiting": "关闭游戏后",
+      "update": "更新到 {version}",
+      "updateKiln": "请先更新 Kiln",
+      "olderKiln": "需要旧版 Kiln",
+      "unchecked": "无法检查",
+      "going": "正在安装",
+      "goingPct": "正在安装 {pct}%",
+      "goingAria": "正在安装 {name}",
+      "bytes": "{done} / {total}",
+      "cancel": "停止安装",
+      "aria": "{what}：{name}",
+      "hint": {
+        "install": "添加到 {place}",
+        "add": "已下载。添加到 {place}",
+        "elsewhere": {
+          "github": "你有一份来自 GitHub 的副本。替换它之前，Kiln 会先询问你。",
+          "nexus": "你有一份来自 Nexus Mods 的副本。替换它之前，Kiln 会先询问你。",
+          "file": "你有一份从文件安装的副本。替换它之前，Kiln 会先询问你。"
+        },
+        "waiting": "已下载。关闭游戏后会安装。",
+        "pack": "随整合包 {pack} 一起提供",
+        "stays": "按你的选择，停留在 {version}",
+        "off": "已有 {version}，但处于停用状态",
+        "installed": "{place} 中已有 {version}",
+        "update": "{place} 里的版本是 {version}",
+        "updateKiln": "{version} 需要更高版本的 Kiln",
+        "olderKiln": "它不是为你的 Kiln 版本制作的。点击查看原因。",
+        "unchecked": "Kiln 没能检查这个模组。点击再查一次。"
+      }
+    },
+    "place": {
+      "word": "添加到",
+      "pick": "模组添加到哪里",
+      "aria": "添加到 {name}。选择其他位置",
+      "profiles": "配置方案",
+      "servers": "服务器",
+      "inUse": "使用中",
+      "none": "请先创建配置方案",
+      "silent": "{place} 没有响应，因此 Kiln 无法得知它里面有什么。"
+    },
+    "done": {
+      "server": "{name} 已在 {server} 上",
+      "asks": "{name} 已下载。装到 {server} 前还需要你确认一项内容。",
+      "look": "查看"
+    },
+    "failed": {
+      "install": "{name} 未安装"
+    },
+    "mod": {
+      "tabs": "本页内容",
+      "tab": {
+        "about": "介绍",
+        "pictures": "图片",
+        "versions": "版本",
+        "changes": "更新日志"
+      },
+      "noVersion": "还没有可安装的版本。",
+      "noText": "作者还没有写介绍。",
+      "aside": "基本信息",
+      "needs": "依赖项",
+      "details": "详情",
+      "runsOn": "运行于",
+      "version": "版本",
+      "api": "模组 API",
+      "builds": "游戏更新",
+      "size": "下载",
+      "published": "发布时间",
+      "updated": "更新时间",
+      "licence": "许可证",
+      "makers": "作者",
+      "links": "链接",
+      "open": "在 kiln.nexus 打开",
+      "report": "举报",
+      "reportHint": "在浏览器中打开它的页面，可在那里举报"
+    },
+    "version": {
+      "here": "你已有此版本",
+      "api": "模组 API {version}",
+      "fits": "适用于你的 Kiln",
+      "fitsNot": "不适用于你的 Kiln",
+      "fitsUnknown": "无法判断是否适用",
+      "installAria": "安装 {name} {version}"
+    },
+    "older": {
+      "title": "要安装旧版 {version} 吗？",
+      "cancel": "取消",
+      "go": "安装 {version}",
+      "text": "{place} 将装上 {name} {version}。最新版本是 {newest}。",
+      "stay": "停留在此版本",
+      "stayOn": "除非你另行指定，Kiln 不会改动它。",
+      "stayOff": "下次更新会换成 {newest}。",
+      "later": "Kiln 没能让 {name} 停留在 {version}。安装后，请在它的详情中选择「停留在 {version}」。"
+    },
+    "change": {
+      "unread": "此版本的说明没有加载出来。",
+      "none": "作者没有为这个版本写任何说明。"
+    },
+    "need": {
+      "optional": "可选",
+      "not": "无法一起使用",
+      "byHand": "需手动获取",
+      "gone": "kiln.nexus 上已不再提供",
+      "along": "随它一起安装"
+    },
+    "link": {
+      "homepage": "网站",
+      "source": "源代码",
+      "issues": "问题列表",
+      "wiki": "维基",
+      "discord": "Discord",
+      "donate": "支持作者"
+    },
+    "pictures": {
+      "nth": "图片 {n}",
+      "back": "上一张图片",
+      "next": "下一张图片",
+      "of": "{n} / {count}"
+    },
+    "packs": {
+      "size": {
+        "lt10": "少于 10 个模组",
+        "10-30": "10～30 个模组",
+        "30+": "超过 30 个模组"
+      },
+      "sizeTitle": "模组数量",
+      "server": "也可用于服务器",
+      "serverHint": "也包含服务器需要的内容",
+      "withServer": "含服务端",
+      "tags": "标签",
+      "sort": {
+        "top": "点赞最多",
+        "installs": "安装最多",
+        "updated": "最近更新",
+        "new": "最新发布"
+      },
+      "mods": {
+        "other": "{count} 个模组"
+      },
+      "nothing": "没有符合这些筛选条件的整合包",
+      "nothingWords": "没有与「{q}」相符的整合包",
+      "look": "查看内容",
+      "have": "已安装",
+      "haveHint": "你已经有它，名称是 {name}",
+      "install": "安装",
+      "newProfile": "它会有自己单独的配置方案。其他方案保持原样。",
+      "modsUnread": "模组列表没有加载出来。",
+      "inside": "包含内容",
+      "all": {
+        "other": "全部 {count} 个模组"
+      },
+      "putServer": "装到服务器",
+      "showProfile": "查看我的配置方案"
+    },
+    "add": {
+      "menu": "添加模组",
+      "browse": "浏览模组",
+      "browseHint": "在这里查找并安装",
+      "file": "从文件添加",
+      "fileHint": "你下载的 .kiln、.zip 或 .dll"
+    },
+    "deck": {
+      "search": "搜索",
+      "open": "打开",
+      "keyboard": "按 Steam + X 打开键盘。",
+      "andStay": "安装并停留在此版本"
+    },
+    "mine": {
+      "sign": "来自 kiln.nexus",
+      "signAria": "{name} 来自 kiln.nexus。打开它的页面",
+      "open": "打开它的页面",
+      "versions": "其他版本",
+      "show": "在我的模组中查看",
+      "showServer": "在服务器上查看"
+    }
   }
 }

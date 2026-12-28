@@ -5791,7 +5791,7 @@
       "mcpToken": "保存在只有你能读取的文件中。轮换后旧令牌立即失效。",
       "mcpConnect": "复制要粘贴的设置。助手会用 --mcp 启动 Kiln Launcher，连接到这个已打开的启动器。",
       "tabs": "选择哪些页面有标签页。隐藏的页面仍可从链接打开。",
-      "tabsMore": "配置方案、模组目录、运行时、冲突和社区默认隐藏。打开隐藏的页面时会显示它的标签页；Kiln 支持有新回复时，社区标签页会重新出现。启动器更新会保留你选择的标签页。"
+      "tabsMore": "你可以在这里显示或隐藏标签页。隐藏的标签页在使用时会显示。Kiln 支持团队回复时，社区标签页也会出现。启动器更新会保留你选择的标签页。"
     },
     "tag": {
       "nextStart": "下次启动生效",
@@ -7120,7 +7120,7 @@
       "modPage": "模组页面编号",
       "modPageHint": "即 nexusmods.com/enshrouded/mods/<number> 中的数字。",
       "fileId": "文件 ID",
-      "fileIdHint": "要跟踪更新的文件 ID。从模组目录安装的模组会使用你登录的 Nexus Mods 账号检查更新。"
+      "fileIdHint": "输入要在 Nexus Mods 上跟踪的文件 ID。Kiln 会使用你的 Nexus Mods 登录信息检查更新。"
     },
     "notFound": {
       "title": "暂无内容",
