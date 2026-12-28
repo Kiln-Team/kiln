@@ -55,7 +55,7 @@
     "source": "L'aggiornamento arriverebbe da un posto diverso da quello della tua copia. Aggiornala solo se ti fidi.",
     "yes": "Aggiorna dal nuovo proprietario",
     "yesSource": "Aggiorna da lì",
-    "said": "Hai detto di sì. Entra con il pulsante Aggiorna.",
+    "said": "Hai detto di sì. Si installa con il pulsante Aggiorna.",
     "look": "Guarda l'aggiornamento"
   },
   "plan": {
@@ -65,7 +65,7 @@
     "leaves": "Toglie {name}: la nuova versione non la contiene più."
   },
   "undo": {
-    "returns": "Rimessa, perché l'aveva tolta l'aggiornamento: {names}",
+    "returns": "Torna quello che l'aggiornamento aveva tolto: {names}",
     "takenDown": "{name} {version} è stata rimossa dal sito, quindi Kiln non la rimette. Aggiornala o rimuovila.",
     "takenDownPack": "{name} {version} è stata rimossa dal sito, quindi Kiln non torna indietro. Aggiorna il pacchetto o rimuovi la mod."
   },
@@ -147,7 +147,7 @@
     "players": "Chi si unisce potrebbe averne bisogno: {names}",
     "gameOnly": "Questa mod la usa solo il gioco, quindi non può andare su un server.",
     "install": "Installa",
-    "addMine": "Aggiungi a Le mie mod",
+    "addMine": "Aggiungi alle mie mod",
     "addServer": "Aggiungi al server",
     "show": "Mostrala",
     "openPack": "Apri il pacchetto",
@@ -157,7 +157,7 @@
     "installKiln": "Installa Kiln",
     "updateKiln": "Aggiorna Kiln, poi installa",
     "comesBack": "Questa finestra torna quando Kiln è installato.",
-    "running": "Il gioco è in esecuzione. Verrà installato quando lo chiudi.",
+    "running": "Il gioco è in esecuzione. La mod verrà installata quando lo chiudi.",
     "serverStaged": "Il server resta acceso. Si attiva al prossimo riavvio.",
     "working": "Installazione…",
     "done": "{name} installata",
@@ -353,8 +353,8 @@
       "installed": "Installata",
       "waiting": "Dopo il gioco",
       "update": "Aggiorna {version}",
-      "updateKiln": "Prima aggiorna Kiln",
-      "olderKiln": "Per Kiln precedente",
+      "updateKiln": "Aggiorna Kiln",
+      "olderKiln": "Per vecchio Kiln",
       "unchecked": "Non controllata",
       "going": "Installazione",
       "goingPct": "Installazione {pct}%",
@@ -378,7 +378,7 @@
         "update": "{place} ha la {version}",
         "updateKiln": "La {version} richiede un Kiln più recente",
         "olderKiln": "Non è fatta per il tuo Kiln. Clicca per capire perché.",
-        "unchecked": "Kiln non è riuscito a controllare questa mod. Clicca per chiedere di nuovo."
+        "unchecked": "Kiln non è riuscito a controllare questa mod. Clicca per riprovare."
       }
     },
     "place": {
@@ -389,7 +389,7 @@
       "servers": "Server",
       "inUse": "Attivo",
       "none": "Prima crea un profilo",
-      "silent": "{place} non risponde, quindi Kiln non può dire cosa c'è sopra."
+      "silent": "{place} non risponde, quindi Kiln non può dire cosa contiene."
     },
     "done": {
       "server": "{name} è su {server}",
