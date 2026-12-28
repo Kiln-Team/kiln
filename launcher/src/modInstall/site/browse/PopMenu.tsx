@@ -40,7 +40,9 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
       button.current?.focus();
     };
     const gone = () => setOpen(false);
-    const scrolled = (e: Event) => { if (!list.current?.contains(e.target as Node)) setOpen(false); };
+    // A list beside the button can restore its position while a page opens. Only scrolling
+    // an ancestor of the anchor moves the menu away from it.
+    const scrolled = (e: Event) => { if (e.target instanceof Node && e.target.contains(button.current)) setOpen(false); };
     document.addEventListener("mousedown", away);
     window.addEventListener("keydown", key, true);
     document.addEventListener("scroll", scrolled, true);

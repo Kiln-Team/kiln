@@ -61,7 +61,10 @@ export function deckRoutes(): ReactElement[] {
 /** The Add button of a Mods list: Browse first, then the button's own way (a file). `into`: the list is a server's. The
  *  button keeps its look; a build without Browse has it as it is. */
 export function AddMenu({ into, children }: { into?: Target; children: AddButton }) {
-  if (!usePageHere()("browse")) return children;
+  // While the build is unknown a click would briefly take the button's old action.
+  const distribution = useDistribution();
+  if (!distribution) return cloneElement(children, { disabled: true });
+  if (distribution !== "direct") return children;
   return into ? <ServerAdd into={into}>{children}</ServerAdd> : <AddChoices>{children}</AddChoices>;
 }
 type AddButton = ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>;

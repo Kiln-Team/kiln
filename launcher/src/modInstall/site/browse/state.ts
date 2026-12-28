@@ -210,6 +210,8 @@ export function useMore(queryKey: readonly unknown[], list: { isFetchNextPageErr
   const id = JSON.stringify(queryKey);
   const lost = list.isFetchNextPageError && troubleOf(list)?.why === "bad-cursor";
   const restarted = useRef("");
+  // A transient failure during the automatic restart is not a prompt to press More.
+  const restarting = lost && restarted.current !== id;
   const reset = () => qc.resetQueries({ queryKey, exact: true });
   useEffect(() => {
     if (!lost || list.isFetching || restarted.current === id) return;
@@ -217,8 +219,8 @@ export function useMore(queryKey: readonly unknown[], list: { isFetchNextPageErr
     void qc.resetQueries({ queryKey, exact: true });
   }, [lost, list.isFetching, id, qc, queryKey]);
   return {
-    go: () => { if (!list.isFetching) void (lost || list.isRefetchError ? reset() : list.fetchNextPage({ cancelRefetch: false })); },
-    failed: list.isFetchNextPageError || list.isRefetchError,
+    go: () => { if (!restarting && !list.isFetching) void (lost || list.isRefetchError ? reset() : list.fetchNextPage({ cancelRefetch: false })); },
+    failed: !restarting && (list.isFetchNextPageError || list.isRefetchError),
   };
 }
 
