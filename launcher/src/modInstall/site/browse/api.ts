@@ -60,8 +60,8 @@ export interface LatestShort { id: string; version: string; channel: Channel; ap
 /** `width` and `height` are the full picture's: enough to keep its place while the thumbnail loads. */
 export interface Cover { thumb: string; width: number; height: number }
 
-/** One card. Every picture address here and below is `https://cdn.frostdev.io/im/<sha256>` or null: Rust hands out no
- *  other form. */
+/** One card. Every picture address here and below is `https://cdn.frostdev.io/im/<sha256>` (a modpack's icon: `/i/`) or
+ *  null: Rust hands out no other form. */
 export interface ModCard {
   id: string; slug: string; title: string; summary: string;
   icon: string | null; cover: Cover | null;
@@ -336,8 +336,8 @@ export const bk = {
   pages: (target: Target) => ["mod_browse_marks", "pages", target] as const,
 };
 
-const PICTURE = /^https:\/\/cdn\.frostdev\.io\/im\/[0-9a-f]{64}$/;
-/** A picture address the page may load: the site's own form; in the browser mock also its `data:image/` placeholders. */
+const PICTURE = /^https:\/\/cdn\.frostdev\.io\/(?:im|i)\/[0-9a-f]{64}$/;
+/** A picture address the page may load: the site's own two forms (`im/`, and `i/` for a modpack's icon); in the browser mock also its `data:image/` placeholders. */
 export const pictureSrc = (url: string | null | undefined): string | null =>
   url && (PICTURE.test(url) || (!isTauri() && url.startsWith("data:image/"))) ? url : null;
 
