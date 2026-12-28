@@ -2,20 +2,20 @@
   "from": "来自 kiln.nexus",
   "row": {
     "harmful": "可能有害",
-    "pulled": "kiln.nexus 已撤下",
-    "newOwner": "kiln.nexus 上换了所有者",
+    "pulled": "kiln.nexus 已下架",
+    "newOwner": "kiln.nexus 上换了主人",
     "gone": "kiln.nexus 上已不再提供",
     "outdated": "未通过新版 Kiln 的检查"
   },
   "note": {
-    "harmful": "{name} {version} 可能有害，kiln.nexus 已将它撤下。",
-    "pulled": "kiln.nexus 撤下了 {name} {version}。",
+    "harmful": "{name} {version} 可能有害，kiln.nexus 已将它下架。",
+    "pulled": "kiln.nexus 下架了 {name} {version}。",
     "update": "请更新到 {to}。",
     "back": "请回退到 {to}，或移除它。",
     "backOnly": "请回退到 {to}。",
     "far": "Kiln 无法从另一台电脑上的服务器移除它。请在那台电脑上手动移除。",
     "remove": "请移除它。",
-    "stays": "{to} 版已发布，但你选择了停留在当前版本。想要更新，请选择“{ask}”。",
+    "stays": "{to} 版已发布，但你选择了停留在当前版本。想要更新，请选择「{ask}」。",
     "itself": "Kiln 不会自行移除。",
     "gone": "kiln.nexus 不再提供 {name}。你现有的版本会保留。",
     "outdated": "kiln.nexus 用更新的 Kiln 重新检查了 {name} {version}，结果没有通过。它可能无法运行。",
@@ -36,7 +36,7 @@
     "later": "暂不",
     "failed": "无法保存你的回答",
     "deck": {
-      "other": "{count} 个模组在 kiln.nexus 上?"
+      "other": "{count} 个模组在 kiln.nexus 上？"
     },
     "privacy": "检查更新绝不会告诉我们你装了哪些模组：启动器只下载一份公开列表。"
   },
@@ -52,14 +52,14 @@
     "source": "这次更新的来源和你现有的副本不同。只有信任它时才更新。",
     "yes": "从新主人处更新",
     "yesSource": "从那里更新",
-    "said": "你已同意。点“更新”按钮即可装上。",
+    "said": "你已同意。点「更新」按钮即可装上。",
     "look": "查看更新"
   },
   "plan": {
     "beta": "这是测试版：该项目还没有正式版。",
     "brings": "同时添加 {name} {version}。",
     "needs": "同时添加 {by} 需要的 {name} {version}。",
-    "leaves": "移除 {name}:新版本里已经没有它。"
+    "leaves": "移除 {name}：新版本里已经没有它。"
   },
   "undo": {
     "returns": "更新时移掉了它，现在放回来：{names}",
@@ -120,12 +120,12 @@
       "file": "替换你从文件安装的副本。之后的更新来自 kiln.nexus。",
       "pack": "{pack} 包含并负责更新这个模组。",
       "kiln": "需要 Kiln {need}，此游戏是 {has}。",
-      "kilnServer": "需要 Kiln {need}，此服务端是 {has}。",
+      "kilnServer": "需要 Kiln {need}，此服务器是 {has}。",
       "newerKiln": "需要更高版本的 Kiln，此游戏是 {has}。",
-      "newerKilnServer": "需要更高版本的 Kiln，此服务端是 {has}。",
+      "newerKilnServer": "需要更高版本的 Kiln，此服务器是 {has}。",
       "olderKiln": "为旧版 Kiln 制作，无法在 Kiln {has} 中加载。",
       "noKiln": "请先安装 Kiln。",
-      "noKilnServer": "此服务端没有 Kiln。"
+      "noKilnServer": "此服务器没有 Kiln。"
     },
     "newOwner": "现在由别人发布。仅在信任对方时继续。",
     "brings": {
@@ -141,12 +141,12 @@
     "leaves": "不再包含在内，因此会从配置中移除：{names}",
     "leavesServer": "不再包含在内，因此会从服务器中移除：{names}",
     "players": "加入的玩家可能也需要：{names}",
-    "gameOnly": "此模组只在游戏中运行，无法装到服务端。",
+    "gameOnly": "此模组只在游戏中运行，无法装到服务器上。",
     "install": "安装",
     "addMine": "添加到我的模组",
-    "addServer": "添加到服务端",
+    "addServer": "添加到服务器",
     "show": "查看",
-    "openPack": "打开模组包",
+    "openPack": "打开整合包",
     "replace": "替换",
     "keep": "保留 {version}",
     "use": "改用 {version}",
@@ -165,7 +165,7 @@
     "why.takenDown": "已被下架",
     "why.harmful": "可能有害",
     "why.withdrawn": "作者已撤回",
-    "why.onHold": "已暂停",
+    "why.onHold": "暂时下架",
     "why.gone": "已不存在",
     "why.otherFile": "文件与整合包指定的不一致",
     "unavailable.one": "这个整合包需要一个无法获取的模组：{list}。没有做任何更改。",
