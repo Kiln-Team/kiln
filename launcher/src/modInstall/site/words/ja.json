@@ -226,5 +226,297 @@
   },
   "settings": {
     "statsHint": "Crucible は各パックと各 Mod のインストール数を日ごとに数えます。あなたに関する情報は送信されません。"
+  },
+  "browse": {
+    "title": "探す",
+    "tabsHint": "「探す」タブは最初から表示されます。これとは別の「Nexus Mods」タブは、最初は非表示です。",
+    "tabs": {
+      "aria": "モッドまたはモッドパック",
+      "mods": "モッド",
+      "packs": "モッドパック"
+    },
+    "search": {
+      "mods": "モッドを検索",
+      "packs": "モッドパックを検索",
+      "clear": "検索をクリア"
+    },
+    "shape": {
+      "aria": "一覧の表示形式",
+      "grid": "カード",
+      "list": "リスト"
+    },
+    "sort": {
+      "label": "並び順",
+      "relevance": "関連度順",
+      "trending": "急上昇",
+      "downloads": "ダウンロード数順",
+      "upvotes": "高評価順",
+      "updated": "最近の更新",
+      "new": "新着順",
+      "name": "名前"
+    },
+    "more": "もっと見る",
+    "moreFailed": "続きを読み込めませんでした。ボタンを押してもう一度お試しください。",
+    "filter": {
+      "title": "絞り込み",
+      "works": "自分の Kiln に対応",
+      "worksKiln": "Kiln {kiln}",
+      "worksUnknown": "{place} の Kiln のバージョンがわからないため、すべてのバージョン向けのモッドを表示しています。",
+      "hideHave": "入手済みを隠す",
+      "hideAdult": "成人向けモッドを隠す",
+      "side": "動作する場所",
+      "category": "カテゴリー",
+      "kind": "モッドの種類",
+      "off": "{name} を解除",
+      "clear": "クリア",
+      "done": "完了"
+    },
+    "side": {
+      "client": "自分のゲーム",
+      "server": "サーバー"
+    },
+    "nothing": {
+      "words": "「{q}」に一致するモッドはありません",
+      "filters": "この条件に合うモッドはありません",
+      "have": "条件に合うモッドはすべて入手済みです。「入手済みを隠す」をオフにすると表示されます。",
+      "hint": "絞り込みを減らすか、別の言葉でお試しください。",
+      "works": "他の Kiln 向けのモッドも表示"
+    },
+    "by": "作者: {name}",
+    "back": "戻る",
+    "toList": "「探す」へ",
+    "old": "{why}。これは{when}の情報です。",
+    "trouble": {
+      "again": "再試行",
+      "offline": {
+        "title": "kiln.nexus に接続できません",
+        "text": "インターネット接続を確認してください。接続できなくても、モッドとゲームは使えます。"
+      },
+      "server": {
+        "title": "kiln.nexus で問題が起きています",
+        "text": "エラーが返されました。数分後にもう一度お試しください。モッドとゲームは kiln.nexus がなくても使えます。"
+      },
+      "closed": {
+        "title": "kiln.nexus はまだ公開されていません",
+        "text": "今は見られるものがありません。モッドとゲームはいつもどおり使えます。"
+      },
+      "wait": {
+        "title": "kiln.nexus が少し待つよう求めています",
+        "text": "短時間に問い合わせが多すぎました。今すぐもう一度お試しください。",
+        "left": {
+          "other": "短時間に問い合わせが多すぎました。あと {count} 秒でもう一度試せます。"
+        }
+      },
+      "odd": {
+        "title": "Kiln が応答を読み取れません",
+        "text": "kiln.nexus から、この Kiln では理解できないデータが届きました。もう一度試すか、新しい Kiln がある場合は更新してください。"
+      },
+      "updateKiln": {
+        "title": "「探す」には新しい Kiln が必要です",
+        "text": "kiln.nexus は Kiln {min} 以降に対応しています。ここを見るには Kiln を更新してください。"
+      },
+      "notFound": {
+        "title": "このページはありません",
+        "text": "kiln.nexus にこの名前のものはありません。名前が変わった可能性があります。"
+      },
+      "gone": {
+        "title": "これは取り下げられました",
+        "text": "kiln.nexus ではもう公開されていません。すでにお持ちの場合は、そのままモッドに残ります。"
+      }
+    },
+    "adult": {
+      "chip": "成人向け",
+      "hint": "作者が成人限定としています。"
+    },
+    "channel": {
+      "beta": "ベータ版",
+      "alpha": "アルファ版"
+    },
+    "stat": {
+      "downloads": {
+        "other": "ダウンロード {n} 回"
+      },
+      "upvotes": {
+        "other": "高評価 {n} 件"
+      },
+      "updated": "更新: {when}"
+    },
+    "do": {
+      "install": "インストール",
+      "installed": "インストール済み",
+      "waiting": "ゲーム終了後",
+      "update": "{version} に更新",
+      "updateKiln": "先に Kiln を更新",
+      "olderKiln": "古い Kiln が必要",
+      "unchecked": "確認できません",
+      "going": "インストール中",
+      "goingPct": "インストール中 {pct}%",
+      "goingAria": "{name} をインストール中",
+      "bytes": "{done} / {total}",
+      "cancel": "インストールを中止",
+      "aria": "{what}: {name}",
+      "hint": {
+        "install": "{place} に追加します",
+        "add": "ダウンロード済みです。{place} に追加します",
+        "elsewhere": {
+          "github": "GitHub から入れたものがあります。置き換える前に Kiln が確認します。",
+          "nexus": "Nexus Mods から入れたものがあります。置き換える前に Kiln が確認します。",
+          "file": "ファイルから入れたものがあります。置き換える前に Kiln が確認します。"
+        },
+        "waiting": "ダウンロード済みです。ゲームを閉じるとインストールされます。",
+        "pack": "モッドパック {pack} に含まれています",
+        "stays": "選んだとおり、{version} のままにします",
+        "off": "{version} は入っていますが、オフになっています",
+        "installed": "{place} に {version} が入っています",
+        "update": "{place} に入っているのは {version} です",
+        "updateKiln": "{version} には新しい Kiln が必要です",
+        "olderKiln": "お使いの Kiln 向けではありません。押すと理由がわかります。",
+        "unchecked": "Kiln はこのモッドを確認できませんでした。押すともう一度確認します。"
+      }
+    },
+    "place": {
+      "word": "追加先",
+      "pick": "モッドの追加先",
+      "aria": "追加先: {name}。別の場所を選ぶ",
+      "profiles": "プロファイル",
+      "servers": "サーバー",
+      "inUse": "使用中",
+      "none": "先にプロファイルを作成してください",
+      "silent": "{place} が応答しないため、何が入っているか Kiln にはわかりません。"
+    },
+    "done": {
+      "server": "{name} は {server} に入っています",
+      "asks": "{name} をダウンロードしました。{server} に入れる前に確認があります。",
+      "look": "確認"
+    },
+    "failed": {
+      "install": "{name} はインストールされませんでした"
+    },
+    "mod": {
+      "tabs": "このページの項目",
+      "tab": {
+        "about": "説明",
+        "pictures": "画像",
+        "versions": "バージョン",
+        "changes": "更新履歴"
+      },
+      "noVersion": "インストールできるバージョンはまだありません。",
+      "noText": "作者による説明はまだありません。",
+      "aside": "基本情報",
+      "needs": "必要なもの",
+      "details": "詳細",
+      "runsOn": "動作する場所",
+      "version": "バージョン",
+      "api": "モッド API",
+      "builds": "ゲームの更新",
+      "size": "ダウンロード",
+      "published": "公開日",
+      "updated": "更新日",
+      "licence": "ライセンス",
+      "makers": "作者",
+      "links": "リンク",
+      "open": "kiln.nexus で開く",
+      "report": "通報",
+      "reportHint": "ブラウザーでこのページを開き、そこから通報できます"
+    },
+    "version": {
+      "here": "入手済み",
+      "api": "モッド API {version}",
+      "fits": "お使いの Kiln に対応",
+      "fitsNot": "お使いの Kiln に非対応",
+      "fitsUnknown": "対応しているか不明",
+      "installAria": "{name} {version} をインストール"
+    },
+    "older": {
+      "title": "古い {version} をインストールしますか？",
+      "cancel": "キャンセル",
+      "go": "{version} をインストール",
+      "text": "{place} に {name} {version} を入れます。最新バージョンは {newest} です。",
+      "stay": "このバージョンのままにする",
+      "stayOn": "変更するまで、Kiln はこのバージョンのままにします。",
+      "stayOff": "次の更新で {newest} になります。",
+      "later": "Kiln は {name} を {version} のままにできませんでした。インストール後、詳細で「{version} のまま」を選んでください。"
+    },
+    "change": {
+      "unread": "このバージョンの変更点を読み込めませんでした。",
+      "none": "作者はこのバージョンについて何も書いていません。"
+    },
+    "need": {
+      "optional": "任意",
+      "not": "併用できません",
+      "byHand": "手動で入手",
+      "gone": "kiln.nexus で公開終了",
+      "along": "一緒にインストール"
+    },
+    "link": {
+      "homepage": "ウェブサイト",
+      "source": "ソースコード",
+      "issues": "不具合一覧",
+      "wiki": "ウィキ",
+      "discord": "Discord",
+      "donate": "作者を支援"
+    },
+    "pictures": {
+      "nth": "画像 {n}",
+      "back": "前の画像",
+      "next": "次の画像",
+      "of": "{n} / {count}"
+    },
+    "packs": {
+      "size": {
+        "lt10": "モッド 10 個未満",
+        "10-30": "モッド 10～30 個",
+        "30+": "モッド 30 個超"
+      },
+      "sizeTitle": "モッド数",
+      "server": "サーバーにも対応",
+      "serverHint": "サーバーに必要なものも入っています",
+      "withServer": "サーバー対応",
+      "tags": "タグ",
+      "sort": {
+        "top": "高評価順",
+        "installs": "インストール数順",
+        "updated": "最近の更新",
+        "new": "新着順"
+      },
+      "mods": {
+        "other": "モッド {count} 個"
+      },
+      "nothing": "この条件に合うモッドパックはありません",
+      "nothingWords": "「{q}」に一致するモッドパックはありません",
+      "look": "中を見る",
+      "have": "インストール済み",
+      "haveHint": "{name} という名前で入っています",
+      "install": "インストール",
+      "newProfile": "専用のプロファイルが作られます。ほかのプロファイルはそのままです。",
+      "modsUnread": "モッドの一覧を読み込めませんでした。",
+      "inside": "内容",
+      "all": {
+        "other": "モッド {count} 個をすべて表示"
+      },
+      "putServer": "サーバーに入れる",
+      "showProfile": "プロファイルを表示"
+    },
+    "add": {
+      "menu": "モッドを追加",
+      "browse": "モッドを探す",
+      "browseHint": "ここで探してインストール",
+      "file": "ファイルから追加",
+      "fileHint": "ダウンロードした .kiln、.zip、.dll ファイル"
+    },
+    "deck": {
+      "search": "検索",
+      "open": "開く",
+      "keyboard": "Steam + X でキーボードが開きます。",
+      "andStay": "インストールしてそのままにする"
+    },
+    "mine": {
+      "sign": "kiln.nexus から",
+      "signAria": "{name} は kiln.nexus から入れたものです。ページを開く",
+      "open": "ページを開く",
+      "versions": "他のバージョン",
+      "show": "マイモッドで表示",
+      "showServer": "サーバーで表示"
+    }
   }
 }
