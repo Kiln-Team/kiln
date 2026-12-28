@@ -5904,7 +5904,7 @@
       "mcpToken": "Guardado em um arquivo que só você pode ler. Renovar: o token antigo para de funcionar na hora.",
       "mcpConnect": "Copia a configuração para colar. O assistente inicia o Kiln Launcher com --mcp, que chega a este launcher aberto.",
       "tabs": "Escolha quais páginas têm aba. Uma página oculta ainda abre pelos links dela.",
-      "tabsMore": "Perfis, Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu."
+      "tabsMore": "Você pode mostrar ou ocultar abas aqui. As abas ocultas aparecem enquanto você as usa. A de Comunidade também aparece quando o suporte do Kiln responde. As atualizações do launcher mantêm as abas que você escolheu."
     },
     "tag": {
       "nextStart": "próximo início",
@@ -7298,7 +7298,7 @@
       "modPage": "Número da página do mod",
       "modPageHint": "O número em nexusmods.com/enshrouded/mods/<número>.",
       "fileId": "Id do arquivo",
-      "fileIdHint": "O id do arquivo cujas versões são acompanhadas. Verificado com seu login do Nexus Mods, para mods instalados pelo Catálogo."
+      "fileIdHint": "Digite o id do arquivo a acompanhar no Nexus Mods. O Kiln usa o seu login do Nexus Mods para procurar atualizações."
     },
     "notFound": {
       "title": "Nada aqui",
