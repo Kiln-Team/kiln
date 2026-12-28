@@ -161,7 +161,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
   const shown = filters.hideHave ? all.filter((m) => !has(m)) : all;
   const trouble = troubleOf(list);
   const answer = list.data?.pages[0];
-  const first = (!list.data && !trouble) || (filters.hideHave && !marks.ready && !shown.length);
+  const first = !list.data && !trouble;
   const names = useMemo(() => new Map((lists.data?.data.categories ?? []).map((c) => [c.id, c.label])), [lists.data]);
   const kinds = useMemo(() => new Map((lists.data?.data.kinds ?? []).map((k) => [k.id, k.label])), [lists.data]);
   const again = () => { void qc.invalidateQueries({ queryKey: bk.all }); };
@@ -203,14 +203,15 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
           {marks.silent && <p className="k-bw-note" role="status">{st("browse.place.silent", { place: places.now?.name ?? "" })}</p>}
           {trouble && !list.data ? <TroublePanel trouble={trouble} busy={list.isFetching} retry={() => void list.refetch()} />
             : first ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
-              : !shown.length && !list.hasNextPage ? (
-                <Nothing title={q.trim() ? st("browse.nothing.words", { q: q.trim() }) : st("browse.nothing.filters")} hint={filters.hideHave && all.length ? st("browse.nothing.have") : st("browse.nothing.hint")}
-                  action={clearable || filters.works ? <>
-                    {clearable && <Button onClick={clear}>{st("browse.filter.clear")}</Button>}
-                    {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
-                  </> : undefined} />
-              ) : (
+              : (
                 <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} manual={filters.hideHave}>
+                  {!shown.length && !list.hasNextPage && (
+                    <Nothing title={q.trim() ? st("browse.nothing.words", { q: q.trim() }) : st("browse.nothing.filters")} hint={filters.hideHave && all.length ? st("browse.nothing.have") : st("browse.nothing.hint")}
+                      action={clearable || filters.works ? <>
+                        {clearable && <Button onClick={clear}>{st("browse.filter.clear")}</Button>}
+                        {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
+                      </> : undefined} />
+                  )}
                   <div className={`k-bw-cards ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                     {all.map((m) => <Card hidden={filters.hideHave && has(m)} key={m.id} mod={m} mark={marks.of(m.id)} known={marks.ready} places={places} names={names} shape={shape} />)}
                   </div>

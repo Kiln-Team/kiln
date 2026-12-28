@@ -58,9 +58,11 @@ test("a window closed while it installs leaves the next link free to take over",
 
 test("a link that waits for Kiln leaves its window, and a new link ends the wait", () => {
   now().arrive(A, 0);
-  now().waitForKiln(A, null);
+  const target = { kind: "profile" as const, id: "target" };
+  const older = { newest: "2.0", stay: true };
+  now().waitForKiln(A, null, target, older);
   expect(now().link).toBeNull();
-  expect(now().forKiln).toMatchObject({ link: A, had: null });
+  expect(now().forKiln).toMatchObject({ link: A, had: null, target, older });
   now().open(A);
   expect([now().link, now().forKiln]).toEqual([A, null]);
 });
