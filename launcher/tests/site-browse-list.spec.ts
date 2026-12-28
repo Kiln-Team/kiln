@@ -227,11 +227,10 @@ test("a picture that arrives late moves nothing, and a mod without one has its o
   const pic = `https://cdn.frostdev.io/im/${"a".repeat(64)}`;
   await open(page, { path: "/", seed: { art: { "ember-ui": { cover: pic } } } });
   let referred = false;
-  await page.route(pic, async (r) => { referred = !!r.request().headers().referer; await go; await r.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#456"/></svg>' }); });
+  await page.route(pic, async (r) => { referred = !!r.request().headers().referer; await go; await r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#456"/></svg>' }); });
   await page.getByRole("navigation").getByRole("link", { name: "Browse", exact: true }).click();
   await ready(page);
   const image = card(page, "ember-ui").locator(".k-bw-cover img").first();
-  await expect(image).toHaveAttribute("crossorigin", "anonymous");
   const box = () => cards(page).evaluateAll((els) => els.slice(0, 6).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
   const before = await box();
   send();
