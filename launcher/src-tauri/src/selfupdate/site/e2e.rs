@@ -239,7 +239,7 @@ impl Home {
     fn press(&self, token: u64, confirmed: bool) -> kiln_manage::Result<Value> {
         let plan = mod_install::profile_plan(token, self.pid.clone(), confirmed)?;
         mod_updates::with_ctx(&self.d, self.gid().as_deref(), &mod_updates::running_or_starting,
-            |ctx| mod_updates::bring(ctx, &plan(ctx)?, None, &mut NoProgress))
+            |ctx| mod_updates::bring(ctx, &plan(ctx)?, None, None, &mut NoProgress))
     }
 
     /// "Install with Kiln" for `slug`, from the link to the mod in the profile.
@@ -262,7 +262,7 @@ impl Home {
         let plan = wait(mod_updates::mod_updates_plan(self.gid(), self.pid.clone(), Some(mods), Vec::new())).unwrap();
         let plan: Plan = serde_json::from_value(plan).unwrap();
         mod_updates::with_ctx(&self.d, self.gid().as_deref(), &mod_updates::running_or_starting,
-            |ctx| mod_updates::bring(ctx, &plan, None, &mut NoProgress)).unwrap()
+            |ctx| mod_updates::bring(ctx, &plan, None, None, &mut NoProgress)).unwrap()
     }
 
     fn history(&self) -> Vec<Value> {
@@ -811,7 +811,7 @@ fn s09_a_server_on_this_pc_installs_updates_and_refuses_what_was_taken_down() {
     let plan = wait(mod_updates::mod_updates_plan(h.gid(), name.clone(), Some(vec!["kiln/oil-lamps".into()]), Vec::new())).unwrap();
     let plan: Plan = serde_json::from_value(plan).unwrap();
     let done = mod_updates::with_ctx(&h.d, h.gid().as_deref(), &mod_updates::running_or_starting,
-        |ctx| mod_updates::bring(ctx, &plan, None, &mut NoProgress)).unwrap();
+        |ctx| mod_updates::bring(ctx, &plan, None, None, &mut NoProgress)).unwrap();
     note(format!("the server's update: {done}"));
     assert_eq!(on_server(&to), ["oil-lamps 1.1.0"]);
 
@@ -1399,10 +1399,11 @@ fn page_asks(h: &Home, command: &str, a: &Value, sink: &kiln_launcher_lib::comma
         "mod_install_look" => out(wait(mod_install::mod_install_look(arg(a, "link")))?),
         "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid())),
         "mod_install_start" => {
+            let stay = mod_install::stay_version(arg(a, "token"), arg(a, "stay"))?;
             let plan = mod_install::profile_plan(arg(a, "token"), h.pid.clone(), arg(a, "confirmed"))?;
             let (dirs, game) = (h.d.clone(), h.gid());
             out(kiln_launcher_lib::commands::app::spawn_task_to(sink, "mod_install", "Installing".into(), move |p| {
-                mod_updates::with_ctx(&dirs, game.as_deref(), &mod_updates::running_or_starting, |ctx| mod_updates::bring(ctx, &plan(ctx)?, None, p))
+                mod_updates::with_ctx(&dirs, game.as_deref(), &mod_updates::running_or_starting, |ctx| mod_updates::bring(ctx, &plan(ctx)?, None, stay.as_deref(), p))
             }))
         }
         "crucible_open" => out(wait(kiln_launcher_lib::commands::crucible::crucible_open(None, arg(a, "target")))?),

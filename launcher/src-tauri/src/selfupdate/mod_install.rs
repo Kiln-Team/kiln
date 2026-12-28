@@ -220,18 +220,18 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
 /// and its result is the Library entries for the server's add flow (`{refs}`). `confirmed`: the button answers what the
 /// window asked (a copy from elsewhere is replaced, an older version is used, the project has a new owner).
 #[tauri::command]
-pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confirmed: bool, game_id: Option<String>) -> Result<TaskId, Error> {
+pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confirmed: bool, game_id: Option<String>, stay: Option<bool>) -> Result<TaskId, Error> {
     let found = found_of(token)?;
     let name = found.about().title;
     match target {
         Target::Profile { id } => {
-            install_linked(app, game_id, format!("Installing {name}"), profile_plan(token, id, confirmed)?).await
+            install_linked(app, game_id, format!("Installing {name}"), stay_version(token, stay)?, profile_plan(token, id, confirmed)?).await
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
             // (an older copy there, or a server on another computer: the update's own way, its task and its questions)
             if said.update {
-                return install_linked(app, game_id, format!("Installing {name}"), move |ctx| {
+                return install_linked(app, game_id, format!("Installing {name}"), None, move |ctx| {
                     let connections = Connections::new(false);
                     let plan = server::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &instance::get(&id)?, &said, confirmed)?;
                     plan.update.ok_or_else(|| Error::new(kiln_manage::ErrorCode::Conflict, "Something changed meanwhile. Nothing was installed.")
@@ -244,6 +244,11 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
             }))
         }
     }
+}
+
+pub(crate) fn stay_version(token: u64, stay: Option<bool>) -> Result<Option<String>, Error> {
+    if stay != Some(true) { return Ok(None); }
+    Ok(Some(found_of(token)?.record.id.clone()))
 }
 
 /// What the button installs into a profile: planned inside the task, as the window said it.

@@ -403,6 +403,36 @@ fn while_the_game_runs_it_waits_and_can_be_canceled() {
 }
 
 #[test]
+fn a_waiting_downgrade_pins_only_its_own_download_after_the_switch() {
+    use crate::choice::{self, Choice};
+    let mut w = world("waiting-stay");
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    let old = w.publish(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) });
+    let latest = w.publish(new("lamps", "2.0.0", &["lamp"]));
+    w.install(&latest);
+    let (_, plan) = w.view("lamps", Some(&old));
+    let ready = w.with_ctx(true, |ctx, _| {
+        let mut fetched = apply::fetch(ctx, &install::confirmed(&plan), None, &mut NoProgress).unwrap();
+        let mut group = fetched.ready.pop().expect("downloaded");
+        group.from_site.iter_mut().find(|v| v.version_id == old).unwrap().stay = true;
+        group
+    });
+    let queue = || w.with_ctx(true, |ctx, _| assert!(matches!(apply::switch(ctx, &ready).unwrap(), Outcome::Waiting(_))));
+    let pin = |id| choice::load(&w.b.dirs).choices.of(ModKind::Kiln, id);
+    queue();
+    assert!(apply::cancel(&w.b.dirs, &ready.profile, &ready.group).unwrap());
+    assert!(w.apply_queued().is_empty());
+    assert_eq!(pin("lamp"), Choice::Ask);
+    queue();
+    assert_eq!(w.mods(), ["lamp 2.0.0"]);
+    assert_eq!(pin("lamp"), Choice::Ask);
+    updated(&w.apply_queued());
+    assert_eq!(w.mods(), ["lamp 1.0.0", "oil 1.0.0"]);
+    assert_eq!(pin("lamp"), Choice::Stay);
+    assert_eq!(pin("oil"), Choice::Ask);
+}
+
+#[test]
 fn long_and_turned_names_are_shown_as_text() {
     let mut w = world("names");
     w.publish(new("lamps", "1.0.0", &["lamp"]));
@@ -579,9 +609,15 @@ fn a_copy_in_the_library_is_not_added_once_its_version_was_pulled() {
     updated(&w.press("lamps", None, false));
     w.take_out("lamp");
     let (_, plan) = w.view("lamps", None);
-    w.update_later(&plan);
+    w.with_ctx(true, |ctx, _| {
+        let mut fetched = apply::fetch(ctx, &plan, None, &mut NoProgress).unwrap();
+        let mut ready = fetched.ready.pop().unwrap();
+        ready.from_site[0].stay = true;
+        assert!(matches!(apply::switch(ctx, &ready).unwrap(), Outcome::Waiting(_)));
+    });
     w.take_back("lamps", &mv, "removed");
     assert!(matches!(w.apply_queued().as_slice(), [Outcome::Failed(_)]));
+    assert_eq!(crate::choice::load(&w.b.dirs).choices.of(ModKind::Kiln, "lamp"), crate::choice::Choice::Ask);
     assert!(w.mods().is_empty());
 }
 

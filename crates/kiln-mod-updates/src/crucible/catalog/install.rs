@@ -76,7 +76,7 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
     let client = site.client();
     let page = format!("https://kiln.nexus/mods/{}", link.slug);
     let unchecked = |f: Failure, page: String| Looked::Unchecked { reason: f.reason(), page };
-    let project = match client.project(&link.slug) {
+    let mut project = match client.project(&link.slug) {
         Ok(p) if p.slug == link.slug => p,
         Ok(_) | Err(Failure::NotFound) => return Looked::NotFound { page },
         Err(Failure::Gone) => return Looked::Pulled { why: Pulled::TakenDown, title: None, page, other: false },
@@ -112,6 +112,8 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
             _ => unchecked(Failure::NOT_CHECKED, page),
         };
     };
+    // The project page and the signed list can have been cached at different times.
+    project.adult |= listed.adult;
     let other = newest.is_some_and(|e| e.mv != mv);
     let want = Want { id: &mv, project: Some(&project.id), exact: link.version.is_some() };
     let record = match client.record_by(&want, &feed) {
@@ -152,6 +154,7 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct About {
+    pub mods: Vec<String>,
     pub title: String,
     pub maker: Option<String>,
     pub summary: String,
@@ -199,6 +202,7 @@ impl Found {
     pub fn about(&self) -> About {
         let page = self.shown.as_ref();
         About {
+            mods: self.mods().iter().map(|(kind, id)| key(*kind, id)).collect(),
             title: self.title(),
             maker: self.project.maker().map(shown),
             summary: shown(&self.project.summary),
@@ -350,6 +354,8 @@ impl Stopped {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
+    #[serde(skip)]
+    created: String,
     #[serde(flatten)]
     pub row: Row,
     pub also: Vec<Also>,
@@ -626,6 +632,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         .any(|(kind, of)| fit(&games, found, kind, &of.api, of.side) == Compatibility::Unknown);
     let keeps_none = crate::kept::keep_count(dirs) == 0;
     let view = View {
+        created: profile.created.clone(),
         row,
         also,
         parts,

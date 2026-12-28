@@ -82,7 +82,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         // as downloaded: what it would have brought along is not a mod that failed
         let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
             leaving: Vec::new(), from_site: Vec::new() };
-        match finish(ctx, &profile.id, &games, group) {
+        match finish(ctx, &profile, &games, group) {
             Ok(ready) => out.ready.push(ready),
             Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
         }
@@ -181,7 +181,7 @@ fn note_site(versions: &mut Vec<SiteVersion>, source: &Source) {
     if let Source::Catalog { project, version_id, owner, named, .. } = source
         && !versions.iter().any(|v| &v.version_id == version_id)
     {
-        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone(), owner: owner.clone(), named: *named });
+        versions.push(SiteVersion { project: project.clone(), version_id: version_id.clone(), owner: owner.clone(), named: *named, stay: false });
     }
     #[cfg(not(feature = "catalog"))]
     let _ = (versions, source);
@@ -575,9 +575,12 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
 }
 
 /// The group with everything it needs, checked against the profile as it is now.
-fn finish(ctx: &Ctx, profile: &str, games: &[Runtime], mut group: Got) -> std::result::Result<Ready, (Error, Option<String>)> {
+fn finish(ctx: &Ctx, before: &Profile, games: &[Runtime], mut group: Got) -> std::result::Result<Ready, (Error, Option<String>)> {
     let fail = |e: Error| (e, None);
-    let profile = crate::profile::get(ctx.dirs, profile).map_err(fail)?;
+    let profile = crate::profile::get(ctx.dirs, &before.id).map_err(fail)?;
+    if profile.created != before.created {
+        return Err(fail(Error::new(ErrorCode::Conflict, "The profile this update was for is gone.")));
+    }
     complete(ctx, &profile, &mut group).map_err(fail)?;
     if let Some(why) = obstacle(ctx, games, &profile, &group.mods, &group.leaving).map_err(fail)? {
         return Err(why);

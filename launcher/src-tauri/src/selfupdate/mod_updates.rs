@@ -384,10 +384,14 @@ mod imp {
 
     /// The downloads of the plan's groups go in, except a group that would change a mod beside the ones the player saw
     /// and chose: that one comes back in `asks`, and [`switch`] takes the answer.
-    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ask>), Error> {
+    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, stay: Option<&str>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ask>), Error> {
         let fetched = apply::fetch(ctx, plan, groups, progress)?;
         let (mut agreed, mut asks) = (Vec::new(), Vec::new());
-        for ready in fetched.ready {
+        for mut ready in fetched.ready {
+            // Keep the choice with the signed version through both a question and the on-disk queue.
+            for v in &mut ready.from_site {
+                v.stay = Some(v.version_id.as_str()) == stay;
+            }
             let brings = brought(plan, groups, &ready);
             if brings.is_empty() { agreed.push(ready) } else { asks.push(Ask { ready, brings }) }
         }
@@ -415,24 +419,24 @@ mod imp {
             [one] => format!("Updating {one}"),
             many => format!("Updating {} mods", many.len()),
         };
-        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, move |_| Ok(plan)))
+        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, None, move |_| Ok(plan)))
     }
 
     /// A plan's downloads go in, as a task; its result is `{outcomes, asks}`.
-    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>,
+    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>, stay: Option<String>,
              plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> TaskId {
         spawn_task(app, task, title, move |p| {
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), p))
+            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), stay.as_deref(), p))
         })
     }
 
     /// The task's work: the plan's downloads go in; `{outcomes, asks}`.
-    pub(crate) fn bring(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, p: &mut dyn Progress) -> Result<Value, Error> {
+    pub(crate) fn bring(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, stay: Option<&str>, p: &mut dyn Progress) -> Result<Value, Error> {
         // (a server's answer carries `asks` and what else its page needs)
         let (outcomes, mut answer) = match server_of(&plan.profile) {
             Some(_) => servers::run(ctx, plan, groups, |ready| brought(plan, groups, ready), p)?,
             None => {
-                let (outcomes, asks) = run(ctx, plan, groups, p)?;
+                let (outcomes, asks) = run(ctx, plan, groups, stay, p)?;
                 (outcomes, serde_json::json!({ "asks": asks }))
             }
         };
@@ -443,10 +447,10 @@ mod imp {
     }
 
     /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs), planned in the task.
-    pub(crate) async fn install_linked(app: AppHandle, game_id: Option<String>, title: String,
+    pub(crate) async fn install_linked(app: AppHandle, game_id: Option<String>, title: String, stay: Option<String>,
                                                     plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> Result<TaskId, Error> {
         let dirs = blocking(dirs).await?;
-        Ok(start(&app, "mod_install", title, dirs, game_id, None, plan))
+        Ok(start(&app, "mod_install", title, dirs, game_id, None, stay, plan))
     }
 
     /// The player said yes to what a new version brings along (an entry of `asks`).

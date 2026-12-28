@@ -391,12 +391,31 @@ fn why_not(client: &Client, reason: &'static str) -> Trouble {
     client.browse_open().err().unwrap_or_else(|| Trouble::of_reason(reason))
 }
 
+// A destination can be deleted and its id reused while the site answers or a task waits to start.
+#[derive(PartialEq)]
+enum Destination {
+    Profile(String),
+    Server(instance::ServerInstance),
+}
+
+fn destination(dirs: &DataDirs, target: &Target) -> Result<Destination, Error> {
+    Ok(match target {
+        Target::Profile { id } => Destination::Profile(kiln_manage::profile::get(dirs, id)?.created),
+        Target::Server { id } => Destination::Server(instance::get(id)?),
+    })
+}
+
+fn changed_target() -> Error {
+    Error::new(ErrorCode::Conflict, "The destination changed. Nothing was installed.")
+}
+
 pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option<String>, stay: bool, target: Target, game_id: Option<String>)
     -> Result<Going, Error> {
     let key = (target.key(), project.to_string());
     if let Some(task) = task_of(&key) {
         return Ok(Going::Going { task });
     }
+    let before = destination(dirs, &target)?;
     let Some(connections) = Connections::new(false) else { return Ok(Going::Failed { trouble: closed() }) };
     let site = connections.site(dirs);
     let slug = match site.client().project(project) {
@@ -412,6 +431,9 @@ pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option
     };
     if found.project.id != project {
         return Ok(Going::Failed { trouble: Failure::NotFound.into() });
+    }
+    if before != destination(dirs, &target)? {
+        return Err(changed_target());
     }
     let (press, total) = with_ctx(dirs, game_id.as_deref(), &for_preview, |ctx| Ok(match &target {
         Target::Profile { id } => {
@@ -437,6 +459,7 @@ pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option
     let (dirs, title) = (dirs.clone(), format!("Installing {}", found.about().title));
     let task = spawn_task_to(sink, TASK, title, move |p| {
         let mut p = Counted { inner: p, runs: &runs, here: false, told: None };
+        if before != destination(&dirs, &target)? { return Err(changed_target()); }
         go(&dirs, game_id.as_deref(), found, &target, stay, &mut p)
     });
     if let Some(bytes) = running().get_mut(&key) {
@@ -450,9 +473,12 @@ fn go(dirs: &DataDirs, game_id: Option<&str>, found: Box<Found>, target: &Target
     let connections = Connections::new(false).ok_or_else(|| Error::new(ErrorCode::Unsupported, "kiln.nexus is not open."))?;
     let site = connections.site(dirs);
     let updated = |ctx: &Ctx, plan: &_, p: &mut dyn Progress| -> Result<Value, Error> {
-        let mut answer = bring(ctx, plan, None, p)?;
+        let profile = matches!(target, Target::Profile { .. });
+        let keep = (profile && stay).then_some(found.record.id.as_str());
+        let mut answer = bring(ctx, plan, None, keep, p)?;
         let is_in = answer["outcomes"].as_array().is_some_and(|all| all.iter().any(|o| o["state"] == "updated"));
-        answer["stays"] = (is_in && stay && stays(dirs, &found)).into();
+        let waiting = answer["outcomes"].as_array().is_some_and(|all| all.iter().any(|o| o["state"] == "waiting"));
+        answer["stays"] = (stay && if profile { waiting || is_in } else { is_in && stays(dirs, &found) }).into();
         Ok(answer)
     };
     with_ctx(dirs, game_id, &running_or_starting, |ctx| match target {
@@ -468,13 +494,11 @@ fn go(dirs: &DataDirs, game_id: Option<&str>, found: Box<Found>, target: &Target
             let added = add_now(dirs, &to, &refs, p)?;
             if added.is_some() {
                 count(dirs, plan.versions());
-                if stay {
-                    stays(dirs, &found);
-                }
             }
+            let kept = added.is_some() && stay && stays(dirs, &found);
             // what the server's own flow asks about first is put on by it, and counted then (mod_install_added)
             let token = mod_install::remember_given(found.clone(), id, plan.versions(), added.is_some());
-            Ok(json!({ "refs": refs, "token": token, "added": added }))
+            Ok(json!({ "refs": refs, "token": token, "added": added, "stays": kept }))
         }
     })
 }
@@ -482,10 +506,14 @@ fn go(dirs: &DataDirs, game_id: Option<&str>, found: Box<Found>, target: &Target
 /// Puts the mods on the server when nothing about it needs an answer, by the rules of its Mods page
 /// (src/pages/servers/serverModsFlows.ts). None: that flow has something to say or to ask first.
 fn add_now(dirs: &DataDirs, to: &instance::ServerInstance, refs: &[kiln_manage::library::LibraryRef], p: &mut dyn Progress) -> Result<Option<add::ServerAddResult>, Error> {
+    if instance::get(&to.id)? != *to { return Err(changed_target()); }
     let running = kiln_manage::server::run::pid(to).is_some();
     let items = add::plan_refs(dirs, to.local_dir()?, refs, running)?;
+    // This path was planned only for new installs. A copy that appeared during fetch needs a fresh install plan.
+    if items.iter().any(|i| i.action == add::AddAction::Update) { return Err(changed_target()); }
+    if p.canceled() { return Err(Error::new(ErrorCode::Canceled, "The update was canceled.")); }
     let asks = items.iter().any(|i| i.action == add::AddAction::Refused || i.by_hand || i.live == Some(add::LiveApply::Stop))
-        || items.iter().all(|i| !matches!(i.action, add::AddAction::New | add::AddAction::Update));
+        || items.iter().all(|i| i.action != add::AddAction::New);
     if asks {
         return Ok(None);
     }

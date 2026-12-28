@@ -183,6 +183,9 @@ pub struct SiteVersion {
     /// The player's link named it, see the site's [`Source`].
     #[serde(default)]
     pub named: bool,
+    /// Apply the player's choice only after this exact download goes into the profile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
 }
 
 /// One mod of a group.

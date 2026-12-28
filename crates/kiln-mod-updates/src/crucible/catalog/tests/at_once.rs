@@ -132,6 +132,10 @@ fn an_update_asks_what_the_update_button_asks() {
     let second = w.publish(own("lamps", "1.1.0", &["lamp"]));
     assert_eq!(w.card("lamps", None), Press::Go);
 
+    w.adult("lamps");
+    assert_eq!(w.card("lamps", None), Press::Ask(Ask::Adult));
+    w.page("lamps", "Lamps");
+    w.b.advance(2 * MINUTE);
     w.belongs_to("lamps", "bbbbbbbbbbbb");
     assert_eq!(w.card("lamps", None), Press::Ask(Ask::NewOwner));
     w.belongs_to("lamps", "aaaaaaaaaaaa");
@@ -199,6 +203,10 @@ fn on_a_server_only_what_the_server_alone_runs_goes_on_at_once() {
     assert_eq!(w.card_on(&host, "bells"), Press::Have);
     w.publish(alone("bells", "1.1.0"));
     assert_eq!(w.card_on(&host, "bells"), Press::Go);
+    w.adult("bells");
+    assert_eq!(w.card_on(&host, "bells"), Press::Ask(Ask::Adult));
+    w.page("bells", "Bells");
+    w.b.advance(2 * MINUTE);
     w.belongs_to("bells", "bbbbbbbbbbbb");
     assert_eq!(w.card_on(&host, "bells"), Press::Ask(Ask::NewOwner));
 

@@ -336,14 +336,14 @@ fn attempt(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Done> {
     switched.notes.extend(journal.taken.notes.iter().cloned());
     crash_point(Step::Committed);
     switched.history = history;
-    if let Err(e) = finish(ctx.dirs, &journal) {
+    if let Err(e) = finish(ctx.dirs, &journal, &mut switched.notes) {
         switched.notes.push(format!("The update is in, but Kiln couldn't write it down yet: {}", e.message));
     }
     Ok(Done::Saved(switched))
 }
 
 /// The history entry, the queue and the journal of a saved switch. What fails stays in the journal for [`recover`].
-fn finish(dirs: &DataDirs, journal: &Journal) -> Result<()> {
+fn finish(dirs: &DataDirs, journal: &Journal, _notes: &mut Vec<String>) -> Result<()> {
     let entry = history::Entry {
         id: journal.history,
         at: crate::util::now_rfc3339(),
@@ -359,6 +359,23 @@ fn finish(dirs: &DataDirs, journal: &Journal) -> Result<()> {
         undone: false,
     };
     history::record(dirs, entry)?;
+    // This also runs on recovery after the profile save. A canceled or refused group never reaches it.
+    #[cfg(feature = "catalog")]
+    if journal.ready.from_site.iter().any(|v| v.stay) {
+        let ledger = crate::crucible::site::updates::ledger::Ledger::read(dirs);
+        let mut keep = Vec::new();
+        for v in journal.ready.from_site.iter().filter(|v| v.stay) {
+            for m in &journal.ready.mods {
+                if ledger.of(&m.to).is_some_and(|c| c.project == v.project && c.is(&v.version_id)) {
+                    keep.push((m.kind, m.id.clone()));
+                }
+            }
+        }
+        // A settings failure must not strand the journal and block every later update.
+        if keep.is_empty() || choice::set_mods(dirs, &keep, choice::Choice::Stay).is_err() {
+            _notes.push("Kiln couldn't save the update choice. Choose Stay in Mods.".into());
+        }
+    }
     crash_point(Step::Recorded);
     unqueue(dirs, &journal.ready)?;
     crash_point(Step::Unqueued);
@@ -482,9 +499,10 @@ pub(super) fn recover(ctx: &Ctx) -> Result<Vec<String>> {
         match profile_of(ctx.dirs, &journal.ready)? {
             Some(p) if done(&p, &journal.ready) => {
                 // no other switch before this one is written down: it would take the journal's place
-                finish(ctx.dirs, &journal).map_err(|e| Error::new(e.code,
+                let mut notes = vec![format!("Kiln finished updating {list}.")];
+                finish(ctx.dirs, &journal, &mut notes).map_err(|e| Error::new(e.code,
                     format!("The update of {list} is in, but Kiln couldn't write it down yet, so it can't start another one: {}", e.message)))?;
-                (vec![format!("Kiln finished updating {list}.")], Some((p.id, journal.history)))
+                (notes, Some((p.id, journal.history)))
             }
             // its mods are neither as before nor as after: whoever changed them since had a reason, and the copy stays
             Some(p) if !as_before(&p, &journal.ready) => {
