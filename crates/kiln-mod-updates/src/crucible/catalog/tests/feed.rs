@@ -445,10 +445,19 @@ fn a_pc_whose_clock_is_far_ahead_is_told_couldnt_check() {
 /// Only a plain `true` is the label; anything else never makes the list unreadable.
 #[test]
 fn the_adult_label_of_the_list() {
+    let b = Bench::new("feed-adult-contract");
+    b.open_site_with_feed();
+    let labeled = b.client().check_feed().unwrap().projects.into_iter().filter(|p| p.adult).count();
+    assert_eq!(labeled, 2, "the contract's list names two");
     for (value, labeled) in [(serde_json::json!(true), 1), (serde_json::json!(false), 0), (serde_json::json!("yes"), 0), (serde_json::Value::Null, 0)] {
         let b = Bench::new("feed-adult");
         b.open_site();
-        b.site.put(FEED_URL, ok(signed("feed.json", |p| p["projects"][0]["adult"] = value.clone())));
+        b.site.put(FEED_URL, ok(signed("feed.json", |p| {
+            for project in p["projects"].as_array_mut().unwrap() {
+                project.as_object_mut().unwrap().remove("adult");
+            }
+            p["projects"][0]["adult"] = value.clone();
+        })));
         let feed = b.client().check_feed().unwrap_or_else(|e| panic!("{value}: {e:?}"));
         assert_eq!((feed.projects.len(), feed.projects.iter().filter(|p| p.adult).count()), (18, labeled), "{value}");
     }

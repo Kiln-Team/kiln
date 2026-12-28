@@ -1115,6 +1115,7 @@ fn press_card(h: &Home, project: &str, target: mod_install::Target, stay: bool) 
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
 fn s14_the_catalog_is_searched_opened_and_installed_from() {
     let h = home();
+    let start = mark();
     ctl("seeds", json!({}));
     let first = publish_spec(json!({ "slug": "oil-lamps", "title": "Oil Lamps", "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": "oil-lamps", "big": 3_000_000 }] }));
     publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": "wall-lantern" }] }));
@@ -1124,7 +1125,7 @@ fn s14_the_catalog_is_searched_opened_and_installed_from() {
     let slugs = |v: &Value| { let mut s: Vec<String> = v["mods"].as_array().unwrap().iter().map(|m| m["slug"].as_str().unwrap().to_string()).collect(); s.sort(); s };
 
     // nothing is asked before the first page asks
-    assert!(requests(0).0.is_empty(), "{:?}", requests(0).0);
+    assert!(requests(start).0.is_empty(), "{:?}", requests(start).0);
     assert_eq!(data(wait(browse::mod_browse_open())), json!({ "packs": true }));
     let lists = data(wait(browse::mod_browse_lists()));
     assert!(lists["kinds"].as_array().unwrap().len() >= 3 && !lists["categories"].as_array().unwrap().is_empty() && !lists["builds"].as_array().unwrap().is_empty(), "{lists}");
@@ -1136,10 +1137,10 @@ fn s14_the_catalog_is_searched_opened_and_installed_from() {
     // "Works with my Kiln": the profile's own
     let works = search(json!({ "works": true }));
     assert_eq!((slugs(&works), &works["works"]["api"]), (vec!["oil-lamps".to_string(), "wall-lantern".into()], &json!(kiln_manage::profile::KILN_API)), "{works}");
-    // (the site reads a bare "0.2" as "below 1.0", so on Kiln 1.0 its filter leaves such a mod out, though Kiln loads it)
+    // (a bare "0.2" loads on Kiln 1.0 too, and the site's filter says the same)
     publish_spec(json!({ "slug": "old-lamps", "title": "Old Lamps", "version": "1.0.0", "mods": [{ "id": "old-lamps" }] }));
     let bare = search(json!({ "works": true, "q": "old" }));
-    note(format!("\"apiVersion\": \"0.2\" under \"Works with my Kiln\" {}: {:?}", bare["works"]["api"], slugs(&bare)));
+    assert_eq!(slugs(&bare), ["old-lamps"], "{bare}");
     let counts = data(wait(browse::mod_browse_facets(Default::default(), Some(me()), h.gid())));
     assert_eq!(counts["kinds"].as_array().unwrap().iter().find(|k| k["id"] == "kiln").map(|k| &k["count"]), Some(&json!(4)), "{counts}");
 
@@ -1300,4 +1301,59 @@ fn s16_one_press_puts_a_mod_on_a_server_and_updates_it() {
     assert_updated(&result, &going);
     assert_eq!(on_server(&to), ["night-bell 1.1.0"]);
     assert_eq!(mark(&bell)["update"], false, "{}", mark(&bell));
+}
+
+// ---- 17 -----------------------------------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s17_presses_at_the_same_time_and_a_canceled_one() {
+    use kiln_launcher_lib::commands::app::{Sink, task_cancel, task_get};
+    let h = home();
+    let lamp = |slug: &str, title: &str| {
+        publish_spec(json!({ "slug": slug, "title": title, "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": slug, "big": 3_000_000 }] }));
+    };
+    lamp("red-lamp", "Red Lamp");
+    lamp("blue-lamp", "Blue Lamp");
+    let me = || mod_install::Target::Profile { id: h.pid.clone() };
+    let all = data(wait(browse::mod_browse_search(Default::default(), Some(me()), h.gid(), None)));
+    let id = |slug: &str| all["mods"].as_array().unwrap().iter().find(|m| m["slug"] == slug).unwrap()["id"].as_str().unwrap().to_string();
+    let press = |project: &str| {
+        let sink = Sink::Fn(std::sync::Arc::new(|_: &str, _: Value| {}));
+        let going = serde_json::to_value(browse::press(&sink, &h.d, project, None, false, me(), h.gid()).unwrap()).unwrap();
+        going["task"].as_str().unwrap_or_else(|| panic!("{going}")).to_string()
+    };
+    let ended = |task: &str| {
+        (0..600).find_map(|_| {
+            let t = serde_json::to_value(wait(task_get(task.to_string())).unwrap()).unwrap();
+            if t["finished"].is_null() { std::thread::sleep(Duration::from_millis(100)); None } else { Some(t) }
+        }).expect("the task ends")
+    };
+    let (red, blue) = (id("red-lamp"), id("blue-lamp"));
+
+    // canceled while it runs: nothing of it is in, nothing is left running, nothing is counted
+    let since = mark();
+    let task = press(&red);
+    wait(task_cancel(task.clone())).unwrap();
+    let done = ended(&task);
+    assert_eq!(done["state"], "canceled", "{done}");
+    assert!(h.mods().is_empty(), "{:?}", h.mods());
+    assert!(wait(browse::mod_browse_going()).unwrap().is_empty());
+
+    // two mods at once, one of them pressed twice at the same moment: two tasks, and both mods are in
+    let (one, two, other) = std::thread::scope(|s| {
+        let (a, b, c) = (s.spawn(|| press(&red)), s.spawn(|| press(&red)), s.spawn(|| press(&blue)));
+        (a.join().unwrap(), b.join().unwrap(), c.join().unwrap())
+    });
+    assert_eq!(one, two);
+    assert_ne!(one, other);
+    for task in [&one, &other] {
+        let done = ended(task);
+        assert_updated(&done["result"], &done);
+    }
+    let mut mods = h.mods();
+    mods.sort();
+    assert_eq!(mods, ["blue-lamp 1.0.0", "red-lamp 1.0.0"]);
+    assert_eq!(wait_counted(since, 2).len(), 2, "each counted once, the canceled one not");
+    assert!(wait(browse::mod_browse_going()).unwrap().is_empty());
 }
