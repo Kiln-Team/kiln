@@ -23,9 +23,20 @@ test("the site's words are in every language the launcher is in", () => {
 // as scripts/i18n-same.json for the launcher's own words: the copies of English that are meant to be. Kept here, so
 // that the launcher's list names none of the site's words.
 const SAME = {
-  "browse.do.aria": ["ja", "ko"],
-  "browse.filter.worksKiln": ["ja", "ko", "zh-CN"],
-  "browse.link.discord": ["ja", "ko", "zh-CN"],
+  "browse.channel.beta": ["pl", "pt-BR"],
+  "browse.do.aria": ["ja", "ko", "pl", "pt-BR", "ru"],
+  "browse.filter.worksKiln": ["ja", "ko", "pl", "pt-BR", "ru", "zh-CN"],
+  "browse.link.discord": ["ja", "ko", "pl", "pt-BR", "ru", "zh-CN"],
+  "browse.link.wiki": ["pl", "pt-BR"],
+  "browse.mod.links": ["pt-BR"],
+  "browse.mod.size": ["pt-BR"],
+  "browse.packs.mods.one": ["pl", "pt-BR"],
+  "browse.packs.mods.other": ["pt-BR"],
+  "browse.packs.tags": ["pt-BR"],
+  "browse.stat.downloads.one": ["pt-BR"],
+  "browse.stat.downloads.other": ["pt-BR"],
+  "browse.tabs.mods": ["pt-BR"],
+  "browse.tabs.packs": ["pt-BR"],
   "install.beta": ["de", "es", "it", "pl", "pt-BR"],
   "install.version": ["de", "fr"],
 };
