@@ -233,7 +233,7 @@
   },
   "browse": {
     "title": "Explorar",
-    "tabsHint": "A aba Explorar começa visível. A aba separada do Nexus Mods começa oculta.",
+    "tabsHint": "A aba Explorar aparece por padrão. A aba separada do Nexus Mods fica oculta por padrão.",
     "tabs": {
       "aria": "Mods ou modpacks",
       "mods": "Mods",
@@ -260,7 +260,7 @@
       "name": "Nome"
     },
     "more": "Mostrar mais",
-    "moreFailed": "Os próximos não carregaram. Tente de novo com o botão.",
+    "moreFailed": "Os próximos não carregaram. Use o botão para tentar de novo.",
     "filter": {
       "title": "Filtros",
       "works": "Funciona no meu Kiln",
@@ -282,7 +282,7 @@
     "nothing": {
       "words": "Nenhum mod para “{q}”",
       "filters": "Nenhum mod com esses filtros",
-      "have": "Você já tem todos os mods que se encaixam. Desative “Ocultar o que já tenho” para vê-los.",
+      "have": "Você já tem todos os mods que combinam com a busca. Desative “Ocultar o que já tenho” para vê-los.",
       "hint": "Tente usar menos filtros ou outras palavras.",
       "works": "Mostrar também mods para outras versões do Kiln"
     },
@@ -306,7 +306,7 @@
       },
       "wait": {
         "title": "O kiln.nexus pede uma pequena pausa",
-        "text": "Chegaram pedidos demais de uma vez. Tente de novo agora.",
+        "text": "Chegaram pedidos demais de uma vez. Agora você já pode tentar de novo.",
         "left": {
           "one": "Chegaram pedidos demais de uma vez. Você pode tentar de novo em {count} segundo.",
           "other": "Chegaram pedidos demais de uma vez. Você pode tentar de novo em {count} segundos."
@@ -325,13 +325,13 @@
         "text": "O kiln.nexus não tem nada com este nome. Talvez o nome tenha mudado."
       },
       "gone": {
-        "title": "Este foi removido do site",
+        "title": "Este item foi removido do site",
         "text": "Não está mais no kiln.nexus. Se você o tem, ele continua nos seus mods."
       }
     },
     "adult": {
       "chip": "Adulto",
-      "hint": "Quem o fez diz que é só para adultos."
+      "hint": "Segundo os criadores, é só para adultos."
     },
     "channel": {
       "beta": "Beta",
@@ -370,10 +370,10 @@
           "nexus": "Você tem uma cópia do Nexus Mods. O Kiln pergunta antes de substituí-la.",
           "file": "Você tem uma cópia instalada de um arquivo. O Kiln pergunta antes de substituí-la."
         },
-        "waiting": "Baixado. Entra quando o jogo fechar.",
+        "waiting": "Baixado. Será instalado quando o jogo fechar.",
         "pack": "Vem com o modpack {pack}",
         "stays": "Fica na {version}, como você escolheu",
-        "off": "A {version} está lá, desativada",
+        "off": "A {version} está instalada, mas desativada",
         "installed": "A {version} está em {place}",
         "update": "{place} tem a {version}",
         "updateKiln": "A {version} precisa de um Kiln mais novo",
@@ -408,7 +408,7 @@
         "changes": "Alterações"
       },
       "noVersion": "Ainda não há versão para instalar.",
-      "noText": "Quem o fez ainda não escreveu sobre ele.",
+      "noText": "Os criadores ainda não escreveram sobre ele.",
       "aside": "Informações sobre ele",
       "needs": "Do que ele precisa",
       "details": "Detalhes",
@@ -441,17 +441,17 @@
       "text": "{place} recebe {name} {version}. A versão mais recente é a {newest}.",
       "stay": "Ficar nesta versão",
       "stayOn": "O Kiln não mexe nele até você decidir o contrário.",
-      "stayOff": "A próxima atualização leva para a {newest}.",
+      "stayOff": "A próxima atualização instala a {newest}.",
       "later": "O Kiln não conseguiu manter {name} na {version}. Depois da instalação, escolha “Ficar na {version}” nos detalhes dele."
     },
     "change": {
       "unread": "As notas desta versão não carregaram.",
-      "none": "Quem o fez não escreveu nada sobre esta versão."
+      "none": "Os criadores não escreveram nada sobre esta versão."
     },
     "need": {
       "optional": "Opcional",
       "not": "Não funciona junto com ele",
-      "byHand": "Baixe à mão",
+      "byHand": "Baixe manualmente",
       "gone": "Não está mais no kiln.nexus",
       "along": "É instalado junto"
     },
@@ -477,7 +477,7 @@
       },
       "sizeTitle": "Tamanho",
       "server": "Também para servidores",
-      "serverHint": "Tem também o que um servidor precisa",
+      "serverHint": "Também traz o necessário para um servidor",
       "withServer": "Servidor também",
       "tags": "Tags",
       "sort": {
