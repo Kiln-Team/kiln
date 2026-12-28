@@ -3,76 +3,76 @@
   "row": {
     "harmful": "해로울 수 있음",
     "pulled": "kiln.nexus에서 내려감",
-    "newOwner": "kiln.nexus 새 소유자",
+    "newOwner": "kiln.nexus에서 주인 변경",
     "gone": "kiln.nexus에 더는 없음",
-    "outdated": "새 Kiln 확인 통과 못 함"
+    "outdated": "새 Kiln 검사 통과 못 함"
   },
   "note": {
-    "harmful": "{name} {version}은(는) 해로울 수 있어서 kiln.nexus가 내렸어요.",
-    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸어요.",
+    "harmful": "{name} {version}은(는) 해로울 수 있어서 kiln.nexus가 내렸습니다.",
+    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸습니다.",
     "update": "{to}(으)로 업데이트하세요.",
     "back": "{to}(으)로 되돌리거나 제거하세요.",
     "backOnly": "{to}(으)로 되돌리세요.",
-    "far": "다른 컴퓨터에 있는 서버에서는 Kiln이 제거할 수 없어요. 그 컴퓨터에서 직접 제거하세요.",
+    "far": "다른 컴퓨터에 있는 서버에서는 Kiln이 제거할 수 없습니다. 그 컴퓨터에서 직접 제거하세요.",
     "remove": "제거하세요.",
-    "stays": "{to} 버전이 나왔지만 지금 버전을 유지하기로 했어요. 받으려면 “{ask}”를 고르세요.",
-    "itself": "Kiln이 알아서 제거하지는 않아요.",
-    "gone": "kiln.nexus에서 {name}을(를) 더는 제공하지 않아요. 지금 버전은 그대로 남아요.",
-    "outdated": "kiln.nexus가 {name} {version}을(를) 더 새로운 Kiln으로 다시 확인했는데 통과하지 못했어요. 작동하지 않을 수 있어요.",
-    "newOwner": "kiln.nexus에서 {name}의 주인이 바뀌어 이제 다른 사람이 올려요. 자동으로 업데이트되지 않아요.",
-    "with": "{names}와(과) 같은 다운로드에 들어 있었어요."
+    "stays": "{to} 버전이 나왔지만 지금 버전을 유지하도록 선택한 상태입니다. 받으려면 “{ask}”를 고르세요.",
+    "itself": "Kiln이 알아서 제거하지는 않습니다.",
+    "gone": "kiln.nexus에서 {name}을(를) 더는 제공하지 않습니다. 지금 버전은 그대로 남습니다.",
+    "outdated": "kiln.nexus가 {name} {version}을(를) 더 새로운 Kiln으로 다시 검사했는데 통과하지 못했습니다. 작동하지 않을 수 있습니다.",
+    "newOwner": "kiln.nexus에서 {name}의 주인이 바뀌어 이제 다른 사람이 올립니다. 자동으로 업데이트되지 않습니다.",
+    "with": "{names}와(과) 같은 다운로드에 들어 있었습니다."
   },
   "match": {
     "strip": {
-      "other": "모드 {count}개가 kiln.nexus의 모드와 비슷해요."
+      "other": "모드 {count}개가 kiln.nexus에 있는 모드로 보입니다."
     },
     "open": "보기",
     "title": "kiln.nexus의 모드",
-    "intro": "kiln.nexus에서 업데이트할 모드를 켜세요. 지금은 아무것도 설치하지 않아요.",
-    "sameFile": "같은 파일이 kiln.nexus에 있어요.",
-    "sameName": "같은 이름의 프로젝트가 있어요. 같은 모드가 아닐 수도 있어요.",
+    "intro": "kiln.nexus에서 업데이트할 모드를 켜세요. 지금은 아무것도 설치하지 않습니다.",
+    "sameFile": "같은 파일이 kiln.nexus에 있습니다.",
+    "sameName": "같은 이름의 프로젝트가 있습니다. 같은 모드가 아닐 수도 있습니다.",
     "use": "kiln.nexus에서 {name} 업데이트",
     "save": "저장",
     "later": "나중에",
-    "failed": "답을 저장하지 못했어요",
+    "failed": "답을 저장하지 못했습니다",
     "deck": {
       "other": "kiln.nexus 모드인가요? {count}개"
     },
-    "privacy": "업데이트를 확인해도 어떤 모드가 있는지 저희는 알 수 없어요. 런처는 공개 목록 하나만 내려받아요."
+    "privacy": "업데이트를 확인해도 어떤 모드가 있는지 저희는 알 수 없습니다. 런처는 공개 목록 하나만 내려받습니다."
   },
   "choice": {
-    "both": "{name}의 모드 2개 모두에 적용돼요.",
+    "both": "{name}의 모드 2개 모두에 적용됩니다.",
     "together": {
-      "other": "{name}의 모드 {count}개 모두에 적용돼요."
+      "other": "{name}의 모드 {count}개 모두에 적용됩니다."
     }
   },
   "owner": {
-    "title": "{name}의 주인이 바뀌었어요",
-    "body": "이제 kiln.nexus에서 다른 사람이 올려요. 그 사람을 믿을 때만 업데이트하세요.",
-    "source": "지금 가진 파일과 다른 곳에서 업데이트돼요. 믿을 수 있을 때만 업데이트하세요.",
+    "title": "{name}의 주인이 바뀌었습니다",
+    "body": "이제 kiln.nexus에서 다른 사람이 올립니다. 그 사람을 믿을 때만 업데이트하세요.",
+    "source": "지금 가진 사본을 받은 곳이 아닌 다른 곳에서 업데이트하게 됩니다. 믿을 수 있을 때만 업데이트하세요.",
     "yes": "새 주인의 버전으로 업데이트",
     "yesSource": "그곳에서 업데이트",
-    "said": "동의했어요. 업데이트 버튼을 누르면 반영돼요.",
+    "said": "동의했습니다. 업데이트 버튼을 누르면 반영됩니다.",
     "look": "업데이트 보기"
   },
   "plan": {
-    "beta": "베타예요. 이 프로젝트에는 아직 정식 버전이 없어요.",
-    "brings": "{name} {version}도 추가해요.",
-    "needs": "{by}에 필요한 {name} {version}도 추가해요.",
-    "leaves": "{name}은(는) 빠져요. 새 버전에는 없어요."
+    "beta": "베타입니다. 이 프로젝트에는 아직 정식 버전이 없습니다.",
+    "brings": "{name} {version}도 추가합니다.",
+    "needs": "{by}에 필요한 {name} {version}도 추가합니다.",
+    "leaves": "{name}은(는) 빠집니다. 새 버전에는 없습니다."
   },
   "undo": {
-    "returns": "업데이트가 뺐던 것이라 다시 넣어요: {names}",
-    "takenDown": "{name} {version}은(는) 내려져서 Kiln이 다시 넣지 않아요. 업데이트하거나 제거하세요.",
-    "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않아요. 팩을 업데이트하거나 모드를 제거하세요."
+    "returns": "업데이트가 뺐던 것이라 다시 넣습니다: {names}",
+    "takenDown": "{name} {version}은(는) 내려져서 Kiln이 다시 넣지 않습니다. 업데이트하거나 제거하세요.",
+    "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않습니다. 팩을 업데이트하거나 모드를 제거하세요."
   },
   "server": {
-    "recalled": "서버가 다시 시작하기 전에 이 업데이트가 내려져서 Kiln이 취소했어요. 서버는 지금 그대로예요.",
-    "pulled": "이 업데이트는 내려졌어요. 서버가 다시 시작하기 전에 취소하세요.",
-    "wentDown": "{name} {version}은(는) 내려져서 Kiln이 서버에 다시 넣지 않아요."
+    "recalled": "서버가 다시 시작하기 전에 이 업데이트가 내려져서 Kiln이 취소했습니다. 서버는 지금 그대로입니다.",
+    "pulled": "이 업데이트는 내려졌습니다. 서버가 다시 시작하기 전에 취소하세요.",
+    "wentDown": "{name} {version}은(는) 내려져서 Kiln이 서버에 다시 넣지 않습니다."
   },
   "wait": {
-    "beta": "베타예요."
+    "beta": "베타입니다."
   },
   "install": {
     "title": "kiln.nexus에서 설치",
@@ -108,9 +108,9 @@
     },
     "into": "설치 위치",
     "servers": "서버",
-    "otherServers": "이 서버들의 모드는 각 서버의 페이지에서 추가해요: {names}",
-    "farServer": "다른 컴퓨터에 있는 서버에는 여기서 {name}을(를) 추가할 수 없어요. 방법은 그 서버의 모드 페이지에 있어요.",
-    "unread": "Kiln이 아직 이 서버를 읽지 않았어요. 서버 페이지를 한 번 연 다음 다시 시도하세요.",
+    "otherServers": "이 서버들의 모드는 각 서버의 페이지에서 추가합니다: {names}",
+    "farServer": "다른 컴퓨터에 있는 서버에는 여기서 {name}을(를) 추가할 수 없습니다. 방법은 그 서버의 모드 페이지에 있습니다.",
+    "unread": "Kiln이 아직 이 서버를 읽지 않았습니다. 서버 페이지를 한 번 연 다음 다시 시도하세요.",
     "row": {
       "same": "이미 이 버전이 있습니다.",
       "inLibrary": "이미 가지고 있습니다.",
@@ -154,54 +154,54 @@
     "updateKiln": "Kiln 업데이트 후 설치",
     "comesBack": "Kiln이 설치되면 이 창이 다시 열립니다.",
     "running": "게임이 실행 중입니다. 게임을 닫으면 설치됩니다.",
-    "serverStaged": "서버는 계속 켜져 있어요. 다음에 다시 시작하면 적용돼요.",
+    "serverStaged": "서버는 계속 켜져 있습니다. 다음에 다시 시작하면 적용됩니다.",
     "working": "설치 중…",
     "done": "{name} 설치됨",
     "failed": "아무것도 설치되지 않았습니다"
   },
   "pack": {
-    "linked.one": "모드 {count}개는 kiln.nexus의 해당 페이지에서 가져와요.",
-    "linked.other": "모드 {count}개는 kiln.nexus의 각 페이지에서 가져와요.",
+    "linked.one": "모드 {count}개는 kiln.nexus의 해당 페이지에서 가져옵니다.",
+    "linked.other": "모드 {count}개는 kiln.nexus의 각 페이지에서 가져옵니다.",
     "why.takenDown": "내려짐",
     "why.harmful": "해로울 수 있음",
     "why.withdrawn": "제작자가 철회함",
     "why.onHold": "보류 중",
     "why.gone": "더 이상 없음",
-    "why.otherFile": "파일이 팩에 적힌 것과 달라요",
-    "unavailable.one": "이 팩에 필요한 모드를 구할 수 없어요: {list}. 아무것도 바뀌지 않았어요.",
-    "unavailable.other": "이 팩에 필요한 모드를 구할 수 없어요: {list}. 아무것도 바뀌지 않았어요.",
-    "offline.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 해요. 이 팩을 설치하려면 온라인에 연결하세요.",
-    "offline.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 해요. 이 팩을 설치하려면 온라인에 연결하세요.",
-    "updateKiln.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 더 새로운 Kiln이 필요해요. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
-    "updateKiln.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 더 새로운 Kiln이 필요해요. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
-    "unchecked.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
-    "unchecked.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했어요. 다시 시도하세요.",
-    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없어요. 아무것도 설치하지 않았어요.",
+    "why.otherFile": "팩에 적힌 것과 파일이 다름",
+    "unavailable.one": "이 팩에 필요한 모드를 구할 수 없습니다: {list}. 아무것도 바뀌지 않았습니다.",
+    "unavailable.other": "이 팩에 필요한 모드를 구할 수 없습니다: {list}. 아무것도 바뀌지 않았습니다.",
+    "offline.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 합니다. 이 팩을 설치하려면 온라인에 연결하세요.",
+    "offline.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 합니다. 이 팩을 설치하려면 온라인에 연결하세요.",
+    "updateKiln.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하며, 더 새로운 Kiln이 필요합니다. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
+    "updateKiln.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하며, 더 새로운 Kiln이 필요합니다. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
+    "unchecked.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했습니다. 다시 시도하세요.",
+    "unchecked.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했습니다. 다시 시도하세요.",
+    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없습니다. 아무것도 설치하지 않았습니다.",
     "studio": {
       "column": "파일",
       "inPack": "파일 포함하기",
       "link": "페이지 링크",
       "linkAll": "페이지가 있는 모드 모두 링크",
       "choiceAria": "플레이어가 {name}을(를) 받는 곳",
-      "goesIn": "이 사본은 페이지가 없어서 팩에 들어가요.",
-      "leaveOut": "작성자가 이 모드를 팩에 넣지 말아 달라고 요청해요.",
-      "lookFailed": "어떤 모드에 페이지가 있는지 kiln.nexus에 확인하지 못했어요. {error}",
-      "changeFailed": "변경하지 못했어요.",
+      "goesIn": "이 사본은 페이지가 없어서 팩에 들어갑니다.",
+      "leaveOut": "제작자가 이 모드를 팩에 넣지 말아 달라고 요청합니다.",
+      "lookFailed": "어떤 모드에 페이지가 있는지 kiln.nexus에 확인하지 못했습니다. {error}",
+      "changeFailed": "변경하지 못했습니다.",
       "byPage": "페이지 정보",
-      "needsKiln.one": "플레이어는 Kiln {version} 이상이 필요해요. 이 팩은 모드 {count}개를 링크해요.",
-      "needsKiln.other": "플레이어는 Kiln {version} 이상이 필요해요. 이 팩은 모드 {count}개를 링크해요.",
-      "carried.one": "{list}은(는) 이제 팩에 들어가요. 이 사본에는 링크할 페이지가 없어요.",
-      "carried.other": "다음은 링크할 페이지가 없어 이제 팩에 들어가요: {list}.",
-      "pageNames": "제작자는 페이지에 나와 있어요.",
+      "needsKiln.one": "플레이어는 Kiln {version} 이상이 필요합니다. 이 팩은 모드 {count}개를 링크합니다.",
+      "needsKiln.other": "플레이어는 Kiln {version} 이상이 필요합니다. 이 팩은 모드 {count}개를 링크합니다.",
+      "carried.one": "{list}은(는) 이제 팩에 들어갑니다. 이 사본에는 링크할 페이지가 없습니다.",
+      "carried.other": "다음은 링크할 페이지가 없어 이제 팩에 들어갑니다: {list}.",
+      "pageNames": "제작자는 페이지에 나와 있습니다.",
       "typeCredit": "크레딧 추가",
-      "lost.one": "{list}은(는) 더 이상 링크할 수 없어 이제 팩에 들어가요. 계속하려면 다시 게시하세요.",
-      "lost.other": "다음은 더 이상 링크할 수 없어 이제 팩에 들어가요: {list}. 계속하려면 다시 게시하세요."
+      "lost.one": "{list}은(는) 더 이상 링크할 수 없어 이제 팩에 들어갑니다. 계속하려면 다시 게시하세요.",
+      "lost.other": "다음은 더 이상 링크할 수 없어 이제 팩에 들어갑니다: {list}. 계속하려면 다시 게시하세요."
     },
     "refused": {
-      "title": "kiln.nexus가 팩을 받지 않았어요",
-      "cant": "다음은 링크할 수 없어요:",
-      "choice": "팩에 넣을 수 없는 모드예요:",
-      "off": "지금은 kiln.nexus가 팩 안의 링크를 받지 않아요.",
+      "title": "kiln.nexus가 팩을 받지 않았습니다",
+      "cant": "다음은 링크할 수 없습니다:",
+      "choice": "다음은 팩에 넣을 수 없습니다:",
+      "off": "지금은 kiln.nexus가 팩 안의 링크를 받지 않습니다.",
       "putIn.one": "파일을 팩에 넣기",
       "putIn.other": "파일을 팩에 넣기",
       "linkInstead.one": "대신 링크하기",
@@ -210,19 +210,19 @@
       "takeOut.other": "팩에서 뺀 뒤 다시 시도하세요."
     },
     "reason": {
-      "missing": "거기에서 받을 수 없어요",
-      "unpublished": "아직 게시되지 않았어요",
-      "withdrawn": "작성자가 철회했어요",
-      "pulled": "내려졌어요",
-      "none": "작성자가 팩에 넣지 말아 달라고 요청해요",
-      "mismatch": "거기 파일은 이것과 달라요",
+      "missing": "거기에서 받을 수 없습니다",
+      "unpublished": "아직 게시되지 않았습니다",
+      "withdrawn": "제작자가 철회했습니다",
+      "pulled": "내려졌습니다",
+      "none": "제작자가 팩에 넣지 말아 달라고 요청합니다",
+      "mismatch": "거기 파일은 이것과 다릅니다",
       "carry": "대신 페이지를 링크하세요",
-      "linkOnly": "링크 전용 팩만 넣을 수 있어요",
-      "closed": "팩에 넣을 수 없고 링크할 페이지도 없어요",
-      "neither": "팩에 넣을 수 없고 지금은 링크할 수도 없어요",
-      "otherCopy": "그 페이지에는 이것과 똑같은 파일이 없어요"
+      "linkOnly": "링크 전용 팩만 넣을 수 있습니다",
+      "closed": "팩에 넣을 수 없고 링크할 페이지도 없습니다",
+      "neither": "팩에 넣을 수 없고 지금은 링크할 수도 없습니다",
+      "otherCopy": "그 페이지에는 이것과 똑같은 파일이 없습니다"
     },
-    "down": "{name} {version}은(는) 내려져서 Kiln이 서버에 넣지 않아요. 아무것도 바뀌지 않았어요."
+    "down": "{name} {version}은(는) 내려져서 Kiln이 서버에 넣지 않습니다. 아무것도 바뀌지 않았습니다."
   },
   "settings": {
     "statsHint": "Crucible은 팩과 모드별로 하루 설치 수를 집계합니다. 나에 대한 정보는 전혀 보내지 않습니다."
@@ -346,7 +346,7 @@
       "installed": "설치됨",
       "waiting": "게임 종료 후",
       "update": "{version} 업데이트",
-      "updateKiln": "먼저 Kiln 업데이트",
+      "updateKiln": "Kiln 업데이트",
       "olderKiln": "이전 Kiln 필요",
       "unchecked": "확인하지 못함",
       "going": "설치 중",
