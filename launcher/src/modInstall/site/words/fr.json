@@ -8,18 +8,18 @@
     "outdated": "Échec au test d'un Kiln plus récent"
   },
   "note": {
-    "harmful": "{name} {version} peut être dangereux : kiln.nexus l'a donc retiré.",
+    "harmful": "{name} {version} peut être dangereux : kiln.nexus l'a donc retiré.",
     "pulled": "kiln.nexus a retiré {name} {version}.",
     "update": "Mettez-le à jour vers {to}.",
     "back": "Revenez à {to} ou retirez-le.",
     "backOnly": "Revenez à {to}.",
     "far": "Kiln ne peut pas le retirer d'un serveur sur un autre ordinateur. Retirez-le là-bas à la main.",
     "remove": "Retirez-le.",
-    "stays": "La version {to} est sortie, mais vous avez choisi de rester sur celle-ci. Pour l'avoir, choisissez « {ask} ».",
+    "stays": "La version {to} est sortie, mais vous avez choisi de rester sur celle-ci. Pour l'avoir, choisissez « {ask} ».",
     "itself": "Kiln ne le retire pas de lui-même.",
     "gone": "kiln.nexus ne propose plus {name}. La version que vous avez reste.",
     "outdated": "kiln.nexus a revérifié {name} {version} avec un Kiln plus récent, et la vérification a échoué. Ce mod risque de ne pas fonctionner.",
-    "newOwner": "{name} a changé de mains sur kiln.nexus : quelqu'un d'autre le publie désormais. Il ne se met pas à jour tout seul.",
+    "newOwner": "{name} a changé de mains sur kiln.nexus : quelqu'un d'autre le publie désormais. Il ne se met pas à jour tout seul.",
     "with": "Il est arrivé dans le même téléchargement que {names}."
   },
   "match": {
@@ -37,10 +37,10 @@
     "later": "Pas maintenant",
     "failed": "Impossible d'enregistrer votre réponse",
     "deck": {
-      "one": "{count} mod sur kiln.nexus ?",
-      "other": "{count} mods sur kiln.nexus ?"
+      "one": "{count} mod sur kiln.nexus ?",
+      "other": "{count} mods sur kiln.nexus ?"
     },
-    "privacy": "La recherche de mises à jour ne nous dit jamais quels mods vous avez : le launcher télécharge une seule liste publique."
+    "privacy": "La recherche de mises à jour ne nous dit jamais quels mods vous avez : le lanceur télécharge une seule liste publique."
   },
   "choice": {
     "both": "Vaut pour les deux mods de {name}.",
@@ -59,20 +59,20 @@
     "look": "Voir la mise à jour"
   },
   "plan": {
-    "beta": "C'est une bêta : le projet n'a pas encore de version finale.",
+    "beta": "C'est une bêta : le projet n'a pas encore de version finale.",
     "brings": "Ajoute aussi {name} {version}.",
     "needs": "Ajoute aussi {name} {version}, dont {by} a besoin.",
-    "leaves": "Retire {name} : la nouvelle version ne l'a plus."
+    "leaves": "Retire {name} : la nouvelle version ne l'a plus."
   },
   "undo": {
-    "returns": "Remis en place, car la mise à jour l'avait retiré : {names}",
-    "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
-    "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod."
+    "returns": "Ce que la mise à jour avait retiré est remis en place : {names}",
+    "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
+    "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod."
   },
   "server": {
-    "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",
+    "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",
     "pulled": "Cette mise à jour a été retirée. Annulez-la avant que le serveur ne redémarre.",
-    "wentDown": "{name} {version} a été retiré : Kiln ne le remet donc pas sur le serveur."
+    "wentDown": "{name} {version} a été retiré : Kiln ne le remet donc pas sur le serveur."
   },
   "wait": {
     "beta": "C'est une bêta."
@@ -95,7 +95,7 @@
     "adult": "Contenu pour adultes",
     "checks": {
       "title": "Résultat des vérifications",
-      "noCode": "Aucun code : uniquement des fichiers et des données",
+      "noCode": "Aucun code : uniquement des fichiers et des données",
       "incomplete": "Toutes les vérifications n'ont pas pu être faites",
       "failed": "Certaines vérifications ont échoué",
       "nothing": "Les vérifications n'ont rien signalé"
@@ -111,7 +111,7 @@
     },
     "into": "Ira dans",
     "servers": "Serveurs",
-    "otherServers": "Les mods de ces serveurs s'ajoutent sur leur propre page : {names}",
+    "otherServers": "Les mods de ces serveurs s'ajoutent sur leur propre page : {names}",
     "farServer": "Kiln ne peut pas ajouter {name} d'ici à un serveur sur un autre ordinateur. La page des mods de ce serveur explique comment faire.",
     "unread": "Kiln n'a pas encore lu ce serveur. Ouvrez sa page une fois, puis réessayez.",
     "row": {
@@ -132,20 +132,20 @@
     },
     "newOwner": "Il vient désormais de quelqu'un d'autre. Continuez seulement si vous lui faites confiance.",
     "brings": {
-      "one": "Apporte {count} mod :",
-      "other": "Apporte {count} mods :"
+      "one": "Apporte {count} mod :",
+      "other": "Apporte {count} mods :"
     },
     "side": {
       "both": "jeu et serveur",
       "client": "jeu seulement",
       "server": "serveur seulement"
     },
-    "also": "Installe aussi :",
+    "also": "Installe aussi :",
     "neededBy": "requis par {by}",
-    "leaves": "N'en fait plus partie et quitte donc le profil : {names}",
-    "leavesServer": "N'en fait plus partie et quitte donc le serveur : {names}",
-    "players": "Les joueurs qui rejoignent peuvent aussi en avoir besoin : {names}",
-    "gameOnly": "Seul le jeu utilise ce mod : il ne peut pas aller sur un serveur.",
+    "leaves": "N'en fait plus partie et quitte donc le profil : {names}",
+    "leavesServer": "N'en fait plus partie et quitte donc le serveur : {names}",
+    "players": "Les joueurs qui rejoignent peuvent aussi en avoir besoin : {names}",
+    "gameOnly": "Seul le jeu utilise ce mod : il ne peut pas aller sur un serveur.",
     "install": "Installer",
     "addMine": "Ajouter à Mes mods",
     "addServer": "Ajouter au serveur",
@@ -172,12 +172,12 @@
     "why.onHold": "en attente",
     "why.gone": "n’existe plus",
     "why.otherFile": "son fichier n’est pas celui indiqué par le pack",
-    "unavailable.one": "Ce pack a besoin d’un mod introuvable : {list}. Rien n’a été modifié.",
-    "unavailable.other": "Ce pack a besoin de mods introuvables : {list}. Rien n’a été modifié.",
-    "offline.one": "Il manque encore {count} mod de kiln.nexus : connectez-vous pour installer ce pack.",
-    "offline.other": "Il manque encore {count} mods de kiln.nexus : connectez-vous pour installer ce pack.",
-    "updateKiln.one": "Il manque encore {count} mod de kiln.nexus, qui exige un Kiln plus récent : mettez Kiln à jour, puis installez ce pack.",
-    "updateKiln.other": "Il manque encore {count} mods de kiln.nexus, qui exige un Kiln plus récent : mettez Kiln à jour, puis installez ce pack.",
+    "unavailable.one": "Ce pack a besoin d’un mod introuvable : {list}. Rien n’a été modifié.",
+    "unavailable.other": "Ce pack a besoin de mods introuvables : {list}. Rien n’a été modifié.",
+    "offline.one": "Il manque encore {count} mod de kiln.nexus : connectez-vous pour installer ce pack.",
+    "offline.other": "Il manque encore {count} mods de kiln.nexus : connectez-vous pour installer ce pack.",
+    "updateKiln.one": "Il manque encore {count} mod de kiln.nexus, qui exige un Kiln plus récent : mettez Kiln à jour, puis installez ce pack.",
+    "updateKiln.other": "Il manque encore {count} mods de kiln.nexus, qui exige un Kiln plus récent : mettez Kiln à jour, puis installez ce pack.",
     "unchecked.one": "Il manque encore {count} mod de kiln.nexus et Kiln n’a pas pu le vérifier à l’instant. Réessayez.",
     "unchecked.other": "Il manque encore {count} mods de kiln.nexus et Kiln n’a pas pu les vérifier à l’instant. Réessayez.",
     "wrong": "Le fichier de {name} {version} de kiln.nexus ne contient pas ce que le pack indique. Rien n’a été installé.",
@@ -187,24 +187,24 @@
       "link": "Lien vers sa page",
       "linkAll": "Lier tout ce qui a une page",
       "choiceAria": "D’où les joueurs obtiennent {name}",
-      "goesIn": "Cette copie n’a pas de page : elle va dans le pack.",
+      "goesIn": "Cette copie n’a pas de page : elle va dans le pack.",
       "leaveOut": "Son auteur demande que les packs ne l’incluent pas.",
       "lookFailed": "Impossible de demander à kiln.nexus quels mods ont une page. {error}",
       "changeFailed": "Impossible de changer cela.",
       "byPage": "D’après sa page",
-      "needsKiln.one": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mod.",
-      "needsKiln.other": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mods.",
-      "carried.one": "{list} va maintenant dans le pack : cette copie n’a pas de page.",
-      "carried.other": "Ceux-ci vont maintenant dans le pack, ils n’ont pas de page : {list}.",
+      "needsKiln.one": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mod.",
+      "needsKiln.other": "Les joueurs ont besoin de Kiln {version} ou plus récent : ce pack renvoie à {count} mods.",
+      "carried.one": "{list} va maintenant dans le pack : cette copie n’a pas de page.",
+      "carried.other": "Ceux-ci vont maintenant dans le pack, ils n’ont pas de page : {list}.",
       "pageNames": "Sa page indique qui l’a créé.",
       "typeCredit": "Ajouter un crédit",
       "lost.one": "{list} ne peut plus être lié et va maintenant dans le pack. Publiez à nouveau pour continuer.",
-      "lost.other": "Ceux-ci ne peuvent plus être liés et vont maintenant dans le pack : {list}. Publiez à nouveau pour continuer."
+      "lost.other": "Ceux-ci ne peuvent plus être liés et vont maintenant dans le pack : {list}. Publiez à nouveau pour continuer."
     },
     "refused": {
       "title": "kiln.nexus n’a pas accepté le pack",
-      "cant": "Impossible de lier ceux-ci :",
-      "choice": "Un pack ne peut pas contenir ceux-ci :",
+      "cant": "Impossible de lier ceux-ci :",
+      "choice": "Un pack ne peut pas contenir ceux-ci :",
       "off": "kiln.nexus n’accepte pas les liens dans les packs pour le moment.",
       "putIn.one": "Mettre son fichier dans le pack",
       "putIn.other": "Mettre leurs fichiers dans le pack",
@@ -267,7 +267,7 @@
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln ne peut pas savoir quel Kiln utilise {place} : les mods de toutes les versions sont donc affichés.",
       "hideHave": "Masquer ce que j'ai",
-      "hideAdult": "Masquer les mods adultes",
+      "hideAdult": "Sans les mods adultes",
       "side": "Fonctionne sur",
       "category": "Catégorie",
       "kind": "Type de mod",
@@ -288,7 +288,7 @@
     },
     "by": "par {name}",
     "back": "Retour",
-    "toList": "Aller à Explorer",
+    "toList": "Aller à « Explorer »",
     "old": "{why}. Dernières données : {when}.",
     "trouble": {
       "again": "Réessayer",
@@ -325,7 +325,7 @@
         "text": "kiln.nexus n'a rien sous ce nom. Le nom a peut-être changé."
       },
       "gone": {
-        "title": "Celui-ci a été retiré",
+        "title": "Ce contenu a été retiré",
         "text": "Il n'est plus sur kiln.nexus. Si vous l'avez, il reste dans vos mods."
       }
     },
@@ -354,7 +354,7 @@
       "waiting": "Après le jeu",
       "update": "MAJ {version}",
       "updateKiln": "MAJ Kiln d'abord",
-      "olderKiln": "Ancien Kiln requis",
+      "olderKiln": "Pour ancien Kiln",
       "unchecked": "Non vérifié",
       "going": "Installation",
       "goingPct": "Installation {pct} %",
@@ -378,7 +378,7 @@
         "update": "{place} a la {version}",
         "updateKiln": "La {version} demande un Kiln plus récent",
         "olderKiln": "Il n'est pas conçu pour votre Kiln. Cliquez pour savoir pourquoi.",
-        "unchecked": "Kiln n'a pas pu vérifier ce mod. Cliquez pour redemander."
+        "unchecked": "Kiln n'a pas pu vérifier ce mod. Cliquez pour réessayer."
       }
     },
     "place": {
