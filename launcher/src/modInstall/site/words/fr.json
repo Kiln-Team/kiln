@@ -230,5 +230,302 @@
   },
   "settings": {
     "statsHint": "Crucible compte les installations par jour pour chaque pack et chaque mod. Rien sur vous n'est envoyé."
+  },
+  "browse": {
+    "title": "Explorer",
+    "tabsHint": "Explorer est affiché au départ. L'onglet distinct pour Nexus Mods est masqué au départ.",
+    "tabs": {
+      "aria": "Mods ou packs de mods",
+      "mods": "Mods",
+      "packs": "Packs de mods"
+    },
+    "search": {
+      "mods": "Rechercher des mods",
+      "packs": "Rechercher des packs de mods",
+      "clear": "Effacer la recherche"
+    },
+    "shape": {
+      "aria": "Apparence de la liste",
+      "grid": "Cartes",
+      "list": "Lignes"
+    },
+    "sort": {
+      "label": "Trier par",
+      "relevance": "Les plus pertinents",
+      "trending": "Tendances",
+      "downloads": "Les plus téléchargés",
+      "upvotes": "Les plus votés",
+      "updated": "Mis à jour récemment",
+      "new": "Les plus récents",
+      "name": "Nom"
+    },
+    "more": "Afficher plus",
+    "moreFailed": "La suite ne s'est pas chargée. Réessayez avec le bouton.",
+    "filter": {
+      "title": "Filtres",
+      "works": "Adapté à mon Kiln",
+      "worksKiln": "Kiln {kiln}",
+      "worksUnknown": "Kiln ne peut pas savoir quel Kiln utilise {place} : les mods de toutes les versions sont donc affichés.",
+      "hideHave": "Masquer ce que j'ai",
+      "hideAdult": "Masquer les mods adultes",
+      "side": "Fonctionne sur",
+      "category": "Catégorie",
+      "kind": "Type de mod",
+      "off": "Retirer le filtre « {name} »",
+      "clear": "Effacer",
+      "done": "Terminé"
+    },
+    "side": {
+      "client": "Votre jeu",
+      "server": "Serveur"
+    },
+    "nothing": {
+      "words": "Aucun mod pour « {q} »",
+      "filters": "Aucun mod avec ces filtres",
+      "have": "Vous avez déjà tous les mods qui correspondent. Désactivez « Masquer ce que j'ai » pour les voir.",
+      "hint": "Essayez avec moins de filtres ou d'autres mots.",
+      "works": "Afficher aussi les mods pour d'autres versions de Kiln"
+    },
+    "by": "par {name}",
+    "back": "Retour",
+    "toList": "Aller à Explorer",
+    "old": "{why}. Dernières données : {when}.",
+    "trouble": {
+      "again": "Réessayer",
+      "offline": {
+        "title": "Pas de connexion à kiln.nexus",
+        "text": "Vérifiez votre connexion Internet. Vos mods et le jeu fonctionnent sans elle."
+      },
+      "server": {
+        "title": "kiln.nexus a un problème",
+        "text": "Le site a répondu par une erreur. Réessayez dans quelques minutes. Vos mods et le jeu fonctionnent sans lui."
+      },
+      "closed": {
+        "title": "kiln.nexus n'est pas encore ouvert",
+        "text": "Il n'y a rien à explorer pour le moment. Vos mods et le jeu fonctionnent comme d'habitude."
+      },
+      "wait": {
+        "title": "kiln.nexus demande une courte pause",
+        "text": "Trop de demandes sont arrivées en même temps. Réessayez maintenant.",
+        "left": {
+          "one": "Trop de demandes sont arrivées en même temps. Vous pourrez réessayer dans {count} seconde.",
+          "other": "Trop de demandes sont arrivées en même temps. Vous pourrez réessayer dans {count} secondes."
+        }
+      },
+      "odd": {
+        "title": "Kiln n'arrive pas à lire la réponse",
+        "text": "kiln.nexus a envoyé quelque chose que ce Kiln ne comprend pas. Réessayez, ou mettez Kiln à jour s'il en existe un plus récent."
+      },
+      "updateKiln": {
+        "title": "Explorer nécessite un Kiln plus récent",
+        "text": "kiln.nexus fonctionne avec Kiln {min} et les versions plus récentes. Mettez Kiln à jour pour jeter un œil ici."
+      },
+      "notFound": {
+        "title": "Cette page n'existe pas",
+        "text": "kiln.nexus n'a rien sous ce nom. Le nom a peut-être changé."
+      },
+      "gone": {
+        "title": "Celui-ci a été retiré",
+        "text": "Il n'est plus sur kiln.nexus. Si vous l'avez, il reste dans vos mods."
+      }
+    },
+    "adult": {
+      "chip": "Adulte",
+      "hint": "Ses créateurs disent que c'est réservé aux adultes."
+    },
+    "channel": {
+      "beta": "Bêta",
+      "alpha": "Alpha"
+    },
+    "stat": {
+      "downloads": {
+        "one": "{n} téléchargement",
+        "other": "{n} téléchargements"
+      },
+      "upvotes": {
+        "one": "{n} vote",
+        "other": "{n} votes"
+      },
+      "updated": "Mis à jour {when}"
+    },
+    "do": {
+      "install": "Installer",
+      "installed": "Installé",
+      "waiting": "Après le jeu",
+      "update": "MAJ {version}",
+      "updateKiln": "MAJ Kiln d'abord",
+      "olderKiln": "Ancien Kiln requis",
+      "unchecked": "Non vérifié",
+      "going": "Installation",
+      "goingPct": "Installation {pct} %",
+      "goingAria": "Installation de {name}",
+      "bytes": "{done} sur {total}",
+      "cancel": "Annuler l'installation",
+      "aria": "{what} : {name}",
+      "hint": {
+        "install": "L'ajouter à {place}",
+        "add": "Déjà téléchargé. L'ajouter à {place}",
+        "elsewhere": {
+          "github": "Vous avez une copie de GitHub. Kiln demande avant de la remplacer.",
+          "nexus": "Vous avez une copie de Nexus Mods. Kiln demande avant de la remplacer.",
+          "file": "Vous avez une copie venant d'un fichier. Kiln demande avant de la remplacer."
+        },
+        "waiting": "Téléchargé. L'installation se fera quand vous fermerez le jeu.",
+        "pack": "Fourni avec le pack de mods {pack}",
+        "stays": "Reste en {version}, comme vous l'avez choisi",
+        "off": "La {version} est là, désactivée",
+        "installed": "La {version} est dans {place}",
+        "update": "{place} a la {version}",
+        "updateKiln": "La {version} demande un Kiln plus récent",
+        "olderKiln": "Il n'est pas conçu pour votre Kiln. Cliquez pour savoir pourquoi.",
+        "unchecked": "Kiln n'a pas pu vérifier ce mod. Cliquez pour redemander."
+      }
+    },
+    "place": {
+      "word": "Ajouter à",
+      "pick": "Où vont les mods",
+      "aria": "Ajouter à {name}. Choisir une autre destination",
+      "profiles": "Profils",
+      "servers": "Serveurs",
+      "inUse": "Actif",
+      "none": "Créez d'abord un profil",
+      "silent": "{place} ne répond pas : Kiln ne peut donc pas dire ce qu'il contient."
+    },
+    "done": {
+      "server": "{name} est sur {server}",
+      "asks": "{name} est téléchargé. {server} a d'abord une question.",
+      "look": "Voir"
+    },
+    "failed": {
+      "install": "{name} n'a pas été installé"
+    },
+    "mod": {
+      "tabs": "Parties de cette page",
+      "tab": {
+        "about": "Description",
+        "pictures": "Images",
+        "versions": "Versions",
+        "changes": "Notes de version"
+      },
+      "noVersion": "Il n'y a pas encore de version à installer.",
+      "noText": "Ses créateurs n'ont encore rien écrit à son sujet.",
+      "aside": "Informations",
+      "needs": "Ce qu'il lui faut",
+      "details": "Détails",
+      "runsOn": "Fonctionne sur",
+      "version": "Version",
+      "api": "API des mods",
+      "builds": "Mise à jour du jeu",
+      "size": "Téléchargement",
+      "published": "Publié",
+      "updated": "Mis à jour",
+      "licence": "Licence",
+      "makers": "Créé par",
+      "links": "Liens",
+      "open": "Ouvrir sur kiln.nexus",
+      "report": "Signaler",
+      "reportHint": "Ouvre sa page dans votre navigateur, où vous pouvez le signaler"
+    },
+    "version": {
+      "here": "Vous l'avez",
+      "api": "API des mods {version}",
+      "fits": "Adapté à votre Kiln",
+      "fitsNot": "Pas pour votre Kiln",
+      "fitsUnknown": "Compatibilité inconnue",
+      "installAria": "Installer {name} {version}"
+    },
+    "older": {
+      "title": "Installer l'ancienne version {version} ?",
+      "cancel": "Annuler",
+      "go": "Installer la {version}",
+      "text": "{place} reçoit {name} {version}. La dernière version est la {newest}.",
+      "stay": "Rester sur cette version",
+      "stayOn": "Kiln n'y touche pas tant que vous n'en décidez pas autrement.",
+      "stayOff": "La prochaine mise à jour le fera passer à la {newest}.",
+      "later": "Kiln n'a pas pu garder {name} en {version}. Après l'installation, choisissez « Rester en {version} » dans ses détails."
+    },
+    "change": {
+      "unread": "Les notes de cette version ne se sont pas chargées.",
+      "none": "Ses créateurs n'ont rien écrit sur cette version."
+    },
+    "need": {
+      "optional": "Facultatif",
+      "not": "Incompatible avec lui",
+      "byHand": "À récupérer à la main",
+      "gone": "N'est plus sur kiln.nexus",
+      "along": "S'installe avec lui"
+    },
+    "link": {
+      "homepage": "Site web",
+      "source": "Code source",
+      "issues": "Liste des bugs",
+      "wiki": "Wiki",
+      "discord": "Discord",
+      "donate": "Soutenir les créateurs"
+    },
+    "pictures": {
+      "nth": "Image {n}",
+      "back": "Image précédente",
+      "next": "Image suivante",
+      "of": "{n} sur {count}"
+    },
+    "packs": {
+      "size": {
+        "lt10": "Moins de 10 mods",
+        "10-30": "10 à 30 mods",
+        "30+": "Plus de 30 mods"
+      },
+      "sizeTitle": "Taille",
+      "server": "Aussi pour les serveurs",
+      "serverHint": "Il contient aussi ce qu'il faut à un serveur",
+      "withServer": "Serveur aussi",
+      "tags": "Étiquettes",
+      "sort": {
+        "top": "Les plus votés",
+        "installs": "Les plus installés",
+        "updated": "Mis à jour récemment",
+        "new": "Les plus récents"
+      },
+      "mods": {
+        "one": "{count} mod",
+        "other": "{count} mods"
+      },
+      "nothing": "Aucun pack de mods avec ces filtres",
+      "nothingWords": "Aucun pack de mods pour « {q} »",
+      "look": "Voir le contenu",
+      "have": "Installé",
+      "haveHint": "Vous l'avez sous le nom {name}",
+      "install": "Installer",
+      "newProfile": "Il aura son propre profil. Vos autres profils restent tels quels.",
+      "modsUnread": "La liste de ses mods ne s'est pas chargée.",
+      "inside": "Ce qu'il contient",
+      "all": {
+        "one": "Le {count} mod",
+        "other": "Tous les {count} mods"
+      },
+      "putServer": "Mettre sur un serveur",
+      "showProfile": "Voir mes profils"
+    },
+    "add": {
+      "menu": "Ajouter des mods",
+      "browse": "Explorer les mods",
+      "browseHint": "Trouvez-les et installez-les ici",
+      "file": "Ajouter depuis un fichier",
+      "fileHint": "Un fichier .kiln, .zip ou .dll que vous avez téléchargé"
+    },
+    "deck": {
+      "search": "Rechercher",
+      "open": "Ouvrir",
+      "keyboard": "Steam + X ouvre le clavier.",
+      "andStay": "Installer et rester sur celle-ci"
+    },
+    "mine": {
+      "sign": "De kiln.nexus",
+      "signAria": "{name} vient de kiln.nexus. Ouvrir sa page",
+      "open": "Ouvrir sa page",
+      "versions": "Autres versions",
+      "show": "Voir dans mes mods",
+      "showServer": "Voir sur le serveur"
+    }
   }
 }
