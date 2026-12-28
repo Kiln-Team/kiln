@@ -23,6 +23,8 @@ test("the site's words are in every language the launcher is in", () => {
 // as scripts/i18n-same.json for the launcher's own words: the copies of English that are meant to be. Kept here, so
 // that the launcher's list names none of the site's words.
 const SAME = {
+  "browse.category.combat": ["fr"],
+  "browse.category.ui": ["fr", "pt-BR"],
   "browse.channel.alpha": ["de", "fr", "it"],
   "browse.channel.beta": ["de", "es", "it", "pl", "pt-BR"],
   "browse.do.aria": ["de", "es", "it", "ja", "ko", "pl", "pt-BR", "ru"],
