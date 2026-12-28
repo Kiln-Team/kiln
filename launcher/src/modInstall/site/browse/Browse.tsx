@@ -15,7 +15,7 @@ import { Cover, ModIcon, PackPicture } from "./Picture";
 import { Picker } from "./PopMenu";
 import { usePressFeed } from "./press";
 import {
-  modQuery, NO_FILTERS, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces,
+  canClear, clearedFilters, modQuery, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces, useRestart,
   type Places,
 } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
@@ -154,6 +154,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
   const query = useMemo(() => modQuery({ q, sort, filters }), [q, sort, filters]);
   const ready = there && !places.loading;
   const list = useMods(query, target, places.gameId, ready);
+  useRestart(list);
   const facets = useFacets(query, target, places.gameId, ready);
   const lists = useLists();
   const narrow = useNarrow(960);
@@ -179,13 +180,16 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
     ...(filters.hideHave ? [{ key: "have", label: st("browse.filter.hideHave"), off: () => filter({ hideHave: false }) }] : []),
     ...(filters.hideAdult ? [{ key: "adult", label: st("browse.filter.hideAdult"), off: () => filter({ hideAdult: false }) }] : []),
   ];
-  const clear = () => { set({ q: "" }); filter({ ...NO_FILTERS, works: false }); };
+  const clear = () => { set({ q: "" }); filter(clearedFilters(filters)); };
+  const clearable = canClear(q, filters);
+  // (on by default: not one of the player's own)
+  const own = chips.filter((c) => c.key !== "works").length;
   const panel = <ModFilters facets={facets.data?.data} lists={lists.data?.data} kiln={answer?.data.works?.kiln ?? marks.kiln?.kiln ?? null} />;
   return (
     <>
       <div className="k-bw-bar">
         <SearchBox value={q} onChange={(v) => set({ q: v })} label={st("browse.search.mods")} />
-        {narrow && <button type="button" className="k-bw-pick" aria-haspopup="dialog" data-testid="browse-filters" onClick={() => setDrawer(true)}><SlidersHorizontal aria-hidden /><span>{st("browse.filter.title")}</span>{chips.length > 0 && <b>{chips.length}</b>}</button>}
+        {narrow && <button type="button" className="k-bw-pick" aria-haspopup="dialog" data-testid="browse-filters" onClick={() => setDrawer(true)}><SlidersHorizontal aria-hidden /><span>{st("browse.filter.title")}</span>{own > 0 && <b>{own}</b>}</button>}
         <Picker label={st("browse.sort.label")} value={sortOf({ sort, q })} testId="browse-sort" align="right"
           options={SORTS.filter((s) => s !== "relevance" || q.trim()).map((s) => { const Icon = SORT_ICON[s]; return { value: s, label: st(`browse.sort.${s}`), icon: <Icon aria-hidden /> }; })} onChange={(s) => set({ sort: s })} />
         <ShapeSwitch />
@@ -196,7 +200,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
           {chips.length > 0 && (
             <div className="k-bw-chips" data-testid="browse-chips">
               {chips.map((c) => <button key={c.key} type="button" className="k-bw-on" aria-label={st("browse.filter.off", { name: c.label })} onClick={c.off}><span>{c.label}</span><X aria-hidden /></button>)}
-              <button type="button" className="k-link" onClick={clear} data-testid="browse-clear">{st("browse.filter.clear")}</button>
+              {clearable && <button type="button" className="k-link" onClick={clear} data-testid="browse-clear">{st("browse.filter.clear")}</button>}
             </div>
           )}
           <OldLine of={answer} retry={again} busy={list.isFetching} />
@@ -206,7 +210,10 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
             : first ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
               : !shown.length && !list.hasNextPage ? (
                 <Nothing title={q.trim() ? st("browse.nothing.words", { q: q.trim() }) : st("browse.nothing.filters")} hint={filters.hideHave && all.length ? st("browse.nothing.have") : st("browse.nothing.hint")}
-                  action={chips.length ? <Button onClick={clear}>{st("browse.filter.clear")}</Button> : undefined} />
+                  action={clearable || filters.works ? <>
+                    {clearable && <Button onClick={clear}>{st("browse.filter.clear")}</Button>}
+                    {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
+                  </> : undefined} />
               ) : (
                 <Scroller id={`mods ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} count={shown.length}
                   foot={trouble && list.isFetchNextPageError ? <p className="k-bw-note" role="alert">{st("browse.moreFailed")}</p> : undefined}>
@@ -366,6 +373,7 @@ function PacksTab({ there }: { there: boolean }) {
   const { packQ, packSort, packFilters, shape, set } = useBrowse();
   const query = useMemo(() => packQuery({ packQ, packSort, packFilters }), [packQ, packSort, packFilters]);
   const list = usePackList(query, there);
+  useRestart(list);
   const have = usePackMarks().data;
   const narrow = useNarrow(960);
   const [drawer, setDrawer] = useState(false);
@@ -411,7 +419,7 @@ function PacksTab({ there }: { there: boolean }) {
           {chips.length > 0 && (
             <div className="k-bw-chips" data-testid="browse-chips">
               {chips.map((c) => <button key={c.key} type="button" className="k-bw-on" aria-label={st("browse.filter.off", { name: c.label })} onClick={c.off}><span>{c.label}</span><X aria-hidden /></button>)}
-              <button type="button" className="k-link" onClick={clear}>{st("browse.filter.clear")}</button>
+              <button type="button" className="k-link" onClick={clear} data-testid="browse-clear">{st("browse.filter.clear")}</button>
             </div>
           )}
           <OldLine of={list.data?.pages[0]} retry={() => void qc.invalidateQueries({ queryKey: bk.all })} busy={list.isFetching} />

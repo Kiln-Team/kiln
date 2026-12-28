@@ -14,6 +14,7 @@ import { updateLabel, rowSays } from "./RowUpdate";
 import { useAutomaticSettings } from "./Settings";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
+import { DeckHome } from "./site/browse/Mine";
 import { leadsToUpdate, noteOf, noteWord, SiteDeckButton, SiteDeckNote, SiteTogether } from "./site/Notes";
 import { siteT } from "./site/words";
 import "./deck.css";
@@ -146,6 +147,7 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
             ))}
           </div>
           <SiteTogether mi={mi} mod={mod} className="deck-note" />
+          <DeckHome mi={mi} mod={mod} />
           {choice === "automatic" && !never && !mi.data.choices.automatic && (
             <div className="k-mi-page-line">
               <p className="deck-note">{t("modInstall.choice.mainOff")}</p>

@@ -219,6 +219,9 @@ span.k-bw-do { cursor: default; }
 .k-bw-hero-side .k-btn.k-bw-do.is-installed { min-width: 0; padding: 0; }
 .k-bw-hero-side .is-installed .k-bw-face.room { display: none; }
 .k-bw-hero-side .k-bw-note { text-align: right; }
+.k-bw-mine { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.k-bw-mine .k-btn svg { width: 15px; height: 15px; }
+.k-bw-side .k-bw-all { margin: 7px 7px 0; font-size: var(--bw-f-s); }
 .k-bw-cols { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 30px; align-items: start; padding: 0 4px; }
 .k-bw-text { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .k-bw-panel { min-width: 0; min-height: 220px; }

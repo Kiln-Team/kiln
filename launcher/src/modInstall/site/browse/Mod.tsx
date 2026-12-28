@@ -12,6 +12,7 @@ import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton,
 import { Cover, ModIcon } from "./Picture";
 import { PictureGrid, Viewer } from "./Pictures";
 import { Markdown, openLink } from "./Markdown";
+import { MineLinks } from "./Mine";
 import { useInstall, usePress, usePressFeed } from "./press";
 import { troubleOf, useChanges, useLists, useMarks, useMod, usePlaces, useVersion, useVersions, type Places } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
@@ -101,6 +102,7 @@ function Loaded({ mod, mark, known, places }: { mod: Project; mark: Mark | undef
           </div>
           <div className="k-bw-hero-side">
             {latest ? <InstallButton mod={mod} mark={mark} known={known} place={places.now} gameId={places.gameId} large /> : <p className="k-bw-note">{st("browse.mod.noVersion")}</p>}
+            <MineLinks mark={mark} places={places} onVersions={() => show("versions")} />
             <span className="k-bw-stats"><Downloads n={mod.downloads} /><Upvotes n={mod.upvotes} /><Stat icon={Clock} value={fmtAgo(mod.updated)} words={st("browse.stat.updated", { when: fmtAgo(mod.updated) })} /></span>
           </div>
         </div>

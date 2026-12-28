@@ -2,7 +2,7 @@
 // grid of big pictures and a page per mod or modpack. Mods go to a profile: that UI has no server pages.
 import { Check, Download, EyeOff, Layers, Package, Search, SlidersHorizontal, ThumbsUp, Users, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { taskCancel } from "../../../api/commands";
 import type { DeckAction } from "../../../deck/layers";
 import { DeckButton, Dialog, Row, Screen, Word } from "../../../deck/ui";
@@ -12,13 +12,14 @@ import type { Dependency, Mark, ModCard, Pack, PackCard, Project, VersionLine } 
 import { findings } from "./Checks";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { Markdown } from "./Markdown";
+import { DeckMine } from "./Mine";
 import { openPack, usePackInside } from "./Pack";
 import { byName, doWords, many, PlaceMark, short } from "./parts";
 import { Cover, Img, ModIcon, PackPicture } from "./Picture";
 import { useInstall, usePress, usePressFeed } from "./press";
 import {
-  modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
-  usePlaces, useVersion, useVersions, type Place, type Places, type Said,
+  clearedFilters, modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
+  usePlaces, useRestart, useVersion, useVersions, type Place, type Places, type Said,
 } from "./state";
 import { troubleWords } from "./Trouble";
 import "./style.css";
@@ -75,6 +76,8 @@ export default function DeckBrowse() {
   const ready = open.isSuccess && !places.loading;
   const mods = useMods(query, target, places.gameId, ready && !packs);
   const packList = usePackList(pq, open.isSuccess && packs);
+  useRestart(mods);
+  useRestart(packList);
   const pages = useMemo(() => mods.data?.pages.map((p) => p.data.mods) ?? [], [mods.data]);
   const marks = useMarks(pages, target, places.gameId);
   const have = usePackMarks().data;
@@ -84,7 +87,7 @@ export default function DeckBrowse() {
   const packCards = packList.data?.pages.flatMap((p) => p.data.packs) ?? [];
   const sortWord = packs ? st(`browse.packs.sort.${packSort}`) : st(`browse.sort.${sortOf({ sort, q })}`);
   const on = packs ? packFilters.tags.length + (packFilters.size ? 1 : 0) + (packFilters.server ? 1 : 0)
-    : filters.kind.length + filters.category.length + (filters.side ? 1 : 0) + [filters.works, filters.hideHave, filters.hideAdult].filter(Boolean).length;
+    : filters.kind.length + filters.category.length + (filters.side ? 1 : 0) + [filters.hideHave, filters.hideAdult].filter(Boolean).length;
   const actions: DeckAction[] = [
     { button: "x", label: st("browse.deck.search"), run: () => setAsk("search") },
     { button: "y", label: st("browse.filter.title"), run: () => setAsk("filters") },
@@ -224,7 +227,7 @@ function FilterDialog({ places, onClose }: { places: Places; onClose: () => void
   const n = (list: { id: string; count: number }[] | undefined, id: string) => (list ? list.find((x) => x.id === id)?.count ?? 0 : undefined);
   return (
     <Dialog name="browse-filters" wide title={st("browse.filter.title")} onClose={onClose} backLabel={st("browse.filter.done")}
-      actions={[{ button: "y", label: st("browse.filter.clear"), run: () => filter({ kind: [], category: [], side: null, works: false, hideHave: false, hideAdult: false }) }]}>
+      actions={[{ button: "y", label: st("browse.filter.clear"), run: () => filter(clearedFilters(filters)) }]}>
       <div className="deck-places">
         <Pick id="bw-f-works" on={filters.works} label={st("browse.filter.works")} onClick={() => filter({ works: !filters.works })} />
         <Pick id="bw-f-have" on={filters.hideHave} label={st("browse.filter.hideHave")} onClick={() => filter({ hideHave: !filters.hideHave })} />
@@ -281,7 +284,8 @@ export function DeckMod() {
 function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | undefined; places: Places }) {
   const st = useSiteT();
   const nav = useNavigate();
-  const [part, setPart] = useState<Part>("about");
+  const [params] = useSearchParams();
+  const [part, setPart] = useState<Part>(params.get("tab") === "versions" ? "versions" : "about");
   const [ask, setAsk] = useState<"place" | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const ids = useMemo(() => [[mod.id]], [mod.id]);
@@ -301,6 +305,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
           <div className="deck-places">
             {places.now && latest ? <Do mod={mod} mark={mark} known={marks.ready} place={places.now} gameId={places.gameId} /> : <p className="deck-note">{latest ? st("browse.place.none") : st("browse.mod.noVersion")}</p>}
             {places.now && <DeckButton id="bw-place" onClick={() => setAsk("place")} aria-label={st("browse.place.aria", { name: places.now.name })}><PlaceMark place={places.now} /><span className="deck-bw-clip">{places.now.name}</span></DeckButton>}
+            <DeckMine mark={mark} places={places} />
           </div>
         </div>
       </div>

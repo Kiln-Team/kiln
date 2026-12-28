@@ -1,7 +1,7 @@
 // What the Browse pages remember: the words, filters and sorting (they survive opening a mod and coming back), the
 // place in each list, how the list looks, and where mods go. The site is asked through ./api.ts alone.
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type UseInfiniteQueryResult } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { useActiveProfile, useGame, useProfiles } from "../../../api/hooks";
 import { useServers } from "../../../pages/servers/serverApi";
@@ -38,6 +38,11 @@ export type Tab = "mods" | "packs";
 export type Shape = "grid" | "list";
 export interface Filters { kind: KindId[]; category: string[]; side: SideId | null; works: boolean; hideHave: boolean; hideAdult: boolean }
 export const NO_FILTERS: Filters = { kind: [], category: [], side: null, works: true, hideHave: false, hideAdult: false };
+/** What "Clear" goes back to: the defaults, so what works with the player's Kiln stays on. Hiding Adult mods is a choice
+ *  that is kept: only its own switch takes it back. */
+export const clearedFilters = (f: Filters): Filters => ({ ...NO_FILTERS, hideAdult: f.hideAdult });
+/** There is something for "Clear" to take away. */
+export const canClear = (q: string, f: Filters) => !!q.trim() || f.kind.length > 0 || f.category.length > 0 || !!f.side || f.hideHave;
 export interface PackFilters { tags: string[]; size: "lt10" | "10-30" | "30+" | null; server: boolean }
 export const NO_PACK_FILTERS: PackFilters = { tags: [], size: null, server: false };
 
@@ -106,7 +111,8 @@ export const packQuery = (s: Pick<BrowseStore, "packQ" | "packSort" | "packFilte
 
 // ---------------------------------------------------------------- where mods go
 
-export interface Place { target: Target; name: string }
+/** `folder`: a server whose folder is on this PC (a modpack can only go into one of those). */
+export interface Place { target: Target; name: string; folder?: boolean }
 export const placeKey = (t: Target) => `${t.kind}/${t.id}`;
 
 export interface Places {
@@ -132,7 +138,7 @@ export function usePlaces(deck = false): Places {
     const ps: Place[] = (profiles.data ?? []).map((p) => ({ target: { kind: "profile", id: p.id }, name: p.name }));
     const ss: Place[] = deck ? [] : (servers.data ?? [])
       .filter((s) => s.runner !== "control" && (s.kind !== "local" || ["remote", "rented"].includes(s.runner ?? "") || !!s.dir))
-      .map((s) => ({ target: { kind: "server", id: s.id }, name: s.name }));
+      .map((s) => ({ target: { kind: "server", id: s.id }, name: s.name, folder: s.kind === "local" && !!s.dir }));
     const all = [...ps, ...ss];
     const mine = active.data?.profileId ?? null;
     const now = (picked && all.find((x) => placeKey(x.target) === placeKey(picked))) || ps.find((x) => x.target.id === mine) || ps[0] || ss[0] || null;
@@ -177,7 +183,14 @@ export const usePackList = (query: PackQuery, on: boolean) => useInfiniteQuery({
   getNextPageParam: (last: Said<PackPage>) => last.data.next,
   placeholderData: (was) => was,
 });
-export type Listed<T> = UseInfiniteQueryResult<{ pages: Said<T>[] }>;
+/** The next page could not follow the ones that are there (the site lost the place): the list is asked again from its
+ *  first page, once. */
+export function useRestart(list: { isFetchNextPageError: boolean; error: unknown; refetch: () => unknown }) {
+  const lost = list.isFetchNextPageError && troubleOf(list)?.why === "bad-cursor";
+  const again = useRef(list.refetch);
+  again.current = list.refetch;
+  useEffect(() => { if (lost) void again.current(); }, [lost]);
+}
 
 export const useMod = (slug: string) => useQuery({ queryKey: bk.project(slug), queryFn: async () => said(await api.project(slug)), staleTime: MINUTE, ...read });
 export const useVersion = (id: string | null) => useQuery({ queryKey: bk.version(id ?? ""), enabled: !!id, queryFn: async () => said(await api.version(id!)), staleTime: 5 * MINUTE, ...read });

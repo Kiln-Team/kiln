@@ -12,6 +12,7 @@ import { Banner, Button, Segmented, Spinner, toast } from "../ui";
 import type { ChoiceName, Offer } from "./api";
 import { keyOf, serverOf } from "./api";
 import { acceptSource, cancelWaiting, detailsOf, goBack, manage, openWindow, setChoice, updateOne } from "./flows";
+import { DetailsHome } from "./site/browse/Mine";
 import { leadsToUpdate, noteOf, SiteDetails, SiteRowNote, SiteTogether } from "./site/Notes";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
@@ -205,6 +206,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   return (
     <section className="k-mi-details" data-testid="details-update">
+      <DetailsHome mi={mi} mod={mod} />
       {note && <SiteDetails mi={mi} mod={mod} note={note} update={leads && line} />}
       {moved || (line && !leads && <div className="k-mi-details-line">{line}</div>)}
       {why && <p className="k-mi-note" data-testid="details-waits">{t("modInstall.wait.prefix", { why })}</p>}

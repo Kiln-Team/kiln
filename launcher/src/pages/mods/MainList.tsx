@@ -43,7 +43,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useModInstall } from "../../modInstall";
+import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, ModName, RowHome, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -1269,6 +1269,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           </span>
         )}
         <span className="k-mod-kind" data-engine={r.kind ?? undefined}>
+          <RowHome mi={install} mod={r} name={label} />
           {r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}
         </span>
         {!newLook && <span className="k-mono k-mod-ver" data-menu-copy={r.version} title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>}
@@ -1512,6 +1513,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               } : undefined}
               companion={detailCompanion(detailMod)}
               modUpdate={mi && (detailMod.entry || mi.sourceMoved(detailMod)) ? {
+                name: (name) => <ModName mi={mi} mod={detailMod}>{name}</ModName>,
                 panel: <DetailsUpdate mi={mi} mod={detailMod} />,
                 companion: detailMod.pairedCompanion && <DetailsUpdate mi={mi} mod={detailMod.pairedCompanion} />,
               } : undefined}

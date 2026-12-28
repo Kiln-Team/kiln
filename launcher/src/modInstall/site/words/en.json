@@ -282,7 +282,8 @@
       "words": "No mods for “{q}”",
       "filters": "No mods with these filters",
       "have": "You have every mod that fits. Switch off Hide what I have to see them.",
-      "hint": "Try fewer filters or other words."
+      "hint": "Try fewer filters or other words.",
+      "works": "Also show mods for other Kilns"
     },
     "by": "by {name}",
     "back": "Back",
@@ -497,9 +498,11 @@
       "modsUnread": "The list of its mods didn't load.",
       "inside": "What is in it",
       "all": {
-        "one": "Show the {count} mod",
-        "other": "Show all {count} mods"
-      }
+        "one": "The {count} mod",
+        "other": "All {count} mods"
+      },
+      "putServer": "Put on a server",
+      "showProfile": "Show my profiles"
     },
     "add": {
       "menu": "Add mods",
@@ -513,6 +516,14 @@
       "open": "Open",
       "keyboard": "Steam + X opens the keyboard.",
       "andStay": "Install and stay on it"
+    },
+    "mine": {
+      "sign": "From kiln.nexus",
+      "signAria": "{name} is from kiln.nexus. Open its page",
+      "open": "Open its page",
+      "versions": "Other versions",
+      "show": "Show in my mods",
+      "showServer": "Show on the server"
     }
   }
 }

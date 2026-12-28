@@ -3,6 +3,7 @@
 // lists every command so far.
 import type { LibraryRef, ModKind, Profile } from "../../../api/commands";
 import { BYTES_EVENT, INSTALL_TASK, type Answer, type AskWhy, type FacetCount, type Lists, type Mark, type ModCard, type ModQuery, type ModVersion, type Pack, type PackCard, type PackQuery, type Project, type Target, type Trouble, type VersionLine, type Why } from "./api";
+import type { LinkCase } from "../installMock";
 import { scene, sign } from "./mockArt";
 import { MODS, PACKS, type MockMod, type MockPack } from "./mockMods";
 
@@ -54,6 +55,22 @@ const mv = (slug: string, version: string) => `mv_${slug.replace(/[^a-z0-9]/g, "
 const channel = (v: string) => (v.includes("beta") || v.includes("rc") ? "beta" : v.includes("alpha") ? "alpha" : "release");
 const above = (a: string, b: string) => a.split(".").map(Number).reduce((n, x, i) => n || x - (Number(b.split(".")[i]) || 0), 0) > 0;
 const apiOf = (m: MockMod) => m.api ?? "0.2.81";
+/** The mod inside a download. */
+const modOf = (m: MockMod): { kind: ModKind; id: string } => m.mod ?? { kind: "kiln", id: m.slug };
+
+/** What the install window (../installMock.ts) says for a mod of this list, by its link. */
+export function linkCase(link: string): LinkCase | null {
+  const [, slug, vid] = /^kiln:\/\/crucible\/mod\/([^/?#]+)(?:\/([^/?#]+))?/.exec(link) ?? [];
+  const m = MODS.find((x) => x.slug === slug);
+  if (!m) return null;
+  const version = [m.version, ...(m.more ?? [])].find((v) => mv(m.slug, v) === vid) ?? m.version;
+  const late = above(apiOf(m), KILN.api) && version === m.version;
+  return {
+    look: { title: m.title, maker: m.by, summary: m.summary, version, beta: channel(version) !== "release", adult: !!m.adult, page: `https://kiln.nexus/mods/${m.slug}`, size: 900_000 + ((m.dl * 37) % 48_000_000) },
+    view: { also: (m.needs ?? []).map((s) => ({ name: MODS.find((x) => x.slug === s)?.title ?? s, version: MODS.find((x) => x.slug === s)?.version ?? "1.0.0", neededBy: m.title })), ...(late ? { row: "needs-kiln", api: apiOf(m), has: KILN.api, kiln: "game" as const } : {}) },
+    mod: { ...modOf(m), version }, picture: scene(m.slug),
+  };
+}
 
 export function browseMock(emit: (name: string, payload: unknown) => void, deps: BrowseMockDeps) {
   let seed: BrowseSeed = (typeof window !== "undefined" && (window as unknown as { __kilnBrowseSeed?: BrowseSeed }).__kilnBrowseSeed) || {};
@@ -149,10 +166,11 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
 
   /** What a target has: the launcher's own mock profile, then the seed, then what was pressed here. */
   const markOf = (m: MockMod, target: Target): Mark => {
-    const mine = target.kind === "profile" && m.mod ? deps.profile(target.id).mods[m.mod.kind]?.find((x) => x.id === m.mod!.id) : undefined;
+    const own = modOf(m);
+    const mine = target.kind === "profile" ? deps.profile(target.id).mods[own.kind]?.find((x) => x.id === own.id) : undefined;
     const offer = { version: m.version, versionId: mv(m.slug, m.version), beta: channel(m.version) === "beta" };
     const base: Mark = {
-      have: mine ? "installed" : "none", version: mine?.version ?? null, versionId: mine ? mv(m.slug, mine.version) : null, on: mine?.enabled ?? true, keys: m.mod ? [`${m.mod.kind}/${m.mod.id}`] : [`kiln/${m.slug}`], from: null,
+      have: mine ? "installed" : "none", version: mine?.version ?? null, versionId: mine ? mv(m.slug, mine.version) : null, on: mine?.enabled ?? true, keys: [`${own.kind}/${own.id}`], from: null,
       offer, update: !!mine && mine.version !== m.version, fit: fits(m) ? "compatible" : "incompatible", kiln: fits(m) ? null : { needs: apiOf(m), from: "game" }, stays: false, pack: null, waiting: false, pulled: null, checked: true,
     };
     return { ...base, ...seed.marks?.[m.slug], ...seed.marks?.[`${key(target)} ${m.slug}`], ...put.get(`${key(target)} ${m.slug}`) };
@@ -167,7 +185,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     const task = deps.startTask(INSTALL_TASK, `${was.have === "installed" ? "Updating" : "Installing"} ${m.title}`, Array.from({ length: steps }, () => ""), () => {
       going.delete(at);
       if (seed.breaks?.includes(m.slug)) throw { code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." };
-      const mod = m.mod ?? { kind: "kiln" as ModKind, id: m.slug };
+      const mod = modOf(m);
       const ref: LibraryRef = { ...mod, version: v, hash: deps.addDownload(mod.kind, mod.id, v) };
       put.set(at, { have: "installed", version: v, versionId: mv(m.slug, v), on: true, update: v !== m.version && !stay, stays: stay, waiting: false, pack: null });
       if (target.kind === "server") return { refs: [ref], token: 1, added: { items: [], mods: [], live: false } };

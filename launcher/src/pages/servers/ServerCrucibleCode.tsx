@@ -24,7 +24,8 @@ export function CrucibleCodeButton({ disabled, onClick }: { disabled: boolean; o
   return <Button size="s" disabled={disabled} onClick={onClick} data-testid="server-crucible-code">{t("servers.crucibleCode.button")}</Button>;
 }
 
-export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+/** `start`: the pack (its version id) another page already picked for this server: no code is asked for. */
+export function ServerCrucibleCode({ id, name, start, onClose }: { id: string; name: string; start?: string | null; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const [value, setValue] = useState("");
@@ -35,9 +36,11 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
   const typed = useRef(false);
   // the clipboard's code (or link) is filled in when it holds one, as Got a code? does
   useEffect(() => {
+    if (start) { if (!typed.current) { typed.current = true; void open(start); } return; }
     let live = true;
     void clipboardPrefill(readClipboard).then((v) => { if (live && v && !typed.current) setValue(v); });
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const paste = async () => {
     const v = await clipboardPrefill(readClipboard);
@@ -46,8 +49,8 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
     setValue(v);
     setErr(null);
   };
-  const open = async () => {
-    const target = crucibleTarget(value);
+  const open = async (text = value) => {
+    const target = crucibleTarget(text);
     if (!target) { setErr(t("crucible.err.notFound")); return; }
     setBusy(true);
     setErr(null);
@@ -87,7 +90,8 @@ export function ServerCrucibleCode({ id, name, onClose }: { id: string; name: st
         {pv ? <Button variant="primary" loading={busy} disabled={!trust || problems || waits || serverKilnOld(preview?.plan)} onClick={() => void go()} data-testid="server-crucible-put">{t("studio.serverPack.go")}</Button>
           : <Button variant="primary" loading={busy} disabled={!value.trim()} onClick={() => void open()} data-testid="server-crucible-open">{t("common.open")}</Button>}
       </>}>
-      {!pv && (
+      {!pv && start && busy && <p className="k-hint" role="status">{t("servers.crucibleCode.reading")}</p>}
+      {!pv && !(start && busy) && (
         <>
           <p className="kst-p">{t("servers.crucibleCode.lead")}</p>
           <form className="kcr-code-form" onSubmit={(e) => { e.preventDefault(); void open(); }}>

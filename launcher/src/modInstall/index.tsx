@@ -19,6 +19,7 @@ export {
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { useAskedSite } from "./site/Notes";
 export { AddMenu, deckRoutes, moreDeckTabs, morePages, nexusName, pageRoutes, usePageHere } from "./site/browse/door";
+export { ModName, RowHome } from "./site/browse/Mine";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
 export { rentedCheck, rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";
 /** The Deck's daily check: that UI had none before mods could be updated in it. */

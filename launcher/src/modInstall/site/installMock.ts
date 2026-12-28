@@ -2,6 +2,7 @@
 // `start` are the links that wait when the launcher opens, `cases` what each link answers; `__kilnInstallMock.link(l)`
 // is one that arrives later. A link without a case is a new mod.
 import type { LibraryRef, ModKind, Profile } from "../../api/commands";
+import { linkCase } from "./browse/mock";
 import type { About, View } from "./install";
 
 export interface LinkCase {
@@ -46,7 +47,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
   let tokens = 0;
   const of = (token: unknown) => looked.get(token as number) ?? (() => { throw { code: "not_found", message: "That window's answer is gone. Click the link again." }; })();
   const moved = new Set<string>();
-  const caseOf = (link: string): LinkCase => { const c = seed.cases?.[link] ?? {}; return moved.has(link) ? c.then ?? {} : c; };
+  const caseOf = (link: string): LinkCase => { const c = seed.cases?.[link] ?? linkCase(link) ?? {}; return moved.has(link) ? c.then ?? {} : c; };
   const lost = new Map<string, number>();
   const offline = (link: string, step: "view" | "start") => {
     const n = lost.get(`${step} ${link}`) ?? 0;

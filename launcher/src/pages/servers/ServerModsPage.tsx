@@ -18,7 +18,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
 import * as api from "../../api/commands";
@@ -47,7 +47,7 @@ import {
   type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
-import { AddMenu, DetailsUpdate, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
+import { AddMenu, DetailsUpdate, ModName, RowHome, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
 import type { ModUpdateStatus } from "../../api/updates";
 import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upToDate, updateBlock, type MatchMod, type ServerModUpdate } from "./serverModUpdates";
 
@@ -126,12 +126,15 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const lib = useLibrary(null);
   const [q, setQ] = useState("");
   const [lq, setLq] = useState("");
-  const [sel, setSel] = useState<string | null>(null);
+  // the address can name a mod to show (`inspect`: its kind and id) or a pack for this server (`pack`)
+  const [params, setParams] = useSearchParams();
+  const [sel, setSel] = useState<string | null>(params.get("inspect"));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [libPicked, setLibPicked] = useState<Set<string>>(new Set());
   const [version, setVersion] = useState<{ title: string; name: string; choices: { version: LibraryVersion; current: boolean }[]; onPick: (v: LibraryVersion) => void } | null>(null);
   const [matching, setMatching] = useState(false);
-  const [coding, setCoding] = useState(false);
+  const pack = params.get("pack");
+  const [coding, setCoding] = useState(!!pack);
   // one change at a time per server, whichever page started it (serverModsModel.ts useModsActing)
   const busy = useModsActing((s) => !!s.ids[id]);
   const srv = useServer(id);
@@ -160,7 +163,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   }, [disk.data, live]);
   const shown = q ? rows.filter((r) => `${r.id} ${r.name} ${r.live?.state ?? ""}`.toLowerCase().includes(q.toLowerCase())) : rows;
   // the facts of the row the player clicked, below the list (none until one is clicked: the list keeps the room)
-  const cur = rows.find((r) => r.key === sel) ?? null;
+  const cur = rows.find((r) => r.key === sel || `${r.disk?.kind ?? "kiln"}/${r.id}` === sel) ?? null;
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, disk.data ?? []), [library, disk.data]);
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
@@ -308,6 +311,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
         {r.disk && !isAdmin(r.disk) && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
         <NameId name={r.name} id={r.id} dim={!!r.disk && !r.disk.enabled} />
         {(r.live?.version ?? r.disk?.version) && <span className="k-mono k-muted k-srv-mod-ver">{r.live?.version ?? r.disk?.version}</span>}
+        <RowHome mi={mi} mod={rowMod(r)} name={r.name} />
         {!isAdminRow(r) && !r.disk?.folderConflict && <ServerRowUpdate mi={mi} mod={rowMod(r)} players={r.disk?.clients === "mod"} disabled={busy}
           fallback={rowUpdates.get(r.key)?.mark && <ServerUpdateMark mark={rowUpdates.get(r.key)!.mark!} name={r.name} server={name} block={block} disabled={!canWrite}
             onUpdate={(v) => updateRow(r, v)} />} />}
@@ -388,7 +392,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       </div>
       {adding && <ServerAddDialog id={id} name={name} paths={adding} onClose={() => setAdding(null)} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
-      {coding && <ServerCrucibleCode id={id} name={name} onClose={() => setCoding(false)} />}
+      {coding && <ServerCrucibleCode id={id} name={name} start={pack} onClose={() => { setCoding(false); if (pack) setParams({}, { replace: true }); }} />}
       {matching && <MatchDialog id={id} server={name} onServer={disk.data} onClose={() => setMatching(false)} onApply={async (_, choice) => (await act(() => applyMatch(ms, choice))) === true} />}
       <AskHost />
       <DragChip at={drag.at} />
@@ -417,7 +421,7 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update, mi }: {
   return (
     <div className="k-stack" style={{ gap: 14 }}>
       <div>
-        <div style={{ fontSize: 20, fontWeight: 500, color: "var(--k-text-0)", overflowWrap: "anywhere" }}>{row.name}</div>
+        <div style={{ fontSize: 20, fontWeight: 500, color: "var(--k-text-0)", overflowWrap: "anywhere" }}><ModName mi={mi} mod={mod}>{row.name}</ModName></div>
         <div className="k-mono k-muted" style={{ fontSize: 14.5 }}>{row.id}{(m?.version ?? d?.version) ? `, ${m?.version ?? d?.version}` : ""}</div>
       </div>
       {d?.folderConflict && <Banner tone="warn" title={t("shell.mods.folderWins")} />}
