@@ -273,3 +273,24 @@ test("hiding a full page changes neither picture requests nor the number of page
   expect((await calls(page, "mod_browse_search")).length).toBe(n);
   expect(left.filter((x) => x === url)).toHaveLength(1);
 });
+
+for (const look of ["new", "classic"] as const) {
+  test(look + ": counts and Install stay separate with doubled text", async ({ page }) => {
+    await open(page, { look });
+    await ready(page);
+    const overlap = await page.locator(".k-bw-page").evaluate(async (root) => {
+      await document.fonts.ready;
+      const sizes = [root, ...root.querySelectorAll("*")].filter((el): el is HTMLElement => el instanceof HTMLElement)
+        .map((el) => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+      for (const [el, size] of sizes) el.style.fontSize = (2 * size) + "px";
+      return [...root.querySelectorAll(".k-bw-card-foot")].some((foot) => {
+        const button = foot.querySelector(".k-bw-do")!.getBoundingClientRect();
+        return [...foot.querySelectorAll(".k-bw-stat")].some((stat) => {
+          const r = stat.getBoundingClientRect();
+          return r.left < button.right && r.right > button.left && r.top < button.bottom && r.bottom > button.top;
+        });
+      });
+    });
+    expect(overlap).toBe(false);
+  });
+}

@@ -205,3 +205,24 @@ test("a mod that is there leads on: to the Mods list, and to its other versions"
   await page.getByTestId("browse-show").click();
   await expect(page.getByTestId("mod-details")).toHaveAttribute("data-mod-key", /weather-plus/);
 });
+
+test("Stay is offered when the newest compatible version replaces a newer incompatible copy", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { __kilnInstallSeed: { links: { cases: {
+      "kiln://crucible/mod/siege-of-the-hollow/mv_siegeofthehollow040": {
+        look: { title: "Siege of the Hollow", version: "0.4.0" },
+        mod: { kind: "kiln", id: "siege-of-the-hollow", version: "0.4.0" },
+        view: { row: "newer", have: "0.4.2" },
+      },
+    } } } });
+  });
+  await open(page, { path: "/browse/mod/siege-of-the-hollow?tab=versions", seed: { marks: {
+    "siege-of-the-hollow": { have: "installed", version: "0.4.2", versionId: "mv_siegeofthehollow042" },
+  } } });
+  const lines = page.getByTestId("browse-version");
+  await expect(lines.first()).toHaveAttribute("data-here", "");
+  await expect(lines.first()).toHaveAttribute("data-fit", "incompatible");
+  await expect(lines.nth(1)).toHaveAttribute("data-fit", "compatible");
+  await lines.nth(1).getByTestId("browse-version-do").click();
+  await expect(page.getByTestId("mi-stay")).toContainText("Stay on this version");
+});

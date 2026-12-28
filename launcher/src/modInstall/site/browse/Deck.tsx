@@ -368,7 +368,8 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const more = useMore(bk.versions(mod.id, places.now?.target ?? null), q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
-  const newest = lines.find((l) => l.channel === "release" && l.fit !== "incompatible") ?? lines[0];
+  // The newest version that fits may itself be a downgrade from the site's offer.
+  const newest = lines.find((l) => l.id === mark?.offer?.versionId) ?? lines.find((l) => l.channel === "release") ?? lines[0];
   const trouble = troubleOf(q);
   if (trouble && !lines.length) return <Failed trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
   const go = (l: VersionLine, stay: boolean) => {

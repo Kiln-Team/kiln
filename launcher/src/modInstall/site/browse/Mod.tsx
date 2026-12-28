@@ -140,8 +140,8 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const trouble = troubleOf(q);
-  // (a version above every other one that fits: picking it needs no "stay")
-  const newest = lines.find((l) => l.channel === "release" && l.fit !== "incompatible") ?? lines[0];
+  // The newest version that fits may itself be a downgrade from the site's offer.
+  const newest = lines.find((l) => l.id === mark?.offer?.versionId) ?? lines.find((l) => l.channel === "release") ?? lines[0];
   if (trouble && !lines.length) return <TroublePanel trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
   if (!lines.length) return q.isSuccess ? <p className="k-bw-note">{st("browse.mod.noVersion")}</p> : <Skeleton lines={5} height={44} />;
   return (
