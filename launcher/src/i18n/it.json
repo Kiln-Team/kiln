@@ -5926,7 +5926,7 @@
       "mcpToken": "Tenuto in un file che solo tu puoi leggere. Rinnova: il vecchio token smette subito di funzionare.",
       "mcpConnect": "Copia la configurazione da incollare. L'assistente avvia Kiln Launcher con --mcp, che raggiunge questo launcher aperto.",
       "tabs": "Scegli quali pagine hanno una scheda. Una pagina nascosta si apre ancora dai suoi link.",
-      "tabsMore": "Profili, Catalogo, Runtime, Conflitti e Community all'inizio sono nascoste. La scheda di una pagina nascosta compare finché quella pagina è aperta, e quella di Community torna finché il supporto Kiln ha una nuova risposta per te. Gli aggiornamenti del launcher mantengono le schede scelte."
+      "tabsMore": "Qui puoi mostrare o nascondere le schede. Le schede nascoste compaiono mentre le usi. Community compare anche quando il supporto Kiln risponde. Gli aggiornamenti del launcher mantengono le schede scelte."
     },
     "tag": {
       "nextStart": "prossimo avvio",
@@ -7296,7 +7296,7 @@
       "modPage": "Numero della pagina mod",
       "modPageHint": "Il numero in nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "Id del file",
-      "fileIdHint": "L'id del file di cui si seguono le versioni. Controllato con il tuo accesso a Nexus Mods, per le mod installate dal Catalogo."
+      "fileIdHint": "Inserisci l'id del file da seguire su Nexus Mods. Kiln usa il tuo accesso a Nexus Mods per cercare gli aggiornamenti."
     },
     "notFound": {
       "title": "Qui non c'è niente",
