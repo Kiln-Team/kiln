@@ -147,7 +147,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const active = useActiveProfile(gameId);
   const [look, setLook] = useState<Look | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
-  const [target, setTarget] = useState<Target | null>(null);
+  const [target, setTarget] = useState<Target | null>(() => useInstallStore.getState().at);
   const [viewed, setViewed] = useState<{ token: number; target: Target; view: View } | null>(null);
   /** `yes`: the player may say yes to it all the same (who made the mod is in question). `kiln`: a newer Kiln comes
    *  first, which only the downloaded mod said. */

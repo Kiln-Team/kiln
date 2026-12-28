@@ -27,14 +27,14 @@ test("every header tab has an id, unique, and the fixed and default-hidden ones 
 
 test("never touched: Profiles, Catalog, Runtime, Conflicts and Community are hidden, the rest shown", () => {
   for (const choices of [undefined, null, {}]) {
-    expect(ids({ choices, available: all })).toEqual(["play", "logs", "doctor", "saves", "editor", "studio", "servers"]);
+    expect(ids({ choices, available: all })).toEqual(["play", "browse", "logs", "doctor", "saves", "editor", "studio", "servers"]);
   }
   for (const id of ["profiles", "catalog", "runtime", "conflicts", "community"]) expect(tabWanted(id, {})).toBe(false);
-  for (const id of ["play", "logs", "doctor", "saves", "editor", "studio", "servers", "settings", "about"]) expect(tabWanted(id, undefined)).toBe(true);
+  for (const id of ["play", "browse", "logs", "doctor", "saves", "editor", "studio", "servers", "settings", "about"]) expect(tabWanted(id, undefined)).toBe(true);
 });
 
 test("the player's choice wins over the default, both ways", () => {
-  expect(ids({ choices: { runtime: true, logs: false }, available: all })).toEqual(["play", "runtime", "doctor", "saves", "editor", "studio", "servers"]);
+  expect(ids({ choices: { runtime: true, logs: false }, available: all })).toEqual(["play", "browse", "runtime", "doctor", "saves", "editor", "studio", "servers"]);
   expect(tabWanted("runtime", { runtime: true })).toBe(true);
   expect(tabWanted("logs", { logs: false })).toBe(false);
   // a value that is not true or false is no choice (the backend drops those too)
@@ -71,7 +71,7 @@ test("the open page's tab shows while it is open, and goes when the player leave
   expect(ids({ choices: { saves: false }, available: all, active: "saves" })).toContain("saves");
   // in the header's order, not at the end
   const withRuntime = ids({ choices: {}, available: all, active: "runtime" });
-  expect(withRuntime.indexOf("runtime")).toBe(1);
+  expect(withRuntime.indexOf("runtime")).toBe(2);
 });
 
 test("a new reply from Kiln support brings a hidden Community tab back while it is unread", () => {

@@ -47,7 +47,7 @@ import {
   type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
-import { DetailsUpdate, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
+import { AddMenu, DetailsUpdate, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
 import type { ModUpdateStatus } from "../../api/updates";
 import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upToDate, updateBlock, type MatchMod, type ServerModUpdate } from "./serverModUpdates";
 
@@ -334,8 +334,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     ) },
   ];
   const addButton = (
-    <Button size="s" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
-      onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button>
+    <AddMenu into={{ kind: "server", id }}><Button size="s" data-testid="server-mods-add" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
+      onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button></AddMenu>
   );
   // (0.2.0-dev.33.2) not before the server's mods are read: the plan's updates are told against them (MatchDialog onServer)
   const matchButton = <Button size="s" disabled={!canWrite || !disk.data} onClick={() => setMatching(true)} data-testid="match-profile">{t("servers.mods.match.button")}</Button>;

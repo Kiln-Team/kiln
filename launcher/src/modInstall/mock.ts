@@ -8,13 +8,20 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import { browseMock, packWindowMock } from "./site/browse/mock";
 import { linkMock, type LinkSeed } from "./site/installMock";
 import { siteMock, type SiteSeed } from "./site/mock";
+import { packMock } from "./site/packMock";
 import { serverMock } from "./mockServer";
 
-export { packMock as packMockHandlers } from "./site/packMock";
 
 type Handler = (args: Record<string, unknown>) => unknown;
+
+/** Last over the launcher's pack mocks: linked mods, and the packs of Browse. */
+export function packMockHandlers(handlers: Record<string, Handler>): Record<string, Handler> {
+  const linked = packMock(handlers);
+  return { ...linked, ...packWindowMock({ ...handlers, ...linked }) };
+}
 type Emit = (name: string, payload: unknown) => void;
 
 export interface InstallMockMod {
@@ -238,18 +245,19 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     emit("kiln://mod-updates-news", null);
   };
 
-  const link = linkMock(seed.links, emit, {
+  const profiles = {
     ...deps,
     profile: profileOf,
-    serverInstall: (id, mod) => server.install(id, mod),
-    save: (profile) => { handlers.profile_save({ profile }); },
-    record: (profile, added, name) => {
+    save: (profile: Profile) => { handlers.profile_save({ profile }); },
+    record: (profile: string, added: LibraryRef[], name: string) => {
       const history = entries.length + 1;
       entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes: [], added, undone: false,
         notes: [], auto: false, told: false });
       return history;
     },
-  });
+  };
+  const link = linkMock(seed.links, emit, { ...profiles, serverInstall: (id, mod) => server.install(id, mod) });
+  const browse = browseMock(emit, profiles);
 
   const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload,
     // (a server's mods as a profile's, without the questions: those are the profiles')
@@ -340,6 +348,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_match: (a) => site.match(a),
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
     ...link.handlers,
+    ...browse,
   };
   return Object.fromEntries(Object.entries({ ...answers, ...server.answers(answers) }).map(([command, f]) => [command, (args: Record<string, unknown>) => {
     calls.push({ command, args: clone(args) });

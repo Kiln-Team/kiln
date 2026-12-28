@@ -92,7 +92,7 @@ export const ROWS_KEY = "mod_updates_rows";
 
 /** After anything that changed a profile, the Library or the choices. */
 export function refresh(qc: QueryClient, profile?: ProfileId) {
-  const keys: (readonly unknown[])[] = [[ROWS_KEY], ["mod_updates_history"], ["library_list"], qk.profiles, ["profile_resolve"], ["found_scan"], ["cook_plan"], ["mod_updates_settings"]];
+  const keys: (readonly unknown[])[] = [[ROWS_KEY], ["mod_browse_marks"], ["mod_updates_history"], ["library_list"], qk.profiles, ["profile_resolve"], ["found_scan"], ["cook_plan"], ["mod_updates_settings"]];
   const server = profile ? serverOf(profile) : null;
   if (server) keys.push(sk.mods(server));
   else if (profile) keys.push(qk.profile(profile));

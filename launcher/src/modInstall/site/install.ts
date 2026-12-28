@@ -87,6 +87,8 @@ export const FOR_KILN_MS = 3600_000;
 interface Store {
   /** The open window's link. */
   link: string | null;
+  /** Where the page that opened it puts mods: the window starts with it. Null: it picks the profile in use. */
+  at: Target | null;
   /** Counts the windows: each starts with its own state. */
   seq: number;
   /** The open window installs: a newer link waits for its turn. */
@@ -96,8 +98,9 @@ interface Store {
   /** A link that waits for a Kiln in the game: opened again once the game's Kiln is not `had` any more. */
   forKiln: { link: string; had: string | null; at: number } | null;
   arrive: (link: string, now?: number) => void;
-  /** Opens a link the window itself asks for (the newest version, Try again): no rule of arrival applies. */
-  open: (link: string) => void;
+  /** Opens a link the launcher itself asks for (the newest version, Try again, a page's Install): no rule of arrival
+   *  applies. `at`: where it goes; missing: as before. */
+  open: (link: string, at?: Target | null) => void;
   done: () => void;
   setBusy: (busy: boolean) => void;
   waitForKiln: (link: string, had: string | null) => void;
@@ -105,6 +108,7 @@ interface Store {
 
 export const useInstallStore = create<Store>((set, get) => ({
   link: null,
+  at: null,
   seq: 0,
   busy: false,
   queue: [],
@@ -117,10 +121,10 @@ export const useInstallStore = create<Store>((set, get) => ({
     const heard = { ...s.heard, [link]: now };
     if (s.link && s.busy) set({ heard, queue: [...s.queue.filter((l) => l !== link), link] });
     // the window asks nothing and shows the newer one
-    else set({ heard, link, seq: s.seq + 1, forKiln: null, busy: false });
+    else set({ heard, link, at: null, seq: s.seq + 1, forKiln: null, busy: false });
   },
-  open: (link) => set((s) => ({ link, seq: s.seq + 1, forKiln: null, busy: false })),
-  done: () => set((s) => ({ link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  open: (link, at) => set((s) => ({ link, at: at === undefined ? s.at : at, seq: s.seq + 1, forKiln: null, busy: false })),
+  done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
   setBusy: (busy) => set({ busy }),
-  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
 }));
