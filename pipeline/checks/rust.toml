@@ -60,7 +60,7 @@ run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
             "docs/**", "launcher/**", "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**",
             "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
-covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-mod-updates/tests/*.rs", "crates/kiln-runtime-fetch/tests/*.rs",
+covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-mod-updates/**/tests/*.rs", "crates/kiln-runtime-fetch/tests/*.rs",
             "crates/kiln-cli/tests/*.rs", "crates/kiln-stamp/tests/*.rs", "runner/kilnctl/tests/*.rs"]
 needs    = ["cargo", "python3.14", "bun", "node"]
 cache    = ["cargo", "bun"]

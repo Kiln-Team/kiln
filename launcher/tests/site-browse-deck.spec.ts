@@ -154,6 +154,14 @@ test("a question opens the install window over the page, and B closes it alone",
   await expect(page.getByTestId("browse-do")).toBeVisible();
 });
 
+test("a modpack's mod for adults has the word in its list and in the pack window", async ({ page }) => {
+  await deck(page, "/deck/browse/pack/spellbound");
+  await expect(id(page, "bw-in-velvet-wardrobe")).toContainText("Nightshade · Adult");
+  await expect(id(page, "bw-in-more-spells")).not.toContainText("Adult");
+  await id(page, "bw-pack-do").click();
+  await expect(page.getByText(/Velvet Wardrobe \(Nightshade\) · Adult/)).toBeVisible();
+});
+
 test("a modpack's page opens the pack window", async ({ page }) => {
   await deck(page, "/deck/browse");
   await id(page, "bw-packs").click();

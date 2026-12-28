@@ -33,13 +33,13 @@ pub struct PackSource {
     records: RefCell<BTreeMap<String, (Record, Option<String>)>>,
     /// The versions that went into a profile or onto a server.
     installed: RefCell<BTreeSet<String>>,
-    /// Who makes the project of each version looked up.
-    makers: RefCell<BTreeMap<String, Option<String>>>,
+    /// Who makes the project of each version looked up, and whether it has the Adult label.
+    known: RefCell<BTreeMap<String, (Option<String>, bool)>>,
 }
 
 impl PackSource {
     pub fn new(dirs: &DataDirs, connect: impl Connect + 'static) -> Rc<PackSource> {
-        Rc::new(PackSource { dirs: dirs.clone(), connect: Box::new(connect), records: RefCell::default(), installed: RefCell::default(), makers: RefCell::default() })
+        Rc::new(PackSource { dirs: dirs.clone(), connect: Box::new(connect), records: RefCell::default(), installed: RefCell::default(), known: RefCell::default() })
     }
 
     /// The versions that went in since the last call, each once: the caller counts them
@@ -125,7 +125,7 @@ impl LinkedSource for PackSource {
                     } else if record.withdrawn && !had {
                         Some("withdrawn")
                     } else {
-                        self.makers.borrow_mut().insert(version.to_string(), found.project.maker().map(linked::said));
+                        self.known.borrow_mut().insert(version.to_string(), (found.project.maker().map(linked::said), found.project.adult));
                         let owner = site.checked().ok().and_then(|f| f.project(&record.project).ok().flatten().and_then(|p| p.o.clone()));
                         self.records.borrow_mut().insert(version.to_string(), (record.clone(), owner));
                         None
@@ -271,29 +271,32 @@ impl LinkedSource for PackSource {
         })).collect()
     }
 
-    /// The page of each, and its maker where the look or the site says; the site is left alone after one answer that
-    /// does not come, so a window opens without the network too.
+    /// The page of each, and its maker and its Adult label where the look, the site or the signed list says; the site is
+    /// left alone after one answer that does not come, so a window opens without the network too.
     fn about(&self, needs: &[Need]) -> Vec<LinkedPage> {
         let site = self.connect.site(&self.dirs);
+        let listed = std::cell::OnceCell::new();
+        let listed_adult = |project: &str| listed.get_or_init(|| site.client().kept_feed()).as_ref().is_some_and(|f| f.project(project).ok().flatten().is_some_and(|p| p.adult));
         let mut asking = true;
         let mut out = Vec::new();
         for (version, needs_of) in by_version(needs) {
             let Some(source) = needs_of[0].m.source.as_ref() else { continue };
-            let known = self.makers.borrow().get(version).cloned();
-            let maker = match known {
-                Some(maker) => maker,
+            let known = self.known.borrow().get(version).cloned();
+            let (maker, adult) = match known {
+                Some(known) => known,
                 None if asking => match site.client().project(&source.project) {
-                    Ok(p) => p.maker().map(linked::said),
-                    Err(super::Failure::NotFound | super::Failure::Gone) => None,
+                    // (the page and the list can have been cached at different times: either one's label counts)
+                    Ok(p) => (p.maker().map(linked::said), p.adult || listed_adult(&p.id)),
+                    Err(super::Failure::NotFound | super::Failure::Gone) => (None, false),
                     Err(_) => {
                         asking = false;
-                        None
+                        (None, false)
                     }
                 },
-                None => None,
+                None => (None, false),
             };
             let page = format!("https://kiln.nexus/mods/{}", source.project);
-            out.extend(needs_of.iter().map(|n| LinkedPage { kind: n.m.kind, id: n.m.id.clone(), maker: maker.clone(), page: page.clone() }));
+            out.extend(needs_of.iter().map(|n| LinkedPage { kind: n.m.kind, id: n.m.id.clone(), maker: maker.clone(), page: page.clone(), adult }));
         }
         out
     }

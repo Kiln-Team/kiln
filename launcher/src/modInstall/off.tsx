@@ -15,6 +15,7 @@ export const deckHasPage: typeof On.deckHasPage = () => false;
 export const deckRowWords: typeof On.deckRowWords = () => [];
 export const deckRowBadge: typeof On.deckRowBadge = () => null;
 export const packUndoError: typeof On.packUndoError = (e) => e;
+export const packAdultLabel: typeof On.packAdultLabel = () => ({ word: "", hint: "" });
 export const packLinkedError: typeof On.packLinkedError = () => null;
 export const packLinkedLine: typeof On.packLinkedLine = () => "";
 export const packLinkedProblem: typeof On.packLinkedProblem = () => "";

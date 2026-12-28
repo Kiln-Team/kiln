@@ -143,6 +143,9 @@ pub struct LinkedPage {
     pub id: String,
     pub maker: Option<String>,
     pub page: String,
+    /// Its page has the Adult label (false: it has none, or nobody could say).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adult: bool,
 }
 
 /// A source's word for why a mod can't be had, as a part of an English sentence (the launcher has its own words for

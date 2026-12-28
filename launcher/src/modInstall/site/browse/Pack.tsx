@@ -7,6 +7,7 @@ import { crucibleOpen, type PackMod } from "../../../api/commands";
 import { useCrucibleUi } from "../../../crucible/state";
 import { Button, fmtAgo, fmtBytes, fmtDay, Page, Skeleton, Tabs } from "../../../ui";
 import { useSiteT } from "../words";
+import { AdultChip } from "./Adult";
 import { bk, type Pack } from "./api";
 import { KindGlyph } from "./glyphs";
 import { Markdown, openLink } from "./Markdown";
@@ -67,12 +68,14 @@ function Loaded({ pack }: { pack: Pack }) {
   const row = (m: PackMod) => {
     // (a linked mod has its page here; a carried one is only named)
     const page = m.source?.project ?? null;
-    const by = m.credit?.author ?? inside.data?.linked?.pages?.find((p) => p.kind === m.kind && p.id === m.id)?.maker ?? null;
+    const said = inside.data?.linked?.pages?.find((p) => p.kind === m.kind && p.id === m.id);
+    const by = m.credit?.author ?? said?.maker ?? null;
     const name = m.name ?? m.id;
     const body = (
       <>
         <ModIcon id={`${m.kind}/${m.id}`} src={null} title={name} />
         <span><b dir="auto">{name}</b><small dir="auto">{[m.version, by, m.dep === "optional" ? st("browse.need.optional") : null].filter(Boolean).join(" · ")}</small></span>
+        {said?.adult && <AdultChip />}
         <KindGlyph kind={m.kind} />
       </>
     );

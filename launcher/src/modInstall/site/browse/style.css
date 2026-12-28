@@ -313,7 +313,7 @@ span.k-bw-do { cursor: default; }
 .k-bw-inside li > button:hover { background: rgba(255, 190, 140, .07); }
 .k-bw-inside .k-bw-icon { width: 34px; height: 34px; border-radius: 9px; }
 .k-bw-inside .k-bw-icon[data-drawn] { font-size: 12.5px; }
-.k-bw-inside li span:not(.k-bw-icon):not(.k-bw-icon *) { flex: 1; min-width: 0; }
+.k-bw-inside li span:not(.k-bw-icon):not(.k-bw-icon *):not(.k-bw-chip) { flex: 1; min-width: 0; }
 .k-bw-inside b { display: block; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-bw-inside small { display: block; color: var(--k-text-2); font-size: var(--bw-f-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-bw-inside li > * > svg { flex: none; width: 16px; height: 16px; color: var(--k-text-2); }

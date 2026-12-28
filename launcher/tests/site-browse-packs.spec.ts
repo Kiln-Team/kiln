@@ -51,6 +51,19 @@ test("a pack's page: its text, five of its mods beside it and all of them in the
   await expect(page.getByTestId("browse-pack-page")).toBeVisible();
 });
 
+test("a mod for adults has its label in the pack's list and in the pack window", async ({ page }) => {
+  await open(page, { path: "/browse/pack/spellbound?tab=mods" });
+  const mods = page.getByTestId("browse-tab-mods").getByTestId("browse-pack-mod");
+  await expect(mods).toHaveCount(5);
+  await expect(mods.filter({ hasText: "Velvet Wardrobe" }).getByTestId("adult-chip")).toHaveText("Adult");
+  await expect(page.getByTestId("adult-chip")).toHaveCount(1);
+  await page.getByTestId("browse-pack-do").click();
+  await page.getByRole("dialog").getByTestId("crucible-mods-toggle").click();
+  const list = page.getByRole("dialog").getByTestId("crucible-mods");
+  await expect(list.locator("li").filter({ hasText: "Velvet Wardrobe" }).getByTestId("crucible-mod-adult")).toHaveText("Adult");
+  await expect(list.getByTestId("crucible-mod-adult")).toHaveCount(1);
+});
+
 test("a pack with many mods still shows its details beside it", async ({ page }) => {
   await open(page, { path: "/browse/pack/long-winter" });
   const side = page.getByRole("complementary", { name: "Facts about it" });

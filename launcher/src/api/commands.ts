@@ -4548,7 +4548,8 @@ export interface PackCantHave { kind: ModKind; id: string; name: string; version
  *  get them. */
 export interface PackLinked {
   count: number; download: number; missing: number; cant?: PackCantHave[]; problem?: string; fetches: boolean;
-  pages?: { kind: ModKind; id: string; maker: string | null; page: string }[];
+  /** `adult`: its page has the Adult label. */
+  pages?: { kind: ModKind; id: string; maker: string | null; page: string; adult?: boolean }[];
 }
 /** Why something that waited did not go in: the engine's sentence and the parts a window says in its own words. */
 export interface PackHeld { message: string; detail?: unknown }

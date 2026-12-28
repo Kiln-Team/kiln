@@ -332,7 +332,7 @@ export function packWindowMock(handlers: Record<string, (a: Record<string, unkno
         ...like, pack: { ...like.pack, id: `pk_${p.slug.replace(/-/g, "")}`, slug: p.slug, title: p.title, summary: p.summary, owner: { id: `u_${p.by}`, name: p.by }, upvotes: p.up, installs: p.installs, mods: mods.length },
         version: { ...like.version, id: String(a.target), version: p.version }, index: { ...like.index, name: p.title, version: p.version, mods }, missing: mods.map((m) => ({ kind: m.kind, id: m.id, version: m.version, hash: m.hash })), present: [], code: [], optional: {},
         size: mods.length * 6_400_000, download: mods.length * 6_400_000,
-        linked: { count: mods.length, download: mods.length * 6_400_000, missing: 0, fetches: true, pages: list.map((m) => ({ kind: (m.mod?.kind ?? (m.kinds?.[0] ?? "kiln")) as ModKind, id: m.mod?.id ?? m.slug, maker: m.by, page: `https://kiln.nexus/mods/${m.slug}` })) },
+        linked: { count: mods.length, download: mods.length * 6_400_000, missing: 0, fetches: true, pages: list.map((m) => ({ kind: (m.mod?.kind ?? (m.kinds?.[0] ?? "kiln")) as ModKind, id: m.mod?.id ?? m.slug, maker: m.by, page: `https://kiln.nexus/mods/${m.slug}`, ...(m.adult ? { adult: true } : {}) })) },
       };
     },
   });

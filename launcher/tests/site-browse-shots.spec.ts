@@ -67,7 +67,7 @@ for (const look of ["new", "classic"] as const) {
   more({ name: "mod-1920", path: mod, size: WIDE });
   more({ name: "mod-pictures", path: `${mod}?tab=pictures` });
   more({ name: "mod-picture", path: `${mod}?tab=pictures`, act: async (p) => { await p.getByTestId("browse-shot").first().click(); } });
-  more({ name: "mod-versions", path: `${mod}?tab=versions` });
+  more({ name: "mod-history", path: `${mod}?tab=versions` });
   more({ name: "mod-older", path: `${mod}?tab=versions`, act: async (p) => { await p.getByTestId("browse-version-do").nth(1).click(); } });
   more({ name: "installing", path: "/browse/mod/lantern-glow", seed: { installMs: 950 }, act: async (p) => {
     await p.locator('[data-testid="browse-mod"] [data-testid="browse-do"][data-state="install"]').click();
@@ -94,7 +94,7 @@ for (const look of ["new", "classic"] as const) {
   more({ name: "deck-mods", path: "/deck/mods", size: DECK });
   more({ name: "deck-my-mod", path: "/deck/browse/mod/weather-plus", size: DECK, act: async (p) => { await p.locator('[data-deck-id="bw-show"]').click(); await p.getByTestId("deck-home").waitFor(); } });
 }
-const WORDS = ["browse", "browse-list", "browse-900-filters", "browse-place", "browse-packs", "mod", "mod-versions", "mod-older", "mod-stay", "modpack", "deck-list", "deck-filters", "deck-packs", "deck-mod", "deck-stay", "deck-pack", "pack-server"];
+const WORDS = ["browse", "browse-list", "browse-900-filters", "browse-place", "browse-packs", "mod", "mod-history", "mod-older", "mod-stay", "modpack", "deck-list", "deck-filters", "deck-packs", "deck-mod", "deck-stay", "deck-pack", "pack-server"];
 const spoken = LANGS.flatMap((lang) => rest.filter((x) => x.look === "new" && WORDS.includes(x.name.slice(4))).map((x) => ({ ...x, lang, name: `${lang}-${x.name.slice(4)}` })));
 
 /** Words that are cut off, and buttons, chips and labels whose words take more than one line. */

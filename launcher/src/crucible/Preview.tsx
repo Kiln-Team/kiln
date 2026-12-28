@@ -26,7 +26,7 @@ import { t, useT } from "../i18n";
 import { Banner, Button, Modal, Skeleton, TextInput, Toggle, fmtBytes, runTask, toast, undoAction, useTasks } from "../ui";
 import { checksLine, coverFor, uniqueName } from "./code";
 import { cantWord, downloadFor, linkedBlock, linkedNames, switches, libraryHas } from "./linked";
-import { packLinkedLine } from "../modInstall";
+import { packAdultLabel, packLinkedLine } from "../modInstall";
 import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
 import { usePlayControl } from "../shell/play";
@@ -40,7 +40,7 @@ export interface PreviewMod {
   id: string; name: string; version: string; kind: api.ModKind; author: string | null; source: string | null;
   optional: boolean; fresh: boolean; code: boolean; size: number | null;
   /** The pack links to it instead of carrying it; why it can't be had (null: it can); the site's version it comes from. */
-  linked: boolean; cant: api.PackCantHave | null; file: string | null;
+  linked: boolean; adult: boolean; cant: api.PackCantHave | null; file: string | null;
 }
 /** A pack ready to show, from Crucible or from a file. */
 export interface PreviewModel {
@@ -76,7 +76,7 @@ function modsOf(index: PackIndex, missing: LibraryRef[], code: string[], survey:
       // a linked mod's maker and page stand where a carried mod's credit stands; a typed credit stays
       author: m.credit?.author ?? page?.maker ?? null, source: m.credit?.source ?? page?.page ?? null,
       optional: m.dep === "optional", fresh: has(missing, m), code: code.includes(m.id), size: m.file?.size ?? m.source?.size ?? null,
-      linked: !!m.source, cant: survey?.cant?.find((c) => c.kind === m.kind && c.id === m.id) ?? null, file: m.source?.version ?? null,
+      linked: !!m.source, adult: !!page?.adult, cant: survey?.cant?.find((c) => c.kind === m.kind && c.id === m.id) ?? null, file: m.source?.version ?? null,
     };
   });
 }
@@ -555,6 +555,7 @@ function Checks({ q }: { q: { isLoading: boolean; error: unknown; data?: api.Pac
 /** The pack's mods with their credits: name and version, by whom, where from, new or already here, code. */
 export function ModList({ mods, fetches }: { mods: PreviewMod[]; fetches: boolean }) {
   const t = useT();
+  const adult = packAdultLabel();
   return (
     <ul className="kcr-mods" data-testid="crucible-mods">
       {mods.map((x) => (
@@ -569,6 +570,7 @@ export function ModList({ mods, fetches }: { mods: PreviewMod[]; fetches: boolea
             </span>
           </span>
           <span className="kcr-mod-tags">
+            {x.adult && adult.word && <span className="k-pill k-tone-err" data-testid="crucible-mod-adult" title={adult.hint}>{adult.word}</span>}
             {x.code && <span className="k-pill k-tone-warn" title={t("crucible.preview.codeTip")}>{t("crucible.preview.codeTag")}</span>}
             {x.optional && <span className="k-pill">{t("crucible.preview.optionalTag")}</span>}
             {x.cant

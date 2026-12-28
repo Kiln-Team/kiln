@@ -135,6 +135,27 @@ fn looking_up_stops_between_two_mods_when_the_task_is_canceled() {
 }
 
 #[test]
+fn a_linked_mod_for_adults_has_the_label_also_when_only_the_signed_list_says_so() {
+    let mut w = world("packs-adult");
+    let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);
+    let kit = publish(&mut w, "kit", "2.0.0", &["axe", "saw"]);
+    w.projects.get_mut("kit").unwrap().adult = true;
+    w.serve();
+    let file = pack_of(&w, "p", vec![entry(&lamps, &lamps.mods[0]), entry(&kit, &kit.mods[0]), entry(&kit, &kit.mods[1])]);
+    let dirs = player(&w, "a");
+    let s = source(&w, &dirs);
+    let labels = |s: &Rc<PackSource>| {
+        let seen = linked::with_linked(Some(s.clone()), || pack::inspect(&dirs, &file, None)).unwrap().linked.unwrap();
+        seen.pages.iter().map(|p| (p.id.clone(), p.adult)).collect::<Vec<_>>()
+    };
+    let want = [("lamps", false), ("axe", true), ("saw", true)].map(|(id, adult)| (id.to_string(), adult));
+    assert_eq!(labels(&s), want);
+    // all of it in the Library: nothing is looked up, the page's window still says it
+    install(&s, &dirs, &file).unwrap();
+    assert_eq!(labels(&source(&w, &dirs)), want);
+}
+
+#[test]
 fn a_linked_pack_installs_from_the_site_one_download_for_each_version() {
     let mut w = world("packs-healthy");
     let lamps = publish(&mut w, "lamps", "1.9.0", &["lamps"]);

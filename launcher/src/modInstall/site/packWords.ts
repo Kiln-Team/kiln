@@ -11,6 +11,9 @@ const WHY: Record<string, string> = {
 /** "3 mods come from their own pages on kiln.nexus." */
 export const packLinkedLine = (count: number) => siteT("pack.linked", { count });
 
+/** The label of a linked mod whose page has the Adult label ("": this build shows none). */
+export const packAdultLabel = (): { word: string; hint: string } => ({ word: siteT("browse.adult.chip"), hint: siteT("browse.adult.hint") });
+
 /** Why a mod can't be had, in a few words ("": a word these don't know). */
 export const packLinkedWhy = (why: string) => (Object.hasOwn(WHY, why) ? siteT("pack.why." + WHY[why]) : "");
 

@@ -457,7 +457,8 @@ function PackBody({ pack, said }: { pack: Pack; said: Said<Pack> | undefined }) 
       {inside.isError ? <p className="deck-note">{st("browse.packs.modsUnread")}</p> : (
         <div className="deck-list">{mods.map((m) => {
           const page = m.source?.project ?? null;
-          return <Row key={`${m.kind}/${m.id}`} id={`bw-in-${m.id}`} title={m.name ?? m.id} sub={[m.version, m.credit?.author ?? inside.data?.linked?.pages?.find((p) => p.kind === m.kind && p.id === m.id)?.maker].filter(Boolean).join(" · ")} parked={!page} icon={<Users aria-hidden />}
+          const said = inside.data?.linked?.pages?.find((p) => p.kind === m.kind && p.id === m.id);
+          return <Row key={`${m.kind}/${m.id}`} id={`bw-in-${m.id}`} title={m.name ?? m.id} sub={[m.version, m.credit?.author ?? said?.maker, said?.adult ? st("browse.adult.chip") : null].filter(Boolean).join(" · ")} parked={!page} icon={<Users aria-hidden />}
             onClick={() => { if (page) nav(`/deck/browse/mod/${encodeURIComponent(page)}`); }} />;
         })}</div>
       )}

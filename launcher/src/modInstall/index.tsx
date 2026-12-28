@@ -11,7 +11,7 @@ export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRo
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { packUndoError } from "./words";
-export { packLinkedError, packLinkedLine, packLinkedProblem, packLinkedWhy } from "./site/packWords";
+export { packAdultLabel, packLinkedError, packLinkedLine, packLinkedProblem, packLinkedWhy } from "./site/packWords";
 export {
   creditOnPage, fixedLinks, notLinks, PackCreditByPage, PackCreditOnPage, PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkPublish, PackLinkSource, packRefusal,
   PackRefusalBanner, packRefusalFix, usePackLinks, type PackFix, type PackLinks, type PackRefusal,

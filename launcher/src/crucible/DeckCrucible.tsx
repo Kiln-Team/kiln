@@ -24,7 +24,7 @@ import { kilnOld } from "./KilnOld";
 import { crk, crucibleError, refreshCrucible, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
 import { leadsWithOwn, ownDiffLines, ownSummary } from "./own";
 import { cantWord, downloadFor, linkedBlock, linkedNames, switches, type LinkedBlock } from "./linked";
-import { PackRefusalBanner, packLinkedLine, packRefusalFix } from "../modInstall";
+import { packAdultLabel, PackRefusalBanner, packLinkedLine, packRefusalFix } from "../modInstall";
 import "./crucible.css";
 
 export function DeckShareDialog({ profileId, profileName, onClose }: { profileId: ProfileId; profileName: string; onClose: () => void }) {
@@ -250,6 +250,7 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
 function DeckPreviewBody({ m, chosen, stop, gone }: { m: PreviewModel; chosen: Record<string, boolean>; stop: LinkedBlock | null; gone: api.PackCantHave[] }) {
   const t = useT();
   const checks = checksLine(m.checks);
+  const adult = packAdultLabel().word;
   return (
     <>
       <p className="deck-line">{m.creator ? t("crucible.preview.by", { name: m.creator.name }) : t("crucible.preview.fromFile")}{m.version && " · v" + m.version}{m.upvotes != null && " · ▲ " + m.upvotes}</p>
@@ -264,7 +265,7 @@ function DeckPreviewBody({ m, chosen, stop, gone }: { m: PreviewModel; chosen: R
           : checks.kind === "problems" ? t("crucible.checks.lineProblems", { count: checks.count }) : checks.kind === "pending" ? t("crucible.checks.pending") : t("crucible.checks.lineFailed")}
       </Word></p>}
       <p className="deck-note">{m.instance ? t("crucible.preview.have") : t("crucible.preview.ownProfile")}</p>
-      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "") + (x.cant ? ": " + cantWord(x.cant, !!m.linked?.fetches) : "")).join(", ")}</p>}
+      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "") + (x.adult && adult ? " · " + adult : "") + (x.cant ? ": " + cantWord(x.cant, !!m.linked?.fetches) : "")).join(", ")}</p>}
     </>
   );
 }
