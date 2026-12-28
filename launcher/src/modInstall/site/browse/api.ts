@@ -177,7 +177,7 @@ export interface Pack extends PackCard { body: string; newest: PackVersion | nul
 
 /** What a target has of one project, from this PC alone. */
 export interface Mark {
-  /** `library`: Kiln has it, this target does not (no download). `elsewhere`: the target has this mod from another place
+  /** `library`: Kiln has it, this target does not (no download when `versionId` is the offer's). `elsewhere`: the target has this mod from another place
    *  (`from`); Install opens the window, which asks before it replaces it. */
   have: "none" | "library" | "installed" | "elsewhere";
   /** The version the target has (`library`: the newest the Library has). */
@@ -215,7 +215,7 @@ export interface Marks {
   /** When the site's list was last checked (ISO); null: never. */
   checkedAt: string | null;
   /** Why the target itself could not be read (a server on another computer that does not answer); every mark is then
-   *  `have: "none"`, `checked: false`. */
+   *  `have: "none"` (or `"library"`) and `checked: false`. */
   silent: string | null;
   /** By project id: one for every id asked about. */
   marks: Record<string, Mark>;
@@ -266,8 +266,8 @@ export type InstallResult =
   | (UpdateResult & { stays: boolean })
   | { refs: LibraryRef[]; token: number; added: ServerAddResult | null };
 
-/** The task kind of an install from a card (`Task.kind`). Its `progress` is 0 to 1 and its `message` is empty while
- *  bytes come; `kiln://mod-browse-bytes` has the bytes. */
+/** The task kind of an install from a card (`Task.kind`). Its `progress` is 0 to 1; `kiln://mod-browse-bytes` has the
+ *  bytes while they come. */
 export const INSTALL_TASK = "mod_browse_install";
 export const BYTES_EVENT = "kiln://mod-browse-bytes";
 /** At most ten a second. `project` is the one the player pressed. */

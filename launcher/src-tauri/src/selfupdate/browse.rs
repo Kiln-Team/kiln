@@ -32,6 +32,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// The commands of this file (their names on the page's side: src/modInstall/site/browse/api.ts).
@@ -341,25 +342,41 @@ struct Counted<'a> {
     runs: &'a Runs,
     /// The file is here: what is reported now is its import.
     here: bool,
+    told: Option<Instant>,
+}
+
+impl Counted<'_> {
+    /// `now`: told whatever was told a moment ago.
+    fn at(&mut self, fraction: f32, now: bool) {
+        let mut running = running();
+        let Some(bytes) = running.get_mut(&self.runs.key).filter(|b| b.total > 0) else { return };
+        let done = (f64::from(fraction.clamp(0.0, 1.0)) * bytes.total as f64) as u64;
+        if done <= bytes.done {
+            return;
+        }
+        bytes.done = done;
+        if now || self.told.is_none_or(|t| t.elapsed() >= Duration::from_millis(100)) {
+            let bytes = bytes.clone();
+            drop(running);
+            self.told = Some(Instant::now());
+            self.runs.sink.emit(BYTES, bytes);
+        }
+    }
 }
 
 impl Progress for Counted<'_> {
     fn report(&mut self, fraction: Option<f32>, message: &str) {
         self.inner.report(fraction, message);
-        let Some(fraction) = fraction.filter(|_| !self.here) else { return };
-        let mut running = running();
-        let Some(bytes) = running.get_mut(&self.runs.key).filter(|b| b.total > 0) else { return };
-        let done = (f64::from(fraction.clamp(0.0, 1.0)) * bytes.total as f64) as u64;
-        if done > bytes.done {
-            bytes.done = done;
-            let bytes = bytes.clone();
-            drop(running);
-            self.runs.sink.emit(BYTES, bytes);
+        if let Some(fraction) = fraction.filter(|_| !self.here) {
+            self.at(fraction, false);
         }
     }
 
     fn stage(&mut self, id: &str) {
-        self.here |= id == "import";
+        if id == "import" && !self.here {
+            self.at(1.0, true);
+            self.here = true;
+        }
         self.inner.stage(id);
     }
 
@@ -419,7 +436,7 @@ pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option
     let runs = Runs { key: key.clone(), sink: sink.clone() };
     let (dirs, title) = (dirs.clone(), format!("Installing {}", found.about().title));
     let task = spawn_task_to(sink, TASK, title, move |p| {
-        let mut p = Counted { inner: p, runs: &runs, here: false };
+        let mut p = Counted { inner: p, runs: &runs, here: false, told: None };
         go(&dirs, game_id.as_deref(), found, &target, stay, &mut p)
     });
     if let Some(bytes) = running().get_mut(&key) {
@@ -500,7 +517,6 @@ pub async fn mod_browse_going() -> Result<Vec<Bytes>, Error> {
 mod tests {
     use super::*;
     use std::sync::{Arc, mpsc::channel};
-    use std::time::Duration;
 
     /// The same names here, in the handler and on the page's side, and no other.
     #[test]
@@ -536,15 +552,16 @@ mod tests {
         assert_eq!(task_of(&key).as_deref(), Some("t"));
         let runs = Runs { key: key.clone(), sink };
         let mut quiet = Quiet;
-        let mut p = Counted { inner: &mut quiet, runs: &runs, here: false };
-        for at in [Some(0.25), None, Some(0.1), Some(0.5), Some(7.0)] {
+        let mut p = Counted { inner: &mut quiet, runs: &runs, here: false, told: None };
+        for at in [Some(0.25), None, Some(0.1), Some(0.5)] {
             p.report(at, "Downloading");
         }
+        p.stage("import");
         p.stage("import");
         p.report(Some(0.2), "Reading");
         let all: Vec<(String, Value)> = std::iter::from_fn(|| told.recv_timeout(Duration::from_millis(50)).ok()).collect();
         assert!(all.iter().all(|(event, v)| event == BYTES && v["total"] == 1000 && v["task"] == "t" && v["target"]["id"] == "bytes-test"));
-        assert_eq!(all.iter().map(|(_, v)| v["done"].as_u64().unwrap()).collect::<Vec<_>>(), [250, 500, 1000]);
+        assert_eq!(all.iter().map(|(_, v)| v["done"].as_u64().unwrap()).collect::<Vec<_>>(), [250, 1000], "at most ten a second, and the last one");
         drop(runs);
         assert!(task_of(&key).is_none());
     }

@@ -244,6 +244,7 @@ const real = await loadJobs();
 const stand = {
   modcheck: (job) => jobAnswer(job, (f) => ({ ...(checker && { api: checker, kiln: checker }), ...specs.get(f.sha256) })),
   scan: () => ({ report: scanReport() }),
+  'pack-check': () => ({ report: { kind: 'kiln.pack-check', format: 1, complete: true, findings: [], mods: [], conflicts: [], credits: [] } }),
   analyze: (job) => {
     const parts = job.files.map((f, i) => {
       const name = f.name ?? `file${i}`;
@@ -346,11 +347,13 @@ async function until(what, check, ms = 20000) {
 /**
  * The file of one version. spec.mods: [{ id, kind?, folder?, deps?: {id: range}, extra?: {path: text}, big?: bytes }];
  * spec.raw: { name, path } uploads that file as it is (a bare DLL). -> { name, bytes, check } (check: what the mod
- * check's tool says of it: the files, the mods, their content hashes).
+ * check's tool says of it: the files, the mods, their content hashes). spec.range: the mod API it asks for as a range, when
+ * no newer Kiln is meant. spec.side: 'server' for a mod the server alone runs.
  */
 function build(spec) {
   const version = spec.version;
-  const api = spec.api ?? '0.2';
+  const side = spec.side ?? 'both';
+  const api = spec.range ?? spec.api ?? '0.2';
   // (as the checker reports it: the manifest's own words)
   const range = api;
   // the manifest names the project's own people, or the site holds the version as someone else's mod
@@ -373,12 +376,12 @@ function build(spec) {
   const deps = [];
   for (const mod of spec.mods) {
     const folder = several || mod.folder ? (mod.folder ?? mod.id) : '';
-    const manifest = { id: mod.id, name: mod.id, version, apiVersion: api, side: 'both', authors, ...(mod.deps && { dependencies: mod.deps }) };
+    const manifest = { id: mod.id, name: mod.id, version, apiVersion: api, side, authors, ...(mod.deps && { dependencies: mod.deps }) };
     const own = [{ name: 'kiln.mod.json', data: Buffer.from(JSON.stringify(manifest)) },
       { name: 'content/data.json', data: Buffer.from(JSON.stringify({ format: 1, note: `${mod.id} ${version} ${spec.note ?? ''}` })) }];
     if (mod.big) own.push({ name: 'assets/noise.bin', data: crypto.createHash('shake256', { outputLength: mod.big }).update(`${mod.id} ${version}`).digest() });
     for (const f of own) entries.push({ name: folder ? `${folder}/${f.name}` : f.name, data: f.data });
-    mods.push({ kind: 'kiln', modKind: 'kiln', id: mod.id, version, name: mod.id, path: folder, runs: true, side: 'both',
+    mods.push({ kind: 'kiln', modKind: 'kiln', id: mod.id, version, name: mod.id, path: folder, runs: true, side,
       manifest: { id: mod.id, name: mod.id, version, authors, api: range }, apiRange: { range, satisfied: true }, hash: kdh1(own) });
     for (const [id, want] of Object.entries(mod.deps ?? {})) {
       const known = [...projects.values()].find((p) => p.mods?.includes(id));
@@ -392,9 +395,9 @@ function build(spec) {
   const bytes = makeZip(entries);
   const files = entries.map((e) => ({ path: e.name, size: e.data.length, sha256: sha256(e.data), type: 'text', code: false }));
   return { name: `${spec.slug}-${version}.zip`, bytes, check: { type: 'zip', name: `${spec.slug}-${version}.zip`, files, mods, deps,
-    id: mods[0].id, version, side: 'both', modKind: 'kiln', kind: several ? 'bundle' : 'kiln', apiRange: range, hash: mods[0].hash,
+    id: mods[0].id, version, side, modKind: 'kiln', kind: several ? 'bundle' : 'kiln', apiRange: range, hash: mods[0].hash,
     // the Kiln the site checked it with: a version for a newer Kiln was checked with that newer one
-    ...(api !== '0.2' && { api: `${api}.0`, kiln: `${api}.0` }),
+    ...(!spec.range && api !== '0.2' && { api: `${api}.0`, kiln: `${api}.0` }),
     code: { managed: [], native: [], scripts: [], touches: [], evidence: [] } } };
 }
 
@@ -413,7 +416,7 @@ async function publish(spec) {
   const made = ok(await api('POST', `/projects/${project.id}/versions`, { token: project.token, body: {
     ...main,
     files: [{ name: file.name, size: file.bytes.length, role: 'primary', sha256: sha }], version: spec.version, channel: spec.channel ?? 'release',
-    changelog: spec.changelog ?? `Version ${spec.version}.`, publish: 'auto', side: 'both',
+    changelog: spec.changelog ?? `Version ${spec.version}.`, publish: 'auto', side: spec.side ?? 'both',
   } }), `version ${spec.slug} ${spec.version}`);
   const id = made.version.id;
   for (const u of made.uploads ?? []) {
@@ -506,6 +509,11 @@ const actions = {
     return {};
   },
   restart: async (body) => { await start(body); return {}; },
+  // the kinds of mods and the game's builds, by the service's own command: a new database has none
+  seeds: async () => {
+    execFileSync(process.execPath, [path.join(svc, 'src/backfill.mjs'), '--seeds'], { env: { PATH: process.env.PATH, CRUCIBLE_ENV_FILE: path.join(dir, 'crucible.env') } });
+    return {};
+  },
   fault: async (f) => { faults.push({ times: 1, ...f }); return {}; },
   faults: async () => ({ left: faults.reduce((n, f) => n + f.times, 0) }),
   clear: async () => { faults = []; return {}; },

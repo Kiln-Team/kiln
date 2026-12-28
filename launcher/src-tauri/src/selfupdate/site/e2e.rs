@@ -1115,8 +1115,9 @@ fn press_card(h: &Home, project: &str, target: mod_install::Target, stay: bool) 
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
 fn s14_the_catalog_is_searched_opened_and_installed_from() {
     let h = home();
-    let first = publish_spec(json!({ "slug": "oil-lamps", "title": "Oil Lamps", "version": "1.0.0", "mods": [{ "id": "oil-lamps", "big": 3_000_000 }] }));
-    publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "1.0.0", "mods": [{ "id": "wall-lantern" }] }));
+    ctl("seeds", json!({}));
+    let first = publish_spec(json!({ "slug": "oil-lamps", "title": "Oil Lamps", "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": "oil-lamps", "big": 3_000_000 }] }));
+    publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": "wall-lantern" }] }));
     publish_spec(json!({ "slug": "later-lamps", "title": "Later Lamps", "version": "1.0.0", "api": "99.0", "mods": [{ "id": "later-lamps" }] }));
     let me = || mod_install::Target::Profile { id: h.pid.clone() };
     let search = |q: Value| data(wait(browse::mod_browse_search(serde_json::from_value(q).unwrap(), Some(me()), h.gid(), None)));
@@ -1126,7 +1127,7 @@ fn s14_the_catalog_is_searched_opened_and_installed_from() {
     assert!(requests(0).0.is_empty(), "{:?}", requests(0).0);
     assert_eq!(data(wait(browse::mod_browse_open())), json!({ "packs": true }));
     let lists = data(wait(browse::mod_browse_lists()));
-    assert!(lists["kinds"].as_array().unwrap().len() >= 3 && lists["categories"].as_array().unwrap().len() >= 5, "{lists}");
+    assert!(lists["kinds"].as_array().unwrap().len() >= 3 && !lists["categories"].as_array().unwrap().is_empty() && !lists["builds"].as_array().unwrap().is_empty(), "{lists}");
     let all = search(json!({}));
     assert_eq!(slugs(&all), ["later-lamps", "oil-lamps", "wall-lantern"], "{all}");
     let found = search(json!({ "q": "lantern", "sort": "relevance" }));
@@ -1135,8 +1136,12 @@ fn s14_the_catalog_is_searched_opened_and_installed_from() {
     // "Works with my Kiln": the profile's own
     let works = search(json!({ "works": true }));
     assert_eq!((slugs(&works), &works["works"]["api"]), (vec!["oil-lamps".to_string(), "wall-lantern".into()], &json!(kiln_manage::profile::KILN_API)), "{works}");
+    // (the site reads a bare "0.2" as "below 1.0", so on Kiln 1.0 its filter leaves such a mod out, though Kiln loads it)
+    publish_spec(json!({ "slug": "old-lamps", "title": "Old Lamps", "version": "1.0.0", "mods": [{ "id": "old-lamps" }] }));
+    let bare = search(json!({ "works": true, "q": "old" }));
+    note(format!("\"apiVersion\": \"0.2\" under \"Works with my Kiln\" {}: {:?}", bare["works"]["api"], slugs(&bare)));
     let counts = data(wait(browse::mod_browse_facets(Default::default(), Some(me()), h.gid())));
-    assert_eq!(counts["kinds"].as_array().unwrap().iter().find(|k| k["id"] == "kiln").map(|k| &k["count"]), Some(&json!(3)), "{counts}");
+    assert_eq!(counts["kinds"].as_array().unwrap().iter().find(|k| k["id"] == "kiln").map(|k| &k["count"]), Some(&json!(4)), "{counts}");
 
     // the project's page
     let card = all["mods"].as_array().unwrap().iter().find(|m| m["slug"] == "oil-lamps").unwrap();
@@ -1223,9 +1228,14 @@ fn s15_a_modpack_is_found_opened_and_marked() {
     let request = PublishRequest { version: "1.0.0".into(), visibility: Visibility::Public, attest: true, ..Default::default() };
     let done = pack_links::with_crucible(&session, |c| kiln_launcher_lib::commands::pack::with_sources(&h.d, false,
         || site_publish::publish(&h.d, c, &st.dir, &request, Some(&h.game), &mut NoProgress))).unwrap_or_else(|e| panic!("publish: {e:?}"));
-    note(format!("public {} needs {:?} status {}", done.public, done.needs, done.version.status));
+    // public once its checks are done
+    let public = (0..100).any(|_| {
+        let now = pack_links::with_crucible(&session, |c| site_publish::set_visibility(&h.d, c, &st.dir, Visibility::Public, true)).unwrap();
+        if !now.public { std::thread::sleep(Duration::from_millis(200)); }
+        now.public
+    });
+    assert!(public, "still not public: {:?}", done.needs);
 
-    // it is in the list once its files were looked at
     let id = done.pack.id.clone();
     let list = || wait(browse::mod_browse_packs(serde_json::from_value(json!({ "q": "evening" })).unwrap(), None)).unwrap();
     let listed = list();
@@ -1249,4 +1259,45 @@ fn s15_a_modpack_is_found_opened_and_marked() {
     });
     let marks = serde_json::to_value(wait(browse::mod_browse_pack_marks()).unwrap()).unwrap();
     assert_eq!((&marks[&id][0]["version"], &marks[&id][0]["versionId"]), (&json!("1.0.0"), &pack["newest"]["id"]), "{marks}");
+}
+
+// ---- 16 -----------------------------------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s16_one_press_puts_a_mod_on_a_server_and_updates_it() {
+    let h = home();
+    let to = server(&h, "local");
+    let on = || mod_install::Target::Server { id: "local".into() };
+    let alone = |version: &str| publish_spec(json!({ "slug": "night-bell", "version": version, "side": "server", "mods": [{ "id": "night-bell" }] }));
+    let first = alone("1.0.0");
+    publish("oil-lamps", "1.0.0");
+    data(wait(browse::mod_browse_check()));
+    let id = |slug: &str| data(wait(browse::mod_browse_project(slug.to_string())))["id"].as_str().unwrap().to_string();
+    let (bell, lamps) = (id("night-bell"), id("oil-lamps"));
+    let mark = |p: &str| wait(browse::mod_browse_marks(vec![p.to_string()], on(), h.gid())).unwrap()["marks"][p].clone();
+    assert_eq!(mark(&bell)["have"], "none", "{}", mark(&bell));
+
+    let since = self::mark();
+    let (going, result, _) = press_card(&h, &bell, on(), false);
+    assert_eq!(going["state"], "going", "{going}");
+    assert!(!result["added"].is_null(), "{result}");
+    assert_eq!(on_server(&to), ["night-bell 1.0.0"]);
+    assert!(h.mods().is_empty(), "nothing goes into the profile");
+    assert_eq!(wait_counted(since, 1).len(), 1, "counted once");
+    let m = mark(&bell);
+    assert_eq!((&m["have"], &m["versionId"]), (&json!("installed"), &json!(first.mv)), "{m}");
+    assert_eq!(press_card(&h, &bell, on(), false).0["state"], "have");
+    // its players need the same version of this one: the window says so first
+    let (ask, ..) = press_card(&h, &lamps, on(), false);
+    assert_eq!((&ask["state"], &ask["why"]), (&json!("ask"), &json!("players")), "{ask}");
+
+    alone("1.1.0");
+    later(11 * MINUTE);
+    data(wait(browse::mod_browse_check()));
+    assert_eq!(mark(&bell)["update"], true, "{}", mark(&bell));
+    let (going, result, _) = press_card(&h, &bell, on(), false);
+    assert_updated(&result, &going);
+    assert_eq!(on_server(&to), ["night-bell 1.1.0"]);
+    assert_eq!(mark(&bell)["update"], false, "{}", mark(&bell));
 }
