@@ -456,7 +456,7 @@ function PackTile({ pack, mine, shape }: { pack: PackCard; mine: string | null; 
       </div>
       <div className="k-bw-card-foot">
         {shape === "grid" && stats}
-        {mine ? <span className="k-btn k-btn-s k-bw-do is-installed" title={st("browse.packs.haveHint", { name: mine })}><PackageCheck aria-hidden />{st("browse.do.installed")}</span>
+        {mine ? <span className="k-btn k-btn-s k-bw-do is-installed" title={st("browse.packs.haveHint", { name: mine })}><PackageCheck aria-hidden />{st("browse.packs.have")}</span>
           : <Link className="k-btn k-btn-s k-bw-do" to={`/browse/pack/${encodeURIComponent(pack.slug)}`} onClick={go(pack.slug)} tabIndex={-1} aria-hidden>{st("browse.packs.look")}</Link>}
       </div>
     </article>

@@ -175,7 +175,7 @@ function PackCardButton({ pack, mine, open }: { pack: PackCard; mine: boolean; o
     <button type="button" className="deck-bw-card pack" data-deck-id={`bw-${pack.slug}`} data-deck-a={st("browse.deck.open")} data-testid="browse-pack" data-pack={pack.slug} onClick={open}>
       <span className="k-bw-packart" aria-hidden><PackPicture id={pack.id} src={pack.icon} className="glow" /><PackPicture id={pack.id} src={pack.icon} /></span>
       <span className="deck-bw-card-row"><span className="deck-bw-card-text"><b dir="auto">{pack.title}</b><small dir="auto">{pack.owner?.name}</small></span></span>
-      <span className="deck-bw-card-foot"><span><Package aria-hidden />{st("browse.packs.mods", { count: pack.mods })}</span><span><ThumbsUp aria-hidden />{short(pack.upvotes)}</span><span className="k-spacer" />{mine && <Word tone="ok">{st("browse.do.installed")}</Word>}</span>
+      <span className="deck-bw-card-foot"><span><Package aria-hidden />{st("browse.packs.mods", { count: pack.mods })}</span><span><ThumbsUp aria-hidden />{short(pack.upvotes)}</span><span className="k-spacer" />{mine && <Word tone="ok">{st("browse.packs.have")}</Word>}</span>
     </button>
   );
 }

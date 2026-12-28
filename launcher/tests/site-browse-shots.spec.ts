@@ -1,14 +1,17 @@
 // Browse (src/modInstall/site/browse) as pictures for whoever reviews its looks: a capture run only, skipped unless
 // KILN_BROWSE_SHOTS names the folder to write to (KILN_BROWSE_SET=first: the four main pages in the new look).
+// KILN_BROWSE_LANGS (de,ru,...): the pages with the most words in these languages instead, and <lang>-<page>.json beside
+// each picture: which words are cut off, and which buttons and labels take more than one line.
 // KILN_BROWSE_ART: a folder with real pictures (<slug>-icon.png, <slug>-cover.jpg, <slug>-banner.jpg), never committed.
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DIR = process.env.KILN_BROWSE_SHOTS;
 const ART = process.env.KILN_BROWSE_ART;
 const FIRST = process.env.KILN_BROWSE_SET === "first";
+const LANGS = (process.env.KILN_BROWSE_LANGS ?? "").split(",").filter(Boolean);
 test.skip(!DIR, "a capture run only: set KILN_BROWSE_SHOTS to a folder");
 
 const files = new Map<string, string>();
@@ -30,7 +33,7 @@ async function quiet(page: Page) {
     return /^(data:|blob:|https?:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url) ? route.continue() : route.abort();
   });
 }
-export interface Shot { name: string; path: string; look?: "new" | "classic"; size?: { width: number; height: number }; seed?: Record<string, unknown>; act?: (page: Page) => Promise<void>; still?: boolean }
+export interface Shot { name: string; path: string; look?: "new" | "classic"; size?: { width: number; height: number }; seed?: Record<string, unknown>; act?: (page: Page) => Promise<void>; still?: boolean; lang?: string }
 
 const DECK = { width: 1280, height: 800 };
 const NARROW = { width: 900, height: 860 };
@@ -43,7 +46,7 @@ const first: Shot[] = [
   { name: "browse", path: list }, { name: "mod", path: mod },
   { name: "modpack", path: pack }, { name: "deck-list", path: "/deck/browse", size: DECK },
 ];
-const tab = (id: "packs") => async (page: Page) => { await page.getByRole("tab", { name: id === "packs" ? "Modpacks" : "Mods", exact: true }).click(); };
+const tab = (id: "packs") => async (page: Page) => { await page.locator(".k-tabs").first().getByRole("tab").nth(id === "packs" ? 1 : 0).click(); };
 const rest: Shot[] = [];
 for (const look of ["new", "classic"] as const) {
   const more = (x: Omit<Shot, "look">) => rest.push({ ...x, look, name: `${look}-${x.name}` });
@@ -91,12 +94,37 @@ for (const look of ["new", "classic"] as const) {
   more({ name: "deck-mods", path: "/deck/mods", size: DECK });
   more({ name: "deck-my-mod", path: "/deck/browse/mod/weather-plus", size: DECK, act: async (p) => { await p.locator('[data-deck-id="bw-show"]').click(); await p.getByTestId("deck-home").waitFor(); } });
 }
+const WORDS = ["browse", "browse-list", "browse-900-filters", "browse-place", "browse-packs", "mod", "mod-versions", "mod-older", "mod-stay", "modpack", "deck-list", "deck-filters", "deck-packs", "deck-mod", "deck-stay", "deck-pack", "pack-server"];
+const spoken = LANGS.flatMap((lang) => rest.filter((x) => x.look === "new" && WORDS.includes(x.name.slice(4))).map((x) => ({ ...x, lang, name: `${lang}-${x.name.slice(4)}` })));
 
-for (const s of FIRST ? first : rest) {
+/** Words that are cut off, and buttons, chips and labels whose words take more than one line. */
+const tight = (page: Page) => page.evaluate(() => {
+  const out: string[] = [];
+  const seen = (e: Element) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && c.visibility !== "hidden" && c.opacity !== "0"; };
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const e = n.parentElement, words = n.textContent!.trim();
+    if (!e || words.length < 2 || !seen(e) || e.closest("[aria-hidden=true], .room, script, style")) continue;
+    const range = document.createRange(); range.selectNodeContents(n);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1), lines = new Set(rects.map((r) => Math.round(r.top / 4))).size;
+    const right = Math.max(...rects.map((r) => r.right));
+    let clip = false;
+    for (let a: Element | null = e; a && a !== document.body; a = a.parentElement) {
+      const c = getComputedStyle(a);
+      if (c.overflowX !== "visible" && c.overflowX !== "auto" && c.overflowX !== "scroll" && right > a.getBoundingClientRect().right + 1) { clip = true; break; }
+    }
+    if (clip) out.push(`cut: ${words.slice(0, 90)} [${e.className || e.tagName}]`);
+    else if (lines > 1 && e.closest("button, .k-btn, .k-chip, .k-bw-chip, [role=tab], [role=option], label, .deck-btn")) out.push(`${lines} lines: ${words.slice(0, 90)} [${e.className || e.tagName}]`);
+  }
+  return [...new Set(out)];
+});
+
+for (const s of LANGS.length ? spoken : FIRST ? first : rest) {
   test(s.name, async ({ page }) => {
     mkdirSync(DIR!, { recursive: true });
     await quiet(page);
     await page.setViewportSize(s.size ?? { width: 1360, height: 860 });
+    if (s.lang) await page.addInitScript((l) => Object.defineProperty(navigator, "languages", { get: () => [l] }), s.lang);
     await page.addInitScript((seed) => { (window as unknown as { __kilnBrowseSeed: unknown }).__kilnBrowseSeed = seed; }, { art, marks, ...s.seed });
     await page.goto(`/?look=${s.look ?? "new"}#${s.path}`);
     await page.locator(".k-splash").waitFor({ state: "detached" });
@@ -107,5 +135,6 @@ for (const s of FIRST ? first : rest) {
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("img")].filter((i) => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; }).every((i) => i.complete));
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(DIR!, `${s.name}.png`) });
+    if (s.lang) writeFileSync(join(DIR!, `${s.name}.json`), JSON.stringify(await tight(page), null, 1));
   });
 }
