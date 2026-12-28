@@ -17,10 +17,10 @@ import { DeckMine } from "./Mine";
 import { openPack, usePackInside } from "./Pack";
 import { byName, doWords, many, PlaceMark, short } from "./parts";
 import { Cover, Img, ModIcon, PackPicture } from "./Picture";
-import { useInstall, usePress, usePressFeed } from "./press";
+import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
 import {
   clearedFilters, modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
-  usePlaces, useRestart, useVersion, useVersions, type Place, type Places, type Said,
+  useMore, usePlaces, useVersion, useVersions, type Place, type Places, type Said,
 } from "./state";
 import { troubleWords } from "./Trouble";
 import "./style.css";
@@ -83,8 +83,8 @@ export default function DeckBrowse() {
   const ready = open.isSuccess && !places.loading;
   const mods = useMods(query, target, places.gameId, ready && !packs);
   const packList = usePackList(pq, open.isSuccess && packs);
-  useRestart(mods);
-  useRestart(packList);
+  const moreMods = useMore(`mods ${JSON.stringify(query)}`, mods);
+  const morePacks = useMore(`packs ${JSON.stringify(pq)}`, packList);
   const pages = useMemo(() => mods.data?.pages.map((p) => p.data.mods) ?? [], [mods.data]);
   const marks = useMarks(pages, target, places.gameId);
   const have = usePackMarks().data;
@@ -131,7 +131,7 @@ export default function DeckBrowse() {
                 : shown.map((m) => <CardButton key={m.id} mod={m} end={<State mod={m} mark={marks.of(m.id)} place={places.now} />} open={() => { opened.slug = m.slug; nav(`/deck/browse/mod/${encodeURIComponent(m.slug)}`); }} />)}
           </div>
           {list.data && !count && !list.hasNextPage && <p className="deck-note" data-testid="browse-nothing">{words.trim() ? st(packs ? "browse.packs.nothingWords" : "browse.nothing.words", { q: words.trim() }) : st(packs ? "browse.packs.nothing" : "browse.nothing.filters")}</p>}
-          {list.hasNextPage && <More busy={list.isFetchingNextPage} failed={list.isFetchNextPageError} go={() => void list.fetchNextPage()} box={box} />}
+          {list.hasNextPage && <More busy={list.isFetching} failed={(packs ? morePacks : moreMods).failed} go={(packs ? morePacks : moreMods).go} box={box} />}
         </div>
       )}
       {ask === "search" && <SearchDialog value={words} onClose={() => setAsk(null)} onGo={(v) => { set(packs ? { packQ: v } : { q: v }); setAsk(null); }} />}
@@ -368,21 +368,26 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const st = useSiteT();
   const install = useInstall();
   const q = useVersions(mod.id, places.now?.target ?? null, places.gameId, !places.loading);
+  const more = useMore(mod.id, q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const newest = lines.find((l) => l.channel === "release" && l.fit !== "incompatible") ?? lines[0];
   const trouble = troubleOf(q);
   if (trouble && !lines.length) return <Failed trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
-  const go = (l: VersionLine, stay: boolean) => { setOlder(null); if (places.now) void install(places.now, places.gameId, mod, { version: l.id, stay }); };
+  const go = (l: VersionLine, stay: boolean) => {
+    setOlder(null);
+    if (places.now) void install(places.now, places.gameId, mod, { version: l.id, older: l.id === newest.id ? undefined : { version: l.version, newest: newest.version, stay } });
+  };
   return (
     <div className="deck-list">
       {lines.map((l) => {
         const here = mark?.versionId === l.id && mark.have === "installed";
         return <Row key={l.id} id={`bw-v-${l.version}`} title={<>{l.version}{l.channel !== "release" && <span className="deck-dim"> · {l.channel === "beta" || l.channel === "alpha" ? st(`browse.channel.${l.channel}`) : l.channel}</span>}</>} a={st("browse.do.install")}
           sub={[l.published ? fmtDay(l.published) : null, fmtBytes(l.size), l.fit === "incompatible" ? st("browse.version.fitsNot") : null].filter(Boolean).join(" · ")}
-          end={here ? <Word tone="ok">{st("browse.version.here")}</Word> : undefined} onClick={() => { if (!here) { if (l.id === newest?.id) go(l, false); else setOlder(l); } }} />;
+          end={here ? <Word tone="ok">{st("browse.version.here")}</Word> : undefined} onClick={() => { if (!here) { if (l.id === newest.id || windowAsks(mark, lines, l)) go(l, false); else setOlder(l); } }} />;
       })}
-      {q.hasNextPage && <Row id="bw-v-more" dim title={st("browse.more")} onClick={() => void q.fetchNextPage()} />}
+      {more.failed && <p className="deck-note" role="alert">{st("browse.moreFailed")}</p>}
+      {q.hasNextPage && <Row id="bw-v-more" dim title={st("browse.more")} onClick={more.go} />}
       {older && newest && (
         <Dialog name="browse-older" title={st("browse.older.title", { version: older.version })} onClose={() => setOlder(null)}
           buttons={<><DeckButton id="bw-older" primary onClick={() => go(older, false)}>{st("browse.older.go", { version: older.version })}</DeckButton><DeckButton id="bw-older-stay" onClick={() => go(older, true)}>{st("browse.deck.andStay")}</DeckButton></>}>
@@ -397,6 +402,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
 function Changes({ id }: { id: string }) {
   const st = useSiteT();
   const q = useChanges(id, true);
+  const more = useMore(id, q);
   const list = q.data?.pages.flatMap((p) => p.data.entries) ?? [];
   const trouble = troubleOf(q);
   if (trouble && !list.length) return <Failed trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
@@ -404,7 +410,8 @@ function Changes({ id }: { id: string }) {
     <div className="deck-bw-text">
       {list.map((c) => <section key={c.id} tabIndex={0} data-deck-id={`bw-ch-${c.version}`} className="deck-bw-change"><h3>{c.version}{c.published && <small> · {fmtDay(c.published)}</small>}</h3>
         {c.changelog?.trim() ? <Markdown text={c.changelog} /> : <p className="deck-note">{c.changelog === null ? st("browse.change.unread") : st("browse.change.none")}</p>}</section>)}
-      {q.hasNextPage && <DeckButton id="bw-ch-more" onClick={() => void q.fetchNextPage()}>{st("browse.more")}</DeckButton>}
+      {more.failed && <p className="deck-note" role="alert">{st("browse.moreFailed")}</p>}
+      {q.hasNextPage && <DeckButton id="bw-ch-more" onClick={more.go}>{st("browse.more")}</DeckButton>}
     </div>
   );
 }

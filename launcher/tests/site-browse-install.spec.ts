@@ -33,7 +33,7 @@ test("every state says what is true, with the longer word on the button", async 
 });
 
 test("Install works at once: progress on the button, then Installed, in the profile, with a message", async ({ page }) => {
-  await open(page, { seed: { installMs: 400 } });
+  await open(page, { seed: { installMs: 1200 } });
   await ready(page);
   await search(page, "lantern", "lantern-glow");
   const b = say(page, "lantern-glow");
@@ -60,7 +60,7 @@ test("several go at once, a second press is nothing, and they go on when the pag
   await expect(say(page, "map-pins")).toHaveAttribute("data-state", "going");
   await expect(say(page, "wolf-companions")).toHaveAttribute("data-state", "going");
   await say(page, "map-pins").click({ force: true });
-  expect(await calls(page, "mod_browse_install")).toHaveLength(2);
+  await expect.poll(async () => (await calls(page, "mod_browse_install")).length).toBe(2);
   // away and back: still going, or done
   await page.getByRole("link", { name: "Play", exact: true }).first().click();
   await expect(toast(page, "Map Pins")).toBeVisible({ timeout: 15_000 });
@@ -109,7 +109,8 @@ for (const [name, words, slug, s, says] of ASKS) {
     const window = page.getByRole("dialog").filter({ has: page.getByTestId("install-window") });
     await expect(window).toContainText(says);
     expect(await inProfile(page, slug)).toBeNull();
-    // Escape closes the window alone; the list is where it was
+    // Escape closes the window alone; the list is where it was (in its first moment the window takes no key: its own guard)
+    await page.waitForTimeout(700);
     await page.keyboard.press("Escape");
     await expect(window).toHaveCount(0);
     await expect(say(page, slug)).toHaveAttribute("data-state", /install|elsewhere/);

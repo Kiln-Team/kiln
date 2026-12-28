@@ -207,7 +207,7 @@ async function playAt(page: Page, width: number) {
 test("the last link back takes the More button's room when the menu holds nothing else (Sol 12-02)", async ({ page }) => {
   // an empty library, no mods found, no mod sets to restore: the More menu holds only links, so with all of them on the
   // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478;
-  // called Nexus Mods the link is some 35 px longer: from 1140 wide on.
+  // called Nexus Mods the link is some 35 px longer: it stays in at 1060, and is out from 1140 wide on.
   await page.addInitScript(() => {
     const found = { gameId: "", profileId: "", kilnInstalled: true, mods: [], loaders: [], unreadable: [], truncated: false };
     (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = {
@@ -215,7 +215,7 @@ test("the last link back takes the More button's room when the menu holds nothin
     localStorage.setItem("kiln.recentAdds", JSON.stringify([
       { when: "2026-12-02T12:00:00Z", heading: "Added Night Sky", summary: { taken: ["Night Sky"], left: [], notes: [] } }]));
   });
-  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.setViewportSize({ width: 1060, height: 800 });
   await desktop(page);
   // "Ember run" with no mods (kept across the reload)
   await page.evaluate(() => sessionStorage.setItem("kiln.mock.persist", "1"));
@@ -236,7 +236,7 @@ test("the last link back takes the More button's room when the menu holds nothin
     const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
     useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
   });
-  // a Mac's scrollbars lie over the page, so its bar has that much more room and nothing goes into the menu at 1024: the
+  // a Mac's scrollbars lie over the page, so its bar has that much more room and nothing goes into the menu at 1060: the
   // room of the others' scrollbars is taken here
   await page.evaluate(() => {
     const box = Object.assign(document.createElement("div"), { style: "position:absolute;top:-200px;width:99px;height:99px;overflow:scroll" });
@@ -273,7 +273,7 @@ test("the last link back takes the More button's room when the menu holds nothin
     await expect(button, `${width}`).toHaveCount(0);
   }
   // and narrower again: the button comes back with Catalog in it
-  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.setViewportSize({ width: 1060, height: 800 });
   await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
   await expect(bar(page).getByRole("link", { name: "Nexus Mods", exact: true })).toHaveCount(0);
 });

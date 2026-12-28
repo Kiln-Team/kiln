@@ -440,7 +440,8 @@
       "text": "{place} gets {name} {version}. The newest version is {newest}.",
       "stay": "Stay on this version",
       "stayOn": "Kiln leaves it alone until you say otherwise.",
-      "stayOff": "The next update takes it to {newest}."
+      "stayOff": "The next update takes it to {newest}.",
+      "later": "{name} {version} is not in yet. Once it is, choose \"Stay on {version}\" in its details."
     },
     "change": {
       "unread": "The notes for this version didn't load.",

@@ -7,7 +7,10 @@
 // answer. Then the ignored tests site::e2e run, one process and one empty data folder per scenario, and drive
 // the site through the control server below.
 //
-//   node launcher/scripts/site-e2e.mjs --crucible <the service's folder> [--only s01,s05]      (from the repo root)
+//   node launcher/scripts/site-e2e.mjs --crucible <the service's folder> [--only s01,s05] [--page]      (from the repo root)
+//
+// --page: also s18, the pages themselves in a browser over the same commands (needs bun, the launcher's packages and
+// Playwright's chromium).
 //
 // Needs Node 24, Docker and cargo. Nothing here asks a server outside this machine: the tests run with a dead HTTP proxy
 // for everything but 127.0.0.1 and localhost. No shell is used, so it runs on Windows too (Docker Desktop for MinIO).
@@ -25,6 +28,7 @@ const svcArg = arg('--crucible') ?? process.env.CRUCIBLE_DIR;
 if (!svcArg) { console.error('name the service\'s folder: --crucible <dir>'); process.exit(2); }
 const svc = path.resolve(svcArg);
 const only = (arg('--only') ?? '').split(',').filter(Boolean);
+const pages = process.argv.includes('--page');
 const load = (p) => import(pathToFileURL(path.join(svc, p)).href);
 
 const { s3Client } = await load('src/s3.mjs');
@@ -520,6 +524,11 @@ const actions = {
   requests: async ({ since = 0 }) => ({ next: asked.length, requests: asked.slice(since).filter((r) => /^kiln/i.test(r.ua)) }),
   session: async ({ name }) => ({ session: (await account(name)).session }),
   list: async () => ({ text: await list() }),
+  // the launcher's pages in a browser; the test that asks answers their commands at `at`
+  page: async ({ at }) => {
+    const r = await run('bun', ['x', 'playwright', 'test', 'tests/site-browse-real.spec.ts'], { cwd: path.join(repo, 'launcher'), env: { ...process.env, KILN_BROWSE_REAL: at }, limitMs: 240_000 });
+    return { code: r.code, out: r.out.slice(-9000) };
+  },
 };
 const control = http.createServer((req, res) => {
   const chunks = [];
@@ -567,8 +576,9 @@ if (built.code !== 0 || !binary) {
 say('built');
 const listed = await run(binary, ['--list', '--ignored'], { cwd: path.join(repo, 'launcher', 'src-tauri') });
 const tests = [...listed.out.matchAll(/^(site::e2e::(?:[a-z_]+::)?(s\d\d)[a-z0-9_]*): test$/gm)].map((x) => ({ name: x[1], scenario: x[2] }))
-  .filter((t) => !only.length || only.includes(t.scenario)).sort((a, b) => a.scenario.localeCompare(b.scenario) || a.name.localeCompare(b.name));
+  .filter((t) => (!only.length || only.includes(t.scenario)) && (pages || t.scenario !== 's18')).sort((a, b) => a.scenario.localeCompare(b.scenario) || a.name.localeCompare(b.name));
 if (!tests.length) { console.error('no end-to-end test found'); process.exit(1); }
+if (!pages) say('left out: s18, the pages in a browser (--page)');
 const results = [];
 for (const test of tests) {
   const data = path.join(dir, `data-${test.scenario}`);
@@ -585,7 +595,7 @@ for (const test of tests) {
   const at = Date.now();
   const from = asked.length;
   say(`run  ${test.name.split('::').pop()}`);
-  const r = await run(binary, ['--exact', test.name, '--ignored', '--nocapture', '--test-threads=1'], { cwd: path.join(repo, 'launcher', 'src-tauri'), env, limitMs: 90_000 });
+  const r = await run(binary, ['--exact', test.name, '--ignored', '--nocapture', '--test-threads=1'], { cwd: path.join(repo, 'launcher', 'src-tauri'), env, limitMs: test.scenario === 's18' ? 330_000 : 90_000 });
   const passed = r.code === 0 && /test result: ok\. 1 passed/.test(r.out);
   results.push({ name: test.name.split('::').pop(), passed, s: ((Date.now() - at) / 1000).toFixed(1) });
   say(`${passed ? 'ok  ' : 'FAIL'} ${test.name.split('::').pop()} (${results.at(-1).s}s)`);

@@ -30,7 +30,7 @@ fn try_ctl(action: &str, body: Value) -> Result<Value, String> {
     let at = std::env::var("KILN_E2E_CONTROL").expect("run by launcher/scripts/site-e2e.mjs");
     let body = body.to_string();
     let mut c = std::net::TcpStream::connect(&at).expect("control server");
-    c.set_read_timeout(Some(Duration::from_secs(90))).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(if action == "page" { 300 } else { 90 }))).unwrap();
     // HTTP/1.0: the answer comes whole and the connection closes
     write!(c, "POST /{action} HTTP/1.0\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
     let mut answer = String::new();
@@ -1211,18 +1211,13 @@ fn s14_the_catalog_is_searched_opened_and_installed_from() {
 
 // ---- 15 -----------------------------------------------------------------------------------------------------------------
 
-#[test]
-#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
-fn s15_a_modpack_is_found_opened_and_marked() {
+/// A public modpack "Evening" with the profile's `oil-lamps` as a link, as Pack Studio publishes one.
+fn evening_pack(h: &Home) -> kiln_manage::crucible::publish::PublishResult {
     use kiln_manage::crucible::publish::{self as site_publish, PublishRequest};
-    use kiln_manage::crucible::{self, Crucible};
     use kiln_manage::modpack::studio::{self, Visibility};
-    let h = home();
-    publish("oil-lamps", "1.0.0");
-    h.install("oil-lamps");
     let session = pack_links::session();
-    let st = pack_links::pack(&h, "Evening");
-    let st = pack_links::link(&h, &st, true);
+    let st = pack_links::pack(h, "Evening");
+    let st = pack_links::link(h, &st, true);
     let mut source = st.source.clone();
     source.summary = Some("Lamps for a long evening.".into());
     let st = studio::save(&h.d, &st.dir, source).unwrap();
@@ -1236,6 +1231,17 @@ fn s15_a_modpack_is_found_opened_and_marked() {
         now.public
     });
     assert!(public, "still not public: {:?}", done.needs);
+    done
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s15_a_modpack_is_found_opened_and_marked() {
+    use kiln_manage::crucible::{self, Crucible};
+    let h = home();
+    publish("oil-lamps", "1.0.0");
+    h.install("oil-lamps");
+    let done = evening_pack(&h);
 
     let id = done.pack.id.clone();
     let list = || wait(browse::mod_browse_packs(serde_json::from_value(json!({ "q": "evening" })).unwrap(), None)).unwrap();
@@ -1356,4 +1362,124 @@ fn s17_presses_at_the_same_time_and_a_canceled_one() {
     assert_eq!(mods, ["blue-lamp 1.0.0", "red-lamp 1.0.0"]);
     assert_eq!(wait_counted(since, 2).len(), 2, "each counted once, the canceled one not");
     assert!(wait(browse::mod_browse_going()).unwrap().is_empty());
+}
+
+// ---- 18 -----------------------------------------------------------------------------------------------------------------
+
+/// One call of a page, as the window's `invoke` takes it; the page's profile stands for this PC's.
+fn page_asks(h: &Home, command: &str, a: &Value, sink: &kiln_launcher_lib::commands::app::Sink) -> Result<Value, kiln_manage::Error> {
+    fn arg<T: serde::de::DeserializeOwned>(a: &Value, name: &str) -> T {
+        serde_json::from_value(a[name].clone()).unwrap_or_else(|e| panic!("{name}: {e} in {a}"))
+    }
+    fn out(v: impl serde::Serialize) -> Result<Value, kiln_manage::Error> {
+        Ok(serde_json::to_value(v).unwrap())
+    }
+    let target = || arg::<Option<mod_install::Target>>(a, "target").map(|t| match t {
+        mod_install::Target::Profile { .. } => mod_install::Target::Profile { id: h.pid.clone() },
+        server => server,
+    });
+    match command {
+        "mod_browse_open" => wait(browse::mod_browse_open()),
+        "mod_browse_lists" => wait(browse::mod_browse_lists()),
+        "mod_browse_search" => wait(browse::mod_browse_search(arg(a, "query"), target(), h.gid(), arg(a, "cursor"))),
+        "mod_browse_facets" => wait(browse::mod_browse_facets(arg(a, "query"), target(), h.gid())),
+        "mod_browse_project" => wait(browse::mod_browse_project(arg(a, "project"))),
+        "mod_browse_versions" => wait(browse::mod_browse_versions(arg(a, "project"), target(), h.gid(), arg(a, "cursor"))),
+        "mod_browse_version" => wait(browse::mod_browse_version(arg(a, "version"))),
+        "mod_browse_changelogs" => wait(browse::mod_browse_changelogs(arg(a, "project"), arg(a, "cursor"))),
+        "mod_browse_packs" => wait(browse::mod_browse_packs(arg(a, "query"), arg(a, "cursor"))),
+        "mod_browse_pack" => wait(browse::mod_browse_pack(arg(a, "pack"))),
+        "mod_browse_pack_versions" => wait(browse::mod_browse_pack_versions(arg(a, "pack"))),
+        "mod_browse_check" => wait(browse::mod_browse_check()),
+        "mod_browse_marks" => wait(browse::mod_browse_marks(arg(a, "projects"), target().expect("a target"), h.gid())),
+        "mod_browse_pack_marks" => out(wait(browse::mod_browse_pack_marks())?),
+        "mod_browse_pages" => out(wait(browse::mod_browse_pages(target().expect("a target")))?),
+        "mod_browse_going" => out(wait(browse::mod_browse_going())?),
+        "mod_browse_install" => out(browse::press(sink, &h.d, &arg::<String>(a, "project"), arg(a, "version"), arg(a, "stay"), target().expect("a target"), h.gid())?),
+        "mod_install_look" => out(wait(mod_install::mod_install_look(arg(a, "link")))?),
+        "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid())),
+        "mod_install_start" => {
+            let plan = mod_install::profile_plan(arg(a, "token"), h.pid.clone(), arg(a, "confirmed"))?;
+            let (dirs, game) = (h.d.clone(), h.gid());
+            out(kiln_launcher_lib::commands::app::spawn_task_to(sink, "mod_install", "Installing".into(), move |p| {
+                mod_updates::with_ctx(&dirs, game.as_deref(), &mod_updates::running_or_starting, |ctx| mod_updates::bring(ctx, &plan(ctx)?, None, p))
+            }))
+        }
+        "crucible_open" => out(wait(kiln_launcher_lib::commands::crucible::crucible_open(None, arg(a, "target")))?),
+        "mod_updates_set" => wait(mod_updates::mod_updates_set(arg(a, "change"))),
+        "mod_install_picture" => out(wait(mod_install::mod_install_picture(arg(a, "token")))?),
+        "mod_install_close" => out(wait(mod_install::mod_install_close(arg(a, "token")))?),
+        // what the browser's side of the run asks for itself
+        "run_mods" => out(h.mods()),
+        "run_publish" => {
+            publish_spec(a.clone());
+            later(11 * MINUTE);
+            Ok(Value::Null)
+        }
+        "run_later" => {
+            // (what the pages asked for was asked that much longer ago)
+            for kept in std::fs::read_dir(kiln_manage::updates::root_of(&h.d).join("crucible").join("browse")).unwrap() {
+                age(&kept.unwrap().path(), arg::<i64>(a, "minutes") * MINUTE, &["checked"]);
+            }
+            Ok(Value::Null)
+        }
+        "run_fault" => Ok(ctl("fault", a.clone())),
+        "run_clear" => Ok(ctl("clear", json!({}))),
+        other => panic!("a page asked {other}, which this run does not answer"),
+    }
+}
+
+/// The pages themselves, in a browser, over the commands and the local site: `site-e2e.mjs --page` starts
+/// launcher/tests/site-browse-real.spec.ts, whose calls come in here.
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs --page"]
+fn s18_the_pages_themselves_over_the_real_commands() {
+    use std::sync::{Arc, Mutex};
+    let h = home();
+    ctl("seeds", json!({}));
+    publish("oil-lamps", "1.0.0");
+    h.install("oil-lamps");
+    evening_pack(&h);
+    publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "0.9.0", "range": ">=0.2.0", "mods": [{ "id": "wall-lantern" }] }));
+    publish_spec(json!({ "slug": "wall-lantern", "title": "Wall Lantern", "version": "1.0.0", "range": ">=0.2.0", "mods": [{ "id": "wall-lantern", "big": 3_000_000 }] }));
+    publish_spec(json!({ "slug": "lamp-clock", "title": "Lamp Clock", "version": "1.0.0", "range": ">=0.2.0", "side": "client", "mods": [{ "id": "lamp-clock" }] }));
+    publish_spec(json!({ "slug": "later-lamps", "title": "Later Lamps", "version": "1.0.0", "api": "99.0", "mods": [{ "id": "later-lamps" }] }));
+    publish_spec(json!({ "slug": "fancy-lamps", "title": "Fancy Lamps", "version": "1.0.0", "mods": [{ "id": "fancy-lamps", "deps": { "wall-lantern": ">=0.9.0" } }] }));
+    later(11 * MINUTE);
+
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let keep = events.clone();
+    let sink = kiln_launcher_lib::commands::app::Sink::Fn(Arc::new(move |event: &str, payload: Value| {
+        keep.lock().unwrap().push(json!({ "event": event, "payload": payload }));
+    }));
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = door.local_addr().unwrap().to_string();
+    let h = Arc::new(h);
+    std::thread::spawn(move || for c in door.incoming() {
+        let (h, sink, events) = (h.clone(), sink.clone(), events.clone());
+        std::thread::spawn(move || {
+            let mut c = c.unwrap();
+            let mut read = std::io::BufReader::new(c.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if std::io::BufRead::read_line(&mut read, &mut line).unwrap() == 0 || line == "\r\n" { break; }
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = n.trim().parse().unwrap(); }
+            }
+            let mut body = vec![0; length];
+            read.read_exact(&mut body).unwrap();
+            let ask: Value = serde_json::from_slice(&body).unwrap();
+            let said = match ask["command"].as_str().unwrap() {
+                "run_events" => json!({ "ok": events.lock().unwrap().iter().skip(ask["args"]["since"].as_u64().unwrap() as usize).cloned().collect::<Vec<_>>() }),
+                command => match page_asks(&h, command, &ask["args"], &sink) {
+                    Ok(v) => json!({ "ok": v }),
+                    Err(e) => json!({ "error": e }),
+                },
+            }.to_string();
+            write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}", said.len()).unwrap();
+        });
+    });
+    let run = ctl("page", json!({ "at": at }));
+    note(run["out"].as_str().unwrap_or_default().lines().filter(|l| l.contains('\u{2713}') || l.contains("passed")).map(str::trim).collect::<Vec<_>>().join(" | "));
+    assert_eq!(run["code"], 0, "{}", run["out"].as_str().unwrap_or_default());
 }

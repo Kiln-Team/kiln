@@ -12,7 +12,7 @@ import { useT } from "../../i18n";
 import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
-import { Badge, Button, Spinner, errorText, fmtBytes, runTask, toast } from "../../ui";
+import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast } from "../../ui";
 import { serverProfile, type Failed, type UpdateResult } from "../api";
 import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../flows";
 import { Frame, useOnDeck } from "../Frame";
@@ -20,6 +20,7 @@ import { sayStaged } from "../onServer";
 import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
+import { stayOn } from "./stay";
 import { useSiteT } from "./words";
 import "./style.css";
 
@@ -148,6 +149,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const [look, setLook] = useState<Look | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(() => useInstallStore.getState().at);
+  const [older] = useState(() => useInstallStore.getState().older);
+  const [stay, setStay] = useState(!!older?.stay);
   const [viewed, setViewed] = useState<{ token: number; target: Target; view: View } | null>(null);
   /** `yes`: the player may say yes to it all the same (who made the mod is in question). `kiln`: a newer Kiln comes
    *  first, which only the downloaded mod said. */
@@ -255,11 +258,14 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           leave();
           if (handed) navigate(`/servers/${encodeURIComponent(server!)}/mods`);
           setTimeout(() => sayResult(qc, at, result, !!view.keepsNone), 0);
+          if (older && stay && !failed.length) await stayOn(qc, null, about.title, about.version);
         } else {
           const done = result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : []));
           if (result.live === "staged") sayStaged(qc, at, done);
           else sayUpdated(qc, at, done, !!view.keepsNone, view.row === "older" ? undefined : s("install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
+          // (a mod that came along is not the one that stays)
+          if (older && stay) await stayOn(qc, done.flatMap((o) => o.mods).find((m) => !view.also.some((x) => x.name === m.name)), about.title, about.version);
         }
       } else {
         const server = servers?.find((x) => x.id === target.id);
@@ -272,8 +278,10 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
           // (as it is now: it may have been started or stopped since the window looked)
           const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => view.running);
-          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, own))
+          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, own)) {
             await api.added(token, target.id).catch(() => {});
+            if (older && stay) await stayOn(qc, refs[0], about.title, about.version);
+          }
           void api.close(token).catch(() => {});
         };
         held.current = null;
@@ -398,6 +406,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       : s("install.install");
     return [go(label, asks)];
   };
+
+  /** Nothing stands in the way: a press on the row's button installs this version. */
+  const goes = !!view && !view.stopped && !view.gameOnly && !["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row);
 
   /** What the row says. */
   const says = (v: View): string | null => {
@@ -536,6 +547,11 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                       {view.stopped.pageUrl && <button type="button" className="k-link" onClick={() => openPage(view.stopped!.pageUrl!)}>{t("modInstall.openPage")}</button>}
                     </>
                   )}
+                </div>
+              )}
+              {older && goes && !failure && (
+                <div className="k-mi-stay" data-testid="mi-stay">
+                  <Toggle checked={stay} disabled={!!working} onChange={setStay} label={s("browse.older.stay")} hint={stay ? s("browse.older.stayOn") : s("browse.older.stayOff", { newest: older.newest })} />
                 </div>
               )}
               {failure && <p className="k-mi-bad" role="alert" dir="auto">{failure.text}</p>}

@@ -184,13 +184,21 @@ export const usePackList = (query: PackQuery, on: boolean) => useInfiniteQuery({
   getNextPageParam: (last: Said<PackPage>) => last.data.next,
   placeholderData: (was) => was,
 });
-/** The next page could not follow the ones that are there (the site lost the place): the list is asked again from its
- *  first page, once. */
-export function useRestart(list: { isFetchNextPageError: boolean; error: unknown; refetch: () => unknown }) {
+/** What loads the next page. One that can't follow those that are there (the site lost the place) starts the list over from
+ *  its first page: by itself once at the same length of the same list (`id`), then only when the player presses, or a site
+ *  that refuses its own places would be asked without a pause. `failed`: the next page did not come, and nothing asks for
+ *  it by itself. */
+export function useMore(id: string, list: { data?: { pages: unknown[] }; isFetchNextPageError: boolean; error: unknown; refetch: () => unknown; fetchNextPage: () => unknown }): { go: () => void; failed: boolean } {
   const lost = list.isFetchNextPageError && troubleOf(list)?.why === "bad-cursor";
-  const again = useRef(list.refetch);
-  again.current = list.refetch;
-  useEffect(() => { if (lost) void again.current(); }, [lost]);
+  const at = `${id} ${list.data?.pages.length ?? 0}`;
+  const now = useRef(list), over = useRef("");
+  now.current = list;
+  useEffect(() => {
+    if (!lost || over.current === at) return;
+    over.current = at;
+    void now.current.refetch();
+  }, [lost, at]);
+  return { go: () => void (lost ? list.refetch() : list.fetchNextPage()), failed: list.isFetchNextPageError && (!lost || over.current === at) };
 }
 
 export const useMod = (slug: string) => useQuery({ queryKey: bk.project(slug), queryFn: async () => said(await api.project(slug)), staleTime: MINUTE, ...read });

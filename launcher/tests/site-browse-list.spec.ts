@@ -169,7 +169,7 @@ test("words, filters, place in the list and the card itself are there again afte
   const list = page.getByTestId("browse-list");
   await expect(card(page, "old-roads")).toHaveCount(0);
   const last = cards(page).last();
-  await last.scrollIntoViewIfNeeded();
+  await expect(() => last.scrollIntoViewIfNeeded({ timeout: 1000 })).toPass(); // (the cards of the wider list go just now)
   const slug = (await last.getAttribute("data-mod"))!;
   const at = await list.evaluate((e) => e.scrollTop);
   await last.getByRole("link").click();

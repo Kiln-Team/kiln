@@ -2,7 +2,7 @@
 // `start` are the links that wait when the launcher opens, `cases` what each link answers; `__kilnInstallMock.link(l)`
 // is one that arrives later. A link without a case is a new mod.
 import type { LibraryRef, ModKind, Profile } from "../../api/commands";
-import { linkCase } from "./browse/mock";
+import { above, linkCase, overReal } from "./browse/mock";
 import type { About, View } from "./install";
 
 export interface LinkCase {
@@ -66,6 +66,11 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
     ...(target.kind === "server" ? { gameOnly: false, players: [] } : { serverBound: false, keepsNone: false }),
     ...c.view, ...c.views?.[`${target.kind}/${target.id}`],
   });
+  /** A mod of Browse's list, over what the profile has of it. */
+  const over = (link: string, c: LinkCase, target: { kind: string; id: string }, v: View): View => {
+    const has = !seed.cases?.[link] && c.mod && target.kind === "profile" ? deps.profile(target.id).mods[c.mod.kind]?.find((x) => x.id === c.mod!.id)?.version : undefined;
+    return !has || v.row !== "new" ? v : { ...v, have: has, row: has === c.mod!.version ? "same" : above(has, c.mod!.version) ? "newer" : "older" };
+  };
 
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     mod_install_links: () => { const got = pending; pending = []; return got; },
@@ -89,7 +94,8 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
     mod_install_view: (a) => {
       const l = of(a.token);
       offline(l.link, "view");
-      return viewOf(l.case, a.target as { kind: string; id: string });
+      const target = a.target as { kind: string; id: string };
+      return over(l.link, l.case, target, viewOf(l.case, target));
     },
     mod_install_start: (a) => {
       const { link, case: c, about } = of(a.token);
@@ -132,5 +138,6 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
     mod_install_close: (a) => { looked.delete(a.token as number); return null; },
     mod_install_restart: () => null,
   };
-  return { handlers, arrive };
+  const { mod_install_look, mod_install_picture, mod_install_view, mod_install_start, mod_install_close } = handlers;
+  return { handlers: { ...handlers, ...overReal({ mod_install_look, mod_install_picture, mod_install_view, mod_install_start, mod_install_close }) }, arrive };
 }

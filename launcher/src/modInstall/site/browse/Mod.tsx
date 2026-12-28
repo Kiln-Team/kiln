@@ -13,8 +13,8 @@ import { Cover, ModIcon } from "./Picture";
 import { PictureGrid, Viewer } from "./Pictures";
 import { Markdown, openLink } from "./Markdown";
 import { MineLinks } from "./Mine";
-import { useInstall, usePress, usePressFeed } from "./press";
-import { troubleOf, useChanges, useLists, useMarks, useMod, usePlaces, useVersion, useVersions, type Places } from "./state";
+import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
+import { troubleOf, useChanges, useLists, useMarks, useMod, useMore, usePlaces, useVersion, useVersions, type Places } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
 import "./style.css";
 
@@ -135,6 +135,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const st = useSiteT();
   const target = places.now?.target ?? null;
   const q = useVersions(mod.id, target, places.gameId, !places.loading);
+  const more = useMore(mod.id, q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const trouble = troubleOf(q);
@@ -160,18 +161,20 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
               <span className={`k-bw-fit ${l.fit}`}>
                 {l.fit === "compatible" ? <><CircleCheck aria-hidden />{st("browse.version.fits")}</> : l.fit === "incompatible" ? <><TriangleAlert aria-hidden />{st("browse.version.fitsNot")}</> : st("browse.version.fitsUnknown")}
               </span>
-              <VersionButton mod={mod} line={l} here={here} places={places} onPick={() => (l.id === newest?.id ? null : setOlder(l))} />
+              <VersionButton mod={mod} line={l} here={here} places={places} newest={newest} asks={windowAsks(mark, lines, l)} onOlder={() => setOlder(l)} />
             </li>
           );
         })}
       </ul>
-      {q.hasNextPage && <div className="k-bw-end"><Button loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{st("browse.more")}</Button></div>}
+      {q.hasNextPage && <div className="k-bw-end"><Button loading={q.isFetching} onClick={more.go}>{st("browse.more")}</Button></div>}
+      {more.failed && <p className="k-bw-note" role="alert">{st("browse.moreFailed")}</p>}
       {older && newest && <Older mod={mod} line={older} newest={newest.version} places={places} onClose={() => setOlder(null)} />}
     </>
   );
 }
 
-function VersionButton({ mod, line, here, places, onPick }: { mod: Project; line: VersionLine; here: boolean; places: Places; onPick: () => null | void }) {
+/** `asks`: the install window opens for it and asks about staying (./press.ts windowAsks). */
+function VersionButton({ mod, line, newest, here, places, asks, onOlder }: { mod: Project; line: VersionLine; newest: VersionLine; here: boolean; places: Places; asks: boolean; onOlder: () => void }) {
   const st = useSiteT();
   const install = useInstall();
   const press = usePress(places.now?.target ?? null, mod.id);
@@ -179,7 +182,11 @@ function VersionButton({ mod, line, here, places, onPick }: { mod: Project; line
   const place = places.now;
   return (
     <Button size="s" disabled={!place || !!press} aria-label={st("browse.version.installAria", { name: mod.title, version: line.version })} data-testid="browse-version-do"
-      onClick={() => { if (onPick() === null && place) void install(place, places.gameId, mod, { version: line.id }); }}>
+      onClick={() => {
+        if (line.id === newest.id) void install(place!, places.gameId, mod, { version: line.id });
+        else if (asks) void install(place!, places.gameId, mod, { version: line.id, older: { version: line.version, newest: newest.version, stay: false } });
+        else onOlder();
+      }}>
       {st("browse.do.install")}
     </Button>
   );
@@ -194,7 +201,7 @@ function Older({ mod, line, newest, places, onClose }: { mod: Project; line: Ver
   if (!place) return null;
   return (
     <Modal open onClose={onClose} width={500} title={st("browse.older.title", { version: line.version })}
-      footer={<><Button onClick={onClose}>{st("browse.older.cancel")}</Button><Button variant="primary" data-autofocus data-testid="browse-older-go" onClick={() => { onClose(); void install(place, places.gameId, mod, { version: line.id, stay }); }}>{st("browse.older.go", { version: line.version })}</Button></>}>
+      footer={<><Button onClick={onClose}>{st("browse.older.cancel")}</Button><Button variant="primary" data-autofocus data-testid="browse-older-go" onClick={() => { onClose(); void install(place, places.gameId, mod, { version: line.id, older: { version: line.version, newest, stay } }); }}>{st("browse.older.go", { version: line.version })}</Button></>}>
       <p>{st("browse.older.text", { name: mod.title, place: place.name, version: line.version, newest })}</p>
       <div className="k-bw-switches"><Toggle checked={stay} onChange={setStay} label={st("browse.older.stay")} hint={stay ? st("browse.older.stayOn") : st("browse.older.stayOff", { newest })} /></div>
     </Modal>
@@ -206,6 +213,7 @@ function Older({ mod, line, newest, places, onClose }: { mod: Project; line: Ver
 function Changes({ mod }: { mod: Project }) {
   const st = useSiteT();
   const q = useChanges(mod.id, true);
+  const more = useMore(mod.id, q);
   const list = q.data?.pages.flatMap((p) => p.data.entries) ?? [];
   const trouble = troubleOf(q);
   if (trouble && !list.length) return <TroublePanel trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
@@ -220,7 +228,8 @@ function Changes({ mod }: { mod: Project }) {
           </li>
         ))}
       </ol>
-      {q.hasNextPage && <div className="k-bw-end"><Button loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{st("browse.more")}</Button></div>}
+      {q.hasNextPage && <div className="k-bw-end"><Button loading={q.isFetching} onClick={more.go}>{st("browse.more")}</Button></div>}
+      {more.failed && <p className="k-bw-note" role="alert">{st("browse.moreFailed")}</p>}
     </>
   );
 }

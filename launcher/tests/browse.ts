@@ -37,7 +37,7 @@ export const doOf = (at: Locator) => at.getByTestId("browse-do");
 export const says = (at: Locator) => doOf(at).locator(".k-bw-face:not(.room) > span");
 export const names = (page: Page) => cards(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.mod!));
 /** The list is there and answers for the place. */
-export const ready = (page: Page) => expect(doOf(card(page, "ember-ui"))).toHaveAttribute("data-state", /install|installed/);
+export const ready = (page: Page) => expect(doOf(card(page, "ember-ui"))).toHaveAttribute("data-state", /install|installed/, { timeout: 20_000 });
 export const lastQuery = async (page: Page) => (await calls(page, "mod_browse_search")).at(-1)!.args.query as Record<string, unknown>;
 export const toast = (page: Page, text: string | RegExp) => page.locator(".k-toast").filter({ hasText: text });
 /** What a profile has of a mod: its version, or null. */

@@ -22,7 +22,11 @@ for (const look of ["new", "classic"] as const) {
     await expect(page.locator('[data-testid="browse-card"]').first()).toBeVisible();
     const out = await page.evaluate(() => {
       const tabs = [...document.querySelectorAll<HTMLElement>(".deck-tabs a, .deck-tabs button, .deck-tab")].filter((e) => e.offsetWidth > 0);
-      return tabs.filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent);
+      const at = (x: string) => document.querySelector(x)!.getBoundingClientRect();
+      const [l, r] = [...document.querySelectorAll(".deck-tab-glyph")].map((e) => e.getBoundingClientRect());
+      const bad = tabs.filter((e) => { const x = e.getBoundingClientRect(); return x.left < l.right - 1 || x.right > r.left + 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent);
+      // LB leaves the name of the launcher alone, RB the state's word
+      return [...bad, ...(l.left < at(".deck-logo > :last-child").right ? ["LB lies on the name"] : []), ...(r.right > at("[data-testid=deck-state]").left ? ["RB lies on the state"] : [])];
     });
     expect(out).toEqual([]);
   });
@@ -112,6 +116,31 @@ test("a mod's page: pictures go with the buttons, an older version is asked abou
   await id(page, "bw-need-ember-ui").click();
   await expect(page.getByRole("heading", { name: "Ember UI Library" })).toBeVisible();
 });
+
+for (const look of ["new", "classic"] as const) {
+  test(`${look}: an older version over a newer copy: the pad reaches "Stay on this version" and the hold`, async ({ page }) => {
+    await deck(page, "/deck/browse/mod/lantern-glow", {}, look);
+    await id(page, "bw-do").click();
+    await expect(page.getByTestId("browse-do")).toHaveAttribute("data-state", "installed");
+    await id(page, "bw-tab-versions").click();
+    await page.locator('[data-deck-id^="bw-v-"]').nth(1).click();
+    const window = page.getByTestId("install-window"), stay = page.getByTestId("mi-stay");
+    await expect(stay).toContainText("The next update takes it to 1.2.0.");
+    await expect(page.locator("[data-deck-dialog]")).toHaveCount(1);
+    await page.waitForTimeout(800);
+    const on = () => page.evaluate(() => (document.activeElement?.closest("[data-testid=mi-stay]") ? "stay" : (document.activeElement as HTMLElement | null)?.dataset.deckId === "mi-use" ? "use" : null));
+    // down to the buttons at the window's end, and along them; then up to the switch
+    const go = async (to: string, ...buttons: string[]) => { for (let i = 0; i < 24 && (await on()) !== to; i++) { await press(page, buttons[Math.floor(i / 6) % buttons.length]); await page.waitForTimeout(60); } expect(await on()).toBe(to); };
+    await go("use", "down", "right");
+    await go("stay", "up");
+    await press(page, "a");
+    await expect(stay.getByRole("switch")).toBeChecked();
+    const fits = await stay.evaluate((e) => { const x = e.getBoundingClientRect(); return x.left >= 0 && x.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1; });
+    expect(fits).toBe(true);
+    await press(page, "b");
+    await expect(window).toHaveCount(0);
+  });
+}
 
 test("a question opens the install window over the page, and B closes it alone", async ({ page }) => {
   await deck(page, "/deck/browse/mod/busy-hands");

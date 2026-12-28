@@ -8,7 +8,7 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
-import { browseMock, packWindowMock } from "./site/browse/mock";
+import { browseMock, overReal, packWindowMock } from "./site/browse/mock";
 import { linkMock, type LinkSeed } from "./site/installMock";
 import { siteMock, type SiteSeed } from "./site/mock";
 import { packMock } from "./site/packMock";
@@ -248,6 +248,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
   const profiles = {
     ...deps,
     profile: profileOf,
+    stays: (key: string) => choices.mods[key] === "stay",
     save: (profile: Profile) => { handlers.profile_save({ profile }); },
     record: (profile: string, added: LibraryRef[], name: string) => {
       const history = entries.length + 1;
@@ -318,7 +319,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []), mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };
     },
     mod_updates_settings: () => ({ choices: clone(choices), trouble: null, site: seed.site !== undefined || seed.links !== undefined }),
-    mod_updates_set: (a) => {
+    ...overReal({ mod_updates_set: (a) => {
       const c = a.change as Change;
       if (c.what === "mod") {
         for (const key of site.chosenWith(`${c.kind}/${c.id}`)) {
@@ -328,7 +329,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       } else if (c.what === "automatic") choices.automatic = c.on;
       else choices.sharedToo = c.on;
       return clone(choices);
-    },
+    } }),
     mod_updates_told: (a) => { for (const e of entries) if ((a.ids as number[]).includes(e.id)) e.told = true; return null; },
     mod_updates_manage: (a) => {
       const key = `${a.kind as string}/${a.id as string}`;

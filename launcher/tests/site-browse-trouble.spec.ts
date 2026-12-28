@@ -1,6 +1,6 @@
 // When kiln.nexus is closed, away, slow, asks for a break or answers oddly: one calm page that says what happened, Try
 // again, an older answer with its time, and never "nothing found". A build without Browse has none of it.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { calls, card, cards, names, open, ready, seed } from "./browse";
 
 const CASES: [string, string, RegExp][] = [
@@ -72,21 +72,39 @@ test("the next page fails: what is there stays, the button asks again", async ({
   await expect.poll(async () => cards(page).count()).toBe(38);
 });
 
+/** To the end of the list, as a player scrolls on. */
+const down = (page: Page) => page.getByTestId("browse-list").evaluate((e) => { e.scrollTop = e.scrollHeight; });
+const asks = async (page: Page) => (await calls(page, "mod_browse_search")).length;
+
 test("the site lost the place in the list: it starts over by itself, and nothing shows twice", async ({ page }) => {
+  // (low enough that the next page is not asked for yet)
   await page.setViewportSize({ width: 1360, height: 640 });
-  await open(page);
+  await open(page, { seed: { ms: 80 } });
   await ready(page);
-  await seed(page, { fail: { search: "bad-cursor" } });
-  const before = (await calls(page, "mod_browse_search")).length;
-  const list = page.getByTestId("browse-list");
-  await list.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  await expect.poll(async () => (await calls(page, "mod_browse_search")).length).toBeGreaterThan(before);
-  await seed(page, { fail: {} });
-  await expect.poll(async () => { await list.evaluate((e) => { e.scrollTop = e.scrollHeight; }); const m = page.getByTestId("browse-more"); if (await m.count() && await m.isEnabled()) await m.click().catch(() => {}); return cards(page).count(); }, { timeout: 15_000 }).toBe(38);
+  const before = await asks(page);
+  await seed(page, { era: 1 });
+  await expect.poll(async () => { await down(page); return cards(page).count(); }).toBe(38);
   const all = await names(page);
   expect(new Set(all).size).toBe(all.length);
-  // (it did not go round and round)
-  expect((await calls(page, "mod_browse_search")).length - before).toBeLessThan(12);
+  // the lost place, the first page again, the next one (which the list was at already, or not)
+  expect((await asks(page)) - before).toBeLessThanOrEqual(4);
+  await expect(page.getByText("The next ones didn't load.")).toHaveCount(0);
+});
+
+test("a site that takes none of its own places is asked again once, then only by the button", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 640 });
+  await open(page, { seed: { era: "never" } });
+  await ready(page);
+  await expect(async () => { await down(page); await expect(page.getByText("The next ones didn't load.")).toBeVisible({ timeout: 500 }); }).toPass();
+  const stopped = await asks(page);
+  expect(stopped).toBeLessThanOrEqual(5);
+  for (let i = 0; i < 5; i++) { await down(page); await page.waitForTimeout(200); }
+  expect(await asks(page)).toBe(stopped);
+  expect(await cards(page).count()).toBe(20);
+  // the site is right again: the button starts the list over
+  await seed(page, { era: 2 });
+  await page.getByTestId("browse-more").click();
+  await expect.poll(async () => { await down(page); return cards(page).count(); }).toBe(38);
 });
 
 for (const [slug, seedOf, title] of [["nothing-here", {}, "This page isn't there"], ["map-pins", { fail: { project: "gone" } }, "This one was taken down"]] as const) {

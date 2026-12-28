@@ -15,7 +15,7 @@ import { Cover, ModIcon, PackPicture } from "./Picture";
 import { Picker } from "./PopMenu";
 import { usePressFeed } from "./press";
 import {
-  canClear, clearedFilters, modQuery, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces, useRestart,
+  canClear, clearedFilters, modQuery, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces, useMore,
   type Places,
 } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
@@ -91,7 +91,7 @@ function ShapeSwitch() {
 // ---------------------------------------------------------------- the list's frame
 
 /** A scrolling list that remembers its place while its question stays the same, loads on near its end, and takes the
- *  arrow keys from card to card. `failed`: the next page did not come. Only the button asks for it again then: the end of
+ *  arrow keys from card to card. `loading`: any page of it, as the next one would end what is on its way. `failed`: the next page did not come. Only the button asks for it again then: the end of
  *  the list stays in view, and the site would be asked without a pause. */
 function Scroller({ id, more, loading, failed, onMore, count, children }: { id: string; more: boolean; loading: boolean; failed: boolean; onMore: () => void; count: number; children: ReactNode }) {
   const st = useSiteT();
@@ -155,7 +155,8 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
   const query = useMemo(() => modQuery({ q, sort, filters }), [q, sort, filters]);
   const ready = there && !places.loading;
   const list = useMods(query, target, places.gameId, ready);
-  useRestart(list);
+  const id = `mods ${JSON.stringify(query)}`;
+  const more = useMore(id, list);
   const facets = useFacets(query, target, places.gameId, ready);
   const lists = useLists();
   const narrow = useNarrow(960);
@@ -216,7 +217,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
                     {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
                   </> : undefined} />
               ) : (
-                <Scroller id={`mods ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} failed={list.isFetchNextPageError} onMore={() => void list.fetchNextPage()} count={shown.length}>
+                <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} count={shown.length}>
                   <div className={`k-bw-cards ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                     {shown.map((m) => <Card key={m.id} mod={m} mark={marks.of(m.id)} known={marks.ready} places={places} names={names} shape={shape} />)}
                   </div>
@@ -373,7 +374,8 @@ function PacksTab({ there }: { there: boolean }) {
   const { packQ, packSort, packFilters, shape, set } = useBrowse();
   const query = useMemo(() => packQuery({ packQ, packSort, packFilters }), [packQ, packSort, packFilters]);
   const list = usePackList(query, there);
-  useRestart(list);
+  const id = `packs ${JSON.stringify(query)}`;
+  const more = useMore(id, list);
   const have = usePackMarks().data;
   const narrow = useNarrow(960);
   const [drawer, setDrawer] = useState(false);
@@ -427,7 +429,7 @@ function PacksTab({ there }: { there: boolean }) {
             : !list.data ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
               : !packs.length ? <Nothing title={packQ.trim() ? st("browse.packs.nothingWords", { q: packQ.trim() }) : st("browse.packs.nothing")} hint={st("browse.nothing.hint")} action={chips.length ? <Button onClick={clear}>{st("browse.filter.clear")}</Button> : undefined} />
                 : (
-                  <Scroller id={`packs ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} failed={list.isFetchNextPageError} onMore={() => void list.fetchNextPage()} count={packs.length}>
+                  <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} count={packs.length}>
                     <div className={`k-bw-cards packs ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                       {packs.map((p) => <PackTile key={p.id} pack={p} mine={have?.[p.id]?.[0]?.name ?? null} shape={shape} />)}
                     </div>

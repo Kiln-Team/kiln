@@ -25,6 +25,10 @@
 .k-mi-target.on { border-color: var(--k-gold-400); color: var(--k-gold-400); }
 .k-mi-target:disabled { cursor: default; opacity: .7; }
 .k-mi-install .k-mi-servers { flex-basis: 100%; margin-top: 4px; }
+/* "Stay on this version": words like the window's own, no heading (the new look sets every label in small capitals) */
+.k-mi-stay .k-toggle .k-toggle-text .k-label { font-family: inherit; font-size: inherit; font-weight: 500; line-height: inherit; letter-spacing: 0; text-transform: none; font-variant-caps: normal; }
+/* (as wide as the window: "up" from any button finds it) */
+.deck .k-mi-stay .k-toggle { display: flex; gap: 1rem; min-height: 3rem; }
 /* (takes no room: it lies over the last line that shows) */
 .k-mi-end { position: absolute; bottom: 0; width: 1px; height: 1px; }
 .k-mi-more { position: sticky; bottom: 4px; align-self: center; height: 0; margin-top: -10px; pointer-events: none; opacity: 0; transition: opacity .15s; }

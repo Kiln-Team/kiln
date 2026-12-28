@@ -138,6 +138,8 @@ test.describe("the focus ring", () => {
     await pad(page, "rb");
     await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
     await expect(page.locator('[data-deck-id^="mod-"]').first()).toBeEnabled(); // there is a list to travel in
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-deck-screen="mods"]'))).toBe(true);
+    await ringFits(page); // the ring is on this screen before it travels
     const n = (await anims(page, "deck-ring")).length;
     await pad(page, "down");
     await ringFits(page);

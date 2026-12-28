@@ -12,6 +12,7 @@ import { serverProfile, type Outcome } from "../../api";
 import { refresh, sayResult, sayUpdated, sayWaiting } from "../../flows";
 import { sayStaged } from "../../onServer";
 import { added, useInstallStore } from "../install";
+import { stayOn } from "../stay";
 import { siteT } from "../words";
 import * as api from "./api";
 import { bk, type Bytes, type InstallResult, type Mark, type Target } from "./api";
@@ -41,8 +42,18 @@ export function usePress(target: Target | null, project: string): { progress: nu
 }
 
 export interface Pressed { id: string; title: string }
+/** The picked version is an older one. `stay`: "Stay on this version"; `newest`: the one the site offers. */
+export interface PickedOlder { version: string; newest: string; stay: boolean }
 
-async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, gameId: string | null, mod: Pressed, task: TaskId, was: "install" | "update" | "version") {
+/** Whether the install window opens for this older version anyway, as the target has a newer copy or one from elsewhere:
+ *  then it asks about staying too, and the page does not ask first. `lines`: newest first. */
+export function windowAsks(mark: Mark | undefined, lines: { id: string }[], picked: { id: string }): boolean {
+  if (mark?.have === "elsewhere") return true;
+  const has = mark?.have === "installed" ? lines.findIndex((l) => l.id === mark.versionId) : -1;
+  return has >= 0 && has < lines.findIndex((l) => l.id === picked.id);
+}
+
+async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, gameId: string | null, mod: Pressed, task: TaskId, was: "install" | "update" | "version", older: PickedOlder | null) {
   const { target } = place;
   const server = target.kind === "server" ? target.id : null;
   const profile = server ? serverProfile(server) : target.id;
@@ -55,7 +66,10 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
     const add = async () => {
       nav(`/servers/${encodeURIComponent(target.id)}/mods`);
       const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => false);
-      if (await addToServer({ id: target.id, name: place.name, qc, running }, result.refs)) await added(result.token, target.id).catch(() => {});
+      if (await addToServer({ id: target.id, name: place.name, qc, running }, result.refs)) {
+        await added(result.token, target.id).catch(() => {});
+        if (older?.stay) await stayOn(qc, result.refs[0], mod.title, older.version);
+      }
       await refresh(qc, profile).catch(() => {});
     };
     toast.info(siteT("browse.done.asks", { name: mod.title, server: place.name }), undefined, { ms: 0, actions: [{ label: siteT("browse.done.look"), onClick: () => void add() }] });
@@ -65,6 +79,7 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
   if (result.asks.length || handed || result.outcomes.some((o) => o.state === "failed")) {
     if (handed) nav(`/servers/${encodeURIComponent(server!)}/mods`);
     sayResult(qc, window, result, false);
+    if (older?.stay && !result.stays && !result.outcomes.some((o) => o.state === "failed")) await stayOn(qc, null, mod.title, older.version);
     return;
   }
   const done = result.outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated");
@@ -72,27 +87,28 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
   if (result.live === "staged") sayStaged(qc, window, done);
   else sayUpdated(qc, window, done, false, was === "update" ? undefined : siteT("install.done", { name: mod.title }));
   sayWaiting(qc, waits);
+  if (older?.stay && !result.stays) await stayOn(qc, null, mod.title, older.version);
 }
 
 /** Install, Update, or one picked version of a mod into `place`. */
 export function useInstall() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  return async (place: Place, gameId: string | null, mod: Pressed, opts: { mark?: Mark; version?: string; stay?: boolean } = {}) => {
+  return async (place: Place, gameId: string | null, mod: Pressed, opts: { mark?: Mark; version?: string; older?: PickedOlder } = {}) => {
     const key = at(place.target, mod.id);
     if (usePresses.getState().running[key]) return;
     mark(key, { task: null });
     const again = () => qc.invalidateQueries({ queryKey: bk.marks });
     try {
-      const got = await api.install(mod.id, place.target, gameId, { version: opts.version ?? null, stay: opts.stay ?? false });
+      const got = await api.install(mod.id, place.target, gameId, { version: opts.version ?? null, stay: opts.older?.stay ?? false });
       if (got.state === "ask") {
         // the window picks where mods go by itself: it starts with this page's place
         useBrowse.setState({ picked: place.target });
-        useInstallStore.getState().open(got.link, place.target);
+        useInstallStore.getState().open(got.link, place.target, opts.older && { stay: opts.older.stay, newest: opts.older.newest });
       } else if (got.state === "failed") toast.error(siteT("browse.failed.install", { name: mod.title }), troubleWords(got.trouble).title);
       else if (got.state === "going") {
         mark(key, { task: got.task });
-        await follow(qc, nav, place, gameId, mod, got.task, opts.version ? "version" : opts.mark?.update ? "update" : "install");
+        await follow(qc, nav, place, gameId, mod, got.task, opts.version ? "version" : opts.mark?.update ? "update" : "install", opts.older ?? null);
       }
     } catch (e) {
       if ((e as { code?: string } | null)?.code !== "canceled") toast.error(e, siteT("browse.failed.install", { name: mod.title }));

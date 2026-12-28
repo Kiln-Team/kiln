@@ -30,6 +30,8 @@ export interface BrowseSeed {
   ask?: Record<string, AskWhy>;
   /** The install of these ends in an error. */
   breaks?: string[];
+  /** The game runs: the install of these waits for its end. */
+  waits?: string[];
   /** Kiln can't tell what the target's Kiln is. */
   noKiln?: boolean;
   /** The target itself can't be read. */
@@ -37,6 +39,8 @@ export interface BrowseSeed {
   /** The whole list instead of the mock's own. */
   empty?: boolean;
   noPacks?: boolean;
+  /** The site forgets every place in a list it gave before. */
+  era?: number | "never";
 }
 export interface BrowseMockDeps {
   startTask: (kind: string, title: string, steps: readonly string[], finish: () => unknown, stepMs?: number) => string;
@@ -44,6 +48,8 @@ export interface BrowseMockDeps {
   profile: (id: string) => Profile;
   save: (profile: Profile) => void;
   record: (profile: string, added: LibraryRef[], name: string) => number;
+  /** "Stay on this version" for a mod's key. */
+  stays: (key: string) => boolean;
 }
 
 const KINDS = [{ id: "kiln", label: "Kiln mod", needs: null }, { id: "native", label: "Native mod", needs: "Runs native code inside the game" }, { id: "plugin", label: "Kiln plugin", needs: "Runs native code inside the game" }, { id: "emf", label: "EMF mod", needs: "Kiln runs it through its EMF support" }, { id: "xhl", label: "XHL mod", needs: "Needs a separate download to run" }];
@@ -55,7 +61,7 @@ const ago = (days: number) => new Date(Date.now() - days * DAY - 3_600_000).toIS
 const id = (slug: string) => `prj_${slug.replace(/[^a-z0-9]/g, "")}`;
 const mv = (slug: string, version: string) => `mv_${slug.replace(/[^a-z0-9]/g, "")}${version.replace(/[^a-z0-9]/gi, "")}`;
 const channel = (v: string) => (v.includes("beta") || v.includes("rc") ? "beta" : v.includes("alpha") ? "alpha" : "release");
-const above = (a: string, b: string) => a.split(".").map(Number).reduce((n, x, i) => n || x - (Number(b.split(".")[i]) || 0), 0) > 0;
+export const above = (a: string, b: string) => a.split(".").map(Number).reduce((n, x, i) => n || x - (Number(b.split(".")[i]) || 0), 0) > 0;
 const apiOf = (m: MockMod) => m.api ?? "0.2.81";
 /** The mod inside a download. */
 const modOf = (m: MockMod): { kind: ModKind; id: string } => m.mod ?? { kind: "kiln", id: m.slug };
@@ -171,11 +177,14 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     const own = modOf(m);
     const mine = target.kind === "profile" ? deps.profile(target.id).mods[own.kind]?.find((x) => x.id === own.id) : undefined;
     const offer = { version: m.version, versionId: mv(m.slug, m.version), beta: channel(m.version) === "beta" };
+    const stays = deps.stays(`${own.kind}/${own.id}`);
     const base: Mark = {
       have: mine ? "installed" : "none", version: mine?.version ?? null, versionId: mine ? mv(m.slug, mine.version) : null, on: mine?.enabled ?? true, keys: [`${own.kind}/${own.id}`], from: null,
-      offer, update: !!mine && mine.version !== m.version, fit: fits(m) ? "compatible" : "incompatible", kiln: fits(m) ? null : { needs: apiOf(m), from: "game" }, stays: false, pack: null, waiting: false, pulled: null, checked: true,
+      offer, update: !!mine && mine.version !== m.version && !stays, fit: fits(m) ? "compatible" : "incompatible", kiln: fits(m) ? null : { needs: apiOf(m), from: "game" }, stays, pack: null, waiting: false, pulled: null, checked: true,
     };
-    return { ...base, ...seed.marks?.[m.slug], ...seed.marks?.[`${key(target)} ${m.slug}`], ...put.get(`${key(target)} ${m.slug}`) };
+    // (the install window writes to the profile itself: what was pressed here before that is old)
+    const pressed = put.get(`${key(target)} ${m.slug}`);
+    return { ...base, ...seed.marks?.[m.slug], ...seed.marks?.[`${key(target)} ${m.slug}`], ...(pressed && (!mine || mine.version === pressed.version) ? pressed : {}) };
   };
 
   const install = (m: MockMod, target: Target, v: string, stay: boolean) => {
@@ -189,6 +198,11 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (seed.breaks?.includes(m.slug)) throw { code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." };
       const mod = modOf(m);
       const ref: LibraryRef = { ...mod, version: v, hash: deps.addDownload(mod.kind, mod.id, v) };
+      if (seed.waits?.includes(m.slug)) {
+        put.set(at, { waiting: true });
+        const p = deps.profile(target.id);
+        return { outcomes: [{ state: "waiting", profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ kind: mod.kind, id: mod.id, name: m.title, from: null, to: ref, switchOn: true }] }], asks: [], stays: false };
+      }
       put.set(at, { have: "installed", version: v, versionId: mv(m.slug, v), on: true, update: v !== m.version && !stay, stays: stay, waiting: false, pack: null });
       if (target.kind === "server") return { refs: [ref], token: 1, added: { items: [], mods: [], live: false } };
       const p = deps.profile(target.id);
@@ -202,13 +216,21 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     return task;
   };
 
-  const page = <T>(all: T[], cursor: unknown, size: number) => { const at = Number(cursor ?? 0); return { items: all.slice(at, at + size), next: at + size < all.length ? String(at + size) : null }; };
+  // (a place of an earlier `era` is lost, as after the site's own change; "never": it takes none at all)
+  const page = <T>(all: T[], cursor: unknown, size: number) => {
+    const [from, era] = String(cursor ?? `0@${seed.era ?? 0}`).split("@");
+    if (era !== String(seed.era ?? 0) || (cursor && seed.era === "never")) return "bad-cursor" as const;
+    const at = Number(from);
+    return { items: all.slice(at, at + size), next: at + size < all.length ? `${at + size}@${seed.era ?? 0}` : null };
+  };
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     mod_browse_open: read("open", () => ({ packs: !seed.noPacks })),
     mod_browse_lists: read("lists", () => ({ kinds: KINDS, categories: CATEGORIES, builds: BUILDS })),
     mod_browse_search: read("search", (a) => {
       const q = a.query as ModQuery;
-      const { items, next } = page(mods().filter((m) => passes(m, q)).sort(order(q)), a.cursor, 20);
+      const got = page(mods().filter((m) => passes(m, q)).sort(order(q)), a.cursor, 20);
+      if (typeof got === "string") return got;
+      const { items, next } = got;
       return { mods: items.map(card), next, works: q.works && !seed.noKiln ? KILN : null };
     }),
     mod_browse_facets: read("facets", (a) => {
@@ -221,12 +243,16 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       return { kinds: count("kind", (m) => m.kinds ?? ["kiln"]), sides: count("side", (m) => m.sides ?? ["client"]), categories: count("category", (m) => m.cats), builds: [], works: null };
     }),
     mod_browse_project: read("project", (a) => { const m = find(a.project); return m ? project(m) : "not-found"; }),
-    mod_browse_versions: read("versions", (a) => { const m = find(a.project); if (!m) return "not-found"; const { items, next } = page(linesOf(m), a.cursor, 20); return { versions: items, next }; }),
+    mod_browse_versions: read("versions", (a) => { const m = find(a.project); if (!m) return "not-found"; const got = page(linesOf(m), a.cursor, 20);
+      if (typeof got === "string") return got;
+      const { items, next } = got; return { versions: items, next }; }),
     mod_browse_version: read("version", (a) => version(a.version)),
     mod_browse_changelogs: read("changelogs", (a) => {
       const m = find(a.project);
       if (!m) return "not-found";
-      const { items, next } = page(linesOf(m), a.cursor, 5);
+      const got = page(linesOf(m), a.cursor, 5);
+      if (typeof got === "string") return got;
+      const { items, next } = got;
       return { entries: items.map((l) => ({ id: l.id, version: l.version, channel: l.channel, published: l.published, changelog: changes(m, l.version) })), next };
     }),
     mod_browse_packs: read("packs", (a) => {
@@ -235,7 +261,9 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       const all = (seed.empty ? [] : PACKS).filter((p) => (!words || `${p.title} ${p.summary} ${p.by}`.toLowerCase().includes(words)) && (!q.server || p.server) && (q.tags ?? []).every((x) => p.tags.includes(x))
         && (!q.size || (q.size === "lt10" ? p.mods.length < 10 : q.size === "10-30" ? p.mods.length >= 10 && p.mods.length <= 30 : p.mods.length > 30)))
         .sort((x, y) => ({ top: y.up - x.up, installs: y.installs - x.installs, updated: x.days - y.days, new: x.days - y.days })[q.sort ?? "top"]);
-      const { items, next } = page(all, a.cursor, 12);
+      const got = page(all, a.cursor, 12);
+      if (typeof got === "string") return got;
+      const { items, next } = got;
       return { packs: items.map(packCard), next };
     }),
     mod_browse_pack: read("pack", (a): Pack | Why => {
@@ -261,7 +289,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (now) return { state: "going", task: now.task };
       const line = a.version ? linesOf(m).find((l) => l.id === a.version) : null;
       const k = markOf(m, target);
-      const why: AskWhy | null = seed.ask?.[m.slug] ?? (m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : null);
+      const why: AskWhy | null = seed.ask?.[m.slug] ?? (line && k.have === "installed" && above(k.version!, line.version) ? "newer" : m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : null);
       if (why) return { state: "ask", link: `kiln://crucible/mod/${m.slug}${line ? `/${line.id}` : ""}`, why };
       return { state: "going", task: install(m, target, line?.version ?? m.version, !!a.stay) };
     },
@@ -269,14 +297,25 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
   };
   if (typeof window !== "undefined")
     (window as unknown as { __kilnBrowseMock?: unknown }).__kilnBrowseMock = { calls: () => calls, set: (patch: BrowseSeed) => { seed = { ...seed, ...patch }; } };
-  return Object.fromEntries(Object.entries(handlers).map(([command, f]) => [command, (a: Record<string, unknown>) => { calls.push({ command, args: JSON.parse(JSON.stringify(a ?? {})) as Record<string, unknown> }); return f(a); }]));
+  return overReal(Object.fromEntries(Object.entries(handlers).map(([command, f]) => [command, (a: Record<string, unknown>) => { calls.push({ command, args: JSON.parse(JSON.stringify(a ?? {})) as Record<string, unknown> }); return f(a); }])));
 }
+
+type Answers = Record<string, (a: Record<string, unknown>) => unknown>;
+/** The run over the launcher's real commands and a site on this computer (tests/site-browse-real.spec.ts) answers in the
+ *  mock's place, when the page has it. */
+export const overReal = (handlers: Answers): Answers => Object.fromEntries(Object.entries(handlers).map(([command, f]) => [command, async (a: Record<string, unknown>) => {
+  const real = typeof window === "undefined" ? undefined : (window as unknown as { __kilnBrowseReal?: (command: string, a: unknown) => Promise<{ ok: unknown } | { error: unknown }> }).__kilnBrowseReal;
+  if (!real) return f(a);
+  const said = await real(command, a ?? {});
+  if ("error" in said) throw said.error;
+  return said.ok;
+}]));
 
 /** The pack window's own read, for the packs of this mock: laid over the launcher's mock (../packMock.ts). */
 export function packWindowMock(handlers: Record<string, (a: Record<string, unknown>) => unknown>): Record<string, (a: Record<string, unknown>) => unknown> {
   const base = handlers.crucible_open;
   if (!base) return {};
-  return {
+  return overReal({
     crucible_open: (a) => {
       const at = /^pv_browse(\d+)/.exec(String(a.target))?.[1];
       const p = at === undefined ? undefined : PACKS[Number(at)];
@@ -294,5 +333,5 @@ export function packWindowMock(handlers: Record<string, (a: Record<string, unkno
         linked: { count: mods.length, download: mods.length * 6_400_000, missing: 0, fetches: true, pages: list.map((m) => ({ kind: (m.mod?.kind ?? (m.kinds?.[0] ?? "kiln")) as ModKind, id: m.mod?.id ?? m.slug, maker: m.by, page: `https://kiln.nexus/mods/${m.slug}` })) },
       };
     },
-  };
+  });
 }

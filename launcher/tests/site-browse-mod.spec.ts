@@ -104,6 +104,44 @@ for (const stays of [false, true]) {
   });
 }
 
+test("an older version that has to wait for the game cannot be kept yet, and Kiln says where to do it", async ({ page }) => {
+  await open(page, { path: "/browse/mod/lantern-glow?tab=versions", seed: { waits: ["lantern-glow"] } });
+  await page.getByTestId("browse-version-do").nth(1).click();
+  await page.getByRole("dialog").getByText("Stay on this version").click();
+  await page.getByTestId("browse-older-go").click();
+  await expect(page.locator(".k-toast").filter({ hasText: 'Lantern Glow 1.1.0 is not in yet. Once it is, choose "Stay on 1.1.0" in its details.' })).toBeVisible();
+  await expect(doOf(page.getByTestId("browse-mod"))).toHaveAttribute("data-state", "waiting");
+});
+
+test("a newer copy is there: the install window alone asks, and keeps the older version when the player says so", async ({ page }) => {
+  await open(page, { path: "/browse/mod/lantern-glow?tab=versions" });
+  const hero = page.getByTestId("browse-mod");
+  await doOf(hero).click();
+  await expect(doOf(hero)).toHaveAttribute("data-state", "installed");
+  const old = page.getByTestId("browse-version").nth(1);
+  const version = (await old.getAttribute("data-version"))!;
+  await old.getByTestId("browse-version-do").click();
+  const window = page.getByRole("dialog");
+  await expect(window).toHaveCount(1);
+  await expect(window.getByTestId("mi-row")).toHaveAttribute("data-row", "newer");
+  const stay = window.getByTestId("mi-stay");
+  await expect(stay.getByRole("switch")).not.toBeChecked();
+  await expect(stay).toContainText("The next update takes it to 1.2.0.");
+  await stay.getByText("Stay on this version").click();
+  await expect(stay).toContainText("Kiln leaves it alone until you say otherwise.");
+  await page.waitForTimeout(700); // (the window's own guard against a press that was meant for the page)
+  await window.getByTestId("mi-use").click();
+  await expect(window).toHaveCount(0);
+  await expect(page.locator('[data-testid="browse-version"][data-here]')).toHaveAttribute("data-version", version);
+  await expect(says(hero)).toHaveText("Installed");
+  // the next window of a mod offers it only for an older version
+  await page.goto("/?look=new#/browse/mod/velvet-wardrobe");
+  await doOf(page.getByTestId("browse-mod")).click();
+  await expect(page.getByTestId("install-window")).toContainText("Velvet Wardrobe");
+  await expect(page.getByTestId("mi-row")).toBeAttached();
+  await expect(page.getByTestId("mi-stay")).toHaveCount(0);
+});
+
 test("the changelog has every version, newest first, and says when one has nothing or didn't load", async ({ page }) => {
   await open(page, { path: `${PAGE}?tab=changes` });
   const all = page.getByTestId("browse-change");

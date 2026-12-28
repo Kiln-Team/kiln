@@ -84,11 +84,16 @@ export const AGAIN_MS = 5000;
 /** How long a link waits for a Kiln in the game: later nobody remembers it (as the inbox, crucible/links.rs). */
 export const FOR_KILN_MS = 3600_000;
 
+/** An older version a page picked: the window offers "Stay on this version" with it. `stay`: what the player said on the
+ *  page already; `newest`: what the next update brings otherwise. */
+export interface Older { stay: boolean; newest: string }
+
 interface Store {
   /** The open window's link. */
   link: string | null;
   /** Where the page that opened it puts mods: the window starts with it. Null: it picks the profile in use. */
   at: Target | null;
+  older: Older | null;
   /** Counts the windows: each starts with its own state. */
   seq: number;
   /** The open window installs: a newer link waits for its turn. */
@@ -100,7 +105,7 @@ interface Store {
   arrive: (link: string, now?: number) => void;
   /** Opens a link the launcher itself asks for (the newest version, Try again, a page's Install): no rule of arrival
    *  applies. `at`: where it goes; missing: as before. */
-  open: (link: string, at?: Target | null) => void;
+  open: (link: string, at?: Target | null, older?: Older | null) => void;
   done: () => void;
   setBusy: (busy: boolean) => void;
   waitForKiln: (link: string, had: string | null) => void;
@@ -109,6 +114,7 @@ interface Store {
 export const useInstallStore = create<Store>((set, get) => ({
   link: null,
   at: null,
+  older: null,
   seq: 0,
   busy: false,
   queue: [],
@@ -121,10 +127,10 @@ export const useInstallStore = create<Store>((set, get) => ({
     const heard = { ...s.heard, [link]: now };
     if (s.link && s.busy) set({ heard, queue: [...s.queue.filter((l) => l !== link), link] });
     // the window asks nothing and shows the newer one
-    else set({ heard, link, at: null, seq: s.seq + 1, forKiln: null, busy: false });
+    else set({ heard, link, at: null, older: null, seq: s.seq + 1, forKiln: null, busy: false });
   },
-  open: (link, at) => set((s) => ({ link, at: at === undefined ? s.at : at, seq: s.seq + 1, forKiln: null, busy: false })),
-  done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  open: (link, at, older = null) => set((s) => ({ link, at: at === undefined ? s.at : at, older, seq: s.seq + 1, forKiln: null, busy: false })),
+  done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
   setBusy: (busy) => set({ busy }),
-  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
 }));
