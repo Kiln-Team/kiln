@@ -5904,7 +5904,7 @@
       "mcpToken": "In einer Datei, die nur du lesen kannst. Erneuern: Das alte Token gilt sofort nicht mehr.",
       "mcpConnect": "Kopiert die Einrichtung zum Einfügen. Der Assistent startet den Kiln Launcher mit --mcp, der diesen offenen Launcher erreicht.",
       "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite lässt sich weiterhin über ihre Links öffnen.",
-      "tabsMore": "Profile, Katalog, Runtime, Konflikte und Community sind anfangs ausgeblendet. Der Tab einer ausgeblendeten Seite erscheint, solange diese Seite offen ist, und der von Community kommt zurück, solange eine neue Antwort vom Kiln-Support da ist. Launcher-Updates behalten die gewählten Tabs."
+      "tabsMore": "Hier kannst du Tabs ein- und ausblenden. Ausgeblendete Tabs erscheinen, solange du sie nutzt. Community erscheint auch, wenn der Kiln-Support antwortet. Launcher-Updates behalten deine gewählten Tabs."
     },
     "tag": {
       "nextStart": "nächster Start",
@@ -7298,7 +7298,7 @@
       "modPage": "Nummer der Mod-Seite",
       "modPageHint": "Die Nummer in nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "Datei-ID",
-      "fileIdHint": "Die ID der Datei, deren Versionen verfolgt werden. Geprüft mit deiner Nexus-Mods-Anmeldung, für Mods, die aus dem Katalog installiert wurden."
+      "fileIdHint": "Gib die ID der Datei ein, die auf Nexus Mods verfolgt werden soll. Kiln sucht mit deiner Nexus-Mods-Anmeldung nach Updates."
     },
     "notFound": {
       "title": "Hier ist nichts",
