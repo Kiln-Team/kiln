@@ -132,11 +132,10 @@ fn a_file_the_host_does_not_have() {
 #[test]
 fn an_address_off_the_file_host_downloads_nothing() {
     let b = Bench::new("download-off-host");
-    b.site.put(&format!("{FROSTDEV}/"), status(404));
     b.site.put(&format!("{NEXUS}/"), ok(fixture("index-closed.json")));
     let e = b.client().download(&record(), 0, &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.message);
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), format!("{NEXUS}/")]);
+    assert_eq!(b.site.urls(), [format!("{NEXUS}/")]);
 }
 
 #[test]

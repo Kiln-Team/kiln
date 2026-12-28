@@ -2,14 +2,18 @@
 //! are signed with a test key that only test code trusts, and [`sign`] makes more with it.
 
 mod answers;
+mod at_once;
+mod browse;
 mod cache;
 mod download;
 mod envelope;
 mod feed;
 mod fixtures;
+mod flights;
 mod hosts;
 mod install;
 mod keys;
+mod marks;
 mod packs;
 mod records;
 mod server;
@@ -129,7 +133,7 @@ impl Bench {
 
     /// Both hosts serve the contract's index; its addresses are on the file host.
     pub fn open_site(&self) {
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             self.site.put(&format!("{base}/"), site::ok(fixture("index.json")));
         }
     }

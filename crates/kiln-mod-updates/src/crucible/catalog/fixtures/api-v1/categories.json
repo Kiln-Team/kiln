@@ -1,0 +1,44 @@
+{
+  "categories": [
+    {
+      "id": "qol",
+      "label": "Quality of life",
+      "parent": null
+    },
+    {
+      "id": "building",
+      "label": "Building",
+      "parent": null
+    },
+    {
+      "id": "combat",
+      "label": "Combat",
+      "parent": null
+    },
+    {
+      "id": "items",
+      "label": "Items and loot",
+      "parent": null
+    },
+    {
+      "id": "world",
+      "label": "World",
+      "parent": null
+    },
+    {
+      "id": "ui",
+      "label": "Interface",
+      "parent": null
+    },
+    {
+      "id": "server",
+      "label": "Server tools",
+      "parent": null
+    },
+    {
+      "id": "library",
+      "label": "Library",
+      "parent": null
+    }
+  ]
+}

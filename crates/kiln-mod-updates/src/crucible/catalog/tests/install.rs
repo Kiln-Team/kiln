@@ -34,7 +34,7 @@ impl World {
         }
     }
 
-    fn view(&self, slug: &str, mv: Option<&str>) -> (View, Plan) {
+    pub(super) fn view(&self, slug: &str, mv: Option<&str>) -> (View, Plan) {
         let found = self.found(slug, mv);
         self.with_ctx(false, |ctx, site| install::view(ctx, site, &found, &self.pid).unwrap())
     }
@@ -53,7 +53,7 @@ impl World {
         self.b.site.urls().iter().filter(|u| u.starts_with("https://cdn.frostdev.io/f/")).count()
     }
 
-    fn withdrawn(&mut self, slug: &str, mv: &str, days_ago: i64) {
+    pub(super) fn withdrawn(&mut self, slug: &str, mv: &str, days_ago: i64) {
         let at = self.b.clock.load(Ordering::SeqCst) - days_ago * DAY;
         self.version_page(slug, mv, "withdrawn", at, &["lamp"]);
         self.take_back(slug, mv, "withdrawn");
@@ -297,7 +297,7 @@ fn an_unknown_mod_and_somebody_elses_version_are_not_found() {
 
 #[test]
 fn a_site_that_cannot_be_asked_installs_nothing() {
-    let page = format!("{FROSTDEV}/projects/lamps");
+    let page = format!("{NEXUS}/projects/lamps");
     let cases: [(&str, Option<Answer>, &str); 4] =
         [("offline", None, "offline"), ("closed", Some(status(401)), "closed"), ("slow", Some(Answer::Slow), "offline"),
             ("broken", Some(super::site::ok("not json")), "bad-answer")];
@@ -308,7 +308,7 @@ fn a_site_that_cannot_be_asked_installs_nothing() {
             Some(a) => {
                 w.b.site.put(&page, a);
                 // (a slow host is left for the next one, which has no such mod of its own here)
-                w.b.site.set_down("kiln.nexus", true);
+                w.b.site.set_down("frostdev.io", true);
             }
             None => w.offline(true),
         }
@@ -491,7 +491,7 @@ impl World {
     }
 }
 
-fn changed(e: crate::Result<Vec<Outcome>>) -> bool {
+pub(super) fn changed(e: crate::Result<Vec<Outcome>>) -> bool {
     e.is_err_and(|e| e.detail.is_some_and(|d| d["reason"] == "changed"))
 }
 

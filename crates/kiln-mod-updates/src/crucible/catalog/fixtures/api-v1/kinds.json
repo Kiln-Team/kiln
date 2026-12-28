@@ -1,0 +1,39 @@
+{
+  "kinds": [
+    {
+      "id": "kiln",
+      "label": "Kiln mod",
+      "needs": null,
+      "kilnMin": null,
+      "icon": null
+    },
+    {
+      "id": "native",
+      "label": "Native mod",
+      "needs": "Runs native code inside the game",
+      "kilnMin": null,
+      "icon": null
+    },
+    {
+      "id": "plugin",
+      "label": "Kiln plugin",
+      "needs": "Runs native code inside the game",
+      "kilnMin": null,
+      "icon": null
+    },
+    {
+      "id": "emf",
+      "label": "EMF mod",
+      "needs": "Kiln runs it through its EMF support",
+      "kilnMin": "0.2.0-dev.32.1",
+      "icon": null
+    },
+    {
+      "id": "xhl",
+      "label": "XHL mod",
+      "needs": "Needs a separate download to run",
+      "kilnMin": "0.2.0-dev.32.1",
+      "icon": null
+    }
+  ]
+}

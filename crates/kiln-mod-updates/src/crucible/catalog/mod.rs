@@ -1,8 +1,8 @@
 //! kiln.nexus's catalog of mods, as the launcher reads it (the contract: Crucible's `docs/api-v1-mods.md`). Only the
 //! builds with feature `catalog` have any of it.
 //!
-//! - **Hosts**: frostdev.io first, kiln.nexus after a network failure or a 5xx. A host whose index does not offer
-//!   `mods` is skipped. At most 10 seconds a request ([`api_transport`]), 60 for the feed and each of its shards with
+//! - **Hosts**: kiln.nexus is asked (the privacy page says so); frostdev.io, the same service, only when kiln.nexus cannot
+//!   be reached or answers with a 5xx. Any other answer of kiln.nexus is the site's word. At most 10 seconds a request ([`api_transport`]), 60 for the feed and each of its shards with
 //!   no pause over 10 ([`feed_transport`]); `Retry-After` is obeyed per host, up to an hour. No request carries a
 //!   credential: before the site opens, 401, 403 and 404 mean "couldn't check".
 //! - **Trust**: installs come from signed records and the signed update feed only, checked against the keys compiled in
@@ -21,18 +21,24 @@
 //! | `link` | the site's `kiln://crucible/mod/…` link |
 //! | [`install`] | installing the mod a link names |
 //! | [`server`] | the same onto a server on this PC |
+//! | [`at_once`] | a press on a card: goes in at once, or the window asks first |
 //! | [`packs`] | where a pack's linked mods come from |
 //! | [`updates`] | the site in the launcher's mod updates: the check, the update's steps, pulled versions |
 //! | [`answers`] | the API's answers |
+//! | [`browse`], [`flights`] | the catalog's pages in the launcher: the reads, and one request for one question |
+//! | [`updates::marks`] | what a profile or a server has of the projects on a page |
 //! | `envelope`, [`keys`] | the signed envelope and who may sign what |
 
 pub mod answers;
+pub mod at_once;
+pub mod browse;
 mod cache;
 pub mod dev;
 mod download;
 mod envelope;
 mod failure;
 mod feed;
+pub mod flights;
 pub mod install;
 pub mod keys;
 mod link;
@@ -62,7 +68,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The API's bases, in the order they are asked.
-const APIS: [&str; 2] = [crate::crucible::API, "https://kiln.nexus/api/v1"];
+const APIS: [&str; 2] = ["https://kiln.nexus/api/v1", crate::crucible::API];
 /// The only host files come from.
 const CDN_HOST: &str = "cdn.frostdev.io";
 /// The hosts an index may name.
@@ -201,6 +207,10 @@ impl<'a> Client<'a> {
             clock: Box::new(system_clock),
             elsewhere: None,
         }
+    }
+
+    pub fn dirs(&self) -> &'a DataDirs {
+        self.dirs
     }
 
     /// The service on this machine instead of the real hosts, and its keys ([`dev::from_spec`]).
@@ -430,15 +440,19 @@ impl<'a> Client<'a> {
         }
     }
 
-    /// The first host whose index offers `feature`.
+    /// The index of the host that serves the catalog, when it offers `feature`.
     fn index_with(&self, feature: &str) -> Result<(String, Index), Failure> {
         let mut failure = Failure::NO_CATALOG;
         for base in self.apis() {
-            match self.index_of(&base) {
+            let f = match self.index_of(&base) {
                 Ok(ix) if ix.has(feature) => return Ok((base, ix)),
-                Ok(_) => {}
-                Err(f) if ends_the_search(&f) => return Err(f),
-                Err(f) => failure = tell(failure, f),
+                Ok(_) => Failure::NO_CATALOG,
+                Err(f) => f,
+            };
+            let ends = ends_the_search(&f);
+            failure = tell(failure, f);
+            if ends {
+                break;
             }
         }
         Err(failure)
@@ -448,19 +462,29 @@ impl<'a> Client<'a> {
 
     /// `GET path` on the first host that serves the catalog; the next one after a network failure or a 5xx.
     fn api_get(&self, path: &str) -> Result<Response, Failure> {
+        self.api_ask(path, None, |status| status == 200).map(|(_, resp)| resp)
+    }
+
+    /// [`Client::api_get`] with the API that answered, and every answer of a status the caller `takes`. `tag`: the `ETag`
+    /// of the answer the caller has, for the API that gave it.
+    fn api_ask(&self, path: &str, tag: Option<(&str, &str)>, takes: impl Fn(u16) -> bool) -> Result<(String, Response), Failure> {
         let mut failure = Failure::NO_CATALOG;
         for base in self.apis() {
-            match self.index_of(&base) {
-                Ok(_) => {}
-                Err(f) if ends_the_search(&f) => return Err(f),
-                Err(f) => {
-                    failure = tell(failure, f);
-                    continue;
+            if let Err(f) = self.index_of(&base) {
+                let ends = ends_the_search(&f);
+                failure = tell(failure, f);
+                if ends {
+                    break;
                 }
+                continue;
             }
             let url = format!("{base}{path}");
-            match self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_ANSWER)) {
-                Ok(resp) if resp.status == 200 => return Ok(resp),
+            let mut req = Request::get(&url).header("Accept", "application/json").max_response(MAX_ANSWER);
+            if let Some((_, etag)) = tag.filter(|(from, _)| *from == base) {
+                req = req.header("If-None-Match", etag);
+            }
+            match self.send(req) {
+                Ok(resp) if takes(resp.status) => return Ok((base, resp)),
                 Ok(resp) => match self.refused(&url, resp.status, &resp) {
                     f @ Failure::Unavailable(Unavailable::Server(_)) => failure = f,
                     f => return Err(f),
@@ -567,10 +591,10 @@ fn project_address(id_or_slug: &str) -> Result<String, Failure> {
     if envelope::is_slug(&slug) { Ok(slug) } else { Err(Failure::NotFound) }
 }
 
-/// A host that refused the client, asked for a wait or wants a newer Kiln: the other host is the same service, so it
-/// is not asked instead.
+/// Whether the next host is left alone after this: it is the same service, so only one that could not be reached or failed
+/// in itself is asked for elsewhere.
 fn ends_the_search(f: &Failure) -> bool {
-    matches!(f, Failure::Unavailable(Unavailable::Closed(_) | Unavailable::Wait(_)) | Failure::UpdateKiln { .. })
+    !matches!(f, Failure::Unavailable(Unavailable::Offline | Unavailable::Server(_)))
 }
 
 /// Of the failures of the hosts asked, the one that says most: any beats "no catalog here".

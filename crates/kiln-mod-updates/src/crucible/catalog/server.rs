@@ -82,19 +82,19 @@ impl ServerPlan {
 }
 
 /// One mod the server has.
-struct Has {
-    kind: ModKind,
-    id: String,
-    version: String,
-    enabled: bool,
+pub(super) struct Has {
+    pub kind: ModKind,
+    pub id: String,
+    pub version: String,
+    pub enabled: bool,
     /// The Library's copy it is, as far as known.
-    source: Option<LibraryRef>,
+    pub source: Option<LibraryRef>,
     /// Somebody put it there (not known for a server over SSH).
     by_hand: bool,
 }
 
 impl Has {
-    fn copy(&self) -> Have {
+    pub fn copy(&self) -> Have {
         let r = self.source.clone().unwrap_or_else(|| LibraryRef { kind: self.kind, id: self.id.clone(), version: self.version.clone(), hash: String::new() });
         Have { kind: self.kind, r, enabled: self.enabled }
     }
@@ -105,7 +105,7 @@ impl Has {
 }
 
 /// The server's folder on this PC, or what its Kiln.Admin says of it.
-fn mods_on(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Has>> {
+pub(super) fn mods_on(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Has>> {
     let instance = host.instance();
     if instance.local_dir().is_ok() {
         return Ok(crate::server::control::mods(instance)?.into_iter().map(|m| Has {
@@ -148,7 +148,7 @@ fn silent(found: &Found, instance: &ServerInstance, why: Error) -> (ServerView, 
 }
 
 /// The server with the Kiln on it. None: it has no Kiln. A Kiln that cannot be named (`Runtime::kiln`) rules nothing out.
-fn kiln_on(ctx: &Ctx, host: &dyn Host) -> Result<Option<Vec<Runtime>>> {
+pub(super) fn kiln_on(ctx: &Ctx, host: &dyn Host) -> Result<Option<Vec<Runtime>>> {
     let instance = host.instance();
     if instance.runner != ServerRunner::Rented && instance.local_dir().is_ok() {
         let dir = instance.local_dir()?;

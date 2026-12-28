@@ -82,8 +82,6 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
     let o = zip::write::SimpleFileOptions::default();
     for (i, id) in mods.iter().enumerate() {
         let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
-        // (only a mod the server alone runs says so in its file: what a link's window shows comes from the record)
-        let side = if side == "server" { "server" } else { "both" };
         let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
         if i == 0 && !depends.is_empty() {
@@ -121,6 +119,7 @@ pub struct Listed {
     pub owner: String,
     /// Its author asks modpacks to leave it out.
     pub no_packs: bool,
+    pub adult: bool,
     pub ids: Vec<String>,
     /// The catalog's kind word of an id that is not a Kiln mod.
     pub kinds: BTreeMap<String, String>,
@@ -211,6 +210,9 @@ impl World {
             let mut listed = json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta});
             if l.no_packs {
                 listed["packs"] = "none".into();
+            }
+            if l.adult {
+                listed["adult"] = true.into();
             }
             (p.clone(), listed)
         }).collect();
@@ -306,7 +308,7 @@ impl World {
     }
 
     fn api(&self, path: &str, body: Value) {
-        self.b.site.put(&format!("{FROSTDEV}{path}"), ok(body.to_string().into_bytes()));
+        self.b.site.put(&format!("{NEXUS}{path}"), ok(body.to_string().into_bytes()));
     }
 
     /// The project's page, as the API answers it.

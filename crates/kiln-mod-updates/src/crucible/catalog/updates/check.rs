@@ -84,7 +84,7 @@ fn question(t: &Target, receipts: &ReceiptFile, feed: &Feed) -> std::result::Res
             _ => None,
         },
     };
-    Ok(found.map(|(project, file)| Question { library_ref: r.clone(), name: t.name.clone(), project: project.p.clone(), owner: project.o.clone(), file }))
+    Ok(found.map(|(project, file)| Question { library_ref: r.clone(), name: t.name.clone(), project: project.p.clone(), owner: project.o.clone(), adult: project.adult, file }))
 }
 
 impl Site<'_> {

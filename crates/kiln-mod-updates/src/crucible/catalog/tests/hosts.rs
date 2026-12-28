@@ -15,7 +15,7 @@ fn project_url(base: &str) -> String {
 fn bench(name: &str) -> Bench {
     let b = Bench::new(name);
     b.open_site();
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         b.site.put(&project_url(base), ok(fixture("project.json")));
     }
     b
@@ -39,85 +39,81 @@ fn index_with_change(change: impl Fn(&mut serde_json::Value)) -> Answer {
 fn the_first_host_serves_and_the_second_is_not_asked() {
     let b = bench("first-host");
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/"), project_url(FROSTDEV)]);
+    assert_eq!(b.site.urls(), [format!("{NEXUS}/"), project_url(NEXUS)]);
 }
 
 #[test]
 fn after_a_network_failure_or_a_5xx_the_second_host_is_asked() {
     let b = bench("failover-down");
-    b.site.set_down("frostdev.io", true);
+    b.site.set_down("kiln.nexus", true);
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-    assert_eq!(b.site.asked(&project_url(NEXUS)), 1);
+    assert_eq!(b.site.asked(&project_url(FROSTDEV)), 1);
 
     // the page itself fails on the first host, whose index is fine
     for answer in [status(500), status(502), Answer::Down, Answer::Slow] {
         let b = bench("failover-page");
-        b.site.put(&project_url(FROSTDEV), answer);
+        b.site.put(&project_url(NEXUS), answer);
         assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-        assert_eq!(b.site.asked(&project_url(NEXUS)), 1);
+        assert_eq!(b.site.asked(&project_url(FROSTDEV)), 1);
     }
 
     // and the index does
     for answer in [status(500), Answer::Slow] {
         let b = bench("failover-index");
-        b.site.put(&format!("{FROSTDEV}/"), answer);
+        b.site.put(&format!("{NEXUS}/"), answer);
         assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-        assert_eq!(b.site.asked(&project_url(FROSTDEV)), 0);
+        assert_eq!(b.site.asked(&project_url(NEXUS)), 0);
     }
 }
 
+/// Only a host that cannot be reached or fails sends the client on: what kiln.nexus itself says is the site's word.
 #[test]
-fn a_host_without_mods_is_skipped() {
+fn what_kiln_nexus_says_is_not_asked_of_the_other_host() {
     let packs_only = || index_with_change(|ix| ix["features"] = serde_json::json!(["packs", "blueprints"]));
-    for answer in [packs_only(), status(404)] {
+    for (answer, said) in [(packs_only(), Unavailable::NoCatalog), (status(404), Unavailable::NoCatalog), (ok("<html>sign in</html>"), Unavailable::BadAnswer)] {
         let b = bench("no-mods");
-        b.site.put(&format!("{FROSTDEV}/"), answer);
-        assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-        assert_eq!(b.site.asked(&project_url(FROSTDEV)), 0);
-        assert_eq!(b.site.asked(&project_url(NEXUS)), 1);
+        b.site.put(&format!("{NEXUS}/"), answer);
+        assert_eq!(title(&b), Err(unavailable(said.clone())));
+        assert_eq!(index(&b).unwrap_err(), unavailable(said));
+        assert!(b.site.urls().iter().all(|u| *u == format!("{NEXUS}/")), "{:?}", b.site.urls());
     }
-    let b = bench("no-mods-anywhere");
-    b.site.put(&format!("{FROSTDEV}/"), packs_only());
-    b.site.put(&format!("{NEXUS}/"), status(404));
-    assert_eq!(title(&b), Err(unavailable(Unavailable::NoCatalog)));
-    assert_eq!(index(&b).unwrap_err(), unavailable(Unavailable::NoCatalog));
+    // out of reach, and the other host has no catalog: the reason is the first one's
+    let b = bench("no-mods-elsewhere");
+    b.site.set_down("kiln.nexus", true);
+    b.site.put(&format!("{FROSTDEV}/"), status(404));
+    assert_eq!(title(&b), Err(unavailable(Unavailable::Offline)));
 }
 
 #[test]
 fn a_refusal_means_couldnt_check_and_is_not_taken_to_the_other_host() {
     for code in [401, 403] {
         let b = bench("refused");
-        b.site.put(&format!("{FROSTDEV}/"), status(code));
+        b.site.put(&format!("{NEXUS}/"), status(code));
         assert_eq!(title(&b), Err(unavailable(Unavailable::Closed(code))));
-        assert_eq!(b.site.urls(), [format!("{FROSTDEV}/")]);
+        assert_eq!(b.site.urls(), [format!("{NEXUS}/")]);
     }
     // an index that is "gone" says nothing about the mod
     let b = Bench::new("index-gone");
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         b.site.put(&format!("{base}/"), status(410));
     }
     assert_eq!(title(&b), Err(unavailable(Unavailable::BadAnswer)));
-    // the site before its opening: nothing at frostdev.io, a sign-in at kiln.nexus
-    let b = bench("closed");
-    b.site.put(&format!("{FROSTDEV}/"), status(404));
-    b.site.put(&format!("{NEXUS}/"), status(401));
-    assert_eq!(title(&b), Err(unavailable(Unavailable::Closed(401))));
 }
 
 #[test]
 fn a_project_that_is_not_there_is_not_found_and_a_taken_down_one_is_gone() {
     for (code, failure) in [(404, Failure::NotFound), (410, Failure::Gone)] {
         let b = bench("missing");
-        b.site.put(&project_url(FROSTDEV), status(code));
+        b.site.put(&project_url(NEXUS), status(code));
         assert_eq!(title(&b), Err(failure));
-        assert_eq!(b.site.asked(&project_url(NEXUS)), 0);
+        assert_eq!(b.site.asked(&project_url(FROSTDEV)), 0);
     }
 }
 
 #[test]
 fn an_index_is_kept_for_5_minutes_and_then_asked_for_again() {
     let b = bench("index-kept");
-    let address = format!("{FROSTDEV}/");
+    let address = format!("{NEXUS}/");
     index(&b).unwrap();
     b.advance(4 * MINUTE);
     index(&b).unwrap();
@@ -146,7 +142,7 @@ fn an_index_with_an_address_elsewhere_is_not_used() {
     for change in elsewhere {
         let b = Bench::new("index-elsewhere");
         b.open_site();
-        for base in [FROSTDEV, NEXUS] {
+        for base in [NEXUS, FROSTDEV] {
             b.site.put(&format!("{base}/"), index_with_change(change));
         }
         assert_eq!(index(&b).unwrap_err(), unavailable(Unavailable::BadAnswer));
@@ -155,14 +151,13 @@ fn an_index_with_an_address_elsewhere_is_not_used() {
     let b = bench("index-last-good");
     let good = index(&b).unwrap();
     b.advance(6 * MINUTE);
-    b.site.put(&format!("{FROSTDEV}/"), index_with_change(elsewhere[0]));
+    b.site.put(&format!("{NEXUS}/"), index_with_change(elsewhere[0]));
     assert_eq!(index(&b).unwrap(), good);
 }
 
 #[test]
 fn the_contract_index_of_the_closed_site_names_addresses_on_kiln_nexus() {
     let b = Bench::new("index-closed");
-    b.site.put(&format!("{FROSTDEV}/"), status(404));
     b.site.put(&format!("{NEXUS}/"), ok(fixture("index-closed.json")));
     assert_eq!(index(&b).unwrap().feed, format!("{NEXUS}/feed"));
 }
@@ -172,15 +167,15 @@ fn an_older_kiln_than_the_index_asks_for_is_told_to_update() {
     let b = bench("min-client");
     let old = b.client().with_version_for_tests("0.2.0-dev.33.1");
     assert_eq!(old.project(PROJECT).unwrap_err(), Failure::UpdateKiln { min: "0.2.0-dev.33.18".into() });
-    assert_eq!(b.site.urls(), [format!("{FROSTDEV}/")]);
+    assert_eq!(b.site.urls(), [format!("{NEXUS}/")]);
 }
 
 #[test]
 fn a_429_is_obeyed_for_the_time_it_names() {
     let b = bench("retry-after");
-    b.site.first(&project_url(FROSTDEV), with_header(429, "Retry-After", "120", ""));
+    b.site.first(&project_url(NEXUS), with_header(429, "Retry-After", "120", ""));
     assert_eq!(title(&b), Err(unavailable(Unavailable::Wait(120))));
-    assert_eq!(b.site.asked(&project_url(NEXUS)), 0, "the other host is the same service");
+    assert_eq!(b.site.asked(&project_url(FROSTDEV)), 0, "the other host is the same service");
     b.site.forget();
     // a new client of the same data folder remembers it
     b.advance(30 * 1000);
@@ -193,23 +188,23 @@ fn a_429_is_obeyed_for_the_time_it_names() {
 #[test]
 fn a_wait_is_at_most_an_hour_and_a_503_wait_sends_the_client_to_the_other_host() {
     let b = bench("retry-long");
-    b.site.first(&project_url(FROSTDEV), with_header(429, "Retry-After", "86400", ""));
+    b.site.first(&project_url(NEXUS), with_header(429, "Retry-After", "86400", ""));
     assert_eq!(title(&b), Err(unavailable(Unavailable::Wait(3600))));
 
     // the time in the body when there is no header
     let b = bench("retry-body");
-    b.site.first(&project_url(FROSTDEV), with_header(429, "Content-Type", "application/json", r#"{"error":"slow-down","retryAfter":40}"#));
+    b.site.first(&project_url(NEXUS), with_header(429, "Content-Type", "application/json", r#"{"error":"slow-down","retryAfter":40}"#));
     assert_eq!(title(&b), Err(unavailable(Unavailable::Wait(40))));
 
     let b = bench("retry-503");
-    b.site.first(&project_url(FROSTDEV), with_header(503, "Retry-After", "600", ""));
+    b.site.first(&project_url(NEXUS), with_header(503, "Retry-After", "600", ""));
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
     b.site.forget();
     b.advance(2 * MINUTE);
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-    assert!(b.site.urls().iter().all(|u| u.starts_with(NEXUS)), "frostdev.io is left alone: {:?}", b.site.urls());
+    assert!(b.site.urls().iter().all(|u| u.starts_with(FROSTDEV)), "kiln.nexus is left alone: {:?}", b.site.urls());
     // both hosts busy
-    b.site.first(&project_url(NEXUS), with_header(503, "Retry-After", "60", ""));
+    b.site.first(&project_url(FROSTDEV), with_header(503, "Retry-After", "60", ""));
     b.advance(2 * MINUTE);
     assert_eq!(title(&b), Err(unavailable(Unavailable::Server(503))));
 }
@@ -219,7 +214,7 @@ fn a_request_waits_at_most_10_seconds() {
     // the transport made with it is bounded as a whole (crate::net's own tests)
     assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(10));
     let b = bench("slow");
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         b.site.put(&format!("{base}/"), Answer::Slow);
     }
     assert_eq!(title(&b), Err(unavailable(Unavailable::Offline)));
@@ -247,15 +242,15 @@ fn a_hostile_answer_is_refused() {
     ];
     for answer in hostile {
         let b = bench("hostile");
-        b.site.put(&project_url(FROSTDEV), answer);
+        b.site.put(&project_url(NEXUS), answer);
         assert_eq!(title(&b), Err(unavailable(Unavailable::BadAnswer)));
     }
     let b = bench("hostile-index");
-    for base in [FROSTDEV, NEXUS] {
+    for base in [NEXUS, FROSTDEV] {
         b.site.put(&format!("{base}/"), ok(deep.clone()));
     }
     assert_eq!(title(&b), Err(unavailable(Unavailable::BadAnswer)));
-    b.site.put(&format!("{FROSTDEV}/"), ok(vec![b' '; 70 * 1024]));
+    b.site.put(&format!("{NEXUS}/"), ok(vec![b' '; 70 * 1024]));
     assert_eq!(title(&b), Err(unavailable(Unavailable::BadAnswer)));
 }
 
@@ -265,18 +260,18 @@ fn an_answer_is_kept_for_a_minute_and_a_broken_one_thrown_away() {
     title(&b).unwrap();
     b.advance(30 * 1000);
     title(&b).unwrap();
-    assert_eq!(b.site.asked(&project_url(FROSTDEV)), 1);
+    assert_eq!(b.site.asked(&project_url(NEXUS)), 1);
     let kept: Vec<_> = std::fs::read_dir(b.cache("answers")).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(kept.len(), 1);
     std::fs::write(&kept[0], "{\"fetched\":").unwrap();
     assert_eq!(title(&b).unwrap(), "Steady Lanterns");
-    assert_eq!(b.site.asked(&project_url(FROSTDEV)), 2);
+    assert_eq!(b.site.asked(&project_url(NEXUS)), 2);
 }
 
 #[test]
 fn a_project_is_asked_for_by_its_address() {
     let b = bench("link");
-    let slug = format!("{FROSTDEV}/projects/steady-lanterns");
+    let slug = format!("{NEXUS}/projects/steady-lanterns");
     b.site.put(&slug, ok(fixture("project.json")));
     assert_eq!(b.client().project("Steady-Lanterns").unwrap().id, PROJECT);
     b.site.forget();
@@ -314,7 +309,7 @@ fn a_picture_comes_only_from_the_file_host_and_matches_its_name() {
 
 #[test]
 fn the_install_count_is_anonymous_and_obeys_the_setting() {
-    let url = format!("{FROSTDEV}/mod-versions/{RECORD}/installed");
+    let url = format!("{NEXUS}/mod-versions/{RECORD}/installed");
     let b = bench("count");
     b.site.put(&url, status(204));
     b.client().count_install(RECORD, false);
@@ -325,12 +320,12 @@ fn the_install_count_is_anonymous_and_obeys_the_setting() {
     let sent = b.site.seen().into_iter().find(|s| s.url == url).unwrap();
     assert_eq!((sent.method, sent.body_len), (Method::Post, 0));
     assert_eq!(sent.headers, [("User-Agent".to_string(), "Kiln/0.2.0-dev.33.26 (launcher)".to_string())]);
-    assert_eq!(b.site.asked(&format!("{NEXUS}/mod-versions/{RECORD}/installed")), 0);
+    assert_eq!(b.site.asked(&format!("{FROSTDEV}/mod-versions/{RECORD}/installed")), 0);
 
     // the first host out of reach or failing: the other one counts it, once
     for answer in [Answer::Down, status(502)] {
         let b = bench("count-failover");
-        let second = format!("{NEXUS}/mod-versions/{RECORD}/installed");
+        let second = format!("{FROSTDEV}/mod-versions/{RECORD}/installed");
         b.site.put(&url, answer);
         b.site.put(&second, status(204));
         b.client().count_install(RECORD, true);

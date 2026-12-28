@@ -218,6 +218,11 @@ impl Found {
         }
     }
 
+    /// The mods of its file, the main one first.
+    pub fn mods(&self) -> Vec<(ModKind, String)> {
+        mods_of(&self.record)
+    }
+
     pub(super) fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
     }
@@ -427,12 +432,17 @@ impl Copies<'_> {
     }
 
     pub fn came_from(&self, r: &LibraryRef) -> From {
-        let provider = self.receipts.receipt(r).map(|x| x.provider);
-        match (provider, self.receipts.source(r.kind, &r.id).map(|s| s.identity.provider)) {
-            (Some(ReceiptProvider::Github), _) | (_, Some(Provider::Github)) => From::Github,
-            (Some(ReceiptProvider::Nexus), _) | (_, Some(Provider::Nexus)) => From::Nexus,
-            _ => From::File,
-        }
+        came_from(self.receipts, r)
+    }
+}
+
+/// Where a copy that is not a project's own came from.
+pub(super) fn came_from(receipts: &ReceiptFile, r: &LibraryRef) -> From {
+    let provider = receipts.receipt(r).map(|x| x.provider);
+    match (provider, receipts.source(r.kind, &r.id).map(|s| s.identity.provider)) {
+        (Some(ReceiptProvider::Github), _) | (_, Some(Provider::Github)) => From::Github,
+        (Some(ReceiptProvider::Nexus), _) | (_, Some(Provider::Nexus)) => From::Nexus,
+        _ => From::File,
     }
 }
 

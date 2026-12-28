@@ -171,6 +171,18 @@ impl Site<'_> {
             || crate::library::path_of(self.client.dirs, r).is_ok_and(|folder| crate::updates::coordinator::authored(r.kind, &folder).is_some())
     }
 
+    /// Whether the version `mv` of `project`, whose file is `sha`, brought all of `copies` that anything is known of.
+    pub(super) fn brought_by(&self, project: &str, mv: &str, sha: Option<&str>, copies: &[&LibraryRef]) -> bool {
+        let (ledger, receipts) = (self.ledger(), self.receipts().ok());
+        let is = |r: &LibraryRef| match ledger.of(r).filter(|c| c.project == project) {
+            Some(copy) => Some(copy.is(mv)),
+            // the same file from elsewhere
+            None => receipts.as_ref().and_then(|x| x.receipt(r)).and_then(|x| x.artifact_sha256.as_deref()).filter(|had| Some(*had) == sha).map(|_| true),
+        };
+        let known: Vec<bool> = copies.iter().filter_map(|r| is(r)).collect();
+        !known.is_empty() && known.into_iter().all(|x| x)
+    }
+
     /// Whether the copy in `r` came from `project`, as Kiln saw. None: nothing says.
     pub(in crate::crucible::catalog) fn same_source(&self, r: &LibraryRef, project: &str) -> Option<bool> {
         match self.ledger().of(r) {
@@ -407,15 +419,7 @@ impl SiteSteps for Site<'_> {
 
     fn brought(&self, s: &ModUpdateStatus, copies: &[&LibraryRef]) -> bool {
         let Some((project, mv)) = offered(s) else { return false };
-        let sha = s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref());
-        let (ledger, receipts) = (self.ledger(), self.receipts().ok());
-        let is = |r: &LibraryRef| match ledger.of(r).filter(|c| c.project == project) {
-            Some(copy) => Some(copy.is(mv)),
-            // the same file from elsewhere
-            None => receipts.as_ref().and_then(|x| x.receipt(r)).and_then(|x| x.artifact_sha256.as_deref()).filter(|had| Some(*had) == sha).map(|_| true),
-        };
-        let known: Vec<bool> = copies.iter().filter_map(|r| is(r)).collect();
-        !known.is_empty() && known.into_iter().all(|x| x)
+        self.brought_by(project, mv, s.candidate_identity.as_ref().and_then(|c| c.artifact_sha256.as_deref()), copies)
     }
 
     fn taken_back(&self, r: &LibraryRef) -> bool {

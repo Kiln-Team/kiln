@@ -19,9 +19,9 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
-pub(super) use imp::{for_preview, install_linked, running_or_starting, say_kiln, with_ctx};
+pub(super) use imp::{bring, for_preview, install_linked, kiln_for, running_or_starting, say_kiln, with_ctx};
 #[cfg(test)]
-pub(super) use imp::{bring, by_itself};
+pub(super) use imp::by_itself;
 /// Tauri command names implemented by this module.
 pub(crate) const COMMANDS: &[&str] = &[
     "mod_updates_rows",
@@ -229,6 +229,13 @@ mod imp {
             let from = kiln_from(api, range, &own, newer.as_ref());
             item["kiln"] = from.map_or(Value::Null, Value::from);
         }
+    }
+
+    /// Where a Kiln with the mod API `api` can be had, as [`say_kiln`] says it.
+    pub(crate) fn kiln_for(api: &str) -> Option<&'static str> {
+        let offered = crate::launcher().self_update.and_then(|u| u.offered());
+        let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
+        kiln_from(Some(api), None, &Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) }, newer.as_ref())
     }
 
     /// The statuses of the last check, without a request to any source.

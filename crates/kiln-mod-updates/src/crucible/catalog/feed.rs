@@ -60,6 +60,9 @@ pub struct FeedProject {
     /// knows: an older list has none, and a value that cannot be read never makes the list unreadable.
     #[serde(rename = "packs", default, deserialize_with = "no_packs")]
     pub no_packs: bool,
+    /// The Adult label. Without the word, or with any other value, nobody knows: as `packs`.
+    #[serde(default, deserialize_with = "is_true")]
+    pub adult: bool,
     #[serde(deserialize_with = "required")]
     pub release: Option<FeedEntry>,
     #[serde(deserialize_with = "required")]
@@ -68,6 +71,10 @@ pub struct FeedProject {
 
 fn no_packs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d).is_ok_and(|v| v.as_str() == Some("none")))
+}
+
+fn is_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d).is_ok_and(|v| v == true))
 }
 
 /// An owner mark; an empty one is none.
@@ -337,8 +344,10 @@ struct State {
     /// The highest `seq` accepted, with its `generated`; 0 before the first.
     seq: u64,
     generated: i64,
-    /// The `ETag` of the kept bytes.
+    /// The `ETag` of the kept bytes, and the address that gave it: it goes back only there.
     etag: Option<String>,
+    #[serde(default)]
+    from: String,
     /// When a check last passed.
     checked: i64,
     /// When the site last answered a request for the feed, and how that ended if it did not pass.
@@ -465,7 +474,7 @@ impl Client<'_> {
             }
         }
         let (_, index) = self.index_with("feed")?;
-        let etag = st.etag.clone().filter(|t| kept.is_some() && is_etag(t));
+        let etag = st.etag.clone().filter(|t| kept.is_some() && st.from == index.feed && is_etag(t));
         let mut req = Request::get(&index.feed).header("Accept", "application/json").max_response(MAX_FEED);
         if let Some(tag) = &etag {
             req = req.header("If-None-Match", tag);
@@ -487,6 +496,7 @@ impl Client<'_> {
                 st.seq = next.head.seq();
                 st.generated = next.head.generated();
                 st.etag = tag;
+                st.from = index.feed.clone();
                 Ok(next)
             }
             304 => {
@@ -588,7 +598,7 @@ fn not_served(f: Failure) -> Failure {
 }
 
 /// An `ETag` as HTTP writes one: quoted, printable, short. Anything else is not sent back.
-fn is_etag(tag: &str) -> bool {
+pub(super) fn is_etag(tag: &str) -> bool {
     let quoted = tag.strip_prefix("W/").unwrap_or(tag);
     (2..=200).contains(&quoted.len()) && quoted.starts_with('"') && quoted.ends_with('"') && tag.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }
