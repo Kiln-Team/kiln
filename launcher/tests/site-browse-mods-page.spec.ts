@@ -12,8 +12,9 @@ for (const look of ["new", "classic"] as const) {
     const menu = page.getByTestId("mods-add-menu");
     await expect(menu.getByRole("menuitem")).toContainText(["Browse mods", "Add from a file"]);
     await expect(menu.getByTestId("mods-add-browse")).toBeFocused();
-    // The mods list may restore its scroll position while this menu is open.
+    // Either the mods list or the launcher frame may finish scrolling after the menu opens.
     await page.locator(".k-mod").first().dispatchEvent("scroll");
+    await page.locator(".k-app").dispatchEvent("scroll");
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

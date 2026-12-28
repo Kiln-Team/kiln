@@ -17,15 +17,25 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = list.current;
-    const r = button.current?.getBoundingClientRect();
-    if (!open || !el || !r) return;
-    const below = window.innerHeight - r.bottom - 14;
-    const above = r.top - 14;
-    const up = el.scrollHeight > below && above > below;
-    const wide = Math.min(Math.max(r.width, 240), window.innerWidth - 16);
-    const left = Math.max(8, Math.min(align === "right" ? r.right - Math.max(el.offsetWidth, wide) : r.left, window.innerWidth - Math.max(el.offsetWidth, wide) - 8));
-    setPlace({ left, minWidth: wide, maxHeight: Math.max(160, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+    const anchor = button.current;
+    if (!open || !el || !anchor) return;
+    // Play may still be settling into place when Add opens. Keep the menu with its button,
+    // including when the shell restores a scroll position just after focus moved to the menu.
+    const position = (event?: Event) => {
+      if (event && (!(event.target instanceof Node) || !event.target.contains(anchor))) return;
+      const r = anchor.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight) { setOpen(false); return; }
+      const below = window.innerHeight - r.bottom - 14;
+      const above = r.top - 14;
+      const up = el.scrollHeight > below && above > below;
+      const wide = Math.min(Math.max(r.width, 240), window.innerWidth - 16);
+      const left = Math.max(8, Math.min(align === "right" ? r.right - Math.max(el.offsetWidth, wide) : r.left, window.innerWidth - Math.max(el.offsetWidth, wide) - 8));
+      setPlace({ left, minWidth: wide, maxHeight: Math.max(160, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+    };
+    position();
+    document.addEventListener("scroll", position, true);
     (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>(".k-menu-item:not(:disabled)"))?.focus({ preventScroll: true });
+    return () => document.removeEventListener("scroll", position, true);
   }, [open, align]);
   useEffect(() => {
     if (!open) return;
@@ -40,17 +50,12 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
       button.current?.focus();
     };
     const gone = () => setOpen(false);
-    // A list beside the button can restore its position while a page opens. Only scrolling
-    // an ancestor of the anchor moves the menu away from it.
-    const scrolled = (e: Event) => { if (e.target instanceof Node && e.target.contains(button.current)) setOpen(false); };
     document.addEventListener("mousedown", away);
     window.addEventListener("keydown", key, true);
-    document.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", gone);
     return () => {
       document.removeEventListener("mousedown", away);
       window.removeEventListener("keydown", key, true);
-      document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", gone);
     };
   }, [open]);
