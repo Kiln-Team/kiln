@@ -3,9 +3,9 @@
   "row": {
     "harmful": "有害の可能性あり",
     "pulled": "kiln.nexus で取り下げ",
-    "newOwner": "kiln.nexus の所有者が変更",
+    "newOwner": "kiln.nexus で持ち主が変更",
     "gone": "kiln.nexus で公開終了",
-    "outdated": "新しい Kiln の確認で不合格"
+    "outdated": "新しい Kiln での確認に不合格"
   },
   "note": {
     "harmful": "{name} {version} は有害な可能性があるため、kiln.nexus が取り下げました。",
@@ -24,7 +24,7 @@
   },
   "match": {
     "strip": {
-      "other": "{count} 件のモッドが kiln.nexus のものと一致しそうです。"
+      "other": "{count} 個のモッドが kiln.nexus のものと一致しそうです。"
     },
     "open": "確認",
     "title": "kiln.nexus のモッド",
@@ -36,14 +36,14 @@
     "later": "あとで",
     "failed": "回答を保存できませんでした",
     "deck": {
-      "other": "kiln.nexus のモッドかも: {count} 件"
+      "other": "kiln.nexus のモッドかも: {count} 個"
     },
-    "privacy": "更新の確認で、あなたのモッドが私たちに伝わることはありません。ランチャーは公開リストを 1 つダウンロードするだけです。"
+    "privacy": "更新を確認しても、どのモッドを持っているかが私たちに伝わることはありません。ランチャーは公開リストを 1 つダウンロードするだけです。"
   },
   "choice": {
-    "both": "{name} のモッド 2 件とも適用されます。",
+    "both": "この選択は {name} のモッド 2 個の両方に適用されます。",
     "together": {
-      "other": "{name} のモッド {count} 件すべてに適用されます。"
+      "other": "この選択は {name} のモッド {count} 個すべてに適用されます。"
     }
   },
   "owner": {
@@ -76,13 +76,13 @@
   },
   "install": {
     "title": "kiln.nexus からインストール",
-    "looking": "この MOD を調べています…",
+    "looking": "このモッドを調べています…",
     "notFound": "Kiln では見つかりません。リンクが古い可能性があります。",
-    "unchecked": "この MOD を確認できませんでした。何もインストールされていません。",
+    "unchecked": "このモッドを確認できませんでした。何もインストールされていません。",
     "tooOld": "このリンクには新しい Kiln が必要です。先に Kiln を更新してください。",
     "changed": "その間に内容が変わりました。まだ何もインストールされていません。",
     "onHold": "確認中のため保留されています。",
-    "takenDown": "削除されました。",
+    "takenDown": "取り下げられました。",
     "withdrawn": "作者がこのバージョンを取り下げました。",
     "newest": "最新版を表示",
     "anyway": "それでもインストール",
@@ -118,18 +118,18 @@
       "github": "GitHub から入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
       "nexus": "Nexus Mods から入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
       "file": "ファイルから入れたものを置き換えます。以後の更新は kiln.nexus から届きます。",
-      "pack": "この MOD は {pack} に含まれ、そこから更新されます。",
+      "pack": "このモッドは {pack} に含まれ、そこから更新されます。",
       "kiln": "Kiln {need} が必要です。このゲームは {has} です。",
       "kilnServer": "Kiln {need} が必要です。このサーバーは {has} です。",
       "newerKiln": "新しい Kiln が必要です。このゲームは {has} です。",
       "newerKilnServer": "新しい Kiln が必要です。このサーバーは {has} です。",
-      "olderKiln": "古い Kiln 向けの MOD です。Kiln {has} では読み込まれません。",
+      "olderKiln": "古い Kiln 向けのモッドです。Kiln {has} では読み込まれません。",
       "noKiln": "先に Kiln をインストールしてください。",
       "noKilnServer": "このサーバーには Kiln がありません。"
     },
     "newOwner": "公開者が変わりました。信頼できる場合のみ進めてください。",
     "brings": {
-      "other": "{count} 個の MOD が入っています:"
+      "other": "{count} 個のモッドが入っています:"
     },
     "side": {
       "both": "ゲームとサーバー",
@@ -141,9 +141,9 @@
     "leaves": "含まれなくなったためプロファイルから外れます: {names}",
     "leavesServer": "含まれなくなったためサーバーから外れます: {names}",
     "players": "参加するプレイヤーにも必要になる場合があります: {names}",
-    "gameOnly": "この MOD はゲームでのみ動くため、サーバーには入れられません。",
+    "gameOnly": "このモッドはゲームでのみ動くため、サーバーには入れられません。",
     "install": "インストール",
-    "addMine": "マイ MOD に追加",
+    "addMine": "マイモッドに追加",
     "addServer": "サーバーに追加",
     "show": "表示する",
     "openPack": "パックを開く",
@@ -213,7 +213,7 @@
       "missing": "そこでは入手できません",
       "unpublished": "まだ公開されていません",
       "withdrawn": "作者が取り下げました",
-      "pulled": "削除されました",
+      "pulled": "取り下げられました",
       "none": "作者はパックに含めないよう求めています",
       "mismatch": "そこのファイルはこれと違います",
       "carry": "代わりにページをリンクしてください",
@@ -225,7 +225,7 @@
     "down": "{name} {version} は取り下げられたため、Kiln はサーバーに入れません。何も変更していません。"
   },
   "settings": {
-    "statsHint": "Crucible は各パックと各 Mod のインストール数を日ごとに数えます。あなたに関する情報は送信されません。"
+    "statsHint": "Crucible は各パックと各モッドのインストール数を日ごとに数えます。あなたに関する情報は送信されません。"
   },
   "browse": {
     "title": "探す",
@@ -321,7 +321,7 @@
       },
       "gone": {
         "title": "これは取り下げられました",
-        "text": "kiln.nexus ではもう公開されていません。すでにお持ちの場合は、そのままモッドに残ります。"
+        "text": "kiln.nexus ではもう公開されていません。すでにお持ちの場合は、そのままマイモッドに残ります。"
       }
     },
     "adult": {
@@ -508,7 +508,7 @@
       "search": "検索",
       "open": "開く",
       "keyboard": "Steam + X でキーボードが開きます。",
-      "andStay": "インストールしてそのままにする"
+      "andStay": "インストールして固定"
     },
     "mine": {
       "sign": "kiln.nexus から",
