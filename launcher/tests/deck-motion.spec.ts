@@ -134,7 +134,9 @@ test.describe("the focus ring", () => {
       .filter((m) => Math.abs(Number(m[1]) - home.left) < 2 && Math.abs(Number(m[2]) - home.top) < 2);
     expect(across).toEqual([]);
 
-    // within Mods it travels again, and follows a right-stick scroll at once
+    // within Mods (the next tab) it travels again, and follows a right-stick scroll at once
+    await pad(page, "rb");
+    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
     await expect(page.locator('[data-deck-id^="mod-"]').first()).toBeEnabled(); // there is a list to travel in
     const n = (await anims(page, "deck-ring")).length;
     await pad(page, "down");

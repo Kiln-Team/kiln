@@ -206,7 +206,8 @@ async function playAt(page: Page, width: number) {
 
 test("the last link back takes the More button's room when the menu holds nothing else (Sol 12-02)", async ({ page }) => {
   // an empty library, no mods found, no mod sets to restore: the More menu holds only links, so with all of them on the
-  // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478.
+  // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478;
+  // called Nexus Mods the link is some 35 px longer: from 1140 wide on.
   await page.addInitScript(() => {
     const found = { gameId: "", profileId: "", kilnInstalled: true, mods: [], loaders: [], unreadable: [], truncated: false };
     (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = {
@@ -255,7 +256,7 @@ test("the last link back takes the More button's room when the menu holds nothin
   // Catalog back, the button gone: its ember sets off from where the button was, and the link is never unseen with
   // nothing drawn (toBeVisible takes opacity 0 for seen)
   await watchBar(page);
-  await page.setViewportSize({ width: 1060, height: 800 });
+  await page.setViewportSize({ width: 1140, height: 800 });
   await expect(button).toHaveCount(0);
   await page.waitForTimeout(1_000);
   const back = (await frames(page)).filter((f) => f.links.catalog);
@@ -266,7 +267,7 @@ test("the last link back takes the More button's room when the menu holds nothin
   expect(blank.length, "unseen with nothing drawn").toBeLessThanOrEqual(2);
   expect(back.filter((f) => f.links.catalog.opacity === 0 && f.fx.ink > 0).length, "the flight out of where the button was").toBeGreaterThan(blank.length);
   expect(back.at(-1)!.links.catalog).toEqual({ opacity: 1, style: "" });
-  for (const width of [1060, 1080, 1100]) {
+  for (const width of [1140, 1160, 1180]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(bar(page).getByRole("link", { name: "Nexus Mods", exact: true }), `${width}`).toBeVisible();
     await expect(button, `${width}`).toHaveCount(0);
