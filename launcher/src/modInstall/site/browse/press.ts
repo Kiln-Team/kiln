@@ -12,7 +12,7 @@ import { serverProfile, type Outcome } from "../../api";
 import { refresh, sayResult, sayUpdated, sayWaiting } from "../../flows";
 import { sayStaged } from "../../onServer";
 import { added, useInstallStore } from "../install";
-import { stayOn } from "../stay";
+import { stayAfterAdd, stayOn } from "../stay";
 import { siteT } from "../words";
 import * as api from "./api";
 import { bk, type Bytes, type InstallResult, type Mark, type Target } from "./api";
@@ -76,7 +76,7 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
       const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => false);
       if (await addToServer({ id: target.id, name: place.name, qc, running }, result.refs)) {
         await added(result.token, target.id).catch(() => {});
-        if (older?.stay) await stayOn(qc, result.refs[0], mod.title, older.version);
+        if (older?.stay) await stayAfterAdd(qc, target.id, result.refs[0], mod.title, older.version);
       }
       await refresh(qc, profile).catch(() => {});
     };

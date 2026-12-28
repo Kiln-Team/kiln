@@ -23,7 +23,7 @@ import {
   clearedFilters, modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
   useAutoMore, useMore, usePlaces, useVersion, useVersions, type Place, type Places, type Said,
 } from "./state";
-import { troubleWords } from "./Trouble";
+import { troubleWords, useLeft } from "./Trouble";
 import "./style.css";
 
 type T = ReturnType<typeof useSiteT>;
@@ -31,18 +31,19 @@ type T = ReturnType<typeof useSiteT>;
 /** What happened, and Try again: in place of a list or a page. */
 function Failed({ trouble, busy, retry }: { trouble: NonNullable<ReturnType<typeof troubleOf>>; busy: boolean; retry: () => void }) {
   const st = useSiteT();
-  const { title, text } = troubleWords(trouble);
+  const left = useLeft(trouble);
+  const { title, text } = troubleWords(trouble, left);
   const gone = ["not-found", "gone", "update-kiln"].includes(trouble.why);
   const box = useRef<HTMLDivElement>(null);
   // it comes when the screen has long given its first button the cursor: that goes to Try again, unless a dialog is open
   useEffect(() => {
     const again = box.current?.querySelector<HTMLElement>("button:not(:disabled)");
     if (again && !again.closest("[inert]")) focusEl(again);
-  }, []);
+  }, [left > 0]);
   return (
     <div ref={box} className="deck-bw-state" role="status" data-testid="browse-trouble" data-why={trouble.why}>
       <h2>{title}</h2><p className="deck-note">{text}</p>
-      {!gone && <DeckButton id="bw-again" primary autoFocus disabled={busy} onClick={retry}>{st("browse.trouble.again")}</DeckButton>}
+      {!gone && <DeckButton id="bw-again" primary autoFocus disabled={busy || left > 0} onClick={retry}>{st("browse.trouble.again")}</DeckButton>}
     </div>
   );
 }

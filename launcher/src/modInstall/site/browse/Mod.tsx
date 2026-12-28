@@ -136,7 +136,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const st = useSiteT();
   const target = places.now?.target ?? null;
   const q = useVersions(mod.id, target, places.gameId, !places.loading);
-  const more = useMore(bk.versions(mod.id, places.now?.target ?? null), q);
+  const more = useMore(bk.versions(mod.id, target), q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const trouble = troubleOf(q);

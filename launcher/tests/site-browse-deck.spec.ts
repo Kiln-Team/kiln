@@ -184,3 +184,13 @@ test("a mod from the site leads from the Deck's Mods list to its page and its ve
   await id(page, "mi-versions").click();
   await expect(id(page, "bw-tab-versions")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("the Deck also respects the site's wait before retrying", async ({ page }) => {
+  await deck(page, "/deck/browse", { off: "wait", retryAfter: 3 });
+  const retry = id(page, "bw-again");
+  await expect(retry).toBeDisabled();
+  await press(page, "a");
+  await expect(retry).toBeEnabled();
+  expect(await calls(page, "mod_browse_open")).toHaveLength(1);
+  await expect(retry).toBeFocused();
+});

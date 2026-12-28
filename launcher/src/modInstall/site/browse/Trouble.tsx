@@ -20,7 +20,7 @@ export function troubleWords(x: Trouble, left = x.retryAfter ?? 0): { title: str
 }
 
 /** Seconds until the site may be asked again. */
-function useLeft(x: Trouble | null) {
+export function useLeft(x: Trouble | null) {
   const [until, setUntil] = useState(() => Date.now() + (x?.retryAfter ?? 0) * 1000);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { setUntil(Date.now() + (x?.retryAfter ?? 0) * 1000); setNow(Date.now()); }, [x]);

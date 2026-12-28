@@ -26,7 +26,7 @@ async function quiet(page: Page) {
   await page.route("**/*", (route) => {
     const url = route.request().url();
     const file = files.get(url);
-    if (file) return route.fulfill({ body: readFileSync(file), contentType: file.endsWith("png") ? "image/png" : "image/jpeg" });
+    if (file) return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: readFileSync(file), contentType: file.endsWith("png") ? "image/png" : "image/jpeg" });
     return /^(data:|blob:|https?:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url) ? route.continue() : route.abort();
   });
 }

@@ -20,7 +20,7 @@ import { sayStaged } from "../onServer";
 import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
-import { stayOn } from "./stay";
+import { stayAfterAdd, stayOn } from "./stay";
 import { useSiteT } from "./words";
 import "./style.css";
 
@@ -284,7 +284,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => view.running);
           if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, own)) {
             await api.added(token, target.id).catch(() => {});
-            if (older && stay) await stayOn(qc, refs[0], about.title, about.version);
+            if (older && stay) await stayAfterAdd(qc, target.id, refs[0], about.title, about.version);
           }
           void api.close(token).catch(() => {});
         };

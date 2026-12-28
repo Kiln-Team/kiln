@@ -27,7 +27,7 @@ export function Img({ src: given, className, alt = "", eager, onBroken }: { src:
   const [state, setState] = useState<"loading" | "there" | "broken">("loading");
   if (!src || state === "broken") return null;
   return (
-    <img referrerPolicy="no-referrer" src={src} alt={alt} className={className} loading={eager ? "eager" : "lazy"} decoding="async" draggable={false} data-there={state === "there" ? "" : undefined}
+    <img crossOrigin="anonymous" referrerPolicy="no-referrer" src={src} alt={alt} className={className} loading={eager ? "eager" : "lazy"} decoding="async" draggable={false} data-there={state === "there" ? "" : undefined}
       onLoad={() => setState("there")} onError={() => { setState("broken"); onBroken?.(); }} />
   );
 }
