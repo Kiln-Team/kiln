@@ -8,7 +8,7 @@ export const INSTALL_EVENT = "kiln://mod-install";
 
 export interface Fact { id: string; label: string; names: string[] }
 export interface About {
-  token: number; title: string; maker: string | null; summary: string; version: string; beta: boolean; size: number; adult: boolean;
+  token: number; mods: string[]; title: string; maker: string | null; summary: string; version: string; beta: boolean; size: number; adult: boolean;
   page: string; picture: boolean; facts: Fact[]; checks: { ok: boolean; complete: boolean; noCode: boolean } | null;
   changes: string | null; withdrawn: boolean;
   /** The site offers another version that is fine. */
@@ -68,8 +68,8 @@ export const look = (link: string) => call<Look>("mod_install_look", { link });
 export const picture = (token: number) => call<string | null>("mod_install_picture", { token });
 export const view = (token: number, target: Target, gameId: GameId | null) => call<View>("mod_install_view", { token, target, gameId });
 /** Task result: an update's `{outcomes, asks}` for a profile, `{refs}` for a server. */
-export const start = (token: number, target: Target, confirmed: boolean, gameId: GameId | null) =>
-  call<TaskId>("mod_install_start", { token, target, confirmed, gameId });
+export const start = (token: number, target: Target, confirmed: boolean, gameId: GameId | null, stay = false) =>
+  call<TaskId>("mod_install_start", { token, target, confirmed, gameId, stay });
 export const added = (token: number, server: string) => call<null>("mod_install_added", { token, server });
 export const close = (token: number) => call<null>("mod_install_close", { token });
 /** The link waits in the inbox and the launcher restarts into its update. Resolves only if that failed. */
@@ -101,14 +101,14 @@ interface Store {
   queue: string[];
   heard: Record<string, number>;
   /** A link that waits for a Kiln in the game: opened again once the game's Kiln is not `had` any more. */
-  forKiln: { link: string; had: string | null; at: number } | null;
+  forKiln: { link: string; had: string | null; at: number; target: Target | null; older: Older | null } | null;
   arrive: (link: string, now?: number) => void;
   /** Opens a link the launcher itself asks for (the newest version, Try again, a page's Install): no rule of arrival
    *  applies. `at`: where it goes; missing: as before. */
   open: (link: string, at?: Target | null, older?: Older | null) => void;
   done: () => void;
   setBusy: (busy: boolean) => void;
-  waitForKiln: (link: string, had: string | null) => void;
+  waitForKiln: (link: string, had: string | null, target: Target | null, older: Older | null) => void;
 }
 
 export const useInstallStore = create<Store>((set, get) => ({
@@ -132,5 +132,5 @@ export const useInstallStore = create<Store>((set, get) => ({
   open: (link, at, older = null) => set((s) => ({ link, at: at === undefined ? s.at : at, older, seq: s.seq + 1, forKiln: null, busy: false })),
   done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
   setBusy: (busy) => set({ busy }),
-  waitForKiln: (link, had) => set((s) => ({ forKiln: { link, had, at: Date.now() }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  waitForKiln: (link, had, target, older) => set((s) => ({ forKiln: { link, had, at: Date.now(), target, older }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
 }));

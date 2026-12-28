@@ -133,3 +133,14 @@ test("a launcher that says it is the Nexus Mods one shows no Browse and asks not
   await expect(page.getByTestId("mods-add-menu")).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
 });
+
+for (const era of ["cycle", "repeat"]) test("a successful page that goes in circles stops at the button (" + era + ")", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 640 });
+  await open(page, { seed: { era } });
+  await ready(page);
+  await down(page);
+  await expect(page.getByText("The next ones didn't load.")).toBeVisible();
+  for (let i = 0; i < 3; i++) { await down(page); await page.waitForTimeout(200); }
+  expect(await asks(page)).toBe(2);
+  await expect(cards(page)).toHaveCount(20);
+});

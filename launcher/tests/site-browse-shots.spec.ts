@@ -66,6 +66,10 @@ for (const look of ["new", "classic"] as const) {
   more({ name: "mod-picture", path: `${mod}?tab=pictures`, act: async (p) => { await p.getByTestId("browse-shot").first().click(); } });
   more({ name: "mod-versions", path: `${mod}?tab=versions` });
   more({ name: "mod-older", path: `${mod}?tab=versions`, act: async (p) => { await p.getByTestId("browse-version-do").nth(1).click(); } });
+  more({ name: "installing", path: "/browse/mod/lantern-glow", seed: { installMs: 950 }, act: async (p) => {
+    await p.locator('[data-testid="browse-mod"] [data-testid="browse-do"][data-state="install"]').click();
+    await p.locator('[data-testid="browse-do"][data-state="going"]').waitFor();
+  } });
   more({ name: "mod-stay", path: "/browse/mod/lantern-glow?tab=versions", act: async (p) => { await p.locator('[data-testid="browse-mod"] [data-testid="browse-do"]').click(); await p.locator('[data-testid="browse-version"][data-here]').waitFor(); await p.getByTestId("browse-version-do").first().click(); await p.getByTestId("mi-stay").waitFor(); } });
   more({ name: "mod-changes", path: `${mod}?tab=changes` });
   more({ name: "mod-long", path: "/browse/mod/the-extraordinarily-complete-overhaul" });

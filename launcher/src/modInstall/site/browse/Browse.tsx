@@ -15,7 +15,7 @@ import { Cover, ModIcon, PackPicture } from "./Picture";
 import { Picker } from "./PopMenu";
 import { usePressFeed } from "./press";
 import {
-  canClear, clearedFilters, modQuery, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces, useMore,
+  canClear, clearedFilters, modQuery, NO_PACK_FILTERS, opened, PACK_SORTS, packQuery, places as scrolls, sortOf, SORTS, toggled, troubleOf, useBrowse, useFacets, useLists, useMarks, useMods, useOpen, usePackList, usePackMarks, usePlaces, useMore, useAutoMore,
   type Places,
 } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
@@ -93,7 +93,7 @@ function ShapeSwitch() {
 /** A scrolling list that remembers its place while its question stays the same, loads on near its end, and takes the
  *  arrow keys from card to card. `loading`: any page of it, as the next one would end what is on its way. `failed`: the next page did not come. Only the button asks for it again then: the end of
  *  the list stays in view, and the site would be asked without a pause. */
-function Scroller({ id, more, loading, failed, onMore, count, children }: { id: string; more: boolean; loading: boolean; failed: boolean; onMore: () => void; count: number; children: ReactNode }) {
+function Scroller({ id, more, loading, failed, onMore, manual, children }: { id: string; more: boolean; loading: boolean; failed: boolean; onMore: () => void; manual?: boolean; children: ReactNode }) {
   const st = useSiteT();
   const box = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -106,14 +106,7 @@ function Scroller({ id, more, loading, failed, onMore, count, children }: { id: 
     if (was.current === null && opened.slug) el.querySelector<HTMLElement>(`[data-open="${CSS.escape(opened.slug)}"]`)?.focus({ preventScroll: true });
     was.current = id;
   }, [id]);
-  const next = useRef(onMore);
-  next.current = onMore;
-  useEffect(() => {
-    if (!more || loading || failed || !end.current) return;
-    const seen = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) next.current(); }, { root: box.current, rootMargin: "700px 0px" });
-    seen.observe(end.current);
-    return () => seen.disconnect();
-  }, [more, loading, failed, count]);
+  useAutoMore(box, end, more && !loading && !failed && !manual, onMore);
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key) || !(e.target as HTMLElement).matches("[data-open]")) return;
     const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-open]")];
@@ -156,9 +149,9 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
   const ready = there && !places.loading;
   const list = useMods(query, target, places.gameId, ready);
   const id = `mods ${JSON.stringify(query)}`;
-  const more = useMore(id, list);
+  const more = useMore(bk.search(query, query.works ? target : null), list);
   const facets = useFacets(query, target, places.gameId, ready);
-  const lists = useLists();
+  const lists = useLists(there);
   const narrow = useNarrow(960);
   const [drawer, setDrawer] = useState(false);
   const pages = useMemo(() => list.data?.pages.map((p) => p.data.mods) ?? [], [list.data]);
@@ -205,7 +198,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
               {clearable && <button type="button" className="k-link" onClick={clear} data-testid="browse-clear">{st("browse.filter.clear")}</button>}
             </div>
           )}
-          <OldLine of={answer} retry={again} busy={list.isFetching} />
+          <OldLine of={list.data?.pages.find((p) => p.asOf)} retry={again} busy={list.isFetching} />
           {filters.works && answer && !answer.data.works && <p className="k-bw-note" role="status">{st("browse.filter.worksUnknown", { place: places.now?.name ?? "" })}</p>}
           {marks.silent && <p className="k-bw-note" role="status">{st("browse.place.silent", { place: places.now?.name ?? "" })}</p>}
           {trouble && !list.data ? <TroublePanel trouble={trouble} busy={list.isFetching} retry={() => void list.refetch()} />
@@ -217,9 +210,9 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
                     {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
                   </> : undefined} />
               ) : (
-                <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} count={shown.length}>
+                <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} manual={filters.hideHave}>
                   <div className={`k-bw-cards ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
-                    {shown.map((m) => <Card key={m.id} mod={m} mark={marks.of(m.id)} known={marks.ready} places={places} names={names} shape={shape} />)}
+                    {all.map((m) => <Card hidden={filters.hideHave && has(m)} key={m.id} mod={m} mark={marks.of(m.id)} known={marks.ready} places={places} names={names} shape={shape} />)}
                   </div>
                 </Scroller>
               )}
@@ -255,7 +248,7 @@ function By({ name, updated }: { name: string; updated: string }) {
   );
 }
 
-function Card({ mod, mark, known, places, names, shape }: { mod: ModCard; mark: Mark | undefined; known: boolean; places: Places; names: Map<string, string>; shape: "grid" | "list" }) {
+function Card({ hidden, mod, mark, known, places, names, shape }: { hidden: boolean; mod: ModCard; mark: Mark | undefined; known: boolean; places: Places; names: Map<string, string>; shape: "grid" | "list" }) {
   const by = byName(mod);
   const cat = mod.categories[0];
   const chips = (
@@ -272,15 +265,15 @@ function Card({ mod, mark, known, places, names, shape }: { mod: ModCard; mark: 
     </span>
   );
   return (
-    <article className="k-bw-card" data-testid="browse-card" data-mod={mod.slug} data-have={mark?.have}>
-      <Cover id={mod.id} src={mod.cover?.thumb} icon={mod.icon} title={mod.title} blur={mod.adult}>
+    <article className="k-bw-card" style={hidden ? { display: "none" } : undefined} data-testid={hidden ? undefined : "browse-card"} data-mod={mod.slug} data-have={mark?.have}>
+      <Cover id={mod.id} src={mod.cover?.thumb} icon={mod.icon} title={mod.title} eager blur={mod.adult}>
         {mod.adult && mod.cover && <span className="k-bw-veil"><EyeOff /></span>}
       </Cover>
       <div className="k-bw-card-body">
         <div className="k-bw-card-head">
           <ModIcon id={mod.id} src={mod.icon} title={mod.title} />
           <div>
-            <h3 className="k-bw-name" dir="auto"><Link to={`/browse/mod/${encodeURIComponent(mod.slug)}`} data-open={mod.slug} onClick={go(mod.slug)}>{mod.title}</Link></h3>
+            <h3 className="k-bw-name" dir="auto"><Link to={`/browse/mod/${encodeURIComponent(mod.slug)}`} data-open={hidden ? undefined : mod.slug} onClick={go(mod.slug)}>{mod.title}</Link></h3>
             <By name={by} updated={mod.updated} />
           </div>
         </div>
@@ -375,7 +368,7 @@ function PacksTab({ there }: { there: boolean }) {
   const query = useMemo(() => packQuery({ packQ, packSort, packFilters }), [packQ, packSort, packFilters]);
   const list = usePackList(query, there);
   const id = `packs ${JSON.stringify(query)}`;
-  const more = useMore(id, list);
+  const more = useMore(bk.packs(query), list);
   const have = usePackMarks().data;
   const narrow = useNarrow(960);
   const [drawer, setDrawer] = useState(false);
@@ -424,12 +417,12 @@ function PacksTab({ there }: { there: boolean }) {
               <button type="button" className="k-link" onClick={clear} data-testid="browse-clear">{st("browse.filter.clear")}</button>
             </div>
           )}
-          <OldLine of={list.data?.pages[0]} retry={() => void qc.invalidateQueries({ queryKey: bk.all })} busy={list.isFetching} />
+          <OldLine of={list.data?.pages.find((p) => p.asOf)} retry={() => void qc.invalidateQueries({ queryKey: bk.all })} busy={list.isFetching} />
           {trouble && !list.data ? <TroublePanel trouble={trouble} busy={list.isFetching} retry={() => void list.refetch()} />
             : !list.data ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
               : !packs.length ? <Nothing title={packQ.trim() ? st("browse.packs.nothingWords", { q: packQ.trim() }) : st("browse.packs.nothing")} hint={st("browse.nothing.hint")} action={chips.length ? <Button onClick={clear}>{st("browse.filter.clear")}</Button> : undefined} />
                 : (
-                  <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go} count={packs.length}>
+                  <Scroller id={id} more={!!list.hasNextPage} loading={list.isFetching} failed={more.failed} onMore={more.go}>
                     <div className={`k-bw-cards packs ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                       {packs.map((p) => <PackTile key={p.id} pack={p} mine={have?.[p.id]?.[0]?.name ?? null} shape={shape} />)}
                     </div>

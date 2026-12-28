@@ -30,9 +30,9 @@ export function usePageHere(): (id: string) => boolean {
   return (id) => id !== "browse" || direct;
 }
 /** Where a player with no mods yet finds some: the button's words, and where it leads on the desktop and on the Deck. */
-export function useFindMods(): { label: string; to: string; deck: string } | null {
+export function useFindMods(): { label: string; to: string; deck: string; tabsHint: string } | null {
   const st = useSiteT();
-  return usePageHere()("browse") ? { label: st("browse.add.browse"), to: "/browse", deck: "/deck/browse" } : null;
+  return usePageHere()("browse") ? { label: st("browse.add.browse"), tabsHint: st("browse.tabsHint"), to: "/browse", deck: "/deck/browse" } : null;
 }
 /** The Nexus page is not the only place to look for mods in: it goes by its own name then. */
 export function nexusName(): string | null { return "Nexus Mods"; }

@@ -5867,7 +5867,7 @@
       "memoryNotice": "Shows a note beside Play when your PC has less free memory than Enshrouded and your mods may need.",
       "memoryNoticeMore": "Kiln compares what your PC has free with your last session's peak plus what your enabled mods hold. Only a low Windows memory limit asks you to confirm before starting; nothing ever refuses a start. The profile page always shows what your mods use.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
-      "tabsMore": "Profiles, Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
+      "tabsMore": "You can show or hide tabs here. Hidden tabs appear while you use them. Community also appears when Kiln support replies. Launcher updates keep your tab choices.",
       "removeReplaced": "After an update, remove unused versions from the Library except those kept for Roll back.",
       "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
@@ -7272,7 +7272,7 @@
       "modPage": "Mod page number",
       "modPageHint": "The number in nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "File id",
-      "fileIdHint": "The id of the file whose versions are followed. Checked with your Nexus Mods sign-in, for mods installed from the Catalog."
+      "fileIdHint": "Enter the file ID to follow on Nexus Mods. Kiln uses your Nexus Mods sign-in to check for updates."
     },
     "notFound": {
       "title": "Nothing here",

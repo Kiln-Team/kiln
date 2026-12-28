@@ -104,13 +104,46 @@ for (const stays of [false, true]) {
   });
 }
 
-test("an older version that has to wait for the game cannot be kept yet, and Kiln says where to do it", async ({ page }) => {
+test("an older version waiting for the game carries Stay without pinning the current copy", async ({ page }) => {
   await open(page, { path: "/browse/mod/lantern-glow?tab=versions", seed: { waits: ["lantern-glow"] } });
   await page.getByTestId("browse-version-do").nth(1).click();
   await page.getByRole("dialog").getByText("Stay on this version").click();
   await page.getByTestId("browse-older-go").click();
-  await expect(page.locator(".k-toast").filter({ hasText: 'Lantern Glow 1.1.0 is not in yet. Once it is, choose "Stay on 1.1.0" in its details.' })).toBeVisible();
   await expect(doOf(page.getByTestId("browse-mod"))).toHaveAttribute("data-state", "waiting");
+  expect((await calls(page, "mod_browse_install")).at(-1)!.args).toMatchObject({ stay: true, version: "mv_lanternglow110" });
+  expect(await inProfile(page, "lantern-glow")).toBeNull();
+  await expect(page.locator(".k-toast").filter({ hasText: /couldn't keep/ })).toHaveCount(0);
+});
+
+test("the install window keeps an older version on the chosen server only after the server accepts it", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { __kilnInstallSeed: { links: { cases: {
+      "kiln://crucible/mod/lantern-glow/mv_lanternglow110": {
+        look: { title: "Lantern Glow", version: "1.1.0" },
+        mod: { kind: "kiln", id: "lantern-glow", version: "1.1.0" },
+        views: { "server/lab": { row: "newer", have: "1.2.0" } },
+      },
+    } } } });
+  });
+  await open(page, { path: "/browse/mod/lantern-glow?tab=versions", seed: { marks: {
+    "server/lab lantern-glow": { have: "installed", version: "1.2.0", versionId: "mv_lanternglow120" },
+  } } });
+  await page.getByTestId("browse-place").click();
+  await page.getByTestId("browse-place-list").getByText("Lab server").click();
+  await expect(page.getByTestId("browse-version").first()).toHaveAttribute("data-here", "");
+  await page.getByTestId("browse-version").nth(1).getByTestId("browse-version-do").click();
+  await expect(page.getByTestId("mi-into-server-lab")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("mi-row")).toHaveAttribute("data-row", "newer");
+  await page.getByTestId("mi-stay").getByText("Stay on this version").click();
+  await page.getByTestId("mi-use").click();
+  const stop = page.getByRole("button", { name: "Stop, install, start again" });
+  await expect.poll(async () => {
+    if (await stop.isVisible()) await stop.click();
+    return page.evaluate(() => (window as unknown as { __kilnInstallMock: { calls: () => { command: string; args: Record<string, unknown> }[] } })
+      .__kilnInstallMock.calls().filter((x) => ["mod_install_added", "mod_updates_set"].includes(x.command))
+      .map((x) => x.args.server ?? x.args.change));
+  }, { timeout: 30_000 }).toEqual(["lab", { what: "mod", kind: "kiln", id: "lantern-glow", choice: "stay" }]);
+  expect(await inProfile(page, "lantern-glow")).toBeNull();
 });
 
 test("a newer copy is there: the install window alone asks, and keeps the older version when the player says so", async ({ page }) => {

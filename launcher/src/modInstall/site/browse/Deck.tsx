@@ -10,6 +10,7 @@ import { DeckButton, Dialog, Row, Screen, Word } from "../../../deck/ui";
 import { fmtAgo, fmtBytes, fmtDay, toast } from "../../../ui";
 import { useSiteT } from "../words";
 import type { Dependency, Mark, ModCard, Pack, PackCard, Project, VersionLine } from "./api";
+import { bk } from "./api";
 import { findings } from "./Checks";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { Markdown } from "./Markdown";
@@ -20,7 +21,7 @@ import { Cover, Img, ModIcon, PackPicture } from "./Picture";
 import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
 import {
   clearedFilters, modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
-  useMore, usePlaces, useVersion, useVersions, type Place, type Places, type Said,
+  useAutoMore, useMore, usePlaces, useVersion, useVersions, type Place, type Places, type Said,
 } from "./state";
 import { troubleWords } from "./Trouble";
 import "./style.css";
@@ -83,14 +84,15 @@ export default function DeckBrowse() {
   const ready = open.isSuccess && !places.loading;
   const mods = useMods(query, target, places.gameId, ready && !packs);
   const packList = usePackList(pq, open.isSuccess && packs);
-  const moreMods = useMore(`mods ${JSON.stringify(query)}`, mods);
-  const morePacks = useMore(`packs ${JSON.stringify(pq)}`, packList);
+  const moreMods = useMore(bk.search(query, query.works ? target : null), mods);
+  const morePacks = useMore(bk.packs(pq), packList);
   const pages = useMemo(() => mods.data?.pages.map((p) => p.data.mods) ?? [], [mods.data]);
   const marks = useMarks(pages, target, places.gameId);
   const have = usePackMarks().data;
   const list = packs ? packList : mods;
   const trouble = troubleOf(open) ?? (list.data ? null : troubleOf(list));
-  const shown = pages.flat().filter((m) => !filters.hideHave || !["installed", "elsewhere"].includes(marks.of(m.id)?.have ?? ""));
+  const all = useMemo(() => [...new Map(pages.flat().map((m) => [m.id, m])).values()], [pages]);
+  const hidden = (m: ModCard) => filters.hideHave && ["installed", "elsewhere"].includes(marks.of(m.id)?.have ?? "");
   const packCards = packList.data?.pages.flatMap((p) => p.data.packs) ?? [];
   const sortWord = packs ? st(`browse.packs.sort.${packSort}`) : st(`browse.sort.${sortOf({ sort, q })}`);
   const on = packs ? packFilters.tags.length + (packFilters.size ? 1 : 0) + (packFilters.server ? 1 : 0)
@@ -103,7 +105,7 @@ export default function DeckBrowse() {
   const id = JSON.stringify(packs ? pq : query);
   // back from a page: the list where it was
   const box = useRef<HTMLDivElement>(null);
-  const count = packs ? packCards.length : shown.length;
+  const count = packs ? packCards.length : all.filter((m) => !hidden(m)).length;
   const placed = useRef(false);
   useEffect(() => {
     if (placed.current || !count || !box.current) return;
@@ -123,15 +125,15 @@ export default function DeckBrowse() {
       </div>
       {trouble ? <Failed trouble={trouble} busy={open.isFetching || list.isFetching} retry={() => { void open.refetch(); if (open.isSuccess) void list.refetch(); }} /> : (
         <div ref={box} className="deck-scroll deck-bw-scroll" data-testid="browse-list" onScroll={(e) => scrolls.set(`deck ${id}`, e.currentTarget.scrollTop)}>
-          <Old of={list.data?.pages[0]} />
+          <Old of={list.data?.pages.find((p) => p.asOf)} />
           {!packs && marks.silent && <p className="deck-note">{st("browse.place.silent", { place: places.now?.name ?? "" })}</p>}
           <div className="deck-bw-cards" aria-busy={!list.data || undefined}>
             {!list.data ? Array.from({ length: 6 }, (_, i) => <span key={i} className="deck-bw-card blank" aria-hidden><span className="k-bw-cover" /></span>)
               : packs ? packCards.map((p) => <PackCardButton key={p.id} pack={p} mine={!!have?.[p.id]?.length} open={() => { opened.slug = p.slug; nav(`/deck/browse/pack/${encodeURIComponent(p.slug)}`); }} />)
-                : shown.map((m) => <CardButton key={m.id} mod={m} end={<State mod={m} mark={marks.of(m.id)} place={places.now} />} open={() => { opened.slug = m.slug; nav(`/deck/browse/mod/${encodeURIComponent(m.slug)}`); }} />)}
+                : all.map((m) => <CardButton hidden={hidden(m)} key={m.id} mod={m} end={<State mod={m} mark={marks.of(m.id)} place={places.now} />} open={() => { opened.slug = m.slug; nav(`/deck/browse/mod/${encodeURIComponent(m.slug)}`); }} />)}
           </div>
           {list.data && !count && !list.hasNextPage && <p className="deck-note" data-testid="browse-nothing">{words.trim() ? st(packs ? "browse.packs.nothingWords" : "browse.nothing.words", { q: words.trim() }) : st(packs ? "browse.packs.nothing" : "browse.nothing.filters")}</p>}
-          {list.hasNextPage && <More busy={list.isFetching} failed={(packs ? morePacks : moreMods).failed} go={(packs ? morePacks : moreMods).go} box={box} />}
+          {list.hasNextPage && <More manual={!packs && filters.hideHave} busy={list.isFetching} failed={(packs ? morePacks : moreMods).failed} go={(packs ? morePacks : moreMods).go} box={box} />}
         </div>
       )}
       {ask === "search" && <SearchDialog value={words} onClose={() => setAsk(null)} onGo={(v) => { set(packs ? { packQ: v } : { q: v }); setAsk(null); }} />}
@@ -146,25 +148,18 @@ export default function DeckBrowse() {
 
 /** The next page comes by itself near the end; the button is for whoever gets there first, and the only way once one did
  *  not come (`failed`). */
-function More({ busy, failed, go, box }: { busy: boolean; failed: boolean; go: () => void; box: React.RefObject<HTMLDivElement | null> }) {
+function More({ manual, busy, failed, go, box }: { manual: boolean; busy: boolean; failed: boolean; go: () => void; box: React.RefObject<HTMLDivElement | null> }) {
   const st = useSiteT();
   const end = useRef<HTMLDivElement>(null);
-  const next = useRef(go);
-  next.current = go;
-  useEffect(() => {
-    if (busy || failed || !end.current) return;
-    const seen = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) next.current(); }, { root: box.current, rootMargin: "600px 0px" });
-    seen.observe(end.current);
-    return () => seen.disconnect();
-  }, [busy, failed, box]);
+  useAutoMore(box, end, !busy && !failed && !manual, go);
   return <div ref={end} className="deck-bw-more">{failed && <p className="deck-note" role="alert">{st("browse.moreFailed")}</p>}<DeckButton id="bw-more" disabled={busy} onClick={go}>{st("browse.more")}</DeckButton></div>;
 }
 
-function CardButton({ mod, end, open }: { mod: ModCard; end: ReactNode; open: () => void }) {
+function CardButton({ hidden, mod, end, open }: { hidden: boolean; mod: ModCard; end: ReactNode; open: () => void }) {
   const st = useSiteT();
   return (
-    <button type="button" className="deck-bw-card" data-deck-id={`bw-${mod.slug}`} data-deck-a={st("browse.deck.open")} data-testid="browse-card" data-mod={mod.slug} onClick={open}>
-      <Cover id={mod.id} src={mod.cover?.thumb} icon={mod.icon} title={mod.title} blur={mod.adult}>{mod.adult && mod.cover && <span className="k-bw-veil"><EyeOff /></span>}</Cover>
+    <button type="button" className="deck-bw-card" style={hidden ? { display: "none" } : undefined} data-deck-id={hidden ? undefined : `bw-${mod.slug}`} data-deck-a={st("browse.deck.open")} data-testid={hidden ? undefined : "browse-card"} data-mod={mod.slug} onClick={open}>
+      <Cover id={mod.id} src={mod.cover?.thumb} icon={mod.icon} title={mod.title} eager blur={mod.adult}>{mod.adult && mod.cover && <span className="k-bw-veil"><EyeOff /></span>}</Cover>
       <span className="deck-bw-card-row">
         <ModIcon id={mod.id} src={mod.icon} title={mod.title} />
         <span className="deck-bw-card-text"><b dir="auto">{mod.title}</b><small dir="auto">{[byName(mod), mod.adult ? st("browse.adult.chip") : null].filter(Boolean).join(" · ")}</small></span>
@@ -278,6 +273,7 @@ export function DeckMod() {
   const nav = useNavigate();
   const places = usePlaces(true);
   usePressFeed();
+  useOpen();
   const q = useMod(slug);
   const mod = q.data?.data;
   const trouble = troubleOf(q);
@@ -328,7 +324,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
         </>
       )}
       {part === "pictures" && <div className="deck-bw-shots">{mod.images.map((p, i) => <button key={p.id} type="button" className="deck-bw-shot" data-deck-id={`bw-pic-${i}`} data-deck-a={st("browse.deck.open")} aria-label={p.caption ?? st("browse.pictures.nth", { n: i + 1 })} onClick={() => setViewing(i)}><Img src={p.thumb} /></button>)}</div>}
-      {part === "versions" && <Versions mod={mod} mark={mark} places={places} />}
+      {part === "versions" && <Versions key={places.now && placeKey(places.now.target)} mod={mod} mark={mark} places={places} />}
       {part === "changes" && <Changes id={mod.id} />}
       {ask === "place" && <PlaceDialog places={places} onClose={() => setAsk(null)} />}
       {viewing !== null && mod.images[viewing] && (
@@ -368,7 +364,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const st = useSiteT();
   const install = useInstall();
   const q = useVersions(mod.id, places.now?.target ?? null, places.gameId, !places.loading);
-  const more = useMore(mod.id, q);
+  const more = useMore(bk.versions(mod.id, places.now?.target ?? null), q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const newest = lines.find((l) => l.channel === "release" && l.fit !== "incompatible") ?? lines[0];
@@ -380,6 +376,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   };
   return (
     <div className="deck-list">
+      <Old of={q.data?.pages.find((p) => p.asOf)} />
       {lines.map((l) => {
         const here = mark?.versionId === l.id && mark.have === "installed";
         return <Row key={l.id} id={`bw-v-${l.version}`} title={<>{l.version}{l.channel !== "release" && <span className="deck-dim"> · {l.channel === "beta" || l.channel === "alpha" ? st(`browse.channel.${l.channel}`) : l.channel}</span>}</>} a={st("browse.do.install")}
@@ -402,12 +399,13 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
 function Changes({ id }: { id: string }) {
   const st = useSiteT();
   const q = useChanges(id, true);
-  const more = useMore(id, q);
+  const more = useMore(bk.changelogs(id), q);
   const list = q.data?.pages.flatMap((p) => p.data.entries) ?? [];
   const trouble = troubleOf(q);
   if (trouble && !list.length) return <Failed trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
   return (
     <div className="deck-bw-text">
+      <Old of={q.data?.pages.find((p) => p.asOf)} />
       {list.map((c) => <section key={c.id} tabIndex={0} data-deck-id={`bw-ch-${c.version}`} className="deck-bw-change"><h3>{c.version}{c.published && <small> · {fmtDay(c.published)}</small>}</h3>
         {c.changelog?.trim() ? <Markdown text={c.changelog} /> : <p className="deck-note">{c.changelog === null ? st("browse.change.unread") : st("browse.change.none")}</p>}</section>)}
       {more.failed && <p className="deck-note" role="alert">{st("browse.moreFailed")}</p>}

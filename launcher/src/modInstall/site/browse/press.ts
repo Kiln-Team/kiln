@@ -16,7 +16,7 @@ import { stayOn } from "../stay";
 import { siteT } from "../words";
 import * as api from "./api";
 import { bk, type Bytes, type InstallResult, type Mark, type Target } from "./api";
-import { placeKey, useBrowse, type Place } from "./state";
+import { placeKey, type Place } from "./state";
 import { troubleWords } from "./Trouble";
 
 declare module "../../../api/commands" {
@@ -29,8 +29,12 @@ export const usePresses = create<PressStore>(() => ({ running: {}, bytes: {} }))
 const at = (target: Target, project: string) => `${placeKey(target)} ${project}`;
 const mark = (key: string, on: { task: TaskId | null } | null) => usePresses.setState((s) => {
   const running = { ...s.running };
-  if (on) running[key] = on; else delete running[key];
-  return { running };
+  if (on) return { running: { ...running, [key]: on } };
+  const bytes = { ...s.bytes };
+  const task = running[key]?.task;
+  if (task) delete bytes[task];
+  delete running[key];
+  return { running, bytes };
 });
 
 /** What is going on with a mod for this target: null when nothing is; `progress` null while the site is asked. */
@@ -61,7 +65,11 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
   const result = await waitTask<InstallResult>(task);
   await refresh(qc, profile).catch(() => {});
   if ("refs" in result) {
-    if (result.added) { toast.ok(siteT("browse.done.server", { name: mod.title, server: place.name })); return; }
+    if (result.added) {
+      toast.ok(siteT("browse.done.server", { name: mod.title, server: place.name }));
+      if (older?.stay && !result.stays) await stayOn(qc, null, mod.title, older.version);
+      return;
+    }
     // the server's add flow has a question first, which its own page shows
     const add = async () => {
       nav(`/servers/${encodeURIComponent(target.id)}/mods`);
@@ -79,7 +87,7 @@ async function follow(qc: QueryClient, nav: NavigateFunction, place: Place, game
   if (result.asks.length || handed || result.outcomes.some((o) => o.state === "failed")) {
     if (handed) nav(`/servers/${encodeURIComponent(server!)}/mods`);
     sayResult(qc, window, result, false);
-    if (older?.stay && !result.stays && !result.outcomes.some((o) => o.state === "failed")) await stayOn(qc, null, mod.title, older.version);
+    if (server && older?.stay && !result.stays && !result.outcomes.some((o) => o.state === "failed")) await stayOn(qc, null, mod.title, older.version);
     return;
   }
   const done = result.outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated");
@@ -103,7 +111,6 @@ export function useInstall() {
       const got = await api.install(mod.id, place.target, gameId, { version: opts.version ?? null, stay: opts.older?.stay ?? false });
       if (got.state === "ask") {
         // the window picks where mods go by itself: it starts with this page's place
-        useBrowse.setState({ picked: place.target });
         useInstallStore.getState().open(got.link, place.target, opts.older && { stay: opts.older.stay, newest: opts.older.newest });
       } else if (got.state === "failed") toast.error(siteT("browse.failed.install", { name: mod.title }), troubleWords(got.trouble).title);
       else if (got.state === "going") {
@@ -125,7 +132,7 @@ export function usePressFeed() {
     let live = true;
     let off: (() => void) | undefined;
     commands.onKilnEvent(api.BYTES_EVENT, (x) => {
-      usePresses.setState((s) => ({ bytes: { ...s.bytes, [x.task]: { done: x.done, total: x.total } } }));
+      usePresses.setState((s) => s.running[at(x.target, x.project)]?.task !== x.task ? s : ({ bytes: { ...s.bytes, [x.task]: { done: x.done, total: x.total } } }));
     }).then((f) => { if (live) off = f; else f(); }).catch(() => {});
     return () => { live = false; off?.(); };
   }, []);

@@ -27,7 +27,7 @@ export function Img({ src: given, className, alt = "", eager, onBroken }: { src:
   const [state, setState] = useState<"loading" | "there" | "broken">("loading");
   if (!src || state === "broken") return null;
   return (
-    <img src={src} alt={alt} className={className} loading={eager ? "eager" : "lazy"} decoding="async" draggable={false} data-there={state === "there" ? "" : undefined}
+    <img referrerPolicy="no-referrer" src={src} alt={alt} className={className} loading={eager ? "eager" : "lazy"} decoding="async" draggable={false} data-there={state === "there" ? "" : undefined}
       onLoad={() => setState("there")} onError={() => { setState("broken"); onBroken?.(); }} />
   );
 }
@@ -37,7 +37,7 @@ export function ModIcon({ id, src, title, className }: { id: string; src: string
   const has = !!pictureSrc(src) && !broken;
   return (
     <span className={"k-bw-icon" + (className ? ` ${className}` : "")} style={ground(id)} data-drawn={has ? undefined : ""} aria-hidden>
-      {has ? <Img src={src} onBroken={() => setBroken(true)} /> : <span>{letters(title)}</span>}
+      {has ? <Img src={src} eager onBroken={() => setBroken(true)} /> : <span>{letters(title)}</span>}
     </span>
   );
 }

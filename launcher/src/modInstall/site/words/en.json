@@ -233,6 +233,7 @@
   },
   "browse": {
     "title": "Browse",
+    "tabsHint": "Browse starts visible. The separate Nexus Mods tab starts hidden.",
     "tabs": {
       "aria": "Mods or modpacks",
       "mods": "Mods",
@@ -441,7 +442,7 @@
       "stay": "Stay on this version",
       "stayOn": "Kiln leaves it alone until you say otherwise.",
       "stayOff": "The next update takes it to {newest}.",
-      "later": "{name} {version} is not in yet. Once it is, choose \"Stay on {version}\" in its details."
+      "later": "Kiln couldn't keep {name} on {version}. After installation, choose \"Stay on {version}\" in its details."
     },
     "change": {
       "unread": "The notes for this version didn't load.",

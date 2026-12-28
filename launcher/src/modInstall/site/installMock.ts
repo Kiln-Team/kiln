@@ -33,6 +33,7 @@ export interface LinkMockDeps {
   addDownload: (kind: ModKind, id: string, version: string) => string;
   profile: (id: string) => Profile;
   save: (profile: Profile) => void;
+  stay: (key: string) => void;
   /** Writes the install down, so Undo works. -> its number. */
   record: (profile: string, added: LibraryRef[], name: string) => number;
   /** Onto a server the update's way (../mockServer.ts). */
@@ -81,7 +82,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         if (c.look?.state) return c.look;
         const token = ++tokens;
         const about: About = {
-          token, title: "Night Lamp", maker: "Ember", summary: "A lamp that stays on at night.", version: "1.0.0", beta: false, size: 1_200_000, adult: false,
+          token, mods: [c.mod ? c.mod.kind + "/" + c.mod.id : "kiln/night-lamp"], title: "Night Lamp", maker: "Ember", summary: "A lamp that stays on at night.", version: "1.0.0", beta: false, size: 1_200_000, adult: false,
           page: "https://kiln.nexus/mods/night-lamp", picture: true, facts: [], checks: { ok: true, complete: true, noCode: false }, changes: null,
           withdrawn: false, other: false, ...(c.look as Partial<About>),
         };
@@ -131,6 +132,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         if (c.result === "waiting" || viewOf(c, target).running) return { outcomes: [{ state: "waiting", ...ready }], asks: [] };
         const list = p.mods[mod.kind] ?? [];
         deps.save({ ...p, mods: { ...p.mods, [mod.kind]: [...list.filter((m) => m.id !== mod.id), { id: mod.id, version: mod.version, hash: r.hash, enabled: true }] } });
+        if (a.stay) deps.stay(mod.kind + "/" + mod.id);
         return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r], about.title), notActivated: [] }], asks: [] };
       }, c.installMs ?? 120);
     },

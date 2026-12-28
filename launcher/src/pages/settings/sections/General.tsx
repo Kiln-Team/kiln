@@ -16,7 +16,7 @@ import { hearthMotionOf, setHearthMotion, useNewLook } from "../../../shell/newL
 import { LookPicker } from "../../../components/LookPicker";
 import { setFestive, useFestiveSwitch } from "../../../shell/season";
 import { trayKey } from "../../../shell/trayNotify";
-import { usePageHere } from "../../../modInstall";
+import { useFindMods, usePageHere } from "../../../modInstall";
 import { NAV_MAIN, NAV_SIDE } from "../../../shell/nav";
 import { allTabsShown, anyTabChoice, chooseTab, isFixedTab, resetTabs, showAllTabs, tabWanted, type TabChoices } from "../../../shell/navTabs";
 import { useShown as useCommunityShown } from "../../../community/state";
@@ -150,6 +150,7 @@ function TabsGroup() {
   const community = useCommunityShown();
   const choices = s.data?.navTabs;
   const pageHere = usePageHere();
+  const find = useFindMods();
   const has = (id: string) => pageHere(id) && (v.ctx.nexus || id !== "catalog") && (v.ctx.crucible || id !== "studio") && (community || id !== "community");
   const tabs = [...NAV_MAIN, ...NAV_SIDE].filter((n) => has(n.id));
   const hideable = tabs.filter((n) => !isFixedTab(n.id)).map((n) => n.id);
@@ -161,7 +162,7 @@ function TabsGroup() {
         <Button size="s" variant="ghost" disabled={!s.data || allTabsShown(choices, hideable)} onClick={() => save((c) => showAllTabs(c, hideable))}>{t("settings.tabs.showAll")}</Button>
         <Button size="s" variant="ghost" disabled={!s.data || !anyTabChoice(choices)} onClick={() => save(() => resetTabs())}>{t("settings.tabs.reset")}</Button>
       </>}>
-      <SettingRow id="navTabs" wide
+      <SettingRow id="navTabs" wide more={find ? [find.tabsHint, t("settings.rows.tabsMore")].join(" ") : undefined}
         control={
           <div className="k-st-tabs-box">
             <div className="k-st-tabs" role="group" aria-label={t("settings.tabs.label")} data-testid="nav-tabs">

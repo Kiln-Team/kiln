@@ -14,7 +14,7 @@ import { PictureGrid, Viewer } from "./Pictures";
 import { Markdown, openLink } from "./Markdown";
 import { MineLinks } from "./Mine";
 import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
-import { troubleOf, useChanges, useLists, useMarks, useMod, useMore, usePlaces, useVersion, useVersions, type Places } from "./state";
+import { troubleOf, useChanges, useLists, useMarks, useMod, useMore, useOpen, usePlaces, placeKey, useVersion, useVersions, type Places } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
 import "./style.css";
 
@@ -46,6 +46,7 @@ export default function ModPage() {
   const qc = useQueryClient();
   const places = usePlaces();
   usePressFeed();
+  useOpen();
   const q = useMod(slug);
   const mod = q.data?.data;
   const target = places.now?.target ?? null;
@@ -118,7 +119,7 @@ function Loaded({ mod, mark, known, places }: { mod: Project; mark: Mark | undef
           <div role="tabpanel" className="k-bw-panel" data-testid={`browse-tab-${tab}`}>
             {tab === "about" && (mod.body.trim() ? <Markdown text={mod.body} /> : <p className="k-bw-note">{st("browse.mod.noText")}</p>)}
             {tab === "pictures" && <PictureGrid pictures={mod.images} onOpen={setViewing} />}
-            {tab === "versions" && <Versions mod={mod} mark={mark} places={places} />}
+            {tab === "versions" && <Versions key={places.now && placeKey(places.now.target)} mod={mod} mark={mark} places={places} />}
             {tab === "changes" && <Changes mod={mod} />}
           </div>
         </main>
@@ -135,7 +136,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   const st = useSiteT();
   const target = places.now?.target ?? null;
   const q = useVersions(mod.id, target, places.gameId, !places.loading);
-  const more = useMore(mod.id, q);
+  const more = useMore(bk.versions(mod.id, places.now?.target ?? null), q);
   const [older, setOlder] = useState<VersionLine | null>(null);
   const lines = q.data?.pages.flatMap((p) => p.data.versions) ?? [];
   const trouble = troubleOf(q);
@@ -145,7 +146,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
   if (!lines.length) return q.isSuccess ? <p className="k-bw-note">{st("browse.mod.noVersion")}</p> : <Skeleton lines={5} height={44} />;
   return (
     <>
-      <OldLine of={q.data?.pages[0]} busy={q.isFetching} retry={() => void q.refetch()} />
+      <OldLine of={q.data?.pages.find((p) => p.asOf)} busy={q.isFetching} retry={() => void q.refetch()} />
       <ul className="k-bw-versions">
         {lines.map((l) => {
           const here = mark?.versionId === l.id && mark.have === "installed";
@@ -213,13 +214,14 @@ function Older({ mod, line, newest, places, onClose }: { mod: Project; line: Ver
 function Changes({ mod }: { mod: Project }) {
   const st = useSiteT();
   const q = useChanges(mod.id, true);
-  const more = useMore(mod.id, q);
+  const more = useMore(bk.changelogs(mod.id), q);
   const list = q.data?.pages.flatMap((p) => p.data.entries) ?? [];
   const trouble = troubleOf(q);
   if (trouble && !list.length) return <TroublePanel trouble={trouble} busy={q.isFetching} retry={() => void q.refetch()} />;
   if (!list.length) return q.isSuccess ? <p className="k-bw-note">{st("browse.mod.noVersion")}</p> : <Skeleton lines={5} />;
   return (
     <>
+      <OldLine of={q.data?.pages.find((p) => p.asOf)} busy={q.isFetching} retry={() => void q.refetch()} />
       <ol className="k-bw-changes">
         {list.map((c) => (
           <li key={c.id} data-testid="browse-change">

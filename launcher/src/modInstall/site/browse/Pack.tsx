@@ -122,6 +122,7 @@ function Loaded({ pack }: { pack: Pack }) {
           <div role="tabpanel" className="k-bw-panel" data-testid={`browse-tab-${tab}`}>
             {tab === "about" && (pack.body.trim() ? <Markdown text={pack.body} /> : <p className="k-bw-note">{st("browse.mod.noText")}</p>)}
             {tab === "mods" && list()}
+            {tab === "versions" && <OldLine of={versions.data} busy={versions.isFetching} retry={() => void versions.refetch()} />}
             {tab === "versions" && (
               versions.data ? (
                 <ul className="k-bw-versions packs">

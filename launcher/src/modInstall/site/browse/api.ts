@@ -264,7 +264,7 @@ export type Going =
  *    are downloaded: `addToServer(server, refs)`, then `install.added(token, server)`. */
 export type InstallResult =
   | (UpdateResult & { stays: boolean })
-  | { refs: LibraryRef[]; token: number; added: ServerAddResult | null };
+  | { refs: LibraryRef[]; token: number; stays: boolean; added: ServerAddResult | null };
 
 /** The task kind of an install from a card (`Task.kind`). Its `progress` is 0 to 1; `kiln://mod-browse-bytes` has the
  *  bytes while they come. */

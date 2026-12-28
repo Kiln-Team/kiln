@@ -40,7 +40,7 @@ export interface BrowseSeed {
   empty?: boolean;
   noPacks?: boolean;
   /** The site forgets every place in a list it gave before. */
-  era?: number | "never";
+  era?: number | "never" | "repeat" | "cycle";
 }
 export interface BrowseMockDeps {
   startTask: (kind: string, title: string, steps: readonly string[], finish: () => unknown, stepMs?: number) => string;
@@ -201,10 +201,10 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (seed.waits?.includes(m.slug)) {
         put.set(at, { waiting: true });
         const p = deps.profile(target.id);
-        return { outcomes: [{ state: "waiting", profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ kind: mod.kind, id: mod.id, name: m.title, from: null, to: ref, switchOn: true }] }], asks: [], stays: false };
+        return { outcomes: [{ state: "waiting", profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ kind: mod.kind, id: mod.id, name: m.title, from: null, to: ref, switchOn: true }] }], asks: [], stays: stay };
       }
       put.set(at, { have: "installed", version: v, versionId: mv(m.slug, v), on: true, update: v !== m.version && !stay, stays: stay, waiting: false, pack: null });
-      if (target.kind === "server") return { refs: [ref], token: 1, added: { items: [], mods: [], live: false } };
+      if (target.kind === "server") return { refs: [ref], token: 1, stays: stay, added: { items: [], mods: [], live: false } };
       const p = deps.profile(target.id);
       const list = p.mods[mod.kind] ?? [];
       deps.save({ ...p, mods: { ...p.mods, [mod.kind]: [...list.filter((x) => x.id !== mod.id), { id: mod.id, version: v, hash: ref.hash, enabled: true }] } });
@@ -218,6 +218,8 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
 
   // (a place of an earlier `era` is lost, as after the site's own change; "never": it takes none at all)
   const page = <T>(all: T[], cursor: unknown, size: number) => {
+    if (cursor && (seed.era === "repeat" || seed.era === "cycle"))
+      return { items: all.slice(0, size), next: seed.era === "cycle" ? String(cursor) : "new-" + String(cursor) };
     const [from, era] = String(cursor ?? `0@${seed.era ?? 0}`).split("@");
     if (era !== String(seed.era ?? 0) || (cursor && seed.era === "never")) return "bad-cursor" as const;
     const at = Number(from);

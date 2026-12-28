@@ -245,3 +245,26 @@ test("reduced motion: nothing on the page moves by itself", async ({ page }) => 
   await ready(page);
   expect(await moving()).toBe(0);
 });
+
+test("hiding a full page changes neither picture requests nor the number of pages fetched", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 640 });
+  const url = "https://cdn.frostdev.io/im/" + "a".repeat(64);
+  const left = await open(page, { seed: { art: { "fps-unlock": { icon: url } } } });
+  await ready(page);
+  const before = await names(page);
+  await expect.poll(() => left.filter((x) => x === url).length).toBe(1);
+  await page.evaluate((names) => {
+    const mock = (window as unknown as { __kilnBrowseMock: { set: (patch: unknown) => void } }).__kilnBrowseMock;
+    mock.set({ marks: Object.fromEntries(names.map((n) => [n, { have: "installed" }])) });
+  }, before);
+  await page.getByTestId("browse-place").click();
+  await page.getByTestId("browse-place-list").getByText("Vanilla plus").click();
+  await expect(doOf(card(page, "ember-ui"))).toHaveAttribute("data-state", "installed");
+  const n = (await calls(page, "mod_browse_search")).length;
+  await page.getByText("Hide what I have", { exact: true }).click();
+  await expect(cards(page)).toHaveCount(0);
+  await expect(page.getByTestId("browse-more")).toBeVisible();
+  await page.waitForTimeout(600);
+  expect((await calls(page, "mod_browse_search")).length).toBe(n);
+  expect(left.filter((x) => x === url)).toHaveLength(1);
+});

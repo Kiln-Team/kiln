@@ -54,7 +54,7 @@ function useKilnWait() {
   const version = runtime?.installed ? (runtime.receipt?.runtime.version ?? "") : null;
   useEffect(() => {
     if (!waiting || version === null || version === waiting.had) return;
-    if (Date.now() - waiting.at < FOR_KILN_MS) useInstallStore.getState().open(waiting.link);
+    if (Date.now() - waiting.at < FOR_KILN_MS) useInstallStore.getState().open(waiting.link, waiting.target, waiting.older);
     else useInstallStore.setState({ forKiln: null });
   }, [waiting, version]);
 }
@@ -207,7 +207,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const mine = [active.data?.profileId, profiles[0]?.id].find((id) => profiles.some((p) => p.id === id));
     const next: Target | null = mine ? { kind: "profile", id: mine } : servers?.[0] ? { kind: "server", id: servers[0].id } : null;
     if (next || target) setTarget(next);
-    if (target) setChanged(true);
+    if (target) { setChanged(true); setStay(false); }
   }, [working, target, profiles, servers, active.data, active.isPending, gameId, loading]);
 
   useEffect(() => {
@@ -238,7 +238,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
         const at = { gameId: gameId ?? "", profile: server ? serverProfile(server) : target.id, flush: async () => true };
-        const result = await runTask<UpdateResult>(() => api.start(token, target, confirmed, gameId), { quiet: true });
+        const result = await runTask<UpdateResult>(() => api.start(token, target, confirmed, gameId, !!older && stay && !server), { quiet: true });
         await refresh(qc, at.profile).catch(() => {});
         const failed = result.outcomes.flatMap((o) => (o.state === "failed" ? [o] : []));
         if (failed.length && !result.asks.length) {
@@ -258,14 +258,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           leave();
           if (handed) navigate(`/servers/${encodeURIComponent(server!)}/mods`);
           setTimeout(() => sayResult(qc, at, result, !!view.keepsNone), 0);
-          if (older && stay && !failed.length) await stayOn(qc, null, about.title, about.version);
+          if (server && older && stay && !failed.length) await stayOn(qc, null, about.title, about.version);
         } else {
           const done = result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : []));
           if (result.live === "staged") sayStaged(qc, at, done);
           else sayUpdated(qc, at, done, !!view.keepsNone, view.row === "older" ? undefined : s("install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
-          // (a mod that came along is not the one that stays)
-          if (older && stay) await stayOn(qc, done.flatMap((o) => o.mods).find((m) => !view.also.some((x) => x.name === m.name)), about.title, about.version);
+          // Profiles keep the choice with the download, including while the game runs.
+          if (server && older && stay) {
+            const own = new Set(about.mods.map((key) => key.toLowerCase()));
+            const mod = done.flatMap((o) => o.mods).find((m) => own.has((m.kind + "/" + m.id).toLowerCase()));
+            await stayOn(qc, mod, about.title, about.version);
+          }
         }
       } else {
         const server = servers?.find((x) => x.id === target.id);
@@ -329,7 +333,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** Kiln in the game first: the link waits, and the window comes back once the game's Kiln changed. */
   const getKiln = () => {
     const had = qc.getQueryData<commands.GameStatus>(qk.gameStatus(gameId ?? ""))?.runtime.receipt?.runtime.version ?? "";
-    useInstallStore.getState().waitForKiln(link, view?.row === "needs-kiln" || failure?.kiln ? had : null);
+    useInstallStore.getState().waitForKiln(link, view?.row === "needs-kiln" || failure?.kiln ? had : null, target, older && { ...older, stay });
     navigate(deck ? "/deck/kiln" : "/runtime");
     toast.info(s("install.comesBack"));
   };
@@ -441,7 +445,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const on = target?.kind === to.kind && target.id === to.id;
     return (
       <button key={`${to.kind}/${to.id}`} type="button" role="radio" aria-checked={on} dir="auto" disabled={!!working}
-        className={"k-mi-target" + (on ? " on" : "")} data-testid={`mi-into-${to.kind}-${to.id}`} onClick={() => { if (!on) { setChanged(false); setTarget(to); } }}>
+        className={"k-mi-target" + (on ? " on" : "")} data-testid={`mi-into-${to.kind}-${to.id}`} onClick={() => { if (!on) { setChanged(false); setStay(false); setTarget(to); } }}>
         {name}
       </button>
     );

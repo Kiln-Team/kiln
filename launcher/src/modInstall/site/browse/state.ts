@@ -1,6 +1,6 @@
 // What the Browse pages remember: the words, filters and sorting (they survive opening a mod and coming back), the
 // place in each list, how the list looks, and where mods go. The site is asked through ./api.ts alone.
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { useActiveProfile, useGame, useProfiles } from "../../../api/hooks";
@@ -30,7 +30,7 @@ export const troubleOf = (q: { error: unknown }): Trouble | null =>
   q.error instanceof SiteError ? q.error.trouble : q.error && !(q.error instanceof Replaced) ? { why: "bad-answer", retryAfter: null, min: null } : null;
 
 const MINUTE = 60_000;
-const read = { retry: false, refetchOnWindowFocus: false, gcTime: 30 * MINUTE } as const;
+const read = { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 30 * MINUTE } as const;
 
 // ---------------------------------------------------------------- filters
 
@@ -142,9 +142,10 @@ export function usePlaces(deck = false): Places {
       .map((s) => ({ target: { kind: "server", id: s.id }, name: s.name, folder: s.kind === "local" && !!s.dir }));
     const all = [...ps, ...ss];
     const mine = active.data?.profileId ?? null;
-    const now = (picked && all.find((x) => placeKey(x.target) === placeKey(picked))) || ps.find((x) => x.target.id === mine) || ps[0] || ss[0] || null;
-    return { gameId, now, profiles: ps, servers: ss, active: mine, loading: loading || profiles.isPending || (!!gameId && active.isPending) };
-  }, [profiles.data, profiles.isPending, servers.data, active.data, active.isPending, picked, gameId, loading, deck]);
+    const pendingServer = !deck && picked?.kind === "server" && servers.isPending;
+    const now = pendingServer ? null : (picked && all.find((x) => placeKey(x.target) === placeKey(picked))) || ps.find((x) => x.target.id === mine) || ps[0] || ss[0] || null;
+    return { gameId, now, profiles: ps, servers: ss, active: mine, loading: loading || pendingServer || profiles.isPending || (!!gameId && active.isPending) };
+  }, [profiles.data, profiles.isPending, servers.data, servers.isPending, active.data, active.isPending, picked, gameId, loading, deck]);
 }
 
 // ---------------------------------------------------------------- reads
@@ -162,14 +163,32 @@ export function useOpen() {
   }, [there, qc]);
   return q;
 }
-export const useLists = () => useQuery({ queryKey: bk.lists, queryFn: async () => said(await api.lists()), staleTime: 60 * MINUTE, ...read });
+export const useLists = (enabled = true) => useQuery({ queryKey: bk.lists, enabled, queryFn: async () => said(await api.lists()), staleTime: 60 * MINUTE, ...read });
+
+type Page = ModPage | PackPage | api.VersionPage | api.ChangesPage;
+const rows = (p: Page) => "mods" in p ? p.mods : "packs" in p ? p.packs : "entries" in p ? p.entries : p.versions;
+
+/** A successful HTTP reply can still send us in circles. Reject it before appending it to the cache.
+ *  On a refresh the old pages are stale, so only compare with them when extending the list. */
+function checkedPage<T extends Page>({ client, queryKey, pageParam }: { client: QueryClient; queryKey: readonly unknown[]; pageParam: string | null }, a: Answer<T>) {
+  const page = said(a);
+  const next = page.data.next;
+  if (next === null) return page;
+  const past = client.getQueryData<{ pages: Said<T>[]; pageParams: unknown[] }>(queryKey);
+  const append = pageParam !== null && past && !past.pageParams.includes(pageParam);
+  const ids = new Set(append ? past.pages.flatMap((p) => rows(p.data).map((x) => x.id)) : []);
+  if (!next || next === pageParam || (append && past.pageParams.includes(next)) || !rows(page.data).some((x) => !ids.has(x.id))) {
+    throw new SiteError({ why: "bad-answer", min: null, retryAfter: null });
+  }
+  return page;
+}
 
 export function useMods(query: ModQuery, target: Target | null, gameId: string | null, on: boolean) {
   // (the target only matters to the question of what works with its Kiln)
   const of = query.works ? target : null;
   return useInfiniteQuery({
     queryKey: bk.search(query, of), enabled: on, initialPageParam: null as string | null, staleTime: 5 * MINUTE, ...read,
-    queryFn: async ({ pageParam }) => said(await api.search(query, of, gameId, pageParam)),
+    queryFn: async (ctx) => checkedPage(ctx, await api.search(query, of, gameId, ctx.pageParam)),
     getNextPageParam: (last: Said<ModPage>) => last.data.next,
     placeholderData: (was) => was,
   });
@@ -180,36 +199,57 @@ export const useFacets = (query: ModQuery, target: Target | null, gameId: string
 };
 export const usePackList = (query: PackQuery, on: boolean) => useInfiniteQuery({
   queryKey: bk.packs(query), enabled: on, initialPageParam: null as string | null, staleTime: 5 * MINUTE, ...read,
-  queryFn: async ({ pageParam }) => said(await api.packs(query, pageParam)),
+  queryFn: async (ctx) => checkedPage(ctx, await api.packs(query, ctx.pageParam)),
   getNextPageParam: (last: Said<PackPage>) => last.data.next,
   placeholderData: (was) => was,
 });
-/** What loads the next page. One that can't follow those that are there (the site lost the place) starts the list over from
- *  its first page: by itself once at the same length of the same list (`id`), then only when the player presses, or a site
- *  that refuses its own places would be asked without a pause. `failed`: the next page did not come, and nothing asks for
- *  it by itself. */
-export function useMore(id: string, list: { data?: { pages: unknown[] }; isFetchNextPageError: boolean; error: unknown; refetch: () => unknown; fetchNextPage: () => unknown }): { go: () => void; failed: boolean } {
+/** Restart a rejected cursor once per list. Reset just this query so a long list does not replay every
+ *  previous request. All other failures wait for a press, even if the end of the list is still on screen. */
+export function useMore(queryKey: readonly unknown[], list: { isFetchNextPageError: boolean; isRefetchError: boolean; isFetching: boolean; error: unknown; fetchNextPage: (options: { cancelRefetch: boolean }) => unknown }) {
+  const qc = useQueryClient();
+  const id = JSON.stringify(queryKey);
   const lost = list.isFetchNextPageError && troubleOf(list)?.why === "bad-cursor";
-  const at = `${id} ${list.data?.pages.length ?? 0}`;
-  const now = useRef(list), over = useRef("");
-  now.current = list;
+  const restarted = useRef("");
+  const reset = () => qc.resetQueries({ queryKey, exact: true });
   useEffect(() => {
-    if (!lost || over.current === at) return;
-    over.current = at;
-    void now.current.refetch();
-  }, [lost, at]);
-  return { go: () => void (lost ? list.refetch() : list.fetchNextPage()), failed: list.isFetchNextPageError && (!lost || over.current === at) };
+    if (!lost || list.isFetching || restarted.current === id) return;
+    restarted.current = id;
+    void qc.resetQueries({ queryKey, exact: true });
+  }, [lost, list.isFetching, id, qc, queryKey]);
+  return {
+    go: () => { if (!list.isFetching) void (lost || list.isRefetchError ? reset() : list.fetchNextPage({ cancelRefetch: false })); },
+    failed: list.isFetchNextPageError || list.isRefetchError,
+  };
+}
+
+/** At most one speculative page per scroll position. Local filtering must never cause another site request. */
+export function useAutoMore(box: React.RefObject<HTMLDivElement | null>, end: React.RefObject<HTMLDivElement | null>, enabled: boolean, go: () => void) {
+  const next = useRef(go);
+  next.current = go;
+  const last = useRef<number | null>(null);
+  useEffect(() => {
+    const root = box.current, button = end.current;
+    if (!enabled || !root || !button) return;
+    const near = () => {
+      if (root.scrollTop === last.current || root.scrollHeight - root.scrollTop - root.clientHeight > 700) return;
+      last.current = root.scrollTop;
+      next.current();
+    };
+    root.addEventListener("scroll", near, { passive: true });
+    near();
+    return () => root.removeEventListener("scroll", near);
+  }, [enabled, box, end]);
 }
 
 export const useMod = (slug: string) => useQuery({ queryKey: bk.project(slug), queryFn: async () => said(await api.project(slug)), staleTime: MINUTE, ...read });
 export const useVersion = (id: string | null) => useQuery({ queryKey: bk.version(id ?? ""), enabled: !!id, queryFn: async () => said(await api.version(id!)), staleTime: 5 * MINUTE, ...read });
 export const useVersions = (projectId: string | null, target: Target | null, gameId: string | null, on: boolean) => useInfiniteQuery({
   queryKey: bk.versions(projectId ?? "", target), enabled: on && !!projectId, initialPageParam: null as string | null, staleTime: MINUTE, ...read,
-  queryFn: async ({ pageParam }) => said(await api.versions(projectId!, target, gameId, pageParam)), getNextPageParam: (last) => last.data.next,
+  queryFn: async (ctx) => checkedPage(ctx, await api.versions(projectId!, target, gameId, ctx.pageParam)), getNextPageParam: (last) => last.data.next,
 });
 export const useChanges = (projectId: string | null, on: boolean) => useInfiniteQuery({
   queryKey: bk.changelogs(projectId ?? ""), enabled: on && !!projectId, initialPageParam: null as string | null, staleTime: 5 * MINUTE, ...read,
-  queryFn: async ({ pageParam }) => said(await api.changelogs(projectId!, pageParam)), getNextPageParam: (last) => last.data.next,
+  queryFn: async (ctx) => checkedPage(ctx, await api.changelogs(projectId!, ctx.pageParam)), getNextPageParam: (last) => last.data.next,
 });
 export const usePack = (slug: string) => useQuery({ queryKey: bk.pack(slug), queryFn: async () => said(await api.pack(slug)), staleTime: MINUTE, ...read });
 export const usePackVersions = (slug: string, on: boolean) => useQuery({ queryKey: bk.packVersions(slug), enabled: on, queryFn: async () => said(await api.packVersions(slug)), staleTime: MINUTE, ...read });

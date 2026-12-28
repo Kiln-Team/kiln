@@ -248,6 +248,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
   const profiles = {
     ...deps,
     profile: profileOf,
+    stay: (key: string) => { choices.mods[key] = "stay"; },
     stays: (key: string) => choices.mods[key] === "stay",
     save: (profile: Profile) => { handlers.profile_save({ profile }); },
     record: (profile: string, added: LibraryRef[], name: string) => {
