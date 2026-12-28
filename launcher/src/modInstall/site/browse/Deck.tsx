@@ -23,6 +23,7 @@ import {
   clearedFilters, modQuery, opened, PACK_SORTS, packQuery, places as scrolls, placeKey, sortOf, SORTS, toggled, troubleOf, useBrowse, useChanges, useFacets, useLists, useMarks, useMod, useMods, useOpen, usePack, usePackList, usePackMarks,
   useAutoMore, useMore, usePlaces, useVersion, useVersions, type Place, type Places, type Said,
 } from "./state";
+import { categoryName, kindName } from "./siteNames";
 import { troubleWords, useLeft } from "./Trouble";
 import "./style.css";
 
@@ -239,10 +240,10 @@ function FilterDialog({ places, onClose }: { places: Places; onClose: () => void
         {(["client", "server"] as const).map((s) => { const I = SIDE_ICON[s]; return <Pick key={s} id={`bw-f-${s}`} on={filters.side === s} icon={<I aria-hidden />} label={st(`browse.side.${s}`)} count={n(facets?.sides, s)} onClick={() => filter({ side: filters.side === s ? null : s })} />; })}
       </div>
       {!!lists?.categories.length && <><h3 className="deck-bw-h">{st("browse.filter.category")}</h3><div className="deck-places">
-        {lists.categories.map((c) => { const I = categoryIcon(c.id); return <Pick key={c.id} id={`bw-c-${c.id}`} on={filters.category.includes(c.id)} icon={<I aria-hidden />} label={c.label} count={n(facets?.categories, c.id)} onClick={() => filter({ category: toggled(filters.category, c.id) })} />; })}
+        {lists.categories.map((c) => { const I = categoryIcon(c.id); return <Pick key={c.id} id={`bw-c-${c.id}`} on={filters.category.includes(c.id)} icon={<I aria-hidden />} label={categoryName(st, c)} count={n(facets?.categories, c.id)} onClick={() => filter({ category: toggled(filters.category, c.id) })} />; })}
       </div></>}
       {!!lists?.kinds.length && <><h3 className="deck-bw-h">{st("browse.filter.kind")}</h3><div className="deck-places">
-        {lists.kinds.map((k) => <Pick key={k.id} id={`bw-k-${k.id}`} on={filters.kind.includes(k.id)} icon={<KindGlyph kind={k.id} size={20} />} label={k.label} count={n(facets?.kinds, k.id)} onClick={() => filter({ kind: toggled(filters.kind, k.id) })} />)}
+        {lists.kinds.map((k) => <Pick key={k.id} id={`bw-k-${k.id}`} on={filters.kind.includes(k.id)} icon={<KindGlyph kind={k.id} size={20} />} label={kindName(st, k)} count={n(facets?.kinds, k.id)} onClick={() => filter({ kind: toggled(filters.kind, k.id) })} />)}
       </div></>}
     </Dialog>
   );
@@ -306,7 +307,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
         <Cover id={mod.id} src={mod.cover?.thumb ?? mod.images[0]?.thumb ?? mod.banner?.url} icon={mod.icon} title={mod.title} eager />
         <div className="deck-bw-hero-text">
           <p className="deck-line" dir="auto">{mod.summary}</p>
-          <p className="deck-note">{[...(mod.adult ? [st("browse.adult.chip")] : []), st("browse.stat.downloads", { count: mod.downloads, n: many(mod.downloads) }), st("browse.stat.upvotes", { count: mod.upvotes, n: many(mod.upvotes) }), ...mod.kinds.map((k) => k.label)].join(" · ")}</p>
+          <p className="deck-note">{[...(mod.adult ? [st("browse.adult.chip")] : []), st("browse.stat.downloads", { count: mod.downloads, n: many(mod.downloads) }), st("browse.stat.upvotes", { count: mod.upvotes, n: many(mod.upvotes) }), ...mod.kinds.map((k) => kindName(st, k))].join(" · ")}</p>
           <div className="deck-places">
             {places.now && latest ? <Do mod={mod} mark={mark} known={marks.ready} place={places.now} gameId={places.gameId} /> : <p className="deck-note">{latest ? st("browse.place.none") : st("browse.mod.noVersion")}</p>}
             {places.now && <DeckButton id="bw-place" onClick={() => setAsk("place")} aria-label={st("browse.place.aria", { name: places.now.name })}><PlaceMark place={places.now} /><span className="deck-bw-clip">{places.now.name}</span></DeckButton>}

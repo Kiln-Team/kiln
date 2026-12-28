@@ -12,6 +12,7 @@ import { categoryIcon, KindGlyph } from "./glyphs";
 import { letters } from "./Picture";
 import { PopMenu } from "./PopMenu";
 import { useInstall, usePress, type Pressed } from "./press";
+import { categoryName, kindName, kindNeeds } from "./siteNames";
 import { placeKey, useBrowse, type Place, type Places } from "./state";
 
 export { AdultChip };
@@ -23,11 +24,13 @@ export const many = (n: number) => new Intl.NumberFormat(formatLocale()).format(
 export const byName = (m: Pick<ModCard, "owner" | "team">) => m.team?.name ?? m.owner?.name ?? "";
 
 export function KindChip({ kind }: { kind: KindLabel }) {
-  return <span className="k-bw-chip" data-kind={kind.id} title={kind.needs ?? undefined}><KindGlyph kind={kind.id} size={13} />{kind.label}</span>;
+  const st = useSiteT();
+  return <span className="k-bw-chip" data-kind={kind.id} title={kindNeeds(st, kind)}><KindGlyph kind={kind.id} size={13} />{kindName(st, kind)}</span>;
 }
 export function CategoryChip({ id, label }: { id: string; label: string }) {
+  const st = useSiteT();
   const Icon = categoryIcon(id);
-  return <span className="k-bw-chip"><Icon aria-hidden />{label}</span>;
+  return <span className="k-bw-chip"><Icon aria-hidden />{categoryName(st, { id, label })}</span>;
 }
 export function ChannelChip({ channel }: { channel: string }) {
   const st = useSiteT();

@@ -11,6 +11,7 @@ import { useSiteT } from "../words";
 import { bk, type FacetCount, type Mark, type ModCard, type PackCard, type PackSort, type SideId, type Sort } from "./api";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Upvotes, short } from "./parts";
+import { categoryName, kindName } from "./siteNames";
 import { Cover, ModIcon, PackPicture } from "./Picture";
 import { Picker } from "./PopMenu";
 import { usePressFeed } from "./press";
@@ -169,8 +170,8 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
   const chips: { key: string; label: string; off: () => void }[] = [
     ...(q.trim() ? [{ key: "q", label: `“${q.trim()}”`, off: () => set({ q: "" }) }] : []),
     ...(filters.side ? [{ key: "side", label: st(`browse.side.${filters.side}`), off: () => filter({ side: null }) }] : []),
-    ...filters.category.map((c) => ({ key: `c-${c}`, label: names.get(c) ?? c, off: () => filter({ category: filters.category.filter((x) => x !== c) }) })),
-    ...filters.kind.map((k) => ({ key: `k-${k}`, label: kinds.get(k) ?? k, off: () => filter({ kind: filters.kind.filter((x) => x !== k) }) })),
+    ...filters.category.map((c) => ({ key: `c-${c}`, label: categoryName(st, { id: c, label: names.get(c) }), off: () => filter({ category: filters.category.filter((x) => x !== c) }) })),
+    ...filters.kind.map((k) => ({ key: `k-${k}`, label: kindName(st, { id: k, label: kinds.get(k) ?? k }), off: () => filter({ kind: filters.kind.filter((x) => x !== k) }) })),
     ...(filters.works ? [{ key: "works", label: st("browse.filter.works"), off: () => filter({ works: false }) }] : []),
     ...(filters.hideHave ? [{ key: "have", label: st("browse.filter.hideHave"), off: () => filter({ hideHave: false }) }] : []),
     ...(filters.hideAdult ? [{ key: "adult", label: st("browse.filter.hideAdult"), off: () => filter({ hideAdult: false }) }] : []),
@@ -315,12 +316,12 @@ function ModFilters({ facets, lists, kiln }: { facets: { kinds: FacetCount[]; si
       <section role="group" aria-label={st("browse.filter.side")}><h2>{st("browse.filter.side")}</h2>{side("client")}{side("server")}</section>
       {!!lists?.categories.length && (
         <section role="group" aria-label={st("browse.filter.category")}><h2>{st("browse.filter.category")}</h2>
-          {lists.categories.map((c) => { const Icon = categoryIcon(c.id); return <Pickable key={c.id} on={filters.category.includes(c.id)} icon={<Icon aria-hidden />} label={c.label} count={count(facets?.categories, c.id)} onClick={() => filter({ category: toggled(filters.category, c.id) })} testId={`browse-category-${c.id}`} />; })}
+          {lists.categories.map((c) => { const Icon = categoryIcon(c.id); return <Pickable key={c.id} on={filters.category.includes(c.id)} icon={<Icon aria-hidden />} label={categoryName(st, c)} count={count(facets?.categories, c.id)} onClick={() => filter({ category: toggled(filters.category, c.id) })} testId={`browse-category-${c.id}`} />; })}
         </section>
       )}
       {!!lists?.kinds.length && (
         <section role="group" aria-label={st("browse.filter.kind")}><h2>{st("browse.filter.kind")}</h2>
-          {lists.kinds.map((k) => <Pickable key={k.id} on={filters.kind.includes(k.id)} icon={<KindGlyph kind={k.id} size={16} />} label={k.label} count={count(facets?.kinds, k.id)} onClick={() => filter({ kind: toggled(filters.kind, k.id) })} testId={`browse-kind-${k.id}`} />)}
+          {lists.kinds.map((k) => <Pickable key={k.id} on={filters.kind.includes(k.id)} icon={<KindGlyph kind={k.id} size={16} />} label={kindName(st, k)} count={count(facets?.kinds, k.id)} onClick={() => filter({ kind: toggled(filters.kind, k.id) })} testId={`browse-kind-${k.id}`} />)}
         </section>
       )}
     </>

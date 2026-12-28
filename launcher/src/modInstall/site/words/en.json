@@ -279,6 +279,32 @@
       "client": "Your game",
       "server": "Server"
     },
+    "category": {
+      "qol": "Quality of life",
+      "building": "Building",
+      "combat": "Combat",
+      "creatures": "Creatures",
+      "companions": "Companions",
+      "items": "Items and loot",
+      "world": "World",
+      "ui": "Interface",
+      "server": "Server tools",
+      "library": "Library"
+    },
+    "kind": {
+      "kiln": "Kiln mod",
+      "native": "Native mod",
+      "plugin": "Kiln plugin",
+      "of": "{name} mod",
+      "server": "{name} server mod"
+    },
+    "kindNeeds": {
+      "native": "Runs native code inside the game",
+      "support": "Kiln runs it through its {name} support",
+      "xhl": "Needs a separate download to run (XHL-Core)",
+      "shroudlink": "Runs on a server, through Kiln's shroudlink support",
+      "ember": "Kiln keeps it but can't run it yet: Ember hasn't published its mod interface"
+    },
     "nothing": {
       "words": "No mods for “{q}”",
       "filters": "No mods with these filters",
