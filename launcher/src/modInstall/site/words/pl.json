@@ -263,7 +263,7 @@
   },
   "browse": {
     "title": "Przeglądaj",
-    "tabsHint": "Karta Przeglądaj jest na początku widoczna. Osobna karta Nexus Mods jest na początku ukryta.",
+    "tabsHint": "Karta Przeglądaj jest domyślnie widoczna. Osobna karta Nexus Mods jest domyślnie ukryta.",
     "tabs": {
       "aria": "Mody lub modpacki",
       "mods": "Mody",
@@ -290,14 +290,14 @@
       "name": "Nazwa"
     },
     "more": "Pokaż więcej",
-    "moreFailed": "Kolejne się nie wczytały. Spróbuj ponownie przyciskiem.",
+    "moreFailed": "Kolejne się nie wczytały. Aby spróbować ponownie, naciśnij przycisk.",
     "filter": {
       "title": "Filtry",
       "works": "Działa z moim Kiln",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln nie potrafi stwierdzić, jaką wersję Kiln ma {place}, więc widać mody dla wszystkich wersji.",
       "hideHave": "Ukryj to, co mam",
-      "hideAdult": "Ukryj mody dla dorosłych",
+      "hideAdult": "Ukryj mody 18+",
       "side": "Działa na",
       "category": "Kategoria",
       "kind": "Rodzaj moda",
@@ -313,7 +313,7 @@
       "words": "Brak modów dla „{q}”",
       "filters": "Brak modów przy tych filtrach",
       "have": "Masz już wszystkie pasujące mody. Wyłącz „Ukryj to, co mam”, aby je zobaczyć.",
-      "hint": "Spróbuj mniej filtrów albo innych słów.",
+      "hint": "Spróbuj z mniejszą liczbą filtrów albo z innymi słowami.",
       "works": "Pokaż też mody dla innych wersji Kiln"
     },
     "by": "autor: {name}",
@@ -336,7 +336,7 @@
       },
       "wait": {
         "title": "kiln.nexus prosi o krótką przerwę",
-        "text": "Przyszło zbyt wiele zapytań naraz. Spróbuj teraz ponownie.",
+        "text": "Przyszło zbyt wiele zapytań naraz. Teraz możesz spróbować ponownie.",
         "left": {
           "one": "Przyszło zbyt wiele zapytań naraz. Możesz spróbować ponownie za {count} sekundę.",
           "few": "Przyszło zbyt wiele zapytań naraz. Możesz spróbować ponownie za {count} sekundy.",
@@ -408,13 +408,13 @@
         },
         "waiting": "Pobrany. Zainstaluje się po zamknięciu gry.",
         "pack": "Jest częścią modpacka {pack}",
-        "stays": "Zostaje na {version}, zgodnie z Twoim wyborem",
-        "off": "Wersja {version} jest, ale wyłączona",
+        "stays": "Zostaje na wersji {version}, zgodnie z Twoim wyborem",
+        "off": "Masz wersję {version}, ale jest wyłączona",
         "installed": "Wersja {version} jest w {place}",
         "update": "{place} ma wersję {version}",
         "updateKiln": "Wersja {version} wymaga nowszego Kiln",
         "olderKiln": "Nie jest zrobiony dla Twojego Kiln. Kliknij, aby zobaczyć dlaczego.",
-        "unchecked": "Kiln nie mógł sprawdzić tego moda. Kliknij, aby zapytać ponownie."
+        "unchecked": "Kiln nie mógł sprawdzić tego moda. Kliknij, aby sprawdzić ponownie."
       }
     },
     "place": {
@@ -429,7 +429,7 @@
     },
     "done": {
       "server": "{name} jest na serwerze {server}",
-      "asks": "Pobrano {name}. Najpierw serwer {server} ma pytanie.",
+      "asks": "Pobrano {name}. Najpierw jednak serwer {server} ma pytanie.",
       "look": "Zobacz"
     },
     "failed": {
@@ -477,7 +477,7 @@
       "text": "{place} dostanie {name} {version}. Najnowsza wersja to {newest}.",
       "stay": "Zostań na tej wersji",
       "stayOn": "Kiln zostawi go w spokoju, dopóki nie zdecydujesz inaczej.",
-      "stayOff": "Następna aktualizacja przeniesie go na {newest}.",
+      "stayOff": "Następna aktualizacja zainstaluje wersję {newest}.",
       "later": "Kiln nie mógł zostawić {name} na wersji {version}. Po instalacji wybierz „Zostań na {version}” w jego szczegółach."
     },
     "change": {
@@ -543,7 +543,7 @@
         "many": "Wszystkie {count} modów",
         "other": "Wszystkie {count} moda"
       },
-      "putServer": "Wrzuć na serwer",
+      "putServer": "Dodaj do serwera",
       "showProfile": "Pokaż moje profile"
     },
     "add": {
