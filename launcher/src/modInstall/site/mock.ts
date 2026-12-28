@@ -8,7 +8,7 @@ export interface SiteSeed {
   /** `version`: said only while the profile has it. */
   notes?: (Partial<SiteNote> & { key: string })[];
   /** `with`: the download's other mods. */
-  questions?: { key: string; name: string; version: string; sameFile?: boolean; with?: { key: string; name: string }[] }[];
+  questions?: { key: string; name: string; version: string; sameFile?: boolean; adult?: boolean; with?: { key: string; name: string }[] }[];
   downloads?: Together[];
   /** Mods (keys) whose new version comes from kiln.nexus. `late`: the first plan does not know of the new owner yet. */
   from?: Record<string, { ownerChanged?: boolean; late?: boolean; sameSource?: boolean; beta?: boolean; brings?: Group["brings"]; leaves?: Group["leaves"] }>;
@@ -30,7 +30,7 @@ export function siteMock(seed: SiteSeed = {}) {
       const [kind, id] = parts(q.key);
       const all = [q, ...(q.with ?? [])];
       return { libraryRef: { kind, id, version: q.version, hash: `mock:${id}` }, name: q.name, project: `p-${id}`, owner: null,
-        file: q.sameFile ? { versionId: `v-${id}`, version: q.version, sha256: "" } : null, names: all.map((m) => m.name), mods: all.map((m) => m.key) };
+        file: q.sameFile ? { versionId: `v-${id}`, version: q.version, sha256: "" } : null, names: all.map((m) => m.name), mods: all.map((m) => m.key), adult: !!q.adult };
     }),
     downloads: seed.downloads ?? [],
   });

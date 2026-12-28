@@ -5,12 +5,13 @@ import { FileUp, LayoutGrid } from "lucide-react";
 import { cloneElement, lazy, Suspense, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { Route, useNavigate } from "react-router-dom";
 import { useDistribution } from "../../../api/hooks";
+import { useServers } from "../../../pages/servers/serverApi";
 import type { NavItem } from "../../../shell/nav";
 import { Skeleton } from "../../../ui";
 import { siteT, useSiteT } from "../words";
 import type { Target } from "./api";
 import { PopMenu } from "./PopMenu";
-import { useBrowse } from "./state";
+import { takesMods, useBrowse } from "./state";
 
 const BrowsePage = lazy(() => import("./Browse"));
 const ModPage = lazy(() => import("./Mod"));
@@ -27,6 +28,11 @@ export function morePages(): NavItem[] {
 export function usePageHere(): (id: string) => boolean {
   const direct = useDistribution() === "direct";
   return (id) => id !== "browse" || direct;
+}
+/** Where a player with no mods yet finds some: the button's words, and where it leads on the desktop and on the Deck. */
+export function useFindMods(): { label: string; to: string; deck: string } | null {
+  const st = useSiteT();
+  return usePageHere()("browse") ? { label: st("browse.add.browse"), to: "/browse", deck: "/deck/browse" } : null;
 }
 /** The Nexus page is not the only place to look for mods in: it goes by its own name then. */
 export function nexusName(): string | null { return "Nexus Mods"; }
@@ -54,11 +60,19 @@ export function deckRoutes(): ReactElement[] {
 
 /** The Add button of a Mods list: Browse first, then the button's own way (a file). `into`: the list is a server's. The
  *  button keeps its look; a build without Browse has it as it is. */
-export function AddMenu({ into, children }: { into?: Target; children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>> }) {
+export function AddMenu({ into, children }: { into?: Target; children: AddButton }) {
+  if (!usePageHere()("browse")) return children;
+  return into ? <ServerAdd into={into}>{children}</ServerAdd> : <AddChoices>{children}</AddChoices>;
+}
+type AddButton = ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>;
+/** (a server Kiln can't write to is no place to browse for) */
+function ServerAdd({ into, children }: { into: Target; children: AddButton }) {
+  const server = useServers().data?.find((s) => s.id === into.id);
+  return server && takesMods(server) ? <AddChoices into={into}>{children}</AddChoices> : children;
+}
+function AddChoices({ into, children }: { into?: Target; children: AddButton }) {
   const st = useSiteT();
   const nav = useNavigate();
-  const here = usePageHere()("browse");
-  if (!here) return children;
   const own = children.props;
   return (
     <PopMenu label={st("browse.add.menu")} testId="mods-add-menu" align="right"

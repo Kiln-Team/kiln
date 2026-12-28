@@ -1,7 +1,7 @@
 // A mod's page in Browse: what it looks like, what it does, its versions and what changed, what it needs and what the
 // checks found. Install at the top is about the place named there, as on the list.
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Bug, CircleCheck, Clock, Code2, ExternalLink, Flag, Globe, HeartHandshake, MessageCircle, Package2, Scale, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, Bug, Check, CircleCheck, Clock, Code2, ExternalLink, Flag, Globe, HeartHandshake, MessageCircle, Package2, Scale, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, fmtAgo, fmtBytes, fmtDay, Modal, Page, Skeleton, Tabs, Toggle } from "../../../ui";
@@ -150,7 +150,7 @@ function Versions({ mod, mark, places }: { mod: Project; mark: Mark | undefined;
           const here = mark?.versionId === l.id && mark.have === "installed";
           return (
             <li key={l.id} data-testid="browse-version" data-version={l.version} data-here={here ? "" : undefined} data-fit={l.fit}>
-              <div className="k-bw-version-name"><b dir="ltr">{l.version}</b><ChannelChip channel={l.channel} />{here && <span className="k-bw-chip ok"><CircleCheck aria-hidden />{st("browse.version.here")}</span>}</div>
+              <div className="k-bw-version-name"><b dir="ltr">{l.version}</b><ChannelChip channel={l.channel} /></div>
               <div className="k-bw-version-facts">
                 <span title={l.published ? fmtDay(l.published) : undefined}>{l.published ? fmtDay(l.published) : ""}</span>
                 {l.api && <span>{st("browse.version.api", { version: l.api })}</span>}
@@ -175,7 +175,7 @@ function VersionButton({ mod, line, here, places, onPick }: { mod: Project; line
   const st = useSiteT();
   const install = useInstall();
   const press = usePress(places.now?.target ?? null, mod.id);
-  if (here) return <span className="k-btn k-btn-s k-bw-do is-installed"><CircleCheck aria-hidden />{st("browse.do.installed")}</span>;
+  if (here) return <span className="k-btn k-btn-s k-bw-do is-installed"><Check aria-hidden />{st("browse.version.here")}</span>;
   const place = places.now;
   return (
     <Button size="s" disabled={!place || !!press} aria-label={st("browse.version.installAria", { name: mod.title, version: line.version })} data-testid="browse-version-do"

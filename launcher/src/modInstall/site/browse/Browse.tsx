@@ -91,15 +91,16 @@ function ShapeSwitch() {
 // ---------------------------------------------------------------- the list's frame
 
 /** A scrolling list that remembers its place while its question stays the same, loads on near its end, and takes the
- *  arrow keys from card to card. */
-function Scroller({ id, more, loading, onMore, count, children, foot }: { id: string; more: boolean; loading: boolean; onMore: () => void; count: number; children: ReactNode; foot?: ReactNode }) {
+ *  arrow keys from card to card. `failed`: the next page did not come. Only the button asks for it again then: the end of
+ *  the list stays in view, and the site would be asked without a pause. */
+function Scroller({ id, more, loading, failed, onMore, count, children }: { id: string; more: boolean; loading: boolean; failed: boolean; onMore: () => void; count: number; children: ReactNode }) {
   const st = useSiteT();
   const box = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const was = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || was.current === id) return;
     // back from a mod's page: where the list was; another question starts at its top
     el.scrollTop = was.current === null ? scrolls.get(id) ?? 0 : 0;
     if (was.current === null && opened.slug) el.querySelector<HTMLElement>(`[data-open="${CSS.escape(opened.slug)}"]`)?.focus({ preventScroll: true });
@@ -108,11 +109,11 @@ function Scroller({ id, more, loading, onMore, count, children, foot }: { id: st
   const next = useRef(onMore);
   next.current = onMore;
   useEffect(() => {
-    if (!more || loading || !end.current) return;
+    if (!more || loading || failed || !end.current) return;
     const seen = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) next.current(); }, { root: box.current, rootMargin: "700px 0px" });
     seen.observe(end.current);
     return () => seen.disconnect();
-  }, [more, loading, count]);
+  }, [more, loading, failed, count]);
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key) || !(e.target as HTMLElement).matches("[data-open]")) return;
     const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-open]")];
@@ -131,7 +132,7 @@ function Scroller({ id, more, loading, onMore, count, children, foot }: { id: st
       <div ref={end} className="k-bw-end">
         {more && <Button variant="secondary" loading={loading} onClick={onMore} data-testid="browse-more">{st("browse.more")}</Button>}
       </div>
-      {foot}
+      {failed && <p className="k-bw-note" role="alert">{st("browse.moreFailed")}</p>}
     </div>
   );
 }
@@ -215,8 +216,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
                     {filters.works && <Button onClick={() => filter({ works: false })} data-testid="browse-any-kiln">{st("browse.nothing.works")}</Button>}
                   </> : undefined} />
               ) : (
-                <Scroller id={`mods ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} count={shown.length}
-                  foot={trouble && list.isFetchNextPageError ? <p className="k-bw-note" role="alert">{st("browse.moreFailed")}</p> : undefined}>
+                <Scroller id={`mods ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} failed={list.isFetchNextPageError} onMore={() => void list.fetchNextPage()} count={shown.length}>
                   <div className={`k-bw-cards ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                     {shown.map((m) => <Card key={m.id} mod={m} mark={marks.of(m.id)} known={marks.ready} places={places} names={names} shape={shape} />)}
                   </div>
@@ -427,7 +427,7 @@ function PacksTab({ there }: { there: boolean }) {
             : !list.data ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
               : !packs.length ? <Nothing title={packQ.trim() ? st("browse.packs.nothingWords", { q: packQ.trim() }) : st("browse.packs.nothing")} hint={st("browse.nothing.hint")} action={chips.length ? <Button onClick={clear}>{st("browse.filter.clear")}</Button> : undefined} />
                 : (
-                  <Scroller id={`packs ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => void list.fetchNextPage()} count={packs.length}>
+                  <Scroller id={`packs ${JSON.stringify(query)}`} more={!!list.hasNextPage} loading={list.isFetchingNextPage} failed={list.isFetchNextPageError} onMore={() => void list.fetchNextPage()} count={packs.length}>
                     <div className={`k-bw-cards packs ${shape}`} data-old={list.isPlaceholderData ? "" : undefined}>
                       {packs.map((p) => <PackTile key={p.id} pack={p} mine={have?.[p.id]?.[0]?.name ?? null} shape={shape} />)}
                     </div>

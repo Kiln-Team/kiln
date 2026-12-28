@@ -23,7 +23,7 @@ export const withoutMap = (s: string) => s.replace(/(?<![\w.-])assets\.kiln\.nex
 
 const FIXED = ["kiln.nexus", "k-site-", "site-note", "site-row", "site-remove", "site-goback", "site-owner", "site-brings",
   "site-leaves", "site-question", "site-match", "site-look", "site-yes", "site-together",
-  "install-window", "k-mi-install", "k-mi-target", "mi-into-"];
+  "install-window", "k-mi-install", "k-mi-target", "mi-into-", "k-bw-", "deck-bw-", "mod_browse", "browse-do", "mods-add-browse"];
 
 const values = (o: unknown, out: string[] = []): string[] => {
   if (typeof o === "string") out.push(o);

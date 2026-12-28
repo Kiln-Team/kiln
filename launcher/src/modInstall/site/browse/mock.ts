@@ -22,6 +22,8 @@ export interface BrowseSeed {
   installMs?: number;
   /** Real pictures by mod or pack, instead of drawn ones. */
   art?: Record<string, { icon?: string; cover?: string; banner?: string; images?: string[] }>;
+  /** The makers' texts, by mod. */
+  body?: Record<string, string>;
   /** Over what the target has: by slug for every target, or by `<kind>/<id> <slug>` of one. */
   marks?: Record<string, Partial<Mark>>;
   /** A press on Install opens the window for these, and why. */
@@ -123,7 +125,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     id: mv(m.slug, v), version: v, channel: channel(v), published: ago(m.days + i * 23), api: i ? "0.2.70" : apiOf(m), builds: ["c-26430253"], side: (m.sides ?? ["client"]).length === 2 ? "both" : (m.sides ?? ["client"])[0],
     compat: { state: "verified", kiln: KILN.kiln, at: ago(1) }, downloads: Math.round(m.dl / (i + 2)), size: 900_000 + ((m.dl * 37) % 48_000_000), fit: i === 0 && !fits(m) ? "incompatible" : "compatible",
   }));
-  const body = (m: MockMod) => m.body ?? `## What it does\n\n${m.summary}\n\nIt works in worlds you already have, and in ones you share. **Nothing in your save changes**: take the mod out and the world is as it was.\n\n### Highlights\n\n- Made for long evenings, not for screenshots (but it does those too)\n- Every setting is on the mod's own page in *Kiln*\n- Speaks eleven languages\n\n### Settings\n\n1. Open the menu in the game.\n2. Choose **Mods**, then this one.\n3. Move the sliders until it feels right.\n\n> Tip: hold \`Shift\` for small steps.\n\nQuestions and ideas go to [the project's page](https://example.com/${m.slug}).\n`;
+  const body = (m: MockMod) => seed.body?.[m.slug] ?? m.body ?? `## What it does\n\n${m.summary}\n\nIt works in worlds you already have, and in ones you share. **Nothing in your save changes**: take the mod out and the world is as it was.\n\n### Highlights\n\n- Made for long evenings, not for screenshots (but it does those too)\n- Every setting is on the mod's own page in *Kiln*\n- Speaks eleven languages\n\n### Settings\n\n1. Open the menu in the game.\n2. Choose **Mods**, then this one.\n3. Move the sliders until it feels right.\n\n> Tip: hold \`Shift\` for small steps.\n\nQuestions and ideas go to [the project's page](https://example.com/${m.slug}).\n`;
   const project = (m: MockMod): Project => {
     const art = seed.art?.[m.slug];
     const lines = linesOf(m);

@@ -4,6 +4,7 @@ import { Check, Download, EyeOff, Layers, Package, Search, SlidersHorizontal, Th
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { taskCancel } from "../../../api/commands";
+import { focusEl } from "../../../deck/focus";
 import type { DeckAction } from "../../../deck/layers";
 import { DeckButton, Dialog, Row, Screen, Word } from "../../../deck/ui";
 import { fmtAgo, fmtBytes, fmtDay, toast } from "../../../ui";
@@ -31,8 +32,14 @@ function Failed({ trouble, busy, retry }: { trouble: NonNullable<ReturnType<type
   const st = useSiteT();
   const { title, text } = troubleWords(trouble);
   const gone = ["not-found", "gone", "update-kiln"].includes(trouble.why);
+  const box = useRef<HTMLDivElement>(null);
+  // it comes when the screen has long given its first button the cursor: that goes to Try again, unless a dialog is open
+  useEffect(() => {
+    const again = box.current?.querySelector<HTMLElement>("button:not(:disabled)");
+    if (again && !again.closest("[inert]")) focusEl(again);
+  }, []);
   return (
-    <div className="deck-bw-state" role="status" data-testid="browse-trouble" data-why={trouble.why}>
+    <div ref={box} className="deck-bw-state" role="status" data-testid="browse-trouble" data-why={trouble.why}>
       <h2>{title}</h2><p className="deck-note">{text}</p>
       {!gone && <DeckButton id="bw-again" primary autoFocus disabled={busy} onClick={retry}>{st("browse.trouble.again")}</DeckButton>}
     </div>
@@ -124,7 +131,7 @@ export default function DeckBrowse() {
                 : shown.map((m) => <CardButton key={m.id} mod={m} end={<State mod={m} mark={marks.of(m.id)} place={places.now} />} open={() => { opened.slug = m.slug; nav(`/deck/browse/mod/${encodeURIComponent(m.slug)}`); }} />)}
           </div>
           {list.data && !count && !list.hasNextPage && <p className="deck-note" data-testid="browse-nothing">{words.trim() ? st(packs ? "browse.packs.nothingWords" : "browse.nothing.words", { q: words.trim() }) : st(packs ? "browse.packs.nothing" : "browse.nothing.filters")}</p>}
-          {list.hasNextPage && <More busy={list.isFetchingNextPage} go={() => void list.fetchNextPage()} box={box} />}
+          {list.hasNextPage && <More busy={list.isFetchingNextPage} failed={list.isFetchNextPageError} go={() => void list.fetchNextPage()} box={box} />}
         </div>
       )}
       {ask === "search" && <SearchDialog value={words} onClose={() => setAsk(null)} onGo={(v) => { set(packs ? { packQ: v } : { q: v }); setAsk(null); }} />}
@@ -137,19 +144,20 @@ export default function DeckBrowse() {
   );
 }
 
-/** The next page comes by itself near the end; the button is for whoever gets there first. */
-function More({ busy, go, box }: { busy: boolean; go: () => void; box: React.RefObject<HTMLDivElement | null> }) {
+/** The next page comes by itself near the end; the button is for whoever gets there first, and the only way once one did
+ *  not come (`failed`). */
+function More({ busy, failed, go, box }: { busy: boolean; failed: boolean; go: () => void; box: React.RefObject<HTMLDivElement | null> }) {
   const st = useSiteT();
   const end = useRef<HTMLDivElement>(null);
   const next = useRef(go);
   next.current = go;
   useEffect(() => {
-    if (busy || !end.current) return;
+    if (busy || failed || !end.current) return;
     const seen = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) next.current(); }, { root: box.current, rootMargin: "600px 0px" });
     seen.observe(end.current);
     return () => seen.disconnect();
-  }, [busy, box]);
-  return <div ref={end} className="deck-bw-more"><DeckButton id="bw-more" disabled={busy} onClick={go}>{st("browse.more")}</DeckButton></div>;
+  }, [busy, failed, box]);
+  return <div ref={end} className="deck-bw-more">{failed && <p className="deck-note" role="alert">{st("browse.moreFailed")}</p>}<DeckButton id="bw-more" disabled={busy} onClick={go}>{st("browse.more")}</DeckButton></div>;
 }
 
 function CardButton({ mod, end, open }: { mod: ModCard; end: ReactNode; open: () => void }) {

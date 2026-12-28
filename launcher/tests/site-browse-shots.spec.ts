@@ -77,6 +77,13 @@ for (const look of ["new", "classic"] as const) {
   more({ name: "deck-mod", path: "/deck/browse/mod/busy-hands", size: DECK });
   more({ name: "deck-pack", path: "/deck/browse/pack/builders-delight", size: DECK });
   more({ name: "deck-closed", path: "/deck/browse", size: DECK, seed: { off: "closed" } });
+  // what the rest of the launcher shows of it
+  more({ name: "add-menu", path: "/", act: async (p) => { await p.getByTestId("mods-add").click(); } });
+  more({ name: "my-mod", path: "/", act: async (p) => { await p.locator('button.k-mod-name[data-mod-key$="weather-plus"]').click(); await p.getByTestId("details-from").waitFor(); } });
+  more({ name: "server-mods", path: "/servers/lab/mods", seed: { marks: { "server/lab fps-unlock": { have: "installed", version: "2.0.0", versionId: "mv_fpsunlock200" } } }, act: async (p) => { await p.getByTestId("row-home").first().waitFor(); await p.getByTestId("server-mods-add").click(); } });
+  more({ name: "pack-server", path: pack, act: async (p) => { await p.getByTestId("browse-pack-server").click(); } });
+  more({ name: "deck-mods", path: "/deck/mods", size: DECK });
+  more({ name: "deck-my-mod", path: "/deck/browse/mod/weather-plus", size: DECK, act: async (p) => { await p.locator('[data-deck-id="bw-show"]').click(); await p.getByTestId("deck-home").waitFor(); } });
 }
 
 for (const s of FIRST ? first : rest) {
@@ -87,6 +94,7 @@ for (const s of FIRST ? first : rest) {
     await page.addInitScript((seed) => { (window as unknown as { __kilnBrowseSeed: unknown }).__kilnBrowseSeed = seed; }, { art, marks, ...s.seed });
     await page.goto(`/?look=${s.look ?? "new"}#${s.path}`);
     await page.locator(".k-splash").waitFor({ state: "detached" });
+    if (s.path.includes("browse") && !s.still) await expect(page.locator("[data-testid^=browse-]").first()).toBeVisible({ timeout: 45_000 });
     if (s.act) await s.act(page);
     if (!s.still) await expect(page.locator(".k-bw-cards [aria-busy], .deck-bw-cards[aria-busy]")).toHaveCount(0);
     // the pictures in sight are there, and what moves has come to rest

@@ -43,7 +43,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, ModName, RowHome, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useModInstall } from "../../modInstall";
+import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, ModName, nexusName, RowHome, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useFindMods, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -878,8 +878,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // measures what the bar shows), so the two never take turns.
   const pinUpdates = newLook && links.includes("updates") && (!!detailMod || !candidates.slice(0, fit).includes("updates"));
   const inline: BarLink[] = pinUpdates ? ["updates", ...candidates.slice(0, fit).filter((l) => l !== "updates")] : candidates.slice(0, fit);
+  const find = useFindMods();
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
-    : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
+    : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : nexusName() ?? t("mods.list.catalog");
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
   const inMenu = links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b));
   const moreName = moreLabel(t, inMenu.map((l) => (l === "updates" ? t("mods.list.checkUpdates") : linkText(l))));
@@ -1470,7 +1471,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ) : !visibleRows.length ? (
         <div className="k-mods-empty">
           <p>{t("mods.list.firstMod")}</p>
-          <p className="k-hint">{nexus ? t("mods.list.firstModHintCatalog", { files: modFileWords() }) : t("mods.list.firstModHint", { files: modFileWords() })}</p>
+          <p className="k-hint">{nexus && !find ? t("mods.list.firstModHintCatalog", { files: modFileWords() }) : t("mods.list.firstModHint", { files: modFileWords() })}</p>
+          {find && <div style={{ marginTop: 8 }}><Button onClick={() => navigate(find.to)} data-testid="mods-find">{find.label}</Button></div>}
         </div>
       ) : (
         <div className={"k-mods-body" + (detailMod ? " has-detail" : "")}>

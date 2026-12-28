@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstac
 import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { useActiveProfile, useGame, useProfiles } from "../../../api/hooks";
-import { useServers } from "../../../pages/servers/serverApi";
+import { useServers, type ServerInstanceX } from "../../../pages/servers/serverApi";
 import * as api from "./api";
 import type { Answer, KindId, Mark, ModCard, ModPage, ModQuery, PackPage, PackQuery, PackSort, SideId, Sort, Target, Trouble } from "./api";
 import { bk } from "./api";
@@ -125,6 +125,8 @@ export interface Places {
   active: string | null;
   loading: boolean;
 }
+/** Kiln can write to this server's mods. */
+export const takesMods = (s: ServerInstanceX): boolean => s.runner !== "control" && (s.kind !== "local" || ["remote", "rented"].includes(s.runner ?? "") || !!s.dir);
 /** The places a mod can go to: every profile, and the servers Kiln can write to. `deck`: profiles alone (that UI has no
  *  server pages). */
 export function usePlaces(deck = false): Places {
@@ -136,8 +138,7 @@ export function usePlaces(deck = false): Places {
   const picked = useBrowse((s) => s.picked);
   return useMemo(() => {
     const ps: Place[] = (profiles.data ?? []).map((p) => ({ target: { kind: "profile", id: p.id }, name: p.name }));
-    const ss: Place[] = deck ? [] : (servers.data ?? [])
-      .filter((s) => s.runner !== "control" && (s.kind !== "local" || ["remote", "rented"].includes(s.runner ?? "") || !!s.dir))
+    const ss: Place[] = deck ? [] : (servers.data ?? []).filter(takesMods)
       .map((s) => ({ target: { kind: "server", id: s.id }, name: s.name, folder: s.kind === "local" && !!s.dir }));
     const all = [...ps, ...ss];
     const mine = active.data?.profileId ?? null;

@@ -18,7 +18,7 @@ export {
 } from "./site/PackStudio";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { useAskedSite } from "./site/Notes";
-export { AddMenu, deckRoutes, moreDeckTabs, morePages, nexusName, pageRoutes, usePageHere } from "./site/browse/door";
+export { AddMenu, deckRoutes, moreDeckTabs, morePages, nexusName, pageRoutes, useFindMods, usePageHere } from "./site/browse/door";
 export { ModName, RowHome } from "./site/browse/Mine";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
 export { rentedCheck, rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";

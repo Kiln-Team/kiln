@@ -133,7 +133,11 @@ test("a remote server's Mods page says it has no folder here, and a drop there c
   await expect(note).toBeVisible();
   await expect(note).toContainText("this one is on vps-01, reached over SSH");
   await expect(note).toContainText("Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel");
-  await expect(page.getByRole("button", { name: "Add mods" })).toBeDisabled();
+  // a file can't go there, a mod of the catalog can
+  await page.getByRole("button", { name: "Add mods" }).click();
+  await expect(page.getByTestId("mods-add-browse")).toBeEnabled();
+  await expect(page.getByTestId("mods-add-file")).toBeDisabled();
+  await page.keyboard.press("Escape");
   await drop(page, ["big-stacks-0.3.1.zip"]);
   await expect(toastWith(page, "This server is on another computer")).toBeVisible();
   await expect(page.getByRole("dialog", { name: /Add mods to/ })).toHaveCount(0);

@@ -6,12 +6,15 @@ import { formatLocale } from "../../../i18n";
 import { taskCancel } from "../../../api/commands";
 import { fmtBytes, IconButton, Spinner, toast } from "../../../ui";
 import { useSiteT } from "../words";
+import { AdultChip } from "./Adult";
 import { buttonOf, type CardButton, type KindLabel, type Mark, type ModCard } from "./api";
 import { categoryIcon, KindGlyph } from "./glyphs";
 import { letters } from "./Picture";
 import { PopMenu } from "./PopMenu";
 import { useInstall, usePress, type Pressed } from "./press";
 import { placeKey, useBrowse, type Place, type Places } from "./state";
+
+export { AdultChip };
 
 /** 1240 -> "1.2K", in the launcher's language. */
 export const short = (n: number) => new Intl.NumberFormat(formatLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
@@ -25,10 +28,6 @@ export function KindChip({ kind }: { kind: KindLabel }) {
 export function CategoryChip({ id, label }: { id: string; label: string }) {
   const Icon = categoryIcon(id);
   return <span className="k-bw-chip"><Icon aria-hidden />{label}</span>;
-}
-export function AdultChip() {
-  const st = useSiteT();
-  return <span className="k-bw-chip k-bw-adult" data-testid="adult-chip" title={st("browse.adult.hint")}>{st("browse.adult.chip")}</span>;
 }
 export function ChannelChip({ channel }: { channel: string }) {
   const st = useSiteT();

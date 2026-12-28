@@ -9,6 +9,7 @@ import * as api from "../api";
 import { keyOf } from "../api";
 import { closeWindow, refresh, type Win } from "../flows";
 import { Frame } from "../Frame";
+import { AdultChip } from "./browse/Adult";
 import type { Question } from "./types";
 import { useSiteT } from "./words";
 import "./style.css";
@@ -54,7 +55,7 @@ export function MatchWindow({ win }: { win: Extract<Win, { kind: "match" }> }) {
             <li key={keyFor(q)} className="k-mi-item choose" data-testid="site-question">
               <Toggle checked={on[keyFor(q)]} aria-label={site("match.use", { name: q.names.join(", ") })} onChange={(yes) => setOn((was) => ({ ...was, [keyFor(q)]: yes }))} />
               <div className="k-mi-mods">
-                <p className="k-mi-line"><strong><bdi>{q.names.join(", ")}</bdi></strong><code className="k-mono"><bdi>{q.libraryRef.version}</bdi></code></p>
+                <p className="k-mi-line"><strong><bdi>{q.names.join(", ")}</bdi></strong><code className="k-mono"><bdi>{q.libraryRef.version}</bdi></code>{q.adult && <> <AdultChip /></>}</p>
                 <p className="k-hint">{site(q.file !== null ? "match.sameFile" : "match.sameName")}</p>
               </div>
             </li>

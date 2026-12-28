@@ -46,6 +46,7 @@ export const morePages: typeof On.morePages = () => [];
 export const RowHome: typeof On.RowHome = () => null;
 export const nexusName: typeof On.nexusName = () => null;
 export const pageRoutes: typeof On.pageRoutes = () => [];
+export const useFindMods: typeof On.useFindMods = () => null;
 export const usePageHere: typeof On.usePageHere = () => () => true;
 export const useAskedSite: typeof On.useAskedSite = () => {};
 export const siteName: typeof On.siteName = () => null;

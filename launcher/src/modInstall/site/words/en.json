@@ -259,7 +259,7 @@
       "name": "Name"
     },
     "more": "Show more",
-    "moreFailed": "The next mods didn't load. Try again with the button.",
+    "moreFailed": "The next ones didn't load. Try again with the button.",
     "filter": {
       "title": "Filters",
       "works": "Works with my Kiln",

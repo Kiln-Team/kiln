@@ -146,13 +146,16 @@ test("a check of kiln.nexus that failed says Couldn't check wherever the mod sho
 });
 
 test("mods that may be on kiln.nexus are asked about in one list, once", async ({ page }) => {
-  await open(page, { seed: { site: { questions: QUESTIONS } } });
+  await open(page, { seed: { site: { questions: [{ ...QUESTIONS[0], adult: true }, QUESTIONS[1]] } } });
   const strip = page.getByTestId("site-questions");
   await expect(strip).toHaveText("2 mods look like ones on kiln.nexus.", { timeout: 10_000 });
 
   // "Not now" keeps the question
   await page.getByTestId("site-look").click();
   await expect(win(page).getByTestId("site-question")).toHaveCount(2);
+  // the project labelled Adult says so, the other does not
+  await expect(win(page).getByTestId("site-question").first().getByTestId("adult-chip")).toHaveText("Adult");
+  await expect(win(page).getByTestId("adult-chip")).toHaveCount(1);
   await expect(win(page)).toContainText("Checking for updates never tells us which mods you have");
   await win(page).getByRole("button", { name: "Not now" }).click();
   await expect(win(page)).toHaveCount(0);

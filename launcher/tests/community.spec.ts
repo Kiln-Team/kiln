@@ -137,7 +137,7 @@ test.describe("Steam Deck", () => {
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
     const tabs = page.locator(".deck-tab");
     const names = await tabs.allInnerTexts();
-    expect(names.map((n) => n.replace(/\d+$/, "").trim())).toEqual(["Home", "Mods", "Add mods", "Catalog", "Kiln", "Editor", "Community", "Help", "Settings"]);
+    expect(names.map((n) => n.replace(/\d+$/, "").trim())).toEqual(["Home", "Browse", "Mods", "Add mods", "Nexus Mods", "Kiln", "Editor", "Community", "Help", "Settings"]);
     await expect(page.locator(".deck-tab .kc-nav-count")).toHaveText("1");
   });
 

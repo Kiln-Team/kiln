@@ -20,10 +20,10 @@ export interface SiteNote {
 }
 
 /** "Is your mod this project?", asked once for all mods of a download (`names`, and `mods`: their keys). The answer goes
- *  in for `libraryRef` and counts for all. `file`: the site lists this very file. */
+ *  in for `libraryRef` and counts for all. `file`: the site lists this very file. `adult`: the project is labelled so. */
 export interface Question {
   libraryRef: LibraryRef; name: string; project: string; owner: string | null; file: { versionId: string; version: string; sha256: string } | null;
-  names: string[]; mods: string[];
+  names: string[]; mods: string[]; adult?: boolean;
 }
 
 /** The mods (keys) of the profile that came in one download, at least two: a choice about updates counts for all. */

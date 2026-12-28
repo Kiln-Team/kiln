@@ -1,36 +1,35 @@
 // A list under a button: the pickers of Browse and the Mods list's Add menu. ui/Menu's look and keys: arrows, Home, End
 // and Escape; a click elsewhere closes it.
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import "./popmenu.css";
 
 export interface PopItem { key: string; icon?: ReactNode; label: ReactNode; hint?: ReactNode; checked?: boolean; disabled?: boolean; testId?: string; onSelect: () => void }
 export interface PopGroup { title?: string; items: PopItem[] }
-interface TriggerProps { onClick: () => void; "aria-haspopup": "menu"; "aria-expanded": boolean }
+/** What the button takes. Nothing is put around it: the bars that hold it measure and space their own children. */
+interface TriggerProps { ref: RefObject<HTMLButtonElement>; onClick: () => void; "aria-haspopup": "menu"; "aria-expanded": boolean }
 
 export function PopMenu({ label, groups, trigger, testId, align = "left" }: { label: string; groups: PopGroup[]; trigger: (p: TriggerProps) => ReactNode; testId?: string; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
-  const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  // (the box has no layout of its own: the button inside it is what the list hangs under)
-  const button = () => box.current?.querySelector<HTMLElement>("button") ?? null;
   useLayoutEffect(() => {
     const el = list.current;
-    const r = button()?.getBoundingClientRect();
+    const r = button.current?.getBoundingClientRect();
     if (!open || !el || !r) return;
     const below = window.innerHeight - r.bottom - 14;
     const above = r.top - 14;
     const up = el.scrollHeight > below && above > below;
     const wide = Math.min(Math.max(r.width, 240), window.innerWidth - 16);
     const left = Math.max(8, Math.min(align === "right" ? r.right - Math.max(el.offsetWidth, wide) : r.left, window.innerWidth - Math.max(el.offsetWidth, wide) - 8));
-    setPlace({ left, minWidth: wide, maxHeight: Math.max(160, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), visibility: "visible" });
+    setPlace({ left, minWidth: wide, maxHeight: Math.max(160, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
     (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>(".k-menu-item:not(:disabled)"))?.focus({ preventScroll: true });
   }, [open, align]);
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent) => { const on = e.target as Node; if (!box.current?.contains(on) && !list.current?.contains(on)) setOpen(false); };
+    const away = (e: MouseEvent) => { const on = e.target as Node; if (!button.current?.contains(on) && !list.current?.contains(on)) setOpen(false); };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Tab") { setOpen(false); return; }
       if (e.key !== "Escape") return;
@@ -38,7 +37,7 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
       e.preventDefault();
       e.stopPropagation();
       setOpen(false);
-      button()?.focus();
+      button.current?.focus();
     };
     const gone = () => setOpen(false);
     const scrolled = (e: Event) => { if (!list.current?.contains(e.target as Node)) setOpen(false); };
@@ -62,8 +61,9 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
     all[to].focus();
   };
   return (
-    <span ref={box} className="k-bw-popbox">
-      {trigger({ onClick: () => { setPlace({ visibility: "hidden", top: 0, left: 0 }); setOpen((o) => !o); }, "aria-haspopup": "menu", "aria-expanded": open })}
+    <>
+      {/* (unseen until it has its place, but not hidden: a hidden list can't take the keyboard) */}
+      {trigger({ ref: button, onClick: () => { setPlace({ opacity: 0, top: 0, left: 0 }); setOpen((o) => !o); }, "aria-haspopup": "menu", "aria-expanded": open })}
       {open && createPortal(
         <div ref={list} className="k-popover k-bw-pop" role="menu" aria-label={label} style={place} onKeyDown={move} data-testid={testId}>
           {groups.filter((g) => g.items.length).map((g, i) => (
@@ -71,7 +71,7 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
               {g.title && <div className="k-bw-pop-title" aria-hidden>{g.title}</div>}
               {g.items.map((it) => (
                 <button key={it.key} type="button" role={it.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={it.checked} className="k-menu-item" disabled={it.disabled}
-                  data-testid={it.testId} onClick={() => { setOpen(false); button()?.focus(); it.onSelect(); }}>
+                  data-testid={it.testId} onClick={() => { setOpen(false); button.current?.focus(); it.onSelect(); }}>
                   {it.icon}
                   <span className="k-bw-pop-text"><span>{it.label}</span>{it.hint && <span className="k-hint">{it.hint}</span>}</span>
                   {it.checked && <Check className="k-bw-pop-tick" aria-hidden />}
@@ -82,7 +82,7 @@ export function PopMenu({ label, groups, trigger, testId, align = "left" }: { la
         </div>,
         document.body,
       )}
-    </span>
+    </>
   );
 }
 

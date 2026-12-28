@@ -1,6 +1,5 @@
 /* A list under a button (./PopMenu.tsx): the pickers of Browse and the Add menu of the Mods lists, which opens before the
    Browse pages have ever loaded. */
-.k-bw-popbox { display: contents; }
 .k-popover.k-bw-pop { position: fixed; z-index: 120; width: max-content; max-width: min(420px, calc(100vw - 16px)); overflow-y: auto; overscroll-behavior: contain; }
 .k-bw-pop-group + .k-bw-pop-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--k-line); }
 .k-bw-pop-title { padding: 5px 10px 4px; font: 650 12px/1.2 var(--k-font-ui); color: var(--k-text-2); }
