@@ -111,6 +111,26 @@ class ModelCacheTests(Base):
 
         return mock.patch.object(R.S, "model", side_effect=spy), cooked
 
+    def test_windows_source_check_compares_the_same_timestamps(self):
+        path = Path(self.cache_tmp.name) / "source.gltf"
+        buffer = _write_external_gltf(path)
+        memo = cache.RU.Shared()
+        self.assertIsNotNone(cache._gltf_fingerprint(path, memo))
+        # On Windows a path stat can give the creation time where fstat gave the change time.
+        stat = type(path).stat
+
+        def created(p):
+            st = stat(p)
+            return mock.Mock(wraps=st, st_dev=st.st_dev, st_ino=st.st_ino, st_size=st.st_size,
+                             st_mtime_ns=st.st_mtime_ns, st_ctime_ns=st.st_ctime_ns - 100)
+
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(type(path), "stat", created):
+            self.assertTrue(cache.sources_unchanged([path], memo))
+            buffer.write_bytes(b"changed")
+            self.assertFalse(cache.sources_unchanged([path], memo))
+            buffer.unlink()
+            self.assertFalse(cache.sources_unchanged([path], memo))
+
     def test_unchanged_models_skip_cooking_when_one_model_or_clip_changes(self):
         # Baseline full cook without cache
         r, mod = self.mod(STEPS)
@@ -247,6 +267,16 @@ class ModelCacheTests(Base):
         shutil.rmtree(mod / "assets/cooked")
         (mod / "assets/assets.json").unlink(missing_ok=True)
         self.assertEqual((rep_sk, snap_sk), self.cook_at(r, mod, cache_dir=False))
+
+        # "shapedInPose" changes what the vertices are, of that step alone
+        shutil.rmtree(mod / "assets/cooked")
+        doc = json.loads(r.read_text())
+        next(st for st in doc["steps"] if "g1" in (st.get("stem"), st.get("name")))["shapedInPose"] = True
+        r.write_text(json.dumps(doc, indent=1))
+        patch, cooked = self.count_models()
+        with patch:
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual(cooked, ["g1"])
 
         # 5. Tool version change invalidates all models
         shutil.rmtree(mod / "assets/cooked")

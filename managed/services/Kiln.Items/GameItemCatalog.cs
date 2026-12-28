@@ -13,7 +13,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 
@@ -203,6 +202,12 @@ public static class GameItemCatalog
 
     private static bool Has(string? text, string word) =>
         text is not null && CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+    /// <summary>The test kit: its items changed, so the list is made again at the next ask.</summary>
+    internal static void Invalidate()
+    {
+        lock (Gate) _built = null;
+    }
 
     /// <summary>Forgets the list (tests).</summary>
     internal static void ResetForTests()

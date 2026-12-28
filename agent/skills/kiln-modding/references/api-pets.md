@@ -16,7 +16,7 @@ you say nothing, Kiln's default is the safe one: every player protected, a downe
   needs (`clients: mod`).
 - Pages: `docs/kiln/modding/pets.md` (author guide), `docs/kiln/services/pets.md` (the contract), wiki
   https://frostdev.io/kiln/wiki/pets. Samples: `PetsSample` (hound and duelist, `/pet ...`), `TamingSample`.
-- Status: experimental in practice. Run on dedicated lab servers and in host tests; the bar, markers, animation, attack
+- Status: run on dedicated lab servers and in host tests; the bar, markers, animation, attack
   orders over 30 s, anchors at login and terrain were not seen in a real game ([versions.md](versions.md)). Say so.
 
 ## Define a pet
@@ -121,6 +121,11 @@ foreach (var p in Pets.Of(key)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence
 - **Rows** (ask first, [api-contract.md](api-contract.md); each is a constant, `Pets.SummonCapability` and so on): `pets.definitions`, `pets.records` (Grant, Of, Release), `pets.summon`
   (Summon, Dismiss), `pets.follow` (Command), `pets.fight` (Attack, `SetHostile`), `pets.downed` (Revive), `pets.control`,
   `pets.hud.server`, `pets.hud.client`. `Capabilities.Why(row)` says why one is off (a joined client has no server rows).
+
+- **dev.33.28+:** `Pets.SummonInto(who, pet, creature, PetRequest.New())` makes a creature that is in the world the pet's
+  body; `Pets.SetFree(who, pet, ...)` leaves the body there as a creature of no player; `Pets.SetMaxHealth(who, pet, 450, ...)`
+  (`null`: the creature's own again); `PetOrderStateChangedEvent` tells of order changes. Since 33.23 `LivePerCharacter`
+  also counts a pet being revived, so the second of two revives at once answers `Capacity`.
 
 ## What a pet is, over time
 

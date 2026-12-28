@@ -183,8 +183,8 @@
     "hair": {"type": "object", "description": "Hair styles: worn looks on the head. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/hair"}},
     "beards": {"type": "object", "description": "Beards: worn looks on the jaw. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/beard"}},
     "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
-    "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
-    "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
+    "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
+    "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
     "boneSets": {"type": "object", "description": "Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneSetBlock"}},
     "boneClips": {"type": "object", "description": "Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneClipBlock"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
@@ -257,8 +257,9 @@
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
     "rarityRolls": {"type": "object", "description": "Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityRoll"}},
-    "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
-    "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
+    "gameFurniture": {"type": "object", "description": "GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/gameFurniture"}},
+    "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
+    "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
     "resourcePatches": {
       "type": "object",
       "description": "Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with \"boot\": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them.",
@@ -878,7 +879,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count, age. Since 1.0 a held model takes these too, once per lit hand. Kiln reports unknown names and wrong types with the values the effect accepts.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Since 0.2.0-dev.33.42 a held model takes these too, once per lit hand. Kiln reports unknown names and wrong types with the values the effect accepts.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },
@@ -1305,7 +1306,7 @@
       "properties": {
         "station": {
           "type": "string",
-          "description": "\"hand\" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out."
+          "description": "\"hand\" (the default): the player's own menu; \"gem-forge\" (since 1.0): the game's Gem Forges; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out."
         },
         "makes": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "How many one craft gives. For a spell: charges." },
         "needs": {
@@ -1406,6 +1407,10 @@
     },
     "eternalMul": { "type": "object", "required": ["mul"], "properties": { "mul": { "type": "number", "exclusiveMinimum": 0, "description": "The spell's value times this." }, "comment": {} }, "additionalProperties": false },
     "eternalValue": { "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/eternalMul" }], "description": "A number of the eternal twin's own, or { \"mul\": factor }: the spell's times a factor." },
+    "itemClass": {
+      "enum": ["none", "warrior", "mage", "ranger"],
+      "description": "The class the item is for. It changes no number and stops nobody from using it. Not given: the class of the game item this one is made from."
+    },
     "rarity": { "enum": ["common", "uncommon", "rare", "epic", "legendary"], "description": "What a made item is: its colour, and how many enhancements it can have (one more than the rank)." },
     "level": { "type": "integer", "minimum": 1, "maximum": 55, "description": "The tooltip's level; a made item has exactly this." },
     "itemRef": { "type": "string", "minLength": 1, "description": "An item: a game item (Material_T1_Twigs), an item of this mod by its block name, or \"other-mod:name\"." },
@@ -1413,23 +1418,23 @@
       "type": "object",
       "description": "What an item looks like. Empty: its starter's look.",
       "properties": {
-        "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon." },
-        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model." },
+        "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon. A glider like another glider has its wing too (since 1.0)." },
+        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model, and a glider its wing (that is animated)." },
         "carry": { "enum": ["None", "SingleAndShield", "SingleNoShield", "DualWield", "TwoHanded", "Bow", "Staff", "Wand", "GreatSword"], "description": "How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand." },
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once." },
         "animated": { "$ref": "#/$defs/animatedModel" }
       },
       "additionalProperties": false
     },
     "animatedModel": {
       "type": "object",
-      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
+      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a glider: its wing (since 1.0). On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
       "properties": {
         "model": { "type": "string", "minLength": 1, "description": "The skinned model: a GUID or its model step's name." },
-        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name." },
+        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name. A glider's wing can leave it out and moves as the game's first glider." },
         "leftModel": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's model. Default: model." },
         "leftGraph": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's graph. Default: graph." }
       },
@@ -1559,6 +1564,7 @@
         "onKill": { "$ref": "#/$defs/hits", "description": "What a hit that kills does to what it killed, while it is in hand." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" },
         "moves": { "$ref": "#/$defs/weaponMoves" }
       },
@@ -1654,6 +1660,7 @@
         "onKill": { "$ref": "#/$defs/hits" },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false
@@ -1686,7 +1693,7 @@
       "required": ["like"],
       "description": "Your own slot: it brings its look and stats to the pieces worn there.",
       "properties": {
-        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring"], "description": "The premade it starts from." },
+        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"], "description": "The premade it starts from." },
         "visual": { "$ref": "#/$defs/visualRef" },
         "stats": { "$ref": "#/$defs/armorStatsRef" }
       },
@@ -1700,7 +1707,8 @@
         "chest": { "$ref": "#/$defs/armorLook" },
         "arms": { "$ref": "#/$defs/armorLook" },
         "legs": { "$ref": "#/$defs/armorLook" },
-        "feet": { "$ref": "#/$defs/armorLook" }
+        "feet": { "$ref": "#/$defs/armorLook" },
+        "cloak": { "$ref": "#/$defs/armorLook", "description": "The look of a cloak, a worn look. Since 1.0." }
       },
       "additionalProperties": false
     },
@@ -1712,7 +1720,7 @@
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "source": { "type": "string", "description": "Where to get it, in the tooltip. Not given: nothing." },
-        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn." },
+        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded; the piece needs a look." },
         "set": {
           "anyOf": [ { "enum": ["warrior", "mage", "ranger"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSet" } ],
           "description": "A family of looks: this takes the look the set has for its slot. visual wins over it."
@@ -1727,8 +1735,13 @@
         "onHitTaken": { "$ref": "#/$defs/hits", "description": "What every hit the wearer takes does to whoever dealt it, while it is worn, with no unlock." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
+      "allOf": [
+        { "if": { "properties": { "slot": { "const": "cloak" } }, "required": ["slot"] },
+          "then": { "anyOf": [ { "required": ["look"] }, { "required": ["set"] }, { "required": ["visual"] } ], "description": "A cloak says what it looks like on the back." } }
+      ],
       "additionalProperties": false
     },
     "tool": {
@@ -1837,6 +1850,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -1904,6 +1918,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -2020,9 +2035,9 @@
       },
       "additionalProperties": false
     },
-    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01"] },
+    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01", "jaw01", "jaw02", "jaw03", "jaw04", "jaw05", "jaw06", "jaw07", "jaw08", "jaw09", "jaw10", "jaw11", "jaw12", "jaw13", "jaw14", "jaw15", "jaw16"] },
     "fits": {
-      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A name, or a list of names.",
+      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A head says its jaw with it (\"jaw02\"), so that the beard and hair fit. A name, or a list of names.",
       "anyOf": [ { "$ref": "#/$defs/fitName" }, { "type": "array", "items": { "$ref": "#/$defs/fitName" }, "uniqueItems": true } ]
     },
     "bodyPart": {
@@ -2038,17 +2053,18 @@
     "wornLook": {
       "type": "object",
       "description": "What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.",
-      "anyOf": [ { "required": ["model"] }, { "required": ["like"] } ],
+      "anyOf": [ { "required": ["model"] }, { "required": ["like"] }, { "required": ["animated"] } ],
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. On a cosmetic glider it is on the wing while the player glides. Since 1.0." },
+        "animated": { "$ref": "#/$defs/animatedModel", "description": "Only for a cosmetic glider: the wing, a skinned model of the mod's own and the graph that moves it. For another glider's wing say like. Since 1.0." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
         "female": { "$ref": "#/$defs/wornModel", "description": "A second file for a female body, instead of a morph target." },
         "variants": {
           "type": "object",
           "description": "Whole models for what the character wears or is: \"shield\", \"female+tight\". The most specific that applies is drawn, and model otherwise.",
           "propertyNames": {
-            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01)(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01))*$"
+            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6]))(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6])))*$"
           },
           "additionalProperties": { "$ref": "#/$defs/wornModel" }
         },
@@ -2094,16 +2110,17 @@
     "cosmetic": {
       "type": "object",
       "required": ["name", "slot", "look"],
-      "description": "A piece for a vanity slot: it shows over what is worn there, with no stats of its own and none taken away.",
+      "description": "A piece for a vanity slot, or a glider or a cloak that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
       "properties": {
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
-        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet"], "description": "Which vanity slot it goes in." },
+        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider", "cloak"], "description": "Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
-        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
+        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false
@@ -2194,7 +2211,7 @@
           "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
           "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
           "properties": {
-            "looks": { "enum": ["game", "mod"], "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
+            "looks": { "enum": ["game", "mod"], "description": "Since 0.2.0-dev.33.28. Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
             "grounded": { "const": "Idle" },
             "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
             "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
@@ -2365,7 +2382,8 @@
         "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
-        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." }
+        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "wind": { "type": "number", "minimum": 0, "default": 0, "description": "How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82)." }
       }
     },
     "chainSphere": {
@@ -2398,7 +2416,7 @@
         "tune": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Any field of the game's AI by path." },
         "flight": {
           "type": "object", "additionalProperties": false,
-          "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
+          "description": "Since 0.2.0-dev.33.28. How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
           "properties": {
             "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
             "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Not set: false on a ground creature, which starts on the ground however high it appears, else the base's own." },
@@ -2828,6 +2846,7 @@
           ],
           "description": "The prompt's word: one of the game's, so every language has it."
         },
+        "write": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "The use opens the text window with the text of this place (a name in the block's texts; one without a name is \"text\"). Not with toggle or upgrade. Since 1.0." },
         "prompt": {
           "type": "string",
           "minLength": 1,
@@ -3104,10 +3123,10 @@
         "colors": {
           "type": "array",
           "items": { "$ref": "#/$defs/lookRef" },
-          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour."
         },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -3138,10 +3157,10 @@
         "colors": {
           "type": "array",
           "items": { "$ref": "#/$defs/lookRef" },
-          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour."
         },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -3196,7 +3215,7 @@
         "hiddenBy": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "A part in a place: not drawn while any of these equipment slots draws something." },
         "hiddenFor": { "anyOf": [ { "$ref": "#/$defs/anyFit" }, { "type": "array", "items": { "$ref": "#/$defs/anyFit" }, "uniqueItems": true } ], "description": "A part in a place: not drawn while any of these fits is raised (\"hood\")." },
         "hideInFirstPerson": { "type": "boolean", "description": "A part in a place: not drawn on the player's own character in first person." },
-        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it)." },
+        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient." },
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },
@@ -3210,7 +3229,7 @@
     "bodyPlace": {
       "type": "object",
       "required": ["name"],
-      "description": "A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).",
+      "description": "A place on the character that holds one body part (BodyPlaceBlock).",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The place's name on pickers." },
         "description": { "type": "string" },
@@ -3224,7 +3243,7 @@
       "required": ["name", "of"],
       "anyOf": [ { "required": ["volumes"] }, { "required": ["model"] }, { "required": ["bone"] } ],
       "x-kiln-message": "a region says which part of the body it is: volumes, a closed mesh (model) or a bone",
-      "description": "A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.",
+      "description": "A region of one of the game's body parts that can be hidden (BodyRegionBlock), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The region's name." },
         "of": { "$ref": "#/$defs/bodyPartSlot", "description": "Which of the game's body parts it is on: every model of that slot gets it." },
@@ -3295,6 +3314,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3326,9 +3346,9 @@
         },
         "slots": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 120,
-          "description": "Inventory slots. Default: the starter's."
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's."
         },
         "craftingStock": {
           "type": "boolean",
@@ -3342,9 +3362,79 @@
           "type": "string",
           "maxLength": 48,
           "description": "Opt-in title for the chest's screen, given as the container's name in place of \"Storage Chest\" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten."
+        },
+        "accepts": {
+          "$ref": "#/$defs/itemSelector",
+          "description": "The items players may put in, by hand or with one of the game's buttons. What is inside stays and can always be taken out. Default: every item."
+        },
+        "looks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/containerLook" },
+          "description": "What it looks like by what is in it, to every player: the first look whose conditions are met; when none is met, its own look. Only the picture changes."
+        },
+        "upgrade": {
+          "type": "object",
+          "required": ["to", "needs"],
+          "description": "Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button.",
+          "properties": {
+            "to": { "$ref": "#/$defs/itemRef", "description": "The container block it becomes: one of this mod's by name, or \"other-mod:name\"." },
+            "needs": { "$ref": "#/$defs/upgradeNeeds" }
+          },
+          "additionalProperties": false
+        },
+        "stockUpgrade": {
+          "type": "object",
+          "required": ["needs"],
+          "description": "What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button.",
+          "properties": { "needs": { "$ref": "#/$defs/upgradeNeeds" } },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
+    },
+    "containerLook": {
+      "type": "object",
+      "required": ["model"],
+      "description": "A model, and when it shows. Every condition written must be met; a look without one always fits, so it goes last.",
+      "properties": {
+        "model": { "type": "string", "minLength": 1, "description": "A .glb or .gltf in the mod's folder, \"item:<name>\" for an item's model, \"prop:<template name>\" for a placed piece's, or a model's GUID. A model of your own needs \"clients\": \"mod\"." },
+        "fullAtLeast": { "type": "number", "minimum": 0, "maximum": 1, "description": "At least this share of its slots holds something: 0.5 is half of them, 1 all." },
+        "fullAtMost": { "type": "number", "minimum": 0, "maximum": 1, "description": "At most this share of its slots holds something: 0 is empty." },
+        "holds": { "$ref": "#/$defs/itemSelector", "description": "It holds at least one of these items." }
+      },
+      "additionalProperties": false
+    },
+    "upgradeNeeds": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Item -> count: a game item, an item of this mod by its block name, or \"other-mod:name\". Taken from the player's bag and their base's crafting stock.",
+      "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 65535 }
+    },
+    "itemSelector": {
+      "description": "Which items: an id or a glob (\"game:weapon_*\"; a name without a mod in front is one of the game's), an object as a registry edit's select, or a list of them (any member counts).",
+      "oneOf": [
+        { "$ref": "#/$defs/itemSelectorPart" },
+        { "type": "array", "items": { "$ref": "#/$defs/itemSelectorPart" } }
+      ]
+    },
+    "itemSelectorPart": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "description": "An id or a glob. Default: every item." },
+            "where": {
+              "type": "object",
+              "description": "Fields of the items registry, each with a value or a condition (\">=5\", \"!=ring\").",
+              "additionalProperties": { "type": ["string", "number", "boolean"] }
+            },
+            "has": { "type": "array", "items": { "type": "string" }, "description": "Traits the item must have." },
+            "hasNot": { "type": "array", "items": { "type": "string" }, "description": "Traits it must not have." }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "door": {
       "type": "object",
@@ -3395,6 +3485,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3464,6 +3555,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3543,6 +3635,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -6214,6 +6307,36 @@
       },
       "additionalProperties": false
     },
+    "textPlaces": { "type": "array", "items": { "$ref": "#/$defs/textPlace" }, "description": "Places on it where text stands that players or the mod write while the game runs (since 1.0)." },
+    "textPlace": {
+      "type": "object",
+      "required": ["at", "width", "height"],
+      "description": "A rectangle on a placed thing where text stands, flat on its surface (TextPlace). Kiln keeps the text with the world and shows it to every player with Kiln 1.0.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "Its name in this block (default \"text\"); the world's save keeps the text under it." },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "The rectangle's centre in metres from the model's origin: x right, y up, z to its front." },
+        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "Metres across." },
+        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "Metres from top to bottom." },
+        "facing": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "The direction the text faces, to its reader (default [0, 0, 1], the model's front)." },
+        "up": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Where the top of a letter points (default [0, 1, 0])." },
+        "font": { "enum": ["default", "game", "gameBold", "gameItalic", "gameBoldItalic"], "description": "The letters (default game)." },
+        "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "description": "The paint, #rrggbb or #rrggbbaa (default: by surfaceBrightness, #2a1a10, a dark brown, or below 0.35 #e8dcc0, a light cream)." },
+        "letterSize": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "The largest letters, in metres (default: as large as the lines fit in the height)." },
+        "smallestLetters": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "The smallest letters, in metres: a long text shrinks to this before it is cut (default 0.02)." },
+        "lines": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "How many lines there can be (default 3)." },
+        "maxLetters": { "type": "integer", "minimum": 1, "maximum": 16000, "description": "How many letters a text can have, tags not counted (default 80; tried up to 500)." },
+        "wrap": { "type": "boolean", "description": "A line too long goes on in the next (default true); false: it shrinks." },
+        "align": { "enum": ["left", "center", "right"], "description": "Where the lines stand (default center)." },
+        "formatting": { "type": "boolean", "description": "Players and mods can format the text with tags: [b], [i], [color=#rrggbb], and [left], [center] or [right] at the start of a line (default true); false: tags are letters like any other." },
+        "glows": { "type": "boolean", "description": "It shines by itself, also at night (default false: as light or dark as what it stands on)." },
+        "nightBrightness": { "type": "number", "minimum": 0, "maximum": 1, "description": "How bright the letters stay in the dark so that they can still be read (default 0.35; 0: as dark as what they stand on)." },
+        "surfaceBrightness": { "type": "number", "minimum": 0.0625, "maximum": 1, "description": "How bright its surface is in daylight (default 0.45, brown wood; 0.8 for white plaster)." },
+        "seenFrom": { "type": "number", "exclusiveMinimum": 0, "description": "Metres from which players see it (default 24; tried up to 64)." },
+        "depthBias": { "type": "number", "minimum": 0, "maximum": 1000, "description": "Metres rough wood may stick out in front of the rectangle without hiding the text (default 0.05)." },
+        "writers": { "enum": ["builders", "everyone"], "description": "Who may write in the text window (default builders: whoever may build there)." }
+      },
+      "additionalProperties": false
+    },
     "upgradeAction": {
       "type": "object",
       "required": ["rule"],
@@ -6243,7 +6366,7 @@
     "characterColor": {
       "type": "object",
       "required": ["name", "kind", "color"],
-      "description": "A named character colour (CharacterColorBlock, experimental KILNX037).",
+      "description": "A named character colour (CharacterColorBlock).",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The colour's name on every picker." },
         "kind": { "enum": ["skin", "hair", "beard", "eyes", "eyeBrows"], "description": "Its list: skin, hair (hair and beards), beard (beards only), eyes or eyeBrows." },
@@ -6258,7 +6381,7 @@
     "characterPreset": {
       "type": "object",
       "required": ["name", "base"],
-      "description": "A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.",
+      "description": "A character preset (CharacterPresetBlock). Every field left out is its base's.",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The preset's name on every picker." },
         "group": { "type": "string", "minLength": 1, "description": "The mod's grouping of its presets (\"Race\", \"Class\"): pickers show presets by group." },
@@ -6283,7 +6406,8 @@
           "description": "Parts in mods' places, by place (a bodyPlaces block of this mod by name, or \"mod-id:name\"): the part's bodyParts block (this mod's by name, or \"mod-id:name\"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34.",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best)." },
+        "inCreator": { "type": "boolean", "default": false, "description": "True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82)." },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
         "data": { "description": "The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data." },
         "was": { "$ref": "#/$defs/name" }
@@ -6312,6 +6436,32 @@
         }
       },
       "additionalProperties": false
+    },
+    "gameFurniture": {
+      "type": "object",
+      "required": ["pieces"],
+      "anyOf": [{"required": ["holds"]}, {"required": ["sits"]}, {"required": ["onInteract"]}],
+      "description": "Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.",
+      "properties": {
+        "pieces": { "type": "array", "minItems": 1, "maxItems": 1024, "items": { "type": "string", "minLength": 1, "pattern": "\\S" }, "description": "The pieces, by the item that places them: game items, \"other-mod:name\", or a pattern with * over the game's item names (\"Prop_Decoration_T1_Cabinet_*\")." },
+        "holds": {
+          "type": "object",
+          "description": "The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again.",
+          "properties": {
+            "slots": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "Inventory slots (default 24). Kiln rounds up to the next row of 8, with at least 8 and at most 128 slots, and warns when it does. The game's largest box has 72: with more, a player without your mod may not see every slot of the box that is left." },
+            "windowTitle": { "type": "string", "maxLength": 48, "description": "The window's title until a player renames the piece. Left out: the game's word for a chest." },
+            "accepts": { "$ref": "#/$defs/itemSelector", "description": "The items players may put in, as a container's accepts. Default: every item." },
+            "craftingStock": { "type": "boolean", "description": "What is in it counts as its base's crafting stock, as with a Magic chest (default false)." },
+            "areaDeposit": { "type": "boolean", "description": "The area deposit puts items into it, as into a Magic chest; it is crafting stock too then (default false)." },
+            "looks": { "type": "array", "items": { "$ref": "#/$defs/containerLook" }, "description": "What it looks like by what is in it, as a container's looks. Default: always itself." }
+          },
+          "additionalProperties": false
+        },
+        "sits": { "$ref": "#/$defs/spot", "description": "The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time." },
+        "onInteract": { "$ref": "#/$defs/interactionRef", "description": "The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only." }
+      },
+      "additionalProperties": false,
+      "allOf": [{"if": {"required": ["holds"]}, "then": {"not": {"anyOf": [{"required": ["sits"]}, {"required": ["onInteract"]}]}}}]
     },
     "affixEntry": {
       "type": "object",

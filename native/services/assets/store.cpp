@@ -33,10 +33,12 @@
 #include "nlohmann/json.hpp"
 
 #include "../vfx/cook/contenthash.h"  // the game's ContentHash (a streamed sound's bytes are checked against it)
+#include "../line_wind_format.h"
 #include "assets.h"
 #include "container_disk.h"
 #include "kiln_assets_internal.h"
 #include "registry.h"
+#include "services/kiln_bodies.h"
 #include "texture_layout.h"
 #include "vfx_preflight.h"
 
@@ -1441,6 +1443,11 @@ void cleanup_worker() {
             StoreLock lock;
             drain_retired_locked();
         }
+        try {
+            if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
+        } catch (...) {
+            // A later graph put or world close retries the snapshot.
+        }
         g_retire_worker.store(false);
         if (!g_retire_due.load() || g_retire_worker.exchange(true)) return;
     }
@@ -1984,6 +1991,42 @@ void store_vfx_set_data_sink(VfxDataSinkFn fn, void* user) {
         fn(KilnStr{n.mod.data(), n.mod.size()}, KilnStr{n.id.data(), n.id.size()}, n.bytes, user);
 }
 
+
+// ---- mods' own animation graphs, told to kiln.bodies (kiln_bodies.h want) ----
+// A body on a mod's graph can take several times the memory of the game's, so the store of animated bodies may need more room.
+// Told once a (mod, graph) while it is served, and taken back when the mod goes. No mod graph: kiln.bodies is not even looked up.
+namespace {
+std::mutex g_graphs_mu;  // told graphs; taken before the store's lock, never inside it
+std::set<std::pair<std::string, std::array<uint8_t, 16>>> g_graphs_told;
+std::atomic<bool> g_graphs_seen{false};  // a mod's graph was put in this process
+}  // namespace
+
+void store_graphs_tell() {
+    if (!g_graphs_seen.load(std::memory_order_acquire) || !g_api || !g_api->service) return;
+    const auto* bodies = static_cast<const KilnBodiesApi*>(
+        g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+    if (!bodies || bodies->header.size < offsetof(KilnBodiesApi, want) + sizeof bodies->want || !bodies->want) return;  // at the next look
+    std::lock_guard one(g_graphs_mu);
+    std::set<std::pair<std::string, std::array<uint8_t, 16>>> now;
+    {
+        StoreLock lock;
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kPlayerGraphType || it.key.part != 0 || it.kiln || it.skipped) continue;
+            std::array<uint8_t, 16> guid;
+            std::memcpy(guid.data(), it.key.g, guid.size());
+            now.insert({!it.mod.empty() ? it.mod : !it.ctx.mod.empty() ? it.ctx.mod : std::string("a mod"), guid});
+        }
+    }
+    const auto tell = [&](const auto& row, std::string_view what) {
+        (void)bodies->want(KilnStr{row.first.data(), row.first.size()}, KilnStr{what.data(), what.size()}, row.second.data());
+    };
+    for (const auto& row : now)
+        if (!g_graphs_told.count(row)) tell(row, "an animation graph");
+    for (const auto& row : g_graphs_told)
+        if (!now.count(row)) tell(row, "");
+    g_graphs_told = std::move(now);
+}
+
 static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags,
                                std::string_view mod) {
     if (!key || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;
@@ -2128,6 +2171,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
                                              : "owner " + std::to_string(static_cast<unsigned long long>(owner));
     lock.unlock();
     publish_omissions(reports);
+    if (k.type == kPlayerGraphType && own >= 0) {
+        g_graphs_seen.store(true, std::memory_order_release);
+        store_graphs_tell();
+    }
     if (late)
         LOGW("assets: %s replaced the whole resource %s while a world runs: the game keeps the one it read when this world started, so "
              "what uses it (creatures, for a template) changes from the next world on",
@@ -2167,14 +2214,46 @@ uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key) {
     return 0;
 }
 
+namespace {
+struct Windy {
+    std::mutex mu;
+    std::atomic<bool> seen{false};
+    void(KILN_CALL* fn)(void* user) = nullptr;
+    void* user = nullptr;
+};
+Windy g_windy;
+
+// After a put, no lock held: the first model with a line that has a wind is told on (kiln_assets_internal.h on_windy_model).
+KilnResult note_windy(KilnResult r, const KilnAssetKey* key, const void* data, size_t len) {
+    if (r != KILN_OK || key->type != kRenderModelType || g_windy.seen.load(std::memory_order_relaxed) || !kiln::line_wind::count(data, len)) return r;
+    void(KILN_CALL* fn)(void*) = nullptr;
+    void* user = nullptr;
+    {
+        const std::lock_guard lock(g_windy.mu);
+        if (!g_windy.seen.exchange(true)) fn = g_windy.fn, user = g_windy.user;
+    }
+    if (fn) fn(user);
+    return r;
+}
+}  // namespace
+
 KilnResult op_resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags) {
-    return resource_put(owner, key, data, len, flags, {});
+    return note_windy(resource_put(owner, key, data, len, flags, {}), key, data, len);
+}
+
+void KILN_CALL store_on_windy_model(void(KILN_CALL* fn)(void* user), void* user) {
+    {
+        const std::lock_guard lock(g_windy.mu);
+        g_windy.fn = fn, g_windy.user = user;
+        if (!g_windy.seen.load(std::memory_order_relaxed)) return;
+    }
+    if (fn) fn(user);
 }
 
 KilnResult KILN_CALL op_vfx_resource_put(KilnOwner owner, KilnStr mod, const KilnAssetKey* key,
                                       const void* data, size_t len, uint32_t flags) {
     if (!mod.ptr && mod.len) return KILN_ERR_INVALID_ARGUMENT;
-    return resource_put(owner, key, data, len, flags, mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{});
+    return note_windy(resource_put(owner, key, data, len, flags, mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{}), key, data, len);
 }
 
 // An owner takes back its own copy, and this thread read that one: the owner's next put is composed over the copy beneath, not
@@ -2285,6 +2364,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
 }
 
 void store_world(uint32_t kind, bool started) {
+    if (!started) store_graphs_tell();  // a mod that went during the world: the next one is made without its graphs
     std::lock_guard lock(g_world_mu);
     const uint32_t bit = kind < 32 ? 1u << kind : 0;
     const uint32_t others = g_worlds_up & ~bit;
@@ -2765,9 +2845,12 @@ int32_t op_icon_state(const uint8_t guid[16]) {
 // Also for an owner the core revoked: whichever of this and the deferred revert comes second finds nothing left.
 void op_revert_owner(KilnOwner owner) {
     catalog_release_owner(owner);  // its catalog handles (the catalog's own lock, not g_mu)
-    StoreLock lock;
-    drain_retired_locked();
-    revert_owners_locked({owner});
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        revert_owners_locked({owner});
+    }
+    if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
 }
 
 // ---- the asset registry (registry.h, DESIGN 6.1) ---------------------------------------------------------------------
@@ -3121,13 +3204,12 @@ std::string store_memory_json() {
 // The mods that registered a RenderModel whose debugName (a BlobString {i32 rel, u32 length} at offset 0, what the game's
 // log calls the model) is `name`, ", " between them; "" when none did (a game model, Kiln's own, no such name).
 std::string store_model_mods(std::string_view name) {
-    constexpr uint32_t kRenderModel = 0x177394c7u;  // FNV-1a of "keen::RenderModel" (registry.cpp asserts it)
     if (name.empty()) return {};
     std::set<std::pair<KilnOwner, std::string>> found;  // whose, and the mod it names ("": the owner's)
     {
         const std::lock_guard<std::mutex> lock(g_mu);
         for (const ResItem& it : g_items) {
-            if (it.key.type != kRenderModel || it.skipped || !it.bytes || it.size < 8) continue;
+            if (it.key.type != kRenderModelType || it.skipped || !it.bytes || it.size < 8) continue;
             int32_t rel = 0;
             uint32_t length = 0;
             std::memcpy(&rel, it.bytes, 4);

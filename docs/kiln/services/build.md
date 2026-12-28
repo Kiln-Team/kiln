@@ -398,8 +398,8 @@ region. Re-evaluate the target when a lake is recreated.
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed
 shipped-world provenance, cell-stepped wall hits and guarded, selective breaking. See [the block API](build-blocks.md)
-for capabilities, refusal reasons, damage/drop availability and partial-commit semantics. The upcoming native-service
-pass enables `Drops` through reflected material yields and owned item pickups, with fractional volume per caller/server
+for capabilities, refusal reasons, damage/drop availability and partial-commit semantics. Since 0.2.0-dev.32.23,
+`Drops` works through reflected material yields and owned item pickups, with fractional volume per caller/server
 session. `BlockRefusal.DropFailed` preserves verified removals and actual delivered items; do not retry that edit.
 
 ## Using it from a mod
@@ -457,7 +457,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
 | `PropBounds(e)`, `PropColliderBounds(e)`, `PropsOverlapping(min, max, extent, filter)` | world model or authored collider boxes across loaded parts, matching by overlapping bounds rather than origin ([below](#find-props-by-their-bounds), [prop geometry](prop-geometry-and-attachments.md)) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
-| `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (check `Game.IsHost` or `Mods.Side == ModSide.Server` first) |
+| `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (a mod that players have too: `if (Mods.Side != ModSide.Server && !Game.IsHost) return;` first, [why both](../client.md#managed-kilnclient-assembly-managedserviceskilnclient)) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
 | `Keep(box)`, `Release(box)`, `ReleaseWith(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
@@ -509,9 +509,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
   posted (the `BuildEditingEvent` was, as for any refused edit).
 - **It fails closed.** A prop whose inventory cannot be read is kept too, as `PropRemoveRefusal.ItemsUnreadable`: the
   capability `kiln.items` is off, or the game has not set the inventory up yet (a prop placed this tick; try again on a
-  later tick). A prop with no inventory, or an empty one, is removed as usual; with `kiln.items` off, "no inventory" is
-  the template's game data (`kiln.gamedata`, as the journal decides it), so a rock or a tree still goes, and only when
-  game data cannot say either is it kept. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
+  later tick). A prop with no inventory, or an empty one, is removed as usual. If the read fails, both the template
+  and the live entity must be known to have no inventory for removal to proceed. This protects storage a mod added to
+  an ordinary cabinet. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
   though the journal records nothing for one: the switch exists to never destroy items.
 - **No race.** The check reads the inventory on the tick right before the game destroys the prop, after the
   `BuildEditingEvent` handlers, so nothing can fill it in between. A mod that reads `Items.Read(e).UsedSlots` first and
@@ -774,7 +774,7 @@ includes session-only keys. Old parked copies are removed after the transfer, wi
 rules. Newer data already on a recreated item is not overwritten; an unsuccessful transfer is named in `Reason` with
 `Complete = false`. Other data kept directly on the old entity and the prop's own water (a barrel's) do not follow it.
 A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
-whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
+with no `InventorySetup` on either the template or the live entity records nothing, so its undo stays
 complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
 props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not
 stop them, and the container is left alone by redo while what it holds was not read after them. A job's rollback
@@ -1260,10 +1260,11 @@ five times before it ends the session without saving. `kiln.log` says:
 - `saves: this world does not fit the 64 MiB ...` when a save fails for this reason, with the last size
   that fit.
 
-What a player can do then: have **fewer enlarged Flame Altars, or smaller altar areas** (a base rule, or the
-setting of the mod that enlarges them). Each enlarged area is a record of its own in the save, and its size
-decides how much terrain and water that record holds. Make a backup first: the game saves blocks only inside
-altar areas, so what stands outside the areas that are left is not saved any more.
+What a player can do then: back the world up, and **add or enlarge no more Flame Altars** in it. Each enlarged area is
+a record of its own in the save, and its size decides how much terrain and water that record holds. Fewer enlarged
+altars or smaller areas (a base rule, or the setting of the mod that enlarges them) do make the save smaller, but
+**blocks outside the areas that are left are lost**: the game saves blocks only inside altar areas. So do that only for
+buildings nobody needs, never as a quick way to save room.
 
 The game never resets its count of failed saves, so its five retries had to last a whole hosting session.
 Kiln now resets the count once a world save has worked again: at the next save request, when the world file
@@ -1415,11 +1416,11 @@ resets about 30 minutes later and more than 100 of its 8 m water squares lie ins
 ([RE notes](../../re/world.md#the-water-store-world-capacity-water-since-020-dev3317)). Kiln empties that waiting list
 when it passes 100, the way the game itself empties it when it loads a world, so the game tries all of them again: at
 once the first time, then at most once a second, so wakes that keep failing cannot keep the game busy. No water is moved,
-added or removed, and worlds that never pass 100 run exactly as before. Both were seen in a lab on a dedicated server (174
+added or removed, and worlds that never pass 100 run exactly as before. Both were seen on a test dedicated server (174
 pits of water in 8 bases, the game's own 30 minutes): without the fix 128 chunks stayed still and 124 pits refused water;
-with it all of them flowed again within seconds and every pit took water. That lab ran the fix before it was limited to
-once a second; the limit is checked in Kiln's tests, and its lab check runs before 33.23 is released. A hosted game was
-not tested.
+with it all of them flowed again within seconds and every pit took water. That run had the fix before it was limited to
+once a second; the limit is checked in Kiln's tests, and was not yet run on a server when 0.2.0-dev.33.23 came out. A
+hosted game was not tested.
 
 It is always on where the world runs (a dedicated server, or the host of a hosted game), with or without the growth above,
 and has no setting. Players who join need nothing. kiln.log says `water: N sleeping water chunks could not start to flow
@@ -1461,6 +1462,32 @@ untouched):
   world's voxel usage plus a 16 MiB margin. Worlds that cross the threshold mid-session emit a warning in `kiln.log`
   and server chat for any already-connected incompatible peers.
 
+### Room for animated bodies (`kiln.bodies`, since 1.0)
+
+Each world's animated bodies live in one TLSF heap of a fixed size: 44 MiB in a server's world, 25 MiB for what a player sees,
+16 MiB for their prediction. With `build.body_store_dynamic`, `native/services/build/body_store.{h,cpp}` gives those heaps the same
+growth as the VoxelStore above, but only when something asks: `kiln.playeranim` for mods' player and villager states,
+`kiln.assets` for mods' animation graphs, or the limits registry (`limits.animatedBodyMemory`, `limits.animatedBodies`).
+
+- Before the first request there is no creation hook and Kiln leaves the heaps unread. After the last request goes away
+  `state()` returns `KILN_BODIES_GAME` for future worlds. Existing stores keep their policy until they close.
+- The before hook verifies the heap name and size, attaches the shared allocator and tests space for any extra places.
+  The after hook restores the original count. Prediction keeps eight places. A memory target changes the initial growth
+  step, normally 32 MiB. Steps double up to 256 MiB, subject to available memory and the size of the request.
+- Under pressure, all body heaps share one emergency allocation of up to 4 MiB. A failed request can leave a body still or
+  end the game. `refused` counts requests. One body can issue several.
+- Growth stays off if `bodyStoreDynamic` is false in `kiln/config/build.json` at the first request or the build is
+  unqualified. Only client 27410447 and server 27410843 have been inspected. `why()` and the log give the reason.
+
+A world tick reports growth and failures together. Once the peak reaches 85% of the original size, it includes a sample
+of up to 256 occupied records. Peak use includes the initial space check. Graph sizes are estimates from record pointers.
+No running game has been tested.
+
+The table is `native/core/abi/services/kiln_bodies.h`: `state`, `why`, `store` (one world's numbers), `kinds` (its bodies by graph),
+`sources_json` (who asked), and for Kiln's own services `want` and `ask`. C#: `AnimatedBodies` in Kiln.PlayerAnim
+([guide](../modding/animations.md#room-for-animated-bodies-since-10)). Lab commands of the debug channel: `bodystore` prints every
+store, `bodyballast <MiB>` fills the server world's (0 gives it back). Evidence: `docs/re/build.md` section 20.
+
 ## The `.kschem` format (version 1)
 Little-endian binary:
 
@@ -1485,6 +1512,7 @@ Little-endian binary:
                "pos": [1.5, 2.6, 5.5],   // metres from the low corner (float)
                "rot": [0, 0.7071, 0, 0.7071],   // quaternion x y z w
                "item": 213939880 } ],    // UsedItem: 0 = the item that places the template, 4294967295 = none
+                                         // since 1.0 also "values": what Kiln keeps with the prop, such as the text on a sign
   "source": { "world": "11111111-…", "box": [6003, 1802, 3087, 19, 14, 19], "corner": [3001.5, 901, 1543.5],
               "kiln": "0.2.0-dev", "captured": "2026-11-04T16:35:10Z" }   // optional
 }
@@ -1500,6 +1528,9 @@ Little-endian binary:
   entities (`KeepFilledContainers` leaves those that hold items, counted in `PasteResult.PropsKept`; since 0.2.0-dev.32.18).
 - Capture keeps placed building props (`PropFilter.Placed`) unless asked for more, never a flame altar, living entity,
   projectile or animal bait.
+- **What Kiln keeps with a prop** (`SchematicProp.Values`, since 1.0): the [text on a sign](../modding/placed-texts.md) goes into the
+  file and onto the pasted prop. The field is there only for props that have some: other files are byte for byte what they were,
+  with the hash they had, and an older Kiln reads past it.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
 ## Plan a schematic site
@@ -1790,7 +1821,7 @@ step: `docs/re/world.md` "Waking a sleeping chunk, and the 100-chunk ceiling") t
 
 Kiln's own task threads (`kiln.tasks`, and the interpreter that runs mods in the ShroudForge format in kiln mode) can
 read the voxel grid's geometry without waiting for the server tick: `grid_for_session`, appended to the table at offset
-152 (the table is 160 bytes with it; the version stays 1, so check `header.size`). It is **experimental**: its
+152 (the table is 160 bytes with it; the version stays 1, so check `header.size`). Its
 kiln.caps row is `build.voxel_grid_tasks`.
 
 ```c

@@ -30,7 +30,7 @@ Results carry `Refusal` (`SteamMessagesRefusal`: `NotPermitted`, `Taken`, `Steam
 `ClosedForExit`, `SteamRefused`, `Dropped`, `NoMessage`, `Fault`). Capability `net.steam_messages` (`pending` until
 Steam is ready; `Open` works then). **A mod opts in with `"steamMessages": true` in its kiln.mod.json
 (`ModInfo.SteamMessages`); without it `Open` throws `InvalidOperationException`. A lease is the mod's own: kiln.net
-checks the mod's owner on every lease call and closes its leases when it unloads.** Prefer channels. Treat every message as untrusted. Page:
+checks the mod's owner on every lease call and closes its leases when it unloads.** Prefer Kiln channels. Check `SteamMessages.Available` before sending and treat every message as untrusted. Page:
 `docs/kiln/services/net-steam-messages.md`; wiki `steam-messages`.
 Since 1.0, `lease.AcceptMode` and `lease.AcceptedIds` read the policy back (the mode and `Listed` ids kiln.net kept;
 `None` and empty before any, without `answerSessions`, or once closed).
@@ -43,7 +43,7 @@ Kiln-only items from more peers; since 1.0 `Remaps()` lists the calling mod's se
 ## Client
 `Client.State` (`Menu`, `DedicatedServer`, `Hosting`, `Remote`), `Client.IsClient`, `IsHosting`, `LocalPlayer`,
 `Client.Tick += (in TickInfo t) => ...`, `Client.Post(action)`, `await Client.NextTick()`.
-dev.26+, experimental (`KILNX002`), never run in a real client: `SteamGuard` (Kiln.Client, client only, any thread) stops
+dev.26+, never run in a real client: `SteamGuard` (Kiln.Client, client only, any thread) stops
 the game client reporting achievements to Steam. `SteamGuard.Hold(reason)` (an `IDisposable`; throws
 `KilnUnavailableException` when it cannot protect), `TryHold(reason, out hold)`, `Latch(reason)` (until the game exits),
 `Status` (`SteamGuardStatus`), `Protecting`. Call `Hold`/`TryHold`/`Latch` on the game's tick thread. Not covered: the game's

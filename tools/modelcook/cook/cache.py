@@ -55,7 +55,7 @@ CACHE_TYPES = tuple(dict.fromkeys((
 MODEL_PARAMS = frozenset({
     "k", "t", "gltf_files", "base", "guid", "mode", "name", "material", "material_map",
     "pixel_sizes", "stem", "subdir", "target", "global_scale", "own_materials", "attach",
-    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh",
+    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh", "shaped_in_pose",
 })
 
 
@@ -158,14 +158,45 @@ def types_fingerprint(t, memo=None):
     return memo.once(("cache:types", id(t)), compute) if memo is not None else compute()
 
 
+def _stamp(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def sources_unchanged(files, memo):
+    """Skip publishing under an earlier key if a source was edited between fingerprinting and cooking."""
+    try:
+        for path in files:
+            norm = os.path.normcase(os.path.abspath(path))
+            for p, stamp in memo.asked[("cache:stamps", norm)]:
+                if os.name == "nt":
+                    # On Windows path stat and fstat can disagree about ctime on the same file.
+                    # Compare with the same handle-based query we used while hashing the source.
+                    with p.open("rb") as f:
+                        current = os.fstat(f.fileno())
+                else:
+                    current = p.stat()
+                if _stamp(current) != stamp:
+                    return False
+    except (KeyError, OSError):
+        return False
+    return True
+
+
 def _gltf_fingerprint(path, memo):
     """(basename, sha256_of_gltf_bytes, [(uri, sha256_of_external_buffer), ...]), or None if unreadable."""
     norm = os.path.normcase(os.path.abspath(path))
 
     def compute():
+        stamps = []
+
+        def read(source):
+            with source.open("rb") as f:
+                stamps.append((source, _stamp(os.fstat(f.fileno()))))
+                return f.read()
+
         p = Path(path)
         try:
-            raw = p.read_bytes()
+            raw = read(p)
         except OSError:
             return None
         sha = hashlib.sha256(raw).hexdigest()
@@ -209,10 +240,11 @@ def _gltf_fingerprint(path, memo):
                 continue
             ext = p.parent / uri
             try:
-                ext_bytes = ext.read_bytes()
+                ext_bytes = read(ext)
             except OSError:
                 return None
             externals.append((uri, hashlib.sha256(ext_bytes).hexdigest()))
+        memo.asked[("cache:stamps", norm)] = stamps
         return p.name, sha, externals
 
     return memo.once(("cache:gltf", norm), compute)
@@ -220,7 +252,7 @@ def _gltf_fingerprint(path, memo):
 
 def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=None, material_map=None,
         pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None):
+        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None, shaped_in_pose=False):
     """Cache key for one steps.model(...) invocation -> (sha256_hex, [[gltf_idx, uri, sha256], ...]) or (None, None).
 
     Returns (None, None) whenever an input is missing or invalid so steps.model runs directly and produces the exact
@@ -383,6 +415,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         "features": sorted(features),
         "mod": mod,
         "animated": animated,
+        "shaped_in_pose": bool(shaped_in_pose),
     }
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return digest, external_specs

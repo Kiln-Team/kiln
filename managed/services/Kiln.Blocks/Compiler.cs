@@ -18,6 +18,16 @@ internal sealed class BlockContext(ModBlocks mod, string block)
     /// <summary>What this block lowers to, for what a field adds on the way: a VFX's carrier template.</summary>
     public Lowered? Low { get; set; }
 
+    /// <summary>While compiling a spell's delivery, collects its aim demands so they are scoped to the spell's own item
+    /// ids on commit instead of casting aim rays for every player in game.</summary>
+    internal List<(float Range, bool Ground)>? SpellAimDemands { get; set; }
+
+    internal void WantAim(float range, bool ground = false)
+    {
+        if (SpellAimDemands is { } scoped) scoped.Add((range, ground));
+        else AimCache.Want(range, ground);
+    }
+
     /// <summary>What is wrong with the block but loaded in 0.2.0-dev.30.6 without harm: it still loads, as it did then, and says so in
     /// one warning when it is committed (BlockCompat). <c>kiln lint</c> and the schema report each as an error.</summary>
     public List<(string Field, string Problem)> Tolerated { get; } = new();
@@ -92,6 +102,16 @@ internal sealed class BlockContext(ModBlocks mod, string block)
 
     /// <summary>The block a field names, compiled now when it waits in a data file.</summary>
     public BlockHandle Named(string name, string path) => Lookup(name, path);
+
+    /// <summary>This mod has a block of that name (no "mod:"): made, waiting in a data file, left out for a mistake, or of its boot
+    /// definitions. For a word of Kiln's a mod may have used as a name before.</summary>
+    public bool Has(string name)
+    {
+        if (Mod.TryHandle(name, out _)) return true;
+        if (Lowered._bootLowering) return false;  // only what this OnBoot staged before it
+        var authored = Mod.Authored;
+        return authored.Pending.ContainsKey(name) || authored.Broken.ContainsKey(name) || BootHandles.Find(authored.Id, name) is not null;
+    }
 
     private BlockHandle Lookup(string name, string path)
     {
@@ -200,7 +220,7 @@ internal static partial class Compiler
         TwinNameFree(mod, name, block, label);
         var ctx = new BlockContext(mod, label);
         // a new item or template is drawn by the player's game; an effect alone is nothing a client sees; a VFX or material asks for more, and says so itself
-        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock and not BoneSetBlock and not BoneClipBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
+        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not GameFurnitureBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock and not BoneSetBlock and not BoneClipBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
         var low = new Lowered(mod);
         ctx.Low = low;
         BlockHandle handle = block switch
@@ -225,11 +245,21 @@ internal static partial class Compiler
             RoutineBlock r => DefineRoutine(ctx, low, name, r),
             RarityRollBlock r => DefineRarityRoll(ctx, low, name, r),
             RarityUpgradeBlock u => DefineRarityUpgrade(ctx, low, name, u),
+            GameFurnitureBlock f => DefineGameFurniture(ctx, low, name, f),
             CharacterColorBlock c => DefineCharacterColor(ctx, low, name, c),
             CharacterPresetBlock p => DefineCharacterPreset(ctx, low, name, p),
             _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? DefineBoneBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
         };
-        if (block is ITweakable { Tweak.Count: > 0 } tweak) low.Tweak(label, block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items", handle.GameName, tweak.Tweak);
+        NameItemClass(ctx, low, handle.GameName, block);
+        if (block is ITweakable { Tweak.Count: > 0 } tweak)
+        {
+            var section = block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items";
+            low.Tweak(label, section, handle.GameName, tweak.Tweak, block switch
+            {
+                CosmeticBlock { Slot: CosmeticSlot.Glider } => (ctx, "a cosmetic glider"),
+                _ => low.CloakItem ? (ctx, "a cloak") : null,
+            });
+        }
         if (ctx.Tolerated.Count > 0)
         {
             low.Tolerated.AddRange(ctx.Tolerated);
@@ -388,7 +418,15 @@ internal static partial class Compiler
         if (channelLike) CheckChannelLike(ctx, s);
         // The game takes one charge; the rest a cast takes on its way out.
         var onCast = cast.Charges is > 1 ? [.. s.OnCast ?? [], new EffectBlock { On = EffectOn.Caster, TakesCharges = (spellItem, cast.Charges.Value - 1) }] : s.OnCast;
-        var delivery = keeps ? null : LowerDelivery(ctx, low, key, name, s.Delivery, "delivery", onCast, channel: channel != null, volley: (BlockIds.Derive(mod, "item", key), null), ownHits: true);
+        var spellAim = new List<(float Range, bool Ground)>();
+        var priorAim = ctx.SpellAimDemands;
+        DeliveryLowered? delivery;
+        ctx.SpellAimDemands = spellAim;
+        try
+        {
+            delivery = keeps ? null : LowerDelivery(ctx, low, key, name, s.Delivery, "delivery", onCast, channel: channel != null, volley: (BlockIds.Derive(mod, "item", key), null), ownHits: true);
+        }
+        finally { ctx.SpellAimDemands = priorAim; }
         if (delivery == null && onCast is { Count: > 0 }) throw new BlockError(ctx.Block, "onCast", "onCast runs in Kiln's delivery: a spell that keeps its game spell's delivery has none");
         var em = delivery?.Emitter;
         var ring = RingOf(ctx, cast, keeps ? null : s.Delivery, s.OnCast, s.Like != null);
@@ -512,13 +550,21 @@ internal static partial class Compiler
         if (perkRules.Count > 0) ItemDataRules(ctx, low, game, perkRules, "itemDataRules");
         ModBonuses(ctx, low, itemGuid, modBonus);
         if (s.Recipe != null) DefineRecipe(ctx, low, key, game, s.Recipe);
-        var eternal = s.Eternal == null ? null : DefineEternal(ctx, low, key, name, s, cast, delivery, main, sequence, charge, channelLike);
+        var eternalOwnDelivery = false;
+        var eternal = s.Eternal == null ? null : DefineEternal(ctx, low, key, name, s, cast, delivery, main, sequence, charge, out eternalOwnDelivery, channelLike);
+        var baseId = BlockIds.Fnv(itemGuid);
+        if (spellAim.Count > 0)
+        {
+            uint[] aimIds = eternal != null && !eternalOwnDelivery ? [baseId, eternal.Id] : [baseId];
+            var demands = spellAim.ToArray();
+            low.AfterCommit(() => AimCache.WantForSpells(aimIds, demands, ctx.Mod.Authored.AimOwner));
+        }
         // while a player holds it, Kiln's aim is the ring's point (Kiln.Abilities' aim cache, Players.AimPoint)
         if (ring != null)
         {
-            uint[] ids = eternal == null ? [BlockIds.Fnv(itemGuid)] : [BlockIds.Fnv(itemGuid), eternal.Id];
+            uint[] ids = eternal == null ? [baseId] : [baseId, eternal.Id];
             low.Json["groundRing"] = new JsonObject { ["range"] = ring.Range, ["radius"] = ring.Radius };
-            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id); });
+            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id, ctx.Mod.Authored.AimOwner); });
         }
         return new SpellHandle(mod, name, itemGuid, game, s, eternal);
     }
@@ -562,8 +608,9 @@ internal static partial class Compiler
     /// A twin that changes its delivery (<see cref="EternalSpell.Delivery"/>, extra effects, a damage factor that reaches hits other than the main one) gets a
     /// delivery of its own: the spell's lowered again under the twin's name, with its changes; one that changes none shares the spell's.</summary>
     private static SpellItem DefineEternal(BlockContext ctx, Lowered low, string key, string name, SpellBlock s, CastBlock cast, DeliveryLowered? delivery, DamageBlock? main,
-                                           string? sequence, double? charge, bool channelLike = false)
+                                           string? sequence, double? charge, out bool ownDelivery, bool channelLike = false)
     {
+        ownDelivery = false;
         var e = s.Eternal!;
         var level = e.Level ?? s.Level;
         if (level is < 1 or > 55) throw new BlockError(ctx.Block, "eternal.level", $"{level} is outside the game's item levels 1..55");
@@ -591,6 +638,7 @@ internal static partial class Compiler
         // needs a delivery without that.
         var mul = e.Damage?.Mul;
         var own = delivery != null && (ChangesDelivery(e) || cast.Charges is > 1 || (mul is { } m && m != 1 && delivery.Emitter.Unbound > 0));
+        ownDelivery = own;
         if (delivery == null && ChangesDelivery(e))
         {
             var field = e.Delivery is { Count: > 0 } ? "eternal.delivery" : e.OnCast is { Count: > 0 } ? "eternal.onCast" : e.OnHit is { Count: > 0 } ? "eternal.onHit" : e.OnImpact is { Count: > 0 } ? "eternal.onImpact" : "eternal.onStart";
@@ -602,6 +650,7 @@ internal static partial class Compiler
         // the spell's volley (ProjectileBlock.Count) is the spell item's: the twin's shot is its own item's, so it gets the same (or its own count)
         var volley = low.Json["volley"]?.DeepClone();
         low.Json.Remove("volley");
+        List<(float Range, bool Ground)>? eternalAim = null;
         if (own)
         {
             var block = EternalDelivery(ctx, s.Delivery, e);
@@ -609,12 +658,22 @@ internal static partial class Compiler
             (eBlock, eOnCast) = (block, onCast);
             // the spell's main hit stays the main hit (an extra onStart or onImpact damage runs before it, and would take the item's power)
             var mainAt = delivery!.Emitter.PrimaryPath is { } at ? "eternal." + at : null;
+            eternalAim = new List<(float Range, bool Ground)>();
+            var priorAim = ctx.SpellAimDemands;
+            ctx.SpellAimDemands = eternalAim;
             try
             {
                 eDelivery = LowerDelivery(ctx, low, eKey, eName, block, "eternal.delivery", onCast.Count > 0 ? onCast : null, "eternal.onCast",
                     hits: mul is { } f ? new HitScale((float)f, false, SparesMain: true) : null, volley: (guid, null), mainAt: mainAt, ownHits: true);
             }
             catch (BlockError err) { throw EternalError(err, s, e); }
+            finally { ctx.SpellAimDemands = priorAim; }
+            if (eternalAim.Count > 0)
+            {
+                var eternalId = BlockIds.Fnv(guid);
+                var demands = eternalAim.ToArray();
+                low.AfterCommit(() => AimCache.WantForSpells([eternalId], demands, ctx.Mod.Authored.AimOwner));
+            }
             // a channel's copy launches one projectile: the twin's own needs a copy of its own
             if (channelLike)
             {
@@ -1012,6 +1071,9 @@ internal sealed class Lowered(ModBlocks mod)
 
     public JsonObject Json { get; } = new();
 
+    /// <summary>The block makes a cloak: an item without one of the game's equipment types.</summary>
+    public bool CloakItem { get; set; }
+
     /// <summary>The block's fields that loaded in 0.2.0-dev.30.6 and still load with a warning (<see cref="BlockContext.Tolerated"/>).</summary>
     public List<(string Field, string Problem)> Tolerated { get; } = new();
 
@@ -1116,12 +1178,24 @@ internal sealed class Lowered(ModBlocks mod)
     }
 
     /// <summary>What the author set below the block: applied with the block's other rules, after them.</summary>
-    public void Tweak(string block, string section, string entry, FieldValues values)
+    public void Tweak(string block, string section, string entry, FieldValues values, (BlockContext Ctx, string What)? noSlot = null)
     {
         try { values.Require(section, "tweak"); }
         catch (ArgumentException e) { throw new BlockError(block, "tweak", e.Message); }
         var rules = new JsonObject();
-        foreach (var (path, value) in values.Json) rules[path] = value.DeepClone();
+        foreach (var (path, value) in values.Json)
+        {
+            // This runs after the starter's equipment type was cleared. Restoring it would give the
+            // cosmetic glider the starter's real flight stats, and a cloak would go on as a ring. Other tweaks still apply.
+            if (noSlot is { } own && (path.Equals("equipment.slot", StringComparison.OrdinalIgnoreCase) ||
+                                          path.Equals("equipment", StringComparison.OrdinalIgnoreCase)))
+            {
+                own.Ctx.Warn("tweak." + path, $"{own.What} cannot be equipped in the game's own slot. Kiln ignores this field.");
+                continue;
+            }
+            rules[path] = value.DeepClone();
+        }
+        if (rules.Count == 0) return;
         _rules.Add((section, entry, rules));
         Json[section == "templates" ? "templateTweak" : "tweak"] = rules.DeepClone();
     }

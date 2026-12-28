@@ -113,13 +113,16 @@ public sealed unsafe partial class UiDraw
     /// <summary>A one-line text field editing <paramref name="value"/> (at most <paramref name="maxBytes"/> UTF-8 bytes).
     /// Returns true when the text changed. A value that does not fit (or holds a NUL) is shown cut and read-only, and
     /// <paramref name="value"/> stays as it is.</summary>
-    public bool InputText(string label, ref string value, int maxBytes = 256)
+    public bool InputText(string label, ref string value, int maxBytes = 256) => InputTextWith(label, ref value, maxBytes, 0);
+
+    /// <summary><see cref="InputText"/> with ImGui's own flags (<see cref="ImGuiFlags"/>).</summary>
+    internal bool InputTextWith(string label, ref string value, int maxBytes, uint flags)
     {
         maxBytes = Math.Clamp(maxBytes, 2, 1 << 16);
         if (_textBuf == null || _textBuf.Length < maxBytes + 1) _textBuf = GC.AllocateArray<byte>(maxBytes + 1, pinned: true);
         var whole = Fill(value, _textBuf, maxBytes);
         bool changed;
-        fixed (byte* p = _textBuf) changed = T->InputText(Utf8.Of(label), p, (nuint)(maxBytes + 1), whole ? 0 : InputReadOnly) != 0;
+        fixed (byte* p = _textBuf) changed = T->InputText(Utf8.Of(label), p, (nuint)(maxBytes + 1), whole ? flags : flags | InputReadOnly) != 0;
         if (!changed || !whole) return false;
         var len = Array.IndexOf(_textBuf, (byte)0, 0, maxBytes + 1);
         value = Encoding.UTF8.GetString(_textBuf, 0, len < 0 ? maxBytes : len);
@@ -835,10 +838,8 @@ public sealed partial class UiWindow : IDisposable
             options.RememberPlacement ? options.RememberPivot : null, filedAsKilns);
         DockKey = options.PlacementId ?? title;
         FiledAsKilns = filedAsKilns;
-#pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
-#pragma warning restore KILNX033
         // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
         var key = UiWindowIds.KeyOf(options.PlacementId, title);
         if (filedAsKilns && owner is not null) (_id, _otherId) = UiWindowIds.AcquireOffTick(owner.Info.Id, key);
@@ -1346,7 +1347,8 @@ public static unsafe partial class Ui
         return img;
     }
 
-    /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
+    /// <summary>A PNG file (absolute, or relative to the calling mod's folder). Null when the file does not exist, and as for
+    /// <see cref="LoadImage(byte[])"/>.</summary>
     public static UiImage? LoadImage(string path)
     {
         if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
@@ -1365,15 +1367,17 @@ public static unsafe partial class Ui
     /// <returns>Null on a dedicated server and where the overlay cannot draw (an older kiln.ui, drawing off). An unknown id
     /// still gets an image: it draws the neutral placeholder.</returns>
     /// <remarks>Any thread. The icon is loaded off the render thread the first time it is drawn: the first frames show a
-    /// placeholder of the same size. Kiln keeps at most 512 icons (24 MiB); icons not drawn for a second are dropped first
-    /// past that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
+    /// placeholder of the same size. By default Kiln keeps at most 512 icons and 48 MiB of them (kiln.json
+    /// <c>"ui": {"item_icons": {"max_icons": n, "max_mib": m}}</c>); icons not drawn for a second are dropped first past
+    /// that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
     [AnyThread]
     public static UiImage? ItemImage(ItemId item) => ItemIcons.View(item);
 
     /// <summary>
     /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
     /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
-    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
+    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image). Null where
+    /// <see cref="ItemImage"/> is.
     /// </summary>
     [AnyThread]
     public static UiImage? ItemImageAsShown(ItemId item) => ItemIcons.View(Items.ShownAs(item));

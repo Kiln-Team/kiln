@@ -149,6 +149,10 @@ internal sealed class UiPlacer
     // frame after the snap-back, and again after a one-time correction into the viewport; _holdBaseline is that rect).
     private bool _resetting, _holdSave, _holdArming;
     private (float X, float Y, float W, float H)? _holdBaseline;
+    // a window of Kiln's own that sizes itself for what it shows (Fit) until the player gives it a size: the size it asked for,
+    // and that the next frame draws it
+    private (float W, float H)? _fit;
+    private bool _fitArming;
     // render thread only: the rect drawn last, in pixels
     private (float X, float Y, float W, float H)? _last;
     // Begin may accept content on a hidden measurement frame. Wait for a visible outer rect before clamping.
@@ -156,6 +160,10 @@ internal sealed class UiPlacer
     private ClampPhase _clamp;
     internal bool ClampReady => _clamp == ClampPhase.Ready;
     private const uint WindowHidden = 8; // KILN_UI_WINDOW_STATE_HIDDEN in kiln_ui.h
+
+    // the layout stamp of the entry this placer planned from last (UiPlacements.Apply): another one means a layout was called
+    // up since, and the window is placed again in its next frame. Nothing drawn before that frame is remembered.
+    private int _layoutStamp;
 
     /// <summary>The owning mod's id (Kiln's own: "kiln").</summary>
     public string Mod { get; }
@@ -231,6 +239,26 @@ internal sealed class UiPlacer
         lock (_lock) _size = _modSize = (width, height);
     }
 
+    // Reading the size for Fit must leave a pending layout change for the next frame.
+    private UiPlacements.Entry? Remembered => Id is { } id ? UiPlacements.Get(Mod, IsWindow, id) : null;
+
+    /// <summary>The player gave this window its size: it is not Kiln's to change (<see cref="Fit"/>).</summary>
+    internal bool SizedByPlayer => Remembered is { Fitted: false };
+
+    /// <summary>Resizes a window of Kiln's for what it shows, around its middle. The file knows it as Kiln's size, also when the player
+    /// only moves the window: <see cref="SizedByPlayer"/> stays false until they resize it. Any thread.</summary>
+    internal void Fit(float width, float height)
+    {
+        CheckSize(width, height);
+        var middle = Remembered;
+        lock (_lock)
+        {
+            _size = (width, height);
+            if (middle is { } m) _move ??= (m.X, m.Y, 0.5f, 0.5f);
+            _fitArming = true;
+        }
+    }
+
     public static void CheckMove(float x, float y, float pivotX, float pivotY)
     {
         if (!float.IsFinite(x)) throw new ArgumentOutOfRangeException(nameof(x), x, "a fraction of the viewport (a finite number)");
@@ -296,7 +324,39 @@ internal sealed class UiPlacer
         }
     }
 
-    private UiPlacements.Entry? Remembered => Id is { } id ? UiPlacements.Get(Mod, IsWindow, id) : null;
+    /// <summary>The remembered placement as this frame plans with it. <paramref name="replace"/>: a layout changed it since the
+    /// last frame, so it is put in place now although the window is open. An entry a layout took away puts the window back at
+    /// its options' place (<paramref name="resetting"/>), as "Clear UI placement" does.</summary>
+    private UiPlacements.Entry? TakeRemembered(ref bool resetting, out bool replace)
+    {
+        replace = false;
+        if (Id is not { } id) return null;
+        var entry = UiPlacements.Get(Mod, IsWindow, id, out var stamp);
+        if (stamp == _layoutStamp) return entry;
+        _layoutStamp = stamp;
+        lock (_lock)
+        {
+            // Follow the restored window's size on its first visible frame. An old fitted size
+            // must not turn a player's restored size back into one chosen by Kiln.
+            _fit = null;
+            if (_size is null) _fitArming = entry is { Fitted: true };
+        }
+        if (entry is null)
+        {
+            ClearRemembered();
+            lock (_lock) _resetting = false;  // done in this frame
+            resetting = true;
+            return null;
+        }
+        lock (_lock)
+        {
+            _resetting = _holdSave = _holdArming = false;
+            _holdBaseline = null;
+        }
+        resetting = false;
+        replace = true;
+        return entry;
+    }
 
     /// <summary>A screen's frame (not a full-screen one): its options' size (at most the viewport) and place whenever it appears
     /// (as before 0.2.0-dev.31.11 when nothing new is used), the remembered placement over them, the waiting calls over both.</summary>
@@ -305,13 +365,15 @@ internal sealed class UiPlacer
         var (move, size, appearing, resetting) = Take();
         var s = vp.Scale;
         var plan = default(UiPlan);
-        var remembered = Remembered;
+        var remembered = TakeRemembered(ref resetting, out var replace);
+        var cond = resetting || replace ? UiPlan.Always : UiPlan.Appearing;
         // the options' size kept inside the viewport too (0.2.0-dev.32.9): a screen sized for 1080p at a 150 % Kiln size, or on
         // a small display, no longer runs off its edges (its content lays out in the room it gets)
         var (bw, bh) = ClampSize(vp, o.Width * s, o.Height * s);
         if (remembered is { } r && o.Resizable) (bw, bh) = ClampSize(vp, r.Width * s, r.Height * s);
         // "Clear UI placement" while it was open: back to the options' place and size now (Always, this frame only)
-        plan = plan.WithSize(bw, bh, resetting ? UiPlan.Always : UiPlan.Appearing);
+        // (a layout that was called up: its place and size, the same way)
+        plan = plan.WithSize(bw, bh, cond);
         if (size is { } z)
         {
             var (w, h) = ClampSize(vp, z.W * s, z.H * s);
@@ -322,9 +384,9 @@ internal sealed class UiPlacer
         if (at is { } a && float.IsFinite(a.X) && float.IsFinite(a.Y))
         {
             var (x, y) = ClampAnchor(vp, a.X * vp.Width, a.Y * vp.Height, 0.5f, 0.5f, (plan.W, plan.H));
-            plan = plan.WithPos(x, y, resetting ? UiPlan.Always : UiPlan.Appearing);
+            plan = plan.WithPos(x, y, cond);
         }
-        else plan = plan.WithPos(vp.Width / 2, vp.Height / 2, resetting ? UiPlan.Always : UiPlan.Appearing);
+        else plan = plan.WithPos(vp.Width / 2, vp.Height / 2, cond);
         return Explicit(plan, vp, move, size, appearing, effective);
     }
 
@@ -339,6 +401,7 @@ internal sealed class UiPlacer
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing, resetting) = Take();
+        var remembered = TakeRemembered(ref resetting, out var replace);
         // what the player can't change comes from the mod each time the window appears (over ImGui's saved place in imgui.ini
         // too): its last MoveTo / Resize, else its options; a remembered one is the player's from before the lock and is left
         // out. An AutoResize window's size is its content's either way. Always on its first frame: ImGui's Appearing needs a
@@ -362,12 +425,11 @@ internal sealed class UiPlacer
         if (o.Width > 0 || o.Height > 0 || lockedSize) plan = plan.WithSize(o.Width * s, o.Height * s,
             lockedSize ? lockedCond : resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
-        var remembered = Remembered;
         var ownSize = lockedSize ? modSize : remembered is { } saved && !o.AutoResize ? (saved.Width, saved.Height) : null;
         if (ownSize is { } own)
         {
             known = ClampSize(vp, own.W * s, own.H * s);
-            plan = plan.WithSize(known.Value.W, known.Value.H, lockedSize ? lockedCond : UiPlan.Appearing);
+            plan = plan.WithSize(known.Value.W, known.Value.H, lockedSize ? lockedCond : replace ? UiPlan.Always : UiPlan.Appearing);
         }
         if (size is { } z)
         {
@@ -383,6 +445,10 @@ internal sealed class UiPlacer
         var pivotPlacement = lockedPlace || at != null && RememberPivot != null || firstPivot;
         if (pivotPlacement && o.AutoResize && size is null) known = null;
         if (appearing && pivotPlacement && (lockedPlace || at != null || Id != null || _last is null))
+            _clamp = ClampPhase.Measuring;
+        // a layout may come from another display: a window whose size is not known yet (sized by its contents, not drawn so far)
+        // is moved inside the viewport once it is
+        else if (replace && at != null && (pivotPlacement || known is null))
             _clamp = ClampPhase.Measuring;
 
         if (lockedPlace)
@@ -404,7 +470,7 @@ internal sealed class UiPlacer
                 y = RestorePixel(y, vp.Height);
             }
             (x, y) = ClampAnchor(vp, x, y, px, py, known);
-            plan = plan.WithPos(x, y, UiPlan.Appearing, px, py);
+            plan = plan.WithPos(x, y, replace ? UiPlan.Always : UiPlan.Appearing, px, py);
         }
         else if (o.Position is { } p)
         {
@@ -504,7 +570,14 @@ internal sealed class UiPlacer
         }
         _last = (x, y, w, h);
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
-        lock (_lock) _placement = p;
+        bool fitted;
+        lock (_lock)
+        {
+            _placement = p;
+            // the mod's calls were taken by this frame's plan
+            if (_fitArming && _size is null) (_fit, _fitArming) = ((w, h), false);
+            fitted = _fit is { } f && MathF.Abs(w - f.W) < 0.5f && MathF.Abs(h - f.H) < 0.5f;
+        }
         if (Id is not { } id) return;
         // "Clear UI placement": the first visible frame after the snap-back records the baseline it went back to (again on the
         // frame after, when a one-time correction into the viewport may still move it: ClampPhase.Ready), and nothing is
@@ -532,7 +605,9 @@ internal sealed class UiPlacer
         }
         if (skipSave || !movable && !resizable) return;
         var s = vp.SafeScale;
-        var old = UiPlacements.Get(Mod, IsWindow, id);
+        var old = UiPlacements.Get(Mod, IsWindow, id, out var stamp);
+        // a layout was called up since this frame was planned: what was drawn is the arrangement before it
+        if (stamp != _layoutStamp) return;
         // the remembered point of the window (RememberPivot, 33.x): its pivot where it was drawn; the centre is written too
         (float X, float Y, float PivotX, float PivotY)? anchor = RememberPivot is { } q
             ? ((x + q.X * w) / vp.Width, (y + q.Y * h) / vp.Height, q.X, q.Y)
@@ -553,8 +628,8 @@ internal sealed class UiPlacer
         if (old is { } o &&
             MathF.Abs(o.X - p.X) * vp.Width < 0.5f && MathF.Abs(o.Y - p.Y) * vp.Height < 0.5f &&
             MathF.Abs(o.Width - p.Width) * s < 0.5f && MathF.Abs(o.Height - p.Height) * s < 0.5f &&
-            SameAnchor(o.Anchor, anchor, vp)) return;
-        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height) { Anchor = anchor });
+            o.Fitted == fitted && SameAnchor(o.Anchor, anchor, vp)) return;
+        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height) { Anchor = anchor, Fitted = fitted }, stamp);
     }
 
     // the same remembered point within half a pixel (and the same pivot), or neither has one
@@ -609,6 +684,9 @@ internal static class UiPlacements
         /// <summary>33.x kept this window or screen under "kiln", and that entry is still in the file (<see cref="GoOnFromKilns"/>):
         /// clearing the mod's placements clears it too, or the cleared place would be back at the next start.</summary>
         public bool AlsoKilns { get; init; }
+
+        /// <summary>The size is the one Kiln gave its own window for its contents, not the player's (<see cref="UiPlacer.Fit"/>).</summary>
+        public bool Fitted { get; init; }
     }
 
     private static readonly object Lock = new();
@@ -616,6 +694,11 @@ internal static class UiPlacements
     private static Dictionary<(string Mod, bool Window, string Id), Entry> _entries = [];
     private static string? _path;
     private static bool _loaded, _dirty, _scheduled;
+    // what a layout changed this start (Apply), each with the number of its change: a placer sees that its entry is another one
+    private static readonly Dictionary<(string Mod, bool Window, string Id), int> Stamps = [];
+    private static int _stamp;
+    // changes of a profile that was left before they were written (path, its placements)
+    private static readonly List<(string Path, Dictionary<(string Mod, bool Window, string Id), Entry> Entries)> Left = [];
     // the file is left as it is this start, placements stay in memory: it could not be read (locked, no permission), or a
     // newer Kiln wrote it (a higher version: writing it would drop what only that one reads, for every mod)
     private static bool _readOnly;
@@ -648,19 +731,96 @@ internal static class UiPlacements
     {
         var path = FilePath;
         if (_loaded && path == _path) return;
+        if (_loaded && _dirty && !_readOnly && _path is { } was)
+        {
+            // the profile changed within a second of a change: that is still written, by the flush that is on its way
+            Left.RemoveAll(l => l.Path == was);
+            Left.Add((was, _entries));
+        }
         _loaded = true;
         _path = path;
-        _dirty = false;
-        _entries = Read(path, out _readOnly);
+        var at = Left.FindIndex(l => l.Path == path);
+        if (at >= 0)
+        {
+            (_entries, _readOnly, _dirty) = (Left[at].Entries, false, true);
+            Left.RemoveAt(at);
+            ScheduleLocked();
+        }
+        else
+        {
+            _dirty = false;
+            _entries = Read(path, out _readOnly);
+        }
+        // the other profile's windows are placed anew
+        if (Stamps.Count > 0) Stamps.Clear();
     }
 
-    public static Entry? Get(string mod, bool window, string id)
+    public static Entry? Get(string mod, bool window, string id) => Get(mod, window, id, out _);
+
+    /// <summary><see cref="Get(string, bool, string)"/>, and the number of the layout change that made the entry what it is
+    /// (0: none this start).</summary>
+    internal static Entry? Get(string mod, bool window, string id, out int stamp)
     {
         lock (Lock)
         {
             LoadLocked();
+            stamp = Stamps.Count > 0 && Stamps.TryGetValue((mod, window, id), out var s) ? s : 0;
             return _entries.TryGetValue((mod, window, id), out var e) ? e : null;
         }
+    }
+
+    /// <summary>Every remembered placement of the active profile, as it is now (Ui.Layouts saves them). An entry 33.x left under
+    /// "kiln" that a mod has taken over is left out: it is the same window. Any thread.</summary>
+    internal static Dictionary<(string Mod, bool Window, string Id), Entry> All()
+    {
+        lock (Lock)
+        {
+            LoadLocked();
+            var all = new Dictionary<(string Mod, bool Window, string Id), Entry>(_entries);
+            foreach (var (k, e) in _entries)
+                if (e.AlsoKilns) all.Remove(("kiln", k.Window, k.Id));
+            return all;
+        }
+    }
+
+    /// <summary>Puts a layout's placements in place, all at once (null: nothing remembered, the window goes back to its
+    /// options), and answers what was there before for the same keys. The windows and screens that are open follow in their
+    /// next frame; until then nothing they draw is remembered (<see cref="Put"/>'s stamp). Any thread.</summary>
+    internal static Dictionary<(string Mod, bool Window, string Id), Entry?> Apply(
+        IReadOnlyDictionary<(string Mod, bool Window, string Id), Entry?> changes)
+    {
+        var before = new Dictionary<(string Mod, bool Window, string Id), Entry?>(changes.Count);
+        lock (Lock)
+        {
+            LoadLocked();
+            if (changes.Count == 0) return before;
+            _stamp++;
+            foreach (var (k, v) in changes)
+            {
+                var had = _entries.TryGetValue(k, out var was);
+                before[k] = had ? was : null;
+                if (v is { } e) _entries[k] = e with { AlsoKilns = had && was.AlsoKilns };
+                else if (had) _entries.Remove(k);
+                Stamps[k] = _stamp;
+            }
+            _dirty = true;
+            ScheduleLocked();
+        }
+        return before;
+    }
+
+    // under Lock: the debounced write
+    private static void ScheduleLocked()
+    {
+        if (_scheduled) return;
+        _scheduled = true;
+        var wait = Debounce;
+        using (ExecutionContext.IsFlowSuppressed() ? default(AsyncFlowControl?) : ExecutionContext.SuppressFlow())
+            _ = Task.Run(async () =>
+            {
+                if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
+                Flush();
+            });
     }
 
     /// <summary>A live mod's screen or window made with no mod on the thread (its own thread, a timer, the rest of an await)
@@ -679,23 +839,19 @@ internal static class UiPlacements
         }
     }
 
-    public static void Put(string mod, bool window, string id, Entry entry)
+    /// <summary>Remembers a placement. <paramref name="stamp"/>: the layout change the caller planned from
+    /// (<see cref="Get(string, bool, string, out int)"/>); when a layout was called up since, that one wins.</summary>
+    public static void Put(string mod, bool window, string id, Entry entry, int? stamp = null)
     {
         lock (Lock)
         {
             LoadLocked();
+            if (stamp is { } planned && planned != (Stamps.TryGetValue((mod, window, id), out var now) ? now : 0)) return;
             if (_entries.TryGetValue((mod, window, id), out var was) && was.AlsoKilns) entry = entry with { AlsoKilns = true };
             _entries[(mod, window, id)] = entry;
             _dirty = true;
-            if (_scheduled) return;
-            _scheduled = true;
+            ScheduleLocked();
         }
-        var wait = Debounce;
-        _ = Task.Run(async () =>
-        {
-            if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
-            Flush();
-        });
     }
 
     /// <summary>Whether the mod has anything remembered (a screen or a window): the Settings page shows a mod's "Clear UI
@@ -729,15 +885,8 @@ internal static class UiPlacements
             foreach (var k in gone)
                 if (_entries.Remove(k, out var e) && e.AlsoKilns) _entries.Remove(("kiln", k.Window, k.Id));
             _dirty = true;
-            if (_scheduled) return;
-            _scheduled = true;
+            ScheduleLocked();
         }
-        var wait = Debounce;
-        _ = Task.Run(async () =>
-        {
-            if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
-            Flush();
-        });
     }
 
     /// <summary>Writes what changed now (on the calling thread); nothing when nothing changed. The debounce worker calls it,
@@ -751,9 +900,19 @@ internal static class UiPlacements
         {
             string? path;
             KeyValuePair<(string Mod, bool Window, string Id), Entry>[] copy;
+            (string Path, Dictionary<(string Mod, bool Window, string Id), Entry> Entries)[] left;
             lock (Lock)
             {
                 _scheduled = false;
+                left = [.. Left];
+                Left.Clear();
+            }
+            foreach (var l in left)
+                if (!Write(l.Path, [.. l.Entries]))
+                    lock (Lock)
+                        if (_path != l.Path && !Left.Exists(x => x.Path == l.Path)) Left.Add(l);
+            lock (Lock)
+            {
                 if (!_dirty) return;
                 _dirty = false;
                 path = _readOnly ? null : _path;
@@ -775,6 +934,8 @@ internal static class UiPlacements
             _entries = [];
             _path = null;
             _loaded = _dirty = _scheduled = _readOnly = false;
+            Stamps.Clear();
+            Left.Clear();
         }
     }
 
@@ -844,7 +1005,7 @@ internal static class UiPlacements
         return entries;
     }
 
-    private static Entry? Parse(JsonElement v)
+    internal static Entry? Parse(JsonElement v)
     {
         if (v.ValueKind != JsonValueKind.Object) return null;
         static float? Num(JsonElement o, string k)
@@ -861,7 +1022,8 @@ internal static class UiPlacements
             Num(a, "x") is { } ax && Num(a, "y") is { } ay && Num(a, "pivotX") is { } px && Num(a, "pivotY") is { } py &&
             px is >= 0 and <= 1 && py is >= 0 and <= 1)
             anchor = (ax, ay, px, py);
-        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True };
+        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True,
+            Fitted = v.TryGetProperty("fitted", out var fitted) && fitted.ValueKind == JsonValueKind.True };
     }
 
     private static void Corrupt(string path, string why)
@@ -877,6 +1039,28 @@ internal static class UiPlacements
         UiEngine.Log(LogLevel.Warn, $"{path}: {why} (kept as {FileName}.bad; screens and windows start from their options)");
     }
 
+    /// <summary>A placement as the file has it (without alsoUnderKiln).</summary>
+    internal static JsonObject ToJson(in Entry e)
+    {
+        var o = new JsonObject
+        {
+            ["x"] = Math.Round((double)e.X, 6),
+            ["y"] = Math.Round((double)e.Y, 6),
+            ["width"] = Math.Round((double)e.Width, 1),
+            ["height"] = Math.Round((double)e.Height, 1),
+        };
+        if (e.Fitted) o["fitted"] = true;
+        if (e.Anchor is { } a)
+            o["anchor"] = new JsonObject
+            {
+                ["x"] = Math.Round((double)a.X, 6),
+                ["y"] = Math.Round((double)a.Y, 6),
+                ["pivotX"] = a.PivotX,
+                ["pivotY"] = a.PivotY,
+            };
+        return o;
+    }
+
     private static bool Write(string path, KeyValuePair<(string Mod, bool Window, string Id), Entry>[] entries)
     {
         try
@@ -890,21 +1074,7 @@ internal static class UiPlacements
                     var ids = new JsonObject();
                     foreach (var (k, e) in g.Where(e => e.Key.Window == window).OrderBy(e => e.Key.Id, StringComparer.Ordinal))
                     {
-                        var o = new JsonObject
-                        {
-                            ["x"] = Math.Round((double)e.X, 6),
-                            ["y"] = Math.Round((double)e.Y, 6),
-                            ["width"] = Math.Round((double)e.Width, 1),
-                            ["height"] = Math.Round((double)e.Height, 1),
-                        };
-                        if (e.Anchor is { } a)
-                            o["anchor"] = new JsonObject
-                            {
-                                ["x"] = Math.Round((double)a.X, 6),
-                                ["y"] = Math.Round((double)a.Y, 6),
-                                ["pivotX"] = a.PivotX,
-                                ["pivotY"] = a.PivotY,
-                            };
+                        var o = ToJson(e);
                         if (e.AlsoKilns) o["alsoUnderKiln"] = true;
                         ids[k.Id] = o;
                     }
@@ -917,7 +1087,7 @@ internal static class UiPlacements
                 ["comment"] = "Kiln: where the player left mods' screens and windows that remember their placement (RememberPlacement). " +
                               "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1; anchor (optional): the point " +
                               "pivotX, pivotY of the window (fractions of it) at x, y; alsoUnderKiln: an older Kiln kept it under " +
-                              "\"kiln\", and that entry is still there for it. Delete an entry, or the file, to forget it.",
+                              "\"kiln\", and that entry is still there for it; fitted: the size is Kiln's, the player only moved it. Delete an entry, or the file, to forget it.",
                 ["version"] = FormatVersion,
                 ["mods"] = mods,
             };

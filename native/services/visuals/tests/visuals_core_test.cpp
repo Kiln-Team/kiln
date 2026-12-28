@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "visuals_core.h"
+#include "item_lookup.h"
 
 #include <atomic>
 #include <cassert>
@@ -99,7 +100,41 @@ struct FakeWorld {
     uint32_t                                          base_blend_mask = 0;
     int                                               orig_calls = 0;
     bool                                              fail_mem = false;
+    FakeItemInfo                                      missing_item = made_up_item();  // Kiln's hook's answer for an id this game lacks
+
+    static FakeItemInfo made_up_item() {
+        FakeItemInfo i{};
+        i.item_id = 0xdead0000u;
+        i.equip_slot = 35;
+        i.hide_mask = 1u << 12;
+        i.blend_shape_mask = 0x20u;
+        i.placed_entity = {0x5555, 0x6666};
+        return i;
+    }
 };
+
+// The game's item lookup as mods' code finds it: `call` goes through Kiln's hook, which answers a copy for every id the
+// client's registry lacks; below the hook the game answers for itself.
+thread_local const FakeWorld* t_lookup_world = nullptr;
+KilnResult answer_lookup(uint32_t func, KilnCallFrame* frame, bool through_hook) {
+    if (func != kiln::gate::functions::content::itemRegistryFind::kStableId || !t_lookup_world) return KILN_ERR_NOT_FOUND;
+    const auto it = t_lookup_world->items.find(static_cast<uint32_t>(frame->gpr[0]));
+    const FakeItemInfo* found = it != t_lookup_world->items.end() ? it->second : through_hook ? &t_lookup_world->missing_item : nullptr;
+    frame->rax = reinterpret_cast<uintptr_t>(found);
+    return KILN_OK;
+}
+const KilnGateFunctionsApi* fake_gate() {
+    static const KilnGateFunctionsApi gate = [] {
+        KilnGateFunctionsApi g{};
+        g.header = {sizeof g, KILN_GATE_FUNCTIONS_VERSION};
+        g.call = [](KilnOwner, uint32_t func, KilnCallFrame* frame) -> KilnResult { return answer_lookup(func, frame, true); };
+        g.call_ex = [](KilnOwner, uint32_t func, KilnCallFrame* frame, int32_t below, uint32_t flags) -> KilnResult {
+            return answer_lookup(func, frame, flags == KILN_GF_CALL_EX_DOWNSTREAM && below > 0);  // Kiln's hook has priority 0
+        };
+        return g;
+    }();
+    return &gate;
+}
 
 bool host_copy_in(uintptr_t addr, void* dst, size_t n, void* user) {
     const auto* w = static_cast<const FakeWorld*>(user);
@@ -126,9 +161,10 @@ bool host_current_entity_id(const void* ctx, uint32_t* out_id, void* user) {
 bool host_item_registry_find(uint32_t item_id, const void* registry, const void** out_info, void* user) {
     if (!registry || !out_info || !item_id) return false;
     const auto* w = static_cast<const FakeWorld*>(user);
-    auto it = w->items.find(item_id);
-    *out_info = (it != w->items.end()) ? it->second : nullptr;
-    return true;
+    t_lookup_world = w;
+    const auto r = kvis::find_own_item(1, item_id, registry);  // as mem_item_registry_find in visuals.cpp
+    *out_info = r.ok() ? r.value : nullptr;
+    return r.ok();
 }
 
 kvis::VisualLayout make_test_layout() {
@@ -626,7 +662,7 @@ void test_glider_spawn_simulation() {
     worn_glider.placed_entity = {0x1111, 0x2222};
 
     xmog_glider.item_id = 501;
-    xmog_glider.equip_slot = 35;
+    xmog_glider.equip_slot = 0; // cosmetic: only the worn item has to be real equipment
     xmog_glider.placed_entity = {0xAAAA, 0xBBBB};
 
     broken_glider.item_id = 502;
@@ -657,6 +693,19 @@ void test_glider_spawn_simulation() {
     uintptr_t rax = reinterpret_cast<uintptr_t>(&worn_glider);
     store.apply_glider_spawn(layout, mem, reinterpret_cast<uintptr_t>(&iter), &rax);
     CHECK_EQ(rax, reinterpret_cast<uintptr_t>(&xmog_glider));
+
+    // The host's own try-on wins locally but must never become the wing replicated to the other players.
+    const auto preview = make_ov(entity, KILN_VISUAL_GLIDER, KILN_VISUAL_ITEM, worn_glider.item_id, 0,
+                                 KILN_VISUAL_FLAG_LOCAL_PREVIEW);
+    CHECK_EQ(store.set(owner, &preview), KILN_OK);
+    KilnVisualOverride local{};
+    local.size = sizeof local;
+    CHECK_EQ(store.get_effective(entity, KILN_VISUAL_GLIDER, &local), KILN_OK);
+    CHECK_EQ(local.item_id, worn_glider.item_id);
+    rax = reinterpret_cast<uintptr_t>(&worn_glider);
+    store.apply_glider_spawn(layout, mem, reinterpret_cast<uintptr_t>(&iter), &rax);
+    CHECK_EQ(rax, reinterpret_cast<uintptr_t>(&xmog_glider));
+    CHECK_EQ(store.clear_slot(owner, entity, KILN_VISUAL_GLIDER, KILN_VISUAL_FLAG_LOCAL_PREVIEW), KILN_OK);
 
     // 2. Non-glider item untouched even when glider override is active
     rax = reinterpret_cast<uintptr_t>(&non_glider);
@@ -2353,6 +2402,15 @@ void test_body_slots() {
     CHECK_EQ(out_buf[1].item_id, pony.item_id);
     CHECK_EQ(out_buf[1].item_info, &pony);
     CHECK_EQ(out_buf[3].item_info, &beard_full);
+    // A style of a mod this game lacks: the character's own hair and beard stay.
+    for (const uint32_t slot : {KILN_VISUAL_HAIR, KILN_VISUAL_BEARD}) {
+        KilnVisualOverride unknown = make_ov(player, slot, KILN_VISUAL_ITEM, 0xdead7777u, 0, KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY, 1);
+        CHECK_EQ(store.set(owner + 2, &unknown), KILN_OK);
+    }
+    store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    CHECK_EQ(out_buf[1].item_info, &bald);
+    CHECK_EQ(out_buf[3].item_info, &beard_full);
+    CHECK_EQ(store.clear_entity(owner + 2, player, 0), KILN_OK);
     // The other entity's beard is hidden.
     params.ctx = &ctx_other;
     store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
@@ -2594,6 +2652,29 @@ void test_body_part_slots() {
     resolve(layout);
     CHECK_EQ(out[0].item_info, &vanilla_head);
     CHECK_EQ(blend_mask, 0x04u);
+    CHECK_EQ(hide_mask, (1u << 6) | (1u << 7) | (1u << 9));
+    // The same for all thirteen parts at once: what the preset has stays, what it doesn't have stays empty.
+    for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+        KilnVisualOverride unknown = make_ov(player, KILN_VISUAL_BODY_HEAD + k, KILN_VISUAL_ITEM, 0xdead9000u + k, 0,
+                                             KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY);
+        CHECK_EQ(store.set(mod, &unknown), KILN_OK);
+    }
+    resolve(layout);
+    for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+        CHECK_EQ(out[engine_indices[k]].item_id, world.base_slots[engine_indices[k]].item_id);
+        CHECK_EQ(out[engine_indices[k]].item_info, world.base_slots[engine_indices[k]].item_info);
+    }
+    CHECK_EQ(hide_mask, armour_chest.hide_mask);
+    CHECK_EQ(blend_mask, vanilla_head.blend_shape_mask);
+    CHECK_EQ(store.clear_entity(mod, player, 0), KILN_OK);
+    // One part of many is unknown: the others are the look's.
+    KilnVisualOverride one_unknown = make_ov(player, KILN_VISUAL_BODY_CHEST, KILN_VISUAL_ITEM, 0xdead9001u);
+    CHECK_EQ(store.set(mod, &one_unknown), KILN_OK);
+    resolve(layout);
+    CHECK_EQ(out[0].item_info, &custom_head);
+    CHECK_EQ(out[2].item_info, &custom_brow);
+    CHECK_EQ(out[6].item_info, &vanilla_chest);
+    CHECK_EQ(store.clear_entity(mod, player, 0), KILN_OK);
 
     // Local preview wins over mod override and base layer.
     KilnVisualOverride preview_head = make_ov(player, KILN_VISUAL_BODY_HEAD, KILN_VISUAL_ITEM, custom_head.item_id, 0,
@@ -2608,6 +2689,7 @@ void test_body_part_slots() {
 
 int main(int argc, char** argv) {
     const bool threads_only = argc > 1 && std::strcmp(argv[1], "--threads-only") == 0;
+    kiln::gate::functions::bind(fake_gate());
     if (!threads_only) {
         test_validation_and_composition();
         test_equipment_visuals_simulation();

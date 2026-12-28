@@ -71,8 +71,9 @@ what it says.
 
 ## Who cooks, and when
 
-- **The launcher**, for a player: before the game starts (Play, on the desktop and on the Deck), it applies the active
-  profile if it changed, then cooks every enabled Kiln mod of that profile that needs it, in the folder the game loads it
+- **The launcher**, for a player: since 0.2.0-dev.33.29 it cooks in the background as soon as a mod is installed or
+  switched on, and pauses while the game runs. Before the game starts (Play, on the desktop and on the Deck), it applies
+  the active profile if it changed, then cooks what is still left: every enabled Kiln mod of that profile that needs it, in the folder the game loads it
   from (the Library entry, or Kiln's copy in the game). A mod needs a cook when it was never cooked for this game (it
   was installed or switched on), it was updated, the game was updated, its last cook failed, its manifest asks for a
   newer Kiln than the one that cooked it (0.2.0-dev.33.28: a mod that uses something new in the cook tools says so with
@@ -138,7 +139,7 @@ development server with `"cooked": "any"`, or is cooked again through Kiln.
 A mod with many model steps or many clips cooks them faster since 0.2.0-dev.33.28, and nothing about what is written
 changes: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
 
-- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
+- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"shapedInPose"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
 - **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose
@@ -148,10 +149,17 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
   oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
   `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
-- **Kiln makes ordinary rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
-  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Python handles cloth,
-  bone chains, blend shapes, transparent surfaces and other unsupported inputs. If a batch fails or takes more than
-  two minutes, Python repeats the work. There is no extra program to install. A dedicated server still uses Python.
+- **Kiln makes rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Since 0.2.0-dev.33.42 this includes
+  models with bone chains, their own or a bone set's, and models with blend shapes. Since 1.0 it includes
+  models with `"shapedInPose"` too. If a
+  batch fails or takes more than two minutes, the log says so in one line and Python repeats the work. There is no
+  extra program to install. A dedicated server still uses Python.
+- **Python makes the whole model** when it has cloth, a transparent surface, more than four bones per vertex
+  (`JOINTS_1`), sparse accessors other than those of blend shapes, more than 1,000,000 vertices in all its levels, or
+  more than 4,000,000 when each blend shape counts its vertices again.
+  That takes many times as long, so keep cloth in a small model of its own, and export with at most four bones per
+  vertex.
 - **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
@@ -215,7 +223,7 @@ While it works, a cook with several models or clips prints a line before each: `
 
 ## For players
 
-You do not run anything: the launcher cooks before the game starts, and cooks once more what an older Kiln cooked
+You do not run anything: the launcher cooks when you install a mod and finishes before the game starts, and cooks once more what an older Kiln cooked
 (it has no receipt). On Linux it needs `python3` (3.10 or newer) with a
 zstd decoder (Python 3.14 has one; else the system's libzstd, which nearly every distribution has, or the `zstandard`
 package); the notice says what to install when one is missing. On Windows the launcher brings its own Python. A mod that

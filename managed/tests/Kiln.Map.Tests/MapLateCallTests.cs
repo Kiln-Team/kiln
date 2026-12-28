@@ -85,7 +85,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
     private string State() => string.Join(' ',
         $"canvases={FakeMapV5.Created.Count} limits={FakeMapV5.Limits.Count} asked={_asked.Count} reveals={_reveals.Count}",
         $"ranges={_ranges.Count} zooms={_zooms.Count} rules={_rules.Count} menu={MapMenuModel.All.Count}",
-        $"bindings={MapGameMenu.BindingCount} opening={MapGameMenu.OpeningCount} clicked={MapRuntime.ClickedCount}",
+        $"bindings={MapGameMenu.BindingCount} opening={MapGameMenu.OpeningCount} clicked={MapRuntime.ClickedCount} released={MapRuntime.ReleasedCount}",
         $"offers={MapOfferServer.HeldCount}");
 
     [Fact]
@@ -224,6 +224,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
 
     [Theory]
     [InlineData(nameof(LateMapCode.Clicked))]
+    [InlineData(nameof(LateMapCode.Released))]
     [InlineData(nameof(LateMapCode.Opening))]
     [InlineData(nameof(LateMapCode.Menu))]
     [InlineData(nameof(LateMapCode.Provider))]
@@ -292,7 +293,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         Assert.NotEqual(before, State());  // the native side's records stay in the fakes; kiln.map drops them with the owner
     }
 
-    private sealed class OneTickThread(int tick) : IKilnBackend
+    internal sealed class OneTickThread(int tick) : IKilnBackend
     {
         public string Version => "test";
         public bool IsTickThread => Environment.CurrentManagedThreadId == tick;
@@ -311,6 +312,8 @@ internal static class LateMapCode
 
     internal static void Clicked() => Map.Clicked += OnClick;
 
+    internal static void Released() => Map.Released += OnRelease;
+
     internal static void Opening() => MapGameMenu.Opening += OnOpening;
 
     internal static void Menu() => MapMenu.Add(new MapMenuEntry("Travel here", OnClick));
@@ -321,6 +324,8 @@ internal static class LateMapCode
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void OnClick(MapClick click) => _clicks++;
+
+    private static void OnRelease(MapRelease release) => _clicks++;
 
     private static void OnOpening(MapGameMenuOpening opening) => _clicks++;
 

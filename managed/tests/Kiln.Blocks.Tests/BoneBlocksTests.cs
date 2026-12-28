@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The blocks boneSets and boneClips (0.2.0-dev.33.34, experimental KILNX037) with small glTF and cooked files of the test's
+// The blocks boneSets and boneClips (0.2.0-dev.33.34) with small glTF and cooked files of the test's
 // own: what they read, what they refuse, and "while" on and off.
 using System.Buffers.Binary;
 using System.Text;
@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-#pragma warning disable KILNX037
 
 [Collection("VisualsRuntime")]
 public sealed class BoneBlocksTests : IDisposable
@@ -194,6 +193,19 @@ public sealed class BoneBlocksTests : IDisposable
         Assert.Equal(["frill_2", "frill_3"], entry.Swinging.Order());
         Assert.Equal(BoneCatalog.Number("bone-tests:frill"), entry.Number);
         Assert.Equal("", entry.Cooked);                                 // no client here: nothing is cooked
+    }
+
+    [Fact]
+    public void A_set_says_its_lines_and_the_wind_of_each()
+    {
+        Assert.Equal("visuals.line_wind", Visuals.LineWindCapability);
+        Add("still", Frill() with { Name = "Still" });
+        Assert.Equal([new SwingingLine("frill_2", "frill_3", 0)], Assert.Single(CharacterBones.Sets).Lines);
+        Add("windy", Frill() with { Swing = [Line("frill_1", "frill_2") with { Wind = 1.5 }] });
+        Assert.Equal([new SwingingLine("frill_1", "frill_2", 1.5)], CharacterBones.Sets.Single(s => s.Name == "bone-tests:windy").Lines);
+        Add("none", Frill(swing: false));
+        Assert.Empty(CharacterBones.Sets.Single(s => s.Name == "bone-tests:none").Lines);
+        Assert.Equal("swing[0].wind", Assert.Throws<BlockError>(() => Compiler.Lower(_mod, "back", Frill() with { Swing = [Line("frill_2", "frill_3") with { Wind = -1 }] })).Field);
     }
 
     [Fact]

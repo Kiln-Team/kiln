@@ -55,6 +55,11 @@ Notes:
   and `shroudforge.ui.toggle_modloader()` toggle Kiln's ShroudForge page. Remap `shroudforge.menu` in Kiln's **Keys**
   tab. A supported configured keyboard chord is used initially; an explicitly empty, mouse-only, Meta or unsupported
   chord gets no Kiln default binding, not a surprise F9. The **Mods** entry remains available.
+- **A mod on the same key** (since 0.2.0-dev.33.42; not yet seen in a real game): one press then opens ShroudForge and does the mod's
+  action, whether ShroudForge's own window or Kiln's page opens. Kiln says so and changes nothing: the **Keys** page marks both
+  actions, `kiln.log` has a line for each at every start, and a note comes up once in a world for each action and pair of keys.
+  Give the mod's action another key under **Keys**, or change ShroudForge's in its own window under **Compatibility > Hotkeys**
+  (Kiln sees that change at the next start).
 - **Installed / self-hosted SF:** an installed `shroudforge/shroudforge.exe` still supplies SF's own Modloader and
   World Editor windows, respecting SF's module switches. Kiln does not consume the real helper's toggle event.
   If that hosted helper exits, Kiln takes over the menu shortcut. Self-hosted SF retains its own shortcut behavior.
@@ -265,7 +270,7 @@ ShroudForge's own World Editor works this way (`mods/world-editor/src/p2p.lua` i
 Under Kiln's hosted ShroudForge (bundled or installed; kiln mode aside), both sides run ShroudForge's own runtime and
 its own Steam transport; Kiln adds nothing between them. What
 has been checked: ShroudForge's network service starts under Kiln in a game client (`[network] Network service is
-ready ... role=client`, netjunk's report from a client joined to a dedicated server, Kiln 0.2.0-dev.31.19) and on a Kiln
+ready ... role=client`, a report from a client joined to a dedicated server, Kiln 0.2.0-dev.31.19) and on a Kiln
 dedicated server (a Linux lab server, 0.2.0-dev.31.19: role `server`, `available`, the server's Steam ID, and
 `send_mod`, `receive_mod`, `connected_peers` and `player_permissions` answering, with no player joined). A message from a joined game to a Kiln
 dedicated server has not been seen yet: that needs a real game client. Kiln's repository has a test mod for it,

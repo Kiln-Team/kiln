@@ -233,7 +233,61 @@ preset stride, consumed offset) that turn their feature off.
   GUID at record +0x130 from the moment command 0x0f is consumed. Barber: the change arrives at the server as the action;
   the hook point is `characters/ChangeCustomizationApply` (both sides).
 
-## 11. Open questions
+## 11. Opening and closing the barber screen
+
+Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb feature `ui.character_editor.open`.
+
+- The barber is HUD screen `keen::HudScreenType.CharacterCustomization` (46). The dialogue's choices (`C 0xd8ffc0`) compare the
+  talk partner's workshop id with the barber's (`0xb80ee612`, at `C 0xd90330`) and pick 46 for it, `NpcCrafting` (27) for
+  everybody else. The dialogue window (`C 0xc56ec0`) then calls `ui/EntityScreenToggle` (`C 0xd8e570`) with the UiApp and that
+  byte at `C 0xc57b22`. Nothing about the villager goes with it, and nothing goes to the server. **read**
+- The call at `C 0xc57b31` passes the choice in DL and `*UiApp` in RCX. The toggle reads those two inputs, queues command 1
+  with the screen byte, and returns success in AL only (`C 0xd8e69b`, zero at `C 0xd8e6a3` if the command did not fit).
+  It does not draw the page or enter another UI frame. **read**
+- After the frame, `ui/GameCommandDispatch` either calls the setter directly (`C 0x863291`) or copies the current screen
+  target from play +0x2c50 into the open event (`C 0x863274`). The plain HUD clears this target at `C 0x2bdacb`.
+  `player_ui` restores the target and calls the setter at `C 0x2bb9db`. No partner is looked up for a zero target
+  (`C 0x2bdaaa`). The setter's table byte at `C 0x12514a4 + 46` is zero, taking the unconditional branch at
+  `C 0x12513f8`. There is no requirement for a villager. **read**
+- `ui/BarberPage` (`C 0xbfb830`, called from the HUD menu `C 0xbf37c0` at `C 0xbf474a`) never reads the talk partner. It shows
+  the player's look in a preview render of its own, as the Character page does, with a camera from the UI bundle. **read**
+- It closes itself: Apply pushes the change and toggles to `InGame`; Back toggles to `InGame`, after the discard prompt when
+  something changed. A world's end resets the screen byte with the play data. **read**
+- The server's check of the change (section 6) has no distance, barber, base or price in it. **read**
+- `HudScreenType` 46 counts as a full menu like the inventory (`C 0x12510b0`); no condition for combat, a mount or the air was
+  found on this way. **read**
+- `ui/UiApp` is set only inside GameUiFrame: written at `C 0xbdc8a6`, zero again from `C 0xbdcdc9`. A call from outside the frame
+  has no app; `ui/ConfirmFrameInsert` (`C 0xbdcdbb`) lies inside. **read**
+- `ui/CustomizationPage` in creation mode has one caller, the main menu's creation page, and its end begins a new character in
+  a save slot. It is no HUD screen: a world cannot open it this way. **read**
+
+## 12. Mods' presets as tiles
+
+Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb feature `ui.character_editor.presets`,
+`native/services/characters/preset_tiles.h`.
+
+- The page keeps the picked tile of each tab as an **index**. `ui/CustomizationOptionGrid` (`C 0xb91980`) writes only that
+  index, for mouse, keyboard and controller alike. Its own remembered index is replaced by the page's only when the page's
+  +0xb9 is set. **read**
+- `ui/CommitSelections` (`C 0xd45b00`) reads the preset out of the option record at that index (stride 0x38, id +0x18) without
+  comparing it with the count, and applies it only when it differs from draft A's preset. **read**
+- `ui/ApplyPresetSelect` (`C 0xd99a10`) selects every other tab again from the preset's values, never the preset tab.
+  `ResetSelections` (`C 0xda68b0`) marks the first record that has the draft's id. **read**
+- The tab's options have inline room for 64 records. The game fills 25. No label is drawn on a tile, and there is no
+  button for a random choice. **read**
+- `ui/BarberPage`: what turns Apply on (`C 0xbfbb3f`, the result in r15b) compares every field of the two drafts but the preset
+  id. A face that changes nothing else could not be applied. **read**
+
+**What Kiln does.** A mod's tile is a copy of the option record of its **base**, with the base's id. Kiln tells the tiles apart by
+their index alone, so no id the game doesn't know is anywhere in the page, and none can reach the draft, command 0x43, the
+component or the save. The records go in after the game built its tabs, the count last. Before the grid Kiln marks the tile
+of the draft's preset. After it, it compares the index: a locked tile's or one past the list goes back. If the tile's base is already
+the draft's preset, Kiln puts another of the game's own ids into the draft, so the game's commit right after applies the base
+again. When the page returns, the index stands on the base's own tile. Pictures and names are drawn at the tile
+(`ui/CustomizationTilePictureTap`, `ui/CustomizationTileEndTap`), and `ui/BarberChangedTap` turns Apply on when Kiln's half of
+the draft differs.
+
+## 13. Open questions
 
 1. Does a 0x43 pushed in game reach both dispatchers (save write and event), or only the session's? (`C 0x879450`,
    `C 0x879fd0` → `C 0x87a0b0`; `C 0x8572c0` → `C 0x8651e0` → `C 0x863180`.)

@@ -12,7 +12,7 @@ mods, and take Kiln off again. You don't need to build anything.
 | Your own Linux machine, no desktop | `kilnctl` + `kiln-runtime-<version>.zip` + the systemd units | `kilnctl` commands | [Your own Linux server](#your-own-linux-server) |
 | Docker / Compose / Unraid | `registry.frostdev.io/kiln/server` container image | `docker compose up -d` | [Docker Dedicated Server](docker-server.md) |
 
-Where to get the files: each Kiln release on GitHub (frostdev-ops/kiln, Releases) and on frostdev.io has them. On
+Where to get the files: each Kiln release on GitHub (Kiln-Team/kiln, Releases) and on frostdev.io has them. On
 the Nexus Mods page, the server pack is the optional file **Kiln server pack**; kilnctl is in **Kiln runtime (manual
 install)**.
 
@@ -74,12 +74,11 @@ Known hosts:
 
 | Host | Kiln works? | Why |
 |---|---|---|
-| GTXGaming | yes | AlphaNovaLight runs Kiln there (player report, 2026-11). |
-| G-Portal | yes | Katzen_Opa runs Kiln there with the server pack of 0.2.0-dev.31.33 (the one without .exe files); the admin mod (Kilnwarden) loads too (player report, 2026-11). |
+| GTXGaming | yes | A player reported running Kiln there in 2026-11. |
+| G-Portal | yes | A player reported in 2026-11 that the server pack of 0.2.0-dev.31.33 (without .exe files) and Kilnwarden loaded there. |
 | Nitrado | no | Nitrado never runs custom DLLs uploaded to the server folder (a security policy), doesn't support outside mod frameworks, and won't set `WINEDLLOVERRIDES`. Confirmed by Nitrado's support, 2026-11-18. |
 
-GTXGaming and G-Portal are players' reports (thank you, AlphaNovaLight and Katzen_Opa); we haven't run a rented server
-ourselves. Tried another host? Please tell us how it went.
+We haven't run a rented server ourselves. Tried another host? Please tell us how it went.
 
 ## Your own Windows PC
 
@@ -292,15 +291,35 @@ record, in bytes, without a mod's name (a start that ends sooner leaves the earl
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
 2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
 
+**Animated bodies (since 1.0).** Mods that bring player or villager states, animation graphs or higher limits can request
+growth beyond the server's 44 MiB heap. The first step is normally 32 MiB. Extra places need memory at world creation.
+To keep the fixed heap, set `"bodyStoreDynamic": false` in `kiln/config/build.json`. A failed allocation can leave a
+body still or end the game. Growth has not been tested in a running game.
+
 ## Mods on the server
 
 | Mod type | Where it goes |
 |---|---|
 | Kiln mod | `kiln/mods/<mod>/` (the folder with its `kiln.mod.json`) |
 | Native Kiln mod | `kiln/native/<mod>/` |
+| EMF mod | `emf/mods/<mod>/` (its `mod.json` and DLL or Lua files) |
 | Other loaders' mods (EML, ShroudForge, EMF, ...) | need Kiln's part for that loader. The server pack has the server's default parts (listed in its README); for any other, install the full runtime with kilnctl (`--components`) or the launcher |
 
 Restart the server after adding or removing mods.
+
+**EMF mods (since 0.2.0-dev.33.40).** The launcher, `kilnctl` and the [Docker image](docker-server.md) put EMF mods into
+`emf/mods`, on your own server or a rented one: a single mod, mods inside a larger download, or a modpack. Before, they
+were left out without a word. The server pack already has Kiln's part that runs them.
+- Kiln switches on a mod that defaults to off unless you set `enabled` in `kiln/config/emf/<id>.ini` or `emf/config/<id>.ini`.
+- EMF mods that you put there by hand stay as they are.
+- A mod whose `mod.json` says `"side": "client"` is for players only: Kiln leaves it off the server and says so.
+- For a mod that runs on both sides, `"clients": "mod"` tells Kiln to include it in the list of required mods and in
+  packs for players. A server-only mod stays on the server.
+- The running server skips mods marked disabled, rejected or failed in this start's `kiln/state/emf.json`. Without a
+  result for the mod, Kiln checks its settings. A pack built from disk checks settings only, so it can include a mod
+  that failed to start.
+
+Not seen yet on a real server or a rented one with players joining. See [EMF mods](emf.md).
 
 **Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods, and since 0.2.0-dev.33.28 they
 can [fly on a creature](services/ride-seats.md#flying-on-a-creature-since-020-dev3328). To disable player carry, add
@@ -403,9 +422,10 @@ package holds it, under the server that reads it).
 cook tools itself and unpacks them on first use into Kiln's data folder (`cooktools/`): no Kiln source is needed. What it
 needs from the machine is Python 3.10 or newer (`python3`). Python 3.14 reads the game's archives by itself; an older
 one uses the system's zstd library (libzstd, which nearly every Linux has) or the `zstandard` package, and `kiln cook`
-says in one sentence what is missing. On Windows, set `KILN_PYTHON` to a `python.exe`, or cook with the launcher, which
-brings its own Python. This manual command requires shell access. A developer's checkout
-still wins when `KILN_REPO` names one. The cook makes what the server uses
+says in one sentence what is missing. On Windows, unpack python.org's embeddable Python 3.14 ("Windows embeddable
+package (64-bit)") into a folder `python` beside `kiln.exe`, set `KILN_PYTHON` to a `python.exe`, or cook with the
+launcher, which brings its own Python. This manual command requires shell access. A
+developer's checkout still wins when `KILN_REPO` names one. The cook makes what the server uses
 (animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
 `step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
 update.
@@ -483,6 +503,11 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
 | `cook.json` | `enabled` (default `true`), `download` (default `false`: opt in to fetch pinned Python 3.14.10 from `python.org` by SHA-256), `python`, `timeoutSeconds` (default `600`), `quietTimeoutSeconds` (default `300`), `memoryLimitMb` (default `0` auto), `maxJobs` (default `0` auto) (read at start, since 1.0) | [modding/cooking.md](modding/cooking.md#who-cooks-and-when) |
+| `build.json` (also) | room for large worlds: `voxelStoreDynamic`, `fogStoreDynamic`, `waterStoreDynamic`, `fogJobOverflow` (all default `true`), `waterStoreMaxMiB` (default `0`, no cap), `waterStoreCapForVanilla` (default `false`) | [services/build.md](services/build.md) |
+| `rules.json` | the server's rules, such as `allowCharacterFlight` (default `true` since 0.2.0-dev.33.27) and `allowNoClip` (default `false`) | [services/rules.md](services/rules.md) |
+| `content.json` | `expandedRoom` (default `true`): Kiln's longer lists for effects and creature templates | [services/gamedata.md](services/gamedata.md) |
+| `vfx.json` | `expandedRoom` (default `true`): room for more particle effects | [services/vfx.md](services/vfx.md) |
+| `skills.json` | `purchaseBurstFix` (default `true`) | [services/skills.md](services/skills.md) |
 
 ```json
 { "fixBaseWaterSave": false }

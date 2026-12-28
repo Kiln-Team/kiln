@@ -3973,6 +3973,7 @@
       },
       "clientOnly": "Client only",
       "cantGo": "Can't go on {server}",
+      "leftOutTitle": "Left out of {server} ({count})",
       "alreadyThere": "Already on {server}",
       "adminStays": "Kiln.Admin stays",
       "adminWhy": "Kiln.Admin is part of Kiln: it runs the launcher's live pages (players, console, configs) and Kiln's updates on this server, and it comes and goes with Kiln.",
@@ -4011,7 +4012,11 @@
         "addNamed": "Add {name} to {server}",
         "onServer": "On the server",
         "otherVersion": "On the server: {version}",
-        "notNeeded": "Not needed on a server"
+        "notNeeded": "Not needed on a server",
+        "leftOutTitle": "Can't go on a server ({count})",
+        "whyPlugin": "Kiln plugin DLL: not placed on servers from here.",
+        "whyXhl": "XHL companion: needs profile activation, not server sync.",
+        "whyOther": "This kind of mod is not placed on servers."
       },
       "menu": {
         "on": "Switch on",
@@ -4248,6 +4253,13 @@
       "noBundle": "Repair needs a Kiln runtime for servers on the Runtime page.",
       "repair": "Repair"
     },
+    "pendingMaterials": {
+      "title": "Restart needed",
+      "body": {
+        "one": "{count} new material (from {mods}) waits for the next start. Until then, players with these mods may not be able to join.",
+        "other": "{count} new materials (from {mods}) wait for the next start. Until then, players with these mods may not be able to join."
+      }
+    },
     "recent": {
       "title": "Recent",
       "hint": "What this launcher did on any server, newest first",
@@ -4367,6 +4379,8 @@
       "installCount": "Install ({count})",
       "stopInstall": "Stop, install, start again",
       "leftOut": "Left out and notes ({count})",
+      "leftOutTitle": "Left out ({count})",
+      "notesFold": "Notes ({count})",
       "added": "Added to {name}: {mods}",
       "addedHot": "Loaded into the running server.",
       "addedRestart": "They load at the next start: restart the server to load them now.",
@@ -4568,6 +4582,60 @@
       "noClipboard": "No clipboard is available here.",
       "copyFailed": "Could not copy",
       "openFailed": "Could not open the folder"
+    },
+    "join": {
+      "title": "Join at",
+      "kind": {
+        "this-pc": "This PC",
+        "network": "Home network",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Copy {address}",
+      "copyPort": "Copy port {port}",
+      "copied": "Address copied",
+      "portCopied": "Port copied",
+      "how": "In the game: Join > Dedicated server > Search by IPv4, then one of these addresses and the port.",
+      "stopped": "The server answers there once it runs.",
+      "only": "The server listens only on {address}, as set in enshrouded_server.json.",
+      "outside": "Friends outside your home need your public address (your router shows it), and UDP port {port} forwarded to this PC.",
+      "outsidePublic": "Friends outside your home use the internet address; UDP port {port} must be open in this PC's firewall.",
+      "unread": "The addresses to join couldn't be read: {reason}"
+    },
+    "duplicate": {
+      "menu": "Duplicate…",
+      "title": "Duplicate {name}",
+      "action": "Duplicate",
+      "copyName": "{name} (copy)",
+      "intro": "Makes a second server with the same game files, Kiln, mods and settings, to try things on. It gets its own folder, port, ids and passwords; logins, tokens and keys are not copied.",
+      "folderHint": "A new or empty folder.",
+      "portTaken": "{name} uses this port. Pick another one.",
+      "world": "With a copy of the world",
+      "worldHint": "Off, the copy starts with a new world. On, it gets the world as it is now; from then on the two worlds go separate ways.",
+      "worldRunning": "The server is running, so the copy gets the world as of its last save. The server keeps running.",
+      "noWorld": "This server has no world yet.",
+      "size": "The copy is {size}.",
+      "sizeFree": "The copy is {size}; {free} are free there.",
+      "sizeTight": "The copy is {size} and only {free} are free there. It fits only if the disk can share files between both servers (btrfs, XFS); Kiln checks before it copies.",
+      "cant": "This server can't be duplicated",
+      "flowTitle": "Duplicating as {name}",
+      "step": "Copy the game files, Kiln, the mods and the settings",
+      "stepWorld": "Copy the game files, Kiln, the mods, the settings and the world",
+      "done": "{name} is ready",
+      "what": "Duplicate",
+      "recent": "Duplicated in {time}.",
+      "word": "Duplicating",
+      "busy": "{name} is being duplicated",
+      "keepsGoing": "Close this and it keeps going: Duplicate opens it again.",
+      "cancel": "Cancel",
+      "nothingLeft": "Nothing of the copy is left, and {name} is as it was.",
+      "shared": "The disk shares the unchanged files between both servers, so the copy takes almost no room.",
+      "passwords": "The player groups have new passwords: see the copy's Settings.",
+      "leftOut": {
+        "one": "{count} thing that signs someone in was not copied",
+        "other": "{count} things that sign someone in were not copied"
+      }
     },
     "control": {
       "copyAddress": "Copy the address",
@@ -4785,7 +4853,8 @@
         "replaces": "Replaces the one on the server",
         "kind": "{kind} mod",
         "dockerNote": "The image copies its mods folder into the server at every start. The launcher changes that folder, so a change stays.",
-        "kilnctlNote": "Changes go into the server's folder on its host."
+        "kilnctlNote": "Changes go into the server's folder on its host.",
+        "leftOutTitle": "Left out ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -5037,6 +5106,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: missing {mods}.",
       "refusedNeeds": "{server}: it needs mods you do not have.",
+      "refusedOff": "Switched off after errors while the game ran: {mods}. Restart the game and join again. The errors are in kiln.log.",
       "changeFailed": "{what} failed",
       "runtime": "Runtime",
       "noReason": "It stopped without a reason.",
@@ -5575,7 +5645,8 @@
         "dlssBalancedScale": "DLSS render scale, Balanced",
         "dlssPerformanceScale": "DLSS render scale, Performance",
         "dlssUltraPerformanceScale": "DLSS render scale, Ultra Performance",
-        "readout": "Readout"
+        "readout": "Readout",
+        "subsurface": "Light under the skin"
       },
       "upscaler": {
         "title": "Behind the game's FSR 3",
@@ -5665,7 +5736,8 @@
         "dlssBalancedScale": "With the DLSS render size perMode: the render scale of DLSS Balanced (the default is DLSS's own)",
         "dlssPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Performance (the default is DLSS's own)",
         "dlssUltraPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Ultra Performance (the default is DLSS's own)",
-        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset"
+        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset",
+        "subsurface": "Skin and other soft materials get softer edges between light and shadow. Light shines through thin parts such as ears. Only for mods that use it. Changes at the next start."
       }
     },
     "upscalers": {
@@ -5855,7 +5927,7 @@
     "usage": {
       "send": "Send which Kiln features are in my mods' code",
       "sendHint": "After a game, frostdev.io gets the names of Kiln's own features found in your mods' code, and your Kiln version.",
-      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions and registries are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
+      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions, registries, events and API areas are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
       "last": "What was last sent",
       "lastHint": "The text of the last summary, kept on this computer. Turning this off deletes it.",
       "lastNone": "Nothing has been sent yet.",
@@ -6431,7 +6503,8 @@
     "backUp": "Back up",
     "note": "Note",
     "optional": "Optional.",
-    "notePlaceholder": "before the boss"
+    "notePlaceholder": "before the boss",
+    "contents": "In this backup: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge's own loader is installed",
@@ -6528,6 +6601,7 @@
       "summary": "The summary: what Kiln found, your system, the game and your profile",
       "findings": "What Kiln found, for the support tools",
       "kiln-log": "Kiln's main log from the last game start",
+      "kiln-prev-log": "Kiln's log of the session before",
       "proxy-log": "How Kiln was loaded into the game",
       "eml-log": "Kiln's log for EML mods",
       "tick-stats": "How long each world step took, minute by minute",
@@ -7615,7 +7689,12 @@
       "removeItem": "Remove {item}",
       "addItem": "Add {type}",
       "more": "More",
-      "less": "Less"
+      "less": "Less",
+      "needs": "Only with {setting}: {value}",
+      "on": "On",
+      "off": "Off",
+      "changed": "Changed",
+      "invalid": "Invalid value"
     },
     "taskProgress": {
       "titleFailed": "{title} failed",
@@ -9469,6 +9548,9 @@
       "stepPack": "Putting the pack on the server",
       "runningTitle": "The server is running",
       "running": "It stops for the install and starts again afterwards (you are asked first).",
+      "leftOutTitle": "Left out of the server ({count})",
+      "leftOutKind": "This kind of mod does not go on a server.",
+      "leftOutClient": "Made for the game client only.",
       "kilnHas": "This server has Kiln {version}.",
       "kilnNone": "This server has no Kiln yet.",
       "kilnUnknown": "Which Kiln this server has is not known."
@@ -10785,6 +10867,14 @@
         "mod": "It belongs to the mod {mod}.",
         "models": "Models without room so far: {models}."
       },
+      "program-room": {
+        "title": "Some modded spells or buffs may have no effect",
+        "text": "The game has room for {places} effect programs. Kiln couldn't expand the list to load the remaining {left}. Spells and buffs that need those programs won't work in that world.",
+        "mods": "Mods using the most slots — {mods}.",
+        "out": "Programs left out by mod — {out}.",
+        "unknown": "Unknown mod ({programs})",
+        "more": "Other mods ({groups} total) — {programs}"
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -10883,6 +10973,7 @@
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
       "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
       "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
+      "program-room": "If kiln/config/content.json says \"expandedRoom\": false, change it to true.\nUpdate Kiln and your mods, then start the game again.\nIf spells or buffs still do nothing, send a support report from Kiln so we can see why.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
@@ -11411,7 +11502,8 @@
       "whatsNew": "What's new"
     },
     "last": {
-      "kicker": "Last played",
+      "line": "Last played: {world} - {date}",
+      "lineShort": "Last played: {world}",
       "world": "World slot {n}",
       "played": "Played {ago}",
       "joined": "Joined {ago}",

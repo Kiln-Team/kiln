@@ -4272,7 +4272,7 @@ pub struct ServerInstallResult {
     pub imported: Vec<LibraryRef>,
     pub overrides: Vec<String>,
     pub settings: bool,
-    /// Mods a server does not take (their kind has no server folder; 0.2.0-dev.32.25: or made for the game client only), by id.
+    /// Unsupported, client-only and switched-off mods omitted from the install, by id.
     pub left_out: Vec<String>,
     /// Optional mods the pack links to that can't be had, left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4305,6 +4305,9 @@ pub struct ServerInstallPlan {
     pub gone: Vec<super::linked::CantHave>,
     /// Whether the server's Kiln is new enough for the pack: when it is known not to be, [`install_server`] refuses it.
     pub kiln: ServerKilnFit,
+    /// Pack choices never submitted to the install plan, in the drop dialog's format.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pack_skipped: Vec<crate::server::add::PackSkipped>,
 }
 
 /// Puts the server part of a pack on a local server: its server mods (env.server not unsupported, optional ones as
@@ -4373,6 +4376,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     let settings = game_settings.is_some();
     // client-only mods the pack lists for the server are not placed there (server::manage::exact): named with the others
     left_out.extend(placed.not_needed);
+    left_out.extend(r.index.mods.iter().filter(|m| m.env().server == Need::Unsupported || !m.on(&req.optional)).map(|m| m.id.clone()));
     let modpack = match &req.modpack_out {
         Some(out) => Some(super::build(&dir, out, &r.index.name, &r.index.version, &mut Scaled { inner: progress, from: 0.95, to: 1.0 })?),
         None => None,
@@ -4433,10 +4437,11 @@ fn server_part(dirs: &DataDirs, server: &Path, req: &ServerInstallRequest, refus
     Ok(ServerPart { r, imported, refs, left_out, gone, choices, not_asked })
 }
 
-/// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods with a server folder
-/// (not XHL).
+/// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods (including EMF) with a
+/// server folder (not XHL).
 fn server_takes(k: ModKind) -> bool {
-    matches!(k, ModKind::Kiln | ModKind::Native) || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
+    matches!(k, ModKind::Kiln | ModKind::Native)
+        || (crate::server::control::is_server_engine(k) && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
 }
 
 /// A mod [`server_part`] puts on a server under `choices` (empty: each optional mod's default).
@@ -4466,13 +4471,22 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 /// linked one only when that Kiln is, or is not known); the server does not change.
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
+    use crate::server::add::{PackSkip, PackSkipped};
     let dir = server.local_dir()?;
     let ServerPart { r, refs, left_out, gone, not_asked, .. } = server_part(dirs, dir, req, false, progress)?;
     let kiln = server_kiln_fit(dir, &r.index);
     let mut plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
     // (a mod the pack brings by its link would not come off, only this look did not download it)
     plan.remove.retain(|m| !not_asked.iter().any(|(kind, id)| *kind == m.kind && *id == m.id));
-    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, gone, kiln })
+    // (by the choices as asked: a linked mod that can't be had is in `gone` alone)
+    let mut pack_skipped = Vec::new();
+    for m in &r.index.mods {
+        let why = if m.env().server == Need::Unsupported { PackSkip::Client }
+            else if !m.on(&req.optional) { PackSkip::Off } else { continue };
+        let name = m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
+        pack_skipped.push(PackSkipped { entry: m.library_ref(), name, pack: r.index.name.clone(), why, reason: None });
+    }
+    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, gone, kiln, pack_skipped })
 }
 
 #[cfg(test)]
@@ -4537,7 +4551,7 @@ mod tests {
         })).unwrap();
         let ids = |ix: &PackIndex, choices: &BTreeMap<String, bool>| ix.mods.iter().filter(|m| placed_on_server(m, choices))
             .map(|m| m.id.clone()).collect::<Vec<_>>();
-        let mut expected = vec!["kiln", "native", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
+        let mut expected = vec!["kiln", "native", "emf", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
             "enshwick", "shroudlink", "ember"];
         assert_eq!(ids(&ix, &BTreeMap::new()), expected);
         ix.mods[0].dep = Dep::Optional;

@@ -2,7 +2,6 @@
 // Cloth and bone chains on a body's model (docs/kiln/modding/npc-blocks.md#model-physics): the records, the checks a body's are given
 // at Define, the spec hash the cook writes into <stem>.model.json (tools/modelcook/cook/physics.py spec_bytes, byte for byte), and the warning a
 // mod gets while the cook features that write them wait for their game test. Nothing here cooks: a body asks for what its build cooked.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -90,22 +89,22 @@ public sealed record ModelChainBlock
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
     /// <summary>How much of the game's gravity pulls the chain, 0 (it floats) to 2.55; the game keeps hundredths. Null: 1. Since
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? GravityScale { get; init; }
     /// <summary>How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint. Null: no limit. Since
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? AngleLimit { get; init; }
     /// <summary>How far a joint may move from where the animated pose has it, in metres: one value per joint after the root, up to 7, the
     /// last standing for those after it (in blocks/*.json also a single number). Null: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not
     /// yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(NumberOrListConverter))]
     public IReadOnlyList<double>? Reach { get; init; }
     /// <summary>How much of the body's own motion the joints take over, 0 to 2. Null: 0.2. Since 0.2.0-dev.33.34, not yet seen in a real
     /// game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? Inertia { get; init; }
+    /// <summary>How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth is meant to
+    /// look beside it, more for lighter hair and ribbons (tried in numbers up to 10). The breeze is every player's own picture; the server
+    /// knows nothing of it. <see cref="Visuals.LineWindCapability"/> says whether this game can show it. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public double? Wind { get; init; }
 }
 
 /// <summary>A list of numbers that blocks/*.json may also write as one number.</summary>
@@ -132,6 +131,7 @@ internal static class NpcPhysics
     // what ChainConfig2's fields hold (tools/modelcook/cook/physics.py)
     private const double MaxGravityScale = 2.55, MaxInertia = 2;
     private const int ReachLinks = 7;
+    private const double MaxTriedWind = 10;
     private const string Spec = "kiln-physics-1;";
 
     /// <summary>Whether a capability is held until its game test (a test sets its own).</summary>
@@ -271,12 +271,17 @@ internal static class NpcPhysics
         }
     }
 
-    /// <summary>The four optional fields of a chain: what its cooked fields can't hold is refused.</summary>
+    /// <summary>The optional fields of a chain: what its cooked fields can't hold is refused.</summary>
     internal static void CheckTuning(BlockContext ctx, ModelChainBlock c, string at)
     {
         Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
         Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a joint may bend away from its rest");
         Held(ctx, c.Inertia, MaxInertia, $"{at}.inertia", "how much of the body's own motion the joints take over");
+        if (c.Wind is { } wind)
+        {
+            Float32(ctx, wind, $"{at}.wind", nonneg: true);
+            WarnRange(ctx, wind, 0, MaxTriedWind, $"{at}.wind", "tried in numbers from 0 to 10; a stronger one only holds the chain closer to the moving air");
+        }
         if (c.Reach is not { } reach) return;
         if (reach.Count is < 1 or > ReachLinks)
             throw new BlockError(ctx.Block, $"{at}.reach", $"{reach.Count} values: one number, or a list of 1 to {ReachLinks} (one per joint after the root)");
@@ -385,9 +390,9 @@ internal static class NpcPhysics
         var tuning = new (string Name, IReadOnlyList<double>? Values, bool IsList)[]
         {
             ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
-            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false),
+            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false), ("wind", c.Wind is { } wind and not 0 ? [wind] : null, false),
         }.Where(t => t.Values != null).ToArray();
-        // a chain without any of them, spheres or the four fields, is written as before there were any
+        // a chain without any of them, spheres or the optional fields, is written as before there were any
         w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);
         w.Str(c.RootJoint); w.Str(c.TipJoint);
         w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);

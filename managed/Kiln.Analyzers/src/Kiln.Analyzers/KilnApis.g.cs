@@ -327,6 +327,8 @@ internal static partial class KilnApis
         "M:Kiln.CharacterData.Set``1(Kiln.CharacterKey,System.String,``0)", // CharacterData.Set<T>(CharacterKey, string, T): via CharacterStore.Set<T>(string, CharacterKey, string, T, string)
         "M:Kiln.CharacterData.TryGet``1(Kiln.CharacterKey,System.String,``0@)", // CharacterData.TryGet<T>(CharacterKey, string, out T?): via CharacterStore.TryGet<T>(string, CharacterKey, string, string, out T?)
         "M:Kiln.CharacterData.get_Characters", // CharacterData.Characters.get: via CharacterStore.Characters(string, string)
+        "M:Kiln.CharacterEditor.CanOpenFor(Kiln.EntityId)", // CharacterEditor.CanOpenFor(EntityId): via CharacterEditorOpenNet.CanOpenFor(EntityId)
+        "M:Kiln.CharacterEditor.Open(Kiln.EntityId,System.Threading.CancellationToken)", // CharacterEditor.Open(EntityId, CancellationToken): via CharacterEditorOpenNet.Open(EntityId, Assembly, CancellationToken)
         "M:Kiln.CharacterProfiles.Capture(Kiln.Player,System.String)", // CharacterProfiles.Capture(Player, string): via CharacterProfiles.Capture(CharacterKey, string)
         "M:Kiln.CharacterProgress.get_Quests", // CharacterProgress.Quests.get: via Quests.Of(EntityId)
         "M:Kiln.Chat.Broadcast(System.String)", // Chat.Broadcast(string): Services.RequireTickThread
@@ -383,6 +385,11 @@ internal static partial class KilnApis
         "M:Kiln.ConfigFile.Set(System.String,System.Object)", // ConfigFile.Set(string, object?): Game.AssertTickThread
         "M:Kiln.ConfigFile.TrySet(System.String,System.Object,System.String@)", // ConfigFile.TrySet(string, object?, out string): Game.AssertTickThread
         "M:Kiln.ConfigSync.CheckRoundTrip(Kiln.ConfigFile)", // ConfigSync.CheckRoundTrip(ConfigFile): Game.AssertTickThread
+        "M:Kiln.Containers.Accepts(Kiln.EntityId,Kiln.ItemId)", // Containers.Accepts(EntityId, ItemId): Services.RequireTickThread
+        "M:Kiln.Containers.Of(Kiln.EntityId)", // Containers.Of(EntityId): Services.RequireTickThread
+        "M:Kiln.Containers.SetAccepts(Kiln.EntityId,Kiln.ItemSelector)", // Containers.SetAccepts(EntityId, ItemSelector?): Services.RequireTickThread
+        "M:Kiln.Containers.SetAreaDeposit(Kiln.EntityId,System.Nullable{System.Boolean})", // Containers.SetAreaDeposit(EntityId, bool?): Services.RequireTickThread
+        "M:Kiln.Containers.SetCraftingStock(Kiln.EntityId,System.Nullable{System.Boolean})", // Containers.SetCraftingStock(EntityId, bool?): Services.RequireTickThread
         "M:Kiln.Content.Apply(System.String,System.String)", // Content.Apply(string, string?): via Content.ApplyAs(ulong, string, string)
         "M:Kiln.Content.ApplyFile(System.String)", // Content.ApplyFile(string): via Content.Apply(string, string?)
         "M:Kiln.Content.ConfigVocabulary", // Content.ConfigVocabulary(): via Content.RequireGD(string)
@@ -585,6 +592,7 @@ internal static partial class KilnApis
         "M:Kiln.Explosions.Explode(Kiln.WorldPosition,Kiln.ExplosionSpec)", // Explosions.Explode(WorldPosition, ExplosionSpec): via Explosions.RequireService(string)
         "M:Kiln.ExtraEquipmentSlot.Accepts(Kiln.ItemId)", // ExtraEquipmentSlot.Accepts(ItemId): Services.RequireTickThread
         "M:Kiln.ExtraEquipmentSlot.Equip(Kiln.EntityId,Kiln.InventorySlot)", // ExtraEquipmentSlot.Equip(EntityId, InventorySlot): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
+        "M:Kiln.ExtraEquipmentSlot.EquipWorn(Kiln.EntityId,Kiln.EquipmentSlot)", // ExtraEquipmentSlot.EquipWorn(EntityId, EquipmentSlot): Services.RequireTickThread
         "M:Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId)", // ExtraEquipmentSlot.Equipped(EntityId): via ExtraEquipmentSlot.Cell(EntityId)
         "M:Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId)", // ExtraEquipmentSlot.Unequip(EntityId): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
@@ -656,6 +664,8 @@ internal static partial class KilnApis
         "M:Kiln.GameEvents.Each(System.String,System.Action{Kiln.ReflectedValue})", // GameEvents.Each(string, Action<ReflectedValue>): Services.RequireTickThread
         "M:Kiln.GameEvents.Post(Kiln.GameType,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})", // GameEvents.Post(GameType, IReadOnlyDictionary<string, object?>): Services.RequireTickThread
         "M:Kiln.GameEvents.Post(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})", // GameEvents.Post(string, IReadOnlyDictionary<string, object?>): Services.RequireTickThread
+        "M:Kiln.GameFurniture.Of(Kiln.EntityId)", // GameFurniture.Of(EntityId): Services.RequireTickThread
+        "M:Kiln.GameFurniture.Placed(Kiln.BlockHandle{Kiln.GameFurnitureBlock})", // GameFurniture.Placed(BlockHandle<GameFurnitureBlock>): Services.RequireTickThread
         "M:Kiln.GameSystems.Hook(System.String,System.Action,System.Action)", // GameSystems.Hook(string, Action?, Action?): Services.RequireTickThread
         "M:Kiln.GameSystems.Profile(System.Boolean)", // GameSystems.Profile(bool): Services.RequireTickThread
         "M:Kiln.GameSystems.SetEnabled(System.String,System.Boolean)", // GameSystems.SetEnabled(string, bool): Services.RequireTickThread
@@ -917,7 +927,7 @@ internal static partial class KilnApis
         "M:Kiln.Obelisk.ReadBy(Kiln.Player)", // Obelisk.ReadBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
         "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
-        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?, Func<EntityId, bool>?)
         "M:Kiln.Offers.Get(Kiln.EntityId)", // Offers.Get(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
@@ -926,7 +936,7 @@ internal static partial class KilnApis
         "M:Kiln.Offers.Replace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Replace(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
         "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): via Offers.StatusAs(ModContext?, EntityId)
-        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?, Func<EntityId, bool>?)
         "M:Kiln.Offers.TryReplace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryReplace(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
@@ -969,6 +979,15 @@ internal static partial class KilnApis
         "M:Kiln.Pets.SetMaxHealth(Kiln.PlayerRef,Kiln.PetId,System.Nullable{System.Int32},Kiln.PetRequest)", // Pets.SetMaxHealth(PlayerRef, PetId, int?, PetRequest): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Pets.Summon(Kiln.PlayerRef,Kiln.PetId,Kiln.PetRequest)", // Pets.Summon(PlayerRef, PetId, PetRequest): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Pets.SummonInto(Kiln.PlayerRef,Kiln.PetId,Kiln.EntityRef,Kiln.PetRequest,Kiln.PetSummonIntoOptions)", // Pets.SummonInto(PlayerRef, PetId, EntityRef, PetRequest, PetSummonIntoOptions?): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
+        "M:Kiln.PlacedTexts.All", // PlacedTexts.All(): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Ask(Kiln.EntityId,Kiln.EntityId,System.String,Kiln.TextWriteOptions)", // PlacedTexts.Ask(EntityId, EntityId, string, TextWriteOptions?): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.CanWrite(Kiln.EntityId,Kiln.EntityId,System.String,Kiln.TextWriteOptions)", // PlacedTexts.CanWrite(EntityId, EntityId, string, TextWriteOptions?): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Clear(Kiln.EntityId,System.String,Kiln.EntityId)", // PlacedTexts.Clear(EntityId, string, EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.CopyTo(Kiln.EntityId,Kiln.EntityId,Kiln.EntityId)", // PlacedTexts.CopyTo(EntityId, EntityId, EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Get(Kiln.EntityId,System.String)", // PlacedTexts.Get(EntityId, string): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.GetPlain(Kiln.EntityId,System.String)", // PlacedTexts.GetPlain(EntityId, string): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.PlacesOf(Kiln.EntityId)", // PlacedTexts.PlacesOf(EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Set(Kiln.EntityId,System.String,System.String,Kiln.EntityId)", // PlacedTexts.Set(EntityId, string, string, EntityId): Services.RequireTickThread
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
         "M:Kiln.Player.EndUpdraft", // Player.EndUpdraft(): via PlayerStates.EndUpdraft(EntityId)
@@ -1064,6 +1083,8 @@ internal static partial class KilnApis
         "M:Kiln.Progression.Diagnostics.ProbeAttributes(System.Boolean,System.UInt32[],System.UInt32,System.UInt32)", // Progression.Diagnostics.ProbeAttributes(bool, uint[], uint, uint): Services.RequireTickThread
         "M:Kiln.Progression.Diagnostics.Simulate(System.Collections.Generic.IReadOnlyList{System.ValueTuple{Kiln.Progression.Diagnostics.SimOp,System.UInt32}})", // Progression.Diagnostics.Simulate(IReadOnlyList<(Progression.Diagnostics.SimOp Op, uint Node)>): Services.RequireTickThread
         "M:Kiln.Progression.UnlockedNodes(Kiln.EntityId)", // Progression.UnlockedNodes(EntityId): Services.RequireTickThread
+        "M:Kiln.PropModels.Set(Kiln.EntityId,Kiln.GameModelRef)", // PropModels.Set(EntityId, GameModelRef): Services.RequireTickThread
+        "M:Kiln.PropModels.TryGet(Kiln.EntityId,Kiln.PropModelInfo@)", // PropModels.TryGet(EntityId, out PropModelInfo): Services.RequireTickThread
         "M:Kiln.ProtectedTeleport.To(Kiln.EntityId,Kiln.WorldPosition,Kiln.ProtectedTeleportOptions)", // ProtectedTeleport.To(EntityId, WorldPosition, ProtectedTeleportOptions?): Game.AssertTickThread
         "M:Kiln.ProtectedTrip.Cancel", // ProtectedTrip.Cancel(): Game.AssertTickThread
         "M:Kiln.Queries.CanReach(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.CanReach(QueryPathRequest, CancellationToken): Services.RequireTickThread
@@ -1389,6 +1410,7 @@ internal static partial class KilnApis
         "M:Kiln.Visuals.InvisibleOutlineOf(Kiln.EntityId)", // Visuals.InvisibleOutlineOf(EntityId): via VisualsRuntime.RequireServerTick(string)
         "M:Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef)", // Visuals.ItemColors(ItemInstanceRef): via VisualsItemColors.Get(ItemInstanceRef)
         "M:Kiln.Visuals.ItemTint(Kiln.ItemInstanceRef)", // Visuals.ItemTint(ItemInstanceRef): via VisualsItemColors.ReadTint(ItemInstanceRef)
+        "M:Kiln.Visuals.Seen(Kiln.EntityId,Kiln.VisualSlot)", // Visuals.Seen(EntityId, VisualSlot): Services.RequireTickThread
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
         "M:Kiln.Visuals.SetHeldGlow(Kiln.EntityId,Kiln.WeaponGlow)", // Visuals.SetHeldGlow(EntityId, WeaponGlow): via VisualsRuntime.SetHeldGlow(EntityId, WeaponGlow)
@@ -1500,6 +1522,7 @@ internal static partial class KilnApis
         "P:Kiln.AnimalProduce.Available=taming.produce", // Available(): Is("taming.produce")
         "P:Kiln.Animals.CanRead=animals.read", // [CapabilityGuard("animals.read")]
         "P:Kiln.Animals.CanWrite=animals.write", // [CapabilityGuard("animals.write")]
+        "P:Kiln.AnimatedBodies.Available=kiln.bodies", // T != null: Services.Get("kiln.bodies")
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Attachments.RootAvailable=attachments.root", // Is("attachments.root")
         "P:Kiln.Attributes.ShroudTimeRestoreAvailable=kiln.combat", // t != null: Services.Get("kiln.combat")
@@ -1519,7 +1542,10 @@ internal static partial class KilnApis
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
         "P:Kiln.CharacterEditor.Available=ui.character_editor", // [CapabilityGuard("ui.character_editor")]
         "P:Kiln.CharacterEditor.NativeTabsAvailable=ui.character_editor.native", // [CapabilityGuard("ui.character_editor.native")]
+        "P:Kiln.CharacterEditor.PresetTilesAvailable=ui.character_editor.presets", // [CapabilityGuard("ui.character_editor.presets")]
         "P:Kiln.CharacterEditor.PreviewAvailable=ui.character_editor.preview", // [CapabilityGuard("ui.character_editor.preview")]
+        "P:Kiln.CharacterEditor.PreviewPartsAvailable=visuals.preview_parts", // [CapabilityGuard("visuals.preview_parts")]
+        "P:Kiln.CharacterEditor.PreviewShapeAvailable=visuals.body_preview", // [CapabilityGuard("visuals.body_preview")]
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
         "P:Kiln.Client.IsClientThread=kiln.client", // T != null: Services.Get("kiln.client")
@@ -1550,6 +1576,7 @@ internal static partial class KilnApis
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")
         "P:Kiln.GameTypes.Available=kiln.types", // table != null: Services.Get("kiln.types")
         "P:Kiln.Gameplay.Available=kiln.gameplay", // GameplayNative.T != null: Services.Get("kiln.gameplay")
+        "P:Kiln.Gathering.Available=items.gathering", // Is("items.gathering")
         "P:Kiln.GrappleTargets.Available=gameplay.grapple_eligibility", // [CapabilityGuard("gameplay.grapple_eligibility")]
         "P:Kiln.HammerMaterials.Available=gameplay.hammer_material,kiln.gameplay.hammer", // [CapabilityGuard("gameplay.hammer_material")]; HammerNative.T != null: Services.Get("kiln.gameplay.hammer")
         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
@@ -1563,7 +1590,9 @@ internal static partial class KilnApis
         "P:Kiln.Items.ConfigWriteAvailable=items.gear,items.gear.read,kiln.items", // table != null: Services.Get("kiln.items"); Can("items.gear"); via Kiln.Items.GearReadAvailable
         "P:Kiln.Items.ContainerNamesAvailable=items.names", // Can("items.names")
         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
+        "P:Kiln.Items.ContentsEventsAvailable=items.contents", // Can("items.contents")
         "P:Kiln.Items.DepositAreaAvailable=items.deposit,kiln.items", // DepositTable != null: Services.Get("kiln.items"); Is("items.deposit")
+        "P:Kiln.Items.FreshRewardsAvailable=items.received", // via Kiln.Items.ReceivedEventsAvailable
         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")
         "P:Kiln.Items.GearOptionsAvailable=items.pide_options,kiln.items", // Can("items.pide_options"); via Kiln.Items.Available
         "P:Kiln.Items.GearReadAvailable=items.gear.read,kiln.items", // Can("items.gear.read"); V8 != null: Services.Get("kiln.items")
@@ -1592,11 +1621,23 @@ internal static partial class KilnApis
         "P:Kiln.LootChests.LocksAvailable=world.loot_chests.locks", // Is("world.loot_chests.locks")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
         "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
+        "P:Kiln.Map.CardAvailable=map.card", // [CapabilityGuard("map.card")]
+        "P:Kiln.Map.FiltersAvailable=map.filters", // [CapabilityGuard("map.filters")]
+        "P:Kiln.Map.HideTerrainAvailable=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
+        "P:Kiln.Map.HoldAvailable=map.hold", // [CapabilityGuard("map.hold")]
+        "P:Kiln.Map.MarkerSelectionAvailable=map.select", // [CapabilityGuard("map.select")]
+        "P:Kiln.Map.PlayerArrowTintAvailable=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
+        "P:Kiln.Map.PlayerArrowsAvailable=map.players", // [CapabilityGuard("map.players")]
         "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
         "P:Kiln.MapFog.CanReveal=map.fog.reveal", // [CapabilityGuard("map.fog.reveal")]
+        "P:Kiln.MapFog.CanSetLook=map.fog_look", // [CapabilityGuard("map.fog_look")]
         "P:Kiln.MapGameMarkers.Available=markers.game_rows", // [CapabilityGuard("markers.game_rows")]
         "P:Kiln.MapGameMarkers.CanShowHidden=markers.game_hidden,markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.game_hidden")]
+        "P:Kiln.MapGameMarkers.CanWatchHidden=markers.game_hidden,markers.game_rows", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_hidden")]
+        "P:Kiln.MapGameMarkers.MarkerLooksAvailable=markers.game_rows,markers.game_rules,markers.marker_looks", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.marker_looks")]
+        "P:Kiln.MapGameMarkers.MarkerRulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
         "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
+        "P:Kiln.MapMarkerTypes.Available=markers.types", // [CapabilityGuard("markers.types")]
         "P:Kiln.MapPinSize.Available=markers.map_pin_size", // [CapabilityGuard("markers.map_pin_size")]
         "P:Kiln.Markers.Compass.Available=markers.compass", // [CapabilityGuard("markers.compass")]
         "P:Kiln.Markers.MapDeleteAvailable=markers.map_delete", // [CapabilityGuard("markers.map_delete")]
@@ -1607,6 +1648,7 @@ internal static partial class KilnApis
         "P:Kiln.Npcs.Available=npcspeech.bubble", // Is("npcspeech.bubble")
         "P:Kiln.PadInput.Available=kiln.ui.input", // returns false first when the table of kiln.ui.input is null
         "P:Kiln.PadRumble.GameRumble=kiln.ui.input", // via Kiln.UiNative.InputHasRumble
+        "P:Kiln.PlacedTexts.Available=blocks.placed_texts", // Is("blocks.placed_texts")
         "P:Kiln.PlayerAnimStates.Available=kiln.playeranim", // T != null: Services.Get("kiln.playeranim")
         "P:Kiln.PlayerCharacters.Available=kiln.characters", // T != null: Services.Get("kiln.characters")
         "P:Kiln.PlayerStates.Available=kiln.playerstate", // returns false first when the table of kiln.playerstate is null
@@ -1615,6 +1657,7 @@ internal static partial class KilnApis
         "P:Kiln.Players.Available=kiln.players", // T != null: Services.Get("kiln.players")
         "P:Kiln.Players.InGameplayAvailable=kiln.players,players.gameplay", // T != null: Services.Get("kiln.players"); Is("players.gameplay")
         "P:Kiln.Progression.Available=kiln.progression", // T != null: Services.Get("kiln.progression")
+        "P:Kiln.PropModels.Available=visuals.prop_model", // [CapabilityGuard("visuals.prop_model")]
         "P:Kiln.ProtectedTeleport.Available=rules.protected_teleport", // Is("rules.protected_teleport")
         "P:Kiln.Queries.CellsAvailable=kiln.queries.cells,queries.cells", // Is("queries.cells"); QueriesNative.Cells != null: Services.Get("kiln.queries.cells")
         "P:Kiln.Queries.WaterAvailable=kiln.queries,queries.water", // Is("queries.water"); QueriesNative.Watered != null: Services.Get("kiln.queries")
@@ -1626,7 +1669,9 @@ internal static partial class KilnApis
         "P:Kiln.Render.FaceDepthAvailable=ui.world_faces.depth", // Is("ui.world_faces.depth")
         "P:Kiln.Render.FacesAvailable=ui.world_faces", // Is("ui.world_faces")
         "P:Kiln.Render.GpuFramesAvailable=render.gpu_frames", // Is("render.gpu_frames")
+        "P:Kiln.Render.MeshTexturesAvailable=render.scene_picture", // Is("render.scene_picture")
         "P:Kiln.Render.RingsAvailable=ui.world_faces,ui.world_faces.depth", // via Kiln.Render.FaceDepthAvailable; via Kiln.Render.FacesAvailable
+        "P:Kiln.Render.SecondViewsAvailable=render.second_view", // Is("render.second_view")
         "P:Kiln.Render.SurfaceDepthAvailable=render.surface_depth", // Is("render.surface_depth")
         "P:Kiln.Render.SurfacesAvailable=render.surface_pass", // Is("render.surface_pass")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
@@ -1672,8 +1717,10 @@ internal static partial class KilnApis
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]
         "P:Kiln.Ui.ShieldBars.Available=ui.shield_bars", // [CapabilityGuard("ui.shield_bars")]
         "P:Kiln.Ui.ShieldBars.OverheadAvailable=ui.shield_overhead", // [CapabilityGuard("ui.shield_overhead")]
+        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.live", // Is("ui.world_outline.live")
         "P:Kiln.Ui.World.MeshSilhouettesAvailable=ui.world_outline.mesh", // Is("ui.world_outline.mesh")
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")
+        "P:Kiln.Ui.World.ShapeOutlinesAvailable=ui.world_outline.shape", // Is("ui.world_outline.shape")
         "P:Kiln.Ui.World.ThroughWallsAvailable=ui.world_outline.through_walls", // Is("ui.world_outline.through_walls")
         "P:Kiln.UiGameLook.Available=kiln.ui.theme", // via Kiln.ThemeNative.Available
         "P:Kiln.UiWheel.Available=kiln.ui", // UiNative.T2 != null: Services.Get("kiln.ui")

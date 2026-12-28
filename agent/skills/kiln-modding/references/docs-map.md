@@ -140,6 +140,7 @@ dev.26+ (pages in the repository's `docs/kiln/`):
 | Typed ECS reads (`Kiln.Ecs`), layout stamps | `typegen.md` §4, §6 |
 | Unit tests with no game (`Kiln.TestKit`) | `modding/unit-tests.md` |
 | Guided client checks (`[ClientCheck]`) | `modding/testing.md`; the pack: `client-pass.md` |
+| A glider with a wing model of your own (1.0+) | `modding/item-blocks.md` "A glider's wing"; `modding/models.md` "A glider's wing" |
 | The achievement guard (`Kiln.SteamGuard`) | `services/steamguard.md` |
 | Persistent per-player bags, quivers and spellbooks (dev.30.7+, mod API 0.2.16) | `modding/player-storage.md`, `services/player-storage.md` |
 | Data on one item (`InstanceData`) | `modding/inventory.md` "Data on one item"; `services/saves.md`, `services/items.md` |
@@ -198,7 +199,7 @@ dev.28+ and dev.29+ (pages in the repository's `docs/kiln/`):
 | Item icons and names, looks and themes, fonts | `ui.md` |
 | The game's own texts (`Content.Text`) | `services/content.md` |
 | Kiln tasks, `WorldConcurrent` | `modding/tasks.md`, `services/tasks.md`, `services/world.md` |
-| Analyzers, retired KILNX003 | `modding/analyzers.md` |
+| Analyzers, `KILNX001` and retired experimental ids | `modding/analyzers.md` |
 | Unknown slash commands, `chat.json` | `services/chat.md` |
 | Graphics status | `graphics.md` |
 | EMF parity | `emf.md`, `emf-parity.md` |
@@ -294,9 +295,10 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | dev.32.14+: capture the game's picture into a texture of your own (`Render.CreateTexture`, `RenderTexture.Capture`, read-back), draw an image on a plane in the world (`WorldDraw.Image`) or over four corners (`RenderDraw.ImageQuad`) | `services/render-textures.md`; [api-ui.md](api-ui.md#render-textures-and-world-images-dev3214) |
 | dev.32.14+: highlight nodes on the game's skill-tree page, read where they show, glide its view (`SkillTreeCanvas`, client only) | `services/skills.md` "The game's skill-tree page" |
 | dev.32.16+: a tool that takes keys, buttons and the wheel while it is used, keeps the hotbar on its slot and the attack buttons from swinging (`ToolInput`, client only); native plugins: kiln.client.game_input v2 `hold` | `ui.md` "Tool input sessions"; `services/client-game-input.md` "Holds" |
+| 1.0+: effects on worn gear: what a player is seen in and the open wing (`Visuals.Seen`, `SeenGearChangedEvent`), blocks and parries (`HitBlockedEvent`, `AttackParriedEvent`), one certain piece by name or id (`SeenGear.Is`, `ItemId.Is`, `Items.IdsOf`), an item's class (`Items.ClassOf`, `itemClass`), `Combat.BodyMaterial` | `modding/worn-effects.md`; `services/combat.md` "Blocks and parries"; `services/items.md` "The class of an item" |
 | dev.32.30+: visual overrides, transmog, hidden slots, and local preview (`Kiln.Visuals`: `Visuals.Set`, `Visuals.SetLocalPreview`, `VisualSlot`, `VisualOverride`), character preview rotation (`UiCharacterPreview.Rotation`), native backpack scrolling (`ui.backpack_scroll`) | `services/visuals.md`, `ui.md`, [api-ui.md](api-ui.md#visual-overrides-and-transmog-kilnvisuals-dev3230), [backpack scroll](api-ui.md#native-backpack-scrolling-dev3230) |
-| dev.33.17 (experimental, KILNX037): character looks by name (`Appearance.Of` / `Set`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` at join, barber and mod changes), mod hairstyles kept in Kiln's look layer, body slot tints (`VisualSlot.Skin`, `Hair`), server character profiles by name; sample CharacterLooks | `services/appearance.md`, `services/visuals.md`, `services/server-characters.md` |
-| dev.33.18 (experimental, KILNX037): body shape (`CharacterBody`, `BodyShape`, `CharacterLook.Shape`: drawn size on Kiln clients, server colliders, step height and the local camera), custom body parts on the player rig (`BodyPartBlock`, `BodyPartSlot`, `CharacterLook.Parts`, `VisualSlot.BodyHead` to `BodyFeet`), mod colours, presets ("races") and hairstyle colours, unlock rules and previews as blocks (`CharacterColorBlock`, `CharacterPresetBlock`, `LookUnlock`), native character creator/barber tabs, 3D draft preview and lifecycle events (`CharacterEditor`, `EditorTab`, `CharacterEditorOpenedEvent` / `FinishedEvent`), server character profiles with `parts` and `shape`; sample CharacterLooks (`blocks/races.json`, body parts, an editor tab) | `services/appearance.md`, `services/character-editor.md`, `services/visuals.md`, `services/server-characters.md`, `modding/cosmetics.md` |
+| dev.33.17: character looks by name (`Appearance.Of` / `Set`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` at join, barber and mod changes), mod hairstyles kept in Kiln's look layer, body slot tints (`VisualSlot.Skin`, `Hair`), server character profiles by name; sample CharacterLooks | `services/appearance.md`, `services/visuals.md`, `services/server-characters.md` |
+| dev.33.18: body shape (`CharacterBody`, `BodyShape`, `CharacterLook.Shape`: drawn size on Kiln clients, server colliders, step height and the local camera), custom body parts on the player rig (`BodyPartBlock`, `BodyPartSlot`, `CharacterLook.Parts`, `VisualSlot.BodyHead` to `BodyFeet`), mod colours, presets ("races") and hairstyle colours, unlock rules and previews as blocks (`CharacterColorBlock`, `CharacterPresetBlock`, `LookUnlock`), native character creator/barber tabs, 3D draft preview and lifecycle events (`CharacterEditor`, `EditorTab`, `CharacterEditorOpenedEvent` / `FinishedEvent`), server character profiles with `parts` and `shape`; sample CharacterLooks (`blocks/races.json`, body parts, an editor tab) | `services/appearance.md`, `services/character-editor.md`, `services/visuals.md`, `services/server-characters.md`, `modding/cosmetics.md` |
 | dev.32.30+: summon/totem ownership (`EntitySpawnedByOwnerEvent`, `Spawn.OwnerPlayerOf`), unified hit cause (`Abilities.CauseOf`, `HitCause`), unheld `EntityDamagedEvent` (`ImpactId`, `ProgramId`, `DamageByType`, `OwnerPlayer`), `EntityHealEvent` overheal (`HealthAfter`, `EffectiveAmount`, `Overheal`) | `services/spawn.md`, `services/abilities.md`, `services/combat.md`; [api-world.md](api-world.md#summon-ownership-hit-cause-and-unheld-combat-events-dev3230) |
 | dev.32.30+: gem damage attribution (`GemDamageEvent`, `Gems.Attribute`, `Gems.AttributeHit`, `Gems.EnableClientDamageAttribution`, `kiln:gemdmg`) | `services/gems.md`; [gameplay.md](gameplay.md#gems-and-the-shroud-forge-kilnabilities-dev2911) |
 | dev.32.30+: linked-chest Shroud Forge & Flame Altar costs (`CraftSourceOptions.Gems`, `CraftSourceOptions.Altar`) and in-place equips from storage (`EquipOptions.InPlace`, `Items.InPlaceEquipsAvailable`) | `services/stations.md`, `services/gems-forge.md`, `services/items.md`, `services/player-storage.md`; [api-items.md](api-items.md#crafting-from-linked-containers-306-mod-api-0215) |
@@ -309,6 +311,8 @@ The following pages cover dev.33.
 | Question | Page |
 |---|---|
 | Extra Character tab slots (`Items.RegisterEquipmentSlot`, `ExtraEquipmentChangedEvent`) | `modding/inventory.md` under Extra equipment slots, `services/player-storage.md`, [api-items.md](api-items.md) |
+| Cosmetic slots and a cosmetic glider (1.0+: `Visuals.SetSlotLook`, `Visuals.AddGliderSlot`, `CosmeticSlot.Glider`, `PlayerGlideEvent.ShownGlider`) | `services/visuals.md` under Show an extra slot's item, `modding/cosmetics.md` under A cosmetic glider |
+| Cloaks (1.0+: `CosmeticSlot.Cloak`, `ArmorSlot.Cloak`, `Visuals.CloakSlot`, `ExtraEquipmentSlot.EquipWorn`) | `modding/cosmetics.md` under A cloak |
 | Hover and momentum profiles (`kiln:movementProfiles`) | `modding/registries/declared.md`, `services/creature-control.md` |
 | Rigid models on animated creature and pet joints (`CreatureVisualBlock`, `CreatureVisuals.Points`) | `modding/creature-attachments.md`, `modding/creature-points.md` |
 | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats (`Attachments`, `RideSeats`, `ActorAnimations`, `OwnedEntityRecords`) | `modding/controlled-creatures.md`, `services/attachments.md`, `services/ride-seats.md`, `services/creature-control.md`, `services/playeranim.md`, `services/character-data.md` |
@@ -319,6 +323,24 @@ The following pages cover dev.33.
 dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample.
 dev.32.9+ samples: CritMultiplies, WeaponSpeeds, TalentLoadout.
 dev.32.15+ samples: AltarRows.
+
+More pages for dev.33 and late dev.32 features (repository `docs/kiln/`):
+
+| Question | Page |
+|---|---|
+| The player's body: parts, bones, clips, proportions (33.34+) | `modding/player-body.md`, `modding/character-bones.md` |
+| A villager who fights from range or casts; a villager's walk; creature AI and behaviour blocks | `modding/ranged-villagers.md`, `modding/villager-walk-and-travel.md`, `modding/npc-ai.md` |
+| Change a living creature's model; creature attack speed; a glow on a held weapon | `services/creature-model.md`, `modding/creature-attack-speed.md`, `modding/held-weapon-glow.md` |
+| Model particles; a live picture on a rectangle in the world; faces in the world | `modding/model-presentation.md`, `modding/scene-textures-and-surfaces.md`, `services/world-faces.md` |
+| A minimap, pan limits; windows that keep their corner; DualSense rumble and touchpad | `modding/map-views-and-pan.md`, `modding/ui-layout-and-client-views.md`, `modding/windows-content-and-controller.md` |
+| Staff spell events; explosions and the grappling hook; air currents; darker nights | `modding/spell-events.md`, `modding/blast-and-grapple.md`, `services/air-currents.md`, `services/nightlight.md` |
+| Rule zones, loot chests, the game's tamed animals | `services/rule-zones.md`, `services/loot-chests.md`, `services/animals.md` |
+| Prop boxes, creature attachments; a mod's target for the building cursor; the hammer's material | `modding/prop-geometry-and-attachments.md`, `services/client-build-cursor.md`, `services/gameplay-hammer.md` |
+| Ship a `.kiln`; read your own mod's files; one name and text for one game item; where Kiln keeps files | `modding/packages.md`, `modding/mod-files.md`, `modding/registry-and-world-identities.md`, `files.md` |
+| Mod configs; permissions; settings a server locks for its players | `config.md`, `permissions.md`, `server-locked-settings.md` |
+| Put the finished mod on a dedicated server (the server owner's steps: rented, Windows, Linux) | `dedicated-servers.md` ("Mods on the server") |
+| One page per registry (`items`, `buffs`, `creatures`, `loot`, `perks`, `lore`, ...) | `modding/registries/intro.md`; the other pages in that folder carry the registry's name |
+| Other engines' mods (EML, EMF, ShroudForge, Greeneye, SET) | `engines.md`, `engines/greeneye.md`, `engines/flame.md`, `engines/enshwick.md`, `engines/shroudtopia.md`, `set.md`, `emf-lua.md` |
 
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,

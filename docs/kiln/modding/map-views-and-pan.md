@@ -1,7 +1,8 @@
 # Map views and pan limits
 
-Show the game's own map in a box on the HUD (a minimap), and keep the world map from scrolling past an area. Both work
-on a game client, in a hosted or a joined world. Since 0.2.0-dev.33.3. The contract (ABI, threads, evidence) is
+Show the game's own map in a box on the HUD (a minimap), keep the world map from scrolling past an area, and hold it still
+while the player drags something over it. All work on a game client, in a hosted or a joined world. Since 0.2.0-dev.33.3,
+holding since 1.0. The contract (ABI, threads, evidence) is
 [services/map-views-and-pan.md](../services/map-views-and-pan.md).
 
 ## Keep a minimap on the HUD
@@ -130,6 +131,58 @@ public static class IslandQuest
 - It acts on the world map only (the M map and the in-game menu's map tab), not on a canvas or the skill tree.
 - `Map.PanLimitsAvailable` / `Map.PanLimitsUnavailableReason` say whether it works here; where it does not, `LimitPan`
   still returns a limit that does nothing.
+
+## Hold the map while the player drags
+
+Since 1.0. Without it the map moves along with the mouse and sets a pin where the player lets go.
+
+```csharp
+using Kiln;
+
+/// <summary>Moves one point of a route with the mouse. Make one in your mod's Load.</summary>
+public sealed class RoutePointDrag
+{
+    private MapHold? _hold;
+
+    public RoutePointDrag(WorldPosition point)
+    {
+        Current = point;
+        Map.Clicked += click =>
+        {
+            // a press within 20 metres of the point starts the drag
+            if (click.Button != MapButton.Left || !Map.HoldAvailable) return;
+            if (Math.Abs(click.Position.X - Current.X) < 20 && Math.Abs(click.Position.Z - Current.Z) < 20) _hold = Map.Hold();
+        };
+        Map.Released += release =>
+        {
+            // comes once for every click, also when the map closes or the player switches to another window
+            if (release.Button != MapButton.Left || _hold is null) return;
+            if (release.Position is { } at) Current = at;
+            _hold.Dispose();
+            _hold = null;
+        };
+    }
+
+    /// <summary>Where the point is now. Read it each frame while your mod draws its route.</summary>
+    public WorldPosition Current { get; private set; }
+
+    /// <summary>Call it each frame: the point follows the mouse while the button is down.</summary>
+    public void Update()
+    {
+        if (_hold is { IsAlive: true } && Map.CursorPosition is { } cursor) Current = cursor;
+    }
+}
+```
+
+- `Map.Released` says that the button came up, and `Map.IsButtonDown(button)` whether it is down
+  ([services/map.md](../services/map.md#the-button-came-up)).
+- A hold ends by itself when the map closes, when the player changes world and when your mod unloads. `IsAlive` and
+  `Reason` tell you.
+- `Map.HoldAvailable` / `Map.HoldUnavailableReason` say whether it works here.
+- More on the open map, all since 1.0, in [services/map.md](../services/map.md): show or select a marker (`Map.PointAt`,
+  `Map.Select`), read its card (`Map.Card`), the filters and the player arrows (`Map.Filters`, `Map.PlayerArrows`), change the
+  look of the unexplored area (`MapFog.SetLook`) and draw a dungeon map without the terrain
+  (`MapLayerOptions.HidesTerrain`).
 
 **What players need:** a Kiln client of the same version. Nothing is sent to the server; a joined or hosted world is the
 same.

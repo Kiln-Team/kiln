@@ -16,7 +16,8 @@ internal static partial class Compiler
 {
     // The game items each kind starts from: their templates have the parts that make the kind (docs/re/building.md 2.5).
     private const string ContainerStarter = "Prop_Storage_24_T1_Box", DoorStarter = "Prop_Decoration_T0_Door_Wooden", BedStarter = "Prop_Decoration_Comfort2_T1_Bed", SeatStarter = "Prop_Decoration_Comfort1_T1_Chair";
-    private const int MaxContainerSlots = 120;
+    // the game links at most 16 pages of 8 slots to a chest
+    private const int SlotRow = 8, MaxContainerSlots = 128;
 
     /// <summary>Furniture, interactions, shapes, hair and beards. Null: not one of them.</summary>
     private static BlockHandle? DefineFurnitureBlock<T>(BlockContext ctx, Lowered low, string name, T block) where T : class, IBlock => block switch
@@ -46,12 +47,25 @@ internal static partial class Compiler
         var starter = look?.Like is { } like ? ctx.ItemName(like, "visual.like") : kindStarter;
         var d = new Draft(ctx, low, key, name, starter);
         var placed = look?.Like is { } self ? ctx.Find(self.Value, "visual.like") : null;
-        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), placed switch
+        var from = placed switch
         {
             StationHandle => $"{placed.Mod}.{placed.Name}.station",
             BlockHandle<PropBlock> or BlockHandle<ContainerBlock> or BlockHandle<DoorBlock> or BlockHandle<BedBlock> or BlockHandle<SeatBlock> => $"{placed.Mod}.{placed.Name}.prop",
             _ => "item:" + starter,
-        });
+        };
+        // a look that isn't of its kind has no slots, no place to sit or lie: it gets the game's
+        var source = look?.Like is { } worn ? FindBlockHandle(ctx, worn, starter) : null;
+        var has = LookParts(source, starter);
+        var change = look?.Like is { } shown ? ChangeToKind(ctx, b, look, PlacedSource(ctx, shown, starter), starter, has) : null;
+        var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), change?.Base ?? from);
+        if (change != null)
+        {
+            has = change.Is;
+            p.Remove.AddRange(change.Remove);
+            foreach (var (component, donor) in change.Copy) p.Copy[component] = donor;
+            foreach (var (field, value) in change.Fields) p.Fields[field] = value?.DeepClone();
+        }
+        else if (has == FurnitureKinds.Parts.None) CheckKind(ctx, low, b, p.Template, starter);
         // a look that moves: its pair waits for content, and the template stays the complete starter until then
         var motion = b is ContainerBlock or DoorBlock ? AnimatedFurniture(ctx, b, look, p, name) : null;
         p.Moves = motion != null;
@@ -59,9 +73,10 @@ internal static partial class Compiler
         switch (b)
         {
             case ContainerBlock c:
-                if (c.Slots is { } slots)
+                if (c.Slots is { } asked)
                 {
-                    if (slots is < 1 or > MaxContainerSlots) throw new BlockError(ctx.Block, "slots", $"{slots} is outside 1..{MaxContainerSlots}");
+                    var slots = ContainerSlots(asked);
+                    if (slots != asked) ctx.Warn("slots", SlotsSaid(asked, slots));
                     // Vanilla chest templates also carry InventorySetupOverwrite.genericSlotCount, which overrides InventorySetup on placement.
                     // addComponents is idempotent: it preserves the component when the starter has it and adds it zeroed when the starter lacks it.
                     Components(p, "InventorySetupOverwrite");
@@ -107,16 +122,93 @@ internal static partial class Compiler
         }
         low.Json["furniture"] = kind;
         PlacedParts(p, b, starterIsLook: look?.Like != null);
+        var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
         if (motion != null) CommitMotion(ctx, low, motion, kind);
+        has = p.Is(has);
         return b switch
         {
-            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c),
-            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x),
-            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x),
-            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x),
-            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b),
+            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade },
+            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade },
         };
+    }
+
+    // What its look needs to be a chest, a seat or a bed. Null: it is one already, or a door, or a look Kiln doesn't know.
+    private static FurnitureChange? ChangeToKind(BlockContext ctx, PropBlock b, VisualBlock look, string from, string item, FurnitureKinds.Parts has)
+    {
+        var toggle = b.OnInteract != null && ctx.Part(b.OnInteract, "onInteract").Toggle != null;
+        switch (b)
+        {
+            case ContainerBlock c:
+                if (has.HasFlag(FurnitureKinds.Parts.Inventory) && !has.HasFlag(FurnitureKinds.Parts.Container))
+                {
+                    ctx.Warn("visual.like", $"\"{item}\" keeps things in its own way (a station, a creature), so it stays that and is no chest: take the look of a chest, or of something that holds nothing");
+                    return null;
+                }
+                var ownLight = b.Light != null || look.Vfx != null;
+                var ownLid = c.Lid is { Moves: true } lid && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null);
+                var change = FurnitureParts.ChestOf(from, has, vfx: !ownLight, lid: ownLid);
+                if (change == null) return null;
+                if (look.Model == null && !has.HasFlag(FurnitureKinds.Parts.ModelResource))
+                    ctx.Warn("visual.like", $"\"{item}\" has no model to copy. The chest keeps its own model. Set visual.model to give it another one.");
+                // a chest is switched on while it is open: a light of its own burns all the time, as on any other prop
+                if (ownLight) change.Fields["VfxComponent.toggleModifier"] = new JsonArray("IgnoreToggle");
+                if (ownLid && look.Model == null && !FurnitureRigs.MatchesGraph(ContainerStarter, c.Lid!.Graph, item))
+                    ctx.Warn(c.Lid.Graph != null ? "lid.graph" : "lid", $"\"{item}\" has no lid; Kiln keeps the animation graph you name, so a look that isn't skinned for it most likely won't draw in a player's game (leave lid out for this look)");
+                return change;
+            case SeatBlock:
+                return FurnitureParts.SeatOf(from, has, toggle);
+            case BedBlock:
+                return FurnitureParts.BedOf(from, has, toggle);
+            default:
+                return null;
+        }
+    }
+
+    // The game's storage upgrade replaces the chest with the one in the player's request (docs/re/rules.md 3.1).
+    // Omit the inherited upgrade unless its author sets it, and protect the chest on the server too.
+    private static string? KeepsItsKind(Placed p, PropBlock b, FurnitureKinds.Parts has, string? removed)
+    {
+        const string Upgrade = "UpgradeStorage";
+        if (b.TweakPlaced.Keys.Any(k => k == Upgrade || k.StartsWith(Upgrade + ".", StringComparison.Ordinal)))
+        {
+            // The parent was stripped before this clone was made. Restore its original values before applying the author's fields.
+            if (!has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) && removed != null) p.Copy[Upgrade] = removed;
+            return null;
+        }
+        if (has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) || (b is ContainerBlock && has == FurnitureKinds.Parts.None))
+        {
+            p.Remove.Add(Upgrade);
+            removed ??= p.Starter;
+        }
+        if (removed != null)
+        {
+            var (mod, template) = (p.Item.Ctx.Mod.Id, p.Guid);
+            p.Item.Low.AfterCommit(() => ContainerRuntime.KeepChest(mod, template));
+        }
+        return removed;
+    }
+
+    // A look Kiln's table doesn't have (an item of a later game, or of a mod's own data) is taken as it is, and asked once it is there.
+    private static void CheckKind(BlockContext ctx, Lowered low, PropBlock b, string template, string item)
+    {
+        var (component, what) = b switch
+        {
+            ContainerBlock => ("InventorySetup", "a chest"),
+            SeatBlock => ("InteractionAttachment", "a seat"),
+            BedBlock => ("InteractionAttachment", "a bed"),
+            _ => ("", ""),
+        };
+        if (component.Length == 0) return;
+        var (block, mod) = (ctx.Block, ctx.Mod);
+        low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
+        {
+            if (Content.Templates.Get(template) is { } t && !HasComponent(t, component))
+                problem($"block {block}, visual.like: \"{item}\" is not {what} and Kiln doesn't know it, so what stands there has no {component}: take the look of {what} of the game");
+        }));
     }
 
     // ---- a container's crafting stock, area deposit, window title, lid, a door's swing and sides ---------------------
@@ -311,11 +403,19 @@ internal static partial class Compiler
         }
     }
 
-    private static bool HasComponent(GameDataEntry t, string component)
+    internal static bool HasComponent(GameDataEntry t, string component)
     {
         try { return t.GetJson(component) != null; }
         catch (KeyNotFoundException) { return false; }
     }
+
+    /// <summary>The slots a chest gets for a number its author wrote: the next whole row, within what the game takes. With a number that is no whole row the
+    /// game never sets the chest up, and it has no slot at all.</summary>
+    private static int ContainerSlots(int asked) => (Math.Clamp(asked, 1, MaxContainerSlots) + SlotRow - 1) / SlotRow * SlotRow;
+    private static int? WholeRows(int? asked) => asked is { } n ? ContainerSlots(n) : null;
+    private static string SlotsSaid(int asked, int gets) => asked > MaxContainerSlots
+        ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {gets}"
+        : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {gets}";
 
     // The guest's offset: in the thing's own axes, turned about its vertical.
     private static void Spot(Placed p, BlockContext ctx, SpotBlock s, string path)
@@ -393,8 +493,13 @@ internal static partial class Compiler
             if (!double.IsFinite(up.Range) || up.Range is < 1 or > 64) throw new BlockError(ctx.Block, $"{path}upgrade.range", $"{up.Range} is outside 1 to 64 metres");
             if (i.Toggle != null) throw new BlockError(ctx.Block, $"{path}upgrade", "an upgrade and a toggle: each use would flip it too; use one interaction for each");
         }
-        if (i.Verb == null && i.Prompt == null && i.Plays == null && i.Toggle == null && i.Requires == null && i.Effects is not { Count: > 0 } && i.Upgrade == null)
-            throw new BlockError(ctx.Block, path.TrimEnd('.'), "an interaction that changes nothing: give it verb, prompt, plays, toggle, requires, effects or upgrade");
+        if (i.Write is { } write)
+        {
+            if (string.IsNullOrWhiteSpace(write)) throw new BlockError(ctx.Block, $"{path}write", "names a text place of the block (texts)");
+            if (i.Toggle != null || i.Upgrade != null) throw new BlockError(ctx.Block, $"{path}write", "the text window and a toggle or an upgrade: each use would do both; use one interaction for each");
+        }
+        if (i.Verb == null && i.Prompt == null && i.Plays == null && i.Toggle == null && i.Requires == null && i.Effects is not { Count: > 0 } && i.Upgrade == null && i.Write == null)
+            throw new BlockError(ctx.Block, path.TrimEnd('.'), "an interaction that changes nothing: give it verb, prompt, plays, toggle, requires, effects, upgrade or write");
     }
 
     /// <summary>What a placed thing does when used, on its template; and what Kiln does on the server.</summary>
@@ -419,9 +524,9 @@ internal static partial class Compiler
             p.Fields["InteractionOfferRuntime.defaultSequence"] = plays.Id;
             json["plays"] = plays.Sequence.ToString();
         }
-        else if (i.Upgrade != null)
+        else if (i.Upgrade != null || i.Write != null)
         {
-            // the hand on it: an upgrade's use opens nothing of the game's (a station's menu would open over the toast or the window)
+            // the hand on it: an upgrade's or a text's use opens nothing of the game's (a station's menu would open over the toast or the window)
             p.Fields["InteractionOfferRuntime.defaultSequence"] = InteractPlay.Toggle.Id;
         }
         if (i.Toggle is { } t)
@@ -516,15 +621,16 @@ internal static partial class Compiler
                     problem($"block {block}, {path}upgrade.rule: no loaded mod defines the rarity upgrade \"{rule}\" (rarityUpgrades)");
             }));
         }
+        if (i.Write != null) json["write"] = i.Write;
         low.Json["interact"] = json;
-        if (effects != null || refused != null || when != null || unless != null || i.Requires?.If != null || upgrade != null)
+        if (effects != null || refused != null || when != null || unless != null || i.Requires?.If != null || upgrade != null || i.Write != null)
         {
             var guid = p.Guid;
-            var entry = new InteractRuntime.Entry(ctx.Mod.Id, ctx.Block, effects, refused, when, unless, i.Requires?.If, upgrade);
+            var entry = new InteractRuntime.Entry(ctx.Mod.Id, ctx.Block, effects, refused, when, unless, i.Requires?.If, upgrade, i.Write);
             low.AfterCommit(() => InteractRuntime.Add(ctx.Mod, guid, entry));
         }
         // a look with no interaction of its own says what the player plays, or there is nothing to start
-        if (i.Plays == null && i.Toggle == null && i.Upgrade == null)
+        if (i.Plays == null && i.Toggle == null && i.Upgrade == null && i.Write == null)
         {
             var (template, block, mod) = (p.Template, ctx.Block, ctx.Mod);
             low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
@@ -536,7 +642,7 @@ internal static partial class Compiler
                     problem($"block {block}, {path.TrimEnd('.')}: {template} starts from a look with no interaction of its own: say what the player plays (plays), or start from a game item that has one");
             }));
         }
-        if (i.Toggle != null || i.Verb != null || i.Prompt != null || i.Plays != null || i.Upgrade != null || i.Requires is { Item: not null } or { Time: not null })
+        if (i.Toggle != null || i.Verb != null || i.Prompt != null || i.Plays != null || i.Upgrade != null || i.Write != null || i.Requires is { Item: not null } or { Time: not null })
             Components(p, "InteractionOfferRuntime", "ClientInteractionOffer", "CheckPlayerInRange");
     }
 

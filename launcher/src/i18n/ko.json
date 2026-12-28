@@ -3790,6 +3790,7 @@
       },
       "clientOnly": "클라이언트 전용",
       "cantGo": "{server}에 넣을 수 없음",
+      "leftOutTitle": "{server}에서 제외됨 ({count})",
       "alreadyThere": "이미 {server}에 있음",
       "adminStays": "Kiln.Admin은 남습니다",
       "adminWhy": "Kiln.Admin은 Kiln의 일부입니다. 이 서버에서 런처의 실시간 페이지(플레이어, 콘솔, 설정)와 Kiln 업데이트를 실행하며, Kiln과 함께 설치되고 제거됩니다.",
@@ -3828,7 +3829,11 @@
         "addNamed": "{name}을(를) {server}에 추가",
         "onServer": "서버에 있음",
         "otherVersion": "서버에 있음: {version}",
-        "notNeeded": "서버에는 필요 없음"
+        "notNeeded": "서버에는 필요 없음",
+        "leftOutTitle": "서버에 넣을 수 없음 ({count})",
+        "whyPlugin": "Kiln 플러그인 DLL: 여기서는 서버에 넣지 않습니다.",
+        "whyXhl": "XHL 동반 모드: 서버 동기화가 아니라 프로필 활성화가 필요합니다.",
+        "whyOther": "이 종류의 모드는 서버에 넣지 않습니다."
       },
       "menu": {
         "on": "켜기",
@@ -4079,6 +4084,8 @@
       "installCount": "설치 ({count})",
       "stopInstall": "중지하고 설치한 뒤 다시 시작",
       "leftOut": "제외 항목과 메모 ({count})",
+      "leftOutTitle": "제외됨 ({count})",
+      "notesFold": "메모 ({count})",
       "added": "{name}에 추가함: {mods}",
       "addedHot": "실행 중인 서버에 로드했습니다.",
       "addedRestart": "다음 시작 때 로드됩니다. 지금 로드하려면 서버를 다시 시작하세요.",
@@ -4291,6 +4298,12 @@
       "noBundle": "복구하려면 런타임 페이지에 서버용 Kiln 런타임이 있어야 합니다.",
       "repair": "복구"
     },
+    "pendingMaterials": {
+      "title": "다시 시작 필요",
+      "body": {
+        "other": "새 재료 {count}개({mods})가 다음 시작을 기다리고 있습니다. 다시 시작할 때까지 이 모드를 사용하는 플레이어는 참가하지 못할 수 있습니다."
+      }
+    },
     "recent": {
       "title": "최근 기록",
       "hint": "이 런처가 서버에서 한 작업, 최신순",
@@ -4382,6 +4395,59 @@
       "noClipboard": "여기서는 클립보드를 쓸 수 없습니다.",
       "copyFailed": "복사하지 못했습니다",
       "openFailed": "폴더를 열지 못했습니다"
+    },
+    "join": {
+      "title": "참가 주소",
+      "kind": {
+        "this-pc": "이 PC",
+        "network": "홈 네트워크",
+        "vpn": "VPN",
+        "public": "인터넷"
+      },
+      "port": "포트 (UDP)",
+      "copyAddress": "{address} 복사",
+      "copyPort": "포트 {port} 복사",
+      "copied": "주소를 복사했습니다",
+      "portCopied": "포트를 복사했습니다",
+      "how": "게임에서 'Join > Dedicated server > Search by IPv4'를 연 다음 이 주소 중 하나와 포트를 입력하세요.",
+      "stopped": "서버가 실행되면 그 주소에서 응답합니다.",
+      "only": "enshrouded_server.json 설정에 따라 서버는 {address}에서만 연결을 받습니다.",
+      "outside": "집 밖의 친구에게는 공인 주소(공유기에서 확인할 수 있음)와 이 PC로 포워딩된 UDP 포트 {port}이(가) 필요합니다.",
+      "outsidePublic": "집 밖의 친구는 인터넷 주소를 사용합니다. 이 PC의 방화벽에서 UDP 포트 {port}이(가) 열려 있어야 합니다.",
+      "unread": "참가할 주소를 읽을 수 없습니다: {reason}"
+    },
+    "duplicate": {
+      "menu": "복제…",
+      "title": "{name} 복제",
+      "action": "복제",
+      "copyName": "{name} (사본)",
+      "intro": "같은 게임 파일, Kiln, 모드, 설정을 가진 두 번째 서버를 만들어 이것저것 시험해 볼 수 있습니다. 폴더, 포트, ID, 비밀번호는 따로 만들어지며 로그인, 토큰, 키는 복사되지 않습니다.",
+      "folderHint": "새 폴더 또는 빈 폴더입니다.",
+      "portTaken": "{name} 서버가 이 포트를 사용합니다. 다른 포트를 고르세요.",
+      "world": "월드 사본도 포함",
+      "worldHint": "끄면 사본은 새 월드로 시작합니다. 켜면 지금 상태의 월드를 받고, 그 뒤로 두 월드는 따로 진행됩니다.",
+      "worldRunning": "서버가 실행 중이므로 사본은 마지막으로 저장된 월드를 받습니다. 서버는 계속 실행됩니다.",
+      "noWorld": "이 서버에는 아직 월드가 없습니다.",
+      "size": "사본의 크기는 {size}입니다.",
+      "sizeFree": "사본의 크기는 {size}이며, 그곳의 여유 공간은 {free}입니다.",
+      "sizeTight": "사본의 크기는 {size}인데 그곳의 여유 공간은 {free}뿐입니다. 디스크가 두 서버 간에 파일을 공유할 수 있을 때만(btrfs, XFS) 들어갑니다. Kiln이 복사하기 전에 확인합니다.",
+      "cant": "이 서버는 복제할 수 없습니다",
+      "flowTitle": "{name}(으)로 복제하는 중",
+      "step": "게임 파일, Kiln, 모드, 설정 복사",
+      "stepWorld": "게임 파일, Kiln, 모드, 설정, 월드 복사",
+      "done": "{name} 준비 완료",
+      "what": "복제",
+      "recent": "{time} 만에 복제함.",
+      "word": "복제 중",
+      "busy": "{name} 복제 중",
+      "keepsGoing": "닫아도 계속 진행됩니다. 복제를 누르면 다시 열립니다.",
+      "cancel": "취소",
+      "nothingLeft": "사본은 남아 있지 않으며 {name}은(는) 그대로입니다.",
+      "shared": "바뀌지 않은 파일은 디스크에서 두 서버가 공유하므로 사본은 공간을 거의 차지하지 않습니다.",
+      "passwords": "플레이어 그룹의 비밀번호가 새로 바뀌었습니다. 사본의 설정에서 확인하세요.",
+      "leftOut": {
+        "other": "로그인 정보 {count}개는 복사되지 않았습니다"
+      }
     },
     "control": {
       "copyAddress": "주소 복사",
@@ -4599,7 +4665,8 @@
         "replaces": "서버에 있는 것을 대체합니다",
         "kind": "{kind} 모드",
         "dockerNote": "이미지는 시작할 때마다 모드 폴더를 서버로 복사합니다. 런처가 그 폴더를 바꾸므로 변경 사항이 유지됩니다.",
-        "kilnctlNote": "변경 사항은 호스트에 있는 서버 폴더에 저장됩니다."
+        "kilnctlNote": "변경 사항은 호스트에 있는 서버 폴더에 저장됩니다.",
+        "leftOutTitle": "제외됨 ({count})"
       },
       "backups": {
         "title": "백업",
@@ -4985,6 +5052,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: {mods} 없음.",
       "refusedNeeds": "{server}: 가지고 있지 않은 모드가 필요합니다.",
+      "refusedOff": "게임 실행 중 오류로 꺼짐: {mods}. 게임을 다시 시작한 뒤 다시 접속하세요. 오류는 kiln.log에 있습니다.",
       "changeFailed": "{what} 실패",
       "runtime": "런타임",
       "noReason": "이유 없이 중단되었습니다.",
@@ -5504,7 +5572,8 @@
         "dlssBalancedScale": "DLSS 렌더링 배율, 균형",
         "dlssPerformanceScale": "DLSS 렌더링 배율, 성능",
         "dlssUltraPerformanceScale": "DLSS 렌더링 배율, 울트라 성능",
-        "readout": "정보 표시"
+        "readout": "정보 표시",
+        "subsurface": "피부 속으로 퍼지는 빛"
       },
       "upscaler": {
         "title": "게임 FSR 3 대체",
@@ -5594,7 +5663,8 @@
         "dlssBalancedScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 균형의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
         "dlssPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
         "dlssUltraPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 울트라 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
-        "readout": "게임 화면 구석의 작은 정보 표시입니다. 초당 렌더링·출력 프레임, 프레임 시간, 업스케일러와 모드, 렌더링·출력 크기, DLSS 프리셋을 보여 줍니다"
+        "readout": "게임 화면 구석의 작은 정보 표시입니다. 초당 렌더링·출력 프레임, 프레임 시간, 업스케일러와 모드, 렌더링·출력 크기, DLSS 프리셋을 보여 줍니다",
+        "subsurface": "피부를 비롯한 부드러운 재질은 빛과 그림자의 경계가 더 부드러워집니다. 귀처럼 얇은 부분은 빛이 비쳐 보입니다. 이 효과를 쓰는 모드에만 해당합니다. 다음 시작부터 적용됩니다."
       }
     },
     "upscalers": {
@@ -5760,7 +5830,7 @@
     "usage": {
       "send": "내 모드의 코드에 있는 Kiln 기능 보내기",
       "sendHint": "게임이 끝나면 모드의 코드에서 찾은 Kiln 자체 기능의 이름과 Kiln 버전을 frostdev.io에 보냅니다.",
-      "sendMore": "게임이 종료된 뒤 런처가 이 PC에서 Kiln의 상태 파일과 모드 파일로 요약을 만듭니다. Kiln 자체의 후크, 게임 함수, 레지스트리 중 무엇이 모드의 코드에 있는지, 각각 몇 개의 모드에 있는지(3은 3개 이상), 그리고 Kiln 버전이 들어 있습니다. 게임에서 무엇이 실행됐는지는 들어 있지 않습니다. 모드 이름은 들어 있지 않으며, 모드가 직접 지은 이름은 빠집니다. 계정, 나나 내 PC의 ID, 게임·서버·월드·캐릭터 이름도 없습니다. frostdev.io는 숫자를 하루 합계에 더하고, 요약도 네트워크 주소도 보관하지 않습니다. 전용 서버이거나 런처 없이 게임을 시작하면 아무것도 보내지 않습니다. 끄면 아무것도 만들거나 보내지 않으며, 이 PC에 저장된 마지막 요약은 삭제됩니다.",
+      "sendMore": "게임이 종료된 뒤 런처가 이 PC에서 Kiln의 상태 파일과 모드 파일로 요약을 만듭니다. Kiln 자체의 후크, 게임 함수, 레지스트리, 이벤트, API 영역 중 무엇이 모드의 코드에 있는지, 각각 몇 개의 모드에 있는지(3은 3개 이상), 그리고 Kiln 버전이 들어 있습니다. 게임에서 무엇이 실행됐는지는 들어 있지 않습니다. 모드 이름은 들어 있지 않으며, 모드가 직접 지은 이름은 빠집니다. 계정, 나나 내 PC의 ID, 게임·서버·월드·캐릭터 이름도 없습니다. frostdev.io는 숫자를 하루 합계에 더하고, 요약도 네트워크 주소도 보관하지 않습니다. 전용 서버이거나 런처 없이 게임을 시작하면 아무것도 보내지 않습니다. 끄면 아무것도 만들거나 보내지 않으며, 이 PC에 저장된 마지막 요약은 삭제됩니다.",
       "last": "마지막으로 보낸 내용",
       "lastHint": "마지막 요약의 텍스트로, 이 PC에 저장됩니다. 끄면 삭제됩니다.",
       "lastNone": "아직 아무것도 보내지 않았습니다.",
@@ -6348,7 +6418,8 @@
     "backUp": "백업",
     "note": "메모",
     "optional": "선택 사항.",
-    "notePlaceholder": "보스전 전에"
+    "notePlaceholder": "보스전 전에",
+    "contents": "이 백업에 든 세이브: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge 자체 로더가 설치되어 있습니다",
@@ -6471,7 +6542,8 @@
       "optiscaler-log": "OptiScaler 자체 로그",
       "shroudforge-log": "ShroudForge 클라이언트 로그의 시작 메시지",
       "mod-log": "다른 모드 자체 로그",
-      "mod-data-log": "모드 데이터 폴더에 있는 모드 자체 로그"
+      "mod-data-log": "모드 데이터 폴더에 있는 모드 자체 로그",
+      "kiln-prev-log": "그 이전 세션의 Kiln 로그"
     },
     "never": {
       "title": "보고서에 절대 들어가지 않는 것",
@@ -7501,7 +7573,12 @@
       "removeItem": "{item} 삭제",
       "addItem": "{type} 추가",
       "more": "더 보기",
-      "less": "간단히"
+      "less": "간단히",
+      "needs": "{setting}: {value}일 때만",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "changed": "변경됨",
+      "invalid": "잘못된 값"
     },
     "taskProgress": {
       "titleFailed": "{title} 실패",
@@ -9284,6 +9361,9 @@
       "stepPack": "서버에 팩 설치",
       "runningTitle": "서버가 실행 중입니다",
       "running": "설치를 위해 중지했다가 이후 다시 시작합니다(먼저 묻습니다).",
+      "leftOutTitle": "서버에서 제외됨 ({count})",
+      "leftOutKind": "이 종류의 모드는 서버에 넣을 수 없습니다.",
+      "leftOutClient": "게임 클라이언트 전용입니다.",
       "kilnHas": "이 서버의 Kiln은 {version}입니다.",
       "kilnNone": "이 서버에는 아직 Kiln이 없습니다.",
       "kilnUnknown": "이 서버의 Kiln 버전을 알 수 없습니다."
@@ -10613,6 +10693,14 @@
         "mod": "이 모델은 {mod} 모드의 것입니다.",
         "models": "지금까지 들어가지 못한 모델: {models}개."
       },
+      "program-room": {
+        "title": "일부 모드의 주문이나 버프가 작동하지 않을 수 있습니다",
+        "text": "게임에 등록할 수 있는 효과 프로그램은 {places}개입니다. Kiln이 목록을 확장하지 못해 모드의 프로그램 {left}개를 불러오지 못했습니다. 이 프로그램이 필요한 주문이나 버프는 해당 월드에서 작동하지 않습니다.",
+        "mods": "등록한 프로그램이 가장 많은 모드 — {mods}.",
+        "out": "모드별로 불러오지 못한 프로그램 수 — {out}.",
+        "unknown": "알 수 없는 모드({programs}개)",
+        "more": "기타 모드 {groups}개(총 {programs}개)"
+      },
       "effect-textures": {
         "title": "효과가 보이지 않음: 텍스처를 넣을 공간이 없음",
         "text": "게임은 모든 효과의 텍스처를 하나의 그래픽 메모리 영역에 보관하는데, 전부 들어가지 않았습니다. 게임이나 모드의 일부 효과가 보이지 않습니다.",
@@ -10711,6 +10799,7 @@
       "runtime-in-library": "해당 런타임 DLL 중 프로필에 추가된 항목이 있다면 먼저 프로필에서 제거하세요.\nEnshrouded를 닫은 뒤 설정 > 모드와 프로필 > 라이브러리에서 정리를 눌러 사용하지 않는 복사본을 제거하세요.",
       "creature-room": "모드별 사용량을 보려면 관리자가 채팅에 /kiln.templates 를 입력하세요.\n어떤 모드의 생물이 보이지 않거나 반응하지 않으면, Kiln과 모드를 업데이트한 다음 다시 시작하세요. 계속 그러면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "model-room": "게임을 종료하고 다시 시작하세요. 영역은 빈 상태로 시작합니다.\n주변에 한꺼번에 있는 탈것, 생물, 건축 조각의 종류를 줄이면 도움이 될 수 있습니다.\n모드를 업데이트하세요. 새 버전은 더 작은 모델을 쓸 수 있습니다.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
+      "program-room": "kiln/config/content.json에 \"expandedRoom\": false가 있으면 true로 바꾸세요.\nKiln과 모드를 업데이트한 다음 게임을 다시 시작하세요.\n주문이나 버프가 계속 작동하지 않으면 이유를 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "effect-textures": "게임을 종료하고 다시 시작하세요. 들어가지 못한 것은 새로 불러옵니다.\n모드를 업데이트하세요. 새 버전은 더 작은 텍스처를 쓸 수 있습니다.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "effect-data": "게임을 종료하고 다시 시작하세요.\nKiln과 모드를 업데이트하세요.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "missing-content": {
@@ -11245,7 +11334,8 @@
       "whatsNew": "새로운 기능"
     },
     "last": {
-      "kicker": "마지막 플레이",
+      "line": "마지막 플레이: {world} - {date}",
+      "lineShort": "마지막 플레이: {world}",
       "world": "월드 슬롯 {n}",
       "played": "플레이: {ago}",
       "joined": "접속: {ago}",

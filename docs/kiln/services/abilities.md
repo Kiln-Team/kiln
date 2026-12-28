@@ -1280,7 +1280,7 @@ if (Content.Sequences.Get("Mine_Chop_Tree_Interaction3")?.Guid is { } chop)
 `PlaySequence` plays the animation and its effects; there is no used item, so it harvests nothing by itself
 (`Harvesting.Hit` does). The rule (which of the Primary entries) is `HarvestSwing.cs`; its tests are
 `managed/tests/Kiln.Abilities.Tests/HarvestSwingTests.cs` (the T1 axe, pickaxe and sword entries as the game has them).
-### Applying a buff with a catalog item (upcoming native-service pass)
+### Applying a buff with a catalog item (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 `Abilities.ApplyBuffWithItem(target, buffGuid, itemId, duration?, source)` and the appended native
 `kiln.abilities.buff_apply_item(owner, target, buffGuid, itemId, durationNs, source, &impact)` connect the game's
@@ -1365,7 +1365,7 @@ foreach (var e in p.Applied)                                     // a burn, a sl
 | `ChargeTime`, `FireTime` | how long the cast charges and fires, in s: the larger of the staff's and the spell's time, times the caster's `RangedCombat_Spell_ChargeDurationMod` / `_FireDurationMod`, in the game's float steps |
 | `CastInterval`, `DamagePerSecond` | gaps (exact timing depends on simulation step rounding and input timing); for non-channelled spells, `CastInterval.Min` is the proven lower bound `ChargeTime + FireTime` (non-channelled spells skip `FireEaseOut` and re-enter `AimAndCharge` after `Fire`) and `DamagePerSecond.Max` is the proven upper bound `(ExpectedDamagePerCycle.Value ?? ExpectedDamagePerCycle.Max) / CastInterval.Min` |
 | `PreviewValue.Min`, `Max`, `HasBounds` | optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
-| `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since the next release from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
+| `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since 0.2.0-dev.32.27 from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
 
 How the numbers are made:
 - **The hit** follows the game's steps in float32: the hit's damage scaled by the attribute the spell scales with
@@ -1623,6 +1623,18 @@ content changes. Nothing per tick when nobody asks.
   `kiln.abilities selftest: 572/572 programs in the registry pass the verifier (max stack depth 25; …)` (server 27235125;
   create `kiln/data/kiln.abilities/selftest` to run it). Since 0.2.0-dev.32.37 it runs once Kiln's programs are in and
   counts Kiln's own copies among them; each program routed later is verified as it goes in (next section).
+- **Room for programs** (since 0.2.0-dev.33.40, capability `abilities.program_room`). The game's own list holds 2,047
+  programs, of which it uses 572 on Patch #2: about 1,475 for all mods together. When mods need more, Kiln makes the list
+  longer, at the start of a step of the server's world, before any program runs. A mod has nothing to do for it.
+  `Abilities.Programs.Register(byte[], out bool waiting)` may return `waiting = true` until the next step when the
+  list needs to grow. The overload without the flag returns the id even when the program waits. `Abilities.Programs.Refresh()`
+  counts only programs added from assets during that call. A later step can add more. Tried with 16,400 mod programs on
+  a dedicated server. Growth in a hosted client has not yet been seen in a real game. On an unverified game build or
+  with `"expandedRoom": false` in `kiln/config/content.json`, the list keeps its original size. A program without a place
+  is then left out for that world, and the spell or buff that names it does nothing. One line in `kiln.log` gives the
+  number of places used, which mods occupy most of them and whose programs were left out. Kiln repeats the line only
+  when the numbers change. It retries assets and queued programs in the next world. If registration threw an exception,
+  register again in that world.
 
 ### Kiln's natives and the game's native registry (since 0.2.0-dev.32.37)
 The game's native registry takes **128 keys and cannot grow**: the ImpactSystem builds its map for 128 entries with no
@@ -1731,21 +1743,20 @@ inside a world program). It is Kiln's own synchronous native, registered by the 
   placement on failure, use [ground placement for zones](../modding/blocks.md#ground-placement-for-zones).
   This option leaves `kiln.AimPoint` and its combat targeting unchanged.
 - **The cache.** The rays are cast in Pre, on the tick thread, and kept per player. The native reads that answer
-  inside the call (job thread, no ray). Nothing is cast until a block that places at the aim is compiled or a program
-  first calls the native. After that:
-  - a player whose aim a program asked for in the last 2 s is refreshed every step; when the budget below does not
-    reach them all, they take turns from where the last step stopped: two such players a step, one while other
-    players wait their turn (so with five casting, each answer is up to five steps old);
-  - every other player in game is refreshed in turn, two a step, and one a step even while casting players fill the
-    budget (since the teleport-blink review of 0.2.0-dev.32.37; before, two casting players left the others none, and
-    their first cast found no aim);
-  - an answer is never older than 1 s;
-  - an answer of a player who now stands more than 8 m from where it was cast (a teleport, a respawn) is dropped;
-  - each player is cast at up to six ranges of its own (since the teleport-blink lane of 0.2.0-dev.32.37; before, four
-    ranges for all mods together): the ranges its own calls asked for last, then the ranges compiled blocks place at
-    (most recent first, the last twelve kept), so a player's first cast of another spell finds its range cast; one view
-    ray covers the longest, plus a ground ray for each shorter range the view passes;
-  - the cache casts at most 16 rays a step, out of the step's shared 64; the creatures that stop a view cost no ray
+  inside the call (job thread, no ray). A compiled spell requests aims for players who have that spell selected
+  or in hand. A selected spell can therefore have an aim before the player draws the staff. Only a spell in use
+  supplies its ground ring. When equipment cannot be read, Kiln considers all players for those spell ranges.
+  A non-spell block that places at the aim or a call to `kiln.AimPoint` also requests aims for all players.
+  A stationary zone using `kiln.ZoneGround` alone keeps the spell restriction.
+  - Players whose aim a program requested in the last 2 s take turns first. Up to two of them get a turn each step,
+    or one when other eligible players are waiting.
+  - Other eligible players get up to two turns per step in total. One turn advances the rotation. A second turn can
+    prepare a newly selected or drawn spell. Simultaneous changes can still take several steps to reach everyone.
+  - An answer expires after 1 s. A move of more than 8 m, a change of player or a new world invalidates the old aim.
+  - Each player gets up to six ranges. Exact floors for selected and held spells come first, followed by the
+    player's recent requests, other ranges of those spells and the shared requests. Kiln keeps the last twelve
+    shared ranges. One view ray covers the longest range, with a ground ray below each endpoint the view passes.
+  - The cache casts at most 16 rays per step out of the shared 64. Creatures that stop a view cost no ray
     ([Players.AimPoint](player-state.md#aim-point-since-020-dev3237)). The cache asks the world which creatures there are
     five times a second and reads where those near a view stand in every step it casts, so a creature that just
     appeared can take up to 0.2 s to stop a view; one that moved is met where it stands.

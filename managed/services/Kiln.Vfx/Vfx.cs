@@ -575,7 +575,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Attaches <paramref name="vfx"/> to <paramref name="entity"/> at <paramref name="slot"/>. It moves with the entity and ends
     /// with it; without a <paramref name="lifetime"/> it runs until <see cref="Stop"/>. Client: a client-world entity (on a host the ids equal
-    /// the server's). Server: relayed with the entity's id and position; a client attaches to its entity of that id when it stands within
+    /// the server's, and since 1.0 an effect on an entity the host's own game doesn't have yet waits for it, one second at most). Server: relayed with the entity's id and position; a client attaches to its entity of that id when it stands within
     /// 10 m of the position, else plays at the position (ids aren't proven to match on a joined client). Since 0.2.0-dev.33.31, on a body
     /// moving at 20 m/s or more: the 10 m grow by half a second of its travel; with no <paramref name="radius"/> the effect also goes to
     /// the clients it reaches within four seconds; and one that lasts is attached or not played, never left where the body was.</summary>
@@ -983,7 +983,7 @@ public static unsafe partial class Vfx
 
 /// <summary>Test seams, for mods/tests/vfx-test. The guard ones skip Kiln's own check on purpose, so the guard in the game's path has to
 /// catch the GUID; both refuse a GUID the game knows. Not for mods: a mod has <see cref="Vfx"/>.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe class VfxTestSeams
 {

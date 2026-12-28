@@ -3,6 +3,8 @@
     "steps": "Giocatore {0} · La corrente d’aria era diversa in {1} passaggi."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Aliante estetico",
+    "appearance": "Aspetto",
     "right_click_to_unequip": "Clic destro per rimuovere.",
     "more_slots": "Altri slot: {0}",
     "reach_slots": "Premi la levetta destra per raggiungere questi slot."
@@ -126,6 +128,9 @@
     "open_again": "Apri di nuovo",
     "never_password": "Non scrivere mai qui la password di Steam, Discord o del gioco.",
     "sending": "Invio...",
+    "paused": "Il gioco è in pausa, quindi questa finestra deve aspettare. Chiudi questo menu e il menu di pausa, poi premi {key} per aprirla con il gioco in corso.",
+    "paused_sent": "Il gioco è in pausa: ciò che hai premuto viene inviato una volta sola quando il gioco riprende.",
+    "no_answer": "Il server non ha ancora risposto. Quando risponde, questa finestra prosegue da sola.",
     "confirm_yes": "Sì",
     "confirm_no": "No",
     "not_sent": "Non inviato: {why}",
@@ -863,7 +868,8 @@
     "form_none": "Nessuna impostazione qui corrisponde a «{term}». Cancella la ricerca per vederle tutte.",
     "marker": {
       "restart": "Richiede riavvio",
-      "modified": "Modificato"
+      "modified": "Modificato",
+      "error": "Valore non valido"
     },
     "empty": {
       "title": "Nessuna impostazione corrispondente",
@@ -875,6 +881,9 @@
     "general": "Generali",
     "now": "Ora",
     "applies_next": "Vale dal prossimo avvio",
+    "needs": {
+      "line": "Solo con {setting}: {value}"
+    },
     "actions": "Azioni di {mod}",
     "actions_failed": "Qui qualcosa è andato storto. Il log della mod dice cosa.",
     "form_failed": "Non è stato possibile mostrare queste impostazioni: qualcosa è andato storto in Kiln mentre le disegnava (kiln.log dice cosa). Torna indietro e riaprile per riprovare; le impostazioni di tutte le altre mod funzionano come prima.",
@@ -997,7 +1006,11 @@
     "graphics": {
       "name": "Grafica",
       "preset_default": "Predefinito",
-      "render_scale": "Scala di rendering"
+      "render_scale": "Scala di rendering",
+      "lighting": "Illuminazione",
+      "subsurface": "Luce sotto la pelle",
+      "subsurface_about": "La pelle e altri materiali morbidi hanno passaggi più sfumati tra luce e ombra, e la luce traspare dalle parti sottili come le orecchie. Solo per le mod che usano questo effetto. Vale dal prossimo avvio.",
+      "subsurface_override": "KILN_SUBSURFACE={value} ha la precedenza su questa impostazione."
     }
   },
   "set": {
@@ -1270,6 +1283,11 @@
       "rs": "Pressione levetta destra",
       "start": "Menu",
       "back": "Visualizza"
+    },
+    "window": {
+      "name": "Apri la finestra di ShroudForge",
+      "note": "Si imposta in ShroudForge",
+      "info": "Questo tasto si imposta nella finestra di ShroudForge, in Compatibility, Hotkeys. Kiln lo legge all'avvio del gioco. Qui puoi cambiare il tasto di una mod che lo condivide."
     }
   },
   "network": {
@@ -1782,6 +1800,11 @@
     "render_off_slow": "{mod}: un gestore di rendering è stato disattivato (troppo lento)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln non è riuscito a salvare alcuni dati delle mod; kiln.log dice quali."
   },
   "modstart": {
@@ -1821,6 +1844,9 @@
     "more": "e altre {count}",
     "modpack": "Il Kiln Launcher offre il modpack di questo server.",
     "add": "Aggiungile nel Kiln Launcher, poi entra di nuovo.",
+    "off_one": "Richiede una mod che è stata disattivata dopo degli errori dall'avvio del gioco:",
+    "off_many": "Richiede mod che sono state disattivate dopo degli errori dall'avvio del gioco:",
+    "off_restart": "Riavvia il gioco, poi entra di nuovo. Gli errori sono in kiln.log.",
     "no_reason": "Rifiutato dal server."
   },
   "creative": {
@@ -2277,7 +2303,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forgia delle gemme: {message}"
+    "outcome": "Forgia delle gemme: {message}",
+    "craft": {
+      "title": "Forgia delle gemme",
+      "button": "Crea",
+      "key": "Crea alla forgia delle gemme",
+      "refused": "La creazione non si è aperta: {reason}"
+    }
   },
   "dev": {
     "window_key": "Finestra {window}",
@@ -2563,5 +2595,9 @@
       "teal": "Verde acqua",
       "grey": "Grigio"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} apre ShroudForge e attiva anche: {actions}. Per cambiarlo, scegli un altro tasto nel menu di Kiln, in Tasti.",
+    "action": "{action} ({owner})"
   }
 }

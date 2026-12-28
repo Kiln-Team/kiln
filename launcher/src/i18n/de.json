@@ -3858,6 +3858,7 @@
       },
       "clientOnly": "Nur Client",
       "cantGo": "Kann nicht auf {server}",
+      "leftOutTitle": "Nicht auf {server} übernommen ({count})",
       "alreadyThere": "Schon auf {server}",
       "adminStays": "Kiln.Admin bleibt",
       "adminWhy": "Kiln.Admin gehört zu Kiln: Es betreibt die Live-Seiten des Launchers (Spieler, Konsole, Einstellungen) und Kilns Updates auf diesem Server und kommt und geht mit Kiln.",
@@ -3896,7 +3897,11 @@
         "addNamed": "{name} zu {server} hinzufügen",
         "onServer": "Auf dem Server",
         "otherVersion": "Auf dem Server: {version}",
-        "notNeeded": "Auf einem Server nicht nötig"
+        "notNeeded": "Auf einem Server nicht nötig",
+        "leftOutTitle": "Können nicht auf einen Server ({count})",
+        "whyPlugin": "Kiln-Plugin-DLL: wird von hier nicht auf Server gelegt.",
+        "whyXhl": "XHL-Begleiter: braucht Profil-Aktivierung, keine Server-Synchronisierung.",
+        "whyOther": "Diese Art Mod wird nicht auf Server gelegt."
       },
       "menu": {
         "on": "Einschalten",
@@ -4150,6 +4155,8 @@
       "installCount": "Installieren ({count})",
       "stopInstall": "Stoppen, installieren, wieder starten",
       "leftOut": "Ausgelassen und Hinweise ({count})",
+      "leftOutTitle": "Ausgelassen ({count})",
+      "notesFold": "Hinweise ({count})",
       "added": "Zu {name} hinzugefügt: {mods}",
       "addedHot": "In den laufenden Server geladen.",
       "addedRestart": "Sie laden beim nächsten Start: Starte den Server neu, um sie jetzt zu laden.",
@@ -4362,6 +4369,13 @@
       "noBundle": "Zum Reparieren braucht es eine Kiln-Runtime für Server auf der Seite Runtime.",
       "repair": "Reparieren"
     },
+    "pendingMaterials": {
+      "title": "Neustart nötig",
+      "body": {
+        "one": "{count} neues Material (aus {mods}) wartet auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten.",
+        "other": "{count} neue Materialien (aus {mods}) warten auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten."
+      }
+    },
     "recent": {
       "title": "Zuletzt",
       "hint": "Was dieser Launcher auf den Servern getan hat, Neuestes zuerst",
@@ -4453,6 +4467,60 @@
       "noClipboard": "Hier gibt es keine Zwischenablage.",
       "copyFailed": "Kopieren nicht möglich",
       "openFailed": "Der Ordner konnte nicht geöffnet werden"
+    },
+    "join": {
+      "title": "Beitreten über",
+      "kind": {
+        "this-pc": "Dieser PC",
+        "network": "Heimnetz",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "{address} kopieren",
+      "copyPort": "Port {port} kopieren",
+      "copied": "Adresse kopiert",
+      "portCopied": "Port kopiert",
+      "how": "Im Spiel: „Join > Dedicated server > Search by IPv4“, dann eine dieser Adressen und den Port.",
+      "stopped": "Der Server antwortet dort, sobald er läuft.",
+      "only": "Der Server hört nur auf {address}, so steht es in enshrouded_server.json.",
+      "outside": "Freunde außerhalb deines Heimnetzes brauchen deine öffentliche Adresse (dein Router zeigt sie) und den UDP-Port {port}, der auf diesen PC weitergeleitet ist.",
+      "outsidePublic": "Freunde außerhalb deines Heimnetzes nehmen die Internetadresse; der UDP-Port {port} muss in der Firewall dieses PCs offen sein.",
+      "unread": "Die Adressen zum Beitreten konnten nicht gelesen werden: {reason}"
+    },
+    "duplicate": {
+      "menu": "Duplizieren…",
+      "title": "{name} duplizieren",
+      "action": "Duplizieren",
+      "copyName": "{name} (Kopie)",
+      "intro": "Legt einen zweiten Server mit denselben Spieldateien, Kiln, Mods und Einstellungen an, zum Ausprobieren. Er bekommt einen eigenen Ordner, Port, eigene Kennungen und Passwörter; Anmeldungen, Tokens und Schlüssel werden nicht kopiert.",
+      "folderHint": "Ein neuer oder leerer Ordner.",
+      "portTaken": "{name} benutzt diesen Port. Wähle einen anderen.",
+      "world": "Mit einer Kopie der Welt",
+      "worldHint": "Aus: Die Kopie beginnt mit einer neuen Welt. An: Sie bekommt die Welt, wie sie jetzt ist; danach gehen die beiden Welten getrennte Wege.",
+      "worldRunning": "Der Server läuft, deshalb bekommt die Kopie die Welt vom letzten Speichern. Der Server läuft weiter.",
+      "noWorld": "Dieser Server hat noch keine Welt.",
+      "size": "Die Kopie hat {size}.",
+      "sizeFree": "Die Kopie hat {size}; dort sind {free} frei.",
+      "sizeTight": "Die Kopie hat {size}, dort sind aber nur {free} frei. Sie passt nur, wenn das Laufwerk Dateien zwischen beiden Servern teilen kann (btrfs, XFS); Kiln prüft das vor dem Kopieren.",
+      "cant": "Dieser Server lässt sich nicht duplizieren",
+      "flowTitle": "Wird als {name} dupliziert",
+      "step": "Spieldateien, Kiln, Mods und Einstellungen kopieren",
+      "stepWorld": "Spieldateien, Kiln, Mods, Einstellungen und Welt kopieren",
+      "done": "{name} ist bereit",
+      "what": "Duplizieren",
+      "recent": "In {time} dupliziert.",
+      "word": "Wird dupliziert",
+      "busy": "{name} wird dupliziert",
+      "keepsGoing": "Du kannst das schließen, es läuft weiter: Duplizieren öffnet es wieder.",
+      "cancel": "Abbrechen",
+      "nothingLeft": "Von der Kopie ist nichts übrig, und {name} ist, wie er war.",
+      "shared": "Das Laufwerk teilt die unveränderten Dateien zwischen beiden Servern, die Kopie braucht also fast keinen Platz.",
+      "passwords": "Die Spielergruppen haben neue Passwörter: Du findest sie in den Einstellungen der Kopie.",
+      "leftOut": {
+        "one": "{count} Zugang wurde nicht kopiert",
+        "other": "{count} Zugänge wurden nicht kopiert"
+      }
     },
     "control": {
       "copyAddress": "Adresse kopieren",
@@ -4670,7 +4738,8 @@
         "replaces": "Ersetzt die auf dem Server",
         "kind": "{kind}-Mod",
         "dockerNote": "Das Image kopiert seinen Mod-Ordner bei jedem Start in den Server. Der Launcher ändert diesen Ordner, also bleibt eine Änderung erhalten.",
-        "kilnctlNote": "Änderungen landen im Ordner des Servers auf seinem Host."
+        "kilnctlNote": "Änderungen landen im Ordner des Servers auf seinem Host.",
+        "leftOutTitle": "Ausgelassen ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -5059,6 +5128,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: {mods} fehlt.",
       "refusedNeeds": "{server}: Er braucht Mods, die du nicht hast.",
+      "refusedOff": "Nach Fehlern im laufenden Spiel abgeschaltet: {mods}. Starte das Spiel neu und tritt dann erneut bei. Die Fehler stehen in kiln.log.",
       "changeFailed": "{what} fehlgeschlagen",
       "runtime": "Runtime",
       "noReason": "Es wurde ohne Grund beendet.",
@@ -5597,7 +5667,8 @@
         "dlssBalancedScale": "DLSS-Renderskala, Ausgewogen",
         "dlssPerformanceScale": "DLSS-Renderskala, Leistung",
         "dlssUltraPerformanceScale": "DLSS-Renderskala, Ultra-Leistung",
-        "readout": "Anzeige"
+        "readout": "Anzeige",
+        "subsurface": "Licht unter der Haut"
       },
       "upscaler": {
         "title": "Hinter dem FSR 3 des Spiels",
@@ -5687,7 +5758,8 @@
         "dlssBalancedScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ausgewogen (Standard: die von DLSS selbst)",
         "dlssPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Leistung (Standard: die von DLSS selbst)",
         "dlssUltraPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ultra-Leistung (Standard: die von DLSS selbst)",
-        "readout": "Eine kleine Anzeige in einer Ecke des Spiels: gerenderte und ausgegebene Bilder pro Sekunde, Bildzeit, der Upscaler, sein Modus, Render- und Ausgabegröße und das DLSS-Preset"
+        "readout": "Eine kleine Anzeige in einer Ecke des Spiels: gerenderte und ausgegebene Bilder pro Sekunde, Bildzeit, der Upscaler, sein Modus, Render- und Ausgabegröße und das DLSS-Preset",
+        "subsurface": "Auf Haut und weichen Materialien gehen Licht und Schatten sanft ineinander über. Licht scheint durch dünne Stellen wie Ohren. Nur für Mods, die diesen Effekt nutzen. Gilt ab dem nächsten Start."
       }
     },
     "upscalers": {
@@ -5855,7 +5927,7 @@
     "usage": {
       "send": "Senden, welche Kiln-Funktionen im Code meiner Mods stehen",
       "sendHint": "Nach einem Spiel bekommt frostdev.io die Namen von Kilns eigenen Funktionen, die im Code deiner Mods stehen, und deine Kiln-Version.",
-      "sendMore": "Der Launcher erstellt die Übersicht auf diesem PC, nachdem das Spiel beendet ist, aus Kilns eigenen Statusdateien und den Dateien deiner Mods. Darin steht, welche von Kilns eigenen Hooks, Spielfunktionen und Registern im Code deiner Mods stehen, wie viele deiner Mods sie jeweils haben (3 heißt drei oder mehr) und deine Kiln-Version. Was im Spiel davon lief, steht nicht darin. Deine Mods werden nicht genannt, und Namen, die sich ein Mod selbst ausgedacht hat, bleiben weg. Sie enthält kein Konto, keine ID von dir oder deinem PC und keinen Namen von Spiel, Server, Welt oder Charakter. frostdev.io zählt die Zahlen zu Tagessummen zusammen und behält weder die Übersicht noch deine Netzwerkadresse. Für einen dedizierten Server oder wenn du das Spiel ohne den Launcher startest, wird nichts gesendet. Aus: Es wird nichts erstellt oder gesendet, und die letzte Übersicht auf diesem PC wird gelöscht.",
+      "sendMore": "Der Launcher erstellt die Übersicht auf diesem PC, nachdem das Spiel beendet ist, aus Kilns eigenen Statusdateien und den Dateien deiner Mods. Darin steht, welche von Kilns eigenen Hooks, Spielfunktionen, Registern, Ereignissen und API-Bereichen im Code deiner Mods stehen, wie viele deiner Mods sie jeweils haben (3 heißt drei oder mehr) und deine Kiln-Version. Was im Spiel davon lief, steht nicht darin. Deine Mods werden nicht genannt, und Namen, die sich ein Mod selbst ausgedacht hat, bleiben weg. Sie enthält kein Konto, keine ID von dir oder deinem PC und keinen Namen von Spiel, Server, Welt oder Charakter. frostdev.io zählt die Zahlen zu Tagessummen zusammen und behält weder die Übersicht noch deine Netzwerkadresse. Für einen dedizierten Server oder wenn du das Spiel ohne den Launcher startest, wird nichts gesendet. Aus: Es wird nichts erstellt oder gesendet, und die letzte Übersicht auf diesem PC wird gelöscht.",
       "last": "Was zuletzt gesendet wurde",
       "lastHint": "Der Text der letzten Übersicht, auf diesem PC gespeichert. Ausschalten löscht ihn.",
       "lastNone": "Es wurde noch nichts gesendet.",
@@ -6453,7 +6525,8 @@
     "backUp": "Sichern",
     "note": "Notiz",
     "optional": "Optional.",
-    "notePlaceholder": "vor dem Boss"
+    "notePlaceholder": "vor dem Boss",
+    "contents": "In dieser Sicherung: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForges eigener Loader ist installiert",
@@ -6581,7 +6654,8 @@
       "optiscaler-log": "Das eigene Log von OptiScaler",
       "shroudforge-log": "Startmeldungen aus dem Protokoll des ShroudForge-Clients",
       "mod-log": "Das eigene Log einer anderen Mod",
-      "mod-data-log": "Das eigene Protokoll einer Mod aus ihrem Datenordner"
+      "mod-data-log": "Das eigene Protokoll einer Mod aus ihrem Datenordner",
+      "kiln-prev-log": "Kilns Log der Sitzung davor"
     },
     "never": {
       "title": "Nie in einem Bericht",
@@ -7641,7 +7715,12 @@
       "removeItem": "{item} entfernen",
       "addItem": "{type} hinzufügen",
       "more": "Mehr",
-      "less": "Weniger"
+      "less": "Weniger",
+      "needs": "Nur bei {setting}: {value}",
+      "on": "An",
+      "off": "Aus",
+      "changed": "Geändert",
+      "invalid": "Ungültiger Wert"
     },
     "taskProgress": {
       "titleFailed": "{title} fehlgeschlagen",
@@ -9495,6 +9574,9 @@
       "stepPack": "Pack auf den Server spielen",
       "runningTitle": "Der Server läuft",
       "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt).",
+      "leftOutTitle": "Nicht auf den Server übernommen ({count})",
+      "leftOutKind": "Diese Art Mod gehört nicht auf einen Server.",
+      "leftOutClient": "Nur für den Spiel-Client gedacht.",
       "kilnHas": "Dieser Server hat Kiln {version}.",
       "kilnNone": "Dieser Server hat noch kein Kiln.",
       "kilnUnknown": "Welches Kiln dieser Server hat, ist nicht bekannt."
@@ -10854,6 +10936,14 @@
         "mod": "Es gehört zum Mod {mod}.",
         "models": "Modelle ohne Platz bisher: {models}."
       },
+      "program-room": {
+        "title": "Einige Zauber oder Buffs aus Mods bleiben möglicherweise wirkungslos",
+        "text": "Das Spiel hat Platz für {places} Effektprogramme. Kiln konnte die Liste nicht um die fehlenden {left} Einträge erweitern. Zauber und Buffs, die diese Programme benötigen, wirken in dieser Welt nicht.",
+        "mods": "Mods mit den meisten Einträgen – {mods}.",
+        "out": "Fehlende Programme je Mod – {out}.",
+        "unknown": "Unbekannte Mod ({programs})",
+        "more": "Weitere Mods (insgesamt {groups}) – {programs}"
+      },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
         "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
@@ -10952,6 +11042,7 @@
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
       "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "model-room": "Beende das Spiel und starte es neu: Der Block ist dann wieder leer.\nEs kann helfen, weniger verschiedene Reittiere, Kreaturen und Bauteile gleichzeitig um dich zu haben.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Modelle.\nFehlen weiter Modelle, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "program-room": "Steht in kiln/config/content.json \"expandedRoom\": false, ändere es auf true.\nAktualisiere Kiln und deine Mods und starte das Spiel neu.\nWirken Zauber oder Buffs dann immer noch nicht, sende einen Supportbericht aus Kiln, damit wir den Grund sehen.",
       "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
@@ -11498,7 +11589,8 @@
       "whatsNew": "Was ist neu"
     },
     "last": {
-      "kicker": "Zuletzt gespielt",
+      "line": "Zuletzt gespielt: {world} - {date}",
+      "lineShort": "Zuletzt gespielt: {world}",
       "world": "Weltplatz {n}",
       "played": "Gespielt: {ago}",
       "joined": "Beigetreten: {ago}",

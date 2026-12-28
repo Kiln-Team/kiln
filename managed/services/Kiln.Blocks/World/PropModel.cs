@@ -144,6 +144,11 @@ public record PropBlock : IBlock, ITweakable
     public bool Provides { get; init; }
     /// <summary>What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects. Furniture has its kind's; this changes what it says.</summary>
     public PartRef<InteractBlock>? OnInteract { get; init; }
+    /// <summary>Places on it where text stands that players or your mod write while the game runs, flat on its surface: a
+    /// sign's board, a chest's label, a grave's lines (<see cref="TextPlace"/>). Kiln keeps the texts with the world and shows
+    /// them to every player with Kiln 1.0. <see cref="InteractBlock.Write"/> lets players type; <see cref="PlacedTexts"/> is
+    /// the same from code. Since 1.0.</summary>
+    public IReadOnlyList<TextPlace>? Texts { get; init; }
     /// <summary>A client-side effect on the placed object. On a timed station the light ignores the crafting
     /// toggle. Use a lamp or torch for a steady glow. For an effect that plays only while crafting, set
     /// <see cref="RunningBlock.Vfx"/> instead. A station has one effect slot shared by <see cref="Light"/>,
@@ -176,7 +181,7 @@ public sealed record StationBlock : PropBlock
     /// must place a visible model. Null chooses a drying rack with <see cref="Processing"/>, otherwise a workbench.</summary>
     public StationKind? Kind { get; init; }
     /// <summary>A workshop of its own, which is what decides which recipes it runs. Null: yes when it works on its own and has <see cref="Processing"/> or <see cref="Recipes"/>. False: it shares its kind's,
-    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one, but the server doesn't check a player's craft against a bench's workshop: only its menu changes.</summary>
+    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one: the server takes only crafts whose recipe has the bench's workshop.</summary>
     public bool? OwnWorkshop { get; init; }
     /// <summary>The menu it opens. Null: its kind's.</summary>
     public PartRef<MenuBlock>? Menu { get; init; }

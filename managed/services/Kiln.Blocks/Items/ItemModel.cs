@@ -30,12 +30,13 @@ public sealed class PartRef<T> where T : class, IBlock
 /// <summary>What an item looks like. Empty: its starter's look.</summary>
 public sealed record VisualBlock : IBlock
 {
-    /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
+    /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.
+    /// Since 1.0 a glider that is like another glider also has that glider's wing.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
     /// <remarks>A consumable (a potion, food) has no held model: with a GUID here and a <see cref="Carry"/> this model is also what a player holds
     /// in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone shows on
-    /// the ground only.</remarks>
+    /// the ground only. So does a glider's: its wing is <see cref="Animated"/>.</remarks>
     [ClientsModWhen(WornLook.OwnModel)]
     public string? Model { get; init; }
     /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
@@ -51,10 +52,10 @@ public sealed record VisualBlock : IBlock
     public ItemRef? Dropped { get; init; }
     /// <summary><c>#rrggbb</c>: the colour of the parts the game lets you tint. A client check: nothing here draws it.</summary>
     public string? Tint { get; init; }
-    /// <summary>A VFX on the held model or a placed prop or station. Since 1.0 the model follows its starter's hand or arm.
+    /// <summary>A VFX on the held model or a placed prop or station. Since 0.2.0-dev.33.42 the model follows its starter's hand or arm.
     /// Both daggers carry the effect unless <see cref="VfxRef.Slot"/> selects the left or right hand. Set <see cref="VfxRef.Offset"/>
     /// to zero for the origin, or omit it to keep the template's offset (0.8 m along local Y on a rigid item).
-    /// Since 1.0 each lit model takes the effect's tint, size and named parameters. For worn armor use <c>look.vfx</c>.
+    /// Since 0.2.0-dev.33.42 each lit model takes the effect's tint, size and named parameters. For worn armor use <c>look.vfx</c>.
     /// Armor loads without this held effect and warns once. On timed stations this ignores
     /// the crafting toggle. Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
@@ -63,6 +64,8 @@ public sealed record VisualBlock : IBlock
     /// <para>On an item for the hand (capability <c>blocks.animated_held</c>): the item holds it in the hand its class is held in, with <see cref="Vfx"/> on it;
     /// <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
     /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look.</para>
+    /// <para>On a glider (since 1.0, the same capability): its wing. Leave <see cref="AnimatedModel.Graph"/> out and the wing moves as the game's first glider does; the
+    /// model is then made on that glider's skeleton. Where the model is not cooked the game's wing shows.</para>
     /// <para>On a <see cref="ContainerBlock"/> or a <see cref="DoorBlock"/> (capability <c>blocks.animated_furniture</c>): its lid opens or it swings, when the game
     /// opens it. The graph is a <c>graph</c> step with <c>furniture</c>; <see cref="Model"/> is only the picture of the item and the ghost while it is placed. Where
     /// the model and the graph do not go together it looks and moves as the game's chest or door it starts from, and the log says why. Other placed things refuse it.</para></summary>
@@ -70,14 +73,14 @@ public sealed record VisualBlock : IBlock
     public AnimatedModel? Animated { get; init; }
 }
 
-/// <summary>A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
+/// <summary>A model that moves, for the hand, a glider's wing, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
 /// it (the cook derives the GUID from the mod and that name). Daggers are held in both hands: <see cref="LeftModel"/> and <see cref="LeftGraph"/> are the left one's.</summary>
 public sealed record AnimatedModel
 {
     /// <summary>The skinned model: a GUID, or the name of its <c>model</c> step.</summary>
     [ClientsModWhen(".")]
     public string? Model { get; init; }
-    /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step.</summary>
+    /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step. A glider's wing can leave it out: it then moves as the game's first glider.</summary>
     [ClientsModWhen(".")]
     public string? Graph { get; init; }
     /// <summary>Daggers only: the left hand's model. Null: the left hand holds <see cref="Model"/> too.</summary>
@@ -191,6 +194,10 @@ public sealed record WeaponBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name, so saves keep it.</summary>
     public string? Was { get; init; }
+    /// <summary>The class the item is for: Warrior, Mage or Ranger. The game shows it, and mods read it with <see cref="Items.ClassOf"/>. It changes no number and stops nobody from
+    /// using the item. Null: the class of the game item this one is made from. <see cref="Kiln.ItemClass.None"/>: no class. Since 1.0.</summary>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
     /// <summary>What its attack slots play: its own motions, timing and chains, slot by slot. Null: its class's (docs/kiln/modding/item-blocks.md, "Moves").</summary>
     [RequiresCapability("blocks.weapon_moves")]
     public WeaponMoves? Moves { get; init; }
@@ -336,6 +343,9 @@ public sealed record WandBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <inheritdoc cref="WeaponBlock.ItemClass"/>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]
@@ -426,6 +436,9 @@ public sealed record ArmorBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <inheritdoc cref="WeaponBlock.ItemClass"/>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]
@@ -483,7 +496,11 @@ public sealed record ArmorSlot : IBlock, IPremade
     public static readonly ArmorSlot Feet = new() { Key = "feet", Starter = "Armor_T0_Fur_Boots" };
     /// <summary>The ring slot.</summary>
     public static readonly ArmorSlot Ring = new() { Key = "ring", Starter = "Ring_T1_Ring_of_Health", ClearConfigs = ["0x9d74c0c0", "0xc24ecbbb"] };
-    internal static readonly ArmorSlot[] All = [Head, Chest, Arms, Legs, Feet, Ring];
+    /// <summary>The cloak slot, on the back beside the chest piece. The game has none: Kiln adds one for every player as soon as a
+    /// mod has a cloak (<c>Visuals.AddCloakSlot</c>), and Kiln gives the wearer its stats, its <c>OnHitTaken</c> and its unlocked
+    /// perks. The piece needs a look: a <see cref="WornLook"/> on <see cref="ArmorBlock.Look"/>. Since 1.0.</summary>
+    public static readonly ArmorSlot Cloak = new() { Key = "cloak", Starter = "Ring_T1_Ring_of_Health", ClearConfigs = ["0x9d74c0c0", "0xc24ecbbb"] };
+    internal static readonly ArmorSlot[] All = [Head, Chest, Arms, Legs, Feet, Ring, Cloak];
 
     /// <summary>How JSON names a premade.</summary>
     public string Key { get; init; } = "";
@@ -527,6 +544,8 @@ public sealed record ArmorSet : IBlock, IPremade
     public ArmorLook? Legs { get; init; }
     /// <summary>The look for the feet slot: a <see cref="VisualBlock"/> or a <see cref="WornLook"/>. Null: none.</summary>
     public ArmorLook? Feet { get; init; }
+    /// <summary>The look for the cloak slot: a <see cref="WornLook"/>. Null: none. Since 1.0.</summary>
+    public ArmorLook? Cloak { get; init; }
 }
 
 /// <summary>A stat a piece of gear adds while it is worn or held: one of the item configs the game's equipment program turns into the
@@ -862,7 +881,7 @@ public sealed record AmmoBlock
 /// at a game station. Alone it needs <see cref="Output"/>.</summary>
 public sealed record RecipeBlock : IBlock
 {
-    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
+    /// <summary><see cref="Stations.Hand"/>, <see cref="Stations.GemForge"/> (since 1.0), a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
     public StationRef Station { get; init; } = Stations.Hand;
     /// <summary>How many one craft gives.</summary>
     public int Makes { get; init; } = 1;
@@ -908,10 +927,14 @@ public static partial class Stations
 {
     /// <summary>The player's own crafting menu.</summary>
     public const string Hand = "hand";
+    /// <summary>The game's Gem Forges, all of them: those in the world, the ones players place, both sizes. The game has no recipes there; a mod's
+    /// are in one crafting menu of their own that the forge's screen offers ("Craft"), for every mod together. The forge's own four actions stay
+    /// as they are. Since 1.0.</summary>
+    public const string GemForge = "gem-forge";
 }
 
-/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
-/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
+/// <summary>Where a recipe is crafted: <c>"hand"</c>, <c>"gem-forge"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
+/// <param name="Value">The place as written: <c>"hand"</c>, <c>"gem-forge"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
 [JsonConverter(typeof(StationRefConverter))]
 public readonly record struct StationRef(string Value)
 {

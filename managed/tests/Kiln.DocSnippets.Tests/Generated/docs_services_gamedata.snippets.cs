@@ -30,7 +30,7 @@ namespace DocSnippets.docs_services_gamedata_2
     {
         public async Task Run()
         {
-#line 574 "docs/kiln/services/gamedata.md"
+#line 577 "docs/kiln/services/gamedata.md"
 
 
 if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
@@ -46,7 +46,7 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
             new GameDataEventCopy
             {
                 Event = "RootMotionScaleModifierEvent",
-                From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                From = "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut",
                 Time = TimeSpan.FromSeconds(0.2),
                 Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 },
             },

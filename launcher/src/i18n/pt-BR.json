@@ -3858,6 +3858,7 @@
       },
       "clientOnly": "Só cliente",
       "cantGo": "Não pode ir para {server}",
+      "leftOutTitle": "Deixados de fora de {server} ({count})",
       "alreadyThere": "Já está em {server}",
       "adminStays": "O Kiln.Admin fica",
       "adminWhy": "O Kiln.Admin faz parte do Kiln: ele roda as páginas ao vivo do launcher (jogadores, console, configurações) e as atualizações do Kiln neste servidor, e vem e vai com o Kiln.",
@@ -3896,7 +3897,11 @@
         "addNamed": "Adicionar {name} a {server}",
         "onServer": "No servidor",
         "otherVersion": "No servidor: {version}",
-        "notNeeded": "Não é necessário em um servidor"
+        "notNeeded": "Não é necessário em um servidor",
+        "leftOutTitle": "Não podem ir para um servidor ({count})",
+        "whyPlugin": "DLL de plugin do Kiln: não é colocada em servidores por aqui.",
+        "whyXhl": "Complemento XHL: precisa de ativação de perfil, não de sincronização do servidor.",
+        "whyOther": "Esse tipo de mod não é colocado em servidores."
       },
       "menu": {
         "on": "Ativar",
@@ -4150,6 +4155,8 @@
       "installCount": "Instalar ({count})",
       "stopInstall": "Parar, instalar, iniciar de novo",
       "leftOut": "Deixados de fora e notas ({count})",
+      "leftOutTitle": "Deixados de fora ({count})",
+      "notesFold": "Notas ({count})",
       "added": "Adicionados a {name}: {mods}",
       "addedHot": "Carregados no servidor em execução.",
       "addedRestart": "Eles carregam no próximo início: reinicie o servidor para carregá-los agora.",
@@ -4362,6 +4369,13 @@
       "noBundle": "Para reparar, é preciso ter um runtime do Kiln para servidores na página Runtime.",
       "repair": "Reparar"
     },
+    "pendingMaterials": {
+      "title": "Reinício necessário",
+      "body": {
+        "one": "{count} novo material (de {mods}) aguarda a próxima inicialização. Até lá, jogadores com esses mods podem não conseguir entrar.",
+        "other": "{count} novos materiais (de {mods}) aguardam a próxima inicialização. Até lá, jogadores com esses mods podem não conseguir entrar."
+      }
+    },
     "recent": {
       "title": "Recentes",
       "hint": "O que este launcher fez em qualquer servidor, do mais novo ao mais antigo",
@@ -4453,6 +4467,60 @@
       "noClipboard": "Não há área de transferência aqui.",
       "copyFailed": "Não foi possível copiar",
       "openFailed": "Não foi possível abrir a pasta"
+    },
+    "join": {
+      "title": "Entrar em",
+      "kind": {
+        "this-pc": "Este PC",
+        "network": "Rede doméstica",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Porta (UDP)",
+      "copyAddress": "Copiar {address}",
+      "copyPort": "Copiar a porta {port}",
+      "copied": "Endereço copiado",
+      "portCopied": "Porta copiada",
+      "how": "No jogo: \"Join > Dedicated server > Search by IPv4\", depois um destes endereços e a porta.",
+      "stopped": "O servidor responde ali quando está em execução.",
+      "only": "O servidor escuta apenas em {address}, conforme enshrouded_server.json.",
+      "outside": "Amigos fora da sua casa precisam do seu endereço público (seu roteador mostra) e da porta UDP {port} encaminhada para este PC.",
+      "outsidePublic": "Amigos fora da sua casa usam o endereço da internet; a porta UDP {port} precisa estar aberta no firewall deste PC.",
+      "unread": "Não foi possível ler os endereços para entrar: {reason}"
+    },
+    "duplicate": {
+      "menu": "Duplicar…",
+      "title": "Duplicar {name}",
+      "action": "Duplicar",
+      "copyName": "{name} (cópia)",
+      "intro": "Cria um segundo servidor com os mesmos arquivos do jogo, Kiln, mods e configurações, para fazer testes. Ele tem pasta, porta, identificadores e senhas próprios; logins, tokens e chaves não são copiados.",
+      "folderHint": "Uma pasta nova ou vazia.",
+      "portTaken": "{name} usa esta porta. Escolha outra.",
+      "world": "Com uma cópia do mundo",
+      "worldHint": "Desativado: a cópia começa com um mundo novo. Ativado: ela recebe o mundo como está agora; a partir daí, os dois mundos seguem separados.",
+      "worldRunning": "O servidor está em execução, então a cópia recebe o mundo do último salvamento. O servidor continua em execução.",
+      "noWorld": "Este servidor ainda não tem um mundo.",
+      "size": "A cópia tem {size}.",
+      "sizeFree": "A cópia tem {size}; há {free} livres lá.",
+      "sizeTight": "A cópia tem {size} e há apenas {free} livres lá. Ela só cabe se o disco puder compartilhar arquivos entre os dois servidores (btrfs, XFS); o Kiln verifica antes de copiar.",
+      "cant": "Não é possível duplicar este servidor",
+      "flowTitle": "Duplicando como {name}",
+      "step": "Copiar os arquivos do jogo, o Kiln, os mods e as configurações",
+      "stepWorld": "Copiar os arquivos do jogo, o Kiln, os mods, as configurações e o mundo",
+      "done": "{name} está pronto",
+      "what": "Duplicação",
+      "recent": "Duplicado em {time}.",
+      "word": "Duplicando",
+      "busy": "{name} está sendo duplicado",
+      "keepsGoing": "Você pode fechar isto e a cópia continua: Duplicar abre de novo.",
+      "cancel": "Cancelar",
+      "nothingLeft": "Não sobrou nada da cópia, e {name} está como antes.",
+      "shared": "O disco compartilha os arquivos inalterados entre os dois servidores, então a cópia quase não ocupa espaço.",
+      "passwords": "Os grupos de jogadores têm senhas novas: veja nas configurações da cópia.",
+      "leftOut": {
+        "one": "{count} dado de acesso não foi copiado",
+        "other": "{count} dados de acesso não foram copiados"
+      }
     },
     "control": {
       "copyAddress": "Copiar o endereço",
@@ -4670,7 +4738,8 @@
         "replaces": "Substitui o que está no servidor",
         "kind": "Mod {kind}",
         "dockerNote": "A imagem copia a pasta de mods para o servidor a cada início. O launcher muda essa pasta, então uma mudança fica.",
-        "kilnctlNote": "As mudanças vão para a pasta do servidor no host dele."
+        "kilnctlNote": "As mudanças vão para a pasta do servidor no host dele.",
+        "leftOutTitle": "Deixados de fora ({count})"
       },
       "backups": {
         "title": "Backups",
@@ -5059,6 +5128,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: falta {mods}.",
       "refusedNeeds": "{server}: ele precisa de mods que você não tem.",
+      "refusedOff": "Mods desativados após erros durante o jogo: {mods}. Reinicie o jogo e entre de novo. Os erros estão no kiln.log.",
       "changeFailed": "{what} falhou",
       "runtime": "Runtime",
       "noReason": "Parou sem dar motivo.",
@@ -5597,7 +5667,8 @@
         "dlssBalancedScale": "Escala de renderização DLSS, Equilibrado",
         "dlssPerformanceScale": "Escala de renderização DLSS, Desempenho",
         "dlssUltraPerformanceScale": "Escala de renderização DLSS, Ultra Desempenho",
-        "readout": "Painel de desempenho"
+        "readout": "Painel de desempenho",
+        "subsurface": "Luz sob a pele"
       },
       "upscaler": {
         "title": "Por trás do FSR 3 do jogo",
@@ -5687,7 +5758,8 @@
         "dlssBalancedScale": "Com DLSS \"perMode\": a escala do DLSS Equilibrado (padrão: a do próprio DLSS)",
         "dlssPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Desempenho (padrão: a do próprio DLSS)",
         "dlssUltraPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Ultra Desempenho (padrão: a do próprio DLSS)",
-        "readout": "Um pequeno painel em um canto do jogo: quadros renderizados e exibidos por segundo, tempo de quadro, o upscaler, seu modo, tamanhos de renderização e saída e a predefinição DLSS"
+        "readout": "Um pequeno painel em um canto do jogo: quadros renderizados e exibidos por segundo, tempo de quadro, o upscaler, seu modo, tamanhos de renderização e saída e a predefinição DLSS",
+        "subsurface": "A pele e outros materiais macios ganham transições mais suaves entre luz e sombra. A luz atravessa partes finas, como as orelhas. Só para mods que usam esse efeito. Vale a partir da próxima inicialização."
       }
     },
     "upscalers": {
@@ -5855,7 +5927,7 @@
     "usage": {
       "send": "Enviar quais recursos do Kiln estão no código dos meus mods",
       "sendHint": "Depois de um jogo, o frostdev.io recebe os nomes dos recursos do próprio Kiln encontrados no código dos seus mods, e sua versão do Kiln.",
-      "sendMore": "O launcher cria o resumo neste PC, depois que o jogo fecha, a partir dos arquivos de estado do Kiln e dos arquivos dos seus mods. Ele diz quais hooks, funções do jogo e registros do próprio Kiln estão no código dos seus mods, quantos dos seus mods têm cada um (3 quer dizer três ou mais) e sua versão do Kiln. Não diz o que rodou no jogo. Não nomeia seus mods e deixa de fora qualquer nome inventado por um mod. Não leva conta, nenhum ID seu ou do seu PC, nem nome de jogo, servidor, mundo ou personagem. O frostdev.io soma os números a totais diários e não guarda nem o resumo nem seu endereço de rede. Nada é enviado para um servidor dedicado, ou quando você inicia o jogo sem o launcher. Desativado: nada é criado nem enviado, e o último resumo guardado neste PC é excluído.",
+      "sendMore": "O launcher cria o resumo neste PC, depois que o jogo fecha, a partir dos arquivos de estado do Kiln e dos arquivos dos seus mods. Ele diz quais hooks, funções do jogo, registros, eventos e áreas da API do próprio Kiln estão no código dos seus mods, quantos dos seus mods têm cada um (3 quer dizer três ou mais) e sua versão do Kiln. Não diz o que rodou no jogo. Não nomeia seus mods e deixa de fora qualquer nome inventado por um mod. Não leva conta, nenhum ID seu ou do seu PC, nem nome de jogo, servidor, mundo ou personagem. O frostdev.io soma os números a totais diários e não guarda nem o resumo nem seu endereço de rede. Nada é enviado para um servidor dedicado, ou quando você inicia o jogo sem o launcher. Desativado: nada é criado nem enviado, e o último resumo guardado neste PC é excluído.",
       "last": "O que foi enviado por último",
       "lastHint": "O texto do último resumo, guardado neste PC. Desativar o envio exclui esse texto.",
       "lastNone": "Nada foi enviado ainda.",
@@ -6453,7 +6525,8 @@
     "backUp": "Fazer backup",
     "note": "Nota",
     "optional": "Opcional.",
-    "notePlaceholder": "antes do chefe"
+    "notePlaceholder": "antes do chefe",
+    "contents": "Neste backup: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "O loader próprio do ShroudForge está instalado",
@@ -6581,7 +6654,8 @@
       "optiscaler-log": "O log do OptiScaler",
       "shroudforge-log": "Mensagens de inicialização do log do cliente ShroudForge",
       "mod-log": "O log de outro mod",
-      "mod-data-log": "O log do próprio mod, da pasta de dados dele"
+      "mod-data-log": "O log do próprio mod, da pasta de dados dele",
+      "kiln-prev-log": "O log do Kiln da sessão anterior"
     },
     "never": {
       "title": "Nunca vai num relatório",
@@ -7641,7 +7715,12 @@
       "removeItem": "Remover {item}",
       "addItem": "Adicionar {type}",
       "more": "Mais",
-      "less": "Menos"
+      "less": "Menos",
+      "needs": "Só com {setting}: {value}",
+      "on": "Ativado",
+      "off": "Desativado",
+      "changed": "Alterado",
+      "invalid": "Valor inválido"
     },
     "taskProgress": {
       "titleFailed": "{title} falhou",
@@ -9495,6 +9574,9 @@
       "stepPack": "Instalando o pacote no servidor",
       "runningTitle": "O servidor está rodando",
       "running": "Ele para para a instalação e inicia de novo depois (você é perguntado antes).",
+      "leftOutTitle": "Deixados de fora do servidor ({count})",
+      "leftOutKind": "Esse tipo de mod não vai para um servidor.",
+      "leftOutClient": "Feito só para o cliente do jogo.",
       "kilnHas": "Este servidor tem o Kiln {version}.",
       "kilnNone": "Este servidor ainda não tem o Kiln.",
       "kilnUnknown": "Não se sabe qual versão do Kiln este servidor tem."
@@ -10854,6 +10936,14 @@
         "mod": "Ele é do mod {mod}.",
         "models": "Modelos sem espaço até agora: {models}."
       },
+      "program-room": {
+        "title": "Alguns feitiços ou bônus de mods podem ficar sem efeito",
+        "text": "O jogo tem espaço para {places} programas de efeitos. O Kiln não conseguiu ampliar a lista. O número de programas de mods que ficaram de fora foi {left}. Os feitiços e bônus que dependem desses programas não funcionam nesse mundo.",
+        "mods": "Mods que ocupam mais espaço na lista — {mods}.",
+        "out": "Programas que ficaram de fora por mod — {out}.",
+        "unknown": "Mod desconhecido ({programs})",
+        "more": "Outros mods ({groups} no total) — {programs}"
+      },
       "effect-textures": {
         "title": "Efeitos invisíveis: não há espaço para as texturas",
         "text": "O jogo guarda as texturas de todos os efeitos em um único bloco de memória de vídeo, e nem todas couberam. Alguns efeitos, do jogo ou de um mod, ficam invisíveis.",
@@ -10952,6 +11042,7 @@
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
       "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, atualize o Kiln e seus mods e inicie de novo. Se continuar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "model-room": "Feche o jogo e abra de novo: o bloco começa vazio.\nPode ajudar ter menos montarias, criaturas e peças de construção diferentes por perto ao mesmo tempo.\nAtualize seus mods: uma versão mais nova pode usar modelos menores.\nSe os modelos continuarem faltando, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
+      "program-room": "Se kiln/config/content.json tiver \"expandedRoom\": false, mude para true.\nAtualize o Kiln e seus mods e abra o jogo de novo.\nSe feitiços ou bônus continuarem sem fazer nada, envie um relatório de suporte pelo Kiln para vermos o motivo.",
       "effect-textures": "Feche o jogo e abra de novo. O que não coube é carregado outra vez.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
@@ -11498,7 +11589,8 @@
       "whatsNew": "Novidades"
     },
     "last": {
-      "kicker": "Jogado por último",
+      "line": "Jogado por último: {world} - {date}",
+      "lineShort": "Jogado por último: {world}",
       "world": "Slot de mundo {n}",
       "played": "Jogado: {ago}",
       "joined": "Entrou: {ago}",

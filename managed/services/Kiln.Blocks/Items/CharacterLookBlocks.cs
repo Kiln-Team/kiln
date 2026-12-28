@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Character looks as blocks (char-3-looks, experimental KILNX037; character editor PROPOSAL 3.2, 3.4, 3.5): a mod's named
+// Character looks as blocks (char-3-looks; character editor PROPOSAL 3.2, 3.4, 3.5): a mod's named
 // colours (CharacterColorBlock) and presets (CharacterPresetBlock). Nothing reaches the game's data: each block is checked and
 // lowered into Kiln's look layer (ModLooks, Kiln.Visuals) when the mod's blocks commit. CharacterCatalog lists them after the
 // game's entries, Appearance keeps them in the look overlay (the game's bytes take each one's vanilla Base) and draws them for
@@ -17,9 +17,8 @@ namespace Kiln;
 
 /// <summary>A look a preset or a hairstyle names: one of the game's ("Preset 07", "Hair Colour 12", "Pony Bun",
 /// "VC_Hair_04_01_pixie") or a mod's block (a handle, its block name, or <c>"other-mod:name"</c>). In JSON a string.
-/// Since 0.2.0-dev.33.</summary>
+/// Since 0.2.0-dev.33.18.</summary>
 /// <param name="Value">The name as written.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(LookRefConverter))]
 public readonly record struct LookRef(string Value)
 {
@@ -83,13 +82,12 @@ internal sealed class LookUnlockConverter : JsonConverter<LookUnlock>
 /// its own, clients draw it with the gradient of <see cref="Base"/>. The game's bytes keep
 /// <see cref="Base"/> (the game's colour of the kind closest to it when none is named): what players without Kiln see, and
 /// what stays when the mod is removed. In <c>blocks/*.json</c> under
-/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33.18 (experimental).
+/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33.18.
 /// <code>
 /// var ember = Blocks.Define("ember", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 /// Blocks.Define("ash-blond", new CharacterColorBlock { Name = "Ash Blond", Kind = CharacterColorKind.Hair, Color = "#d8c8a0", Tips = "#f2ead6" });
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [BlockClients(ClientsLevel.None)]
 public sealed record CharacterColorBlock : IBlock
 {
@@ -127,8 +125,7 @@ public sealed record CharacterColorBlock : IBlock
 /// the game's bytes keep that preset (and the game's own looks the preset names), so players without Kiln, and the game
 /// itself, draw the Base. <c>Appearance.Set(character, CharacterLook.FromPreset(handle))</c> applies it; pickers list it
 /// (<see cref="CharacterCatalog.Presets"/>), server character profiles name it by block name. In <c>blocks/*.json</c> under
-/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33.18
-/// (experimental).
+/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33.18.
 /// <code>
 /// Blocks.Define("tiefling", new CharacterPresetBlock
 /// {
@@ -138,7 +135,6 @@ public sealed record CharacterColorBlock : IBlock
 /// });
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [BlockClients(ClientsLevel.None)]
 public sealed record CharacterPresetBlock : IBlock
 {
@@ -193,15 +189,22 @@ public sealed record CharacterPresetBlock : IBlock
     /// <summary>Parts in mods' places, by place: the place (a <see cref="BodyPlaceBlock"/> of this mod by its name, or
     /// <c>mod-id:name</c>) and the part's block (a <see cref="BodyPartBlock"/> with a <see cref="BodyPartBlock.Place"/>, of
     /// this mod by its name, or <c>mod-id:name</c>). A preset clears every place it doesn't name. Since 0.2.0-dev.33.34
-    /// (experimental), not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    ///, not yet seen in a real game.</summary>
     public IReadOnlyDictionary<BodyPlaceRef, string> Places { get; init; } = new Dictionary<BodyPlaceRef, string>();
 
     /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left
     /// out with an error). Shown where the mod's files are (a client with the mod); null: none.</summary>
     public string? Preview { get; init; }
 
-    /// <summary>Who may pick it in Kiln's pickers (null: anyone). Mods always may.</summary>
+    /// <summary>True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's, and
+    /// picking it is like picking one of them. False (the default): only pickers mods make offer it. Players see it with Kiln
+    /// on a client where <c>CharacterEditor.PresetTilesAvailable</c> is true; <see cref="Preview"/> is its picture (2 wide to
+    /// 3 high, 512x768 is best), without one <see cref="Base"/>'s with the <see cref="Name"/> on it. One that
+    /// <see cref="Unlock"/> doesn't allow is drawn locked. Not yet seen in a running game. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public bool InCreator { get; init; }
+
+    /// <summary>Who may pick it in Kiln's pickers and as a tile (<see cref="InCreator"/>; null: anyone). Mods always may. The
+    /// creator has no character to ask about yet: there every rule but <c>"always"</c> locks the tile.</summary>
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
 
@@ -354,10 +357,11 @@ internal static partial class Compiler
             ["preview"] = p.Preview,
             ["unlock"] = unlock.DisplayName,
         };
+        if (p.InCreator) low.Json["characterPreset"]!["inCreator"] = true;
         if (places.Count > 0)
             low.Json["characterPreset"]!["places"] = new JsonObject(places.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
         var entry = new ModPreset(ctx.Mod.Id, name, handle.Id, p.Name, string.IsNullOrWhiteSpace(p.Group) ? null : p.Group.Trim(), basePreset.Id,
-            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly() };
+            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly(), InCreator = p.InCreator };
         low.AfterCommit(() => ModLooks.Register(entry));
         return handle;
     }

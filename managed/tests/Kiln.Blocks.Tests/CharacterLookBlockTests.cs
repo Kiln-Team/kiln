@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Character look blocks (char-3-looks, KILNX037): characterColors and characterPresets in code and blocks/*.json, hair and
+// Character look blocks (char-3-looks): characterColors and characterPresets in code and blocks/*.json, hair and
 // beard colour lists, unlock rules and previews, lowered into Kiln.Visuals' look layer (ModLooks) when they commit, and the
 // race pack of mods/samples/CharacterLooks.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Xunit;
 
-#pragma warning disable KILNX037   // the character look API is experimental
 
 namespace Kiln.BlockTests;
 
@@ -221,6 +220,22 @@ public sealed class CharacterLookBlockTests : IDisposable
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "bad", new HairBlock
             { Name = "Bad", Look = new WornLook { Like = "VC_Hair_04_01_pixie" }, Colors = ["Skin 01"] }));
         Assert.Equal("colors[0]", e.Field);
+    }
+
+    // ---- a tile in the game's own creator ----
+
+    [Theory]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\"}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":false}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":true}", true)]
+    public void A_preset_asks_for_a_tile_only_when_it_says_so(string json, bool asks)
+    {
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "x", BlockJson.Parse<CharacterPresetBlock>(json));
+        Assert.Equal(asks, ModLooks.Preset(preset.Id)!.InCreator);
+        Assert.Equal(asks, ModLooks.AnyInCreator);
+        Assert.Equal(asks, CharacterCatalog.Presets[^1].InCreator);
+        Assert.Equal(asks ? "true" : null, mod.Lowered["x"]["characterPreset"]!["inCreator"]?.ToJsonString());
     }
 
     // ---- the sample ----

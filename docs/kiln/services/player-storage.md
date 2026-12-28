@@ -2,7 +2,7 @@
 
 Since 0.2.0-dev.30.7 (mod API 0.2.16), `Kiln.Items` lets a mod register a persistent storage for every player: a
 quiver, a spellbook, or an extra bag. Thanks to **Fuzen777** for
-[#128](https://github.com/frostdev-ops/kiln/issues/128).
+[#128](https://github.com/Kiln-Team/kiln/issues/128).
 
 A storage has real inventory pages, but is **not part of the player's backpack**. The game does not draw it, include it
 in crafting costs, or write it into the character save. Kiln saves its game-format item records separately, paired with
@@ -194,6 +194,14 @@ rebuilt nothing (a missing item definition) logs a warning once, leaves the reco
 registry to change, or for the character's next join. A held record blocks automatic return of its whole key.
 Unpaired fallback copies, locked documents and quarantine stay protected. Never give replacements for preserved
 records.
+
+Since 1.0 Kiln's shared [cosmetic glider slot](../modding/cosmetics.md#a-cosmetic-glider) uses
+`kiln:_e1.glider`, and its [cloak slot](../modding/cosmetics.md#a-cloak) `kiln:_e1.cloak`. The same return rules apply.
+Kiln keeps each registration through catalog changes and for 1,800 server steps after the last request goes away.
+Updating the list of allowed items leaves live ones in place. If no mod requests a slot on restart, its key is
+unregistered immediately. A 33.x server has neither slot. With automatic extra-slot returns it can return an eligible game
+glider, and a cloak if a mod there knows the item (else the record waits, parked). Older builds
+without that support cannot be relied on to do so.
 
 With Kiln removed, the copies remain in
 `kiln/data/characters` and `kiln/data/worlds`, but vanilla cannot use them. The launcher's offline return tool is a

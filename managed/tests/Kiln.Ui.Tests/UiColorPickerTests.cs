@@ -3,7 +3,6 @@
 // the pointer-to-colour mapping of the saturation/value square and the hue bar (clamped at and beyond their edges), and the
 // remembered hue and saturation of a grey or black pick; and the widget's keyboard and gamepad navigation (arrow keys and the
 // D-pad on the focused square and bar, claimed only while the pick can move, a focus ring, nothing allocated per frame).
-#pragma warning disable KILNX033 // the experimental D-pad keys under test
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -151,6 +150,7 @@ public sealed unsafe class UiColorPickerWidgetTests : IDisposable
         UiNative.ResetForTests();
         ref var t = ref FakeUi.FakeUiTable.Table->Base.Base.Base;
         t.SameLine = &SameLine;
+        t.InputText = &InputTextFn;
         ref var t3 = ref FakeUi.FakeUiTable.Table->Base;
         t3.SelectableEx = &SelectableEx;
         t3.GetItem = &GetItem;
@@ -178,6 +178,13 @@ public sealed unsafe class UiColorPickerWidgetTests : IDisposable
     }
 
     // the square is (100, 50) to (260, 210), the bar (270, 50) to (290, 210), a swatch 20 px
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte InputTextFn(NativeStr label, byte* buf, nuint cap, uint flags)
+    {
+        if (!_quiet) _label = label.ToString();
+        return 0;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void SameLine(float offset, float spacing) { }
 

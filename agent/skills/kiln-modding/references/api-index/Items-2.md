@@ -1,5 +1,20 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
+- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
+- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
+- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
+- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
+- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
+- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
+- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
+- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
+- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
+- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
+
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
@@ -199,6 +214,13 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Ref { get; init; } -> ItemInstanceRef` — The item entity as one particular item, with the stamp kiln.items gave it at the commit (a give: the item the game...
 - `Slot { get; init; } -> SlotId` — The slot that changed.
 
+## ItemClass `1.0.0` — The class the game names for an item: whose armour, weapon or ammunition it is (`ItemInfo.Class`).
+enum: None, Warrior, Mage, Ranger
+
+## ItemClassNames `1.0.0` — Names of `ItemClass` for players, and the way from a skill node's class.
+- `static DisplayName(this ItemClass itemClass) -> string` — The class as players read it, in English, never null or empty: "Warrior", "Mage", "Ranger", "None".
+- `static FromSkillNode(int classAlignment) -> ItemClass` — The item class of a skill node's class number (`SkillNode.ClassAlignment`, `ClientSkillNode.ClassAlignment`): the...
+
 ## ItemCosts `0.2.33` — Exact costs from a selected slot, with receipts (kiln.item_costs).
 - `static Arrival(EntityRef player, Guid requestId) -> ItemArrival` `0.2.74` — Whether what `ItemCosts.Give` gave `player` under `requestId` is in their bag: ask after a crash or a restart, once...
 - `static Check(ItemSelection selection, int amount, bool allowBreak = false) -> string?` — Whether `selection` could pay `amount` now (items for a stack, durability units for gear): null when it could; else...
@@ -219,9 +241,17 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Origin { get; } -> string` — The mod that asked ("kiln" outside mod code).
 - `Receipt { get; } -> CostReceipt` — The receipt.
 
+## ItemCount `1.0.0` — An item and how many of it.
+- `ItemCount()`
+- `ItemCount(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item.
+
 ## ItemInfo — An item definition from the server world's item registry.
 - `ItemInfo(ItemId Id, string Name, string? DisplayName, int MaxStack, ItemCategory Category, ItemRarity Rarity, bool IsGear, int LevelMin, int LevelMax, byte EquipSlot, uint Flags, Guid Guid)`
 - `Category { get; init; } -> ItemCategory` — The game's category of the item.
+- `Class { get; init; } -> ItemClass` `1.0.0` — The class the game names for the item: Warrior, Mage, Ranger or None, with what a mod or the server changed...
 - `DisplayName { get; init; } -> string?` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's English name or...
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `ItemInfo.DisplayName` comes from: `DisplayNameSource.Derived` when no source has a name for the item.
 - `EquipSlot { get; init; } -> byte` — The game's equipment slot type of the item.
@@ -251,6 +281,10 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Link { get; init; } -> int` — The inventory setup's link (0-15; an inventory nested in a Virtual link: the outer link); -1 when not placed.
 - `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
 
+## ItemMatches `1.0.0` — Tells whether an item is a certain one, by name or id.
+- `static Is(this ItemId item, string nameOrId) -> bool` — Whether this item is the one called `nameOrId`, on a server, a host and a joined client alike.
+- `static Is(this PlayerItem item, string nameOrId) -> bool` — Whether the item in a player's hand or slot is the one called `nameOrId`, as `ItemMatches.Is`.
+
 ## ItemMoveCause — How Kiln learned that a followed item moved (`ItemMovedEvent.Cause`).
 enum: Transaction, Transfer, Observed
 
@@ -273,12 +307,14 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static CheckedMovesAvailable { get; } -> bool` `0.2.28` — True when `Items.MoveChecked` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static CheckedTakesAvailable { get; } -> bool` `0.2.39` — True when `Items.TakeChecked` works here: kiln.items (capability `kiln.items`), and this runtime's kiln.items takes...
 - `static ChestMovesAvailable { get; } -> bool` `1.0.0` — Whether kiln.items accepts moves with both owners and a login.
+- `static ClassOf(ItemId item) -> ItemClass?` `1.0.0` — The class the game names for an item (`ItemInfo.Class`), on a joined client too, where `Items.Get` has no items.
 - `static ConfigWriteAvailable { get; } -> bool` `0.2.63` — True when the server can keep per-copy numeric impact configs.
 - `static ContainerName(EntityId entity) -> string?` — The name a player gave an object with the Rename button (a chest, a station), or null when it has none.
 - `const ContainerNameMaxBytes = 64 -> int` `0.2.13` — The most bytes of UTF-8 `Items.SetContainerName` takes: what the game's Rename field holds (64).
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
 - `static ContainerNamesAvailable { get; } -> bool` — True when `Items.ContainerName` can read names on this game build (capability `items.names`).
 - `static ContainerRenameAvailable { get; } -> bool` `0.2.13` — True when `Items.SetContainerName` can rename here now: capability `items.rename` (the game build's rename is...
+- `static ContentsEventsAvailable { get; } -> bool` `1.0.0` — True when `ContainerContentsEvent` can be posted here: kiln.items reads the game's inventory commit on this build...
 - `static DepositArea(EntityId player, DepositTarget target, DepositOptions? options = null) -> Task<AreaDepositResult>` `1.0.0` — Quick-stack the player's bags into matching chests in the same base, in one game transaction.
 - `static DepositAreaAvailable { get; } -> bool` `1.0.0` — Whether this runtime supports area deposits.
 - `static DepositTargets(EntityId player, DepositTarget target) -> IReadOnlyList<EntityId>` `1.0.0` — The storage chests that accept deposits in this base, in the order tried.
@@ -293,6 +329,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static EquipSet(EquipmentSetPlan plan, EquipOptions options = EquipOptions.None) -> Task<EquipmentSetResult>` `0.2.4` — Applies a plan of `Items.PlanSet`: the set it was made for, checked against the snapshot it holds (anything that...
 - `static FindInventories(InventoryKinds kinds = InventoryKinds.Containers) -> IReadOnlyList<EntityId>` — Entities with an initialized inventory of these kinds (one pass over the world's entities).
 - `static FindInventoryOwners(InventoryKinds kinds = InventoryKinds.Containers) -> IReadOnlyList<InventoryOwnerInfo>` `0.2.17` — The entities with an initialized inventory of these kinds, as `Items.FindInventories` finds them (the same flags...
+- `static FreshRewardsAvailable { get; } -> bool` `1.0.0` — True when `ItemsReceivedEvent.RewardId` can name a fresh reward here: received events are available and...
 - `static GearOf(ItemInstanceRef item) -> GearState?` `0.2.12` — One item's rarity, enhancements, level, durability and supported per-copy overrides in the server world.
 - `static GearOptionsAvailable { get; } -> bool` — This build supports `Gear.Unlocked` and `Gear.GemSlot` (capability `items.pide_options`; a give with them is...
 - `static GearReadAvailable { get; } -> bool` `0.2.12` — True when `Items.GearOf` can read (capability `items.gear.read`).
@@ -305,6 +342,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static GiveOrDrop(EntityId target, ItemId item, int count = 1, Gear? gear = null, GiveOptions options = GiveOptions.None) -> Task<GiveOrDropResult>` `0.2.56` — Gives `count` x `item` to `target` as `Items.Give` does; what does not fit (a full inventory) drops at the target's...
 - `static GiveRecipeResult(EntityId target, uint recipeId, int count = 1, GiveOptions options = GiveOptions.None) -> Task<ItemsResult>` — Creates the outputs of a recipe in `target`'s inventory through the game's own recipe result function, exactly as...
 - `static Held(EntityId player) -> ItemInstanceRef` — The item in `player`'s hand: what the running action uses, else the selected action-bar slot (as the game picks it).
+- `static IdsOf(string nameOrId) -> IReadOnlyList<ItemId>` `1.0.0` — Every item called `nameOrId`, on a server, a host and a joined client alike (where `Items.Lookup` finds nothing).
 - `static InPlaceEquipsAvailable { get; } -> bool` `0.2.51` — True when `Items.Equip` accepts `EquipOptions.InPlace` right now: `items.equip` is running and this runtime resolved...
 - `const InventoryKindsCapability = "items.inventory_kinds" -> string` `0.2.17` — The capability row of `Items.FindInventoryOwners`: the kiln.items.inventory_kinds table is here.
 - `static LocalExtraEquipment { get; } -> IReadOnlyList<ExtraEquipmentSlotView>` `0.2.58` — This game's own extra equipment slots in sheet order, including empty ones.
@@ -320,6 +358,8 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static MovesAvailable { get; } -> bool` — True when moves work right now (capability `items.move`, and the kiln_items program runs in the server world)...
 - `static MovesWithinAvailable { get; } -> bool` `0.2.39` — True when `Items.MoveWithin` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static MoveWithin(EntityId owner, InventorySlot expected, InventorySlot destination, int count, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` `0.2.39` — Moves `count` items from one slot of an owner's inventories to another slot of the same owner, as a player's drag...
+- `static NameOf(ItemId item) -> string` `1.0.0` — The item's internal name (`"Material_T1_Wood_Logs"`), on a joined client too: from the world's items, else the list...
+- `static OnContentsChanged(Guid template, Action<ContainerContentsEvent> handler) -> IDisposable` `1.0.0` — Calls `handler` when the contents of a container of one kind change: the event of `ContainerContentsEvent`, only for...
 - `static PerkWriteAvailable { get; } -> bool` `0.2.57` — True when gear reads, the server world's perk effects, the perk registry and item data are ready.
 - `static PickupMovesAvailable { get; } -> bool` `0.2.39` — True when `MoveOptions.AsPickup` works right now: moves work (`Items.MovesAvailable`) and this runtime's kiln.items...
 - `static PlanSet(EntityId player, EquipmentSet set) -> EquipmentSetPlanResult` `0.2.4` — Checks `set` against a snapshot of `player`'s inventory taken now and returns the plan: the game's equip and unequip...
@@ -381,7 +421,3 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Set(EntityId container, int units, bool dryRun = false) -> Task<FuelResult>` — Sets `container`'s water to `units` (clamped to 0..max).
 - `static SetAll(EntityId holder, int units, ItemId item = default(ItemId), bool dryRun = false) -> Task<FuelResult>` — Sets every water container in `holder`'s inventories to `units` (each clamped to its max), only those of `item` when...
 - `const UnitsPerCharge = 64 -> int` — Stock units per charge.
-
-## Items.PlayerStorages `0.2.16` — Every mod's player storages: what a player has (registered and parked) and the return of parked items.
-- `static Of(EntityId player) -> IReadOnlyList<PlayerStorageInfo>` — Every storage key of `player`: the registered ones (any state) and those whose items wait parked, sorted by key...
-- `static ReturnOrphans(EntityId player, string fullKey, OrphanTarget target) -> Task<MoveResult>` — Puts every parked item of storage `fullKey` back into the game: into `player`'s backpack (as far as there is room)...

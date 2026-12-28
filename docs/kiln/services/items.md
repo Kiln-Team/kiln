@@ -47,6 +47,7 @@ parking, travel and trust limits.
 For a visible slot on the Character tab, use [`Items.RegisterEquipmentSlot`](../modding/inventory.md#extra-equipment-slots).
 The server moves one item at a time and raises `ExtraEquipmentChangedEvent`. A game client reads its own
 copy with `Items.LocalExtraEquipment`. Extra slots share the storage budget and grant no automatic effects.
+Since 1.0 [`Visuals.SetSlotLook`](visuals.md#show-an-extra-slots-item-since-10) shows a slot's item on the player.
 
 ## Give straight into equipment (since 0.2.0-dev.30.6)
 
@@ -113,7 +114,7 @@ else Log.Info($"replaced {result.ReplacedCount} x {result.ReplacedItem}");
   bait (eternal ones included) follow the backpack-cell rules above in the kit's fake backpack.
 
 Changelog: added atomic give-and-equip into empty or occupied equipment slots, with replacement policies and dry-run;
-thanks to **Fuzen777** for [#126](https://github.com/frostdev-ops/kiln/issues/126).
+thanks to **Fuzen777** for [#126](https://github.com/Kiln-Team/kiln/issues/126).
 
 ## C#
 
@@ -203,6 +204,10 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `KilnItemsRequest.unlock` (1..5, 255 = all), `KILN_ITEMS_GEM_SLOT`. Lab: "all upgrades: perks 4/4, level 34 (asked 30 +
   4)", "the weapon has a gem slot". A save and a restart keep all of it (lab, three weapons in a chest, autosaved,
   restarted, read back): "level 6, perks 4/4, gem slot True", "level 4, perks 2/4", "level 2, perks 0/4".
+  Since 0.2.0-dev.33.41 each newly unlocked perk can raise the level past the type's maximum, even on a type with a
+  range. Earlier versions cut the increase off there. For example, gear with a single level of 11 and three unlocked
+  perks now starts at 14. A give leaves existing gear alone. The game still limits every new or loaded item to its
+  balancing table's item level cap (currently 55). Seen on a dedicated server, not yet seen in a real game with players.
 - `GiveRecipeResult(target, recipeId, count = 1, GiveOptions)` → `Task<ItemsResult>`: the game's recipe function (feature
   `items.recipe`, C flag `KILN_ITEMS_RECIPE`). Inputs are not taken and a station's requirements count as met. For tests and
   for mods that hand out what a recipe makes. `Notify`, `NoMerge`, `DryRun`. All outputs fit or nothing changes (`NoRoom`).
@@ -229,6 +234,15 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   registry.json), and the catalog is read again at each registry generation, so a live `Registry.Change` shows too (a tick or
   two after the change, when the registry's report moved on); a write the registry reports later within the same
   generation (another loader's, code over the registry's layer) shows within about 10 s.
+- **By name or id on every side** (since 1.0, any thread, never waits; also on a joined client, where `Get` and `Lookup` find
+  nothing): `item.Is("Armor_T0_Fur_Chest")` on an `ItemId` or a `PlayerItem` (and `seen.Is(...)` on a
+  [`SeenGear`](visuals.md#what-a-player-is-seen-in-since-10)) says whether it is that item. `Items.IdsOf(nameOrId)` gives every item
+  called so, and `Items.NameOf(id)` the internal name (`""` when Kiln knows none). A name is an id (`"0x45458b76"`, decimal), a Kiln id
+  (`"game:..."`, `"my-mod:frost_crown"`), the internal name, a mod's own name for its item, or the name players see: in English
+  everywhere, in the player's language on a game client. Capitals don't matter; the first kind that fits decides, and items that
+  share the name players see all match. A name is resolved once and again when the item list changes, so asking at every step is
+  fine. `Is` with a name no item has is one warning, once the items are read. Example:
+  [one piece, its own effect](../modding/worn-effects.md#one-piece-its-own-effect).
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then
@@ -306,6 +320,25 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 - Lab (`mods/tests/aim-effects-test`): 60,000 logs to a lab bot gave 9,997 (`Partial`) and dropped 50,003 as one
   pickup at its feet.
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
+
+## The class of an item (since Kiln 1.0)
+
+`ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
+`Items.ClassOf(id)` answers it on every side, so from an equipment event it is one line: `Items.ClassOf(new ItemId(e.Now.Id))`.
+`DisplayName()` gives the word to show.
+
+- **On a joined client** `ItemInfo` isn't there (`Items.Get` is null). `Items.ClassOf` reads the class from that game's own data, with
+  what the mods on that machine changed; a class only the server changed isn't in it. `null` says Kiln can't tell (yet): the data is
+  read in the first seconds after the start.
+- **`None` is not "for everybody".** The game names no class for its vanity pieces, gliders and weapons, for some shields and
+  for some armour sets. A mod that wants those too keeps a list of items, by id.
+- **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that
+  reads it.
+- A value the game adds later reads as `None`, as it does on a version of the game where Kiln doesn't find the field.
+- To set it: `ItemClass` on [a mod's own item](../modding/item-blocks.md#the-class-of-an-item-since-kiln-10), or `items.itemClass`
+  in the [registry](../modding/registries/items.md) for any item.
+- **Not a skill's numbers.** `SkillNode.ClassAlignment` counts from 0 for the warrior. `ItemClassNames.FromSkillNode` turns it into
+  an `ItemClass`.
 
 ## Water in containers (`Items.Fuel`)
 Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
@@ -572,7 +605,9 @@ Events.On<ItemsReceivedEvent>(e =>
   `Step`, and since 0.2.0-dev.32.11 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
   `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3211)), and since
   0.2.0-dev.32.12 `SourceOrigin` and `SourceMod` (who made a pickup's loose source entity;
-  [below](#who-made-a-pickups-source-since-020-dev3212)).
+  [below](#who-made-a-pickups-source-since-020-dev3212)), and since 1.0.0 `Fresh`, `RewardId`, `RewardSource` and
+  `RewardFromGround` (the items are a fresh reward from gathering, and which;
+  [Gathering](#gathering-who-gets-what-and-when-since-10)).
 - **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
   corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
   named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
@@ -600,7 +635,9 @@ Events.On<ItemsReceivedEvent>(e =>
   the v1 row, then `replaces`, `replaces_stamp`, `replaces_item`, `replaces_slot` (any other record size is refused). The
   72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. v3
   (0.2.0-dev.32.12): `listen_v3(owner, sizeof(KilnItemsReceivedV3), fn, user, &handle)`, 184-byte rows: the v2 row, then
-  `source_origin` (`KILN_RECEIVED_ORIGIN_*`), `source_owner`, `source_stamp`, `source_mod` (below). Evidence:
+  `source_origin` (`KILN_RECEIVED_ORIGIN_*`), `source_owner`, `source_stamp`, `source_mod` (below). v5 (1.0.0):
+  `listen_v5(owner, sizeof(KilnItemsReceivedV5), fn, user, &handle)`, 200-byte rows: the v3 row, then `reward`,
+  `reward_source` (`KILN_GATHER_*`) and `reward_flags`. Evidence:
   `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions,
   `received_logic_test.sh`), `move_test.cpp` mode `received` (the hook against the fake inventory world),
   `received_sigdb_test.py` (the five builds), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs` and `ReplaceTests.cs`.
@@ -642,6 +679,170 @@ Events.On<ItemsReceivedEvent>(e =>
   generation reuse, a world restart), `native/services/items/tests/received_test.cpp` (the v3 rows),
   `native/plugins/emf/tests/spawn_test.cpp` (EMF's `give_item`), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`. Not
   yet seen in a lab or a game.
+
+## Gathering: who gets what, and when (since 1.0)
+`Gathering.OnReward` calls your mod once for every fresh reward: after the game's own bonuses, before the items go into the bag
+or onto the ground. It says who did it, what it came from and where, and has the items in a list you can change: more, fewer,
+none, another item, one more. What is in the list when the last mod is done is what the game delivers, in its own way. Asked
+for in [496](https://github.com/Kiln-Team/kiln/issues/496).
+
+| What gives it (`Source`) | One reward is | Who (`Player`) | Already counted in | Goes to | No room in the bag | Afterwards, `ItemsReceivedEvent` |
+|---|---|---|---|---|---|---|
+| A crop, a wild plant, a berry bush picked by hand (`Plant`) | the plant | who picked it | what the plant's loot table rolled | the bag | the plant stays, nothing is given | `World`, `Fresh` |
+| A tree, trunk, rock or ore vein (`Node`) | one blow or blast per node. `Last` marks the felling blow. A fallen trunk pays separately | who struck or threw the bomb | the skill bonus for the blow | the ground or, for some nodes, the bag (`ToBag`) | a failed pickup leaves the drop. A direct grant can fail per piece | `Fresh`, plus `RewardFromGround` for whoever picks up a loose piece |
+| The ground, dug or blasted (`Terrain`) | one dig or blast | who dug | tool, skills, `terrainMaterials.blocksPerLoot` | the bag | the ground is dug and nothing is given | `Created`, `Fresh` |
+| A barrel, a crate, a pot and other things that break (`Breakable`) | one thing; a big one may pay piece by piece | who broke it, when a blow did | the thing's own roll | the ground | - | as for a tree |
+| Fruit that grew back on a plant (`Regrowth`) | one kind of fruit on one plant | nobody | nothing | the plant's own inventory | the plant keeps what fits, its own fruit first | picking it is a take out of the plant (`Inventory`), not `Fresh` |
+
+Use the event for the stage you need. `LootEvent` can stop a loot action. `Harvesting.Hit` can cause a normal node reward.
+
+- Change a catch in [`FishCaughtEvent`](fishing.md). Its items are `Fresh` afterwards with source `Fishing`.
+- For container rolls use [`Content.OnRoll`](content.md#changing-the-level-of-a-loot-roll). For enemy drops use
+  `EntityDropsEvent`. Taking items from the container or body is an inventory transfer.
+- Catches, container loot, crafting, quests, refunds and loose items placed by the world skip `OnReward`.
+
+Picking up a log never runs `OnReward` again. `ItemPickingUpEvent.Amount` is read-only because a partial grant can consume the
+whole drop. Check `ItemsReceivedEvent.Count` for the amount actually received, including when it joins an existing stack.
+
+This example assumes your mod has registered the `double-wheat` perk in `green-thumb:farming`. The tick refreshes the perk
+cache about once a second, so a player who just joined or changed skills may have to wait that long for double wheat.
+
+```csharp
+using System.Collections.Concurrent;
+
+public sealed class GreenThumb : Mod
+{
+    private readonly ConcurrentDictionary<EntityId, bool> _farmers = new();
+
+    public override void OnLoad()
+    {
+        if (!Gathering.Available) return;       // Capabilities.Why("items.gathering") says why
+        Context.Tick.Pre += (in TickInfo tick) =>
+        {
+            if (tick.Step % 25 != 0 || !Players.Available) return;   // about once a second
+            foreach (var player in Players.All)
+                _farmers[player.Entity] = Skills.Has(player.Entity, "green-thumb:farming", "double-wheat");
+        };
+        Gathering.OnReward(reward =>
+        {
+            if (reward.Source != GatherSource.Plant || reward.Planted != true) return;   // planted by a player, not wild
+            if (!_farmers.GetValueOrDefault(reward.Player)) return;
+            foreach (var line in reward.Lines)
+                if (line.Item.Is("Material_T3_Wheat_Grains")) line.Amount *= 2;
+        });
+    }
+}
+```
+
+A tree that gives resin besides, once, when it falls:
+
+```csharp
+if (!Gathering.Available) return;
+Gathering.OnReward(reward =>
+{
+    if (reward.Source == GatherSource.Node && reward.Last && trees.Contains(reward.Template))
+        reward.Add(resin, 2);   // it lies on the ground beside the logs
+});
+```
+
+And afterwards: what a player really got, without counting anything twice.
+
+```csharp
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Fresh) Log.Info($"{e.Player} gathered {e.Count} x {e.DisplayName} ({e.RewardSource}, reward {e.RewardId})");
+});
+```
+
+- **Several mods** run by descending `priority`, then registration order. Each sees the previous edits. `GameItem` and
+  `GameAmount` stay original. Two doubles make four times as much. Kiln discards a throwing handler's edits and logs it once.
+- **Big amounts** split into stacks. Above 256 pieces Kiln uses larger pieces where possible. A loose node item holds up to
+  65,535 and a broken object's drop holds 255. Thousands of entities can stall play. If one reward would overflow all
+  16,384 pickup marks, Kiln logs a warning and keeps the original reward. These extremes have only been tested offline.
+- **Bag space matters.** A doubled crop stays until the entire reward fits. If it exceeds the largest bag, the mod must
+  reduce it before anyone can harvest it. Giving a second payout on the tick can duplicate items on the next attempt.
+  Clearing the list or setting every amount to zero still uses up the plant or node's yield.
+- **Digs** pass the edited materials to `ApplyMaterials`. Undo uses the stored amounts even after the mod leaves. Normally
+  spending the materials blocks undo. A zero payout costs nothing to undo. A heap list can only hold as many different
+  lines as the game allocated. Kiln logs a warning if it has to omit extra lines.
+- **Unknown items** fall back to the original line or disappear if added. New gear uses game defaults. Changing only a
+  pickup template's amount keeps its level and rarity. A line that is no item, such as the flame a node gives back, ignores
+  `Amount`, so "one more of everything" is safe. `Remove` takes it out. An edited drop of a broken object lies there as an
+  ordinary loose item, also where the game has a special look for it.
+- **`Planted`** is null if unknown. For a hit, `Abilities.CauseOf(reward.Player, reward.Causer, 0).Item` may identify the source item. It can be ammo, a perk or unknown. There is no reliable tool for every source.
+- **Handlers run on [game job threads](../events.md#which-thread-runs-a-handler)** and can overlap. Never wait or call
+  tick-only methods there. Queue other work with `Context.Scheduler.Post`.
+- **Only the server world** runs handlers, including a host's. A 33.x guest sees ordinary items from a 1.0 server.
+  A 1.0 guest on a 33.x server adds no gathering edits. Guests need no gathering mod.
+- **The first handler or received subscriber** installs the hooks. They stay installed and skip reward work when idle.
+- **`Fresh` needs a mark.** Kiln remembers the last 16,384 uncollected drops. The first committed pickup consumes the mark.
+  A player can pick up another player's drop. `RewardId` links its pieces to the same blow.
+  Restarts and gaps between subscribers clear marks. Older drops may read false. Check `Items.FreshRewardsAvailable`.
+- **Capability** `items.gathering`, on server 27410843 and client 27410447. C: `kiln.gather` v1 (`kiln_gather.h`), and
+  `listen_v5` of `kiln.items.received`. Evidence: `docs/re/gathering.md`.
+- **Tests:** `native/services/items/tests/gather_core_test.cpp`, `gather_runtime_test.cpp` (the real hook code over a made-up
+  game), `gather_hook_test.cpp` (the hook library with and without memory near the code), `gather_sigdb_test.py`,
+  `managed/tests/Kiln.Items.Tests/GatheringTests.cs`, `managed/tests/Kiln.Contract.Tests/GatheringTemplateTests.cs`. Not yet
+  seen in a lab or a game.
+
+## A container's contents changed (since 1.0)
+`ContainerContentsEvent` says that what is in a container changed, whatever changed it: a player's drag, quick stack, move
+all, the deposit of a base, crafting that takes from chests, a villager, the loot a block rolls into itself, any mod's
+`Items.Give`, `Take` or `Move`. One event per container and step, after the change, with what came and what went.
+Subscribe on any thread. Handlers run on the server tick thread. After your mod unloads, a late call to
+`Items.OnContentsChanged` returns an inactive subscription.
+
+```csharp
+// a shelf of my mod tells its players what they put in and took out
+var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
+Items.OnContentsChanged(shelf.PlacedTemplate, e =>
+{
+    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out");
+    if (!e.Player.IsNone) Log.Info($"by {e.Player}");
+    if (Capabilities.Is("kiln.items") && Items.Read(e.Container) is { } now) Log.Info($"{now.UsedSlots} of {now.AvailableSlots} slots are in use");
+});
+```
+
+**Which event for what**
+
+| You want to know | Use |
+|---|---|
+| what a container holds changed, whoever did it | `ContainerContentsEvent` (this one) |
+| the same for one kind of container only | `Items.OnContentsChanged(template, handler)`: the template is a block's `PlacedTemplate` (its `Guid` is the item) or one of the game's pieces |
+| the same for one container only | `Events.On<ContainerContentsEvent>(handler, EventFilter.ForEntity(chest))` |
+| that something is about to be moved, to stop it | `ContainerTransferEvent` (Kiln.Gameplay): before, cancelable, a player's moves |
+| what one quick stack or move all did, with both sides | `InventoryTransferEvent` |
+| that a player got something, and from where | `ItemsReceivedEvent` ([above](#items-received-since-020-dev3211)) |
+
+- **A container** is everything with an inventory that is no player: a chest, a station, a villager, a corpse, a tamed
+  animal, the holder of a player storage, and a piece a mod gave an inventory while the world runs. `Container` is the thing
+  itself, never one of its inventory pages. `Template` is its kind.
+- **The counts are the net of the step.** `Came` and `Went` have one entry per item. A sort, a split, a merge and something put
+  in and taken out again within the step are no change and no event. Gear is followed piece by piece: another sword in the
+  place of the old one is one in both lists. `NetOf(item)` is the difference.
+- **Who:** `Player` is the player whose inventory the items came from or went to, or who crafted or ordered the move, where
+  the game says so; none for a villager, the game itself and a mod's own call. More than one player in the same step:
+  `SeveralPlayers`, and `Player` is none. `Mod` is the mod whose Kiln calls alone made the change (`"kiln"`: Kiln's own work),
+  null when the game had a part in it.
+- **No change:** loading the world, an area that streams in or out, and a container that is dismantled or destroyed. What a
+  container held before somebody listened is not told either: read it with `Items.Read`.
+- **`Incomplete`** means a transaction or a container's changes exceeded 512 entries, a discarded stack could not be
+  counted or an inventory page could no longer be read after the commit. Both lists can be empty in this case. Read
+  the container again when the exact number matters.
+- **When:** on the tick thread, in the Pre after the step the change was committed in. A handler that moves items causes the
+  next event one step later, never one inside this one; a handler that always answers with a move runs in a circle.
+- **Where:** the server world: a dedicated server, or the game of the player who hosts.
+- **Cost** starts with the first listener. When the last leaves, the hooks stay installed and stop reading changes for
+  this event. With a listener, every commit of the game's inventories
+  costs one pass over its entries and a few reads per inventory it touches; the changes wait in memory for the next Pre (at
+  most 4096 containers a step). `OnContentsChanged` reads the kind of each changed container once.
+- `Items.ContentsEventsAvailable`, capability `items.contents`; `Capabilities.Why("items.contents")` says why it is off.
+- C: `kiln.items.received` v4 (`kiln_items_received.h`, check `header.size`): `listen_contents(owner,
+  sizeof(KilnItemsContents), fn, user, &handle)`, 48-byte rows, one per container and item; status `reserved2` bit
+  `KILN_RECEIVED_HAS_CONTENTS`. Evidence: `docs/re/items.md` section 25. Tests:
+  `native/services/items/tests/contents_test.cpp` (the rule), `move_test.cpp` mode `received` (the hooks against the fake
+  inventory world), `received_sigdb_test.py`, `managed/tests/Kiln.Items.Tests/ContentsTests.cs`. In a unit test:
+  `FakeInventory.MoveTo` is a player's drag ([modding/unit-tests.md](../modding/unit-tests.md)). Not seen in a running game yet.
 
 ## Replacing an item (since 0.2.0-dev.32.11)
 `Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one
@@ -1503,7 +1704,7 @@ A player's worn gear **and** the player's own backpack and [PlayerStorage](playe
 **one inventory transaction**: a saved loadout swapped in one action, also with a full backpack, every removed piece
 going to an exact cell you name, the same item entities (gems, durability, level, perks) moving. Either every slot and
 cell is as the layout says, or nothing changed; the one exception is `Indeterminate` (below). Thanks **Enhok**
-([#168](https://github.com/frostdev-ops/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
+([#168](https://github.com/Kiln-Team/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
 (Kiln.Items' row: `items.equip_sets` plus the layout table; the game's selection removal and slot transfer, feature
 `items.give_equip`). C: `native/core/abi/services/kiln_items_layout.h` (`kiln.items.layout` v1, `apply`, `status`).
 
@@ -1952,7 +2153,9 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   by item data's rules ([../modding/inventory.md](../modding/inventory.md)). After a load the game sets the level back into the
   range and computes max durability again, and kiln.items' multipliers start empty; a pass of Kiln.Blocks about once a second
   writes every kept value again wherever the item differs (also after a rarity change that made the game compute max
-  durability again). Item data recognises the item by the level as a load gives it back, so the record still finds it. The
+  durability again). Item data recognises the item by a form of its level that a load does not change, so the record still
+  finds it (for a level below the range in a chest, and for a weapon above level 55, only since 0.2.0-dev.33.41: [saves.md](saves.md)
+  "How the matching decides"). The
   pass starts only once a value was kept on this install (`<kiln>/data/kiln-gear/used`), so a server that never uses this
   does not start item data for it. `Kept` false: item data is off, and the value lasts until the server world closes.
 - **What players see.** Every value acts on the server for everyone. The game's tooltip computes damage and armour from the
@@ -2101,7 +2304,10 @@ request with its interaction and lock checks on. Other mods' protected zones and
 `LootEvent` handlers, see these requests like a player's (`Injected`).
 
 What the filters leave is judged first. A corpse or chest with nothing in it for the player is not opened; it is tried
-again when its contents, the player's bags or the filters change. The same goes for what full bags left behind.
+again when its contents, the player's bags or the filters change. The same goes for what full bags left behind. Some
+corpses show what that enemy always carries at once, and the game rolls the rest only when somebody opens them. Kiln opens
+such a corpse once even when the filters leave all that shows, and judges it after the roll; only a rule that leaves
+everything keeps it shut.
 
 Kiln's collecting leaves alone:
 

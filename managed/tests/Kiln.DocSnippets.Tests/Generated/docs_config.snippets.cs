@@ -44,7 +44,34 @@ public sealed class LootSettings
 
 namespace DocSnippets.docs_config_4
 {
-#line 208 "docs/kiln/config.md"
+#line 166 "docs/kiln/config.md"
+public enum FountainMotion { Still, Fountain, Cascade }
+
+public sealed class FountainSettings
+{
+    public FountainMotion Motion { get; set; } = FountainMotion.Still;
+
+    [ShowWhen(nameof(Motion), FountainMotion.Fountain, FountainMotion.Cascade)]
+    public float Height { get; set; } = 3;   // Hidden while Motion is Still
+
+    public bool OwnLook { get; set; }
+
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; } = 1;
+}
+
+public sealed class WaterSettings
+{
+    public bool Fountains { get; set; } = true;
+    [ShowWhen(nameof(Fountains))] public FountainSettings Garden { get; set; } = new();   // everything in the section
+    [Collapsed] public FountainSettings Harbour { get; set; } = new();                     // starts closed
+}
+#line default
+}
+
+namespace DocSnippets.docs_config_5
+{
+#line 278 "docs/kiln/config.md"
 public sealed class LookSettings
 {
     [Personal("only changes what you see")] public bool ShowSightRays { get; set; }
@@ -55,9 +82,9 @@ public sealed class LookSettings
 #line default
 }
 
-namespace DocSnippets.docs_config_5
+namespace DocSnippets.docs_config_6
 {
-#line 230 "docs/kiln/config.md"
+#line 300 "docs/kiln/config.md"
 public enum CameraMotion { Full, Calm, Off }
 
 public sealed class RidingSettings

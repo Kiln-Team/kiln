@@ -3,6 +3,8 @@
     "steps": "Jogador {0} · A corrente de ar foi diferente em {1} etapas."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Planador cosmético",
+    "appearance": "Aparência",
     "right_click_to_unequip": "Clique com o botão direito para desequipar.",
     "more_slots": "Mais espaços: {0}",
     "reach_slots": "Aperte o analógico direito para alcançar esses espaços."
@@ -226,7 +228,10 @@
     "open_browser": "Abrir no navegador",
     "copy": "Copiar",
     "copied": "Copiado.",
-    "copy_failed": "Não foi possível copiar o link."
+    "copy_failed": "Não foi possível copiar o link.",
+    "paused": "O jogo está pausado, então esta janela precisa esperar. Feche este menu e o menu de pausa e pressione {key} para abri-la com o jogo em andamento.",
+    "paused_sent": "O jogo está pausado: o que você pressionou é enviado uma única vez quando o jogo continuar.",
+    "no_answer": "O servidor ainda não respondeu. Esta janela continua sozinha quando ele responder."
   },
   "serverpage": {
     "title": "Servidor",
@@ -1201,7 +1206,12 @@
       "change": "Trocar {from} por {to}?",
       "bind": "Atribuir a {to}? Nada usa {to} agora."
     },
-    "no_clash": "Sem conflitos"
+    "no_clash": "Sem conflitos",
+    "window": {
+      "name": "Abrir a janela do ShroudForge",
+      "note": "Definida no ShroudForge",
+      "info": "Esta tecla é definida na janela do próprio ShroudForge, em Compatibility, Hotkeys. O Kiln a lê quando o jogo inicia. Aqui você pode mudar a tecla de um mod que a compartilha."
+    }
   },
   "network": {
     "on": "A rede do Kiln está ativa: os mods podem se comunicar entre este jogo e um servidor Kiln.",
@@ -1553,6 +1563,11 @@
     "render_off_slow": "{mod}: um handler de renderização foi desativado (lento demais)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "O Kiln não conseguiu salvar alguns dados de mods; o kiln.log diz quais."
   },
   "modstart": {
@@ -1592,6 +1607,9 @@
     "more": "e mais {count}",
     "modpack": "O Kiln Launcher oferece o modpack deste servidor.",
     "add": "Adicione-os no Kiln Launcher e entre de novo.",
+    "off_one": "Ele precisa de um mod que foi desativado após erros desde que o jogo foi iniciado:",
+    "off_many": "Ele precisa de mods que foram desativados após erros desde que o jogo foi iniciado:",
+    "off_restart": "Reinicie o jogo e entre de novo. Os erros estão no kiln.log.",
     "no_reason": "Recusado pelo servidor."
   },
   "creative": {
@@ -2048,7 +2066,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forja de Joias: {message}"
+    "outcome": "Forja de Joias: {message}",
+    "craft": {
+      "title": "Forja de Joias",
+      "button": "Produzir",
+      "key": "Produzir na Forja de Joias",
+      "refused": "A produção não abriu: {reason}"
+    }
   },
   "dev": {
     "window_key": "Janela {window}",
@@ -2399,7 +2423,8 @@
     "form_none": "Nenhuma configuração aqui corresponde a “{term}”. Limpe a busca para ver todas.",
     "marker": {
       "restart": "Requer reinício",
-      "modified": "Alterada"
+      "modified": "Alterada",
+      "error": "Valor inválido"
     },
     "empty": {
       "title": "Nenhuma configuração corresponde",
@@ -2411,6 +2436,9 @@
     "general": "Geral",
     "now": "Agora",
     "applies_next": "Vale no próximo início",
+    "needs": {
+      "line": "Só com {setting}: {value}"
+    },
     "actions": "Ações de {mod}",
     "actions_failed": "Algo deu errado aqui. O log do mod explica o que foi.",
     "form_failed": "Não foi possível mostrar estas configurações: algo deu errado no Kiln ao desenhá-las (o kiln.log explica o que foi). Volte e abra-as de novo para tentar outra vez; as configurações dos outros mods funcionam como antes.",
@@ -2533,7 +2561,11 @@
     "graphics": {
       "name": "Gráficos",
       "preset_default": "Padrão",
-      "render_scale": "Escala de renderização"
+      "render_scale": "Escala de renderização",
+      "lighting": "Iluminação",
+      "subsurface": "Luz sob a pele",
+      "subsurface_about": "A pele e outros materiais macios ganham transições mais suaves entre luz e sombra, e a luz atravessa partes finas, como as orelhas. Só para mods que usam esse efeito. Vale a partir da próxima inicialização.",
+      "subsurface_override": "KILN_SUBSURFACE={value} vale mais que este ajuste."
     }
   },
   "map_pins": {
@@ -2563,5 +2595,9 @@
       "teal": "Verde-azulado",
       "grey": "Cinza"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} abre o ShroudForge e também aciona: {actions}. Para mudar isso, escolha outra tecla no menu do Kiln, em Teclas.",
+    "action": "{action} ({owner})"
   }
 }

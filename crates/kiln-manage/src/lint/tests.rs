@@ -322,6 +322,31 @@ fn ui_text_field_needs_the_keyboard() {
     assert_eq!(f.iter().filter(|x| x.0 == "KL360").count(), 1, "a screen and an interactive window take the keyboard: {f:?}");
 }
 
+/// A material's PNG lies in any folder of the mod (the build packs what a block names). One that is nowhere is an error that
+/// says the path, where paths start and the file that was meant.
+#[test]
+fn a_materials_png_may_lie_in_any_folder_and_a_wrong_name_says_which_was_meant() {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-material-png-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["blocks", "textures", "art"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"png-test","name":"PNG test","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    std::fs::write(dir.join("textures/steel.png"), PNG_1X1).unwrap();
+    std::fs::write(dir.join("art/steel_n.png"), PNG_1X1).unwrap();
+    std::fs::write(dir.join("blocks/m.json"), r#"{"format":1,"materials":{"steel":{"albedo":"textures/steel.png","normal":"art/steel_n.png","tintMask":"art/steel_n.png"},
+      "typo":{"albedo":"textures/stele.png","normal":{"map":"textures/steel_n.png"},"tintMask":"art/steel_m.png"}}}"#).unwrap();
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+    let missing: Vec<(String, String)> = r.diagnostics.iter().filter(|d| d.code == "KL501").map(|d| (d.pointer.clone().unwrap_or_default(), d.message.clone())).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(missing.len(), 3, "{missing:?}");
+    assert_eq!(missing[2].0, "/materials/typo/tintMask");
+    assert_eq!(missing[0].0, "/materials/typo/albedo");
+    assert!(missing[0].1.contains("paths start at the mod's folder") && missing[0].1.contains("did you mean \"textures/steel.png\""), "{missing:?}");
+    assert_eq!(missing[1].0, "/materials/typo/normal/map");
+    assert!(missing[1].1.contains("did you mean \"art/steel_n.png\""), "{missing:?}");
+}
+
 /// An image row's asset is a PNG of the mod's folder: lint checks the path, that the file is there and that it is a PNG.
 #[test]
 fn ui_image_asset_is_a_png_of_the_mod() {
@@ -717,6 +742,87 @@ fn mod_icons_are_checked_against_the_spec() {
     assert!(f.iter().all(|x| x.2 != Severity::Error), "a path Kiln does not read is never an error: {f:?}");
 }
 
+// kiln#505: a settings text whose setting, section or option the mod's code never names is a hint (a typo); compared without case, as a
+// member or a [ConfigKey]; only names, descriptions and options, since a mod may keep other texts under config.*.
+#[test]
+fn config_texts_naming_nothing_in_the_mods_code_are_hints() {
+    let run = |name: &str, code: &[(&str, &[u8])], en: &str| {
+        let dir = std::env::temp_dir().join(format!("kiln-lint-cfg-names-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("locales")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"cfg-names","name":"Cfg Names","version":"1.0.0","apiVersion":"0.2","license":"MIT"}"#).unwrap();
+        for (f, bytes) in code {
+            std::fs::write(dir.join(f), bytes).unwrap();
+        }
+        std::fs::write(dir.join("locales").join("en.json"), en).unwrap();
+        let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+        let out: Vec<(Severity, String)> = r.diagnostics.into_iter().filter(|d| d.code == codes::LOCALE_KEY).map(|d| (d.severity, d.message)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    };
+    let source = br#"
+        public sealed class PickupConfig
+        {
+            public bool Enabled { get; set; } = true;
+            public Mode Mode { get; set; }
+            public LimitsSection Limits { get; set; } = new();
+            [ConfigKey("max-stack")] public int MaxStack { get; set; }
+        }
+        public enum Mode { TakeAll, LeaveRest }
+        public sealed class LimitsSection { public int YourLimit { get; set; } }
+    "#;
+    let en = r#"{ "config": {
+        "enabled": { "name": "Pick up" },
+        "Enabled": { "description": "Case does not matter." },
+        "mode": { "name": "Mode", "options": { "TakeAll": "All", "LeaveRst": "Leave the rest" } },
+        "limits": { "name": "Limits", "yourLimt": { "name": "Your limit", "description": "How many." } },
+        "max-stack": { "name": "Stack" },
+        "server/enabled": { "name": "Pick up" },
+        "server/name": "Server",
+        "*.yourLimit": { "name": "Your limit" },
+        "help": { "intro": "Free text of the mod's own." },
+        "colour": { "tooltip": "Free text too." }
+    } }"#;
+    let found = run("source", &[("PickupConfig.cs", source)], en);
+    assert!(found.iter().all(|x| x.0 == Severity::Hint), "{found:?}");
+    let mut keys: Vec<&str> = found.iter().map(|x| x.1.split('"').nth(1).unwrap_or("")).collect();
+    keys.sort();
+    assert_eq!(keys, ["config.limits.yourLimt.description", "config.limits.yourLimt.name", "config.mode.options.LeaveRst"], "{found:?}");
+    assert!(found.iter().any(|x| x.1.contains("\"yourLimt\"")) && found.iter().any(|x| x.1.contains("\"LeaveRst\"")), "the hint names the word: {found:?}");
+
+    // a built mod: the member names of its assembly
+    let dll = run("dll", &[("Pickup.dll", b"MZ\x90\0\0<Module>\0Enabled\0YourLimit\0Limits\0TakeAll\0\x09max-stack\0")],
+        r#"{ "config": { "enabled": { "name": "On" }, "limits": { "yourLimit": { "name": "Limit" } }, "max-stack": { "name": "Stack" }, "ghost": { "name": "Boo" } } }"#);
+    assert_eq!(dll.len(), 1, "{dll:?}");
+    assert!(dll[0].1.contains("config.ghost.name"), "{dll:?}");
+
+    // an assembly keeps a name that ends another one only as that end: "On" in "AlwaysOn", "Enabled" in "set_Enabled"
+    let ends = run("dll-ends", &[("Pickup.dll", b"MZ\x90\0\0<Module>\0set_Enabled\0AlwaysOn\0Mode\0")],
+        r#"{ "config": { "enabled": { "name": "On" }, "mode": { "options": { "On": "On", "AlwaysOn": "Always", "Onn": "Typo" } } } }"#);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert!(ends[0].1.contains("config.mode.options.Onn"), "{ends:?}");
+    // in a source the whole word has to be there
+    let whole = run("source-ends", &[("PickupConfig.cs", b"enum Mode { AlwaysOn }")], r#"{ "config": { "mode": { "options": { "On": "On" } } } }"#);
+    assert_eq!(whole.len(), 1, "{whole:?}");
+
+    // a section called "options", and names lint cannot read out of the code (letters outside ASCII)
+    let names = run("names", &[("HudConfig.cs", "class Hud { Options Options; } class Options { float Scale; float Größe; }".as_bytes())],
+        r#"{ "config": { "hud": { "options": { "scale": { "name": "Scale" }, "größe": { "name": "Size" }, "scael": { "name": "Typo" } } } } }"#);
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].1.contains("called \"scael\""), "{names:?}");
+
+    // no code here to compare with (a data-only folder, or code built elsewhere): nothing is said
+    assert!(run("none", &[], r#"{ "config": { "ghost": { "name": "Boo" } } }"#).is_empty());
+    // a project referencing Kiln's own projects is still read; one referencing another project may keep its settings there
+    let ghost = r#"{ "config": { "enabled": { "name": "On" }, "ghost": { "name": "Boo" } } }"#;
+    let kiln = br#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../../managed/Kiln.Api/Kiln.Api.csproj" /></ItemGroup></Project>"#;
+    assert_eq!(run("kiln-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", kiln)], ghost).len(), 1);
+    let shared = br#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="..\Shared\Shared.csproj" /></ItemGroup></Project>"#;
+    assert!(run("other-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", shared)], ghost).is_empty());
+    let items = br#"<Project Sdk="Microsoft.NET.Sdk"><Import Project="..\Shared\Shared.projitems" Label="Shared" /></Project>"#;
+    assert!(run("shared-items", &[("PickupConfig.cs", source), ("Pickup.csproj", items)], ghost).is_empty());
+}
+
 #[test]
 fn locale_keys_allows_config_keys_without_english_entries() {
     let run = |name: &str, files: &[(&str, &str)]| {
@@ -754,6 +860,19 @@ fn locale_keys_allows_config_keys_without_english_entries() {
     assert_eq!(missing.len(), 1, "{missing:?}");
     assert_eq!(missing[0].0, Severity::Warning);
     assert!(missing[0].1.contains("config.enabled.name"), "{missing:?}");
+
+    // A star text (a setting in every section) stands for the sections' own keys, in both directions; a file part only for its file.
+    for (name, en, de, gaps) in [
+        ("star", r#"{"config": {"red.enabled": {"name": "Red on"}, "a.b.enabled": {"name": "On"}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 0),
+        ("star-en", r#"{"config": {"*.enabled": {"name": "On"}}}"#, r#"{"config": {"red.enabled": {"name": "Rot an"}}}"#, 0),
+        ("star-file", r#"{"config": {"server/red.enabled": {"name": "On"}, "client/red.enabled": {"name": "On"}}}"#, r#"{"config": {"server/*.enabled": {"name": "An"}}}"#, 1),
+        ("star-top", r#"{"config": {"enabled": {"name": "On"}, "red.disenabled": {"name": "Off"}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 2),
+        ("star-other", r#"{"config": {"red.enabled": {"description": "Turns it on."}}}"#, r#"{"config": {"*.enabled": {"name": "An"}}}"#, 1),
+    ] {
+        let found = run(name, &[("en.json", en), ("de.json", de)]);
+        assert_eq!(found.len(), usize::from(gaps > 0), "{name}: {found:?}");
+        assert!(gaps == 0 || found[0].1.contains(&format!("no text for {gaps} key(s)")), "{name}: {found:?}");
+    }
 
     // Non-config extra keys still get the typo hint.
     let typo = run("typo", &[

@@ -14,13 +14,14 @@ internal static partial class Compiler
     {
         (CosmeticSlot.Head, true) => "Vanity_TX_Hunter_Helmet",
         (CosmeticSlot.Head, false) => "Vanity_T1_Dress_Helmet",
-        (CosmeticSlot.UpperBody, true) => "Vanity_T7_NPC_Adventurer_Chest",
-        (CosmeticSlot.UpperBody, false) => "Vanity_T6_BeachAttire_Chest",
+        (CosmeticSlot.UpperBody or CosmeticSlot.Cloak, true) => "Vanity_T7_NPC_Adventurer_Chest",
+        (CosmeticSlot.UpperBody or CosmeticSlot.Cloak, false) => "Vanity_T6_BeachAttire_Chest",
         (CosmeticSlot.Arms, true) => "Vanity_TX_noble_Gloves",
         (CosmeticSlot.Arms, false) => "Vanity_T1_Dress_Gloves",
         (CosmeticSlot.LowerBody, true) => "Vanity_TX_Hunter_Legs",
         (CosmeticSlot.LowerBody, false) => "Vanity_T6_BeachAttire_Legs",
         (CosmeticSlot.Feet, true) => "Vanity_TX_Hunter_Boots",
+        (CosmeticSlot.Glider, _) => GliderSlots.GameGlider,
         _ => "Vanity_T6_BeachAttire_Boots",
     };
 
@@ -63,9 +64,13 @@ internal static partial class Compiler
 
     private static string WornStem(string file) => WornModelName(file).Replace('/', '_');
 
-    private static void CheckWorn(BlockContext ctx, WornLook l)
+    private static void CheckWorn(BlockContext ctx, WornLook l) => CheckWorn(ctx, l, named: false);
+
+    private static void CheckWornPart(BlockContext ctx, WornLook l) => CheckWorn(ctx, l, named: true);
+
+    private static void CheckWorn(BlockContext ctx, WornLook l, bool named)
     {
-        CheckWornModel(ctx, l);
+        CheckWornModel(ctx, l, named);
         if (l.Vfx is { } vfx)
         {
             VfxData.Lower(ctx, vfx, "vfx");
@@ -73,9 +78,18 @@ internal static partial class Compiler
         }
     }
 
-    private static void CheckWornModel(BlockContext ctx, WornLook l)
+    private static void CheckPartLook(BlockContext ctx, WornLook look)
     {
-        if (l.Like == null && l.Model == null) throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like");
+        CheckWornModel(ctx, look);
+        if (look.Vfx != null) ctx.Warn("look.vfx", "an effect on a worn look shows only on armor or vanity pieces");
+    }
+
+    /// <param name="named">A look by itself (wornLooks): a wing alone is one, for a cosmetic glider. On the body it is none.</param>
+    private static void CheckWornModel(BlockContext ctx, WornLook l, bool named = false)
+    {
+        if (l.Like == null && l.Model == null && !(named && l.Animated != null))
+            throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like" + (l.Animated == null ? "" : " (animated is only for a cosmetic glider)"));
+        if (!named && l.Animated != null) ctx.Warn("animated", "this is a glider's wing, and nothing worn on the body has one: the look shows without it");
         // on a bone set, "attach" also names a bone of the set, which only the cook can check
         if (l.Attach is { } a && l.Bones == null && !Attachable.Contains(a) && !(a.Length > 1 && a[0] is 'j' or 'J' && a[1..].All(char.IsAsciiDigit)))
             throw new BlockError(ctx.Block, "attach", $"\"{a}\" is not a slot; there are {string.Join(", ", Attachable.Order())}, or say j<index>");
@@ -100,7 +114,7 @@ internal static partial class Compiler
         var dir = BlocksBridge.ModDirectory(owner);
         if (dir.Length == 0) return;
         if (!File.Exists(Path.Combine(dir, file)))
-            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. The build copies a mod's folders to where it runs: a folder of models has to be one of them (KilnModFolders, or a None item with CopyToOutputDirectory)");
+            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         if (!BlocksBridge.IsClient) return;
         var side = Path.Combine(dir, "assets", "cooked", WornStem(file) + ".model.json");
         if (!File.Exists(side))
@@ -217,6 +231,7 @@ internal static partial class Compiler
     {
         var ctx = d.Ctx;
         CheckWornModel(ctx, look);
+        WarnGradient(ctx, look, owner, path, false, "The game gives it to hair and beards only; a part in a place gets it with \"gradient\"");
         var worn = new JsonObject();
         if (look.Vfx is { } effect)
         {
@@ -255,7 +270,7 @@ internal static partial class Compiler
         {
             if (!IsGltf(look.Lods![i])) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
-            if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
+            if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         if (look.HidesRegions is { Count: > 0 }) ctx.Warn($"{path}.hidesRegions", "counts only on a body part, hair or a beard: armor and cosmetics don't hide regions of the body");
         var variants = WornVariants(ctx, d.Low, look, owner, slot, path);
@@ -305,12 +320,16 @@ internal static partial class Compiler
     };
 
     /// <summary>A set's look for a slot: (a look, or a worn look and the mod whose files it names).</summary>
-    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path)
+    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path, ArmorBlock armor)
     {
-        if (l.Worn is { } w) return (null, ctx.Part(w, path), WornOwner(ctx, w));
+        var setOwner = armor.Set?.Name is { } set && set.IndexOf(':') is > 0 and var split ? set[..split] : ctx.Mod.Id;
+        if (l.Worn is { } w) return (null, ctx.Part(w, path), w.Name == null ? setOwner : WornOwner(ctx, w));
         if (l.Visual is { } v) return (v, null, ctx.Mod.Id);
         var name = l.Name!;
         var h = ctx.Find(name, path);
+        // Keep a consumer's existing local look. A set can also name its own worn look, including its materials and glow.
+        if (h == null && setOwner != ctx.Mod.Id && Blocks.Find(name, setOwner) is BlockHandle<WornLook> shared)
+            return (null, shared.Block, setOwner);
         var owner = name.IndexOf(':') is > 0 and var colon ? name[..colon] : ctx.Mod.Id;
         return h switch
         {
@@ -337,9 +356,7 @@ internal static partial class Compiler
         else if (visual == null && SetLook(ctx, a.Set, slot) is { } fromSet)
         {
             path = $"set.{slot.Key}";
-            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path);
-            if (fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon)
-                owner = set[..colon];
+            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path, a);
         }
         ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);
@@ -350,13 +367,49 @@ internal static partial class Compiler
         RequireName(ctx, c.Name, "a cosmetic");
         if (!Enum.IsDefined(c.Slot)) throw new BlockError(ctx.Block, "slot", $"{c.Slot} is not a slot; there are {string.Join(", ", Enum.GetNames<CosmeticSlot>())}");
         var key = c.Was ?? name;
-        var d = new Draft(ctx, low, key, name, CosmeticStarter(c.Slot, c.Dyes));
+        var glider = c.Slot == CosmeticSlot.Glider;
+        var d = new Draft(ctx, low, key, name, CosmeticStarter(c.Slot, c.Dyes)) { Glides = glider };
         d.Rows = new JsonArray();   // a piece has no stats, so its tooltip has no rows
-        ApplyWorn(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), c.Slot, "look");
+        var wing = glider ? ApplyGliderLook(d, c) : null;
+        var cloak = c.Slot == CosmeticSlot.Cloak ? ApplyCloak(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), "look", tinted: false) : null;
+        if (!glider && cloak == null) ApplyWorn(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), c.Slot, "look");
         ApplyLoot(d, c.Loot);
         low.Json["cosmetic"] = new JsonObject { ["slot"] = c.Slot.ToString(), ["dyes"] = c.Dyes };
         d.Commit(c.Name, c.Description);
+        if (cloak != null) CommitCloak(d, cloak, name, c.Name);
         if (c.Recipe != null) DefineRecipe(ctx, low, key, d.Game, c.Recipe);
-        return new BlockHandle<CosmeticBlock>(ctx.Mod.Id, name, d.Guid, d.Game, c);
+        return new BlockHandle<CosmeticBlock>(ctx.Mod.Id, name, d.Guid, d.Game, c) { Wing = wing };
+    }
+
+    /// <summary>A glider that is only looked at. It is a copy of the game's first glider with the equipment type taken off
+    /// (keen::EquipmentSlotType.Invalid: "no equipment", docs/re/items.md), so the game never puts it in the real glider slot, where
+    /// it would fly like that first glider. Its wing is written like a glider item's (GliderWings.cs). Kiln's own slot for it is
+    /// there while the mod's blocks are (GliderSlots).</summary>
+    private static WingOf ApplyGliderLook(Draft d, CosmeticBlock c)
+    {
+        const string path = "look";
+        var ctx = d.Ctx;
+        var look = ctx.Part(c.Look, path);
+        var owner = WornOwner(ctx, c.Look);
+        if (look.Like == null && look.Animated == null)
+            throw new BlockError(ctx.Block, path, "a glider's look says like (another glider) or animated (a wing of your own)" + (look.Model == null ? "" : ". " + OwnWing));
+        foreach (var (given, field) in new (bool, string)[]
+        {
+            (look.Model != null, "model"), (look.Female != null, "female"), (look.Variants.Count > 0, "variants"), (look.Fits != null, "fits"),
+            (look.Hides != null, "hides"), (look.Attach != null, "attach"), (look.Bones != null, "bones"), (look.HidesRegions is { Count: > 0 }, "hidesRegions"),
+            (look.Lods is { Count: > 0 }, "lods"), (look.PixelSizes is { Count: > 0 }, "pixelSizes"), (look.Materials.Count > 0, "materials"),
+        })
+            if (given) ctx.Warn($"{path}.{field}", "this is for what is worn on the body: a glider's look takes like, animated, vfx and icon");
+        if (c.Dyes) ctx.Warn("dyes", "the game does not dye a glider: this does nothing");
+        d.Fields["equipment.slot"] = "Invalid";
+        var visual = new VisualBlock { Like = look.Like, Icon = look.Icon, Animated = look.Animated, Vfx = look.Vfx };
+        // the icon and the look on the ground; a named look's icon is a file of the mod that wrote it
+        ApplyVisual(d, visual with { Icon = null }, path);
+        if (look.Icon is { } icon) SetIcon(d, icon, $"{path}.icon", owner);
+        var wing = ApplyWing(d, visual, owner, c.Tweak, path);
+        var item = new ItemId(BlockIds.Fnv(d.Guid));
+        var asker = ctx.Mod.Authored;   // a plan's stage asks for the mod it is for
+        d.Low.AfterCommit(() => GliderSlots.AskFor(asker, item));
+        return wing;
     }
 }

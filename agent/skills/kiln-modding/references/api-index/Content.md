@@ -596,7 +596,7 @@ enum: None, Bool, Int, Float, Time, Guid
 
 ## GameDataClone — A clone definition for `GameDataRegistry.Define`: the data-pack `"add"` entry as an object.
 - `AddComponents { get; init; } -> List<string>` `0.2.51` — Templates: components of the game's types the clone gets zeroed when its base lacks them.
-- `AddEvents { get; init; } -> List<GameDataEventCopy>` `1.0.0` — Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time (the...
+- `AddEvents { get; init; } -> List<GameDataEventCopy>` `0.2.82` — Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time (the...
 - `Base { get; init; } -> string` — The entry to copy: a name, GUID or `0x` id of the same section (a clone too).
 - `CopyComponents { get; init; } -> Dictionary<string, string>` `0.2.51` — Templates: component type name to donor template (name, GUID, `0x` id, or `item:<name>`) whose component is...
 - `Description { get; init; } -> string?` — Perks, buffs: the shown description in every language.
@@ -606,6 +606,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Guid { get; init; } -> Guid` — The clone's fixed GUID.
 - `Name { get; init; } -> string` — The clone's name (letters, digits, `_ - .`): templates and perks get it as their debug name; rules, references and...
 - `RemoveComponents { get; init; } -> List<string>` `0.2.51` — Templates: components of the base the clone leaves out.
+- `StartsOnGround { get; init; } -> bool` `1.0.0` — Templates: a new creature of a clone that has `Flying` starts on the ground, however high it appears; it flies once...
 - `Texts { get; init; } -> Dictionary<string, GameDataTexts>` — Perks, buffs: texts per language key ("en", "de", "pt-BR"; "*" = every language).
 - `ToJson() -> Json.Nodes.JsonObject` — The clone as the data pack's `"add"` object.
 - `Values { get; } -> FieldValues` — `GameDataClone.Fields` by typed path...
@@ -671,7 +672,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `SetJson(string field, string json) -> void` — Sets a field of the event from a JSON value, as `GameDataEntry.SetJson` does.
 - `Time { get; set; } -> TimeSpan` — The event's `time` field.
 
-## GameDataEventCopy `1.0.0` — One event a sequence clone gets (`GameDataClone.AddEvents`): a copy of an event of the game, or of another sequence clone, with everything hanging on it (its lists...
+## GameDataEventCopy `0.2.82` — One event a sequence clone gets (`GameDataClone.AddEvents`): a copy of an event of the game, or of another sequence clone, with everything hanging on it (its lists...
 - `Event { get; init; } -> string` — The event to copy: its type, and which of that type counted from 0 (`"SpawnImpact#1"`; `"SpawnImpact"` is the first).
 - `Extend { get; init; } -> bool` — Makes the sub-sequence longer when the event would end after it.
 - `Fields { get; init; } -> Dictionary<string, Json.Nodes.JsonNode?>` — Values inside the copied event, by path (`"duration"`, `"scaleMod.z"`), as a data pack writes them.
@@ -946,7 +947,7 @@ enum: Always, LikeBase
 
 ## Texts — The game's English texts by loca tag.
 - `static Available { get; } -> bool` — True when a table is loaded (this loads it on the first call).
-- `static Get(Guid tag) -> string?` — The text a LocaTag reference names (`ItemInfo.name` and the like are such GUIDs).
+- `static Get(Guid tag) -> string?` — The text a LocaTag reference names (`ItemInfo.name` and the like are such GUIDs); null as for `Texts.Get`.
 - `static Get(string tag) -> string?` — A tag as `0x12345678`, as a decimal id, or as a GUID.
 - `static Get(uint tag) -> string?` — The text of a loca tag id (the FNV-1a of the tag's GUID bytes), with the game's markup; null when unknown or when...
 - `static GetPlain(Guid tag) -> string?` — As `Texts.GetPlain`, for a LocaTag's GUID.

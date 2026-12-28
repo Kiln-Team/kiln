@@ -599,6 +599,7 @@ size_t style_depth();                        // looks pushed now (render thread)
 void style_frame_begin();                    // render thread, before NewFrame: fonts, colours, looks and textures
 void style_frame_end();                      // render thread, after the frame: unbalanced pushes
 float style_scale();
+uint64_t KILN_CALL style_generation();  // changes to the overlay's looks and font sources, any thread
 float user_scale();                          // the player's scale (set_look), any thread
 bool style_push_font_handle(KilnHandle font);  // inside a frame: a mod font; false = not in the atlas (nothing pushed)
 KilnResult theme_create(KilnOwner owner, const KilnUiThemeDef* def, KilnHandle* out);  // any thread
@@ -626,6 +627,9 @@ bool image_texture(KilnHandle h, ImTextureRef* out);  // render thread
 
 // ---- render.cpp (kiln.render: drawing for mods, the game's camera) ----
 bool render_install();                 // plugin main: the camera hook (feature render.camera)
+// The camera of the frame being rendered, for code that runs inside the frame's render (render.instanceStage), where
+// kiln.render's own snapshot is still the last frame's: metres, a unit direction, the third-person distance.
+bool render_frame_camera(double eye[3], double forward[3], double* distance);
 const void* render_table();            // the KilnRenderApi
 
 // ---- outline.cpp (kiln.render v2's outlines: the game's highlight on an entity's model; outline_core.h) ----
@@ -640,6 +644,11 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out);
 // v5 (0.2.0-dev.32.13): a through-walls request's model shape, and whether shapes work here
 KilnResult KILN_CALL outline_shape(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out);
+// 1.0: the colour of a running outline, how many colours show at once, the living copy of a COPY outline
+KilnResult KILN_CALL outline_set_color(KilnHandle handle, uint32_t rgba, uint32_t pulse);
+KilnResult KILN_CALL outline_color(KilnHandle handle, KilnRenderOutlineColor* out);
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors* out);
+KilnResult KILN_CALL outline_copy(KilnHandle handle, KilnRenderOutlineCopy* out);
 
 // ---- gate_kind.cpp (the Gate's client-owned kind localRender, lane G15) ----
 void gate_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the game's UI goes in
@@ -664,6 +673,13 @@ inline void graphics_after_present() {
 void graphics_overlay();          // render thread, inside the ImGui frame: the readout
 KilnResult graphics_set(const KilnUiGraphics* settings);  // any thread (Kiln.Ui; ui.cpp refuses native plugins)
 KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
+
+// ---- subsurface_shader.cpp (Vulkan calls in subsurface_shader.h) ----
+namespace subsurface {
+void start();  // switches and overlay mode
+void ready();  // all service tables are now published
+bool hooks();  // install alongside fog and glow until demand is known
+}
 
 // ---- fog_shader.cpp (kiln#203: the fog shader patch; its Vulkan hooks are declared in fog_shader.h, which needs the Vulkan headers) ----
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
@@ -692,11 +708,14 @@ std::string mesh_glow_shader_off_reason();
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_memory_check_start();  // plugin main, beside fog_shader_start: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK (the overlay's graphics-memory check)
 bool vk_video_memory(uint64_t* used, uint64_t* budget);  // the card's memory (ui_memory_internal.h). Any thread
+bool vk_device_name(char* out, size_t cap);  // the name of the card the game draws with; false until it is known. Any thread
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)
 void vk_status(KilnUiStatus* out);
 // A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
 // noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
 void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
+// A Vulkan function of the game's device, from the driver and not through Kiln's own hooks. Any thread; null: none yet.
+void* vk_device_function(void* device, const char* name);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnOwner owner, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

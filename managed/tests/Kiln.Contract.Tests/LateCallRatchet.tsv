@@ -67,7 +67,9 @@ Kiln.Blocks/Status/ResistOverflow.cs	1	0	0
 Kiln.Blocks/Status/StatusAuras.cs	1	0	0
 Kiln.Blocks/Ui/UiCommandWire.cs	1	0	0
 Kiln.Blocks/Ui/UiWorldSnapshotNative.cs	1	0	0
+Kiln.Blocks/World/ContainerUpgrades.cs	1	0	0
 Kiln.Blocks/World/FurnitureCompiler.cs	1	0	0
+Kiln.Blocks/World/GameFurnitureRuntime.cs	1	0	0
 Kiln.Blocks/World/LootChestRuntime.cs	0	1	0
 Kiln.Blocks/World/LootChests.cs	2	0	0
 Kiln.Blocks/World/MaterialTableEvents.cs	1	0	0
@@ -78,6 +80,7 @@ Kiln.Blocks/World/Stations/BaseMembers.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseStockNet.cs	1	0	0
 Kiln.Blocks/World/Stations/BaseVisits.cs	1	0	0
 Kiln.Blocks/World/Stations/CraftStock.cs	4	0	0
+Kiln.Blocks/World/Stations/GemForgeStation.cs	1	0	0
 Kiln.Blocks/World/Stations/GemStock.cs	2	0	0
 Kiln.Blocks/World/Stations/LinkSources.cs	1	0	0
 Kiln.Blocks/World/Stations/LockStock.cs	1	0	0
@@ -85,6 +88,8 @@ Kiln.Blocks/World/Stations/RespecStock.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsApi.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsCollect.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsOutputs.cs	1	0	0
+Kiln.Blocks/World/Texts/PlacedTextNet.cs	1	0	0
+Kiln.Blocks/World/Texts/TextWindow.cs	1	0	0
 Kiln.Blocks/World/UpgradeStations.cs	3	1	0
 Kiln.Build/Build.cs	3	0	0
 Kiln.Build/HistoryGate.cs	0	1	0
@@ -161,6 +166,7 @@ Kiln.Items/Equip.cs	1	0	0
 Kiln.Items/EquipLayouts.cs	2	0	0
 Kiln.Items/EquipSets.cs	5	0	0
 Kiln.Items/EquipmentSheet.cs	0	1	0
+Kiln.Items/Gathering.cs	0	2	0
 Kiln.Items/Gear.cs	1	0	0
 Kiln.Items/GearConfigs.cs	1	0	0
 Kiln.Items/GearPerks.cs	1	0	0
@@ -277,6 +283,7 @@ Kiln.Ui/SettingPreviews.cs	1	0	0
 Kiln.Ui/ShieldBars.cs	2	0	0
 Kiln.Ui/ShroudForgeUi.cs	1	0	0
 Kiln.Ui/StatusLines.cs	0	2	0
+Kiln.Ui/SurfaceText/SurfaceTexts.cs	1	0	0
 Kiln.Ui/ToolInput.cs	1	0	0
 Kiln.Ui/UiBackdrop.cs	1	0	0
 Kiln.Ui/UiEngine.cs	1	2	0
@@ -294,6 +301,7 @@ Kiln.Vfx/Vfx.cs	1	0	0
 Kiln.Vfx/VfxRelay.cs	1	0	0
 Kiln.Visuals/Editor/CharacterEditorRuntime.cs	3	3	0
 Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0
+Kiln.Visuals/SharedSlots.cs	0	1	0
 Kiln.Visuals/VisualsGlowRuntime.cs	1	3	0
 Kiln.Visuals/VisualsItemColors.cs	0	1	0
 Kiln.Visuals/VisualsOverlayRuntime.cs	0	2	0

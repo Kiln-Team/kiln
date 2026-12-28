@@ -282,7 +282,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
           // (as it is now: it may have been started or stopped since the window looked)
           const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => view.running);
-          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, own)) {
+          if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, undefined, own)) {
             await api.added(token, target.id).catch(() => {});
             if (older && stay) await stayAfterAdd(qc, target.id, refs[0], about.title, about.version);
           }

@@ -162,9 +162,9 @@ Direct builds only (the Nexus Mods build has none, above).
 
   | Channel | In the UI | frostdev.io | GitHub |
   |---|---|---|---|
-  | stable | "Stable (none yet)", only where chosen | `https://frostdev.io/kiln/updates/stable/latest.json` | `https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json` |
-  | dev | "Release" | `https://frostdev.io/kiln/updates/dev/latest.json` | `https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json` |
-  | beta (0.2.0-dev.29) | "Beta (test builds)" | `https://frostdev.io/kiln/updates/beta/latest.json` | `https://github.com/frostdev-ops/kiln/releases/download/updates-beta/latest.json` |
+  | stable | "Stable (none yet)", only where chosen | `https://frostdev.io/kiln/updates/stable/latest.json` | `https://github.com/Kiln-Team/kiln/releases/latest/download/latest.json` |
+  | dev | "Release" | `https://frostdev.io/kiln/updates/dev/latest.json` | `https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json` |
+  | beta (0.2.0-dev.29) | "Beta (test builds)" | `https://frostdev.io/kiln/updates/beta/latest.json` | `https://github.com/Kiln-Team/kiln/releases/download/updates-beta/latest.json` |
 
   GitHub's "latest" release skips pre-releases, so the dev channel has a fixed pre-release, `updates-dev`, whose
   `latest.json` each dev release replaces; the beta channel has its own, `updates-beta`. Files:
@@ -380,7 +380,7 @@ must be at both addresses before such a launcher is offered, and must stay there
 launcher:
 - `https://frostdev.io/kiln/downloads/<name>/runtime/`: publish.sh puts the folder there under the release's name
   (`kiln-<name>`, a test build's with `-beta.<n>`);
-- `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
+- `https://github.com/Kiln-Team/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
   `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
 
 publish.sh sees to the order. It stops before it uploads anything when the draft does not hold both files whole (size, and the
@@ -978,7 +978,11 @@ A mod with a cook recipe is cooked on each machine from that machine's game file
   an older one uses the system's libzstd through ctypes, or the `zstandard` package. `cooktools::locate` asks a
   candidate for both before it uses it, and its error says in one sentence what to install.
 - `kiln` on Windows (the SDK's `kiln.exe`, for modders and server operators) has no Python of its own: it takes
-  `KILN_PYTHON`, a `python\python.exe` beside itself, then `python3` or `python` on `PATH`.
+  `KILN_PYTHON`, a `python\python.exe` beside itself, then `python3` or `python` on `PATH`. The Microsoft Store's
+  placeholders in `WindowsApps` (App Installer's `python.exe` / `python3.exe` on a PC without Python, which answer
+  with a pointer to the Store) are passed over without a word; a Python installed from the Store answers and is used.
+  When none is usable, the error ends with the easiest way: python.org's embeddable 3.14 unpacked into that
+  `python` folder, or `KILN_PYTHON`.
 
 **To raise the pinned Python:** take the new version and the SHA-256 of "Windows embeddable package (64-bit)" from that
 release's page on python.org, put both into `tools/package/fetch-python.sh` (`VERSION`, `SHA256`), run the script once

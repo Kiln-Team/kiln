@@ -34,7 +34,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_model.h `KilnCreatureModelApi.why` @8 `0.2.77` — One line of plain English about this creature's change in this game: which of the two ways it is drawn...
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 632 bytes
+### KilnCreaturesApi — 664 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -108,11 +108,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.hit_shapes_status` @568 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.make_noise` @576 `0.2.80` — make_noise: tick thread, server world.
 - kiln_creatures.h `KilnCreaturesApi.last_noise` @584 `0.2.80`
-- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `0.2.80` — circle_set: 'owner''s order on 'entity' (the newest order on a creature wins and the earlier one is gone).
+- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `0.2.80` — since 0.2.0-dev.33.42: circle orders (check header.size >= 616; 0.2.0-dev.33.37 to 33.41 answer...
 - kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.graph_time_get` @616 `0.2.80` — since mod API 0.2.80 (0.2.0-dev.33.37): where in its clip a creature is (appended; check header.size >=...
 - kiln_creatures.h `KilnCreaturesApi.graph_screen_time_get` @624 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.rouse` @632 `0.2.81` — since 0.2.0-dev.33.41: an enemy at rest into its fight, and back again (appended; check header.size >=...
+- kiln_creatures.h `KilnCreaturesApi.rouse_ready` @640 `0.2.81`
+- kiln_creatures.h `KilnCreaturesApi.aggro_hold` @648 `0.2.82` — since 0.2.0-dev.33.42: a target held in a creature's threat memory (appended; check header.size >= 664)...
+- kiln_creatures.h `KilnCreaturesApi.aggro_hold_ready` @656 `0.2.82`
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
@@ -357,6 +361,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate_functions.h `KilnGateFunctionsApi.find_call` @224 `1.0.0`
 - kiln_gate_functions.h `KilnGateFunctionsApi.call_at` @232 `1.0.0`
 - kiln_gate_functions.h `KilnGateFunctionsApi.call_link` @240 `1.0.0`
+
+## services/kiln_gather.h — service `kiln.gather`
+### KilnGatherApi — 32 bytes
+- kiln_gather.h `KilnGatherApi.listen` @8 `1.0.0` — fn and out required.
+- kiln_gather.h `KilnGatherApi.unlisten` @16 `1.0.0` — NOT_FOUND for a removed or unknown handle
+- kiln_gather.h `KilnGatherApi.status` @24 `1.0.0`
 
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes

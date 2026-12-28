@@ -1,5 +1,9 @@
 # Items (Kiln.Items): part 3 of 3
 
+## Items.PlayerStorages `0.2.16` — Every mod's player storages: what a player has (registered and parked) and the return of parked items.
+- `static Of(EntityId player) -> IReadOnlyList<PlayerStorageInfo>` — Every storage key of `player`: the registered ones (any state) and those whose items wait parked, sorted by key...
+- `static ReturnOrphans(EntityId player, string fullKey, OrphanTarget target) -> Task<MoveResult>` — Puts every parked item of storage `fullKey` back into the game: into `player`'s backpack (as far as there is room)...
+
 ## Items.Transfers — Rules and events for the game's quick stack and move all: what a player does with the R key or a Quick Stack Station, what `Items.QuickStack` and `Items.MoveAll` do...
 - `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
 - `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
@@ -21,12 +25,29 @@
 - `static Of(EntityRef owner, InventorySlot slot) -> ItemSelection` — The selection of `slot` as it was read from `owner`'s inventory (`Items.Read`).
 - `Slot { get; init; } -> SlotId` — The slot.
 
+## ItemSelector `1.0.0` — Which items a setting is about, named as a data pack names them: an id (`"game:material_t1_wood_logs"`), a glob (`"game:weapon_*"`), or...
+- `static readonly All -> ItemSelector` — Every item.
+- `Equals(ItemSelector? other) -> bool` — True when the other names the same items in the same way.
+- `static implicit operator ItemSelector(ItemId item) -> ItemSelector` — One item.
+- `static implicit operator ItemSelector(string id) -> ItemSelector` — An id or a glob.
+- `static implicit operator ItemSelector(string[] ids) -> ItemSelector` — Several ids or globs.
+- `static Of(params string[] ids) -> ItemSelector` — The items with these ids, or that these globs name (`*` any run of characters, `?` one).
+- `static OfItems(params IEnumerable<ItemId> items) -> ItemSelector` — Exactly these items: for a list worked out in code, such as one from `Items.All`.
+- `static operator !=(ItemSelector? a, ItemSelector? b) -> bool` — True when they differ.
+- `static operator ==(ItemSelector? a, ItemSelector? b) -> bool` — True when both name the same items in the same way.
+- `Or(ItemSelector other) -> ItemSelector` — What this one or the other takes.
+- `static Parse(string json) -> ItemSelector` — Reads the JSON a mod's file writes: a text, an object or a list of them.
+- `ToJson() -> string` — The JSON `ItemSelector.Parse` reads back.
+- `static Where(IReadOnlyDictionary<string, object>? where, string id = "*", IEnumerable<string>? has = null, IEnumerable<string>? hasNot = null) -> ItemSelector` — The items that meet every condition.
+- `static Where(string field, object value, string id = "*") -> ItemSelector` — The items whose field has a value: `Where("category", "food")`, `Where("maxStack", ">=100")`.
+
 ## ItemsGivenEvent — Kiln.Items gave items (see `ItemsTransactionEvent`).
 
 ## ItemsReceivedEvent `0.2.39` — Items entered a player's inventories: a pickup, a container take, crafting output, a trade or a reward, a mod's `Items.Give` or `Items.Move`, whatever put them there.
 - `Count { get; } -> int` — How many arrived (for that player in that transaction; a piece of gear: 1).
 - `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped name, a mod's name...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `ItemsReceivedEvent.DisplayName` comes from.
+- `Fresh { get; } -> bool` `1.0.0` — True when these items are a fresh reward (`ItemsReceivedEvent.RewardId` is not 0): somebody gathered them, and this...
 - `Info { get; } -> ItemInfo?` — The item from the catalog (null when unknown).
 - `Item { get; } -> ItemId` — The item.
 - `ItemEntity { get; } -> EntityId` — The item entity of a piece of gear (the one the commit created, for new gear); none for a plain stack.
@@ -39,6 +60,9 @@
 - `Ref { get; } -> ItemInstanceRef` — The piece of gear as one particular item (its entity and stamp); `ItemInstanceRef.None` for a plain stack or while...
 - `Replaces { get; } -> ItemInstanceRef` — The one particular item these took the place of (its entity, stamp and item), when a mod gave them with...
 - `ReplacesDisplayName { get; } -> string` — The name of the item `ItemsReceivedEvent.Replaces` names, as `ItemInfo.DisplayName` gives it; "Nothing" when it...
+- `RewardFromGround { get; } -> bool` `1.0.0` — True when the reward lay on the ground first and was picked up (a tree's logs, a broken barrel's things)...
+- `RewardId { get; } -> ulong` `1.0.0` — The number of the fresh reward they came from, the one `GatherReward.Id` had; 0 when there is none.
+- `RewardSource { get; } -> GatherSource` `1.0.0` — What gave the fresh reward; `GatherSource.None` when there is none.
 - `Slot { get; } -> SlotId` — The slot they arrived in (for items spread over several slots, the first).
 - `Source { get; } -> EntityId` — The holder they were taken from (`ReceivedKind.Inventory`), the entity the game named (`ReceivedKind.World`...
 - `SourceMod { get; } -> string?` `0.2.40` — The mod whose spawn made the source when `ItemsReceivedEvent.SourceOrigin` is `SourceOrigin.Mod`: the id the spawn...

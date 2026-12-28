@@ -1,6 +1,299 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.42",
+      "date": "2026-12-28",
+      "title": "Looks, settings and fighting",
+      "summary": "A large patch: mods should be able to make armor glow, hang their own pictures, show settings in your language and react to blocks, and a crash in the inventory and at the barber should be gone.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Glowing armor and clothes",
+          "text": "Armor and vanity pieces from mods should be able to glow on whoever wears them.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Own pictures in the world",
+          "text": "Mods should be able to hang posters, picture frames and slideshows in the world.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Skin and hair of their own",
+          "text": "A mod's bodies, clothes and hair should be able to take the skin, dye and hair colors you chose.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "New faces next to the game's",
+          "text": "Mods should be able to put their own faces into the game's list in character creation and at the barber.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Hair in the wind",
+          "text": "Long hair, tails and ribbons from mods should be able to sway in the game's breeze.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Light under the skin",
+          "text": "Softer edges between light and shadow, and light that shines through thin parts such as ears, for mods that use it.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Settings in your language",
+          "text": "A mod's settings should show in your language, in Kiln's menu and in the launcher, once the mod brings the texts.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Easier settings pages",
+          "text": "A mod should be able to offer item lists with a search, hide what isn't used and start sections closed.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "A box for the color code",
+          "text": "Every color picker should take a code that you type or paste.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Effects follow the item's hand",
+          "text": "An effect on a weapon or shield should follow the item's own hand and grip, and both daggers should light up.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Blocking and parrying",
+          "text": "Mods should be able to react when a guard takes a hit or breaks, and when an attack is parried.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Combo timing",
+          "text": "Mods should be able to change how soon the next swing of a combo can start.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Circling creatures",
+          "text": "Mods should be able to make a creature circle a place or somebody, or hover at a spot.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Finer changes to attacks and abilities",
+          "text": "Sequence clones should take copies of whole events, and Impact patches should replace ranges of instructions.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Moves from another creature",
+          "text": "An animation clip made for one creature's skeleton should move onto another's.",
+          "area": "tools",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Faster preparing of mods",
+          "text": "Models with swinging hair or shapes that change should be prepared much faster.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Long hair and an armor from two mods",
+          "text": "The character in the inventory and at the barber has room for 256 swinging lines instead of 32. With more, the game could crash there.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Effects from a mod with a mistake in it",
+          "text": "A saved effect that Kiln can't accept stays in the save and works again once the mod is repaired.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Taller characters stand on the ground",
+          "text": "Players and creatures that a mod makes taller no longer stand a few centimeters above it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creatures sent at a door keep attacking",
+          "text": "A creature that an EMF mod sends at a door or a training dummy no longer gives up at once.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "New items show their own bonus",
+          "text": "The tooltip shows the item's own number, not that of the item it was made from.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A broken picture file",
+          "text": "A picture in a mod that would unpack to far more than its size should be refused with its name.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One key for ShroudForge and a mod",
+          "text": "Kiln tells you when the key that opens ShroudForge also does something in a mod.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "A server that needs one more restart",
+          "text": "A player who can't join because a mod just added new materials reads that the server has to restart, not their game.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Smaller server image updates",
+          "text": "An update of the Docker image downloads only what changed.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "The last session's log in a report",
+          "text": "A support report should also have the end of the previous session's log, so that a crash's own log is there.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Fewer false alarms in a report",
+          "text": "Another loader's own mods, or a second copy of a mod in the wrong folder, should no longer count as a problem.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.41",
+      "date": "2026-12-28",
+      "title": "Gear and furniture",
+      "summary": "A bug-fix patch: gear in chests should keep what mods put on it after a server restart, and modded chests, seats and beds should work with many more looks.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Gear in chests keeps what mods put on it",
+          "text": "Changed perks and other values from mods should survive every server restart, and what was lost should come back.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Furniture with any look",
+          "text": "A mod's chest, seat or bed should work when it looks like a cabinet, a stone or a bench.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A spawn bed for each world",
+          "text": "A bed in one world no longer takes the place of the one in another.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Why a server turned you away",
+          "text": "When one of your mods was switched off after errors, the message says so and what to do.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Preparing mods without the launcher",
+          "text": "kilnctl cook prepares models, animations and sounds, and tells a script when that is due. Contributed by tomcool420.",
+          "area": "tools",
+          "kind": "new"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.40",
+      "date": "2026-12-27",
+      "title": "EMF mods on servers",
+      "summary": "A bug-fix patch: EMF mods can go onto a server from the launcher, key hints from mods should show the right key, and loot and pickup mods should cost a server less.",
+      "patch": true,
+      "features": [
+        {
+          "title": "EMF mods on servers",
+          "text": "The launcher, kilnctl and the Docker image put EMF mods onto your own server or a rented one, and name every part of a download that was left out.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Less work for the server",
+          "text": "A creature's death, pickups and spells aimed at the ground should cost a server with such mods less.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Key hints show the right key",
+          "text": "A hint from a mod shows the key or controller button the mod really uses, also after you change it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "All pictures of a portrait pack",
+          "text": "EMF packs with more than 32 portraits are drawn completely in one start.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Chests with the model of a plain item",
+          "text": "Containers, beds, seats and props from mods that use a model without joints should show in the world and under the cursor.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Installing can't lock you out",
+          "text": "The lock of an installation that was cut off goes away with it, and a second launcher says that another is at work.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Repairs from reading the code",
+          "text": "Modpacks, download links, profiles, 7z files and the pages of a remote server: more than 40 faults found and repaired by matenm.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.39",
       "date": "2026-12-27",
       "title": "Sooner in worlds with modded items",

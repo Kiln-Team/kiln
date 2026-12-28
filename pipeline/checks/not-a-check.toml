@@ -32,6 +32,8 @@ schema = 1
 "tools/animcook/samples/clip_override.py" = "its --check names a joint to change, and it reads the game's archive"
 "tools/impact/impact/cli.py" = "its --check compares with the game's executable"
 "tools/kfc/creature_points.py" = "its --check compares with the game's archive"
+"tools/kfc/furniture_kinds.py" = "its --check compares with the game's archive"
+"tools/kfc/furniture_rigs.py" = "its --check compares with the game's archive"
 "tools/kfc/station_models.py" = "its --check compares with the game's archive"
 "tools/kfc/tests/test_skilltree_edits.py" = "reads the game's archive, given in KILN_GAME"
 "tools/kfc/tests/test_skilltree_slots.py" = "reads the game's archive, given in KILN_GAME"
@@ -56,6 +58,7 @@ schema = 1
 "native/services/*/tests/wine.sh" = "needs Wine and the built test programs"
 "native/services/net/tests/steam_lease_run.sh" = "needs Wine and the built test programs"
 "native/services/items/tests/windows_runtime_test.sh" = "needs Windows itself, with its SDK"
+"native/plugins/compat/tests/test-checked-path-win.sh" = "needs Windows itself: Wine does not enforce NTFS folder ACLs"
 
 # Another program or another repository.
 "native/services/screen/tests/test_gpu.py" = "needs a graphics chip"
@@ -67,6 +70,8 @@ schema = 1
 "tools/vfxcook/tests/decal_gpu.py" = "needs a graphics chip and the installed game"
 "tools/vfxcook/tests/grid_gpu.py" = "needs a graphics chip and the installed game"
 "native/services/ui/tests/overlay_gpu_test.py" = "needs a graphics chip and the installed game"
+"tools/vfxcook/tests/subsurface_gpu.py" = "needs a graphics chip and the installed game"
+"tools/vfxcook/tests/subsurface_mark_gpu.py" = "needs a graphics chip and the installed game"
 "tools/gameart-cdn/gameart_cdn.py" = "its --check asks the bucket which pictures are there"
 "launcher/tests/char3d/webkit/run.sh" = "needs a graphics chip, WebKitGTK and the picture data of the game"
 "native/plugins/shroudforge/tests/review_test.py" = "needs a checkout of the ShroudForge fork beside this repository"

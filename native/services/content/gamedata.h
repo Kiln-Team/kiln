@@ -394,6 +394,7 @@ struct GRegistry {
     const TType* type = nullptr;
     Root root = Root::Plain;
     bool available = false;
+    bool read = false;       // this world's list was read (available: what came of it); false: the world is not that far yet, or ended
     std::vector<GEntry> entries;
     std::unordered_map<uint32_t, uint32_t> by_id;
     std::unordered_map<std::string, uint32_t> by_name, by_lower;
@@ -510,7 +511,7 @@ void clones_pack_unmark();
 // The buff mirror follows the game's buff records (their layers); store_mutex held. Cheap when nothing changed.
 void buffs_sync();
 // The clones indexed for the next capture. The caller holds store_mutex for the whole policy snapshot.
-std::unordered_set<uint32_t> saved_buff_clones_locked();
+std::unordered_set<uint32_t> saved_buff_clones_locked(std::unordered_set<uint32_t>& placeholders);
 // Null-safe notification into gamedata_buff_slots.cpp (avoids pulling <windows.h> into gamedata_packs.cpp): the game's records
 // changed in a way store_buff_revision and clones_export_changes do not count.
 inline std::atomic<void (*)()>& buff_slots_content_changed_fn() noexcept {

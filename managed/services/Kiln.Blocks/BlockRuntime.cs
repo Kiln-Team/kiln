@@ -91,6 +91,12 @@ internal static class BlockRuntime
         }
     }
 
+    /// <summary>The equipment pass runs from now on (a worn cloak's programs: CloakRuntime.cs).</summary>
+    internal static void EnsureTick()
+    {
+        lock (Gate) _tick ??= BlocksBridge.AddTick("kiln blocks", OnTick);
+    }
+
     /// <summary>The weapons as they are, in a copy the equipment pass keeps until one is added or taken away.</summary>
     internal static IReadOnlyDictionary<uint, (Guid Program, string Name)> WeaponsNow()
     {
@@ -405,7 +411,7 @@ internal static class BlockRuntime
     // of it is gone from the world with its next save (Kiln.Content's GameDataMissing.Placed.cs copies the world before that).
     private static void WarnRenames(ModBlocks mod, string prefix)
     {
-        var missing = Host.Placeholders().Where(d => MissingContent.ForThisWorld(d) && d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal))
+        var missing = Host.Placeholders().Where(d => !d.Refused && MissingContent.ForThisWorld(d) && d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal))
             .Select(d => (Name: d.Name[prefix.Length..], Places: d.DefinitionJson is { } json && GameDataMissing.PlacedEntity(json) is not null))
             .OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
         if (missing.Count == 0) return;
@@ -548,6 +554,7 @@ internal static class BlockRuntime
     {
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
         CheckProgramWorld(Lifecycle.ServerSession);
+        CloakRuntime.Pump();
         var weapons = WeaponsNow();
         if (weapons.Count == 0 && Running.Count == 0) return;
         var seen = SeenWeapons;
@@ -612,6 +619,7 @@ internal static class BlockRuntime
         _programWorld = session;
         Starting.Clear();
         Running.Clear();
+        CloakRuntime.ResetWorld();
     }
 
     private static bool Alive(EntityRef r)

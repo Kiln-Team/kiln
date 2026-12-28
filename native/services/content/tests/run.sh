@@ -30,6 +30,7 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/gamedata_buff_capture_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/template_flags_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/workshop_list_sigdb_test.py"  # every client build it finds a copy of
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
   # kiln.loot v2's input checks too (the fill reads min/max/cap/players from the producer's record).
   also=()
@@ -107,6 +108,8 @@ bash "$here/itemfind_test.sh"
 bash "$here/missing_item_texts_test.sh"  # the "Missing mod item" texts: English against en.json, the 11 locale files, the reader (missing_item_texts.h)
 bash "$here/missing_input_test.sh"  # the attacks released while the held item is one this client lacks (missing_input.h)
 bash "$here/lateref_test.sh"
+bash "$here/first_world_items_test.sh"  # 33.41: a registry item whose like item has configs, in the first world of a process
+bash "$here/refused_items_test.sh"  # 33.41: an item a world refuses has a stand-in, and takes its id back once it is accepted
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
@@ -115,6 +118,7 @@ bash "$here/packundo_test.sh"
 bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"
 bash "$here/gd_rule_refs_test.sh"  # a data rule's reference takes its id; two mods, resets, the content sync
+bash "$here/gd_sequence_parts_test.sh"  # 33.42: a change to a sequence's first part stays there on a joined game; what an older one reports
 bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a flush per value against one flush, measured
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"
@@ -166,6 +170,7 @@ echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"
 bash "$here/recipe_water_test.sh"
+bash "$here/gem_forge_station_test.sh"  # the station "gem-forge" of a recipe definition
 bash "$here/recipe_unlock_test.sh"
 bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)
 echo "== near-test (host)"

@@ -2068,6 +2068,36 @@ fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str
     last.filter(|l| l.kiln.as_deref() != Some(tools) && folder.join("assets/cooked/left-out.json").is_file()).map(|_| CookReason::LastFailed)
 }
 
+/// The first Kiln whose cook writes rows for a model's shapes into its cloth (tools/modelcook/cook/fabric.py `mesh_resource`).
+const CLOTH_SHAPE_ROWS_FROM: &str = "0.2.0-dev.33.41";
+
+/// A mod with a model that has both cloth and shapes, cooked by tools that did not write those rows, is cooked again by newer
+/// ones: the game reads rows such a cloth does not have when it raises a shape. No other mod is. The 0.2 builds are told apart by their
+/// version, 1.0 and later by what the side file says: a 1.0 test build from before the rows has a version above [`CLOTH_SHAPE_ROWS_FROM`].
+fn cloth_without_shape_rows(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
+    let from = SemVersion::try_parse(CLOTH_SHAPE_ROWS_FROM)?;
+    let one = SemVersion::try_parse("1.0.0-0")?;
+    let since = |v: &str| SemVersion::try_parse(v).filter(|v| v.compare(&from).is_ge());
+    since(tools)?;
+    let by_version = last?.kiln.as_deref().and_then(since).is_some_and(|v| v.compare(&one).is_lt());
+    (!by_version && has_cloth_without_shape_rows(folder)).then_some(CookReason::NewerKiln)
+}
+
+/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes, and no row for each shape
+/// (`shapeRows`, tools/modelcook/cook/steps.py `_asked`).
+fn has_cloth_without_shape_rows(folder: &Path) -> bool {
+    fn walk(d: &Path, depth: u32) -> bool {
+        depth < 16 && std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => walk(&e.path(), depth + 1),
+            Ok(t) if t.is_file() && e.file_name().to_string_lossy().ends_with(".model.json") => crate::util::read_json::<serde_json::Value>(&e.path())
+                .ok().flatten().is_some_and(|v| v["physics"]["cloth"].as_u64() > Some(0)
+                    && v["morphs"].as_array().is_some_and(|m| !m.is_empty() && v["physics"]["shapeRows"].as_u64() != Some(m.len() as u64))),
+            _ => false,
+        })
+    }
+    walk(&folder.join("assets").join("cooked"), 0)
+}
+
 /// Whether a folder's `assets/cooked` holds any file (a link counts: it is not the cook's either).
 fn has_cooked_files(folder: &Path) -> bool {
     fn walk(d: &Path, depth: u32) -> bool {
@@ -2407,7 +2437,8 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             _ => true,
         };
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
-            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()));
+            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()))
+            .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     Some(jobs)

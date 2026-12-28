@@ -52,6 +52,7 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
     public BodyPartSyncTests() => BodyPartSync.Reset();
     public void Dispose()
     {
+        StandInItems.Set([]);
         BodyPartSync.Reset();
         BodyPlacesClient.Reset();
     }
@@ -204,6 +205,67 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.EndsWith(" and 37 more", h.Lines[0]);
         Assert.True(BodyPartWire.TryDecodeEntries(h.Sent[0].Body, snapshot: false, out _, out var entries));
         Assert.Equal(255, Assert.Single(entries).Draw.Parts.Count);
+    }
+
+    [Fact]
+    public void A_joined_cloak_waits_for_its_own_item_without_losing_the_other_places()
+    {
+        var h = Joined();
+        var cloak = new PlacedRow(CloakSlots.Number, 1, 0, 0, 0, 0);
+        var other = Draw(2);
+        var both = new PlacedDraw([.. other.Parts.Append(cloak).OrderBy(row => row.Place)], []);
+        StandInItems.Add(cloak.Item);
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, both)));
+        Assert.True(Same(other, h.Table[A.Value]));
+        Assert.Null(BodyPlacesClient.SentAt(A.Value, CloakSlots.Number));
+        StandInItems.Set([]);
+        BodyPartSync.ClientTick();
+        Assert.True(Same(both, h.Table[A.Value]));
+        Assert.Equal(cloak, BodyPlacesClient.SentAt(A.Value, CloakSlots.Number));
+        StandInItems.Add(cloak.Item);
+        BodyPartSync.ClientTick();
+        Assert.True(Same(other, h.Table[A.Value]));
+        Assert.Null(BodyPlacesClient.SentAt(A.Value, CloakSlots.Number));
+    }
+
+    [Fact]
+    public void A_missing_cloak_preview_leaves_the_worn_cloak_but_hiding_it_still_works()
+    {
+        var h = Joined();
+        var place = CloakSlots.Number;
+        var worn = new PlacedRow(place, 1, 0, 0, 0, 0);
+        var preview = new PlacedRow(place, 2, 0, 0, 0, 0);
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, new PlacedDraw([worn], []))));
+        StandInItems.Add(preview.Item);
+        Assert.True(BodyPlacesClient.TryOn(A.Value, place, preview));
+        Assert.Equal(worn, Assert.Single(h.Table[A.Value].Parts));
+        Assert.False(BodyPlacesClient.TriedAt(A.Value, place, out _));
+        StandInItems.Set([]);
+        BodyPartSync.ClientTick();
+        Assert.Equal(preview, Assert.Single(h.Table[A.Value].Parts));
+        Assert.True(BodyPlacesClient.TryOn(A.Value, place, null));
+        Assert.Empty(h.Table);
+        Assert.True(BodyPlacesClient.TriedAt(A.Value, place, out var empty));
+        Assert.Null(empty);
+    }
+
+    [Fact]
+    public void A_placed_part_waits_for_its_item_and_a_clear_cancels_the_wait()
+    {
+        var h = Joined();
+        StandInItems.Add(1);
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1, 2))));
+        Assert.True(Same(Draw(2), h.Table[A.Value]));
+        Assert.True(Frame(BodyPartWire.MsgSet, One(B.Value, Draw(1))));
+        Assert.False(h.Table.ContainsKey(B.Value));
+        Assert.True(Frame(BodyPartWire.MsgClear, Assert.Single(BodyPartWire.EncodeClear([B.Value], 4096))));
+        StandInItems.Set([]);
+        BodyPartSync.ClientTick();
+        Assert.True(Same(Draw(1, 2), h.Table[A.Value]));
+        Assert.False(h.Table.ContainsKey(B.Value));
+        StandInItems.Add(2);
+        BodyPartSync.ClientTick();
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
     }
 
     [Fact]

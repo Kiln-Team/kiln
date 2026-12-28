@@ -43,12 +43,29 @@ internal static partial class Compiler
         WeaponClass c => Part(ctx, low, name, c, (x, b) => ClassOf(x, b, "like")),
         ArmorSlot c => Part(ctx, low, name, c, (x, b) => SlotOf(x, b, "like")),
         ArmorSet s => Part(ctx, low, name, s, null),
-        WornLook l => Part(ctx, low, name, l, CheckWorn),
+        WornLook l => Part(ctx, low, name, l, CheckWornPart),
         CosmeticBlock c => DefineCosmetic(ctx, low, name, c),
         LootTableBlock t => DefineLootTable(ctx, low, name, t),
         RecipeBlock r => DefineRecipeBlock(ctx, low, name, r),
         _ => DefineWorldBlock(ctx, low, name, block),
     };
+
+    /// <summary>The class a block names for its item (ItemInfo.itemClassAlignment). One rule for every kind of item block, before the author's own Tweak; a block that names none
+    /// writes nothing, so the item keeps the class of the item it is made from.</summary>
+    private static void NameItemClass(BlockContext ctx, Lowered low, string item, IBlock block)
+    {
+        var named = block switch
+        {
+            WeaponBlock w => w.ItemClass,
+            WandBlock w => w.ItemClass,
+            ArmorBlock a => a.ItemClass,
+            CosmeticBlock c => c.ItemClass,
+            _ => null,
+        };
+        if (named is not { } cls) return;
+        if (!Enum.IsDefined(cls)) throw new BlockError(ctx.Block, "itemClass", $"{(int)cls} is not a class; there are {string.Join(", ", Enum.GetNames<ItemClass>())}");
+        low.Rules("items", item, new JsonObject { ["itemClassAlignment"] = cls.ToString() });
+    }
 
     // A part has no resource of its own: it is checked where it was written, and compiled where it is used.
     private static BlockHandle Part<T>(BlockContext ctx, Lowered low, string name, T part, Action<BlockContext, T>? check) where T : class, IBlock
@@ -91,6 +108,8 @@ internal static partial class Compiler
         public IReadOnlyDictionary<string, ItemTexts>? Texts;
         /// <summary>What it is held in: none (a material, armor), one hand, or both (daggers). A look's animated model is for what is held.</summary>
         public HeldIn Held;
+        /// <summary>A glider: its look's moving model and effect are its wing's (GliderWings.cs), not something held.</summary>
+        public bool Glides;
         /// <summary>The game item players without this mod see in its place (ItemBlock.VanillaLook).</summary>
         public string? VanillaLook;
 
@@ -223,7 +242,7 @@ internal static partial class Compiler
     private static void HeldVfx(Draft d, VfxRef vfx, string path)
     {
         var ctx = d.Ctx;
-        // A 33.x game may already have .held based on the axe. A registered clone cannot change its base.
+        // A game before 0.2.0-dev.33.42 may already have .held based on the axe. A registered clone cannot change its base.
         var suffix = d.Held == HeldIn.BothHands ? "held.pair" : "held";
         var template = $"{d.Game}.{suffix}";
         Guid Id(string child = "") => BlockIds.Derive(ctx.Mod.Id, "template", $"{d.Key}.{suffix}{child}");
@@ -269,7 +288,7 @@ internal static partial class Compiler
     private static void CheckVisual(BlockContext ctx, VisualBlock v)
     {
         if (v.Vfx is { } vfx) VfxData.Lower(ctx, vfx, "vfx", Slot.HandR);
-        if (v.Animated is { } a) AnimatedParts(ctx, a, "animated", twoHands: true);
+        if (v.Animated is { } a) AnimatedParts(ctx, a, "animated", twoHands: true, graphNeeded: false);  // a glider's look needs no graph; what holds it asks where it is used
         if (v.Tint is { } t && !IsColour(t)) throw new BlockError(ctx.Block, "tint", $"\"{t}\" is not a colour: #rrggbb");
     }
 
@@ -345,6 +364,7 @@ internal static partial class Compiler
             d.Fields["itemColorCombinationSetup.isSet"] = true;
         }
         if (v.Carry is { } carry) (d.Fields["equipment.primaryAnimationSet"], d.Carried) = (carry.Key, true);
+        if (d.Glides) return;
         if (v.Animated is { } animated) AnimatedHeld(d, v, animated, $"{path}.animated");
         else if (v.Vfx is { } held)
         {
@@ -632,11 +652,28 @@ internal static partial class Compiler
         Bonuses(d, stats.Bonus, "stats.bonus", bonusRows, modBonus);
         foreach (var row in bonusRows) rows.Add(row);
         d.Rows = rows;
-        PerkSlots(d, a.Perks, stats.Rarity, 5, null, "perks", "stats.rarity");
-        ArmorLooks(d, a, slot);
+        PlacedLook? cloak = null;
+        if (slot.Key == ArmorSlot.Cloak.Key)
+        {
+            CloakPerks(d, a.Perks, stats.Rarity);
+            var (look, owner, path) = CloakLook(ctx, a, slot, out var visual);
+            ApplyVisual(d, visual, a.Visual != null ? "visual" : "slot.visual", armor: true);
+            cloak = ApplyCloak(d, look, owner, path, tinted: visual != null && ctx.Part(visual, "visual").Tint != null);
+        }
+        else
+        {
+            PerkSlots(d, a.Perks, stats.Rarity, 5, null, "perks", "stats.rarity");
+            ArmorLooks(d, a, slot);
+        }
         ApplyLoot(d, a.Loot);
         d.Commit(a.Name, a.Description, a.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, ctx.HitsSpec(a.OnHitTaken, "onHitTaken"));
+        var taken = ctx.HitsSpec(a.OnHitTaken, "onHitTaken");
+        if (cloak != null)
+        {
+            CommitCloak(d, cloak, name, a.Name);
+            CloakProgram(ctx, low, key, d.Guid, d.Game, stats, modBonus, taken);
+        }
+        else Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, taken);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (a.Recipe != null) DefineRecipe(ctx, low, key, d.Game, a.Recipe);
         return new BlockHandle<ArmorBlock>(ctx.Mod.Id, name, d.Guid, d.Game, a);
@@ -646,7 +683,7 @@ internal static partial class Compiler
     {
         if (set == null) return null;
         var s = ctx.Part(set, "set");
-        return slot.Key switch { "head" => s.Head, "chest" => s.Chest, "arms" => s.Arms, "legs" => s.Legs, "feet" => s.Feet, _ => null };
+        return slot.Key switch { "head" => s.Head, "chest" => s.Chest, "arms" => s.Arms, "legs" => s.Legs, "feet" => s.Feet, "cloak" => s.Cloak, _ => null };
     }
 
     // ---- items --------------------------------------------------------------------------------------------------
@@ -846,10 +883,11 @@ internal static partial class Compiler
         var healPotion = kind == ItemKind.Consumable && b.Heals != null;
         var starter = kind == ItemKind.Tool ? b.Tool!.Harvests.Starter : healPotion ? "Consumable_Potion_Health_T1" : kind.Starter;
         var held = kind == ItemKind.Tool ? HeldIn.OneHand : kind == ItemKind.Ammo || kind.HoldsWater ? HeldIn.RigidOnly : HeldIn.None;
-        var d = new Draft(ctx, low, key, name, starter) { Texts = b.Texts, Held = held, VanillaLook = b.VanillaLook };
+        var d = new Draft(ctx, low, key, name, starter) { Texts = b.Texts, Held = held, VanillaLook = b.VanillaLook, Glides = b.Tool?.Harvests.Use == ToolUse.Glide };
         d.Guid = LegacyIdentities.Claim(ctx, "item", b.Identity, "identity", d.Guid);
         if (b.Stack is { } stack) d.Fields["maxStackSize"] = stack;
         ApplyVisual(d, b.Visual, "visual");
+        var wing = d.Glides ? ApplyWing(d, b) : null;
         if (kind.HandLess) HeldModel(d, b.Tweak);
         ApplyLoot(d, b.Loot);
         if (kind.Water is { } water && b.Holds is { } holds)
@@ -950,7 +988,7 @@ internal static partial class Compiler
         d.Commit(b.Name, b.Description, b.Source);
         PlayerTriggers.DefineForItem(ctx, low, key, d.Game, b);
         if (b.Recipe != null) DefineRecipe(ctx, low, key, d.Game, b.Recipe);
-        return new BlockHandle<ItemBlock>(mod, name, d.Guid, d.Game, b);
+        return new BlockHandle<ItemBlock>(mod, name, d.Guid, d.Game, b) { Wing = wing };
     }
 
     /// <summary>The tooltip rows of what using an item always gives its user: the Health, Mana and Stamina the game's potions show (signed, as theirs).

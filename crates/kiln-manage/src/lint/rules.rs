@@ -71,9 +71,24 @@ pub fn kschem_header(b: &[u8]) -> Result<(usize, usize), (Span, String)> {
 struct Out<'a> {
     diags: Vec<Diagnostic>,
     mods: &'a [LMod],
+    vfx_copies: HashMap<String, &'a str>,
 }
 
-impl Out<'_> {
+impl<'a> Out<'a> {
+    fn copied_vfx(&self, m: &LMod, name: &str) -> Option<&'a str> {
+        if self.vfx_copies.is_empty() {
+            return None;
+        }
+        let guid = name.strip_prefix("game:").unwrap_or(name);
+        if is_guid(guid) {
+            self.vfx_copies.get(&guid.to_ascii_lowercase())
+        } else if name.contains(':') {
+            self.vfx_copies.get(name)
+        } else {
+            self.vfx_copies.get(&format!("{}:{name}", m.id.as_deref()?))
+        }.copied()
+    }
+
     fn push(&mut self, d: Diagnostic) {
         self.diags.push(d);
     }
@@ -122,7 +137,7 @@ pub(crate) fn run(l: &mut Linter) {
     let schema_errors: HashSet<String> = l.diags.iter().filter(|d| d.severity == Severity::Error && (d.code.starts_with("KL0") || d.code.starts_with("KL1"))).map(|d| d.file.clone()).collect();
     // where those errors are, for a rule that asks which definitions are valid
     let schema_spans: Vec<(String, Span)> = l.diags.iter().filter(|d| d.severity == Severity::Error && schema_errors.contains(&d.file)).map(|d| (d.file.clone(), d.span)).collect();
-    let mut out = Out { diags: vec![], mods: &l.mods };
+    let mut out = Out { diags: vec![], mods: &l.mods, vfx_copies: vfx_copies(&l.mods) };
     let cat = l.catalog.as_ref();
     let defs = Defs::collect(&l.mods);
     let code = Code::collect(&l.mods);
@@ -166,6 +181,7 @@ pub(crate) fn run(l: &mut Linter) {
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
         licences(&mut out, m);
         locale_keys(&mut out, &mut l.texts, m);
+        config_text_names(&mut out, m);
     }
     for f in &l.loose {
         let alone = LMod::empty();
@@ -654,7 +670,7 @@ fn recipe_water(out: &mut Out, m: &LMod, cat: Option<&Catalog>) {
             let station = rec.str_of("station").unwrap_or("");
             let ws = if station.starts_with("0x") || station.starts_with("0X") {
                 parse_id(station)
-            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
+            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("gem-forge") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
                 if station.is_empty() { rec.str_of("base").and_then(workshop_of) } else { None }
             } else {
                 workshop_of(station)
@@ -803,7 +819,17 @@ fn locale_flatten(members: &[super::json::Member], prefix: &str, keys: &mut Vec<
 
 /// KL212 over one mod: the files of `locales/` (`<language>.json`, a mod's texts for `Mod.Text`) against the English one. A player whose language lacks a key
 /// reads English for it, so a gap is a warning: a translation can be late, but it should be known. A key only a translation has is a hint (a typo, or the English
-/// file forgot it). A regional file (`pt-BR.json`) that sits beside its main language's (`pt.json`) only has to hold what differs: its gaps are the main file's too.
+/// file forgot it). A settings text for every section (`config.*.enabled.name`) is a text for the sections' own keys too, and the other way round. A regional file (`pt-BR.json`) that sits beside its main language's (`pt.json`) only has to hold what differs: its gaps are the main file's too.
+/// A settings text's key with `*` for its section (`config.*.enabled.name`, `config.server/*.enabled.name`) stands for `key` in any section: the same file
+/// part (none: any file) and the same end after a dot.
+fn star_covers(star: &str, key: &str) -> bool {
+    let (Some(star), Some(key)) = (star.strip_prefix("config."), key.strip_prefix("config.")) else { return false };
+    let split = |k: &'_ str| -> (Option<String>, String) { k.split_once('/').map_or((None, k.to_string()), |(f, p)| (Some(f.to_string()), p.to_string())) };
+    let ((star_file, star_path), (file, path)) = (split(star), split(key));
+    let Some(tail) = star_path.strip_prefix('*').filter(|t| t.starts_with('.')) else { return false };
+    (star_file.is_none() || star_file == file) && path.len() > tail.len() && path.ends_with(tail)
+}
+
 fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
     if super::isolated() {
         return;
@@ -863,7 +889,7 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
         {
             have.extend(main.keys.iter().map(|(k, _)| k.as_str()));
         }
-        let missing: Vec<&str> = eng_list.iter().copied().filter(|k| !have.contains(k)).collect();
+        let missing: Vec<&str> = eng_list.iter().copied().filter(|k| !have.contains(k) && !(k.starts_with("config.") && have.iter().any(|h| star_covers(h, k) || star_covers(k, h)))).collect();
         if !missing.is_empty() {
             let shown: Vec<&str> = missing.iter().copied().take(5).collect();
             let more = if missing.len() > 5 { format!(" and {} more", missing.len() - 5) } else { String::new() };
@@ -884,6 +910,128 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
     }
 }
 
+/// KL212 over one mod's settings texts (kiln#505): a `config.*` name, description or option whose setting, section or option the mod's code never names is
+/// a hint, most likely a typo in its path. Lint has no list of a mod's settings (they exist once the mod runs), so it goes by the words of the mod's C# (F#, VB)
+/// sources and assemblies: a member's name or a `[ConfigKey]`, compared without case, `-` and `_`. Only keys that end in `.name` or `.description` or have
+/// `.options.`, since a mod may keep other texts of its own under `config.`; a config's caption (`config.<file>/name`), the file part and a name with letters
+/// outside ASCII are not checked. Without code in the folder, or with a project that also compiles code from elsewhere, nothing is said. The exact check is the line Kiln logs for a key that matches
+/// no setting.
+fn config_text_names(out: &mut Out, m: &LMod) {
+    if super::isolated() {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(m.root.join("locales")) else { return };
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
+    paths.sort();
+    let mut code: Option<CodeWords> = None;  // read at the first settings text: most mods with texts have none
+    for p in paths {
+        let Ok(text) = std::fs::read_to_string(&p) else { continue };  // not UTF-8: locale_keys says so
+        let d = display(&p);
+        let Some(root) = super::json::parse(&d, &text, 0, super::json::Dialect::JSONC).root else { continue };
+        let Some(members) = root.as_object() else { continue };
+        let mut keys = vec![];
+        locale_flatten(members, "", &mut keys);
+        for (key, span) in keys {
+            let parts = config_text_parts(&key);
+            if parts.is_empty() {
+                continue;
+            }
+            if code.is_none() {
+                code = config_code_words(m);
+            }
+            let Some(words) = &code else { return };
+            let Some(word) = parts.into_iter().find(|w| !words.has(w)) else { continue };
+            out.push(Diagnostic::new(&d, codes::LOCALE_KEY, span, &format!(
+                "\"{key}\": the mod's code has no setting, section or option called \"{word}\" (a member or a [ConfigKey], case aside), so this text most likely shows nowhere; a typo in the path? When the mod runs, Kiln logs the keys that match no setting"
+            )).severity(Severity::Hint));
+        }
+    }
+}
+
+/// The parts of a settings text's path, and its option, that the mod's code must name; empty when the key is no setting's name, description or option.
+/// `*` (any section), the file part before `/` and a part [`config_code_words`] cannot see (letters outside ASCII) are left out.
+fn config_text_parts(key: &str) -> Vec<&str> {
+    let Some(rest) = key.strip_prefix("config.") else { return vec![] };
+    let rest = rest.split_once('/').map_or(rest, |(_, path)| path);
+    let (path, option) = match rest.rsplit_once(".options.") {
+        Some((path, option)) if !option.contains('.') => (path, Some(option)),
+        // also a setting in a section called "options" (hud.options.scale.name)
+        _ => match rest.strip_suffix(".name").or_else(|| rest.strip_suffix(".description")) {
+            Some(path) => (path, None),
+            None => return vec![],
+        },
+    };
+    path.split('.').chain(option).filter(|w| !w.is_empty() && w.bytes().all(config_word_byte)).collect()
+}
+
+fn config_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+/// A name as compared: lower case, without `-` and `_` ("YourLimit", "yourLimit" and "your-limit" are one).
+fn config_word(w: &str) -> String {
+    w.chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect()
+}
+
+/// The words of a mod's code, as [`config_word`] makes them. An assembly keeps a name that is the end of another one only as that end ("On" in "AlwaysOn",
+/// "Enabled" in "set_Enabled"), so there the end of a word counts too.
+struct CodeWords {
+    words: HashSet<String>,
+    assembly: HashSet<String>,
+}
+
+impl CodeWords {
+    fn has(&self, name: &str) -> bool {
+        let w = config_word(name);
+        self.words.contains(&w) || self.assembly.contains(&w) || self.assembly.iter().any(|x| x.ends_with(&w))
+    }
+}
+
+/// The words of a mod's code: every name-like run of its sources and of its assemblies (whose member names and attribute texts are UTF-8). None without
+/// code to read, or when a project also compiles another folder's code or references a project other than Kiln's (its members may live there) and no
+/// assembly is here.
+fn config_code_words(m: &LMod) -> Option<CodeWords> {
+    let mut all = Vec::new();
+    walk_files(&m.root, 0, &mut all);
+    let mut code = CodeWords { words: HashSet::new(), assembly: HashSet::new() };
+    let (mut sources, mut assemblies, mut elsewhere) = (false, false, false);
+    for p in all {
+        let ext = p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
+        match ext.as_deref() {
+            Some(x @ ("cs" | "fs" | "vb" | "dll")) if p.metadata().is_ok_and(|md| md.len() < 32 << 20) => {
+                let Ok(bytes) = std::fs::read(&p) else { continue };
+                let words = if x == "dll" {
+                    assemblies = true;
+                    &mut code.assembly
+                } else {
+                    sources = true;
+                    &mut code.words
+                };
+                for run in bytes.split(|b| !config_word_byte(*b)).filter(|r| !r.is_empty() && r.len() <= 128) {
+                    let run = String::from_utf8_lossy(run);
+                    words.insert(config_word(&run));
+                    if run.contains('-') {
+                        words.extend(run.split('-').filter(|x| !x.is_empty()).map(config_word));
+                    }
+                }
+            }
+            Some("csproj" | "fsproj" | "vbproj" | "props" | "targets") => {
+                // Kiln's own projects (a mod inside Kiln's repository) hold no setting of the mod
+                elsewhere |= std::fs::read_to_string(&p).is_ok_and(|t| {
+                    t.contains("<Compile Include")
+                        || t.contains(".projitems")
+                        || t.split("<ProjectReference").skip(1).any(|r| {
+                            let include = r.split_once("Include=\"").and_then(|(_, x)| x.split_once('"')).map_or("", |(x, _)| x);
+                            !include.rsplit(['/', '\\']).next().unwrap_or("").starts_with("Kiln.")
+                        })
+                });
+            }
+            _ => {}
+        }
+    }
+    (assemblies || (sources && !elsewhere)).then_some(code)
+}
+
 // --------------------------------------------------------------------------------------------- references ----
 
 enum Form {
@@ -901,7 +1049,7 @@ fn classify(value: &str, forms: &[String], section: &str, defs: &Defs) -> (Strin
     if section == "languages" || has("lang") {
         return ("languages".into(), if value == "*" { Form::Skip } else { Form::Lang(value.to_ascii_lowercase().replace('_', "-")) });
     }
-    if matches!(value, "none" | "hand" | "*" | "add") {
+    if matches!(value, "none" | "hand" | "*" | "add") || (section == "recipes" && value.eq_ignore_ascii_case("gem-forge")) {
         return (sec, Form::Skip);
     }
     for (prefix, target) in [("item:", "items"), ("like:", "items"), ("template:", "templates")] {
@@ -1318,6 +1466,17 @@ fn block_icon_path(dir: &Path, value: &str) -> Result<PathBuf, String> {
     Ok(actual)
 }
 
+/// " (did you mean \"textures/steel.png\"?)": the mod's file of the same type with nearly that path, or that name in another folder.
+fn near_file(root: &Path, value: &str) -> String {
+    let want = value.replace('\\', "/");
+    let Some(ext) = Path::new(&want).extension().and_then(|x| x.to_str()) else { return String::new() };
+    let have: Vec<String> = super::find_files(root, ext).iter().filter_map(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))).collect();
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_ascii_lowercase();
+    let refs: Vec<&str> = have.iter().map(String::as_str).collect();
+    let hit = refs.iter().find(|p| name(p) == name(&want)).copied().or_else(|| super::suggest::best(&want, &refs));
+    hit.map(|h| format!(" (did you mean \"{h}\"?)")).unwrap_or_default()
+}
+
 fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
     if super::isolated() {
         return;
@@ -1347,7 +1506,9 @@ fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
             let d = if made {
                 Diagnostic::new(&f.display, codes::COOK_OUTPUT_MISSING, *span, &format!("{value} is made by the cook and is not there yet: run the mod's cook recipe (tools/modelcook, tools/impact, or the launcher at install)"))
             } else {
-                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({})", display(&p)))
+                // a picture of a block: the paths start at the mod's folder, whatever folder the block's own file is in
+                let more = if base == "mod" { format!(": paths start at the mod's folder; put the file there or correct the name{}", near_file(&dir, value)) } else { String::new() };
+                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({}){more}", display(&p)))
             };
             out.push(d.pointer(pointer));
             continue;
@@ -2823,7 +2984,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe"), ("guides", "guide"),
         ("windows", "window"), ("hudLines", "HUD line"), ("keyBindings", "key binding"),
         ("routines", "routine"), ("npcMotions", "NPC motion"), ("pets", "pet"), ("tamings", "taming"),
-        ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"),
+        ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"), ("gameFurniture", "game furniture"),
         ("characterColors", "character colour"), ("characterPresets", "character preset"),
         ("buildingMaterialPools", "building material pool"),
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
@@ -2886,7 +3047,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             "slot" => (&["armor slot"], "an armor slot", &["head", "chest", "arms", "legs", "feet", "ring"]),
             "set" => (&["armor set"], "an armor set", &["warrior", "mage", "ranger"]),
             "look" => (&["worn look"], "a worn look", &[]),
-            "station" => (&["station", "NPC"], "a station or NPC", &["hand"]),
+            "station" => (&["station", "NPC"], "a station or NPC", &["hand", "gem-forge"]),
             "placement" => (&["placement"], "a placement", &[]),
             "comfort" => (&["comfort"], "a comfort", &[]),
             "processing" => (&["processing"], "a processing", &[]),
@@ -2984,6 +3145,15 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 if mm.key == "terrainMaterials" {
                     for b in mm.value.as_object().into_iter().flatten() {
                         for x in b.value.as_object().into_iter().flatten().filter(|x| x.key != "like" && x.key != "look") {
+                            walk(&x.value, Some(x.key.as_str()), out);
+                        }
+                    }
+                    continue;
+                }
+                // a character preset's parts name body parts (this mod's, another's or the game's) by an armor look's words: head, chest, arms ...
+                if mm.key == "characterPresets" {
+                    for b in mm.value.as_object().into_iter().flatten() {
+                        for x in b.value.as_object().into_iter().flatten().filter(|x| x.key != "parts") {
                             walk(&x.value, Some(x.key.as_str()), out);
                         }
                     }
@@ -3179,7 +3349,9 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         let sure = if !super::isolated() && !code.any { Severity::Error } else { Severity::Warning };
         block_cook(out, m, f);
         for (name, kinds, what, span) in names {
-            if states.contains(&span.start) || name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
+            if states.contains(&span.start) || name.contains(':') || code.mentions(&name)
+                || (kinds.contains(&"vfx") && (is_guid(&name) || out.copied_vfx(m, &name).is_some()))
+            {
                 continue;
             }
             // a game status: its id or GUID. The catalog knows the ids.
@@ -3323,11 +3495,22 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     None => visual,
                 };
                 let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
-                let carried = hand_less && look.get("carry").is_some();
-                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                if look.get("animated").is_some() {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                // An effect on a wing never promotes a rigid ground model to a skinned wing.
+                if item.get("tool").and_then(|t| t.get("harvests")).and_then(Node::as_str) == Some("glider") {
+                    if item.get("tweak").is_none_or(|t| t.get("equipment.placedEntity").is_none()) {
+                        out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
+                            "block \"{}\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": {{ \"model\": ... }}", b.key)));
+                    }
+                    continue;
+                }
+                let carried = hand_less && look.get("carry").is_some();
+                if carried || look.get("vfx").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                    continue;
+                }
                 let why = if hand_less {
                     format!("the game holds {noun} in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly)")
                 } else {
@@ -3335,6 +3518,21 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 };
                 out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
                     "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
+            }
+        }
+        // KL317. Round only counts ContainerBlock.Slots and FurnitureStorage.Slots can read. The schema reports decimals and overflow.
+        let section = |name: &str| f.root.as_ref().and_then(|r| r.get(name)).and_then(Node::as_object).into_iter().flatten();
+        let holders = section("containers").map(|b| (b, Some(&b.value))).chain(section("gameFurniture").map(|b| (b, b.value.get("holds"))));
+        for (b, holds) in holders {
+            let Some(slots) = holds.and_then(|h| h.get("slots")) else { continue };
+            let super::json::Value::Number(_, raw) = &slots.value else { continue };
+            let Ok(asked) = raw.parse::<i32>() else { continue };
+            let gets = (asked.clamp(1, 128) + 7) / 8 * 8;
+            if gets != asked {
+                let unit = if asked == 1 { "slot" } else { "slots" };
+                let why = if asked > 128 { "a chest has at most 128 slots" } else { "the game uses rows of 8" };
+                out.push(Diagnostic::new(&f.display, codes::CONTAINER_SLOTS, slots.span,
+                    &format!("block \"{}\" asks for {asked} {unit} and gets {gets} because {why}", b.key)));
             }
         }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)
@@ -3385,7 +3583,8 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
                 check("hitAt", number("hitAt").unwrap_or(0.5) >= length, format!("hitAt must be at least 0 and less than length {length}"));
             }
         }
-        "colliders" if n.str_of("shape").unwrap_or("capsule") == "capsule" => {
+        // a body's colliders only: a ball or capsule for cloth and bone lines says its "type" and has no height
+        "colliders" if n.get("type").is_none() && n.str_of("shape").unwrap_or("capsule") == "capsule" => {
             check("height", number("height").unwrap_or(2.0) < 2.0 * number("radius").unwrap_or(0.5), "a capsule must be at least as high as it is wide (height >= 2 * radius)".into());
         }
         "hitShapes" => {
@@ -3572,6 +3771,28 @@ fn rarity_rolls_crafted(out: &mut Out, m: &LMod, files: &[&LFile]) {
     }
 }
 
+/// A copied game VFX still takes the parameters of its base resource (VfxData.LowerGameOrCopy).
+fn vfx_copies(mods: &[LMod]) -> HashMap<String, &str> {
+    let mut copies = HashMap::new();
+    for m in mods {
+        for f in m.files.iter().filter(|f| f.kind == "blocks") {
+            for copy in f.root.as_ref().and_then(|r| r.get("resourceCopies")).and_then(Node::as_object).into_iter().flatten() {
+                if copy.value.get("type").and_then(Node::as_str) != Some("keen::VfxResource") {
+                    continue;
+                }
+                let Some(base) = copy.value.get("resource").and_then(Node::as_str) else { continue };
+                if let Some(id) = &m.id {
+                    copies.insert(format!("{id}:{}", copy.key), base);
+                }
+                if let Some(guid) = copy.value.get("guid").and_then(Node::as_str).filter(|g| is_guid(g)) {
+                    copies.insert(guid.to_ascii_lowercase(), base);
+                }
+            }
+        }
+    }
+    copies
+}
+
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
 const KILN_VFX_PARAMETERS: [&str; 14] = [
     "color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7",
@@ -3585,9 +3806,6 @@ struct VfxUse<'a> {
     /// `"tint"` and `"size"` (0.2.0-dev.32.37): a game VFX's colour and size parameters, a VFX block's `color` and `size`.
     tint: Option<&'a Node>,
     size: Option<&'a Node>,
-    /// The field can't set parameters: since 0.2.0-dev.32.37 every route lays a VFX's block out (Kiln ships the game's layouts), but an item's look
-    /// takes no parameter component.
-    fixed_route: Option<&'static str>,
 }
 
 impl VfxUse<'_> {
@@ -3603,11 +3821,7 @@ impl VfxUse<'_> {
 
 /// Every `vfx` field below a blocks file's root, leaving out the root's own `vfx` section of definitions.
 fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
-    // an item's look (a prop's visual takes them: its template gets the parameter components)
-    fn route(key: &str, section: &str) -> Option<&'static str> {
-        (key == "visual" && section != "props").then_some("an item's look")
-    }
-    fn go<'a>(n: &'a Node, key: &str, section: &str, out: &mut Vec<VfxUse<'a>>) {
+    fn go<'a>(n: &'a Node, out: &mut Vec<VfxUse<'a>>) {
         if let Some(o) = n.as_object() {
             for mm in o {
                 if mm.key == "vfx" {
@@ -3619,16 +3833,15 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
                             parameters: mm.value.get("parameters"),
                             tint: mm.value.get("tint"),
                             size: mm.value.get("size"),
-                            fixed_route: route(key, section),
                         });
                     }
                     continue;
                 }
-                go(&mm.value, &mm.key, section, out);
+                go(&mm.value, out);
             }
         } else if let Some(a) = n.as_array() {
             for x in a {
-                go(x, key, section, out);
+                go(x, out);
             }
         }
     }
@@ -3636,7 +3849,7 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
     for mm in root.as_object().into_iter().flatten().filter(|m| m.key != "vfx") {
         // a section's blocks: the key is the block's name, which says nothing about what it is
         for b in mm.value.as_object().into_iter().flatten() {
-            go(&b.value, if mm.key == "looks" { "visual" } else { "" }, &mm.key, &mut out);
+            go(&b.value, &mut out);
         }
     }
     out
@@ -3967,12 +4180,19 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         }
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
-            let map = |key: &str| b.value.get(key).and_then(|v| v.as_str().map(|t| (t, v.span)).or_else(|| v.get("map").and_then(|x| x.as_str().map(|t| (t, x.span)))));
-            for key in ["albedo", "normal", "params", "metallicRoughness", "occlusion", "emissive"] {
-                let Some((name, span)) = map(key) else { continue };
-                if name.starts_with('#') {
-                    continue;
-                }
+            let map = |key: &'static str| {
+                let v = b.value.get(key)?;
+                let file = v.get("map").unwrap_or(v);
+                let name = file.as_str()?;
+                (key != "emissive" || !name.starts_with('#')).then_some((key, name, file.span))
+            };
+            let surface = |(key, path)| {
+                let file = b.value.get("subsurface")?.get(key)?;
+                Some((path, file.as_str()?, file.span))
+            };
+            let maps = ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"];
+            let scattering = [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")];
+            for (key, name, span) in maps.into_iter().filter_map(map).chain(scattering.into_iter().filter_map(surface)) {
                 let Some((w, h)) = png_size(&normalize(&m.root.join(name.replace('\\', "/")))) else { continue };
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {
@@ -3985,11 +4205,9 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
         }
         for u in vfx_uses(root) {
-            if let (Some(route), Some(n)) = (u.fixed_route, u.parameters.or(u.tint).or(u.size)) {
-                out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, n.span, &format!("{route} cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out")).severity(Severity::Error));
-            }
-            if let Some(p) = u.parameters.filter(|_| u.fixed_route.is_none()) {
-                if !u.is_game() {
+            let base = out.copied_vfx(m, u.name);
+            if let Some(p) = u.parameters {
+                if base.is_none() && !u.is_game() {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
@@ -3998,14 +4216,14 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     }
                 }
             }
-            if !u.is_game() {
+            if base.is_none() && !u.is_game() {
                 continue;
             }
             let Some(c) = cat.filter(|c| c.vfx_count > 0) else {
                 skipped += 1;
                 continue;
             };
-            let key = u.game_name();
+            let key = base.unwrap_or_else(|| u.game_name());
             let lower = key.to_ascii_lowercase();
             let hit = c.vfx.get(if is_guid(key) { lower.as_str() } else { key });
             let Some(info) = hit else {
@@ -4032,9 +4250,6 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                 );
             }
             // Kiln.Blocks refuses these when the block loads (a game VFX by name: when content is ready); this says so before
-            if u.fixed_route.is_some() {
-                continue;
-            }
             // a VFX that takes a model, a mesh or a joint collection gets no block of Kiln's (their references sit beside the block in the game's component)
             if let (Some(n), Some(r)) = (u.parameters.or(u.tint).or(u.size), info.params.iter().find(|p| matches!(p.ty.as_str(), "model" | "mesh" | "jointCollection"))) {
                 let label = r.name.clone().unwrap_or_else(|| format!("#{:08x}", r.hash));

@@ -1744,7 +1744,9 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "before",
+        "after"
       ],
       "capability": "ui.character_preview_backend",
       "doc": "Advances character preview animation and camera state for one frame.",
@@ -2169,7 +2171,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "observe"
       ],
       "capability": "ui.world_outline",
       "doc": "Assigns highlight outline group indices to a span of render model instance handles.",
@@ -4080,7 +4083,16 @@
           "notes": "Overwrites xmm0.f32[0] with local viewer's player_near_distance squared (additional rows) without reading prior xmm0 value."
         }
       ],
-      "notes": "ui/EntityScreenUpdate resolves to the exact same RVA (0x2bb410 on client 27093864) as ui/PlayerUiUpdate."
+      "notes": "ui/EntityScreenUpdate resolves to the exact same RVA (0x2bb410 on client 27093864) as ui/PlayerUiUpdate.",
+      "calls": [
+        {
+          "name": "storageUpgrade",
+          "displayName": "UI: Player: Storage Upgrade Read",
+          "callee": "world.recordTemplatePart",
+          "symbol": "ui/PlayerUiUpdate.StorageUpgradeCall",
+          "notes": "Reads what the opened container can become (UpgradeStorage, 0x40 bytes: two offers of a recipe and a target template). Null: the window shows no upgrade button."
+        }
+      ]
     },
     {
       "id": "ui.gemForgeGrid",
@@ -4881,10 +4893,11 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
-      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.",
+      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.",
       "stackArgs": 1,
       "params": [
         {
@@ -4924,7 +4937,8 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
       "doc": "Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.",
@@ -4957,6 +4971,40 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "items.inventoryDestroyStack",
+      "displayName": "Inventory Destroy Stack",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventoryDestroyStack",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before"
+      ],
+      "capability": "items.contents",
+      "doc": "Throws a whole stack away inside an inventory transaction: the cell's count and item entity become 0 at once.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "tx",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "slot",
+          "type": "slotId",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "The op it queues has amount 0; received.cpp (listen_contents) reads the count before the call."
     },
     {
       "id": "items.quickStack",
@@ -10929,6 +10977,34 @@
       ],
       "returns": "opaquePtr",
       "notes": "sret {uintptr_t data, uint64_t count} in rcx. Hooked via RawHook to append new recipes and apply registry visibility."
+    },
+    {
+      "id": "content.workshopAll",
+      "displayName": "Workshop All",
+      "side": "client",
+      "thread": "any",
+      "symbol": "content/WorkshopAll",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "capability": "content.workshop_list",
+      "doc": "Returns a Span* of the game data's workshop records (keen::WorkshopResource), which the client UI scans for the item whose picture stands for a workshop. Kiln answers it with mods' own workshops appended (native/services/content/newcontent.cpp).",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "workshopRegistry",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "sret {uintptr_t data, uint64_t count} in rcx. The records come from the registry's resource, not from its hash map: a workshop added to the map alone has a title and no picture. Appended records go last, so a scan that takes the first match keeps the game's."
     },
     {
       "id": "content.craftMenuCategories",
@@ -18973,6 +19049,53 @@
       "notes": "It returns a byte, 0 or 1. A mod's hook runs before Kiln's own entry tap on the same address (order.priority 1)."
     },
     {
+      "id": "ui.actionHintDraw",
+      "displayName": "Action Hint Binding Draw",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ActionHintDraw",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hints",
+      "doc": "Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.",
+      "params": [
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "cl"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "bindingDraw",
+          "symbol": "ui/ActionHintDrawCall",
+          "mode": "observe",
+          "checked": false,
+          "reads": [
+            {
+              "name": "record",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "params",
+              "reg": "rdx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "At ActionHintDraw+0x160 (call doActionBindingInputHint): overwrites the copied binding record in stack memory at [rcx] for Kiln hints and sets the hide-glyph byte in [rdx] for keys without a cap (no register writes).",
+          "mutatesMemory": true
+        }
+      ]
+    },
+    {
       "id": "ui.registryDestroy",
       "displayName": "UI Image Registry Destroy",
       "side": "client",
@@ -20508,6 +20631,92 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "group3",
+          "symbol": "outline/Palette0.Group3",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette0.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group1Linear",
+          "symbol": "outline/Palette0.Group1Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 1 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group2Linear",
+          "symbol": "outline/Palette0.Group2Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 2 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
@@ -20596,6 +20805,92 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "group3",
+          "symbol": "outline/Palette1.Group3",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette1.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group1Linear",
+          "symbol": "outline/Palette1.Group1Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 1 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group2Linear",
+          "symbol": "outline/Palette1.Group2Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 2 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
@@ -21106,7 +21401,23 @@
           "mutatesMemory": true
         }
       ],
-      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container."
+      "notes": "What the two numbers after the code and the 16 bytes of payload mean isn't known. The code is 0x15 when it stops before it looks at a container.",
+      "calls": [
+        {
+          "name": "kindStock",
+          "displayName": "Items: Area Deposit: Container Kind",
+          "callee": "world.recordTemplatePart",
+          "symbol": "items/AreaDeposit.KindStockCall",
+          "notes": "Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check."
+        },
+        {
+          "name": "ownSwitch",
+          "displayName": "Items: Area Deposit: Container Switch",
+          "callee": "world.recordPart",
+          "symbol": "items/AreaDeposit.OwnSwitchCall",
+          "notes": "Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check."
+        }
+      ]
     },
     {
       "id": "stations.clientCraftingMenuOption",
@@ -25520,6 +25831,30 @@
       "notes": "After-hook checks the display heap's stock size and name and installs the per-instance growing TLSF vtable."
     },
     {
+      "id": "build.animatedBodiesCreate",
+      "displayName": "Create Animated Bodies Store",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/AnimatedBodiesCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.body_store_dynamic",
+      "doc": "Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).",
+      "params": [
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Hooked only when a mod's states or graph or a limits value ask for more room. Before-hook checks the heap's name and stock size, gives it the per-instance growing TLSF vtable and may raise the number of places in the parameters; After-hook puts that number back."
+    },
+    {
       "id": "visuals.bodyEquipmentWorker",
       "displayName": "Draw Character Body",
       "side": "client",
@@ -25783,7 +26118,60 @@
           "reg": "rdx"
         }
       ],
-      "returns": "bool"
+      "returns": "bool",
+      "taps": [
+        {
+          "name": "tilePicture",
+          "symbol": "ui/CustomizationTilePictureTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "imageIdPtr",
+              "reg": "rax",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Before an option tile's picture is drawn inside CustomizationOptionGrid: rax points to the stack u32 image id, rsp+0x40 is the tile's UiChildFrame, rdi the option's index in the tab."
+        },
+        {
+          "name": "tileEnd",
+          "symbol": "ui/CustomizationTileEndTap",
+          "mode": "observe",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After an option tile's picture, lock and border are drawn and before its click test, inside the tile's frame: rdi is the option's index in the tab."
+        }
+      ]
     },
     {
       "id": "ui.barberPage",
@@ -25811,7 +26199,31 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "taps": [
+        {
+          "name": "changed",
+          "symbol": "ui/BarberChangedTap",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After the barber compared the draft with the setup it opened with: changed (0 or 1) enables Apply and Reset and makes leaving ask first."
+        }
+      ]
     },
     {
       "id": "ui.pushCustomizationUpdate",
@@ -27426,7 +27838,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "doc": "Sets the world map's built-in visibility filter for one marker type ID (hidden = 1 hides that type, 0 shows it) in markerTypes. Watch out: client-only (sole game caller is ui/GameCommandDispatch on clientMain; the server binary has no callers). Kiln's own way: MapGameMarkers.SetRules and Markers.",
       "params": [
@@ -27444,6 +27857,56 @@
           "name": "hidden",
           "type": "u8",
           "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "markers.typeFilterSolo",
+      "displayName": "Marker Type Filter Solo",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TypeFilterSolo",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "after",
+        "override"
+      ],
+      "doc": "Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.",
+      "params": [
+        {
+          "name": "markerTypes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "type",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "markers.typeFilterReset",
+      "displayName": "Marker Type Filter Reset",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TypeFilterReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "after"
+      ],
+      "doc": "Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.",
+      "params": [
+        {
+          "name": "markerTypes",
+          "type": "opaquePtr",
+          "reg": "rcx"
         }
       ],
       "returns": "void"
@@ -28818,7 +29281,7 @@
         "before",
         "override"
       ],
-      "doc": "Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.",
+      "doc": "Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Hold (the map stands still while a mod drags), Map.Select, Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.",
       "params": [
         {
           "name": "widget",
@@ -28843,6 +29306,44 @@
       ]
     },
     {
+      "id": "ui.mapCardTexts",
+      "displayName": "Map Card Texts",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TooltipTexts",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Writes the title and the text of one marker for the world map's hover card, the head of its marker menu and its marker list. title and text are the game's own string objects and colour is a u32; the caller owns all three. Watch out: it runs in every frame while a card or menu is open, and not only for the marker under the cursor. Kiln's own way: Map.Card and MapGameMarkers.SetRules.",
+      "params": [
+        {
+          "name": "marker",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "title",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "text",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "colour",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void"
+    },
+    {
       "id": "ui.mapFilterMenu",
       "displayName": "Map Filter Menu",
       "side": "client",
@@ -28856,7 +29357,7 @@
         "after",
         "override"
       ],
-      "doc": "Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.",
+      "doc": "Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: Map.Filters, MapGameMarkers.SetRules and Map.AddLayer.",
       "params": [
         {
           "name": "mapState",
@@ -28921,7 +29422,7 @@
         "before",
         "after"
       ],
-      "doc": "Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. Kiln's own way: Players.All, Players.PositionOf and Map.AddLayer.",
+      "doc": "Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. The function does not read mapState. Kiln's own way: Map.PlayerArrows, Map.TintPlayerArrows, Players.All, Players.PositionOf and Map.AddLayer.",
       "params": [
         {
           "name": "listOut",
@@ -30143,6 +30644,32 @@
       "returns": "void"
     },
     {
+      "id": "render.viewQuiet",
+      "displayName": "Render View Workers Idle",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/ViewQuiet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Checks whether all four workers of a view have finished. Pass zero for timeout and try again in a later frame if they are busy. Kiln's own way: dispose the RenderView and Kiln closes it when the workers finish.",
+      "params": [
+        {
+          "name": "view",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "timeout",
+          "type": "u64",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "render.sceneReady",
       "displayName": "Render Scene Ready",
       "side": "client",
@@ -30203,7 +30730,7 @@
         "before",
         "after"
       ],
-      "doc": "Connects a scene to the world's terrain, water and buildings. description is 0x50 bytes. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.",
+      "doc": "Connects a scene to the world's terrain, water and buildings. description is 0x60 bytes; all zero lets go of the world. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.",
       "params": [
         {
           "name": "scene",
@@ -31267,6 +31794,43 @@
       "returns": "void"
     },
     {
+      "id": "render.frameStampsReset",
+      "displayName": "Frame Stamps Reset",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FrameStampsReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "doc": "Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.",
+      "params": [
+        {
+          "name": "device",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pool",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "first",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "count",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "notes": "Two stamps to a command list of the frame. Called once a frame, never for a frame without stamps."
+    },
+    {
       "id": "render.graphClose",
       "displayName": "Render Graph Owner Closing",
       "side": "client",
@@ -31646,7 +32210,7 @@
         "observe",
         "after"
       ],
-      "doc": "Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 lets it take general memory when the pool is full. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when flag 8 takes the general memory. Kiln's own way: none; Kiln has no call for the game's memory pools.",
+      "doc": "Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 asks for zeroed memory. A full pool takes general memory, unless flag 4 says the request may fail (the answer is then empty) or flag 2 keeps it to this pool. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when it takes general memory, and the game ends when a request that may not fail finds none. Kiln's own way: none; Kiln has no call for the game's memory pools.",
       "params": [
         {
           "name": "self",
@@ -34071,6 +34635,45 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "saves.writePiece",
+      "displayName": "Write Placed Piece",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/WritePiece",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "override"
+      ],
+      "capability": "saves.furniture_layout",
+      "doc": "Writes one placed thing into the save being built. Its template's family picks the writer.",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "piece",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "family",
+          "type": "u8",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Overridden by native/services/saves/furniture.cpp once a mod gives storage to furniture the game has: a filled piece goes to the chests' writer (docs/re/saves.md)."
+    },
+    {
       "id": "build.tilePoll",
       "displayName": "Poll Tile Read",
       "side": "both",
@@ -34719,6 +35322,318 @@
           "notes": "Draw the player's main view into its frame target."
         }
       ]
+    },
+    {
+      "id": "world.recordTemplatePart",
+      "displayName": "Read a Record's Template Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordTemplatePart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.",
+      "params": [
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "world.recordPart",
+      "displayName": "Read a Record's Part",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/RecordPart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "accessor",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "gameplay.inventoryActions",
+      "displayName": "Gameplay: Inventory Actions",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gameplay/InventoryActions",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's handling of the players' inventory requests (sigdbScopeOnly).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "upgradeStorage",
+          "symbol": "items/UpgradeStorage",
+          "mode": "modify",
+          "checked": true,
+          "capability": "items.container_upgrade",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "action",
+              "reg": "rdi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "r13",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "mayEdit",
+              "reg": "bl",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "mayEdit",
+              "reg": "bl",
+              "type": "u8"
+            }
+          ],
+          "notes": "The storage upgrade before anything is paid: action = UpgradeStorageAction in PlayerInput (the container's entity, the template it becomes, the recipe). mayEdit 0 takes the game's own refusal: the request is used up, nothing is paid."
+        },
+        {
+          "name": "upgradePaid",
+          "symbol": "items/UpgradePaid",
+          "mode": "modify",
+          "checked": true,
+          "capability": "items.container_upgrade",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "paid",
+              "reg": "dil",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "paid",
+              "reg": "dil",
+              "type": "u8"
+            }
+          ],
+          "mutatesMemory": true,
+          "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. Setting paid to 0 leaves the container in place and calls InventoryRollback. Never commit here. Even an empty rollback needs the program context that commit clears."
+        }
+      ]
+    },
+    {
+      "id": "items.spawnRandomLoot",
+      "displayName": "Put a Loose Item on the Ground",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gather/SpawnLoot",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "items.gathering",
+      "doc": "Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.",
+      "params": [
+        {
+          "name": "args",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "item",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "level",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "void",
+      "notes": "args: { command buffer, random state pointer, item registry, WorldTransform (0x38), source entity }. item: { u32 item, u8 amount at +4 }. Kiln's own way for a mod: Gathering.OnReward and Spawn.Item."
+    },
+    {
+      "id": "world.jobCommandBuffer",
+      "displayName": "Read a Program's Command Buffer",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/JobCmdBuf",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns the command buffer the running program puts its spawns and events into.",
+      "params": [
+        {
+          "name": "ctx",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "visuals.chainUpdate",
+      "displayName": "Swinging Line Update",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "The game gives the swinging lines (chains2) of one drawn model their colliders and their gravity, once a frame before they are simulated. Watch out: it runs for each such model on several threads at once, so a hook here may neither wait nor allocate. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "render",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "model",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "pose",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.chainWindDirect",
+      "displayName": "Swinging Line Wind: Pool",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainWindDirect",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "Sets the air speed (f32[3], metres a second in the world's axes) a swinging line meets, straight in the lines' pool. index is the low 16 bits of the line's id, less one. A line with a dragCoefficient of 0 feels nothing of it. Watch out: any index but 0xffff is written to without a check, so call it only after visuals.chainUpdate, with an index of that model's own lines. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "pool",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "index",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "air",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.chainWindQueued",
+      "displayName": "Swinging Line Wind: Queue",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainWindQueued",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "visuals.chainWindDirect for a scene with a line queue (the player's world): takes the line's id as it is, and does nothing for a line that isn't being simulated. Watch out: not internally locked; call it only after visuals.chainUpdate, for that model's own lines. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "line",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "air",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.breezeDirection",
+      "displayName": "Breeze Direction",
+      "side": "client",
+      "thread": "any",
+      "symbol": "models/BreezeDirection",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vector in the world's axes) and returns the pointer. Cloth follows this direction all the time; the real weather doesn't change it. Kiln's own way: none; it is the same vector in every world.",
+      "params": [
+        {
+          "name": "directionOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "any: it reads two constants and writes to directionOut only."
     }
   ]
 }

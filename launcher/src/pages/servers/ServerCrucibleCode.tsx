@@ -122,7 +122,6 @@ export function ServerCrucibleCode({ id, name, start, onClose }: { id: string; n
               </ul>
             </div>
           )}
-          {preview.plan.leftOut.length > 0 && <p className="k-hint">{t("servers.crucibleCode.leftOut", { names: preview.plan.leftOut.join(", ") })}</p>}
           <Banner tone="warn" title={t("crucible.preview.warning")}>
             <label className="kcr-tick">
               <input type="checkbox" className="k-check" checked={trust} onChange={(e) => setTrust(e.target.checked)} data-testid="server-crucible-trust" />

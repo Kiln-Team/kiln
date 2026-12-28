@@ -105,7 +105,6 @@ public static partial class Blocks
     /// <summary>Returns whether a pool is in the served boot table, durably accepted for the next start, or refused.
     /// RequireRegistered never writes pending storage. AcceptedNextStart consumes zero current entries and is rechecked at boot.</summary>
     [TickThreadOnly,RequiresCapability("worldtables.material_pools")]
-#pragma warning disable KILNX028
     public static DefinitionRegistrationResult Define(string name,BuildingMaterialPoolBlock block,DefinitionRegistrationOptions options)
     {
         ArgumentNullException.ThrowIfNull(block);ArgumentNullException.ThrowIfNull(options);
@@ -114,7 +113,6 @@ public static partial class Blocks
         Game.AssertTickThread();
         return Compiler.DefinePoolResult(CallerMod(),name,block,options);
     }
-#pragma warning restore KILNX028
 
     /// <summary>Defines a new terrain material as the calling mod's. The game reads its material tables once at start, so one new to this game is there from the next start;
     /// see <see cref="TableBlockHandle{T}.Status"/>. One in a data file's "terrainMaterials" section is there at once.</summary>
@@ -288,7 +286,8 @@ public static partial class Blocks
     }
 
     /// <summary>What a block became, as JSON: the items, recipes, templates, buffs and programs, with the values given to them.
-    /// The same document whichever way the block was written.</summary>
+    /// The same document whichever way the block was written. Null when the mod (<paramref name="mod"/>, else the calling
+    /// one) has no block of this name.</summary>
     public static string? Lowered(string name, string? mod = null)
     {
         var id = mod ?? BlocksBridge.CallerModId;
@@ -456,6 +455,9 @@ internal sealed class ModBlocks(string id, ulong owner)
 {
     public string Id { get; } = id;
     public ulong Owner { get; set; } = owner;
+    // A token per load. The aim cache must not retain this ledger or delete a newer load's requests.
+    private object? _aimOwner;
+    internal object AimOwner => _aimOwner ??= new object();
     public readonly ConcurrentDictionary<string, BlockHandle> Handles = new();
     public readonly ConcurrentDictionary<string, JsonObject> Lowered = new();
     public readonly ConcurrentDictionary<Guid, (string Key, byte[] Blob, string Listing)> Programs = new();
@@ -544,9 +546,15 @@ internal sealed class ModBlocks(string id, ulong owner)
     {
         var owner = Owner;
         var dataOwner = DataOwner;
+        if (_aimOwner is { } aimOwner)
+        {
+            _aimOwner = null;
+            AimCache.ForgetSpells(aimOwner);
+        }
         BlockRuntime.ForgetWeapons(this);
         QuestCompiler.Forget(this);
         Handles.Clear();
+        ResourceCopies.Clear();
         Lowered.Clear();
         Programs.Clear();
         Broken.Clear();
@@ -563,12 +571,16 @@ internal sealed class ModBlocks(string id, ulong owner)
         RowMerges.Clear();
         GearRuntime.Forget(this);
         WornVfx.Forget(this);
+        GliderSlots.Forget(this);
+        CloakSlots.Forget(this);
+        CloakRuntime.Forget(this);
         PlayerTriggers.Forget(Id);
         StatusHooks.Forget(Id);
         LootRuntime.Forget(Id);
         AffixRuntime.Forget(Id);
         RoutineRegistry.Forget(Id);
         RarityRollRuntime.Forget(Id);
+        GameFurnitureRuntime.Forget(Id);
         ModLooks.Forget(Id);
         BodyPlaceCatalog.Forget(Id);
         ItemUpgrades.Forget(Id);
@@ -577,6 +589,10 @@ internal sealed class ModBlocks(string id, ulong owner)
         VisibilityRangeRuntime.Forget(this);
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
+        ContainerRules.Forget(Id);
+        ContainerLooks.Forget(Id);
+        ContainerUpgrades.Forget(Id);
+        PlacedTextRules.Forget(Id);
         InteractRuntime.Forget(Id);
         FurnitureMotion.Forget(Id);
         StatusControls.Forget(Id);
@@ -589,7 +605,6 @@ internal sealed class ModBlocks(string id, ulong owner)
         VfxBaked = null;
         VfxLates.Clear();
         Carriers.Clear();
-        ResourceCopies.Clear();
         VfxPreloaded = false;
         Data?.Dispose();
         Data = null;

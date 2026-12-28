@@ -148,7 +148,7 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 | Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes. [Hit shapes of your own](../modding/npc-blocks.md#joint-attached-hit-shapes-since-mod-api-0280) (`BodyBlock.HitShapes`, since 1.0) do go with it |
 | The shape it walks and climbs steps with | No: the creature type's |
 | Name plate and health bar | No: at the usual height |
-| A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
+| A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it |
 | Saving the world | No: the game loads the creature at its usual size. Set it again |
 | A player who joins later | Should: the scale is part of the creature the server sends. Not checked with a second client |
 
@@ -426,7 +426,7 @@ when a creature hears a noise and switches state, subscribe to `CreatureStateEve
   shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
   have not been run yet.
 
-### Circle orders (`CreatureRef.Circle`, since 1.0)
+### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
 The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
 other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
@@ -456,6 +456,10 @@ string Report(EntityId dragon) =>
 | `StopCircling()` | Takes this mod's order off: its circle and switches come back, and its AI decides again |
 | `Circling` | The circle as it is now, ordered or its own: phase, centre, radius, height, direction, whether it is in the air, the game's AI state, why it waits, and whether the order is yours (`Mine`) |
 
+- **Which creatures.** Any creature with the game's enemy AI takes the order: a flyer flies the circle, a walker walks it.
+  It is made for flyers (ravens, vultures, bats, wisps, wasps, flying skulls, banshees, dragons). In a server lab the raven
+  `Enemy_Wildbeast_Raven_Neutral_Hover` circled a player for a minute, 11.7 to 12.3 m away on a radius of 12 m. No other
+  creature has been tried yet. Many templates of flyers have `Hover` or `Flying` in their name.
 - **With and without fighting.** Without `HoldFire` it fights as it likes (`Phase` is `Fighting`). Only a creature whose
   fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
   `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack or block and then
@@ -487,7 +491,7 @@ string Report(EntityId dragon) =>
   `CreatureRef.Home` near your centre too when the two are far apart.
 - **Numbers.** The game's own dragon circles up to 70 m from the centre and 75 m up. More logs one warning per world and is
   written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
-- **Who sees it.** The server runs the AI and replicates the movement, so players with Kiln, with 0.2.0-dev.33.x and
+- **Who sees it.** The server runs the AI and replicates the movement, so players with any version of Kiln and
   without Kiln see it circle. Server world and tick thread only.
 - **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
   against client 27410447 too); covered by native and C# tests against a stand-in world. Open: the take-off, whether it
@@ -917,13 +921,60 @@ Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_nois
 tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
 on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
 by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
-Since 1.0, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
+
+The tick-thread [circle orders](#circle-orders-creaturerefcircle-since-020-dev3342) follow `last_noise`.
+For `header.size` >= 616, `circle_set`, `circle_stop` and `circle_get` occupy offsets 592, 600 and 608.
+They work since 0.2.0-dev.33.42. Builds 33.37 through 33.41 return `KILN_ERR_UNAVAILABLE` there.
+
+Since 0.2.0-dev.33.37, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
 `graph_screen_time_get(entity, &out)` (offset 624; a client world's thread): where in its clip a creature is, as
 `KilnCreatureClipTime` (`status`, `share`, `length`, `state`, `node`, `flags`). They only read the creature's own
 animation instance and graph (`anim_time.cpp`, sigdb `creatures.animation_time`,
 [docs/re/animation-graph-time.md](../../re/animation-graph-time.md)); nothing is sent, so a server and each player's game
 answer about their own copy, whatever Kiln the other has. In C#: `ActorAnimations.TimeOf` and `ScreenTimeOf`
 ([animations.md](../modding/animations.md#where-in-its-clip-a-creature-is)).
+
+**An enemy at rest into its fight, and back (since 0.2.0-dev.33.41).** Appended after `graph_screen_time_get`;
+`header.size` >= 648: `rouse(owner, entity, mode, &out)` (offset 632) and `rouse_ready(&reason)` (offset 640). A threat
+alone (`command` ATTACK, the game's AddThreatTargetEvent) does not start a fight with a target that has no faction, such
+as a training dummy or a door: an idle, roaming or sleeping creature keeps doing what it did. `KILN_CREATURE_ROUSE_FIGHT`
+writes `DynamicEnemy01BehaviorState.state` from a rest state to Combat while the creature's pick (SelectedTargets slot 0)
+names an entity that exists; `KILN_CREATURE_ROUSE_SETTLE` writes Combat back to Idle while it has no pick, or one that
+is gone. The rest states are read by name from the running build (`keen::enemy01::State` Idle, Investigate, ReturnHome,
+FleeHome, WaitAtHome, ReactToNoise, Patrol, TurnAfterPatrol, WaitAfterPatrol, Roaming, Flee, WaitAfterFlee, Guard,
+Sleep, MoveToMarker); one a build has no name for is left out, and `rouse_ready` names it while still answering
+`KILN_OK`. Any other state (an attack, a hit, a fall, its death) is left as it is: `KILN_OK` with `out.changed` 0 and a
+reason. The byte goes through the same attributed synchronous Gate write as `calm` (RAW_WRITE + NOW + SESSION under the
+caller's owner, removal KEEP, source `Creature.Rouse`; no raw fallback), and the AI component is marked for
+replication. Nothing is held: the game's own logic goes on from the state written, so a caller that wants it kept calls
+again, as EMF's `enemy_order` does at every step. A creature without the enemy AI is `KILN_ERR_UNAVAILABLE` with a
+reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to the next Pre as `calm`'s). Host test:
+`tests/motion_test.cpp` (renumbered states, every rest state, a missing name, refused Gate writes).
+
+**A target held in a creature's threat memory (since 0.2.0-dev.33.42).** Appended after `rouse_ready`; `header.size`
+>= 664: `aggro_hold(owner, entity, target, mode, &out)` (offset 648) and `aggro_hold_ready(&reason)` (offset 656). The
+game keeps a creature's pick only while its threat memory (`DynamicAggro`, six slots) has an entry for it, and a threat
+makes none for a target without a faction: a wolf sent at a door with the threat, the held pick and `rouse` went into
+Combat and out to ReturnHome at every step and never swung (kiln#501). `KILN_CREATURE_AGGRO_HOLD` writes that entry, as
+EMF's enemy orders did. For a live target with no entry, HOLD puts its `entityId`, state Alarmed and aggro 100
+in an empty slot (entity id 0). No named slot is evicted, even in state Unknown. A full list or an existing entry
+from the game or another caller gives `KILN_OK` with `out.held` 0 and a reason. Call HOLD every step to refresh a
+decaying entry. An unchanged entry costs no write. If HOLD or RELEASE sees aggro above 100, it leaves the entry
+to the game even if the value falls again later. A change to a threat pool's last gain time also ends ownership
+where the build exposes that field. A replacement indistinguishable from ordinary decay cannot be detected.
+
+Call `KILN_CREATURE_AGGRO_RELEASE` once after the series of HOLDs, including after an error with `out.held` set.
+It clears the caller's entry (Unknown, aggro 0, no entity) only in the original slot. A missing target also ends
+HOLD. A recycled creature or target id ends ownership without writing. Pre retries an unfinished release under
+the caller, or under kiln.creatures after retirement. A permanent Gate refusal can leave the entry in place.
+A stopping world forgets all claims. The server tick thread must call between steps. `aggro_hold_ready` checks
+cleanup, entity lifetime tracking, synchronous Gate and the reflected layout. It cannot predict a particular
+write's receipt. Writes use `Creature.AggroHold` and mark the threat memory for replication.
+
+EMF's `enemy_order` should hold the entry from the step after its first threat. Renewing the same order keeps
+it. Preemption releases it until the lease resumes. A different order, cancellation, timeout, loss of the target
+or creature, or the mod stopping ends it. This code has not yet been seen in a real game. The successful door
+test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -1055,7 +1106,7 @@ Kiln.Creatures follows [the API contract](../modding/contract.md). Server side o
   has watched the event.
 
 
-### Typed NPC motion and synchronous calm (upcoming, mod API 0.2.47)
+### Typed NPC motion and synchronous calm (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 Five slots are appended after `gate_below`; check the service table's `header.size` before calling them:
 

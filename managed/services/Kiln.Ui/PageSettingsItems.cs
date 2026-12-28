@@ -5,7 +5,6 @@
 // item, a category), the rows (a press adds or removes a list's item; for one item it is the choice and the form comes back),
 // and Done, Undo and Remove all (one item that may be none: No item). Each press applies at once, as every other setting of
 // the form does. Esc / B is Done. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 using System.Globalization;
 
 namespace Kiln;
@@ -87,7 +86,7 @@ internal sealed partial class PageSettings
     private SettingField? ItemsField(SettingsOwner owner)
     {
         if (_itemsOf is null) return null;
-        if (owner.Fields.FirstOrDefault(x => x.Key == _itemsOf) is { Items: not null, Editable: true } f) return f;
+        if (owner.Fields.FirstOrDefault(x => x.Key == _itemsOf) is { Items: not null, Editable: true } f && Dressed(owner, f, out _).Editable) return f;
         CloseItems(owner.Id);
         return null;
     }
@@ -96,8 +95,7 @@ internal sealed partial class PageSettings
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-        var close = false;
-        Header(ui, ctx, t, f.Label, p, owner.Name, () => close = true);
+        var close = Header(ui, ctx, t, f.Label, p, owner.Name);
         var value = _editor.Shown(owner.Id, f);
         var g = Grow(t);
         var top = py + (FormSearchTop + (g - 1) * TitleGrow) * s;

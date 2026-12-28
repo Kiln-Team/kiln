@@ -140,7 +140,8 @@ def state(run):
     return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
             "version": p.get("version"),
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
-            "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values())}
+            "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values()),
+            **({"same_bytes": True} if p.get("same_bytes") else {})}
 
 
 def _seconds(a, b):
@@ -188,8 +189,8 @@ def status(run):
     here = [h["name"] for h in d["helpers"] if h["state"] == "joined"]
     if here and d["alive"]:
         lines.append(cut("helpers: " + ", ".join(here)))
-    for c in [c for c in d["cold"] if c["answer"] == "different"][:SHOWN]:
-        lines.append(cut(f"not as in the release: {c['step']}  {c['message']}"))
+    for c in [c for c in d["cold"] if c["answer"] == "different" or d.get("same_bytes")][:SHOWN]:
+        lines.append(cut(f"not {'as' if c['answer'] == 'different' else 'the same bytes as'} in the release: {c['step']}  {c['message']}"))
     others = {a: sum(c["answer"] == a for c in d["cold"]) for a in ("different", "alike", "unknown")}
     if any(others.values()):
         lines.append("against the release: " + ", ".join(f"{n} {a}" for a, n in others.items() if n))
@@ -315,12 +316,19 @@ def log(run, name, store):
         if newest is None:
             raise PipeError(f"{name} printed nothing in run {run.name}, it did not start yet: pipe status shows its steps")
         return newest.decode(errors="replace").rstrip("\n") + "\npipe: it has not ended; this is what it printed so far"
-    out, tries = [], sorted([*r["tries"], r], key=lambda t: t["began"])
-    for i, t in enumerate(tries, 1):
-        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else newest if t is tries[-1] else None
-        if tries[1:]:
-            out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
-        out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
-                   text.decode(errors="replace").rstrip("\n"))
+    out = [tries(r, store, newest)]
     out += ["pipe: " + ": ".join(filter(None, (f.get("file"), f["message"]))) for f in r["findings"][:20]]
+    return "\n".join(out)
+
+
+def tries(r, store, newest=None, room=None):
+    """What each try of a result printed, the first one first. newest: the last try's, when the store has none of it.
+    room: so many bytes for all of them together, the end of each."""
+    out, all_ = [], sorted([*r["tries"], r], key=lambda t: t["began"])
+    for i, t in enumerate(all_, 1):
+        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else newest if t is all_[-1] else None
+        if all_[1:]:
+            out.append(f"--- try {i} of {len(all_)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
+        out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
+                   text[-(room // len(all_)) if room else 0:].decode(errors="replace").rstrip("\n"))
     return "\n".join(out)

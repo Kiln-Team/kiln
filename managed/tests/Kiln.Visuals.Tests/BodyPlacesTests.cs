@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Parts in mods' places on the player character and hidden regions of the body (0.2.0-dev.33.34, experimental KILNX037):
+// Parts in mods' places on the player character and hidden regions of the body (0.2.0-dev.33.34):
 // BodyPlaces and BodyRegions on the server (saved in the look layer, drawn, look events, presets) and on a joined client
 // (what the server sent, TryOn). The blocks that make places are tested in Kiln.Blocks.Tests.
 using System.Text.Json;
@@ -8,7 +8,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // experimental body place APIs under test
 
 [Collection("VisualsRuntime")]
 public sealed class BodyPlacesTests : IDisposable
@@ -134,6 +133,7 @@ public sealed class BodyPlacesTests : IDisposable
 
     public void Dispose()
     {
+        StandInItems.Set([]);
         foreach (var s in _subs) s.Dispose();
         AppearanceRuntime.Reset();
         VisualsRuntime.Reset();
@@ -656,6 +656,31 @@ public sealed class BodyPlacesTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_rigid_item_leaves_the_server_snapshot_until_the_real_item_returns()
+    {
+        _host.Joined = true;
+        var mod = PreviewMod("one", 1);
+        var part = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon);
+        var model = Guid.NewGuid();
+        PlayerModels.ResolveOverride = (_, _) => (new ItemId(102), model);
+        var frames = new List<byte[]>();
+        PlayerModels.SendOverride = frames.Add;
+        AsMod(mod, () => Assert.True(PlayerAttachments.Set(P, "back", part)));
+        PlayerModels.Pump(1);
+        var original = Assert.Single(PlayerModels.Snapshot());
+        StandInItems.Add(102);
+        PlayerModels.Pump(1);
+        Assert.Empty(PlayerModels.Snapshot());
+        Assert.Equal(2, frames.Count);
+        Assert.True(PlayerModelWire.Decode(frames[^1], out var player, out var rows));
+        Assert.Equal(P, player);
+        Assert.Empty(rows);
+        StandInItems.Set([]);
+        PlayerModels.Pump(1);
+        Assert.Equal(original, Assert.Single(PlayerModels.Snapshot()));
+    }
+
+    [Fact]
     public void Local_fit_tracks_the_server_item_and_drawn_hand_and_restores_the_underlying_look()
     {
         _host.Joined = true;
@@ -688,6 +713,13 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.Equal(0.5f, Assert.Single(rendered.Parts).Rigid!.Scale);
         Assert.Equal(item, PlayerAttachments.Shown(P, "back")!.Item);
         Assert.Equal(1, PlayerAttachments.Of(P, "back")!.Attachment.Scale);
+        StandInItems.Add(item.Value);
+        PlayerModels.ClientPump();
+        Assert.Null(PlayerAttachments.Shown(P, "back"));
+        Assert.Same(underlying, rendered);
+        StandInItems.Set([]);
+        PlayerModels.ClientPump();
+        Assert.Equal(item, PlayerAttachments.Shown(P, "back")!.Item);
         drawn = true;
         PlayerModels.ClientPump();
         Assert.Null(PlayerAttachments.Shown(P, "back"));

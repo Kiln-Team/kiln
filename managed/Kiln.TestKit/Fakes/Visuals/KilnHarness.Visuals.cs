@@ -53,7 +53,7 @@ public readonly record struct FakeVisualsCall(
     bool LocalPreview);
 
 /// <summary>Offline inspection and scripting facade for <see cref="Kiln.Visuals"/> inside <see cref="KilnHarness"/>.</summary>
-public sealed class HarnessVisuals
+public sealed partial class HarnessVisuals
 {
     private readonly KilnHarness _harness;
 
@@ -105,6 +105,7 @@ public sealed class HarnessVisuals
     public VisualOverride? Effective(EntityId entity, VisualSlot slot)
     {
         if (entity.IsNone || !Enum.IsDefined(slot)) return null;
+        if (slot == VisualSlot.Cloak) return Kiln.Visuals.Effective(entity, slot);   // Kiln's own: native has no such slot
         lock (State.Gate)
         {
             VisualsFake.PruneRevokedLocked(_harness, State);
@@ -121,6 +122,7 @@ public sealed class HarnessVisuals
     {
         var result = new Dictionary<VisualSlot, VisualOverride>();
         if (entity.IsNone) return result;
+        if (Effective(entity, VisualSlot.Cloak) is { } cloak) result[VisualSlot.Cloak] = cloak;
         lock (State.Gate)
         {
             VisualsFake.PruneRevokedLocked(_harness, State);

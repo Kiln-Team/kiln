@@ -18,6 +18,7 @@ import { flowRunning, runFlow, type FlowSpec, type StepSpec } from "./serverActi
 import { restartFlow, stepStart, stepStop } from "./serverFlows";
 import { sk } from "./serverApi";
 import { askFirst, type MatchApply } from "./ServerModsPanes";
+import { leftOutOf, type LeftOutPart } from "./serverAddMods";
 import { addAsk, askEmpty, askOf, isAdmin, joinAsk, modName, oneAtATime, removalAsk, targetOf, withReplaced, type ModsAsk } from "./serverModsModel";
 
 /** The server the actions are for. */
@@ -63,7 +64,7 @@ async function asked(s: ModsServer, what: "add" | "remove", ask: ModsAsk, others
  *  before the folder's list is read); `onServer`, the page's list, only when that read fails. With neither, the add
  *  fails as a failed check does: an update is never put on without knowing what the copy it replaces does.
  *  `saidYes`: the window before this one had the player's yes to replacing copies of these put there by hand. */
-export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null, saidYes?: LibraryRef[]): Promise<boolean> {
+export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: ServerMod[] | null, onLeftOut?: (parts: LeftOutPart[]) => void, saidYes?: LibraryRef[]): Promise<boolean> {
   if (!refs.length) return false;
   let items: ServerAddItem[];
   try {
@@ -75,7 +76,10 @@ export async function addToServer(s: ModsServer, refs: LibraryRef[], onServer?: 
   } catch (e) { toast.error(e, t("servers.addMods.failed")); return false; }
   const refused = items.filter((i) => i.action === "refused");
   let go = items.filter((i) => i.action === "new" || i.action === "update");
-  if (refused.length) toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+  if (onLeftOut) onLeftOut(leftOutOf({ items, skipped: [] }));
+  else if (refused.length) {
+    toast.info(t("servers.mods.cantGo", { server: s.name }), refused.map((i) => `${i.name}: ${i.reason ?? ""}`).join(" "));
+  }
   if (!go.length) {
     if (!refused.length) toast.info(t("servers.mods.alreadyThere", { server: s.name }), items.map((i) => i.name).join(", "));
     return false;

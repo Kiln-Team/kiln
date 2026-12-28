@@ -312,6 +312,13 @@ public static unsafe partial class PlayerStates
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        internal struct SpellEquipmentApi
+        {
+            public ServiceHeader Header;
+            public delegate* unmanaged[Cdecl]<uint, uint, Equipment*, int> Read;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct Equipment
         {
             public uint Size, Count;
@@ -422,6 +429,8 @@ public static unsafe partial class PlayerStates
     }
 
     private static Native.Table* _table;
+    private static Native.SpellEquipmentApi* _spellEquipment;
+    private static bool _lookedSpellEquipment;
     private static bool _looked;
 
     /// <summary>Forgets a remembered miss, so the next use looks for the table again (ServiceCaps.WhenFound: the refresh
@@ -444,6 +453,7 @@ public static unsafe partial class PlayerStates
                 sizeof(Native.Buff) != 40 || sizeof(Native.Status) != 200 || sizeof(Native.SourceInfo) != 216 || sizeof(Native.HeldAction) != 184 ||
                 sizeof(Native.AimData) != 64 || sizeof(Native.AttrField) != 80 || sizeof(Native.InputSessionData) != 32 || sizeof(Native.InputSampleData) != 64)
                 return null;  // layout drift between this assembly and the header: refuse rather than misread
+            _lookedSpellEquipment = false;
             _table = (Native.Table*)Services.Get<BaseTable>("kiln.playerstate", 1);
             return _table;
         }
@@ -817,6 +827,79 @@ public static unsafe partial class PlayerStates
         return t->GetEquipment(player.Value, &q) == Native.Ok ? new PlayerEquipment(in q) : null;
     }
 
+    // Worn effects need just the actor flags and health. A guest may see another player's body but not their state.
+    internal static bool? CanShowWorn(EntityId player)
+    {
+        var t = T;
+        if (t == null || t->Scan == null) return null;
+        Native.Snapshot s = default;
+        s.Size = (uint)sizeof(Native.Snapshot);
+        var e = player.Value;
+        if (t->Scan(&e, 1, Native.WantActor | Native.WantVitals, &s) != Native.Ok) return null;
+        if (s.HasVitals != 0 && s.Health == 0) return false;
+        if (s.Known == 0) return null;
+        if (Evaluate(in s, 0, 0, PlayerStateId.Invisible) == true) return false;
+        return !Evaluate(in s, 0, 0, PlayerStateId.Dead);
+    }
+
+    // Only the ten vanity and armour ids, without allocating a PlayerEquipment and its array for each remote body.
+    internal static bool TryGetWornItems(EntityId player, Span<uint> items)
+    {
+        var t = T;
+        if (t == null || t->GetEquipment == null) return false;
+        Native.Equipment q = default;
+        q.Size = (uint)sizeof(Native.Equipment);
+        if (t->GetEquipment(player.Value, &q) != Native.Ok || items.Length > Native.Slots || q.Count < items.Length) return false;
+        new ReadOnlySpan<uint>(q.Items, items.Length).CopyTo(items);
+        return true;
+    }
+
+    /// <summary>Zero-allocation read of a player's spell slot, ranged weapon slot and held item (Kiln.Abilities' aim
+    /// cache and GroundCursor.Holds). Sets <paramref name="unavailable"/> when equipment reads are off on this build or
+    /// cannot be queried on this thread; returns false with <paramref name="unavailable"/> == false when the player has
+    /// no equipment record right now.</summary>
+    internal static bool TryGetSpellEquipment(EntityId player, out uint spell, out uint ranged, out uint held, out bool unavailable)
+    {
+        spell = ranged = held = 0;
+        var t = T;
+        if (t == null || t->GetEquipment == null)
+        {
+            unavailable = true;
+            return false;
+        }
+        if (player.IsNone)
+        {
+            unavailable = false;
+            return false;
+        }
+        Native.Equipment q = default;
+        q.Size = (uint)sizeof(Native.Equipment);
+        const int SpellIndex = (int)PlayerEquipSlot.Spell;
+        const int RangedIndex = (int)PlayerEquipSlot.RangedWeapon;
+        const uint Mask = (1u << SpellIndex) | (1u << RangedIndex);
+        if (!_lookedSpellEquipment)
+        {
+            var fast = (Native.SpellEquipmentApi*)Backend.Current.Service("kiln.internal.spell_equipment", 1);
+            _spellEquipment = fast != null && fast->Header.Size >= sizeof(Native.SpellEquipmentApi) &&
+                fast->Header.Version == 1 && fast->Read != null ? fast : null;
+            _lookedSpellEquipment = true;
+        }
+        var rc = _spellEquipment != null ? _spellEquipment->Read(player.Value, Mask, &q) : t->GetEquipment(player.Value, &q);
+        if (rc != Native.Ok)
+        {
+            unavailable = rc == Native.Unavailable || rc == Native.WrongThread;
+            return false;
+        }
+        // A partial layout is unknown equipment. Keep the broad aim fallback on that build.
+        var count = Math.Min(q.Count, (uint)Native.Slots);
+        unavailable = count <= SpellIndex || count <= RangedIndex;
+        if (unavailable) return false;
+        spell = q.Items[SpellIndex];
+        ranged = q.Items[RangedIndex];
+        held = q.HeldItem;
+        return true;
+    }
+
     private static string SlotName(uint slot) => slot switch
     {
         0 => "Food", 1 => "Buff", 2 => "Debuff", 3 => "Rested", 4 => "TerrainDebuff", _ => "",
@@ -974,7 +1057,7 @@ public static unsafe partial class PlayerStates
 
         /// <summary>Test labs only (<c>KILN_PLAYERSTATE_LAB=1</c>): starts a sequence with a used item in the trigger
         /// context, as the game does for a real item use. Tick thread. False when off.</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static bool LabUseItem(EntityId entity, uint sequence, PlayerStateId trigger, ulong slot, uint item)
         {
@@ -1168,7 +1251,9 @@ public sealed partial record Player
     public bool IsInBase => Is(PlayerStateId.InBase);
     /// <summary>The player stands in the Shroud (<see cref="PlayerStateId.InShroud"/>).</summary>
     public bool IsInShroud => Is(PlayerStateId.InShroud);
-    /// <summary>The player is in combat (<see cref="PlayerStateId.InCombat"/>).</summary>
+    /// <summary>The player is in combat (<see cref="PlayerStateId.InCombat"/>): from the first attack of an enemy that is
+    /// after them until no enemy is. <see cref="PlayerStateId.HasAggro"/> is on earlier, as soon as an enemy has noticed
+    /// them.</summary>
     public bool IsInCombat => Is(PlayerStateId.InCombat);
 
     /// <summary>The player's health; null when it cannot be read (<see cref="Snapshot"/>).</summary>

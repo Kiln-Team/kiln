@@ -263,6 +263,13 @@ public static class Events
     /// is off here (the cancelable decisions of 0.2.0-dev.29, such as a death that can be refused): the exception names
     /// it, and nothing was subscribed. Check <see cref="Capabilities.Is"/> first. A handler for a base class
     /// (<see cref="KilnEvent"/>, <see cref="CancelableEvent"/>) never throws this: it receives what is produced here.</exception>
+    /// <example><code>
+    /// // In OnLoad. Kiln removes the subscription when the mod unloads.
+    /// Events.On&lt;EntityDamagedEvent&gt;(e =&gt;
+    /// {
+    ///     if (e.Attacker.IsPlayer) Log.Info($"{e.Attacker} hit {e.Target} for {e.Amount}");
+    /// });
+    /// </code></example>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent
@@ -300,6 +307,17 @@ public static class Events
             if (entities.Count == 0) throw new ArgumentException("an entity filter names no entity", nameof(filter));
         }
         return Add(OnApi, mod, typeof(T), handler, priority, receiveCanceled, e => handler((T)e), null, filter);
+    }
+
+    /// <summary>A service forwards a mod's filtered subscription. Keep the assembly of the code calling the service
+    /// for ownership on workers. A new API may stop before even validating the filter when the mod has gone.</summary>
+    internal static EventSubscription On<T>(string api, Assembly calling, Action<T> handler, Func<EventFilter> filter)
+        where T : KilnEvent
+    {
+        if (!ModContext.TryCaller(api, calling, out var mod, handler))
+            return Inert(mod, typeof(T), handler ?? (_ => { }), EventPriority.Normal, false);
+        ArgumentNullException.ThrowIfNull(handler);
+        return Add(api, mod, typeof(T), handler, EventPriority.Normal, false, e => handler((T)e), null, filter());
     }
 
     /// <summary>Kiln's own handler of <typeparamref name="T"/> that runs before every mod's handler, also their

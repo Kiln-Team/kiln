@@ -5,11 +5,11 @@ import { mockStoppedFile, readMockStop, type StopScript } from "./mockStoppedSta
 // a fake game that "runs" after Play. Fixtures are built on schema/examples (the contract examples).
 // Commands without a mock reject with not_implemented, like the wave-0 Rust stubs.
 import type {
-  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
+  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, ConfigTexts, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
-  LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
+  LogicalSaveSlot, SaveArchive, BackupSlot, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
@@ -26,7 +26,7 @@ import { updateMockHandlers } from "./mockUpdate";
 import { deckMockHandlers } from "../deck/mockDeck";
 import { nexusMockHandlers, NEXUS_MOCK_ENABLED } from "./mockNexus";
 import { MOCK_EFFECTS, serverBackupsMockHooks, serverModsMockHooks, webPanelModMockHooks } from "../pages/servers/mockServers";
-import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
+import type { DuplicateSpec, ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
@@ -574,16 +574,18 @@ const onceBootSnapshots = new Map<string, BootSnapshot>();
  *  it runs (profile_activate, the re-apply after profile_save, a reinstall's resume). */
 let activationPlan: Pick<Activation, "retained" | "keptFiles" | "warnings"> | null = null;
 
-const liveSaveFiles: Record<string, SaveSlot[]> = {};
+/** A save file; `ownName`: the name the player gave the world or character in the game. */
+type MockSaveFile = SaveSlot & { ownName?: string };
+const liveSaveFiles: Record<string, MockSaveFile[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
-const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
+const mockArchivesByGame: Record<string, { archive: SaveArchive; files: MockSaveFile[] }[]> = {};
 /** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.33.
  *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
 const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
 const OLD_SAVES_SEED = OLD_SAVES !== null;
 const MOCK_OLD_COPIES_FOLDER = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
-const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: SaveSlot[] } => ({
+const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: MockSaveFile[] } => ({
   archive: {
     id: "20261221T203000Z-old",
     gameId,
@@ -1267,7 +1269,8 @@ export function mockStopGame(gameId = "client-steam") {
 // game has no server id of its own, so only `hosted` says its own world).
 let lastServer: LastServer | null = FRESH || READY ? null : clone(lastServerExample as unknown as LastServer);
 const dismissedOffers: Record<string, string> = {};
-const dismissKey = (l: LastServer) => (l.modpack ? l.modpack.sha256 : `refused ${l.written}`);
+const dismissKey = (l: LastServer) =>
+  l.modpack && (!l.switchedOff?.length || l.missing.length > 0) ? l.modpack.sha256 : `refused ${l.written}`;
 function pendingLastServer(): LastServer | null {
   const l = lastServer;
   if (!l || dismissedOffers[l.server.id ?? ""] === dismissKey(l)) return null;
@@ -1286,7 +1289,19 @@ const LEGACY_WORLD_SLOTS = [
   "37d85631", "34d85178", "35d8530b", "32d84e52", "33d84fe5",
 ] as const;
 
-const defaultSaveSlots = (): SaveSlot[] => [
+/** `?worldNames`: saves of the newer format, three worlds with their own names and one whose name can't be read;
+ *  `?worldNames=<name>`: the newest world has that name. */
+const WORLD_NAMES_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("worldNames");
+const WORLD_NAME_SEED = (typeof location !== "undefined" && new URLSearchParams(location.search).get("worldNames")) || "Mega Citadel";
+const namedSaveSlots = (): MockSaveFile[] => ([
+  ["world0.ksd", WORLD_NAME_SEED, "2026-11-04T09:40:00Z", 48_884_112],
+  ["world1.ksd", "Winter Farm", "2026-11-02T18:10:00Z", 9_120_400],
+  ["world2.ksd", "Mega Citadel", "2026-10-20T20:00:00Z", 41_006_220],
+  ["world4.ksd", undefined, "2026-10-01T12:00:00Z", 2_411_008],
+  ["character0.ksd", "Ember", "2026-11-04T09:40:00Z", 96_220],
+] as const).map(([file, ownName, modified, size]) => ({ kind: file.startsWith("world") ? "world" : "character", file,
+  path: `userdata/12345678/1203620/remote/${file}`, modified, size, steamId: "12345678", ownName }));
+const defaultSaveSlots = (): MockSaveFile[] => WORLD_NAMES_SEED ? namedSaveSlots() : [
   { kind: "world", file: "3ad85aea", path: "userdata/12345678/1203620/remote/3ad85aea", modified: "2026-11-04T09:40:00Z", size: 2_884_112, steamId: "12345678" },
   { kind: "world", file: "3ad85aea-1", path: "userdata/12345678/1203620/remote/3ad85aea-1", modified: "2026-11-04T09:30:00Z", size: 2_880_000, steamId: "12345678" },
   { kind: "character", file: "characters", path: "userdata/12345678/1203620/remote/characters", modified: "2026-11-04T09:40:00Z", size: 96_220, steamId: "12345678" },
@@ -1310,7 +1325,7 @@ function voxelReport(target: unknown): ReportFinding[] {
     text: `Voxel saves:   ${worlds.length} over vanilla limit: ${slots.join(", ")}${worlds.length > 5 ? ` (+${worlds.length - 5} more)` : ""}` }];
 }
 
-function gameSaveFiles(gameId: string): SaveSlot[] {
+function gameSaveFiles(gameId: string): MockSaveFile[] {
   return (liveSaveFiles[gameId] ??= defaultSaveSlots());
 }
 function gameKilnData(gameId: string): MockKilnDataFile[] {
@@ -1412,7 +1427,7 @@ function classifyMockFile(file: string): { kind: "world" | "character"; format: 
 }
 
 function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
-  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: SaveSlot[] }>();
+  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: MockSaveFile[] }>();
   for (const s of gameSaveFiles(gameId)) {
     const meta = classifyMockFile(s.file);
     if (!meta) continue;
@@ -1442,7 +1457,7 @@ function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
       steamId: first.steamId,
       steamCloud: !!first.steamId,
       entityGuid: null,
-      displayName: null,
+      displayName: first.ownName ?? null,
       hasKilnData: meta.kind === "world",
       kilnDataFiles: meta.kind === "world" ? 2 : 0,
     };
@@ -1472,6 +1487,7 @@ function mockSlotOptions(gameId: string, archiveId: string): SlotOccupancy[] {
       file: c.file,
       occupied: !!occ,
       existingFile: occ?.primaryFile ?? null,
+      existingName: occ?.displayName ?? null,
       isOriginal: c.slotKey.toLowerCase() === a.originalSlot.toLowerCase(),
       recommended: false,
       targetDirLabel: a.sourceDirLabel,
@@ -1565,6 +1581,9 @@ const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 /** A remote server's configs are its admin pages' (commands/config.rs `config_dir` refuses it): every config command
  *  fails, so its Configs window shows "Configs unavailable" and no "Open config folder". */
 const REMOTE_CONFIGS = "Remote servers edit configs through the admin pages.";
+/** A mock mod's settings texts by language (kiln#505), as config_texts gives them; none by default. */
+export const mockConfigTexts = new Map<string, ConfigTexts["languages"]>();
+
 /** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
 function configFolderPath(t: ConfigTarget): string {
   if ("profile" in t) return profiles.has(t.profile) ? `${mockDataDir()}/profiles/${t.profile}/config` : reject("not_found", `No profile '${t.profile}'.`);
@@ -2000,17 +2019,19 @@ interface MockServer {
   world: string;
 }
 const mockServers = new Map<string, MockServer>();
+/** `?duplicateFails`: the first server_duplicate stops half way. */
+let duplicateFails = typeof location !== "undefined" && new URLSearchParams(location.search).has("duplicateFails");
 /** `?servers=3` (the servers-revamp story, mockup A): Ember Isles runs with 3 players and Kiln 0.2.0-dev.30.4, Hollow Lab
  *  is stopped with Kiln 0.2.0-dev.30.2 (an update: the runtime list gets 30.4 and 30.2), Frostwood runs on vps-01 over
  *  SSH. Without it: the one "lab" server the other tests know. */
 const SERVERS3 = typeof location !== "undefined" && new URLSearchParams(location.search).get("servers") === "3";
-const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined });
+const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined, pendingMaterials: undefined });
 /** What run::remote_status can tell over SSH: running when the admin endpoint answers (else unknown), the Kiln it
  *  names; never a pid, uptime, players, last start, installed Kiln or boot. */
 const remoteStatus = (s: ServerStatus): ServerStatus => {
   const up = s.state === "running" || s.state === "stopping";
   return { ...s, state: up ? "running" : "unknown", pid: null, uptimeS: null, lastStartS: null, players: null, installed: null, boot: null,
-    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null };
+    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null, pendingMaterials: undefined };
 };
 /** `__kilnMock.namedStages(false)`: start tasks name no stage (a backend before Task.stage): Overview reads the lines. */
 let namedStages = true;
@@ -2346,13 +2367,14 @@ function setServerStatus(rec: MockServer, status: ServerStatus) {
   mockEmit("kiln://server", { serverId: rec.inst.id, status });
 }
 /** Tests (`__kilnMock.setServer`): the lab server stopped and with or without Kiln in its folder, or back to running. */
-function mockSetServer(o: { running?: boolean; installed?: string | null }) {
+function mockSetServer(o: { running?: boolean; installed?: string | null; pendingMaterials?: ServerStatus["pendingMaterials"] }) {
   const rec = mockServers.get(server.id);
   if (!rec) return;
   const installed = o.installed === undefined ? runningServer.installed : o.installed;
+  const pendingMaterials = o.pendingMaterials ?? undefined;
   setServerStatus(rec, !(o.running ?? true)
     ? { ...stopped(runningServer), installed }
-    : installed ? { ...runningServer, installed } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null });
+    : installed ? { ...runningServer, installed, pendingMaterials } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null, pendingMaterials });
 }
 
 /** A start's lines with its named stages (Task.stage), as kiln_manage::server::run reports them; a remote start only
@@ -3385,6 +3407,14 @@ const handlers: Record<string, Handler> = {
   },
   config_open_folder: (a) => { openedPaths.push(configFolderPath(a.target as ConfigTarget)); return null; },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
+  // the mock's mods ship no locales/: the editor keeps the code's words (a file without a snapshot or of Kiln: no mod)
+  config_texts: (a): ConfigTexts => {
+    const f = configFolder(a.target as ConfigTarget).get(S(a.file));
+    const id = f?.schema?.id, owner = f?.schema?.mod;
+    if (!id || !owner || owner.toLowerCase() === "kiln" || f.kind !== "kiln") return { mod: null, file: "", languages: {} };
+    const file = id.toLowerCase() === owner.toLowerCase() ? "" : id.toLowerCase().startsWith(owner.toLowerCase() + "-") ? id.slice(owner.length + 1) : id;
+    return { mod: owner, file, languages: mockConfigTexts.get(owner) ?? {} };
+  },
   config_set: (a) => {
     const folder = configFolder(a.target as ConfigTarget);
     // kiln_manage::config::set makes a values file that is not there yet (the lock file of "Locked for players")
@@ -3619,11 +3649,16 @@ const handlers: Record<string, Handler> = {
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },
   saves_old_copies: (a) => { gameOf(S(a.gameId)); return OLD_SAVES_SEED ? [{ folder: MOCK_OLD_COPIES_FOLDER, count: 6 }] : []; },
+  saves_backup_slots: (a) => {
+    const gid = S(a.gameId);
+    if (!(backups[gid] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
+    return mockLogicalSlots(gid).map(({ kind, format, slotKey, slotIndex, displayName }) => ({ kind, format, slotKey, slotIndex, displayName }) satisfies BackupSlot);
+  },
   saves_archives: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
     if (OLD_SAVES_SEED) mockArchivesByGame[gid] ??= [mockOldCopyArchive(gid)];
-    return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive));
+    return (mockArchivesByGame[gid] ?? []).map((r) => ({ ...clone(r.archive), displayName: r.files[0]?.ownName ?? null }));
   },
   saves_archive: (a) => {
     const gid = S(a.gameId);
@@ -3692,7 +3727,7 @@ const handlers: Record<string, Handler> = {
       backupId = makeBackup(gid, "restore", `before restoring archive "${rec.archive.name}" into ${chosen.slotKey}`).id;
     }
     const cur = gameSaveFiles(gid).filter((f) => classifyMockFile(f.file)?.slotKey !== chosen.slotKey);
-    const restored: SaveSlot[] = rec.files.map((f) => {
+    const restored: MockSaveFile[] = rec.files.map((f) => {
       const remappedFile =
         rec.archive.slotFormat === "ksd"
           ? `${chosen.slotKey}.ksd`
@@ -4019,6 +4054,34 @@ const handlers: Record<string, Handler> = {
       "writing enshrouded_server.json", "creating the Wine prefix (wineboot)",
     ], () => inst, 500);
   },
+  // (1.0.0) kiln_manage::server::duplicate; `?duplicateFails`: the first try stops, nothing is left
+  server_duplicate_plan: (a) => {
+    const { inst, status } = srvOf(a);
+    if (!inst.dir) reject("unsupported", `${inst.id} is a remote server`);
+    let id = `${inst.id}-copy`;
+    for (let n = 2; mockServers.has(id); n++) id = `${inst.id}-copy-${n}`;
+    const used = new Set([...mockServers.values()].flatMap((r) => [r.inst.port, r.inst.queryPort]));
+    let port = 15637;
+    while (used.has(port)) port += 2;
+    return { from: inst.id, id, dir: `${inst.dir!.replace(/\/[^/]*$/, "")}/${id}`, port, bytes: 3_310_000_000, files: 412, worldBytes: 48_200_000, free: 96_000_000_000, running: !!status.pid };
+  },
+  server_duplicate: (a) => {
+    const spec = a.spec as DuplicateSpec;
+    const src = mockServers.get(spec.from) ?? reject("not_found", `No server '${spec.from}'.`);
+    if (mockServers.has(spec.id)) reject("already_exists", `a server '${spec.id}' exists`);
+    const steps = ["Reading what to copy", "Copying the game files, Kiln and the mods", ...(spec.withWorld ? ["Copying the world"] : []), "Giving the copy its own name, port, ids and passwords"];
+    const fails = duplicateFails;
+    duplicateFails = false;
+    return startTask("server_duplicate", `Duplicating ${spec.from} as ${spec.name}`, fails ? steps.slice(0, 2) : steps, () => {
+      if (fails) reject("io", `not enough free space in ${spec.dir.replace(/\/[^/]*$/, "")} (3.7 GB needed, 1.2 GB free)`);
+      const inst: ServerInstance = { ...src.inst, id: spec.id, name: spec.name, dir: spec.dir, port: spec.port, queryPort: spec.port, source: "kilnctl", runner: "kilnctl" };
+      const basePid = 7000 + mockServers.size * 100;
+      const running: ServerStatus = { ...src.running, id: spec.id, pid: basePid, uptimeS: 0, players: 0 };
+      mockServers.set(spec.id, { inst, status: { ...stopped(running), installed: src.status.installed }, running, startSeq: 0, maxPlayers: src.maxPlayers, basePid, world: inst.name });
+      return { server: inst, bytes: 3_310_000_000, files: 412, shared: true, world: spec.withWorld, warnings: [], newPasswords: ["Admin", "Friend"],
+        leftOut: ["kiln/config/discord-bridge.json webhook", ...(spec.withWorld ? ["kiln/data/kiln-admin", "kiln/data/kiln-network"] : [])] };
+    }, 500);
+  },
   server_remove: (a) => {
     const rec = srvOf(a);
     if (rec.status.pid) reject("conflict", `${rec.inst.id} is running: stop it first`);
@@ -4083,11 +4146,12 @@ const handlers: Record<string, Handler> = {
       rentedTrustFor(r.spec, id);
       if (q.kind === "add") {
         const entries = q.entries ?? [];
-        const changes = entries.map((e) => ({ op: r.mods.some((m) => m.folder === e.id) ? "replace" : "add", path: `kiln/mods/${e.id}`, files: 3, bytes: 24_576 }));
+        const rentedPath = (e: LibraryRef) => e.kind === "emf" ? `emf/mods/${e.id}` : `kiln/mods/${e.id}`;
+        const changes = entries.map((e) => ({ op: r.mods.some((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind) ? "replace" : "add", path: rentedPath(e), files: 3, bytes: 24_576 }));
         return rentedPlanOf(id, r, "add", `Add ${entries.map((e) => `${e.id} ${e.version}`).join(", ")}`, changes, () => {
           for (const e of entries) {
-            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: "kiln" };
-            const i = r.mods.findIndex((m) => m.folder === e.id);
+            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: e.kind };
+            const i = r.mods.findIndex((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind);
             if (i >= 0) r.mods[i] = row; else r.mods.push(row);
           }
         });
@@ -4101,16 +4165,17 @@ const handlers: Record<string, Handler> = {
         const handAdd = c.replaceByHand ? [] : c.add.filter((e) => r.mods.some((m) => m.folder === e.id && !m.source)).map((e) => e.id);
         const chars = c.changesCharacters ? [] : c.add.filter((e) => MOCK_EFFECTS[e.id]?.changesCharacters).map((e) => ({ id: e.id, name: e.id, what: MOCK_EFFECTS[e.id].changesCharacters! }));
         if (skill.length || handGone.length || handAdd.length || chars.length) reject("consent_required", "Confirm first.", { byHand: [...handGone, ...handAdd], skillCosts: skill, changesCharacters: chars });
+        const pathOf = (k: unknown, f: string) => k === "emf" ? `emf/mods/${f}` : `kiln/mods/${f}`;
         const changes = [
-          ...gone.map((m) => ({ op: "remove", path: `kiln/mods/${S(m.folder)}`, files: 3 })),
-          ...c.add.map((e) => ({ op: r.mods.some((m) => m.folder === e.id) ? "replace" : "add", path: `kiln/mods/${e.id}`, files: 3, bytes: 24_576 })),
+          ...gone.map((m) => ({ op: "remove", path: pathOf(m.kind, S(m.folder)), files: 3 })),
+          ...c.add.map((e) => ({ op: r.mods.some((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind) ? "replace" : "add", path: pathOf(e.kind, e.id), files: 3, bytes: 24_576 })),
         ];
         const title = [gone.length ? `Remove ${gone.map((m) => S(m.folder)).join(", ")}` : "", c.add.length ? `Add ${c.add.map((e) => `${e.id} ${e.version}`).join(", ")}` : ""].filter(Boolean).join("; ");
         return rentedPlanOf(id, r, c.add.length ? "change" : "remove", title, changes, () => {
           r.mods = r.mods.filter((x) => !gone.includes(x));
           for (const e of c.add) {
-            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: "kiln" };
-            const i = r.mods.findIndex((m) => m.folder === e.id);
+            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: e.kind };
+            const i = r.mods.findIndex((m) => m.folder === e.id && (m.kind ?? "kiln") === e.kind);
             if (i >= 0) r.mods[i] = row; else r.mods.push(row);
           }
         });
@@ -4158,26 +4223,28 @@ const handlers: Record<string, Handler> = {
     // (0.2.0-dev.32.3) a .kilnpack: its server-side mods join the plan, the rest is listed per pack with the reason
     const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
     const item = (kind: ModKind, id: string, name: string, pack?: string): ServerAddItem => {
-      const emf = kind === "emf";
-      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
-        to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+      const outside = kind === "set";
+      const root = kind === "emf" ? "emf/mods" : "kiln/mods";
+      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: outside ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+        to: outside ? null : `${root}/${id}`, reason: outside ? "set mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand" : null,
         side: "server", clients: null, ...(pack ? { pack } : {}) };
     };
     return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], (): ServerAddPlan => {
       const items = paths.filter((p) => !packFiles.includes(p)).map((p) => {
         const file = p.split(/[\\/]/).pop() ?? p;
         const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-        return item(/emf/i.test(file) ? "emf" : "kiln", id, id);
+        const kind: ModKind = /set/i.test(file) ? "set" : /emf/i.test(file) ? "emf" : "kiln";
+        return item(kind, id, id);
       });
       const packs: NonNullable<ServerAddPlan["packs"]> = [];
       const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
       for (const file of packFiles) {
         const pack = "Ember Isle";
-        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack));
+        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack), item("emf", "tamer", "Tamer", pack));
         packSkipped.push(
           { entry: { kind: "kiln", id: "isle-hud", version: "1.0.0", hash: kdh("isle-hud") }, name: "Isle HUD", pack, why: "client" },
-          { entry: { kind: "emf", id: "beastmaster", version: "1.0.0", hash: kdh("beastmaster") }, name: "Beastmaster", pack, why: "refused",
-            reason: "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" },
+          { entry: { kind: "set", id: "tweaks", version: "1.0.0", hash: kdh("tweaks") }, name: "Tweaks", pack, why: "refused",
+            reason: "set mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand" },
         );
         packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers: false, notApplied: ["settings", "layer"] });
       }
@@ -4420,7 +4487,7 @@ const handlers: Record<string, Handler> = {
           }
           packSkipped.push(
             { entry: at("kiln", "isle-hud"), name: "Isle HUD", pack, why: "client" },
-            { entry: at("emf", "beastmaster"), name: "Beastmaster", pack, why: "refused", reason: "EMF mods are not placed on servers from here." },
+            { entry: at("xhl", "xhl-lantern"), name: "XHL Lantern", pack, why: "refused", reason: "XHL companions require original-folder receipt placement." },
             { entry: at("kiln", "night-sky"), name: "Night Sky", pack, why: "off" },
           );
           if (forPlayers) packSkipped.push({ entry: at("kiln", "ember-warden"), name: "Ember Warden", pack, why: "absent" });
@@ -4522,6 +4589,15 @@ const handlers: Record<string, Handler> = {
   },
   ...serverMockHandlers,
   // the server's own name and slots (?servers=3: each server's)
+  // (1.0.0) kiln_manage::server::join: two adapters of the home network and a VPN (virtual ones are left out there)
+  server_join: (a) => {
+    const { inst } = srvOf(a);
+    if (inst.kind === "remote") reject("unsupported", `${inst.id} is a remote server`);
+    return { serverId: inst.id, port: inst.queryPort, only: null, addresses: [
+      { address: "127.0.0.1", kind: "this-pc", adapter: null }, { address: "192.168.1.23", kind: "network", adapter: "enp5s0" },
+      { address: "192.168.1.31", kind: "network", adapter: "wlan0" }, { address: "100.101.102.103", kind: "vpn", adapter: "tailscale0" },
+    ] };
+  },
   server_query: (a) => {
     const rec = srvOf(a);
     return { name: rec.inst.name, players: rec.status.players ?? 0, maxPlayers: rec.maxPlayers, version: "0.0.15.0", pingMs: 2 };
@@ -4870,7 +4946,7 @@ function detect(path: string): Detected {
 
 /** Where a server folder keeps each kind (kiln_manage::server::control::root, engine_mods::server_root). */
 const SERVER_ROOTS: Partial<Record<string, string>> = {
-  kiln: "kiln/mods", native: "kiln/native", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
+  kiln: "kiln/mods", native: "kiln/native", emf: "emf/mods", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
   enshwick: "mods", flame: "mods", shroudtopia: "mods", greeneye: "greeneye", shroudlink: "shroudlink_mods", ember: "ember/mods",
 };
 /** One mod of a server drop (kiln_manage::server::add::plan_one) against the mock server's mods. */
@@ -4880,7 +4956,8 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   const item: ServerAddItem = { entry: ref, name: e?.name ?? ref.id, action: "refused", to: null, side: v?.side ?? null, clients: v?.clients ?? null };
   const root = SERVER_ROOTS[ref.kind];
   if (!root) {
-    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here." : ref.kind === "emf" ? "EMF mods are not placed on servers from here."
+    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here."
+      : ref.kind === "xhl" ? "XHL companions require original-folder receipt placement."
       : ref.kind === "dllmod" ? "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it." : `${ref.kind} mods are not placed on servers.`;
     return { ...item, reason, clientOnly: ref.kind === "dllmod", profileEntry: ref.kind === "dllmod" ? ref : null };
   }
@@ -4888,11 +4965,12 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   const to = `${root}/${ref.id}`;
   const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null; effects?: ServerAddItem["effects"] }[])
     .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
-  // (dev.32.25) a copy put there by hand is replaced on the player's yes (it goes into the launcher's backups)
+  const engine = !["kiln", "native", "plugin"].includes(ref.kind);
+  // (dev.32.25) a copy put there by hand is replaced on the player's yes for Kiln/native; engine/EMF hand copies stay untouched
   const byHand = !!cur && !cur.source;
+  if (byHand && engine) return { ...item, to, reason: `A folder put there by hand has this name (${to}): remove or rename it first.` };
   const action: ServerAddItem["action"] = !cur ? "new" : !byHand && cur.source!.hash === ref.hash ? "same" : "update";
   const staysOff = !!cur && !cur.enabled;
-  const engine = !["kiln", "native", "plugin", "emf"].includes(ref.kind);
   const live: ServerAddItem["live"] = !running || action === "same" ? null : engine ? "stop" : staysOff ? null : ref.kind === "kiln" ? "hot" : action === "new" ? "restart" : "stop";
   // (0.2.0-dev.33.2) as kiln_manage::server::add::with_replaced: an update whose new version says nothing of join-time
   // changes takes the words of the copy it replaces that does
@@ -5093,9 +5171,9 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   settingsRemoved: () => [...settingsRemoved],
   worldResets: () => [...worldResets],
   configsCleared: () => [...configsCleared],
-  /** One more config file in a target's folder (tests: a long Configs list); `mod`: the mod its snapshot names. */
-  addConfig: (target: ConfigTarget, file: string, mod: string | null) => {
-    configFolder(target).set(file, { text: "{}", values: {}, schema: null, mod, kind: file.startsWith("emf/") ? "emf" : "kiln", modified: "2026-11-04T09:00:00Z" });
+  /** One more config file in a target's folder (tests: a long Configs list, a form of their own); `mod`: the mod its snapshot names. */
+  addConfig: (target: ConfigTarget, file: string, mod: string | null, schema: SchemaSnapshot | null = null, values: Json = {}) => {
+    configFolder(target).set(file, { text: JSON.stringify(values, null, 2), values, schema, mod, kind: file.startsWith("emf/") ? "emf" : "kiln", modified: "2026-11-04T09:00:00Z" });
   },
   /** One Kiln config's schema snapshot in a target's folder (tests: "Locked for players", "Use my settings"); `values` null:
    *  the snapshot alone, as a client config sits on a dedicated server (it reads as its defaults). */

@@ -4,7 +4,6 @@
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);KILNX037</NoWarn>  <!-- defines KILNX037 (the character look API, char-1a-look) -->
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
@@ -18,6 +17,8 @@
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Saves/Kiln.Saves.csproj" Private="false" />
+    <!-- since 1.0: SeenGear says on which Slot of the body an effect on a piece goes. -->
+    <ProjectReference Include="../Kiln.Vfx/Kiln.Vfx.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <!-- since 0.2.0-dev.33.28: CreatureRef.Model publishes through CreatureModelSync -->
     <InternalsVisibleTo Include="Kiln.Creatures" />

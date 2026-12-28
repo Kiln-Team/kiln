@@ -12,7 +12,7 @@
 //! - [`write_zip`] (feature `zip`) writes the zip.
 //!
 //! Layout of the zip: `summary.txt` (for a forum post), `report.json` (findings and failed sections), `game/<path>`
-//! (tails of kiln.log, proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
+//! (tails of kiln.log, kiln.prev.log (the session before), proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
 //! logs/enshrouded_server.log ([`GAME_LOGS`], included whole up to [`GAME_LOG_MAX`], else head + tail) and the graphics
 //! lines at the start of the client's log ([`STARTUP_GRAPHICS_FILE`]), XHL-Core's XHL-Native-Plugin-Host.log,
 //! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS; Advanced Terrain
@@ -39,6 +39,11 @@ use std::time::SystemTime;
 
 /// Tail of kiln.log in the zip.
 pub const KILN_LOG_MAX: u64 = 1 << 20;
+/// Tail of kiln.prev.log (the log of the session before: Kiln renames kiln.log at every start) in the zip.
+pub const KILN_PREV_LOG_MAX: u64 = 512 * 1024;
+/// How much of kiln.prev.log's start is read for its boot line when the tail does not reach it.
+const KILN_PREV_LOG_HEAD: u64 = 64 * 1024;
+const KILN_PREV_LOG: &str = "kiln/logs/kiln.prev.log";
 /// Tail of proxy.log, eml.log, shroudlink_client.log, launcher.log.
 pub const SMALL_LOG_MAX: u64 = 192 * 1024;
 /// Tail of tick-stats.jsonl (one line a minute per world, about 2 KiB each since 0.2.0-dev.29: about 3 hours of a hosted
@@ -1235,10 +1240,11 @@ pub struct Finding {
     /// `effect-textures-full` (0.2.0-dev.33.28: the game had no room for an effect's texture, so effects are invisible),
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
     /// `model-room-full` (0.2.0-dev.33.35: the game had no room for a model, so it is missing),
+    /// `program-room-full` (0.2.0-dev.33.40: the game's list of effect programs was full, so spells and buffs of mods do nothing),
     /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
-    /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
+    /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `foreign-dbghelp`, `optiscaler-menu-key`, `install-blocked`,
     /// `ual-startup-failed`, `compat-run-as-admin` (0.2.0-dev.33.17), `embervale-toolkit`,
     /// `doctor-repairs` (0.2.0-dev.33: the repairs Kiln Doctor ran); from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
     /// `doctor-offers` and `game-data-not-steam` (Kiln Doctor's check, [`crate::doctor::report_finding`]),
@@ -1473,6 +1479,7 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
         "launcher/launcher.log" => return (Kiln, "launcher-log"),
         "launcher/game-start.log" => return (Kiln, "game-start"),
         "game/kiln/logs/kiln.log" => return (Kiln, "kiln-log"),
+        "game/kiln/logs/kiln.prev.log" => return (Kiln, "kiln-prev-log"),
         "game/kiln/logs/proxy.log" => return (Kiln, "proxy-log"),
         "game/kiln/logs/eml.log" => return (Kiln, "eml-log"),
         "game/kiln/logs/tick-stats.jsonl" => return (Kiln, "tick-stats"),
@@ -1883,6 +1890,29 @@ fn tail(path: &Path, max: u64) -> std::result::Result<Option<(String, bool)>, St
         Ok(_) => {}
     }
     crate::logs::read_path(path, None, Some(max)).map(|c| Some((c.text, c.truncated))).map_err(|e| e.message)
+}
+
+/// kiln.prev.log in a few words for summary.txt: which Kiln, from when to when (the log's own clock; the file's time has
+/// the date) and whether it says that the game stopped normally. `text`: its tail, `cut` when lines before it are left out.
+fn session_before(game: &Path, text: &str, cut: bool) -> String {
+    let path = rel(game, KILN_PREV_LOG);
+    let mut st = crate::logs::boot_state(text);
+    if !st.started && cut
+        && let Ok(Some((bytes, _))) = head(&path, KILN_PREV_LOG_HEAD)
+    {
+        let first = crate::logs::boot_state(&String::from_utf8_lossy(&bytes));
+        (st.started, st.kiln, st.start_time) = (first.started, first.kiln, first.start_time);
+    }
+    let written = regular_mtime(&path).map(|t| format!(" (file written {})", rfc(t))).unwrap_or_default();
+    if !st.started {
+        return format!("no Kiln start in it{written}");
+    }
+    let lines = || text.lines().rev().filter_map(crate::logs::parse_line);
+    let end = lines().next().map(|l| l.time).unwrap_or_else(|| "?".into());
+    // boot_state does not count this exit (code 0 as well) as a normal one; findings are built on that, so it stays there
+    let stopped = st.normal_exit || lines().any(|l| l.source == "kiln" && l.message.starts_with("unload: the process exits from under the loader lock"));
+    format!("Kiln {}, {} to {end}{written}, {}", st.kiln.as_deref().unwrap_or("?"), st.start_time.as_deref().unwrap_or("?"),
+        if stopped { "stopped normally" } else { "no line about a normal stop (a crash, a forced close or an exit Kiln did not see)" })
 }
 
 struct GameLog {
@@ -3434,6 +3464,7 @@ pub fn build(input: &ReportInput) -> Report {
     // Read once: names, attachments and findings must describe the same bytes even while the game appends or rotates.
     let game_logs = game_dir.as_deref().map(|g| GAME_LOGS.map(|name| GameLog { name, content: read_game_log(g, name) }));
     let kiln_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "kiln/logs/kiln.log"), KILN_LOG_MAX));
+    let kiln_prev_log_read = game_dir.as_deref().map(|g| tail(&rel(g, KILN_PREV_LOG), KILN_PREV_LOG_MAX));
     let shroudlink_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "shroudlink.log"), SMALL_LOG_MAX));
     let sf_log_excluded = input.exclude.iter().any(|e| e == SF_CLIENT_LOG_FILE || e == EXCLUDE_OTHER_MODS);
     let sf_client_log_read = game_dir
@@ -3473,6 +3504,12 @@ pub fn build(input: &ReportInput) -> Report {
     }).unwrap_or_default();
     for (_, text, _, _) in &mod_logs.files {
         red.add_players_from(text);
+    }
+    // The session before has players of its own. Their names are taken out of its log only: findings and every other file
+    // stay what they are without it, also when it names more players than the redactor takes.
+    let mut prev_red = red.clone();
+    if let Some(Ok(Some((t, _)))) = &kiln_prev_log_read {
+        prev_red.add_players_from(t);
     }
     let mut cx = Ctx { game: game_dir.as_deref(), red: &red, exclude: &input.exclude, files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(),
         findings: Vec::new() };
@@ -3771,12 +3808,6 @@ pub fn build(input: &ReportInput) -> Report {
              each other (each hooks the same graphics calls). Keep one copy and remove the others.", copies.join(", ")));
     }
     let is_wine = matches!(facts.platform, Some(crate::game::Platform::Proton | crate::game::Platform::Wine));
-    if is_wine && copies.iter().any(|c| c.eq_ignore_ascii_case("dbghelp.dll")) {
-        cx.find("optiscaler-dbghelp-wine", Level::Problem,
-            "OptiScaler is installed as dbghelp.dll under Wine/Proton, which blocks Kiln's .NET host from starting (often error 0x8007013d) \
-             so C# mods and Kiln menus do not load. Rename dbghelp.dll to dxgi.dll in the game folder and change WINEDLLOVERRIDES from \
-             dbghelp=n,b to dxgi=n,b.");
-    }
     // (support-report-gfx) the files that decide what an upscaler sees, by name, size and time only (a dedicated server draws
     // nothing: not listed there)
     if facts.side != Some("server") {
@@ -4048,13 +4079,24 @@ pub fn build(input: &ReportInput) -> Report {
     if clr_failed {
         let detail = kiln_log_boot.as_ref()
             .filter(|s| !s.clr_errors.is_empty())
-            .map(|s| s.clr_errors.iter().take(3).cloned().collect::<Vec<_>>().join("; "))
+            .map(|s| s.clr_errors.iter().filter(|e| !e.starts_with("clr: OptiScaler is loaded as dbghelp.dll"))
+                .take(3).cloned().collect::<Vec<_>>().join("; "))
+            .filter(|detail| !detail.is_empty())
             .or_else(|| boot.as_ref().and_then(|b| b.clr.as_ref()).and_then(|c| c.error.clone()))
             .unwrap_or_else(|| "see [kiln] clr lines in kiln.log".into());
         let _ = writeln!(ls, "CLR host:      failed ({detail})");
         cx.find("clr-failed", Level::Problem, format!(
             "Kiln's .NET host (Kiln.Host) failed to start at the last start, so no C# mods or Kiln menus loaded ({detail})."));
     }
+    // Presence on disk does not establish that Wine loaded it. Only flag the matching assembly failure.
+    let dbghelp_failure = is_wine && log_clr_failed && kiln_log_boot.as_ref().is_some_and(|s|
+        s.clr_errors.iter().any(|e| e.eq_ignore_ascii_case("clr: loading Kiln.Host.Entry.Init failed (0x8007013d)")));
+    if dbghelp_failure && copies.iter().any(|c| c.eq_ignore_ascii_case("dbghelp.dll")) {
+        cx.find("optiscaler-dbghelp-wine", Level::Problem,
+            ".NET failed to start (0x8007013d). If Wine or Proton loaded dbghelp.dll from the game folder, it may lack a function .NET needs. \
+             Please update Kiln and check the clr lines in kiln.log.");
+    }
+    check_foreign_dbghelp(&mut cx, &game, &proxies, dbghelp_failure);
     let mods = crate::state::read_mods(&game).unwrap_or_else(|e| {
         cx.err("kiln/state/mods.json", e.message);
         None
@@ -4242,6 +4284,8 @@ pub fn build(input: &ReportInput) -> Report {
         .find_map(|st| Some((st.get("pid").and_then(|v| v.as_u64())?, jstr(st.get("mode")).unwrap_or_default())));
     let sf = sf_state.as_ref().map(|(p, m)| (*p, m.as_str()));
     let handoff = |kind: ModKind, st: &serde_json::Value| eml_handoff(kind, st, sf, sf_hosted_pid, last_pid);
+    // the profile has no mod of that engine switched on: a plugin that stood aside left nothing unloaded
+    let none_on = |kind: ModKind| profile.as_ref().is_some_and(|p| !p.mods.folders(kind).is_some_and(|l| l.iter().any(|m| m.enabled)));
     let _ = writeln!(ls, "Engines:");
     let mut any_engine = false;
     for e in &engines {
@@ -4345,7 +4389,7 @@ pub fn build(input: &ReportInput) -> Report {
                     plural(off.len(), one, many), if kiln_hosted { "Kiln hosted" } else { "kiln-eml handed them to" },
                     if off.len() == 1 { "this one is" } else { "these are" }, off.join(", "), e.plugin));
             }
-        } else if stood_aside(st) && e.kind == ModKind::Shroudlink
+        } else if stood_aside(st) && e.kind == ModKind::Shroudlink && !none_on(e.kind)
             && let Some(core) = jstr(st.get("corePath")).filter(|p| !p.is_empty())
         {
             // The plugin records the actual loaded core, which may also be under kiln/chain/.
@@ -4372,15 +4416,16 @@ pub fn build(input: &ReportInput) -> Report {
                     "EMF runs its own mods; that's how this setup works. {} stood aside at the last start for EMF's own loader ({why}), \
                      which runs the EMF mods in emf\\mods.", e.plugin));
             }
-        } else if stood_aside(st) && e.kind == ModKind::Shroudtopia
-            && profile.as_ref().is_some_and(|p| !p.mods.shroudtopia.iter().any(|m| m.enabled))
-        {
-            // kiln#201: a shroudtopia.dll of some other mod (the RU voice mod's) was taken for Shroudtopia's loader. With no
-            // Shroudtopia mod switched on in the profile, standing aside left nothing unloaded: a note, and no advice to
-            // switch a file off, which may be a mod's own.
-            let why = jstr(st.get("steppedAsideReason")).unwrap_or_else(|| "Shroudtopia's own loader runs in the game".into());
+        } else if stood_aside(st) && none_on(e.kind) {
+            // kiln#201: a shroudtopia.dll of some other mod (the RU voice mod's) was taken for Shroudtopia's loader. A player's
+            // Greeneye mods in greeneye/ ran under their own loader, as they should. With no mod of the engine switched on in
+            // the profile, standing aside left nothing unloaded: a note, and no advice to switch a file off, which may be a
+            // mod's own.
+            let n = kind_name(e.kind);
+            let why = jstr(st.get("steppedAsideReason")).or_else(|| jstr(st.get("aside"))).or(reason)
+                .unwrap_or_else(|| format!("{n}'s own loader runs in the game"));
             cx.find("own-loader", Level::Info, format!(
-                "{} stood aside at the last start: {why}. The profile has no Shroudtopia mods, so none was left unloaded.", e.plugin));
+                "{} stood aside at the last start: {why}. The profile has no {n} mods, so none was left unloaded.", e.plugin));
         } else if let Some(h) = &ge_host && h.failed {
             let msg = reason
                 .clone()
@@ -4512,6 +4557,9 @@ pub fn build(input: &ReportInput) -> Report {
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
     }
+    if let Some(Ok(Some((text, cut)))) = &kiln_prev_log_read {
+        let _ = writeln!(ls, "kiln.prev.log: the session before: {}", redact(&session_before(game, text, *cut), cx.red));
+    }
     {
         let voxel_log = kiln_text
             .as_deref()
@@ -4546,6 +4594,9 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::model_room::report_finding) {
+        cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::program_room::report_finding) {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(line) = kiln_text.as_deref().and_then(crate::doctor::model_room::memory_in_use) {
@@ -4722,6 +4773,15 @@ pub fn build(input: &ReportInput) -> Report {
     }
     // launcher.log belongs with Kiln's own logs, before other mods' logs and large state JSONs can fill TOTAL_MAX
     add_launcher_log(&mut cx, input, dirs.as_ref(), &facts);
+    // the session before, after everything of the last start: where the budget ends early, this is cut before kiln.log
+    match &kiln_prev_log_read {
+        Some(Ok(Some((text, cut)))) => {
+            let note = cut.then(|| format!("... (older lines left out: the last {} only)", crate::util::human_size(KILN_PREV_LOG_MAX)));
+            cx.add_redacted(&format!("game/{KILN_PREV_LOG}"), redact(text, &prev_red), note.as_deref(), true);
+        }
+        Some(Err(e)) => cx.err(&format!("game/{KILN_PREV_LOG}"), format!("could not read: {e}")),
+        _ => {}
+    }
     // after Kiln's own logs and the crash report, so they never take TOTAL_MAX's room from those
     for name in OTHER_MOD_LOGS {
         if name == "shroudlink.log" {
@@ -6756,6 +6816,32 @@ fn check_loaders_in_folder(cx: &mut Ctx, proxies: &[crate::engines::ProxySlot], 
             if own_code.is_empty() || windows { String::new() } else {
                 format!(" Without that override neither EML{own_code} runs from it, and Kiln runs the EML mods' data part itself.")
             }));
+    }
+}
+
+/// A game-folder `dbghelp.dll` may lack a function Wine needs to load a .NET assembly.
+fn check_foreign_dbghelp(cx: &mut Ctx, game: &Path, proxies: &[crate::engines::ProxySlot], dbghelp_failure: bool) {
+    use crate::pe::ProxyKind;
+    let Some(p) = proxies.iter().find(|p| p.name.eq_ignore_ascii_case("dbghelp.dll")
+        && !matches!(p.class.kind, ProxyKind::None | ProxyKind::NotDll | ProxyKind::Kiln | ProxyKind::OptiScaler)) else { return };
+    let known = crate::engines::Engine::of_proxy(p.class.kind).map(|e| e.name().to_string());
+    // a known loader without a fault already has its own line (check_loaders_in_folder)
+    if known.is_some() && !dbghelp_failure {
+        return;
+    }
+    let who = known.unwrap_or_else(|| {
+        let Some(bytes) = read_plain_bounded(&game.join(&p.name), 64 << 20) else { return "version unavailable".into() };
+        let mut about: Vec<String> = ["FileDescription", "CompanyName"].iter().filter_map(|k| crate::library::dll_version_text(&bytes, k)).collect();
+        about.extend(crate::library::dll_file_version(&bytes).map(|v| format!("file version {v}")));
+        if about.is_empty() { "another tool; the file has no name or version in it".into() } else { about.join(", ") }
+    });
+    if dbghelp_failure {
+        cx.find("foreign-dbghelp", Level::Problem, format!(
+            ".NET failed to start (0x8007013d). If Wine or Proton loaded {} from the game folder ({who}), it may lack a function .NET needs. \
+             Please update Kiln and check the clr lines in kiln.log.", p.name));
+    } else {
+        cx.find("foreign-dbghelp", Level::Info, format!(
+            "The game folder contains {} ({who}). The game can load it in place of the system copy.", p.name));
     }
 }
 

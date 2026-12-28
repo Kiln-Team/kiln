@@ -51,7 +51,10 @@ Other KILN codes:
   material's: [materials.md](materials.md#its-shader)).
   Since 0.2.0-dev.33.34 `kiln pack` looks at the files of the package: **KILN047** (error) is a file a cook made from the game's
   own models (a `.region`, a bone set's `.skeleton`; keep `assets/cooked/**` in `KilnPackExclude`), and **KILN048** (warning) a
-  glTF that still holds `reference_body`, the game's body that `kiln skeleton player` puts in (delete it from the file).
+  glTF that still holds what `kiln skeleton` puts in to model around: the game's body (`reference_body`), and since 1.0 a glider's wing and
+  its animations (`reference_wing`, `reference_fly` and so on). Delete them from the file.
+  Since 0.2.0-dev.33.40 **KILN049** (warning) is a material's PNG that is nowhere in the project, and **KILN050** (warning) an effect's
+  ([packages.md](packages.md#which-files-are-packed)).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
 - **KILN170** to **KILN174** are the `[ImpactNative]` generator's (Kiln.ImpactNatives, [impact.md](impact.md), since
   0.2.0-dev.29): see [below](#kiln170). **KILN036** (error) and **KILN037** (warning) come from its build task, which
@@ -921,18 +924,22 @@ The task-thread world reads and writes (`WorldConcurrent`) are not lab members a
 ([retired KILNX003](#kilnx003)).
 
 <a id="kilnx002"></a>
-## KILNX002: not yet proven in the game client
-**What.** No player has confirmed the member in the real game client yet (the guided client pass settles it).
-`[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`), `NativeTaming.PlaceBait`
-(seen in Kiln's labs only), and `MapPinSize` (static analysis and host tests only, not yet seen in a game or lab).
-`NativeTaming.PetStep`, the joined client's journal (`LocalJournal` and its types), the round map canvas
-(`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`) and the map's terrain heights (`MapTerrain`) had the
-id until 1.0.0 and are normal API since.
+## KILNX002: not yet proven in the game client (retired in 1.0.0)
+**What.** The achievement guard (`SteamGuard`, `SteamGuardRelay`), `NativeTaming.PlaceBait`, `NativeTaming.PetStep`,
+the joined client's journal (`LocalJournal` and its types), the round map canvas (`MapCanvasShape`, `MapCanvasView.Shape`,
+`MapCanvas.RoundPieces`), the map's terrain heights (`MapTerrain`), `MapPinSize`, the rules for single map markers
+(`MapGameMarkers.SetMarkerRules`, `WatchHidden` and what belongs to them), `MapMarkerTypes` and `MapCustomPins` carried
+`[Experimental("KILNX002")]` until 1.0.0. Since mod API 1.0.0 all of them are normal API and need no opt-in: an existing
+`KILNX002` suppression is harmless and can go. Each service page still says what has and has not yet been seen in a real
+game client.
 
-The round map canvas and the joined client's journal have since been seen in a player's game (0.2.0-dev.33.26); their
-marks are still on.
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file:
 
-**Fix.** Opt in the same way with `KILNX002` when you accept that; the mark goes once the client pass confirms it.
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX002</NoWarn>
+</PropertyGroup>
+```
 
 <a id="kilnx003"></a>
 ## KILNX003: task-thread world reads and writes (retired in 0.2.0-dev.30.7)
@@ -941,8 +948,8 @@ Kiln.World) and TestKit's `FakeWorld.BusyReads` / `BusyWrites` first shipped in 
 `[Experimental("KILNX003")]`. On those older SDKs, using them requires a `KILNX003` opt-in in `NoWarn`.
 
 **Stabilization.** Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental). Mod and test projects no longer
-need that opt-in. An existing `KILNX003` suppression is harmless and can go. `KILNX001` lab APIs and `KILNX002`
-client APIs retain their own opt-ins. Threading, bounds, capability checks and refusal behavior have not changed:
+need that opt-in. An existing `KILNX003` suppression is harmless and can go. `KILNX001` lab APIs keep their own
+opt-in. Threading, bounds, capability checks and refusal behavior have not changed:
 KILN101 still reports tick-only API in task work, and KILN105 still reports task-unsafe uses, including escaped
 world reads and compare-exchange writes on the tick. See the [task guide](tasks.md#project-setup).
 
@@ -965,7 +972,7 @@ The guide: [registries/README.md](registries/README.md).
 
 <a id="kilnx032"></a>
 ## KILNX032: the Gate (retired in 1.0.0)
-**What.** `Kiln.Gate` (`Gate`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
+**What.** `Kiln.Gate` (`Gate`, `GateRaw`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
 `AssetRegistry`; [gate.md](../services/gate.md)) was `[Experimental("KILNX032")]` from 0.2.0-dev.32 until 1.0.0. It is normal API
 since mod API 1.0.0; an existing suppression is harmless and can go. On an older SDK, opt in with
 `<NoWarn>$(NoWarn);KILNX032</NoWarn>`.
@@ -1035,20 +1042,17 @@ See the [game functions catalog](registries/gameFunctions.md) for built-in entri
 [sharing a game function](community-libraries.md#share-a-game-function) for provider contracts.
 
 <a id="kilnx037"></a>
-## KILNX037: character looks
+## KILNX037: character looks (retired in 1.0.0)
 
-**What.** The code uses the character look API of the character editor's first phase
-([appearance.md](../services/appearance.md)): `CharacterLook` and its id types (`CharacterPresetRef`,
-`CharacterColorRef`, `VoicePackRef`, `LookItemRef`, `BodyType`), `CharacterCatalog` and its info types, `Appearance`,
-`CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource`, and the body slots of Kiln.Visuals
-(`VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, `VisualOverride.HairColor`, `VisualOverride.GradientColor`,
-`Visuals.BodyAvailable` and the `visuals.body*` capability names), and the body shape (`BodyShape`, `CharacterBody`,
-`CharacterLook.Shape`, since phase 1B). They are `[Experimental("KILNX037")]` while the editor's later phases (native
-creator tabs, mod presets, body shape part 2) can still change what the look holds.
+**What.** The character look, body shape, body part, place, bone and character editor APIs of `Kiln.Visuals` and
+`Kiln.Blocks` ([appearance.md](../services/appearance.md), [character-editor.md](../services/character-editor.md),
+[player-body.md](player-body.md)) were `[Experimental("KILNX037")]` until 1.0.0. Since mod API 1.0.0 they are normal
+API and need no opt-in: an existing `KILNX037` suppression is harmless and can go.
 
-**Since when.** 0.2.0-dev.33.
+**Since when.** 0.2.0-dev.33.17 (body shapes, body parts and character editor 0.2.0-dev.33.18; places, regions,
+proportions and bones 0.2.0-dev.33.34).
 
-**Fix.** Opt in once in the mod's project file:
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file:
 
 ```xml
 <PropertyGroup>
@@ -1057,11 +1061,12 @@ creator tabs, mod presets, body shape part 2) can still change what the look hol
 ```
 
 <a id="kilnx038"></a>
-## KILNX038: flying on a creature
+## KILNX038: flying on a creature (retired in 1.0.0)
 
-**What.** The code uses the API that lets a player fly on a creature
+**What.** The API that lets a player fly on a creature
 ([ride-seats.md](../services/ride-seats.md#flying-on-a-creature-since-020-dev3328),
-[creature-control.md](../services/creature-control.md#scripted-flight)):
+[creature-control.md](../services/creature-control.md#scripted-flight)) and the follow camera for it
+([camera.md](../services/camera.md#a-follow-camera-that-stays-out-of-rock-closer)):
 - `RideSeats.TakeOff`, `Land`, `EndAs`, `SetDrive`, `Move` and `ReadFlight`, `RideDrive`, `RideExit`, `RideMove`,
   `RideMoveStatus`, `RideSeat.Drive`, and `RideSnapshot`'s `Drive`, `FlightPhase`, `Lease`, `MovingTo` and `Offset`.
 - `CreatureControl.TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land` and `CancelLanding`, with
@@ -1069,20 +1074,19 @@ creator tabs, mod presets, body shape part 2) can still change what the look hol
   `LandingStyle`, `LandingCheck`, `LandingRefusal`, `FlightPhase.Falling` and `FlightPhaseChangedEvent`.
 - The data of a flying body: `AIBlock.Flight` (`FlightBlock`), `FlightRolesBlock.Looks` (`FlightLooks`) and
   `GameDataClone.StartsOnGround`.
-- A follow camera for it ([camera.md](../services/camera.md#a-follow-camera-that-stays-out-of-rock-closer)):
+- The follow camera:
   `CameraCollisionPolicy.Closer`, `CameraCloser`, `CameraProfile.Closer`, `CameraCapability.LocalCloser` and
   `CameraVisualSnapshot.HeldCloserMetres`; `CameraProfile.BySpeed`, `SpeedEase` and `Lead`, `CameraSpeedRow`,
   `CameraLead`, `CameraCapability.LocalMotion` and `CameraVisualSnapshot.TargetSpeed`; `CameraProfile.Tilt` and
   `TrembleHz`, `CameraTilt`, `CameraSpeedRow.TrembleMetres`, `Camera.Kick`, `CameraCapability.LocalTilt` and `LocalKick`, and
   `CameraVisualSnapshot`'s `TargetTurnRate`, `TiltDegrees` and `KickMetres`.
 
-They are `[Experimental("KILNX038")]` until mods have flown with them. The flight calls of earlier versions
-(`StartFlight`, `StartMomentumFlight`, `DriveFlight`, `LandFlight`, `RideSeat.Flight`) need no opt-in.
-The JSON keys (`ai.flight`, `flightRoles.looks`, `startsOnGround`) are experimental too; they have no warning.
+They were `[Experimental("KILNX038")]` until 1.0.0 and are normal API since mod API 1.0.0: an existing `KILNX038`
+suppression is harmless and can go.
 
 **Since when.** 0.2.0-dev.33.28 (mod API 0.2.74).
 
-**Fix.** Opt in once in the mod's project file:
+**Fix.** On an SDK before 1.0.0, opt in once in the mod's project file:
 
 ```xml
 <PropertyGroup>
@@ -1177,7 +1181,7 @@ button or key of a [UI block](ui-blocks.md) opens or closes, and spawned templat
   **info**, not a warning: your catalog may be of another game build, or the item may be another mod's. Other unknown names stay warnings.
   An item that code adds at run time some other way, or another mod's by its game name, can be suppressed there.
 - A sound may be a `SoundBlock`, a cue in `assets/cook.json`, or a game cue's GUID (`GameSounds.Guids`). A game cue has no name a block can use.
-- A perk may also be `"none"` or `"item:<name>"`. A station may be `"hand"` or a workshop's `0x` id.
+- A perk may also be `"none"` or `"item:<name>"`. A station may be `"hand"`, `"gem-forge"` (since 1.0) or a workshop's `0x` id.
 
 ```csharp
 Blocks.Define("hit", new EffectBlock { Sound = "dnig" });   // KILN111: no sound "dnig"

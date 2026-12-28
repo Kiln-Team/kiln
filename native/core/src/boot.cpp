@@ -36,6 +36,7 @@
 #include "native_mods.h"
 #include "early_plugins.h"
 #include "emf_loader.h"
+#include "entry.h"
 #include "foreign_scan.h"
 #include "gates.h"
 #include "launch.h"
@@ -1107,6 +1108,7 @@ void boot() {
         foreign::wait_for_scanners(g_boot_info.addon_log_size);
         progress_state::step("native-early", "Loading early native mods");
         native_mods::run_early();
+        hooks::chain::set_own_owner(&service_owner);  // before the first mod's hook
         early_hooks = hooks::serve_early();
         progress_state::step("early-plugins");
         early_plugins::run();
@@ -1220,6 +1222,7 @@ void boot() {
     debug_descriptor::start(f.clr_started);  // kiln.json "developer_debugging": the descriptor and the control pipe
     if (allow_mods) native_mods::run_late();  // [late] chain DLLs follow Kiln hooks
     check_entry_patch(f);
+    entry::run(hooks);  // Kiln's own services, once: everything the mods declared is known, nothing of the game has run
     write_boot_json(f);
     g_facts.publish(f);  // the facts boot ended with: a later stop or late hold writes from these
     boot_svc::late_hold(&late_hold_boot, nullptr);

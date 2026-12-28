@@ -343,6 +343,263 @@ pub(crate) fn switched_on(dirs: &crate::paths::DataDirs, before: &crate::profile
     lines
 }
 
+struct ModSection {
+    /// End offset (including trailing '\n' if any) of the first `[<id>]` header line.
+    section_end: Option<usize>,
+    /// Value range of the last `enabled` key (case-insensitive) in that first `[<id>]` section.
+    enabled: Option<Range<usize>>,
+    /// Whether `kiln_imported_switch` (case-insensitive) appears in that first `[<id>]` section.
+    imported_switch: bool,
+}
+
+/// Scans an EMF mod's ini as `kiln-emf` reads it (`native/plugins/emf/src/settings.cpp` `parse_ini`, `make_store`):
+/// lines end at `'\n'`, `' '`/`'\t'`/`'\r'` are trimmed, `;`/`#` start comment lines, only the first `[<id>]` section
+/// (ASCII case ignored) is read, and its last `enabled` key (ASCII case ignored) wins. UTF-16BE is not decoded.
+fn scan_mod_section(u: &[u16], wide: Option<bool>, id: &str) -> ModSection {
+    let mut out = ModSection { section_end: None, enabled: None, imported_switch: false };
+    if wide == Some(true) {
+        return out;
+    }
+    let trim = |mut r: Range<usize>| {
+        let space = |c: u16| c == 0x20 || c == 0x09 || c == CR;
+        while r.start < r.end && space(u[r.start]) { r.start += 1; }
+        while r.end > r.start && space(u[r.end - 1]) { r.end -= 1; }
+        r
+    };
+    let mut at = usize::from(wide == Some(false) && u.first() == Some(&0xFEFF));
+    let mut inside = false;
+    while at < u.len() {
+        let stop = u[at..].iter().position(|&c| c == NL).map_or(u.len(), |n| at + n);
+        let end = if stop < u.len() { stop + 1 } else { stop };
+        let line = trim(at..stop);
+        at = end;
+        let Some(&first) = u.get(line.start).filter(|_| !line.is_empty()) else { continue };
+        if first == u16::from(b';') || first == u16::from(b'#') {
+            continue;
+        }
+        if first == u16::from(b'[') {
+            if inside {
+                break; // only the first matching section is read by kiln-emf
+            }
+            let close = u[line.clone()].iter().position(|&c| c == u16::from(b']')).map_or(line.end, |n| line.start + n);
+            if ascii_eq(&u[trim(line.start + 1..close)], id) {
+                inside = true;
+                out.section_end = Some(end);
+            }
+        } else if inside
+            && let Some(eq) = u[line.clone()].iter().position(|&c| c == u16::from(b'=')).map(|n| line.start + n)
+        {
+            let key = &u[trim(line.start..eq)];
+            if ascii_eq(key, "enabled") {
+                out.enabled = Some(trim(eq + 1..line.end));
+            } else if ascii_eq(key, "kiln_imported_switch") {
+                out.imported_switch = true;
+            }
+        }
+    }
+    out
+}
+
+fn parse_emf_bool(u: &[u16]) -> Option<bool> {
+    if ascii_eq(u, "1") || ascii_eq(u, "true") || ascii_eq(u, "yes") || ascii_eq(u, "on") {
+        Some(true)
+    } else if ascii_eq(u, "0") || ascii_eq(u, "false") || ascii_eq(u, "no") || ascii_eq(u, "off") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn written_by_emf(bytes: &[u8]) -> bool {
+    bytes.contains(&b'\r') || bytes.starts_with(b"\xff\xfe")
+}
+
+enum IniRead {
+    Absent,
+    Unreadable,
+    Present {
+        bytes: Vec<u8>,
+        modified: Option<std::time::SystemTime>,
+        enabled: Option<bool>,
+        imported_switch: bool,
+    },
+}
+
+fn read_emf_ini(server: &std::path::Path, path: &std::path::Path, id: &str) -> IniRead {
+    if crate::engine_mods::refuse_symlink_path(server, path).is_err() {
+        return IniRead::Unreadable;
+    }
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return IniRead::Absent,
+        Err(_) => return IniRead::Unreadable,
+    };
+    if crate::quick::import_is_link(&meta) || !meta.is_file() || meta.len() > MAX_BYTES {
+        return IniRead::Unreadable;
+    }
+    let Ok(bytes) = std::fs::read(path) else { return IniRead::Unreadable };
+    if bytes.len() as u64 > MAX_BYTES {
+        return IniRead::Unreadable;
+    }
+    let t = Text::decode(&bytes);
+    let sec = scan_mod_section(&t.units, t.wide, id);
+    let enabled = sec.enabled.and_then(|r| parse_emf_bool(&t.units[r]));
+    IniRead::Present { bytes, modified: meta.modified().ok(), enabled, imported_switch: sec.imported_switch }
+}
+
+fn manifest_enabled_default(mod_dir: &std::path::Path) -> bool {
+    let Ok(text) = crate::manifest::read_text(&mod_dir.join("mod.json")) else { return true };
+    let Ok(v) = crate::jsonc::parse(&text) else { return true };
+    v.get("enabled").and_then(|b| b.as_bool()).unwrap_or(true)
+}
+
+/// Whether an EMF mod folder on `server` is switched on as `kiln-emf` reads it (`settings.cpp`:
+/// `<server>/kiln/config/emf/<id>.ini`, legacy `<server>/emf/config/<id>.ini` + one-time import,
+/// falling back to `mod.json`'s `"enabled"` boolean, default `true`). Any unreadable, linked, or
+/// oversized ini counts as on so a needed mod is never dropped silently.
+pub(crate) fn server_mod_enabled(server: &std::path::Path, mod_dir: &std::path::Path, id: &str) -> bool {
+    let default_on = manifest_enabled_default(mod_dir);
+    let ini_path = server.join("kiln").join("config").join(MOD_DIR).join(format!("{id}.ini"));
+    let legacy_path = server.join("emf").join("config").join(format!("{id}.ini"));
+    match read_emf_ini(server, &ini_path, id) {
+        IniRead::Unreadable => true,
+        IniRead::Absent => match read_emf_ini(server, &legacy_path, id) {
+            IniRead::Unreadable => true,
+            IniRead::Absent => default_on,
+            IniRead::Present { enabled, .. } => enabled.unwrap_or(default_on),
+        },
+        IniRead::Present { modified: ini_mtime, enabled: ini_enabled, imported_switch, .. } => {
+            if !imported_switch {
+                match read_emf_ini(server, &legacy_path, id) {
+                    IniRead::Unreadable => return true,
+                    IniRead::Present { bytes: emf_bytes, modified: emf_mtime, enabled: emf_enabled, .. } => {
+                        let newer = matches!((emf_mtime, ini_mtime), (Some(a), Some(b)) if a > b);
+                        if written_by_emf(&emf_bytes) && newer
+                            && let Some(on) = emf_enabled
+                        {
+                            return on;
+                        }
+                    }
+                    IniRead::Absent => {}
+                }
+            }
+            ini_enabled.unwrap_or(default_on)
+        }
+    }
+}
+
+/// Ensures `[<id>] enabled=1` in a server's `kiln/config/emf/<id>.ini` for an EMF mod whose `mod.json` defaults to
+/// `"enabled": false`. Any `enabled` key the server's owner already wrote in the first `[<id>]` section (case ignored,
+/// as `kiln-emf` reads it) stays untouched (`None`), and every other line and byte (BOM, UTF-16LE, ANSI bytes, comments,
+/// line endings, other sections) stays byte for byte. A UTF-16BE file is not read by `kiln-emf` and is left as it is.
+pub fn ensure_server_enabled_bytes(before: Option<&[u8]>, id: &str) -> Option<Vec<u8>> {
+    let Some(bytes) = before else {
+        return Some(format!("[{id}]\nenabled=1\n").into_bytes());
+    };
+    let mut t = Text::decode(bytes);
+    if t.wide == Some(true) {
+        return None;
+    }
+    let found = scan_mod_section(&t.units, t.wide, id);
+    if found.enabled.is_some() {
+        return None; // owner already wrote an enabled value (0 or 1): keep it byte for byte
+    }
+    let eol = match t.units.iter().position(|&c| c == NL) {
+        Some(n) if n > 0 && t.units[n - 1] == CR => vec![CR, NL],
+        _ => vec![NL],
+    };
+    let kv = [t.units_of("enabled=1"), eol.clone()].concat();
+    match found.section_end {
+        Some(end) => {
+            let insert = if end > 0 && t.units[end - 1] == NL { kv } else { [eol, kv].concat() };
+            t.units.splice(end..end, insert);
+        }
+        None => {
+            if t.units.last().is_some_and(|&c| c != NL) {
+                t.units.extend_from_slice(&eol);
+            }
+            let section = [t.units_of(&format!("[{id}]")), eol].concat();
+            t.units.extend(section);
+            t.units.extend(kv);
+        }
+    }
+    Some(t.encode())
+}
+
+/// The server folder and its settings stem must be unambiguous on Windows. emf_core.ini
+/// belongs to the network service, never to an installed mod.
+pub(crate) fn server_id(id: &str) -> bool {
+    id.len() <= 48 && crate::manifest::is_mod_id(id) && !id.ends_with(['.', '\n'])
+        && !crate::winpath::dos_device_name(id) && id != "emf_core"
+}
+
+/// Wine can open an existing name with different casing even when the launcher's
+/// filesystem would create a second directory or settings file beside it.
+pub(crate) fn server_path(server: &std::path::Path, path: &std::path::Path) -> crate::Result<()> {
+    crate::engine_mods::refuse_symlink_path(server, path)?;
+    #[cfg(unix)]
+    if !path.try_exists()? {
+        let mut missing = path;
+        while let Some(parent) = missing.parent() {
+            if missing == server { break; }
+            if parent.try_exists()? {
+                let name = missing.file_name().unwrap_or_default().to_string_lossy();
+                for e in std::fs::read_dir(parent)? {
+                    let e = e?;
+                    if e.file_name().to_string_lossy().trim_end_matches(['.', ' ']).eq_ignore_ascii_case(&name) {
+                        return Err(crate::Error::new(crate::ErrorCode::Conflict, format!("{} is already present as {}", path.display(), e.path().display())));
+                    }
+                }
+                break;
+            }
+            missing = parent;
+        }
+    }
+    Ok(())
+}
+
+/// Server-side counterpart of [`switched_on`]: when an EMF mod placed enabled on `server` declares `"enabled": false`
+/// in its `mod.json`, ensures `enabled=1` in `<server>/kiln/config/emf/<id>.ini` without overwriting an owner-written
+/// `enabled` value or touching any other byte. Refuses symlinks along the path.
+pub(crate) fn ensure_server_enabled(server: &std::path::Path, mod_dir: &std::path::Path, entry_id: &str) -> crate::Result<Option<String>> {
+    let Some(emf) = crate::emf_deps::read_folder(mod_dir, Some(entry_id), true).filter(|e| e.broken.is_none()) else {
+        return Ok(None);
+    };
+    let manifest = mod_dir.join("mod.json");
+    let Ok(text) = crate::manifest::read_text(&manifest) else { return Ok(None) };
+    let Ok(v) = crate::jsonc::parse(&text) else { return Ok(None) };
+    if v.get("enabled").and_then(|b| b.as_bool()) != Some(false) {
+        return Ok(None);
+    }
+    if emf.id != entry_id || !server_id(&emf.id) { return Ok(None); }
+    let path = server.join("kiln").join("config").join(MOD_DIR).join(format!("{}.ini", emf.id));
+    let legacy = server.join("emf/config").join(format!("{}.ini", emf.id));
+    let mut edit = None;
+    for file in [&path, &legacy] {
+        server_path(server, file)?;
+        match std::fs::symlink_metadata(file) {
+            Ok(meta) => {
+                if crate::quick::import_is_link(&meta) || !meta.is_file() || meta.len() > MAX_BYTES {
+                    return Ok(Some(format!("{}: left as it is (a link, a folder or a large file)", file.display())));
+                }
+                let bytes = std::fs::read(file).map_err(crate::util::io_at(file, "reading"))?;
+                // Do not mask a standalone switch by making Kiln's file newer. make_store will
+                // decide whether to import it. With no Kiln file, seed from the owner's other keys.
+                let Some(after) = ensure_server_enabled_bytes(Some(&bytes), &emf.id) else { return Ok(None) };
+                edit.get_or_insert(after);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(crate::util::io_at(file, "reading")(e)),
+        }
+    }
+    let after = edit.unwrap_or_else(|| format!("[{}]\nenabled=1\n", emf.id).into_bytes());
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
+    }
+    crate::config::atomic_write(&path, &after)?;
+    Ok(Some(format!("{}: enabled=1 (EMF mod {} defaults to off)", path.display(), emf.id)))
+}
+
 /// kiln-emf's folder of EMF mods' ini files in a profile's config folder.
 pub const MOD_DIR: &str = "emf";
 
@@ -484,5 +741,36 @@ mod tests {
         }
         // a header without its closing bracket names the rest of the line, as kiln-emf reads it; ANSI bytes elsewhere stay
         assert_eq!(switch_on_mod(b"[beastmaster\nenabled=0\nname=\xe9\n", "beastmaster"), Some(b"[beastmaster\nenabled=1\nname=\xe9\n".to_vec()));
+    }
+
+    #[test]
+    fn server_enabled_writes_one_without_touching_owners_value_or_other_bytes() {
+        // missing file -> creates minimal UTF-8 LF ini
+        assert_eq!(ensure_server_enabled_bytes(None, "tamer"), Some(b"[tamer]\nenabled=1\n".to_vec()));
+        // owner already set enabled (any case/value) -> untouched
+        for own in [
+            &b"[tamer]\nenabled=0\n"[..],
+            b"[Tamer]\r\nEnabled = 0\r\n",
+            b"[tamer]\nenabled=false\n",
+            b"[tamer]\nenabled=1\n",
+            b"\xef\xbb\xbf; keep\r\n[tamer]\r\n  ENABLED = off \r\nk=caf\xe9\r\n",
+        ] {
+            assert_eq!(ensure_server_enabled_bytes(Some(own), "tamer"), None, "{}", String::from_utf8_lossy(own));
+        }
+        // section exists without enabled -> inserts enabled=1 keeping BOM, CRLF, ANSI bytes, comments, other sections
+        let before = b"\xef\xbb\xbf; comment\r\n[Tamer]\r\nwheel_key=F3\r\nlabel=caf\xe9\r\n[other]\r\nenabled=0\r\n";
+        let want = b"\xef\xbb\xbf; comment\r\n[Tamer]\r\nenabled=1\r\nwheel_key=F3\r\nlabel=caf\xe9\r\n[other]\r\nenabled=0\r\n";
+        assert_eq!(ensure_server_enabled_bytes(Some(before), "tamer"), Some(want.to_vec()));
+        // section absent -> appends section preserving existing bytes (with or without trailing newline)
+        assert_eq!(ensure_server_enabled_bytes(Some(b"[other]\nx=1\n"), "tamer"), Some(b"[other]\nx=1\n[tamer]\nenabled=1\n".to_vec()));
+        assert_eq!(ensure_server_enabled_bytes(Some(b"[other]\r\nx=1"), "tamer"), Some(b"[other]\r\nx=1\r\n[tamer]\r\nenabled=1\r\n".to_vec()));
+        // UTF-16LE (written by EMF when non-ASCII values exist) -> preserves encoding and other code units
+        let le = |s: &str| [b"\xff\xfe".as_slice(), &s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()].concat();
+        assert_eq!(ensure_server_enabled_bytes(Some(&le("[tamer]\r\nname=caf\u{e9}\r\n")), "tamer"),
+            Some(le("[tamer]\r\nenabled=1\r\nname=caf\u{e9}\r\n")));
+        assert_eq!(ensure_server_enabled_bytes(Some(&le("[tamer]\r\nenabled=0\r\n")), "tamer"), None);
+        // UTF-16BE (not read by kiln-emf) -> left alone
+        let be = [b"\xfe\xff".as_slice(), &"[tamer]\n".encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat();
+        assert_eq!(ensure_server_enabled_bytes(Some(&be), "tamer"), None);
     }
 }

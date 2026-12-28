@@ -235,8 +235,14 @@
     "native/services/items/basestock.cpp#kTransformSize": [
       "constexpr uint64_t kTransformSize"
     ],
+    "native/services/items/basestock.cpp#kind_stock": [
+      "void* kind_stock(void"
+    ],
     "native/services/items/basestock.cpp#on_deposit": [
       "void on_deposit(const"
+    ],
+    "native/services/items/basestock.cpp#own_switch": [
+      "void* own_switch(void"
     ],
     "native/services/items/basestock_internal.h": [
       "* world's own component"
@@ -329,6 +335,18 @@
     ],
     "native/services/items/client_stations_logic.h#layout_ok": [
       "return l.size >= 0x40"
+    ],
+    "native/services/items/container_upgrade.cpp#offered": [
+      "void* offered(void* record"
+    ],
+    "native/services/items/container_upgrade.cpp#on_paid": [
+      "void on_paid(Paid::ModifyEvent"
+    ],
+    "native/services/items/container_upgrade.cpp#on_request": [
+      "void on_request(Actions"
+    ],
+    "native/services/items/container_upgrade.cpp#on_rollback": [
+      "void on_rollback(gf::items::inventoryRollback::BeforeEvent"
     ],
     "native/services/items/costs.cpp#publish": [
       "void publish(const KilnApi"
@@ -533,6 +551,27 @@
     ],
     "native/services/items/fishing.cpp#on_wait_for_loot_fish_add_item": [
       "void KILN_CALL on_wait_for_loot_fish_add_item"
+    ],
+    "native/services/items/gather.cpp#blow_turn": [
+      "void blow_turn(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#dig": [
+      "void dig(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#ensure_hooks": [
+      "bool ensure_hooks() {"
+    ],
+    "native/services/items/gather.cpp#plant": [
+      "void plant(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#put_pieces": [
+      "bool put_pieces(const"
+    ],
+    "native/services/items/gather.cpp#regrow": [
+      "void regrow(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#t_status": [
+      "KilnResult KILN_CALL t_status"
     ],
     "native/services/items/gear.cpp#attr_index": [
       "if (!block || !attr ||"
@@ -797,8 +836,14 @@
     "native/services/items/qualified_code.h#qualified_code": [
       "// Resolved symbols are"
     ],
+    "native/services/items/received.cpp#install_destroy_locked": [
+      "bool install_destroy_locked"
+    ],
     "native/services/items/received.cpp#install_locked": [
       "auto sub_after = gf::"
+    ],
+    "native/services/items/received.cpp#install_rollback_locked": [
+      "void install_rollback_locked"
     ],
     "native/services/items/recipe_layout.h#recipe_station": [
       "struct Level { uint32_t"

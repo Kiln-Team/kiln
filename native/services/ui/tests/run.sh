@@ -16,6 +16,8 @@ bash "$here/run-window-hover.sh"
 bash "$here/run-table-sort.sh"
 # struck-through text (text_strike, ui.Strikethrough())
 bash "$here/run-text-strike.sh"
+# letters as pictures, for the texts Kiln.Ui puts on things in the world (glyph_pictures.h)
+bash "$here/run-glyph-pictures.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
@@ -133,6 +135,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/private_names_test.py"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
     "$here/gpu_frames_test.cpp" -o "$out/gpu_frames_test"
 "$out/gpu_frames_test"
+# Room for a second view of the world, made while the game starts: the start nobody asked anything of first of all.
+bash "$here/view_reserve_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/view_reserve_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# ... and its memory: the terrain tree's own allocator, the second try for a full pool, both counted (ASan/UBSan, TSan).
+bash "$here/scene_memory_test.sh"
+# ... and the life of the view itself over a fake game: every step, every failure in between, its lens, size and rate.
+bash "$here/second_view_test.sh"
+# ... and what the game is asked for: its records, the bytes of a drawing's input, where they lie on the measured client copies.
+bash "$here/second_view_scene_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/second_view_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/terrain_region_test.sh"
@@ -140,6 +152,12 @@ python3 -I "$here/terrain_region_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT
 bash "$here/mesh_recorder_test.sh"
 bash "$here/mesh_draw_test.sh"
 python3 -I "$here/mesh_recording_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# pictures of the world kept in the game's graph, a second view's target and the cost of a frame (1.0): the pure parts, then
+# their game sites on the measured client copies (read as files; the shape only without them)
+bash "$here/scene_picture_test.sh"
+bash "$here/view_target_test.sh"
+bash "$here/work_time_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/scene_picture_sigdb_test.py"
 # kiln.ui.native_image (native_images_core.h, kiln#184; Kiln-internal): the core under ASan/UBSan and TSan, then its game
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"
@@ -173,6 +191,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # the fog shader patch (kiln#203; fog_patch.h): the SPIR-V matcher and rewriter on the fixture stand-in for the game's populate
 # pass, its refusals, Kiln's own modules, truncations and mutations, the scale it computes; spirv-val on the patched fixture
 bash "$here/fog_patch_test.sh"
+# Skin scattering in DeferredLighting, including the two real shaders when KILN_GAME is set.
+bash "$here/subsurface_lighting_test.sh"
+python3 -I "$here/subsurface_lighting_game_test.py"
 # the fog patch's Vulkan hooks (fog_shader.cpp) over a fake driver: the patched module and pipeline, the fallbacks when the driver
 # refuses either, the crash marker and the off list, the switches (fog_shader_test.cpp)
 bash "$here/fog_shader_test.sh"
@@ -194,9 +215,12 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
 # transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a
 # fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
 bash "$here/surface_shader_test.sh"
+bash "$here/subsurface_shader_test.sh"
 # model colours (0.2.0-dev.33.28; model_colors_core.h): the instance words, owners, easing, the beat, the table the upload
 # tap reads (also under TSan); then its signatures on the static client copies (model_colors_sigdb_test.py)
 bash "$here/model_colors_test.sh"
+# Light under the skin in the model shaders, alone and after glow.
+bash "$here/subsurface_mark_test.sh"
 # the same patcher on every shader module of the installed game (read only, through tools/kfc): exactly one is patched, the
 # fog volume's populate pass, and it validates (fog_patch_game_test.py; skipped without KILN_GAME). fog_patch_gpu.py compiles it
 # and dispatches the fixture on a GPU (skipped without a Vulkan device; run by hand, this suite takes no GPU)

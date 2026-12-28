@@ -31,7 +31,10 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         bool? NeverSaved = false, bool Expires = false, bool? GameHas = null, string? DisplayName = "", string Base = "Chest_Base",
         string[]? Components = null, int Version = 1);
 
-    private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}", bool Placeholder = false);
+    /// <param name="Refused">Why the world does not take it: its mod is here all the same.</param>
+    /// <param name="Runs">The world has the version before the refused one (a reload).</param>
+    private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}",
+        string? Refused = null, bool Runs = false);
 
     private sealed class LoadedMods(ModState state, string? error, params string[] ids) : IModsBackend
     {
@@ -47,6 +50,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
     }
 
+    /// <param name="Refused">Why the world does not take it: its mod is here all the same.</param>
+    /// <param name="Made">The game has made it and only has no room for it: it answers a stand-in with "defined".</param>
+    private sealed record Clone(Guid Guid, string Section, string Name, string Definition = "{}", bool? WillSave = false,
+        string? Refused = null, bool Made = false, byte? SavedSlot = null);
+
+    private static readonly List<Clone> Clones = [];  // perks and buffs of the mod "perkmod"
+    private static readonly List<(string Section, JsonObject Json)> CloneStandIns = [];  // in this process
+    private static string? _cloneStandInRefusal;  // why the world takes no stand-in for them either
+
     private readonly IModsBackend? _mods = ModsBackend.Current;
     private readonly string _root;
     private static readonly List<Template> Templates = [];
@@ -58,7 +70,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int _itemDefineRc;
     private static byte _registriesReady;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
-    private static string _standInState = "registered";  // what the game says of the template stand-ins it has
+    private static string _standInState = "registered";  // what the game says of the stand-ins it has ("error": it did not take them)
     private static int _templatesRc;
     private static int _itemReads;  // full reads of the definitions list
     // what Kiln defined in this process (stand-ins, a server's definitions) and the world's state at that moment:
@@ -66,6 +78,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static readonly List<(Guid Guid, uint State, JsonObject Json)> Defined = [];
     private static readonly List<ulong> DefinedBy = [];  // the owner of each
     private static readonly HashSet<Guid> Orphans = [];  // their owner has let go of them
+    private static string? _bad;  // a stand-in whose definition has this in it is not taken
     private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
     private static ulong _definitionsRevision;
 
@@ -82,7 +95,6 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int _copyRc;
     // the stand-ins asked of kiln.content: items one by one, perks and buffs as one document
     private static readonly List<JsonObject> Defines = [], Applied = [];
-    private static readonly List<(Guid Guid, string Section, string Name, bool Placeholder)> Clones = [];
     // kiln.saves: the events its pump reads, and the window of a load (kiln.internal.saves.loading)
     private static readonly List<SavesNative.Event> Queued = [];
     private static nint _pump;
@@ -119,12 +131,14 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Defines.Clear();
         Applied.Clear();
         Clones.Clear();
+        _cloneStandInRefusal = null;
+        CloneStandIns.Clear();
         Queued.Clear();
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = _templatesRc = ContentNative.Ok;
         _standInRefusal = null;
-        _standInState = "registered";
+        (_standInState, _bad) = ("registered", null);
         (_itemReads, _definitionsRevision) = (0, 1);
         _registriesReady = 1;
         _disk = null;
@@ -211,14 +225,14 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     private static void EndProcess()
     {
-        Items.RemoveAll(i => i.Placeholder);    // definitions live in the process: a new one has no stand-ins
-        Clones.RemoveAll(c => c.Placeholder);
         GameDataMissing.ResetForTests();
         MissingContent.ResetForTests();
+        StandInItems.Set([]);
         SavesRuntime.EndSession();
         Defined.Clear();  // definitions live as long as their process
         DefinedBy.Clear();
         Orphans.Clear();
+        CloneStandIns.Clear();
     }
 
     /// <summary>A new process of the server up to the moment the game has read the world.</summary>
@@ -509,6 +523,442 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         NoCopy();
     }
 
+    // ---- an item whose mod is here and which the world refuses (a wrong value in its pack) ----
+
+    private const string Why = "debuff: Base_Item has no debuff to make it from";
+
+    private static Item Refused(Item item, string? definition = null) => item with { Refused = Why, Definition = definition ?? item.Definition };
+
+    private string[] RefusedLines() => [.. AllLines().Where(l => l.Contains("were refused at this start", StringComparison.Ordinal))];
+
+    /// <summary>The definitions Kiln made since the start for one item, in order.</summary>
+    private static JsonObject[] StandIns(Guid item) => [.. Defined.Where(d => d.Guid == item).Select(d => d.Json)];
+
+    [Fact]
+    public void A_refused_item_keeps_its_stacks_over_saves_and_is_the_mods_again_after()
+    {
+        var bow = new Item(ChestItem, "star_bow", Mod: "gemmod");
+        var good = StarGem with { Definition = """{"base":"Base_Item","fields":{"weight":2}}""" };
+        ModsBackend.Current = new LoadedMods("gemmod");
+        WorldWithItems(WorldA, 4, good, bow);
+
+        for (var revision = 5u; revision < 7; revision++)
+        {
+            Items.AddRange([Refused(good, """{"base":"Base_Item","fields":{"weight":"much"}}"""), bow]);
+            StartServer(WorldA, revision, loads: false);
+            var standIn = Assert.Single(StandIns(Gem));  // in the registry before the game reads the bags and chests
+            Assert.Single(Defined);
+            Assert.Equal("[Missing: gemmod:star_gem]", (string?)standIn["displayName"]);
+            Assert.Contains("\"gemmod\", which could not make it this time", (string?)standIn["description"]);
+            Assert.Equal(2, (int)standIn["fields"]!["weight"]!);  // as the world last had it, not the wrong value: at the second start too
+            Loaded(WorldA, revision);
+            NoCopy();
+            Save();
+            Items.Clear();
+        }
+
+        Items.AddRange([good, bow]);
+        StartServer(WorldA, 7);
+        Assert.Empty(Defined);
+        Assert.Contains(AllLines(), l => l.Contains("2 new item(s) recorded, all defined", StringComparison.Ordinal));
+        NoCopy();
+    }
+
+    [Theory]
+    [InlineData(3, ". In this world's chests, stations and other things there are 3 stack(s) of them")]
+    [InlineData(100, " at the first start that takes them")]  // never readable: said all the same, without the number
+    public void Refused_items_stacks_are_counted_once_inventories_can_be_read(int notYet, string end)
+    {
+        var star = NewContent.IdOf(Gem);
+        var asked = 0;
+        MissingContent.InventoriesOverride = (
+            () => asked++ < notYet ? throw new InvalidOperationException("no step of the world yet") : [new EntityId(1), new EntityId(2)],
+            e => e.Value == 1 ? [star, 7, star] : [0, star]);
+        try
+        {
+            WorldWithItems(WorldA, 4, StarGem);
+            Items.Add(Refused(StarGem));
+            StartServer(WorldA, 5);
+            Run(5);
+            Assert.Empty(RefusedLines());
+            Assert.Equal(1, asked);  // not asked at every step
+            Run(1000);
+            Assert.EndsWith(end, Assert.Single(RefusedLines()), StringComparison.Ordinal);
+            Assert.Equal(Math.Min(notYet + 1, 8), asked);
+        }
+        finally { MissingContent.InventoriesOverride = null; }
+    }
+
+    [Fact]
+    public void Refused_items_are_said_once_with_their_reason()
+    {
+        var bow = new Item(ChestItem, "star_bow", Mod: "bowmod");
+        WorldWithItems(WorldA, 4, StarGem, bow);
+        Items.AddRange([Refused(StarGem), Refused(bow)]);
+        StartServer(WorldA, 5, loads: false);
+        Assert.Empty(RefusedLines());  // the world is not read yet: how many stacks it has is not known
+        Loaded(WorldA, 5);
+        Run(500);
+        Save();
+        Run(500);
+        var said = Assert.Single(RefusedLines());
+        Assert.StartsWith("Warn", said, StringComparison.Ordinal);
+        Assert.Contains($"2 item(s) of mods that are here were refused at this start: gemmod:star_gem (0x{NewContent.IdOf(Gem):x8}): {Why}; bowmod:star_bow", said, StringComparison.Ordinal);
+        Assert.Contains("Their stacks stay, as \"[Missing: ...]\"", said, StringComparison.Ordinal);
+        Assert.DoesNotContain(AllLines(), l => l.Contains("that nothing defines in this start", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Old_Base", "New_Base", 2)]  // the game has no longer what the last good version was made from
+    [InlineData("weight", "Old_Base", 3)]    // it takes neither version's fields: its base alone
+    public void A_refused_item_whose_last_good_version_is_refused_too_gets_another_stand_in(string bad, string @base, int tries)
+    {
+        WorldWithItems(WorldA, 4, StarGem with { Definition = """{"base":"Old_Base","fields":{"weight":2}}""" });
+        Items.Add(Refused(StarGem, """{"base":"New_Base","fields":{"weight":"much"}}"""));
+        _bad = bad;
+        StartServer(WorldA, 5);
+        Assert.Equal(tries, StandIns(Gem).Length);
+        Assert.Equal(@base, (string?)StandIns(Gem)[^1]["base"]);
+        NoCopy();
+        Assert.Contains("Their stacks stay", Assert.Single(RefusedLines()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_refused_item_that_gets_no_stand_in_counts_as_lost_and_the_world_is_copied()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _bad = "Base_Item";
+        StartServer(WorldA, 5);
+        Assert.Equal(["gemmod:star_gem"], Missing(OneCopy()));
+        Run(200);
+        var said = Assert.Single(RefusedLines());
+        Assert.DoesNotContain("Their stacks stay", said, StringComparison.Ordinal);
+        Assert.Contains("No stand-in was there in time for gemmod:star_gem", said, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_queued_stand_in_must_reach_the_server_registry_before_the_load(bool registered)
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _standInState = "pending";  // Define accepted the request, but registration waits for perk identities
+        StartServer(WorldA, 5, loads: false);
+        Assert.Single(StandIns(Gem));
+        if (registered) _standInState = "registered";
+        Loaded(WorldA, 5);
+        Run(200);
+        if (registered) NoCopy();
+        else Assert.Equal(["gemmod:star_gem"], Missing(OneCopy()));
+        Assert.Equal(!registered, Assert.Single(MissingContent.AtLastSave).Lost);
+        if (registered) Assert.Single(MissingContent.Placed);
+        else Assert.Empty(MissingContent.Placed);
+        Assert.Equal(registered, Assert.Single(RefusedLines()).Contains("Their stacks stay", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_refused_item_this_world_never_had_is_kept_for_a_player_who_brings_it()
+    {
+        WorldWithItems(WorldA, 4, new Item(ChestItem, "chest_item"));
+        Items.AddRange([new Item(ChestItem, "chest_item"), Refused(StarGem)]);
+        StartServer(WorldA, 5);
+        Assert.Single(StandIns(Gem));
+        NoCopy();
+        Save();
+        Items.RemoveAt(1);  // then its mod goes, before the item was ever taken
+        StartServer(WorldA, 6);
+        Assert.Single(StandIns(Gem));
+        NoCopy();
+    }
+
+    [Fact]
+    public void The_first_save_with_a_refused_item_records_the_stand_in_that_worked()
+    {
+        WorldWithItems(WorldA, 4);
+        Items.Add(Refused(StarGem, """{"base":"Base_Item","fields":{"weight":"much"}}"""));
+        _bad = "weight";
+        StartServer(WorldA, 5);
+        Assert.Null(StandIns(Gem)[^1]["fields"]);  // only the base worked
+        Save();
+        Items.Clear();  // the mod goes away
+        StartServer(WorldA, 6);
+        Assert.Null(Assert.Single(StandIns(Gem))["fields"]);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_host_records_a_refused_item_even_when_the_stand_in_predates_the_world_record()
+    {
+        WorldWithItems(WorldA, 4);
+        StartClient();
+        Items.Add(Refused(StarGem));
+        Host(WorldA, 5);
+        Assert.Equal(1u, Assert.Single(Defined, d => d.Guid == Gem).State);
+        Save();
+        Leave();
+        Items.Clear();
+        StartClient();
+        Assert.Single(StandIns(Gem));  // in time for the read, even from a clean start
+        Host(WorldA, 6);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_hosted_world_keeps_a_refused_item_by_the_base_only_its_own_record_names()
+    {
+        WorldWithItems(WorldA, 4, StarGem with { Definition = """{"base":"Old_Base","fields":{"weight":2}}""" });
+        StartClient();
+        Items.Add(Refused(StarGem, """{"base":"weight_Base"}"""));
+        _bad = "weight";  // neither version, and the new one's base is gone from the game
+        Host(WorldA, 5, loads: false);
+        Loading(WorldA, 5);
+        Assert.Equal("Old_Base", (string?)StandIns(Gem)[^1]["base"]);
+        Assert.Equal(1u, Defined.Last(d => d.Guid == Gem).State);  // before the game reads the chests
+        _state = 2;
+        Loaded(WorldA, 5);
+        Run(200);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+        Assert.Contains("Their stacks stay", Assert.Single(RefusedLines()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_refused_reload_cannot_rename_the_record_of_the_version_still_in_use()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem with { Name = "new_name", Mod = "newmod" }) with { Runs = true });
+        StartServer(WorldA, 5);
+        Save();
+        Items.Clear();
+        StartServer(WorldA, 6);
+        Assert.Equal("[Missing: gemmod:star_gem]", (string?)Assert.Single(StandIns(Gem))["displayName"]);
+    }
+
+    [Fact]
+    public void A_version_refused_while_the_one_before_runs_is_not_what_the_next_stand_in_is_made_from()
+    {
+        var good = StarGem with { Definition = """{"base":"Base_Item","fields":{"weight":2}}""" };
+        WorldWithItems(WorldA, 4, good);
+        var wrong = Refused(good, """{"base":"Base_Item","fields":{"weight":"much"}}""");
+        Items.Add(wrong with { Runs = true });
+        StartServer(WorldA, 5);
+        Run(120);
+        Save();
+        Assert.Empty(Defined);
+        Assert.Empty(RefusedLines());
+
+        Items[0] = wrong;
+        StartServer(WorldA, 6);
+        Assert.Equal(2, (int)Assert.Single(StandIns(Gem))["fields"]!["weight"]!);
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_refused_items_have_their_stand_ins_before_the_world_is_read()
+    {
+        ModsBackend.Current = new LoadedMods("gemmod");
+        var good = StarGem with { Definition = """{"base":"Base_Item","fields":{"weight":2}}""" };
+        WorldWithItems(WorldA, 4, good);
+        WorldWithItems(WorldB, 2, new Item(ChestItem, "chest_item"));
+        StartClient();
+        Items.Add(Refused(good, """{"base":"Base_Item","fields":{"weight":"much"}}"""));
+        Host(WorldA, 5, loads: false);
+        var made = Assert.Single(Defined, d => d.Guid == Gem);
+        Assert.Equal((1u, 2), (made.State, (int)made.Json["fields"]!["weight"]!));  // from the world's own file
+        _state = 2;
+        Loaded(WorldA, 5);
+        NoCopy();
+        Assert.Single(RefusedLines());
+        Assert.True(Sent(Gem));
+        Save();
+        Leave();
+
+        // the next world of the same process: the stand-in is there already, and this world says it too
+        Host(WorldB, 3);
+        NoCopy();
+        Assert.Single(Defined, d => d.Guid == Gem);
+        Assert.Equal(2, RefusedLines().Length);
+        Save();
+        Leave();
+
+        // the mod's item is taken again
+        Items[0] = good;
+        Host(WorldA, 6);
+        NoCopy();
+        Assert.Single(Defined, d => d.Guid == Gem);
+        Assert.Equal(2, RefusedLines().Length);
+    }
+
+    // ---- perks and buffs whose mod is here and which the world refuses ----
+
+    private static readonly Clone Sharp = new(Guid.Parse("88888888-1111-4111-8111-111111111111"), "perks", "sharp", """{"displayName":"Sharp"}""");
+    private static readonly Clone Warm = new(Guid.Parse("77777777-1111-4111-8111-111111111111"), "buffs", "warm",
+        """{"fields":{"issaved":true,"despawnOnDeath":false,"defaultLifeTime":9}}""", WillSave: true);
+
+    private static JsonObject StandIn(Clone of) => Assert.Single(CloneStandIns, p => p.Section == of.Section && (string?)p.Json["guid"] == of.Guid.ToString("D")).Json;
+    private string[] RefusedClones() => [.. AllLines().Where(l => l.Contains("perk / buff clone(s) of mods that are here were refused", StringComparison.Ordinal))];
+
+    /// <summary>A world that has them, then a new start of the server up to before the game reads it, with what is left of them.</summary>
+    private void WorldWithClones(Clone[] had, Clone[] now, uint revision = 4)
+    {
+        ModsBackend.Current ??= new LoadedMods("perkmod");
+        Clones.AddRange(had);
+        StartServer(WorldA, revision);
+        Run(120);
+        Save();
+        Clones.Clear();
+        Clones.AddRange(now);
+        StartServer(WorldA, revision + 1, loads: false);
+    }
+
+    [Fact]
+    public void A_refused_perk_and_buff_have_placeholders_until_the_mod_is_right_again()
+    {
+        ModsBackend.Current = new LoadedMods("perkmod");
+        Clone[] refused = [Sharp with { Refused = "unknown base perk Perk_Typo" }, Warm with { Refused = "unknown base buff\nBuff_Typo" }];
+        WorldWithClones([Sharp, Warm], refused);
+        for (var revision = 5u; revision < 7; revision++)
+        {
+            if (revision > 5) StartServer(WorldA, revision, loads: false);
+            Assert.Equal(2, CloneStandIns.Count);  // before the game reads the save, at the second start too
+            Assert.Equal("[Missing: perkmod:sharp]", (string?)StandIn(Sharp)["displayName"]);
+            Assert.Contains("\"perkmod\", which could not make it this time", (string?)StandIn(Sharp)["description"], StringComparison.Ordinal);
+            Assert.Null(StandIn(Sharp)["placeholder"]!["kept"]);
+            Assert.Equal("""{"isSaved":true,"despawnOnDeath":false}""", StandIn(Warm)["placeholder"]!["kept"]!.ToJsonString());
+            Loaded(WorldA, revision);
+            Run(300);
+            Save();
+            Assert.Equal((int)revision - 4, RefusedClones().Length);  // once a start
+        }
+        var line = RefusedClones()[0];
+        Assert.Contains($"2 perk / buff clone(s) of mods that are here were refused at this start: perks perkmod:sharp (0x{NewContent.IdOf(Sharp.Guid):x8}): " +
+                        $"unknown base perk Perk_Typo; buffs perkmod:warm (0x{NewContent.IdOf(Warm.Guid):x8}): unknown base buff Buff_Typo. They are kept as placeholders",
+            line, StringComparison.Ordinal);
+        Assert.DoesNotContain(AllLines(), l => l.Contains("of mods that are not loaded are kept", StringComparison.Ordinal));
+
+        Clones.Clear();
+        Clones.AddRange([Sharp, Warm]);
+        StartServer(WorldA, 7);
+        Assert.Empty(CloneStandIns);
+        Assert.Equal(2, RefusedClones().Length);
+        Assert.Contains(AllLines(), l => l.Contains("2 perk / buff clone(s) recorded, all defined", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{}", true, true)]                                 // an edit from elsewhere had it saved
+    [InlineData("{}", false, false)]
+    [InlineData("""{"fields":{"isSaved":true}}""", false, false)] // a later edit turned capture off
+    [InlineData("""{"fields":{"isSaved":false}}""", false, false)]
+    public void A_refused_buff_is_kept_in_the_save_if_it_was_in_it(string definition, bool saved, bool kept)
+    {
+        var buff = Warm with { Definition = definition, WillSave = saved };
+        WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
+        Assert.Equal(kept, StandIn(buff)["placeholder"]!["kept"] is not null);
+        Assert.Equal(kept, (bool?)StandIn(buff)["placeholder"]!["kept"]?["isSaved"] ?? false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_saved_Debuff_on_a_Buff_base_keeps_its_group_including_older_records(bool legacy)
+    {
+        var buff = Warm with { Definition = """{"fields":{"isSaved":{"set":true},"slot":"Debuff"}}""",
+            WillSave = legacy ? null : true, SavedSlot = legacy ? null : (byte)2 };
+        WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
+        var kept = StandIn(buff)["placeholder"]!["kept"]!;
+        Assert.Equal(legacy ? "Debuff" : "2", kept["slot"]?.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]   // the mod dropped this definition
+    [InlineData(false)]  // the mod is gone: as before, its effects are taken off
+    public void A_buff_nobody_defines_is_still_removed_on_join(bool here)
+    {
+        ModsBackend.Current = here ? new LoadedMods("perkmod") : new LoadedMods("other");
+        WorldWithClones([Sharp, Warm], []);
+        Assert.Null(StandIn(Warm)["placeholder"]!["kept"]);
+        Assert.Contains(here ? "could not make it this time" : "is not installed", (string?)StandIn(Warm)["description"], StringComparison.Ordinal);
+        Assert.Equal(!here, Recorded("of mods that are not loaded are kept as placeholders"));
+        Assert.Contains(AllLines(), l => l.Contains("are kept as placeholders (1 perk(s), 1 buff(s))", StringComparison.Ordinal));
+        Assert.Empty(RefusedClones());
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("waiting")]
+    [InlineData("error")]
+    public void A_buff_without_a_published_header_is_not_reported_as_kept(string state)
+    {
+        _standInState = state;
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        Assert.Empty(GameDataMissing.Placed);
+        Assert.DoesNotContain("kept as placeholders", Assert.Single(RefusedClones()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hosted_when_the_load_arrives_first_wait_for_the_registry_and_report_only_once()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        StartClient();
+        var before = RefusedClones().Length;
+        (_session, _state) = (2, 2);
+        (_world, _revision, _unix) = (WorldA, 5, 1005);
+        _registriesReady = 0;
+        Loaded(WorldA, 5);
+        Assert.Empty(CloneStandIns);
+        _registriesReady = 1;
+        Ready();
+        Assert.NotNull(StandIn(Warm)["placeholder"]!["kept"]);
+        GameDataMissing.OnReady(reload: true);
+        Run(300);
+        Assert.Single(CloneStandIns);
+        Assert.Equal(before + 1, RefusedClones().Length);
+    }
+
+    [Fact]
+    public void A_buff_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "the buff registry is full", Made = true }]);
+        Assert.Empty(GameDataMissing.Placed);
+        Assert.DoesNotContain("kept as placeholders", Assert.Single(RefusedClones()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_perk_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    {
+        WorldWithClones([Sharp, Warm], [Sharp with { Refused = "the perk registry is full", Made = true }, Warm with { Refused = "unknown base buff" }]);
+        var line = Assert.Single(RefusedClones());
+        Assert.Contains("the perk registry is full", line, StringComparison.Ordinal);
+        Assert.Contains(". 1 of them are kept as placeholders", line, StringComparison.Ordinal);
+        Assert.Single(GameDataMissing.Placed);
+    }
+
+    [Fact]
+    public void A_refused_perk_that_gets_no_placeholder_is_said_with_both_reasons()
+    {
+        _cloneStandInRefusal = "unknown base perk Base_Clone";
+        WorldWithClones([Sharp], [Sharp with { Refused = "unknown base perk Perk_Typo" }]);
+        var line = Assert.Single(RefusedClones());
+        Assert.Contains("unknown base perk Perk_Typo", line, StringComparison.Ordinal);
+        Assert.Contains("no placeholder: unknown base perk Base_Clone", line, StringComparison.Ordinal);
+        Assert.Single(AllLines(), l => l.Contains("no placeholder:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Hosted_a_refused_buff_has_its_placeholder_with_the_worlds_load()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        StartClient();
+        Host(WorldA, 5);  // no step after the load: a character may be read in the next one
+        Assert.NotNull(StandIn(Warm)["placeholder"]!["kept"]);
+        Run(300);
+        Assert.Single(CloneStandIns);
+    }
+
     [Fact]
     public void The_things_have_their_players_names_and_a_loaded_mod_is_told_from_a_missing_one()
     {
@@ -735,8 +1185,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var perk = Guid.Parse("88888888-1111-4111-8111-111111111111");
         var buff = Guid.Parse("77777777-1111-4111-8111-111111111111");
-        Clones.Add((perk, "perks", "sharp", false));
-        Clones.Add((buff, "buffs", "warm", false));
+        Clones.Add(Sharp);
+        Clones.Add(Warm);
         HostedWorldWithTheItem();
         Items.Clear();
         Clones.Clear();
@@ -756,6 +1206,89 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(120);
         Assert.Single(Applied);
         Assert.DoesNotContain(AllLines(), l => l.Contains("recorded, all defined", StringComparison.Ordinal));
+    }
+
+    /// <summary>The mod is there, and a mistake in its pack made the world refuse a perk and a buff it had: what names them
+    /// needs a stand-in as much as when the mod is gone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_perk_and_a_buff_the_world_refuses_are_kept_as_placeholders(bool hosted)
+    {
+        var perk = Guid.Parse("88888888-1111-4111-8111-111111111111");
+        var buff = Guid.Parse("77777777-1111-4111-8111-111111111111");
+        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
+        Clones.Add(Sharp);
+        Clones.Add(Warm);
+        if (hosted) HostedWorldWithTheItem();
+        else
+        {
+            StartServer(WorldA, 4);
+            Run(120);
+            Save();
+        }
+        Applied.Clear();
+        lock (Backend.Lines) Backend.Lines.Clear();
+        Clones.Clear();
+        Clones.AddRange([Sharp with { Refused = "unknown base perk Perk_Typo" }, Warm with { Refused = "unknown base buff" }]);
+        NextStart(5);
+        Run(120);
+
+        var doc = Assert.Single(Applied);
+        var standIn = doc["perks"]!["add"]![0]!;
+        Assert.Equal(perk.ToString("D"), (string?)standIn["guid"]);
+        Assert.Equal("[Missing: perkmod:sharp]", (string?)standIn["displayName"]);
+        Assert.Contains("could not make it this time", (string?)standIn["description"], StringComparison.Ordinal);
+        Assert.Equal(buff.ToString("D"), (string?)doc["buffs"]!["add"]![0]!["guid"]);
+        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
+        Assert.Contains("perks perkmod:sharp", line, StringComparison.Ordinal);
+        Assert.Contains("unknown base perk Perk_Typo", line, StringComparison.Ordinal);
+        Assert.Contains("They are kept as placeholders", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(AllLines(), l => l.Contains("of mods that are not loaded are kept", StringComparison.Ordinal));
+
+        // the save after it keeps the record of what the mod had, so the next start has them again
+        Save();
+        if (hosted) Leave();
+        Applied.Clear();
+        NextStart(6);
+        Assert.Equal("sharp", (string?)Assert.Single(Applied)["perks"]!["add"]![0]!["name"]);
+
+        // a hosted world is announced before the game reads it, a server's registries come up with its record open
+        void NextStart(uint revision)
+        {
+            if (!hosted)
+            {
+                StartServer(WorldA, revision);
+                return;
+            }
+            StartClient();
+            Host(WorldA, revision, loads: false);
+            Ready();
+            Loading(WorldA, revision);
+            Assert.NotNull(StandIn(Sharp)["placeholder"]);
+            Assert.NotNull(StandIn(Warm)["placeholder"]);
+            Assert.Equal((int)revision - 4, RefusedClones().Length);  // before Loaded and the next tick
+            _state = 2;
+            Loaded(WorldA, revision);
+        }
+    }
+
+    [Fact]
+    public void A_hosted_world_does_not_report_a_placeholder_for_a_made_perk_when_the_registry_is_full()
+    {
+        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
+        Clones.Add(Sharp);
+        HostedWorldWithTheItem();
+        Applied.Clear();
+        Clones[0] = Sharp with { Refused = "the perk registry is full", Made = true };
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        Ready();
+        Loading(WorldA, 5);
+
+        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
+        Assert.Contains("the perk registry is full", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("kept as placeholders", line, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1491,6 +2024,29 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Single(AllLines(), l => l.StartsWith("Warn", StringComparison.Ordinal) && l.Contains($"world {WorldB:D}: its Kiln data cannot be read", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("registered")]
+    [InlineData("pending")]
+    public void A_refused_item_is_already_left_out_before_the_first_export(string state)
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _standInState = state;
+        StartServer(WorldA, 5, loads: false);
+        Assert.Single(StandIns(Gem));
+        Assert.True(StandInItems.Has(NewContent.IdOf(Gem)));
+    }
+
+    [Fact]
+    public void A_stand_in_is_known_as_one_from_the_moment_it_is_made()
+    {
+        StandInItems.Set([]);
+        WorldWithItems(WorldA, 4, StarGem);
+        StartServer(WorldA, 5, loads: false);
+        Assert.True(StandInItems.Has(NewContent.Definitions().Single(d => d.Guid == Gem).Id));
+        StandInItems.Set([]);
+    }
+
     [Fact]
     public void Hosted_stand_in_the_registry_did_not_take_counts_as_lost()
     {
@@ -2146,13 +2702,14 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var document = (JsonObject)JsonNode.Parse(doc.ToString())!;
         Applied.Add(document);
         var errors = new JsonArray();
-        foreach (var section in (string[])["templates", "perks", "buffs"])
-            foreach (var clone in document[section]?["add"]?.AsArray() ?? [])
-            {
-                var name = (string)clone!["name"]!;
-                if (section == "templates" && _standInRefusal is { } why) errors.Add($"templates.add {name}: {why}");
-                else Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
-            }
+        foreach (var template in document["templates"]?["add"]?.AsArray() ?? [])
+            if (_standInRefusal is { } reason) errors.Add($"templates.add {(string)template!["name"]!}: {reason}");
+            else CloneStandIns.Add(("templates", (JsonObject)template!.DeepClone()));
+        foreach (var section in (string[])["perks", "buffs"])
+            foreach (var standIn in document[section]?["add"]?.AsArray() ?? [])
+                if (Clones.Any(c => c.Guid == Guid.Parse((string)standIn!["guid"]!) && (c.Refused is null || c.Made))) continue;
+                else if (_cloneStandInRefusal is { } why) errors.Add($"{section}.add {(string)standIn!["name"]!}: {why}");
+                else CloneStandIns.Add((section, (JsonObject)standIn!.DeepClone()));
         return Text(new JsonObject { ["applied"] = 1, ["errors"] = errors }.ToJsonString(), report, cap, len);
     }
 
@@ -2175,20 +2732,36 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             Defined.Add((Guid.Parse((string)def["guid"]!), _state, def));
             DefinedBy.Add(owner);
             Orphans.Remove(Defined[^1].Guid);
+            if (Bad(def))
+            {
+                Text("{\"state\":\"placeholder\",\"id\":\"0x00000001\",\"warning\":\"refused as well\"}", report, cap, len);
+                return ContentNative.Ok;
+            }
         }
-        Text(_itemDefineRc == ContentNative.Ok ? "{\"state\":\"registered\",\"id\":\"0x00000001\"}" : "{\"error\":\"no such base\"}", report, cap, len);
+        var id = _itemDefineRc == ContentNative.Ok && Defined.Count > 0 ? NewContent.IdOf(Defined[^1].Guid) : 0;
+        Text(_itemDefineRc == ContentNative.Ok ? $"{{\"state\":\"registered\",\"id\":\"0x{id:x8}\"}}" : "{\"error\":\"no such base\"}", report, cap, len);
         return _itemDefineRc;
     }
+
+    private static bool Bad(JsonObject definition) => _bad is not null && definition.ToJsonString().Contains(_bad, StringComparison.Ordinal);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeItems(byte* buf, nuint cap, nuint* len)
     {
-        var list = Items.Select(i => new
+        // a refused item's entry is its stand-in's, once a world took that (newcontent.cpp's listed_def), with the item's own reason
+        static object Entry(Item i, JsonObject? standIn)
         {
-            kind = "item", guid = i.Guid.ToString("D"), id = $"0x{NewContent.IdOf(i.Guid):x8}", name = i.Name, state = "registered",
-            worlds = new[] { "server" }, owner = "mod:" + i.Mod, mod = i.Mod, placeholder = i.Placeholder,
-            definition = JsonNode.Parse(i.Definition),
-        }).ToList();
+            if (_standInState == "pending") standIn = null;  // listed_def still shows the refused definition
+            var there = i.Refused is null || i.Runs || standIn is not null;
+            return new
+            {
+                kind = "item", guid = i.Guid.ToString("D"), id = $"0x{NewContent.IdOf(i.Guid):x8}", name = i.Name, state = there ? "registered" : "error",
+                worlds = there ? new[] { "server" } : [], owner = standIn is null ? "mod:" + i.Mod : "missing content", mod = i.Mod,
+                placeholder = standIn is not null, definition = (JsonNode?)standIn?.DeepClone() ?? JsonNode.Parse(i.Definition), error = i.Refused,
+                refused = i.Refused is not null && !i.Runs,
+            };
+        }
+        var list = Items.Select(i => Entry(i, i.Refused is null || i.Runs ? null : Defined.LastOrDefault(d => d.Guid == i.Guid && !Bad(d.Json)).Json)).ToList();
         foreach (var (guid, (_, _, json)) in Defined.GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.Last()))  // the later one has the id
             if (!Items.Any(i => i.Guid == guid))
             {
@@ -2222,11 +2795,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             ["section"] = "templates", ["guid"] = t.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(t.Guid):x8}", ["name"] = t.Name,
             ["base"] = t.Base, ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
             ["definition"] = new { displayName = t.DisplayName is "" ? t.Name : t.DisplayName, version = t.Version },
-        }).Concat(Clones.Select(c => new Dictionary<string, object>
+        }).Concat(Clones.Where(c => !CloneStandIns.Any(p => Guid.Parse((string)p.Json["guid"]!) == c.Guid)).Select(c => new Dictionary<string, object>
         {
-            ["section"] = c.Section, ["guid"] = c.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(c.Guid):x8}", ["name"] = c.Name,
-            ["base"] = "Base_Perk", ["state"] = c is { Section: "templates", Placeholder: true } ? _standInState : "registered", ["owner"] = "mod:perkmod", ["mod"] = "perkmod", ["placeholder"] = c.Placeholder,
-            ["definition"] = new { displayName = c.Name },
+            ["section"] = c.Section, ["guid"] = c.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(c.Guid):x8}", ["name"] = c.Name, ["base"] = "Base_Clone",
+            ["state"] = c.Refused is null ? "registered" : "error", ["error"] = c.Refused ?? "", ["owner"] = "mod:perkmod", ["mod"] = "perkmod",
+            ["placeholder"] = false, ["willSave"] = c.WillSave!, ["savedSlot"] = c.SavedSlot!, ["definition"] = JsonNode.Parse(c.Definition)!,
+        })).Concat(CloneStandIns.Select(p => new Dictionary<string, object>
+        {
+            ["section"] = p.Section, ["guid"] = (string)p.Json["guid"]!, ["id"] = "0x00000001", ["name"] = (string)p.Json["name"]!, ["base"] = "Base_Clone",
+            ["state"] = _standInState, ["owner"] = "missing gamedata", ["mod"] = "perkmod", ["placeholder"] = true, ["definition"] = p.Json,
         }))), buf, cap, len);
     }
 
@@ -2236,7 +2813,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var def = (JsonObject)JsonNode.Parse(json.ToString())!;
         var guid = Guid.Parse((string)def["guid"]!);
-        if (Clones.Any(c => c.Guid == guid && c.Placeholder)) return Text("{\"ok\":true,\"state\":\"placeholder\"}", report, cap, len);
+        if (CloneStandIns.Any(p => Guid.Parse((string)p.Json["guid"]!) == guid)) return Text("{\"ok\":true,\"state\":\"placeholder\"}", report, cap, len);
         Templates.Add(new Template(guid, (string)def["name"]!, Family: "Container", Base: (string)def["base"]!,
             Components: ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:48"]));
         return Text("{\"ok\":true,\"state\":\"defined\"}", report, cap, len);

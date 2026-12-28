@@ -4,6 +4,7 @@
 // its body in __try. Layouts: docs/re/items.md (svn 1285601, cross-checked against EMF 0.3.3's notes for 1269579 /
 // 1273043, MIT).
 #include "engine.h"
+#include "containers.h"
 #include "game_functions/content.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
@@ -1013,6 +1014,19 @@ int64_t level_range_at() {
     return v;
 }
 
+// ItemInfo.itemClassAlignment on this build (item_info.h, since Kiln 1.0), resolved like the level range. Read on the tick
+// thread only (copy_registry's caller).
+kitems::item_info::ClassField class_field_now() {
+    static kitems::item_info::ClassField f;
+    static bool known = false;
+    if (known) return f;
+    const auto* t = kiln::game_enum::types(items_api());
+    if (!t) return {};  // not loaded yet: asked again next time
+    f = kitems::item_info::class_field(t);
+    known = true;
+    return f;
+}
+
 void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* written) {
     const uint8_t* map;
     uint64_t cap;
@@ -1023,6 +1037,7 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
     const auto* vals = rd<const uint8_t* const*>(map, E.hmap_values);
     if (!bits || !keys || !vals) return;
     const int64_t levels = level_range_at();
+    const kitems::item_info::ClassField classes = class_field_now();
     for (uint64_t k = 0; k < cap && *written < capacity; ++k) {
         if (!((bits[k >> 6] >> (k & 63)) & 1)) continue;
         const uint8_t* info = vals[k];
@@ -1036,6 +1051,7 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
         r.rarity = info[0x17];
         r.category = info[0xCC];
         r.equip_slot = info[0x104];
+        if (classes.at >= 0) r.item_class = kitems::item_info::class_of(classes, info[classes.at]);
         r.item_flags = rd<uint32_t>(info, E.item_flags);
         r.gear = (r.item_flags & 2u) ? 1 : 0;
         if (levels >= 0) {
@@ -1443,9 +1459,10 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
             amount = std::min(want - moved, max_stack - held);
         }
         alignas(8) Result12 r[3] = {};
-        const auto tr = by_amount ? gf::items::slotTransferAmount::call(items_owner(), &r[0], tx, dst, slot,
-                                                                        static_cast<uint16_t>(amount))
-                                  : gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
+        const auto tr = containers::own_transfer([&] {
+            return by_amount ? gf::items::slotTransferAmount::call(items_owner(), &r[0], tx, dst, slot, static_cast<uint16_t>(amount))
+                             : gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
+        });
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return 0;
             return move_why(mo, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available"), 0;
@@ -2317,6 +2334,20 @@ bool access_from_tx_reads(void* tx, Access* a) {
     return access_from_tx_reads(tx, a, &why);
 }
 
+// kiln.gather (gather.cpp): the few words of a transaction and of a world it needs.
+bool items_tx_in_server_world(void* tx) {
+    Access a;
+    return access_from_tx_reads(tx, &a);
+}
+uint32_t items_tx_operator(const void* tx) {  // under the caller's guard
+    uint32_t e = 0;
+    std::memcpy(&e, static_cast<const uint8_t*>(tx) + E.tx_operator, 4);
+    return e;
+}
+uintptr_t items_world_of(const void* storage) {
+    return storage && E.world_storage > 0 ? reinterpret_cast<uintptr_t>(storage) - static_cast<uintptr_t>(E.world_storage) : 0;
+}
+
 bool access_from_tx(void* tx, Access* a, TxWhy* why) {
     __try {
         return access_from_tx_impl(tx, a, why);
@@ -2426,9 +2457,10 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     uint32_t error = 0, taken = 0;  // taken: the calls before the one that failed
     for (uint32_t i = 0; i < calls; ++i) {
         alignas(8) Result12 out[3] = {};
-        const auto tr = amount ? gf::items::slotTransferAmount::call(items_owner(), &out[0], tx, r.to_slot, r.slot,
-                                                                     static_cast<uint16_t>(amount))
-                               : gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
+        const auto tr = containers::own_transfer([&] {
+            return amount ? gf::items::slotTransferAmount::call(items_owner(), &out[0], tx, r.to_slot, r.slot, static_cast<uint16_t>(amount))
+                          : gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
+        });
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return;
             gf_tx_rollback(tx);
@@ -2862,7 +2894,7 @@ static void give_equip_run(const Access& a, const KilnItemsGiveEquipRequest& r, 
             if (rr.status == KILN_GF_ERR_FAULTED) { state->faulted = true; return; }
             ok = rr.ok() && out.error == 0 && out.value == 0;
         } else {
-            const auto tr = gf::items::slotTransfer::call(items_owner(), &out, tx, backpack, target, 0);
+            const auto tr = containers::own_transfer([&] { return gf::items::slotTransfer::call(items_owner(), &out, tx, backpack, target, 0); });
             if (tr.status == KILN_GF_ERR_FAULTED) { state->faulted = true; return; }
             ok = tr.ok() && out.error == 0 && out.value == old.count;
         }

@@ -97,10 +97,9 @@ mods/<folder or .zip>/
 ### ShroudForge and EMF
 - **ShroudForge** vendors kfc-parser, so its `dbghelp.dll` carries EML: it runs EML packages plus its own runtime
   services. Its `extended.mod.json` adds settings. A "legacy EML package" is one ShroudForge stamped with
-  `launcher: "EML"`. ShroudForge's runtime in Kiln is the `shroudforge` component (GPL-3, `third_party/shroudforge`,
-  agent `sf`). See section 6.
-- **EMF 0.5** builds EML content mods through a separate GPL-3.0 `emf_content.dll` that runs at start. Agent `emf26`.
+  `launcher: "EML"`. ShroudForge's runtime in Kiln is the `shroudforge` component (GPL-3, `third_party/shroudforge`).
   See section 6.
+- **EMF 0.5** builds EML content mods through a separate GPL-3.0 `emf_content.dll` that runs at start. See section 6.
 
 ## 2. kiln-eml: how Kiln runs EML
 
@@ -139,8 +138,7 @@ With an older kiln-core that has no early step, the run happens there instead, s
 ### Which mods
 The candidates, in this order (the first mod with an id wins; later ones are `duplicate`):
 1. **The Kiln profile's `mods.eml` list**: `[{ "id", "version", "path", "enabled" }]`, the same shape as `mods.emf`.
-   kiln-core logs `profile: unknown mod kind "mods.eml" ignored` until detect or the coordinator add the kind to the
-   schema; kiln-eml reads the list from the profile text (`kiln.profile` `json()`).
+   kiln-eml reads the list from the profile text (`kiln.profile` `json()`).
 2. Folders other engine plugins add through `kiln.eml` `add_mod` (source = the plugin's name).
 3. Drop-ins: `<game>/kiln/eml/mods/*`, then EML's own `<game>/mods/*`. These load without a profile (legacy), or when
    the profile has `"dropins": true` or lists `"eml"`. This is the same rule as every other Kiln kind. A drop-in
@@ -193,7 +191,7 @@ This is EML's own runner (`mod_loader::lua::run`), on the listed mods:
   from `<Steam>/depotcache`; refused with "Verify the game files in Steam", the old pair stays; no manifest: the rules
   below decide as before). Since the stale-game-data patch (0.2.0-dev.31.16) both also ask Steam's manifest about the
   pair itself before they build from it or put it back: a pair an earlier start took of game files another loader had
-  patched (HadToRegister, 2026-11-26: Auto Loot Plus's auto-smash program, weeks after the mod was removed) is whole,
+  patched (seen once: Auto Loot Plus's auto-smash program, weeks after the mod was removed) is whole,
   sealed and built over, and only Steam's word shows it is not the game's own. A pair Steam lists otherwise is retaken
   from the game's files when Steam lists those as they are; otherwise it is refused, with "Your game files still contain
   changes from a mod that isn't installed. Verify the game files in Steam (Properties > Installed Files > Verify
@@ -290,7 +288,9 @@ It fails soft:
 - **A run killed half way:** before creating a stage (`.kiln-eml-stage-<uuid>`) or a game-folder temp copy, kiln-eml
   flushes its exact name to `kiln/eml/ownership/cleanup-<uuid>.json`. The next start, under the installation lock,
   removes the recorded temp, or the recorded stage's regular archive files, vanilla-header snapshot and archive temps;
-  it removes the stage only if empty, then drops the record. Foreign children stay, with their folder. Unrecorded
+  it removes the stage only if empty, then drops the record. Foreign children stay, with their folder.
+  On drives that supply only reusable file indexes, Kiln keeps interrupted stages and temporary files for manual
+  inspection. Even a successful patch can leave an empty stage folder there. Unrecorded
   stages and game-folder temps (including copies from older releases) are never removed: `reason` in `eml.json` and
   the warning log name each retained path and its byte size, so the player can inspect and reclaim the space manually.
   Handoff journals and state temps in Kiln's own ownership folder are bounded separately: the newest 16 SF handoff
@@ -360,8 +360,8 @@ It fails soft:
   original reinstall reporter's exact installation was tested; the dedicated-server SF/EML/uninstall/SF round trip passed.
 
 #### Reading the game data
-EML decides whether to patch by fingerprinting the game's files: length, last-write time and a CRC-64 of every byte of
-each `.dat`, `.kfc`, `.kfc_resources`, `.exe` and backup file, plus the mod files. EML 0.2.0 does that four times per
+EML 0.2.0 decides whether to patch by checking length, last-write time and a CRC-64 of each
+`.dat`, `.kfc`, `.kfc_resources`, `.exe` and backup file, plus the mod files. It does that four times per
 start (the change cache, the check before Lua, the check before publication, the snapshot it saves). A real client has
 55 containers, about 48 GiB, so a patch run read about 190 GiB and even a start that changed nothing read 48 GiB
 (GitHub issue [bisdat/kiln-mods#17](https://github.com/bisdat/kiln-mods/issues/17), whose analysis this follows).
@@ -391,7 +391,8 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   | `<exe>.kfc` (9 MiB), `<exe>.kfc_resources` (215 MiB), `<exe>.exe` (35 MiB), the backups and their seal, `eml.json` | **not read for the cache**; the run itself reads what it needs: the exe once for the type registry when `<exe>-types.json` is missing, the resource file once to copy it into the backup, the backups for the seal check (`.kfc.bak.integrity`, which stays a content check) and into the private stage | those reads are the patch's own and are not new |
   | what the patch has just written (`.kfc`, `.kfc_resources`, new containers), and files changed in the last three seconds (a backup made a moment ago) | read, each once more per step while it is that new | no stamp can vouch for a change that recent |
   | the mods' files (small, on another volume more often than not) | read | Lua reads them anyway |
-  | every file, when the volume fails the test, the OS gives no stamp, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
+  | the game's original containers on FAT or exFAT, once older than five seconds | file metadata and 8 blocks of 256 KiB each, evenly spaced from first to last | 440 block reads and 110 MiB per check for 55 large containers |
+  | every other file, when the volume fails the test or the OS gives no stamp; every file, when the volume cannot be tested or named, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
 
   On a real client that is (counted from the code path and the file sizes of a real install, not measured on one), at the
   first start, about 0.3 GiB from the drive (the exe, the live resource file) and about 1.6 GiB through the checksum and
@@ -417,10 +418,22 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   recorded by its stamp, and counts as changed. An unread record has no CRC to compare, so a changed stamp is a changed
   file, and the patch runs again, even where the bytes turn out to be the same (a game folder copied to another drive,
   a program that touches every file).
+- **A FAT or exFAT drive.** From 0.2.0-dev.33.42, EML mods should start without error 87 when Windows cannot provide
+  a full file ID. Kiln should also avoid reading the whole game on every start. Tests used stand-ins for these drives.
+  Nobody has confirmed this on a real FAT or exFAT drive yet.
+
+  Each check samples the game's original numbered containers. The `blocks` entries in `files.json` account for size,
+  last-write time, file identity, creation time where available and the sampled bytes. A change to Steam's recorded
+  build or update time also invalidates them. Kiln reads recent files, containers added by mods and other inputs in full.
+  The five-second margin includes two seconds for FAT's clock. On Windows the startup check holds sampled files open
+  for reading only until it finishes.
+
+  A tool that writes in place between the sampled blocks and preserves the size and timestamps can still escape
+  detection between starts. After such a restore, start once with `KILN_EML_FULL_HASH=1` to check every byte.
 - **Before publication** each input's stamp is read again. An input that changed since it was recorded stops the run,
   as before; a file that was read in this run is read again at every later step, so that its fingerprints stay
   comparable with each other.
-- **After a patch** the files the patch wrote are too new to stamp. The next start reads them once, writes their
+- **After a patch on a drive with reliable stamps** the files the patch wrote are too new to stamp. The next start reads them once, writes their
   stamps into `files.json` and reads nothing from then on.
 - **Escape hatch.** `KILN_EML_FULL_HASH=1` in the game's environment turns every use of the stamp off: every file is
   read in full at every step, as in EML 0.2.0. `kiln-eml-run --skip-cache` ignores the saved cache but still uses stamps
@@ -602,7 +615,7 @@ ShroudForge's runtime (`emlRuntime`) is on, whatever its entry's `enabled` says,
 
 When EML's `dbghelp.dll` only sits in the folder but is **not loaded** (Wine without the override), kiln-eml runs the
 mods, which is the Linux case EML can't handle by itself. The profile's entries then run from the Library and the
-launcher's copies in `mods/` are skipped as drop-ins. The installer (agent `detect`) may chain EML's `dinput8.dll`
+launcher's copies in `mods/` are skipped as drop-ins. The installer may chain EML's `dinput8.dll`
 in `kiln/chain/`. It then loads, and kiln-eml stands aside, as verified on a lab server (section 5).
 
 ### Modified EML loaders (a dbghelp.dll with code of its own)
@@ -647,7 +660,7 @@ ShroudForge the Lua part's `io.export` files land in ShroudForge's exports folde
 error in the log and state reasons. One cause is said plainly instead: a file another program has open. The vanilla
 backup (`<exe>.kfc.bak`, `.kfc_resources.bak`) and stage copies, the copies of publication and restore, and the renames that set an old
 backup pair aside are tried again on Windows' sharing violation (os error 32) and lock violation (33) only, after
-pauses of 0.1, 0.2, 0.4, 0.8 and 1 s (six tries, about 2.5 s; 0.2.0-dev.31.25, sosmic's start right after the last game
+pauses of 0.1, 0.2, 0.4, 0.8 and 1 s (six tries, about 2.5 s; 0.2.0-dev.31.25, a start right after the last game
 closed). A file still held after that fails the run with the reason `another program has enshrouded.kfc.bak open (the
 game still closing, an antivirus or a backup); try again in a moment`; the kiln.log warning before it keeps the
 paths, the try count and the system's own words. A copy's last step, its temp renamed over the target (a restore over
@@ -916,7 +929,8 @@ Cache: a start after one that changed nothing reads nothing. Files that a runnin
 inputs (`enshrouded.log`, `kiln/state`, `kiln/logs`, `shroudforge/exports`, `emf/`, `BuildingTools.ini`,
 `<exe>.kfc.prepared.json`, `crash_dumps/`, `mods/<other>/`) left the next start a hit. The inputs are the mods' folders
 (every file and folder, by size, last-write time and CRC-64) and, in the game folder itself, every `.dat`, `.kfc`,
-`.kfc_resources`, `.exe`, `.bak` and `.integrity` file and `eml.json`. A pack file whose last-write time changes
+`.kfc_resources`, `.bak` and `.integrity` file, the game's own `enshrouded.exe` and `enshrouded_server.exe` (no other
+program a player keeps there) and `eml.json`. A pack file whose last-write time changes
 re-runs the pass even with the same bytes (EML's fingerprint includes the time); the launcher's Library keeps a
 version's files as installed. Packs on another volume than the game are read at every start (0.5 s for these three).
 
@@ -1087,9 +1101,8 @@ The core loads every early DLL before calling exports, so a peer can use
 `GetModuleHandleW(L"kiln-eml.dll")` and `GetProcAddress("kiln_eml_service")` regardless of filename order.
 Later it can request `api->service("kiln.eml", version)`.
 
-## 7. Client checklist (for the user)
-The client has its own data files, so a client check must run on a copy. These are steps for the user, who does all
-client testing:
+## 7. Client checklist
+The client has its own data files, so a client check must run on a copy. These are the steps:
 1. Deploy Kiln with the `eml` component (or `tools/client/client.sh deploy --real` with a build that has
    `kiln/plugins/kiln-eml.dll`).
 2. Put one small EML mod into `<game>/mods/`, for example one that raises max stamina or stack sizes. A mod from
@@ -1120,20 +1133,11 @@ client testing:
     middle), the launcher's Play page says `Preparing the game data for EML mods: ...`, and `kiln/state/eml.json` says
     `"phase": "running"`. To see it on purpose: set `KILN_EML_FULL_HASH=1` and start (it reads all 48 GiB, a minute or
     more, with a line in kiln.log every five seconds). The window must not take the keyboard focus, and be gone when the game's
-    own window appears. Gamescope and a Steam Deck are not available to the agents.
+    own window appears. Not checked on gamescope or a Steam Deck.
 
-Mods we need from the user (Nexus downloads, which agents can't fetch):
-- 2-3 popular EML mods: one stat or balancing mod, one with `create_resource`/`create_content` (new items), one with
-  several Lua modules. They are for the lab regression set.
-- One mod that has both an EML package and EMF parts.
-
-## 8. Open points
-- The profile kind `eml` in `schema/profile.schema.json` and the launcher (detect / coordinator). kiln-eml already
-  reads `mods.eml`.
-- Library detection: `kiln-manage/src/engines.rs` treats a `mod.json` with `capabilities` as a ShroudForge package.
-  Real EML mods have `"capabilities": ["patch"]`, so they show as ShroudForge (for detect).
-- The launcher now reads `state/eml.json` on Logs > Engines. Its shared-backup notice is read-only: direct
-  `.kfc.bak` copies are unsafe. Updated kiln-eml restores only output proven by exact receipts, or once by the change
-  cache of dev.20 to dev.23, and otherwise says why it left the data (see "It fails soft").
-- `kiln/eml/mods` drop-ins are still not forwarded into SF when SF owns startup (profile EML mods are, by placement
-  since dev.22).
+## 8. Limits
+- `kiln/eml/mods` drop-ins are not forwarded into ShroudForge when ShroudForge owns startup (profile EML mods are, by
+  placement, since dev.22).
+- The launcher's notice about a shared backup on Logs > Engines is read-only: direct `.kfc.bak` copies are unsafe.
+  kiln-eml restores only output it can prove with exact receipts, or once by the change cache of dev.20 to dev.23, and
+  otherwise says why it left the data (see "It fails soft").

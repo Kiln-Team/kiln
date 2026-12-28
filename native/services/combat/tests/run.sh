@@ -122,9 +122,18 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
     "$here/repeat_hold_test.cpp" -o "$out/repeat-hold-test"
 "$out/repeat-hold-test"
 # death drops (drops_core.h): the corpse baseline, second-sighting reports, the claim before a first open (kiln#244)
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/drops_test.cpp" -o "$out/drops-test"
 "$out/drops-test"
+# Exercise the actual watch, scan, claim, listener changes and cancellation in Pre.
+sed -n '/^void watch_corpse(/,/^void resolve_attributes_if_due(/{ /^void resolve_attributes_if_due(/!p; }
+        /^KilnResult t_drop_claim(.* {$/,/^}/p' "$here/../combat.cpp" > "$out/drop_watch_under_test.h"
+sed -n '/^            if ((interest .*KILN_COMBAT_DROPS.*!ev.is_player .*g_world_api)/,/^            if (interest .*KILN_COMBAT_DIED.*events.push_back(ev);/p' "$here/../combat.cpp" > "$out/drop_died_under_test.h"
+sed -n '/^    \/\/ DROPS:/,/^    \/\/ Deliver\./p' "$here/../combat.cpp" > "$out/drop_pre_under_test.h"
+sed -n '/^    \/\/ A handler that wants drops/,/^    \/\/ Falls: the decision/p' "$here/../combat.cpp" > "$out/drop_decide_under_test.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+    "$here/drop_watch_test.cpp" -o "$out/drop-watch-test"
+"$out/drop-watch-test"
 # the reflected layouts (since 0.2.0-dev.32.16): the transform view, damage requests' transforms, HitEventFlags bits by name
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" "$here/reflected_test.cpp" -o "$out/reflected-test"
@@ -135,12 +144,20 @@ from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
 a = s.index("// The events-in queue of a program")
-b = s.index("}  // namespace kc", s.index("bool walk_revived_queue(", a))
+b = s.index("}  // namespace kc", s.index("bool walk_parry_queue(", a))
 Path(sys.argv[2]).write_text("namespace kc {\n" + s[a:b] + "}  // namespace kc\n")
 PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
     -I"$here/../../../core/abi" -I"$out" "$here/revive_queue_test.cpp" -o "$out/revive-queue-test"
 "$out/revive-queue-test"
+# blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent walks out of the same cut, and their events
+sed -n '/^\/\/ The hits a guard took and the parries/,/^\/\/ ====/{ /^\/\/ ====/!p; }' "$here/../combat.cpp" > "$out/guard_callbacks.h"
+sed -n '/^constexpr KilnStr kGuardHit/,/^std::atomic<bool> g_guard_registered/{ /g_guard_service/!p; }; /^void guard_reader_status(/,/^}/p; /^void KILN_CALL register_blocks_and_parries(/,/^}/p' "$here/../combat.cpp" > "$out/guard_registration.h"
+sed -n '/^        blocked.swap(g_blocked);/,/^        parried.swap(g_parried);/p' "$here/../combat.cpp" > "$out/guard_swap.h"
+sed -n '/^        g_blocked.clear();/,/^        g_parried.clear();/p' "$here/../combat.cpp" > "$out/guard_reset.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
+    -I"$here/../../../core/abi" -I"$out" "$here/guard_queue_test.cpp" -o "$out/guard-queue-test"
+"$out/guard-queue-test"
 # kiln.combat.speed (Kiln's action speed, since 0.2.0-dev.31.30): rate table, routes, clock / graph / bow hooks over fakes;
 # since 0.2.0-dev.32.9 the weapon classes, with the real keen::ItemRegistryResource when KILN_ITEMREG_RESOURCE names its
 # bytes or the game folder is given as above (listed by type; the GUID is not baked into the test)
@@ -158,6 +175,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/speed_test.cpp" -o "$out/speed-test-tsan"
 setarch "$(uname -m)" -R "$out/speed-test-tsan"
+# The combo setter must remember an unavailable link and idle when its last rule goes away.
+sed -n '/^KilnResult activate_combo(/,/^}/p; /^KilnResult KILN_CALL t_set_combo_handover(/,/^}/p; /^KilnResult KILN_CALL t_combo_handover_status(/,/^}/p' \
+    "$here/../action_speed.cpp" > "$out/combo_setter.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$out" "$here/combo_install_test.cpp" -o "$out/combo-install-test"
+"$out/combo-install-test"
 # Exercise both real creature setters with a partial or failed installation of the shared hooks.
 sed -n '/^struct WrapSpec {/,/^};/p; /^WrapSpec g_wraps\[\] = {/,/^};/p; /^uint32_t creature_inputs(/,/^void KILN_CALL creature_world_event(/{ /^void KILN_CALL creature_world_event(/!p; }; /^KilnResult KILN_CALL t_set_creature_rates(/,/^}/p; /^KilnResult KILN_CALL t_set_remote_creature_instances(/,/^}/p; /^void KILN_CALL creature_world_event(/,/^}/p' \
     "$here/../action_speed.cpp" > "$out/creature_setters.h"
@@ -253,3 +276,15 @@ sed -n '/^void KILN_CALL on_world_event(/,/^}/p' "$here/../combat.cpp" > "$out/e
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$out" "$here/environment_damage_test.cpp" -o "$out/environment-damage-test"
 "$out/environment-damage-test"
+# Idle inline_caps() caching and immediate re-report on state/fault transitions.
+python3 -I - "$here/../combat.cpp" "$out/inline_caps_under_test.h" <<'PYCODE'
+from pathlib import Path
+import sys
+s = Path(sys.argv[1]).read_text()
+a = s.index("void inline_caps() {")
+b = s.index("\n}\n", a) + 3
+Path(sys.argv[2]).write_text(s[a:b])
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
+    -I"$here/../../../core/abi" -I"$out" "$here/inline_caps_test.cpp" -o "$out/inline-caps-test"
+"$out/inline-caps-test"

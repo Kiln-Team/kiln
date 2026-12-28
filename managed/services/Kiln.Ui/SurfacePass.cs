@@ -25,7 +25,9 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     public string DisplayName { get => _displayName; init => _displayName = NameOf(value); }
 
     /// <summary>Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a
-    /// wall stays visible). Since 0.2.0-dev.33.3.</summary>
+    /// wall stays visible). On rough stone the relief can hide part of a surface placed at the crosshair's point. About
+    /// 0.15 clears that, and the surface then also paints over anything standing less than that far in front of it.
+    /// Since 0.2.0-dev.33.3.</summary>
     public float DepthBias { get; init; } = 0.02f;
 
     /// <summary>Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre). Since 0.2.0-dev.33.3.</summary>
@@ -43,6 +45,13 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     /// tint applies. See <see cref="SurfaceDraw.Brightness"/>. Since 1.0.</summary>
     public RenderTexture? LightFrom { get; init; }
 
+    /// <summary>How bright white paint is under the <see cref="LightFrom"/> estimate, 1..16 (default 1). The estimate is the
+    /// brightness of the scene's own pixels at the surface, so it holds the colour of the wall as well as its light: white on dark
+    /// wood comes out as dark as the wood. A gain takes the wall's colour out again: about 1 / (the wall's own brightness in
+    /// daylight), 2.2 for wood. Each colour of <see cref="Tint"/> is multiplied by gain and estimate and stays at most 1, so the
+    /// picture never gets brighter than it was made. Used only while <see cref="LightFrom"/> is set. Since 1.0.</summary>
+    public float LightGain { get; init; } = 1f;
+
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Surface pass" : name;
 
     internal void Validate(string param)
@@ -52,6 +61,7 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
             throw new ArgumentOutOfRangeException(param, UvTransform, "texture coordinates are finite, within 1e6");
         if (!InRange(DepthBias, 0, 1000)) throw new ArgumentOutOfRangeException(param, DepthBias, "DepthBias is 0..1000 m");
         if (!InRange(DepthBiasPerMetre, 0, 1)) throw new ArgumentOutOfRangeException(param, DepthBiasPerMetre, "DepthBiasPerMetre is 0..1");
+        if (!InRange(LightGain, 1, 16)) throw new ArgumentOutOfRangeException(param, LightGain, "LightGain is 1..16");
     }
 
     private static bool Finite(float v) => float.IsFinite(v) && Math.Abs(v) <= 1e6f;

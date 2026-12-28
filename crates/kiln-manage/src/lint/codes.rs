@@ -54,7 +54,7 @@ rules! {
     NATIVE_PREFIX = "KL208", "native-prefix", Warning, "a Kiln native named after another mod id";
     CLIENTS_QUESTS = "KL210", "clients-quests", Error, "a quest or a guide in the game's own journal needs \"clients\": \"mod\"";
     CLIENTS_VFX = "KL211", "clients-vfx", Error, "a new VFX or material needs \"clients\": \"mod\"";
-    LOCALE_KEY = "KL212", "locale-key", Warning, "a locale file lacks texts the English file has, or has a key English lacks";
+    LOCALE_KEY = "KL212", "locale-key", Warning, "a locale file lacks texts the English file has, has a key English lacks, or names a setting the mod's code lacks";
     REGISTRY_CLIENTS = "KL213", "registry-clients", Warning, "a registry-only pack's client requirement differs from its fields";
     CHANGELOG_CURRENT = "KL214", "changelog-current", Info, "the changelog has no entry for the mod's own version";
 
@@ -74,6 +74,7 @@ rules! {
     BLOCK_REF = "KL314", "block-reference", Warning, "a block a blocks/*.json file names does not exist, or is the wrong kind";
     RECIPE_SELF = "KL315", "recipe-self-reference", Error, "a block's own recipe that needs the block itself, which Kiln.Blocks refuses";
     LOOK_GROUND_ONLY = "KL316", "look-ground-only", Warning, "a look's own model on an item that keeps another held model, so it shows lying on the ground only";
+    CONTAINER_SLOTS = "KL317", "container-slots", Warning, "a container's slots that are no whole rows of 8, or more than the game's 128: Kiln gives it the next number that works";
     SUMMON_ITEM_TEXT = "KL313", "summon-item-text", Warning, "a roster NPC's summon tool with a name or description of its own: the game's Survivors list shows the tool's for the NPC, so the build replaces them with the NPC's";
     VFX_BUDGET = "KL320", "vfx-budget", Error, "more VFX, meshes, mesh memory or sounds in VFX than the game has room for (a note: more VFX than the game's own table holds, which needs a Kiln that makes it larger)";
     VFX_PARAMETER = "KL321", "vfx-parameter", Error, "a VFX parameter the VFX does not have, of the wrong type, or on a field that cannot set one";

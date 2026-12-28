@@ -3,7 +3,7 @@
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
-# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 22 of
+# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 23 of
 # them, not all. `native-inputs` reads the suites and says which one names a place that its entry leaves out.
 schema = 1
 
@@ -24,11 +24,13 @@ why      = "the inputs of the native suites: {name}"
 
 [check.native-suites]
 discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
+            "native/services/ui/tests/run-glyph-pictures.sh",
             "!native/third_party/**", "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh",
             "!native/core/tests/test-unload-lab.sh", "!native/services/tools/tests/test-tool-content.sh",
             "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh",
             "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh",
             "!native/services/items/tests/windows_runtime_test.sh",
+            "!native/plugins/compat/tests/test-checked-path-win.sh",
             "!native/services/tools/tests/test-ammo.sh", "!native/services/tools/tests/test-impact.sh",
             "!native/services/tools/tests/test-service-presentation.sh", "!native/services/content/tests/gate_writes_cost_test.sh",
             "!native/**/test-*-wine.sh", "!native/services/types/test-types-win.sh",
@@ -39,6 +41,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
             "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh",
             # they read more than native/, the game data and the signature tools: native-wide
+            "!native/core/tests/test-abi-headers.sh",
             "!native/core/tests/test-eml-values.sh", "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
             "!native/core/tests/test-mod-files.sh", "!native/core/tests/test-sigdisk.sh", "!native/services/abilities/tests/run.sh",
             "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
@@ -50,7 +53,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
-            "!native/services/visuals/tests/run.sh",
+            "!native/services/visuals/tests/line_wind_test.sh", "!native/services/visuals/tests/run.sh",
             # they compile or run much and use four cores: native-heavy
             "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
             "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
@@ -140,6 +143,7 @@ why      = "native suite {name}"
 # The suites that read more of the repository: the tools whose C++ they build, or files that C# or a tool has to agree with.
 [check.native-wide]
 discover = [
+    "native/core/tests/test-abi-headers.sh",                                   # native examples in docs, mods and templates
     "native/core/tests/test-eml-values.sh",                                    # every header of gpl/
     "native/core/tests/test-hooks-fingerprint.sh",                             # tools/sigport
     "native/core/tests/test-mod-files.sh",                                     # managed/Kiln.Host
@@ -163,12 +167,13 @@ discover = [
     "native/services/vfx/tests/run_shader.sh",                                 # tools/vfxcook
     "native/services/vfx/tests/run.sh",                                        # tools/vfxcook, mods/samples/VfxSample
     "native/services/visuals/tests/bone_service_test.sh",                      # tools/modelcook
+    "native/services/visuals/tests/line_wind_test.sh",                         # tools/modelcook (WIND_PER_SECOND)
     "native/services/visuals/tests/run.sh",                                    # tools/modelcook
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**", "tests/**",
-            "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
+            "templates/kiln-native/mod.cpp", "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
@@ -269,7 +274,9 @@ why      = "native test in Python {name}"
 # Tests of the signature data that hold the code and the data against each other. Most of their kind only resolve signatures in copies of the
 # game's executables (not-a-check.toml); these check something without one too, and that part runs here.
 [check.native-sigdb]
-discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
+discover = ["native/core/tests/hook_places_sigdb_test.py",
+            "native/services/build/tests/body_store_sigdb_test.py",
+            "native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
             "native/services/markers/tests/map_identity_sigdb_test.py", "native/services/players/tests/gear_visibility_sigdb_test.py",
             "native/services/players/tests/respawn_choice_sigdb_test.py", "native/services/players/tests/special_full_sigdb_test.py",
             "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",
@@ -278,13 +285,15 @@ discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/ser
             "native/services/ui/tests/game_triggers_sigdb_test.py",
             "native/services/ui/tests/terrain_region_sigdb_test.py",
             "native/services/ui/tests/native_pass_sigdb_test.py",
-            "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
+            "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/scene_picture_sigdb_test.py",
+            "native/services/ui/tests/second_view_sigdb_test.py", "native/services/ui/tests/view_reserve_sigdb_test.py",
+            "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
             "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",
             "native/services/ui/tests/ui_screen_rows_sigdb_test.py", "native/services/world/tests/entity_lifetime_sigdb_test.py",
             "native/services/world/tests/rider_sigdb_test.py"]
 name     = "path"
 run      = "pipeline/run/python-test.py {path}"
-src      = ["native/**", "schema/**", "sigdb/**", "tools/kfc/**", "tools/sigport/**", "tools/typegen/**"]
+src      = ["native/**", "schema/**", "sigdb/**", "tools/kfc/**", "tools/registrygen/**", "tools/sigport/**", "tools/typegen/**"]
 limit_s  = 300
 est_s    = 2
 tier     = "full"

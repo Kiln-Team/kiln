@@ -20,6 +20,7 @@ Forge equivalents: `LevelEvent.Save` â†’ `WorldSavingEvent`, `LevelEvent.Load` â
 | `WorldSavingEvent` | the game accepted a world save (autosave every 30 s, a player left, `Saves.Request`, `Saves.Backup`); before the game snapshots the world. For the shutdown save: right after `ServerStoppingEvent`, before mods unload | tick thread; normally inside the game's save request after Kiln waited for the world's jobs (= Post rules), `BeforeSnapshot` true | no | `Reason`, `Revision` (the world file's revision once written), `WorldId`, `WorldFile`, `BeforeSnapshot`, `Step` |
 | `WorldSavedEvent` | the world file is complete (or the write failed / a Kiln request timed out); since 0.2.0-dev.29.3 Kiln.Saves' confirmation of that generation may still be being written off the tick thread | tick thread, Pre of the next step | no | `Reason`, `Success`, `Revision`, `Duration`, `Result`, `TimedOut`, `WorldId`, `WorldFile` |
 | `WorldLoadedEvent` | the server finished loading the world save | tick thread, Pre | no | `WorldId`, `Revision`, `NewWorld`, `Data` (`DataMatch`), `WorldFile` |
+| `WorldSavingStoppedEvent` | once when Kiln can no longer save this world safely for the rest of the session | server tick thread | no | `Since` (UTC), `Reason`, `DisplayName`, `DisplayNameSource` |
 | `InstanceDataChangedEvent` | `Set` or a successful `Remove` (in-place edits of a `Get` live object are not intercepted; use `Set` to announce them) | tick thread, server only | no | `Item`, `Mod`, `Key`, `Removed` (false: set; true: removed) |
 | `InstanceDataRestoredEvent` | a saved record found its item after a load or a join, or a mod or admin claimed it onto an item (one per key) | tick thread | no | `Item`, `Mod`, `Key`, `Match` (`Exact`, `Moved`, `Claimed` since dev.27), `Detail` |
 | `InstanceDataParkedEvent` | a record waits: its holder was not found this session, the player left with the item, or no item of the holder fits it (one per mod) | tick thread | no | `Holder`, `Character`, `FlatSlot`, `Item`, `Mod`, `Keys`, `Reason` (`HolderAway`, `PlayerLeft`, `NoCandidate`), `Detail` |
@@ -31,6 +32,17 @@ All fields are read-only. The `InstanceData*` events name mods' values only: nev
 `kiln:visuals`). Data written to `WorldData`/`PlayerData`/`EntityData` in a `WorldSavingEvent` handler is part
 of that save's generation. Kiln.Saves starts by itself when a mod subscribes to one of these events or touches any of
 its classes (module initializer).
+
+### When world saving stops
+
+Listen with `Events.On<WorldSavingStoppedEvent>(e => Log.Warn(e.ToString()));`. A mod that starts later can read the same
+warning with `if (Saves.SavingStopped is { } stop) Log.Warn(stop.Reason);`. The read is null until a stop and clears
+for the next world. A failed save that the game can retry still has its usual `WorldSavedEvent` with `Success` false.
+
+**Stop playing and have the server restarted, or the game if you host the world yourself.** The last successful world file remains on disk. Anything done since
+that save will be lost. Kiln tells players in its own notice or, without it, in chat. Players who join hear it too.
+The warning repeats every five minutes for each player and every ten minutes in `kiln.log`, with the original UTC time.
+Kiln leaves the server running and players can still use containers.
 
 ## Persistent data
 
@@ -452,6 +464,22 @@ The game keeps no id for an item. A saved record is a holder, a flat slot (see "
 item id and the fingerprint of the save record: a stable part (item id, level, perks available and unlocked, gem item
 and level, dye) and a volatile part (durability and fuel, compared as ratios within 0.002, because a load rebuilds them
 from ratios). After a load or a join, per holder:
+
+**The level** in the fingerprint is the base level (shown level minus unlocked perks), limited to the item's type range,
+plus the unlocked perks. A save and a load can show different levels and still give the same fingerprint. Since
+0.2.0-dev.33.41 Kiln asks the game's server registry when the type is missing from the item list. This includes the first
+few seconds of a world, when Kiln matches chests. If neither source gives a usable range, Kiln keeps the level it reads.
+A removed type or a changed range can still leave a record waiting.
+
+The game also lowers newly loaded items to its item level cap (currently 55). A weapon upgraded from 55 to 57 comes
+back at 55. Since 0.2.0-dev.33.41 Kiln compares the saved levels at the current world's cap. It keeps the original
+fingerprints on disk so a higher cap can work too. If Kiln cannot read `itemLevelCap`, it warns and tries again on a
+later match. Different levels stay distinct and a possible mix-up can leave data set aside. For a partly read player
+inventory, an optional `blindCap` records which cap a check for look-alikes covered. Older readers ignore it.
+
+Older versions could leave gear data waiting (`NoCandidate`) on every restart. An item that can still be identified
+should get its data back at the next match. If several items could be the one that waited, the record is set aside for
+`InstanceData.Claim`. Seen in chests on a dedicated server without players, not yet seen in a real game with players.
 
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
@@ -1268,6 +1296,13 @@ longest wait, how often and at worst how late it caught up), and once more when 
 shutdown is a warning each time. A load or a backup that cannot read the
 folder within 10 s says so (`the writer still has N write(s) to do`); a deferred load says when it was read after all.
 
+**A world that is getting too big.** The game has 64 MiB for one world save. Since 0.2.0-dev.33.35 `kiln.saves` says how
+full it is from 70% (`saves: this world save takes N of the 64 MiB the game has for a save`), once for each further ten
+percent, and from 90% the line is a warning. A save that does not fit fails, the world file keeps the save before it, and
+the warning says so (`saves: this world does not fit the 64 MiB the game has for a save`). Both lines say what to do: back
+the world up, and add or enlarge no more Flame Altars. Removing altars or making their areas smaller does make the save
+smaller, but blocks outside the areas that are left are lost, because the game no longer saves them.
+
 ### A slow writer (0.2.0-dev.31.5)
 
 One player's Windows PC took 6 to 25 s to rename the files of nearly every snapshot staging, for hours (a writer line
@@ -1405,6 +1440,28 @@ Kiln.Saves follows [the API contract](../modding/contract.md); InstanceData took
   `WorldSavingEvent` and `WorldSavedEvent`; InstanceData its own.
 - Tested offline: `managed/tests/Kiln.Contract.Tests/SavesContractTests.cs` and the conformance rules.
 
+## Furniture that holds items
+Since 1.0. A mod can give storage to furniture the game already has ([modding/world-blocks.md](../modding/world-blocks.md#furniture-the-game-already-has)). The game
+has no place in a save for what a cabinet holds, so kiln.saves writes such a piece as something the game does know:
+
+- A placed piece that holds something, or that a player gave a name, is saved as one of the game's own storage boxes (16, 24, 32, 40, 56 or 72 slots, the smallest
+  with room), with the item that placed the piece as its own. An empty piece is saved as the game always saved it.
+- When a world is read and a mod gives the piece storage, such a box is the piece again, with everything in it. Without that mod, on an older Kiln and without
+  Kiln it is the box, for the game too: every stack keeps its slot.
+- A piece has one record. The one it had is taken out by the game's own function before the other kind is written, so nothing is there twice.
+
+Kiln matches the item and template before the game reads a world. The first storage rule needs four hooks together.
+`saves/WritePiece` chooses the writer, `saves/ChestReaderCreate` restores the piece, `gameplay/PickUpProp` guards undo
+and `saves/FurnitureWriteResult` keeps an incomplete snapshot out of the world file. Without all four, existing boxes stay boxes and no piece gets new storage.
+The hooks stay in place for the final save even when the mod unloads. Kiln checks for a usable box template in the
+current world before it gives a piece an inventory. Without one, existing boxes stay boxes.
+
+kiln.log says once a run that a piece was saved as a box, and that a box came back as a piece. `saves.furniture` ([caps.md](caps.md)) says whether it works on this
+build. A failed conversion can leave an incomplete record in memory. Kiln stops world writes for that session, including retries and the final save.
+**Stop playing and restart immediately.** The last successful world file remains on disk. Later changes anywhere in the world, including deposits,
+will be lost. Character saves can advance separately. See [when world saving stops](#when-world-saving-stops).
+The bytes are in `docs/re/saves.md`.
+
 ## C (native plugins)
 
 ```c
@@ -1414,13 +1471,16 @@ static const KilnSavesApi* saves;
 KilnSavesStatus st = {sizeof st}; saves->status(&st);          /* any thread */
 saves->request(KILN_SAVE_REASON_REQUEST);                       /* any thread; at the next step */
 KilnSaveEvent ev; uint64_t seq = 0;
-while (saves->next_event(seq, &ev) == KILN_OK) { seq = ev.seq; /* SAVING / WRITTEN / FAILED / LOADED / LOADING */ }
+while (saves->next_event(seq, &ev) == KILN_OK) { seq = ev.seq; /* SAVING / WRITTEN / FAILED / LOADED / LOADING / STOPPED */ }
 ```
 The core's `kiln.log` service (`services/kiln_log.h`, since 0.2.0-dev.29.3) tells a log subscriber, inside its callback,
 when the game logged the line being delivered; kiln.saves times the shutdown from it.
 
 `KILN_SAVE_EVENT_LOADING` (since 1.0) is queued from the game's load step once the save to be read is known, before the game
 makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
+
+`KILN_SAVE_EVENT_STOPPED` (since 1.0) keeps the first stop time in `unix_ms` and the reason in `result`.
+It stays readable for the session even when newer events fill the ring.
 
 The pump (`set_pump`) is taken by Kiln.Saves; native plugins poll `next_event` (a ring of 256). So is `stage_progress`
 (appended in 0.2.0-dev.29.3, `KILN_SAVES_CAN_STAGE_BARRIER` in `status.features`): the pump reports each staging it hands

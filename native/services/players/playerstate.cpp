@@ -37,16 +37,19 @@
 #include "game_functions/content.g.h"
 #include "game_functions/gamedata.g.h"
 #include "game_functions/gameplay.g.h"
+#include "game_functions/npcai.g.h"
 #include "game_functions/players.g.h"
 #include "game_functions/world.g.h"
 #include "gear_visibility.h"
 #include "held_inputs.h"
 #include "kiln_playerstate.h"
+#include "near_enemies.h"
 #include "player_input.h"
 #include "playerstate.h"
 #include "services/kiln_build.h"
 #include "services/kiln_client.h"
 #include "services/kiln_players.h"
+#include "services/kiln_world.h"
 
 namespace kiln::playerstate {
 namespace {
@@ -324,6 +327,7 @@ bool g_reflection = false, g_cancel = false, g_names = false, g_items = false, g
 // The glider's updraft (1.0, updraft()): where the pushes waiting on a character are, and the state bit that keeps them
 kiln_updraft::Lifts g_lifts;
 uint64_t g_hanging = 0;
+uint64_t g_enemy_flags = 0;  // HasAggro and InCombat: read_enemy_flags
 bool g_hold_ok = false;  // the hold point is hooked: client actions can be held and canceled
 uint32_t g_resolved = 0;
 std::string g_detail;
@@ -560,6 +564,9 @@ void resolve_all() {
             g_lifts = {static_cast<uint32_t>(waiting.off), one.size, static_cast<uint32_t>(push.off), static_cast<uint32_t>(alive.off)};
         for (const Source::Entry& state : g_sources[0].entries)  // keen::actor::StateFlag: bit numbers
             if (state.name == "HangGliding" && state.value < 64) g_hanging = 1ull << state.value;
+        g_enemy_flags = 0;
+        for (const Source::Entry& state : g_sources[0].entries)
+            if ((state.name == "HasAggro" || state.name == "InCombat") && state.value < 64) g_enemy_flags |= 1ull << state.value;
     }
     g_names = F.sub_sequence && L.sub_name;
     g_items = F.item_find && L.item_name && L.item_category;
@@ -720,12 +727,15 @@ void read_authoritative(uintptr_t world, KilnEntity e, uint32_t want, KilnPlayer
 
 // What a joined client has for a player it does not predict: the replicated actor. The actor flags and the running
 // action are there; the locomotion state is derived the way the game derives it from those flags (0x1c5180).
+uint64_t replicated_flags(const uint8_t* n) {
+    return (rd_field<uint64_t>(n, L.na_state) | rd_field<uint64_t>(n, L.na_set)) & ~rd_field<uint64_t>(n, L.na_unset);
+}
+
 void read_replicated(uintptr_t world, KilnEntity e, KilnPlayerSnapshot* s) {
     const uint8_t* n = comp_of(world, C_NETACTOR, e);
     if (!n) return;
     __try {
-        const uint64_t v = (rd_field<uint64_t>(n, L.na_state) | rd_field<uint64_t>(n, L.na_set)) & ~rd_field<uint64_t>(n, L.na_unset);
-        s->values[1] = v;
+        s->values[1] = replicated_flags(n);
         s->known |= 1u << 1;
         s->values[8] = rd_field<uint16_t>(n, L.na_trigger);
         s->known |= 1u << 8;
@@ -739,6 +749,33 @@ void read_replicated(uintptr_t world, KilnEntity e, KilnPlayerSnapshot* s) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         s->known = 0;
         s->has_action = 0;
+    }
+}
+
+// Whether an enemy is after the player (HasAggro), and the fight that comes of it (InCombat). Only the server's enemies
+// set them. The prediction takes both off its own player at every step (actor_hasaggro_reset, actor_in_combat) and has no
+// enemy to put them back, so there they are off in the middle of a fight; the copy the server sends of every player has
+// them (docs/re/player-state.md "Who writes the actor flags").
+void read_enemy_flags(uintptr_t client, KilnEntity e, KilnPlayerSnapshot* s) {
+    if (!g_enemy_flags || !L.na_state || !(s->known & (1u << 1))) return;
+    const uint8_t* n = comp_of(client, C_NETACTOR, e);
+    if (!n) return;
+    __try {
+        s->values[1] = (s->values[1] & ~g_enemy_flags) | (replicated_flags(n) & g_enemy_flags);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// One player as this game's own client has it: its own player predicted, the others as the server sent them.
+void read_on_client(const Worlds& w, KilnEntity e, uint32_t want, KilnPlayerSnapshot* s) {
+    if (w.prediction && e == w.local) {
+        s->world = KILN_PLAYERSTATE_PREDICTION;
+        read_authoritative(w.prediction, e, want, s);
+        read_enemy_flags(w.client, e, s);
+    }
+    if (!(s->known & (1u << 1))) {
+        s->world = KILN_PLAYERSTATE_REPLICATED;
+        read_replicated(w.client, e, s);
     }
 }
 
@@ -929,14 +966,7 @@ KilnResult KILN_CALL t_scan(const KilnEntity* entities, uint32_t count, uint32_t
             if (want & KILN_PLAYERSTATE_WANT_BASE_ZONE) read_base_zone(w.server, e, s);
         } else {
             s->server_time = now;
-            if (w.prediction && e == w.local) {
-                s->world = KILN_PLAYERSTATE_PREDICTION;
-                read_authoritative(w.prediction, e, want, s);
-            }
-            if (!(s->known & (1u << 1))) {
-                s->world = KILN_PLAYERSTATE_REPLICATED;
-                read_replicated(w.client, e, s);
-            }
+            read_on_client(w, e, want, s);
             if (want & KILN_PLAYERSTATE_WANT_VITALS) read_vitals(w.client, e, s);
         }
         if ((want & KILN_PLAYERSTATE_WANT_GROUND) && (s->known & (1u << 1)) && seeks_ground(w, e))
@@ -970,7 +1000,7 @@ KilnResult slot_item_in(uintptr_t world, uint64_t slot, uint32_t* item, uint32_t
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+KilnResult KILN_CALL t_selected_equipment(KilnEntity e, uint32_t mask, KilnPlayerEquipment* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     ensure();
     const uintptr_t world = read_world_here();
@@ -999,9 +1029,22 @@ KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
         out->held_slot = inv ? inv | (static_cast<uint64_t>(index) << 32) : 0;
         slot_item_in(world, out->held_slot, &out->held_item, nullptr, nullptr);
     }
-    for (uint32_t i = 0; i < out->count; ++i) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
+    static_assert(KILN_PLAYERSTATE_SLOTS <= 32);
+    for (uint32_t i = 0; i < out->count; ++i)
+        if (mask & (1u << i)) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+    return t_selected_equipment(e, UINT32_MAX, out);
+}
+
+// Kiln.Players can ask for only the slots it needs in Pre. The public v1 table still reads every slot.
+struct SpellEquipmentApi {
+    KilnServiceHeader header;
+    decltype(&t_selected_equipment) read;
+};
+const SpellEquipmentApi kSpellEquipment = {{sizeof(SpellEquipmentApi), 1}, &t_selected_equipment};
 
 KilnResult KILN_CALL t_equipment_slot_name(uint32_t index, char* name, uint32_t capacity, uint32_t* name_len) {
     ensure();
@@ -1209,6 +1252,90 @@ KilnResult KILN_CALL t_updraft(KilnEntity e, uint32_t end, uint32_t* lifts, uint
     if (!runs_updraft(world, actor)) return KILN_OK;
     *action = 1;
     return !end || guarded_reset(const_cast<uint8_t*>(actor)) ? KILN_OK : KILN_ERR_INTERNAL;
+}
+
+// "Enemies nearby" (near_enemies.h): the creatures of one world, asked of the game.
+struct NearGame {
+    uintptr_t world;
+    uint32_t faction_hash, enemy_hash;
+    bool position(KilnEntity e, double at[3]) const { return position_of(world, e, at); }
+    bool faction(KilnEntity e, uint8_t* out) const {
+        alignas(16) uint8_t slice[48] = {};
+        if (!gf::world::getComponent::call(g_owner, slice, reinterpret_cast<void*>(world), faction_hash, e).ok()) return false;
+        PtrSize ps;
+        std::memcpy(&ps, slice, sizeof ps);
+        return ps.p && ps.size >= 1 && seh_copy(ps.p, out, 1);
+    }
+    bool enemy(KilnEntity e) const {
+        const auto r = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(world), enemy_hash, e);
+        return r.ok() && r.value;
+    }
+    int hostile(uint8_t faction) const {
+        const auto r = gf::npcai::factionHostileValue::call(g_owner, near_enemies::kPlayerFaction, faction);
+        return r.ok() ? (r.value ? 1 : 0) : -1;
+    }
+};
+
+// Everyone with a Faction: on the server all of them (kiln.world's find), on a client those near the player (its find is
+// the server world's alone; the bounded query reads the client world).
+KilnResult creatures_near(const KilnWorldApi* world, bool client, uint32_t faction_hash, const double at[3], double radius,
+                          std::vector<KilnEntity>* out) {
+    uint32_t n = 0;
+    out->resize(512);
+    if (!client) {
+        KilnResult rc = world->find(faction_hash, out->data(), static_cast<uint32_t>(out->size()), &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+            out->resize(n);
+            rc = world->find(faction_hash, out->data(), n, &n);
+        }
+        out->resize(rc == KILN_OK ? n : 0);
+        return rc;
+    }
+    std::vector<KilnObjectRef> refs(64);
+    KilnEcsQueryRequest q{};
+    q.size = sizeof q;
+    q.world_kind = KILN_WORLD_CLIENT;
+    q.flags = KILN_ECS_QUERY_BOUNDS;
+    q.component_count = 1;
+    q.components = &faction_hash;
+    q.center = {at[0], at[1], at[2]};
+    q.radius = radius;
+    KilnResult rc = KILN_ERR_UNAVAILABLE;
+    for (int attempt = 0; attempt < 3; ++attempt) {  // short buffer, or somebody came or went during the walk
+        rc = world->ecs_query(g_owner, &q, refs.data(), static_cast<uint32_t>(refs.size()), &n, nullptr);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) refs.resize(n + 16);
+        else if (rc != KILN_WORLD_ERR_CHANGED) break;
+    }
+    out->clear();
+    if (rc != KILN_OK) return rc;
+    for (uint32_t i = 0; i < n; ++i) out->push_back(refs[i].entity);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_enemies_near(KilnEntity player, double reach, KilnNearEnemy* out, uint32_t capacity, uint32_t* count) {
+    if (count) *count = 0;
+    if (!player || !count || (capacity && !out) || !std::isfinite(reach) || reach <= 0 || reach > 1e6) return KILN_ERR_INVALID_ARGUMENT;
+    const Worlds w = worlds_here();
+    const uintptr_t world = w.server ? w.server : w.client;
+    if (!world)
+        return g_api->on_world_thread(KILN_WORLD_SERVER) || g_api->on_world_thread(KILN_WORLD_CLIENT) ? KILN_ERR_UNAVAILABLE
+                                                                                                    : KILN_ERR_WRONG_THREAD;
+    if (!F.get_component || !F.get_transform || !gf::world::getTemplateComponent::is_resolved() ||
+        !gf::npcai::factionHostileValue::is_resolved())
+        return KILN_ERR_UNAVAILABLE;
+    const auto* world_api = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    if (!world_api || world_api->header.size < offsetof(KilnWorldApi, ecs_query) + sizeof(world_api->ecs_query)) return KILN_ERR_UNAVAILABLE;
+    double at[3];
+    const bool predicted = !w.server && player == w.local && w.prediction && position_of(w.prediction, player, at);
+    if (!predicted && !position_of(world, player, at)) return KILN_ERR_NOT_FOUND;
+    NearGame game{world, fnv1a("keen::ecs::Faction"), fnv1a("keen::ecs::Enemy01BehaviorState")};
+    std::vector<KilnEntity> ids;
+    if (creatures_near(world_api, !w.server, game.faction_hash, at, near_enemies::ball(reach), &ids) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    if (!near_enemies::collect(game, ids.data(), static_cast<uint32_t>(ids.size()), player, at, reach, out, capacity, count)) {
+        *count = 0;
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return *count > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
 bool guarded_trigger(void* out, void* ai, const EntityTime* who, uint32_t seq, uint16_t trigger, uint8_t input) {
@@ -1503,6 +1630,7 @@ KilnResult KILN_CALL t_attributes_bytes(KilnEntity e, void* out, uint32_t capaci
 }
 
 static_assert(sizeof(KilnPlayerAim) == 64);
+static_assert(sizeof(KilnNearEnemy) == 40 && offsetof(KilnNearEnemy, position) == 8 && offsetof(KilnNearEnemy, distance) == 32);
 static_assert(sizeof(KilnPlayerAttributeField) == 80);
 static_assert(sizeof(KilnPlayerInputSession) == 32 && sizeof(KilnPlayerInputSample) == 64);
 static_assert(sizeof(KilnPlayerGearVisibility) == 16 && sizeof(KilnPlayerGearWriteResult) == 56);
@@ -1544,6 +1672,7 @@ const KilnPlayerStateApi kTable = {
     &gear::auto_collect,        // since 1.0
     &gear::set_auto_collect,
     &t_updraft,                 // since 1.0
+    &t_enemies_near,            // since 1.0
 };
 
 void constant(const char* name, int64_t* out) {
@@ -1593,6 +1722,7 @@ void main(const KilnApi* api, KilnOwner owner) {
     g_lab = GetEnvironmentVariableA("KILN_PLAYERSTATE_LAB", lab, sizeof lab) > 0 && lab[0] == '1';
     if (g_lab) PSW("KILN_PLAYERSTATE_LAB is set: lab_use_item is on. Never set this on a real server");
     api->register_service(owner, kstr(KILN_PLAYERSTATE_SERVICE), &kTable);
+    api->register_service(owner, kstr("kiln.internal.spell_equipment"), &kSpellEquipment);
 }
 
 void ready() {

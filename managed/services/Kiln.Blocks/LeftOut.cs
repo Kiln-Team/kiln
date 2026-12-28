@@ -22,7 +22,7 @@ internal static class LeftOutBlocks
         typeof(AbilityBlock), typeof(AIBlock), typeof(AnimationBlock), typeof(ArmorBlock), typeof(AttackBlock), typeof(BeardBlock),
         typeof(BedBlock), typeof(BehaviourBlock), typeof(BodyBlock), typeof(BodyPartBlock), typeof(BodyPlaceBlock), typeof(BodyRegionBlock), typeof(CharacterColorBlock),
         typeof(CharacterPresetBlock), typeof(ContainerBlock), typeof(CosmeticBlock), typeof(DoorBlock), typeof(EffectBlock),
-        typeof(HairBlock), typeof(HudLineBlock), typeof(ItemBlock), typeof(KeyBindingBlock), typeof(NpcMotionsBlock),
+        typeof(GameFurnitureBlock), typeof(HairBlock), typeof(HudLineBlock), typeof(ItemBlock), typeof(KeyBindingBlock), typeof(NpcMotionsBlock),
         typeof(PerkBlock), typeof(PetBlock), typeof(PropBlock), typeof(RarityRollBlock), typeof(RarityUpgradeBlock),
         typeof(RecipeBlock), typeof(RoutineBlock), typeof(RuleBlock), typeof(ScreenEffectBlock), typeof(SeatBlock),
         typeof(SoundBlock), typeof(StatusBlock), typeof(StrengthBlock), typeof(SurfaceBlock), typeof(TalentBlock),
@@ -102,7 +102,7 @@ internal static class LeftOutBlocks
             TamingBlock b => (Of("taming", b.Was), Key(b.Was).ToLowerInvariant()),
             // looks, sounds and the screen
             VfxBlock b => (Of("vfx", b.Was), dotted),
-            MaterialBlock b => (Guid.TryParse(b.Replaces, out var replaced) ? replaced : Of("material", b.Was), dotted),
+            MaterialBlock b => (Guid.TryParse(b.Edits ?? b.Replaces, out var replaced) ? replaced : Of("material", b.Was), dotted),
             ScreenEffectBlock b => (Of("screen", b.Was), dotted),
             SoundBlock => (Compiler.SoundCue(mod, BlocksBridge.ModDirectory(mod), name).Cue, name),
             BodyPlaceBlock b => (Of("body-place", b.Was), Key(b.Was)),
@@ -116,6 +116,7 @@ internal static class LeftOutBlocks
             StrengthBlock or SurfaceBlock => (Of("part"), name),
             RarityRollBlock => (Of("rarity-roll"), colon),
             RarityUpgradeBlock => (Of("rarity-upgrade"), colon),
+            GameFurnitureBlock => (Of("game-furniture"), colon),
             _ => null,
         };
     }

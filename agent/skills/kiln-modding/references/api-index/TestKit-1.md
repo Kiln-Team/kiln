@@ -339,6 +339,7 @@ enum: EntityGone, ImpactGone, Replaced
 - `Count(ItemId item) -> int` — How many of `item` the inventory holds.
 - `Count(string name) -> int` — How many of the item named `name` (as `HarnessItems.AddItem` named it) it holds.
 - `Kind { get; set; } -> InventoryOwnerKind` `0.2.17` — What kiln.items.inventory_kinds answers for this container (`Items.FindInventoryOwners`)...
+- `MoveTo(TestKit.FakeInventory to, ItemId item, int count = 1) -> int` `1.0.0` — Moves up to `count` x `item` into another inventory, as a player who drags them: what fits goes, gear keeps its item...
 - `Owner { get; } -> EntityId` — The entity whose inventory it is.
 - `Put(ItemId item, int count = 1) -> int` — Puts `count` x `item` in, as if the game had (stacks first, then empty slots; no transaction, no event).
 - `Slots { get; } -> IReadOnlyList<TestKit.FakeSlot>` — Every slot, empty ones included, in the order `Items.Read` lists them.
@@ -382,11 +383,12 @@ enum: EntityGone, ImpactGone, Replaced
 
 ## TestKit.FakeOutline `0.2.13` — An outline request as the kit's kiln.render holds it (`HarnessOutlines`).
 - `FakeOutline(EntityId Entity, Color Color, bool Pulse, int Priority, TimeSpan? Duration, OutlineState State, OutlineReason Reason, int Group, bool ColorShared, string Owner)`
-- `Color { get; init; } -> Color` — The colour asked for.
-- `ColorShared { get; init; } -> bool` — A third colour: it shows with the nearest other colour's group.
+- `Color { get; init; } -> Color` — The colour asked for now (`WorldOutline.SetColor` changes it).
+- `ColorShared { get; init; } -> bool` — One colour too many: it shows with the nearest other colour's group.
 - `Duration { get; init; } -> TimeSpan?` — How long it lasts (null: until removed).
 - `Entity { get; init; } -> EntityId` — The outlined entity.
-- `Group { get; init; } -> int` — The game's highlight group its colour uses (4 or 5) while shown, 0 otherwise.
+- `Group { get; init; } -> int` — The game's highlight group its colour uses (4 to 7) while shown, 0 otherwise.
+- `Live { get; init; } -> bool` `1.0.0` — Asked with `SilhouetteShape.Live`: a living copy of the model through walls (no models are drawn here).
 - `Owner { get; init; } -> string` — Who asked: the mod's id, or `kiln`.
 - `Priority { get; init; } -> int` — The request's priority.
 - `Pulse { get; init; } -> bool` — The colour breathes.
@@ -486,7 +488,7 @@ enum: GameFirst, ModsFirst, Off
 - `Program { get; init; } -> string` — The program.
 - `Step { get; init; } -> ulong` — The world's step.
 
-## TestKit.FakeRenderTexture `1.0.0` — A render texture as the kit's kiln.render holds it (`HarnessRenderTextures`).
+## TestKit.FakeRenderTexture `0.2.82` — A render texture as the kit's kiln.render holds it (`HarnessRenderTextures`).
 - `FakeRenderTexture(int Width, int Height, RenderTextureState State, RenderTextureReason Reason, RenderTextureContent Content, int MipLevels, bool Pending, string Owner)`
 - `Content { get; init; } -> RenderTextureContent` — What it shows now.
 - `Height { get; init; } -> int` — Height in pixels.
@@ -496,6 +498,19 @@ enum: GameFirst, ModsFirst, Off
 - `Reason { get; init; } -> RenderTextureReason` — Why, when it is not Ready.
 - `State { get; init; } -> RenderTextureState` — Its state now.
 - `Width { get; init; } -> int` — Width in pixels.
+
+## TestKit.FakeRenderView `1.0.0` — A second view of the world as the kit's kiln.render holds it (`HarnessRenderTextures.Views`).
+- `FakeRenderView(WorldPosition Position, Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening, int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner)`
+- `Drawings { get; init; } -> long` — The drawings so far.
+- `Every { get; init; } -> int` — One drawing in this many steps.
+- `Features { get; init; } -> RenderViewFeatures` — What it is drawn with.
+- `FieldOfViewDegrees { get; init; } -> float` — Its lens, up and down.
+- `Hidden { get; init; } -> bool` — Nothing is drawn for it.
+- `Owner { get; init; } -> string` — Who made it: the mod's id, or `kiln`.
+- `Position { get; init; } -> WorldPosition` — Where its eye is.
+- `Rotation { get; init; } -> Quaternion` — How its camera stands.
+- `State { get; init; } -> RenderViewState` — How far it is.
+- `ThroughOpening { get; init; } -> bool` — It looks through four corners, not along `Rotation`.
 
 ## TestKit.FakeReplComponent `0.2.17` — A component of the fake world's registry (`HarnessRepl.AddComponent`): what `Replication.Component` reads, and how a message's component is named and flagged.
 - `FakeReplComponent(string Name, ushort Index, ushort Size, bool Replicated = true, bool Versioned = false, bool CustomCodec = false, bool ClientChannel = true, bool PredictionChannel = false)`
@@ -587,6 +602,15 @@ enum: Entity, Item, Destroy, Cleanup
 - `Step { get; init; } -> ulong` — The harness step it was made in.
 - `Transient { get; init; } -> bool` — The write is transient: `HarnessTerrain.Restart` puts the cells it changed back.
 
+## TestKit.FakeTextWindow `1.0.0` — A text window that opened for a player (`HarnessPlacedTexts.Windows`).
+- `FakeTextWindow(EntityId Player, string Title, string Text, int MaxLetters, int Lines, bool Formatting)`
+- `Formatting { get; init; } -> bool` — It has the buttons that put tags in (`TextPlace.Formatting`).
+- `Lines { get; init; } -> int` — How many lines it takes.
+- `MaxLetters { get; init; } -> int` — How many letters it takes; tags do not count.
+- `Player { get; init; } -> EntityId` — The player's entity.
+- `Text { get; init; } -> string` — What it opened with; empty for a bare sign.
+- `Title { get; init; } -> string` — What stands over it.
+
 ## TestKit.FakeTimeCall `0.2.2` — A change to the clock a mod made (`HarnessTime.Calls`).
 - `ModId { get; } -> string?` — The mod that asked; null for a call outside any mod.
 - `Step { get; } -> ulong` — The step during which it ran.
@@ -666,3 +690,10 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
+
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.

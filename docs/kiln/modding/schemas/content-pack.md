@@ -56,7 +56,7 @@ A clone with a fixed GUID (never change a released one), a name and a base of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `addComponents` | array of string |  | Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in. |
-| `addEvents` | array of object |  | Sequences (since 1.0.0): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone. |
+| `addEvents` | array of object |  | Sequences (since 0.2.0-dev.33.42): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone. |
 | `base` | string | yes | min length 1 |
 | `copyComponents` | object |  | Templates: component type name to donor template (name, GUID, 0x id, or item:<name>) whose whole component (lists, strings, optionals, variants, refs) is deep-copied onto the clone after addComponents and before growArrays and fields. Added when absent, replaced when present; CurrentTransform and actor essentials are refused. |
 | `description` | string |  |  |
@@ -67,7 +67,7 @@ A clone with a fixed GUID (never change a released one), a name and a base of th
 | `name` | [cloneName](#clonename) | yes |  |
 | `placeholder` |  |  | "placeholder" is written by Kiln for missing gamedata Kiln warns (not refused). |
 | `removeComponents` | array of string |  | Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A valid component the base lacks is skipped; unknown names, CurrentTransform, and an actor's own are refused. |
-| `startsOnGround` | boolean |  | Experimental (since 0.2.0-dev.33.28). Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it. |
+| `startsOnGround` | boolean |  | Since 0.2.0-dev.33.28. Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it. |
 | `texts` | object |  |  |
 
 ## cloneName
@@ -340,7 +340,7 @@ A new recipe: base (a recipe to copy) and/or station (hand, 0x<workshop id>, or 
 | `outputs` | array of [definitionStack](#definitionstack) | yes | min items 1 max items 32 |
 | `placeholder` |  |  | "placeholder" is written by Kiln for missing content Kiln warns (not refused). |
 | `props` | array of object |  | Crafting props the recipe needs near its station (at most 8): {"id": a CraftingPropId, "index": its place 0..63 in the mask}. max items 8 |
-| `station` | string |  | Where the recipe is crafted: "hand", a workshop ("0x<workshop id>"), a workshop of the mod's own ("workshop:<guid>", new if nothing has it yet) or a recipe whose station to use (its name or GUID). min length 1 |
+| `station` | string |  | Where the recipe is crafted: "hand", "gem-forge" (since 1.0: the game's Gem Forges, in one crafting menu all mods' recipes there share; leave out menu, stationItem, npcWorkshop and workshopNameTag), a workshop ("0x<workshop id>"), a workshop of the mod's own ("workshop:<guid>", new if nothing has it yet) or a recipe whose station to use (its name or GUID). min length 1 |
 | `stationItem` | string |  | With a "workshop:<guid>" station only: the item that places its station or summons its villager; a player's game names the workshop after it unless workshopNameTag is set. min length 1 Names a **items** entry (checked against the catalog). |
 | `trackCrafted` | boolean |  | Since 0.2.0-dev.30.5: true keeps the game's "crafted once" completion query on the recipe's own id instead of clearing it (default false); the player knowledge of that id comes from a Kiln.Blocks KnowledgeBlock. |
 | `unlock` | `"always"` \| `"base"` |  | always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only once the character knows one of its ingredients (the game's rule for recipes without a requirement): for most raw materials that means having picked one up; other items are known from the start. base: the base recipe's requirement. For "listed from the start" use unlockedBy: start. |

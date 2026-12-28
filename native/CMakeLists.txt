@@ -117,6 +117,7 @@ file(GLOB KILN_SERVICE_SOURCES CONFIGURE_DEPENDS core/src/services/*.cpp)
 target_sources(kiln-core PRIVATE ${KILN_SERVICE_SOURCES})
 # Native mod loader and profiles.
 target_sources(kiln-core PRIVATE core/src/native_mods.cpp core/src/profile.cpp)
+target_sources(kiln-core PRIVATE core/src/entry.cpp)  # kiln.internal.entry: Kiln's services right before the game's entry point
 target_sources(kiln-core PRIVATE core/src/start_guard.cpp)  # kiln.start_guard: the crash guard for a mod's start
 target_sources(kiln-core PRIVATE core/src/early_plugins.cpp)  # plugins exporting kiln_plugin_early
 target_sources(kiln-core PRIVATE core/src/launch.cpp core/src/launch_boot.cpp)  # kiln.launch: the ShroudForge backend, frozen at boot
@@ -196,6 +197,20 @@ file(WRITE "${KILN_CORE_BLOCKS_DIR}/hook_thread_stop.inc" "${KILN_THREAD_STOP}")
 add_executable(clr-wine-apc-host EXCLUDE_FROM_ALL core/tests/clr_wine_apc/host.cpp core/tests/clr_wine_apc/stress.cpp)
 target_include_directories(clr-wine-apc-host PRIVATE core/abi core/src "${KILN_GENERATED_DIR}" "${KILN_CORE_BLOCKS_DIR}")
 set_target_properties(clr-wine-apc-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+
+# clr_imports.h under Wine: core/tests/test-clr-foreign-dll-wine.sh builds and runs these (never staged). The DLLs stand in
+# for another tool's beside the game; the script gives each the system DLL's name.
+add_executable(clr-foreign-dll-host EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/host.cpp)
+target_include_directories(clr-foreign-dll-host PRIVATE core/src)
+target_link_libraries(clr-foreign-dll-host PRIVATE dbghelp)
+set_target_properties(clr-foreign-dll-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests" ENABLE_EXPORTS ON)
+foreach(kind one hook whole partial forward other)
+    add_library(clr-foreign-${kind} SHARED EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/foreign.cpp)
+    string(TOUPPER "FOREIGN_${kind}" define)
+    target_compile_definitions(clr-foreign-${kind} PRIVATE ${define})
+    set_target_properties(clr-foreign-${kind} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+    add_dependencies(clr-foreign-dll-host clr-foreign-${kind})
+endforeach()
 
 # Service modules: native/services/<name>/CMakeLists.txt, each calling kiln_service(<name> <sources...>) to build
 # bin/services/kiln-<name>.dll. One directory per service, so services build and fail independently.

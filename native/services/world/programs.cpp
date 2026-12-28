@@ -22,10 +22,12 @@
 #include "game_functions/world.g.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): whether Kiln.Host made a binding's owner
 #include "layout.h"
+#include "entity_changes.h"
 #include "world_internal.h"
 #include "wraps.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
+#include "../combat/guard_readers_internal.h"
 
 namespace kw {
 namespace {
@@ -1002,6 +1004,29 @@ void on_world(uintptr_t world) {
     writes_world_changing();     // the previous world's requests and catalog end before g_world names this one
     g_world.store(world);
     writes_before_world(world);  // may still hand over the write program: before registration closes
+    // First server world only. Existing declarations, loaders and World.Write keep their places even
+    // at the limit. From the next line on, a mod subscribing in its first Pre is already too late.
+    if (!g_registered_once.load() && g_api && g_api->service) {
+        const auto* readers = static_cast<const KilnGuardReadersApi*>(g_api->service(kstr(KILN_GUARD_READERS_SERVICE), 1));
+        if (readers && readers->header.size >= sizeof(*readers) && readers->register_readers) {
+            // An event missing from the registry must not cost us the other input. Resolve each
+            // independently before handing the combined descriptor to the usual validation.
+            struct Inputs { uintptr_t world; bool hit, parry; } inputs{world, false, false};
+            unsigned long code = 0;
+            if (!seh_call([](void* raw) {
+                    auto& in = *static_cast<Inputs*>(raw);
+                    const uintptr_t registry = registry_of(in.world);
+                    const uintptr_t map = registry ? map_base(registry, M_EVENT) : 0;
+                    in.hit = map && map_find_u16(map, fnv1a("keen::ecs::HitEvent"), nullptr);
+                    in.parry = map && map_find_u16(map, fnv1a("keen::ecs::ParryEvent"), nullptr);
+                }, &inputs, &code)) {
+                KW_W("reading the combat event map faulted (0x%08lx)", code);
+                inputs.hit = inputs.parry = false;
+            }
+            try { readers->register_readers(inputs.hit, inputs.parry); }
+            catch (...) { KW_W("could not register combat guard readers; continuing with the other programs"); }
+        }
+    }
     g_registered_once.store(true);
     register_into(world);
     writes_after_world();
@@ -1498,6 +1523,8 @@ void* queue_push(KilnProgramCtx* c, uint8_t kind, uint32_t size, KilnEntity enti
                  kind, size, entity, static_cast<int>(res.status));
         return nullptr;
     }
+    if (res.value && kind == 3 && entity != 0 && t_side_kind == 0)
+        entity_changes::log().record(entity, KILN_WORLD_CHANGE_COMPONENT_ADDED);
     return res.value;
 }
 

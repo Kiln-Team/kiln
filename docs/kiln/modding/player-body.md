@@ -1,14 +1,14 @@
 # The player's body
 
 Everything a mod can do to how the player character is built and moves, and where to read on. Most of it is new since
-0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`) and **not yet seen in a real game**; the 15 body slots, tints and
+0.2.0-dev.33.34 (mod API 0.2.79) and **not yet seen in a real game**; the 15 body slots, tints and
 heights are older.
 
 ## What do you want to do?
 
 | You want | Use | Read |
 |---|---|---|
-| Swap a piece of the body for a model of yours: head, hands, hair, beard ... | a `bodyParts` block with `part`, `BodyParts.Wear` | [Body parts](cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037) |
+| Swap a piece of the body for a model of yours: head, hands, hair, beard ... | a `bodyParts` block with `part`, `BodyParts.Wear` | [Body parts](cosmetics.md#body-parts-since-020-dev3318) |
 | **Add** something to the body, and leave the game's pieces as they are | a `bodyPlaces` block, a `bodyParts` block with `place`, `BodyPlaces.Set` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) |
 | Take a piece of the game's body away (its ears, a finger) and keep the face, skin and settings | a `bodyRegions` block, `hidesRegions` in a look or `BodyRegions.Hide` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334), *Regions* |
 | Bones the player's skeleton doesn't have, that swing by themselves or that you animate | a `boneSets` block, `bones` in a look | [Bones of your own](character-bones.md) |
@@ -156,7 +156,7 @@ created before the first watch. Never treat two zeroes as a match.
 
 ## Turn a glider
 
-Since 1.0. The wing has no joints. On each server tick of a trick, give it a turn around the same mount as the
+Since 1.0. The turn applies to the whole wing. On each server tick of a trick, give it a turn around the same mount as the
 player's hands. The game still controls where the player flies and when the wing opens.
 
 ```csharp
@@ -192,6 +192,7 @@ var clips = CharacterBones.Playing(player.Entity);
 
 ## Not there yet
 
-A whole skeleton of your own with the game's animations on it; bones, parts in places and hidden regions in the game's own
-previews (inventory, character creator, barber); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
+A whole skeleton of your own with the game's animations on it; your own bones, with the parts bound to them, in the game's
+own previews (a [body shape](../services/character-editor.md#body-shape-in-the-preview-since-020-dev3342) and all other
+[parts](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342) show there since 0.2.0-dev.33.42); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
 each page above.

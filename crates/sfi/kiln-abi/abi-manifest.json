@@ -760,7 +760,7 @@
           "size": 344
         }
       },
-      "sha256": "e905bb9eeb1fde0137ab66a8034ea54af0491873750a3f6d0ce2703c9a686602"
+      "sha256": "20005af454e09c45ab3c772516f170a6f0c245839a36fdf2f3b251bf3e0efe6e"
     },
     "native/core/abi/services/kiln_assets.h": {
       "function_macros": [],
@@ -1237,6 +1237,56 @@
       },
       "sha256": "fa88a713be3b77ba1ebeeb3ac3225387fc3a2b9b0364c268631cd58f2eb9ef97"
     },
+    "native/core/abi/services/kiln_bodies.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnBodiesApi": {
+          "align": 8,
+          "fields": {
+            "ask": 56,
+            "header": 0,
+            "kinds": 32,
+            "sources_json": 40,
+            "state": 8,
+            "store": 24,
+            "want": 48,
+            "why": 16
+          },
+          "size": 64
+        },
+        "KilnBodiesKind": {
+          "align": 8,
+          "fields": {
+            "bytes": 8,
+            "count": 4,
+            "graph": 24,
+            "largest_bytes": 16,
+            "size": 0
+          },
+          "size": 40
+        },
+        "KilnBodiesStore": {
+          "align": 8,
+          "fields": {
+            "added_pieces": 16,
+            "asked_bytes": 56,
+            "bodies": 8,
+            "game_bytes": 24,
+            "open": 4,
+            "peak_bytes": 48,
+            "places": 12,
+            "refused": 20,
+            "room_bytes": 32,
+            "size": 0,
+            "spare_bytes": 64,
+            "used_bytes": 40
+          },
+          "size": 72
+        }
+      },
+      "sha256": "4e2d7610342ea194eff60d8bbf9c579057542ec4c35369db39a04f06e387fedd"
+    },
     "native/core/abi/services/kiln_body_physics.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -1312,12 +1362,13 @@
             "drawn": 32,
             "header": 0,
             "playing": 16,
+            "preview": 64,
             "proportions": 40,
             "silhouette": 56,
             "status": 48,
             "turns": 24
           },
-          "size": 64
+          "size": 72
         },
         "KilnBoneSizeRow": {
           "align": 4,
@@ -1356,7 +1407,7 @@
           "size": 56
         }
       },
-      "sha256": "e5868993237fd75a85c0fa74d478a0d5c43bb249a10ba03273f86f7086ebe623"
+      "sha256": "733de3af90abb19f1a576ee2ce137673a5f60b17ef0bd2f9d1eccfde8bb714ed"
     },
     "native/core/abi/services/kiln_boot.h": {
       "function_macros": [],
@@ -2242,6 +2293,19 @@
           },
           "size": 32
         },
+        "KilnCharEditorPresetTile": {
+          "align": 8,
+          "fields": {
+            "base_preset": 4,
+            "flags": 16,
+            "image_key": 24,
+            "key": 8,
+            "name": 32,
+            "reserved": 20,
+            "size": 0
+          },
+          "size": 48
+        },
         "KilnCharEditorPreview": {
           "align": 4,
           "fields": {
@@ -2332,22 +2396,28 @@
         "KilnCharacterEditorApi": {
           "align": 8,
           "fields": {
+            "cancel_open": 96,
             "clear_owner": 40,
+            "draft_preset": 120,
             "header": 0,
+            "mark_preset": 112,
+            "open": 88,
             "poll_events": 80,
             "release_image": 72,
             "remove_tab": 32,
             "set_draft": 56,
+            "set_presets": 104,
             "set_preview": 48,
             "set_tab": 24,
             "state": 16,
             "status": 8,
-            "supply_image": 64
+            "supply_image": 64,
+            "supply_png": 128
           },
-          "size": 88
+          "size": 136
         }
       },
-      "sha256": "469c2c99c7e6cba7724df17605351b14b14f331447f9744e45fbb5417e0c3afb"
+      "sha256": "bf238fae9fb251ade9a15afb0c0fd40170a5fb324dc7cc0c4510b3fb5b8bd03e"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -2988,11 +3058,13 @@
             "reserved4": 157,
             "size": 0,
             "source": 28,
+            "stamina": 224,
             "step": 96,
             "target": 16,
-            "weapon_category": 57
+            "weapon_category": 57,
+            "weapon_category_id": 228
           },
-          "size": 224
+          "size": 232
         },
         "KilnCombatStatus": {
           "align": 8,
@@ -3000,6 +3072,7 @@
             "attr_heals": 146,
             "attr_heals_corrected": 200,
             "attr_heals_seen": 192,
+            "blocks": 148,
             "deaths": 6,
             "deaths_seen": 80,
             "drops_canceled": 128,
@@ -3026,12 +3099,13 @@
             "kiln_hits": 56,
             "knockbacks_modified": 216,
             "knockbacks_seen": 208,
+            "parries": 149,
             "regen": 145,
             "regen_canceled": 184,
             "regen_seen": 176,
             "repeat_hits": 136,
             "reserved": 100,
-            "reserved3": 148,
+            "reserved3": 150,
             "revives": 147,
             "size": 0
           },
@@ -3163,7 +3237,7 @@
           "size": 24
         }
       },
-      "sha256": "88e97e6fede033db5b8203ffed8318667a25b402d1bdd61a60c8d35d3e537dfd"
+      "sha256": "a7ef21da76dbd0d8d9f6720d083390280734b3bbcbc535aab4a067643de4c3d7"
     },
     "native/core/abi/services/kiln_combat_cast.h": {
       "function_macros": [],
@@ -3959,7 +4033,7 @@
           "size": 40
         }
       },
-      "sha256": "1d5b4d12c54d8ed163a32c5b46acd4b5ac03dd3bd29201fbd35a0a8fde948077"
+      "sha256": "d549c7d0b64a74695d950ceae453835019007746cd7e3ec53512cdb6459cfed3"
     },
     "native/core/abi/services/kiln_creature_control.h": {
       "function_macros": [],
@@ -4283,6 +4357,17 @@
           },
           "size": 16
         },
+        "KilnCreatureAggroResult": {
+          "align": 8,
+          "fields": {
+            "changed": 4,
+            "held": 12,
+            "reason": 16,
+            "size": 0,
+            "slot": 8
+          },
+          "size": 32
+        },
         "KilnCreatureCalmResult": {
           "align": 8,
           "fields": {
@@ -4440,6 +4525,17 @@
           },
           "size": 48
         },
+        "KilnCreatureRouseResult": {
+          "align": 8,
+          "fields": {
+            "after": 12,
+            "before": 8,
+            "changed": 4,
+            "reason": 16,
+            "size": 0
+          },
+          "size": 32
+        },
         "KilnCreatureScreenGraph": {
           "align": 4,
           "fields": {
@@ -4488,6 +4584,8 @@
         "KilnCreaturesApi": {
           "align": 8,
           "fields": {
+            "aggro_hold": 648,
+            "aggro_hold_ready": 656,
             "ai_fields": 112,
             "ai_get": 88,
             "ai_refresh": 104,
@@ -4543,6 +4641,8 @@
             "npc_motion": 352,
             "release_owner": 120,
             "reset": 72,
+            "rouse": 632,
+            "rouse_ready": 640,
             "rules_condition_clear": 224,
             "rules_condition_set": 216,
             "rules_condition_stats": 232,
@@ -4568,7 +4668,7 @@
             "villager_brains_status": 328,
             "villager_return_to_post": 416
           },
-          "size": 632
+          "size": 664
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -4760,7 +4860,7 @@
           "size": 216
         }
       },
-      "sha256": "429a6891456feef5373d4be63d22f840e9a0081b1a2249a403c7744bac71e2b8"
+      "sha256": "3ceaacfce838ff3d4eb45169da6f36e50120580740a82c3e77b06fd9fd29c04e"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -5684,7 +5784,7 @@
           "size": 128
         }
       },
-      "sha256": "283e869ae0d90162761539f3b7b17866b8acafd07670cac7bd85a5843329acbd"
+      "sha256": "a52445a2e9b38dcbf0320ddcebd87980b6bf5fb9af0702880b35b36354e95179"
     },
     "native/core/abi/services/kiln_gameplay_hammer.h": {
       "function_macros": [],
@@ -6160,6 +6260,76 @@
         }
       },
       "sha256": "e552ac8b78c5788538c8762220b2a4654a067045ec584affe85b3ae075b01116"
+    },
+    "native/core/abi/services/kiln_gather.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnGatherApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "listen": 8,
+            "status": 24,
+            "unlisten": 16
+          },
+          "size": 32
+        },
+        "KilnGatherLine": {
+          "align": 4,
+          "fields": {
+            "amount": 20,
+            "change": 28,
+            "item": 16,
+            "level": 32,
+            "origin": 24,
+            "pickup_level": 36,
+            "pickup_rarity": 37,
+            "reserved": 38,
+            "template_guid": 0
+          },
+          "size": 40
+        },
+        "KilnGatherReward": {
+          "align": 8,
+          "fields": {
+            "causer": 16,
+            "count": 80,
+            "entity": 24,
+            "flags": 28,
+            "game": 96,
+            "game_count": 104,
+            "has_position": 84,
+            "id": 8,
+            "lines": 72,
+            "position": 48,
+            "reserved": 108,
+            "root": 20,
+            "set": 88,
+            "size": 0,
+            "source": 4,
+            "template_guid": 32
+          },
+          "size": 112
+        },
+        "KilnGatherStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "changed": 24,
+            "faults": 32,
+            "hooked": 5,
+            "listeners": 8,
+            "reason": 40,
+            "reserved": 6,
+            "reserved2": 12,
+            "rewards": 16,
+            "size": 0
+          },
+          "size": 168
+        }
+      },
+      "sha256": "4e57d04cbc6a7ad3b25d7d31bbba2667af3a6c762ce7ac9a3af3bf4b2de71870"
     },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
@@ -6720,13 +6890,14 @@
             "gear": 41,
             "guid": 8,
             "id": 4,
+            "item_class": 42,
             "item_flags": 28,
             "level_max": 36,
             "level_min": 32,
             "max_stack": 24,
             "name": 48,
             "rarity": 27,
-            "reserved": 42,
+            "reserved": 43,
             "size": 0
           },
           "size": 64
@@ -7728,7 +7899,7 @@
           "size": 40
         }
       },
-      "sha256": "aa7d2fbefe597be0d156f0e44fdd669fee9418b5c29ec8dc2757427b7c83d258"
+      "sha256": "1cd623853c0ff00f61183a1092d72b5cb30cd2b3ac559db5ff386cc962c26085"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -7968,6 +8139,21 @@
       "function_macros": [],
       "inline_helpers": [],
       "layouts": {
+        "KilnItemsContents": {
+          "align": 8,
+          "fields": {
+            "came": 8,
+            "container": 0,
+            "flags": 20,
+            "item": 4,
+            "owner": 24,
+            "player": 16,
+            "reserved": 40,
+            "step": 32,
+            "went": 12
+          },
+          "size": 48
+        },
         "KilnItemsReceived": {
           "align": 8,
           "fields": {
@@ -7996,11 +8182,13 @@
             "end": 16,
             "header": 0,
             "listen": 8,
+            "listen_contents": 48,
             "listen_v2": 32,
             "listen_v3": 40,
+            "listen_v5": 56,
             "status": 24
           },
-          "size": 48
+          "size": 64
         },
         "KilnItemsReceivedStatus": {
           "align": 8,
@@ -8043,9 +8231,19 @@
             "v2": 0
           },
           "size": 184
+        },
+        "KilnItemsReceivedV5": {
+          "align": 8,
+          "fields": {
+            "reward": 184,
+            "reward_flags": 196,
+            "reward_source": 192,
+            "v3": 0
+          },
+          "size": 200
         }
       },
-      "sha256": "a5b876b72b2e732026c5339c2b80f656161d9ac0ef219f0828ca41900ab7c853"
+      "sha256": "42b3f0641b09912ed355fde63d086727781772afd4dba171c4a9c4c553aba97f"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
@@ -8322,7 +8520,7 @@
           "size": 80
         }
       },
-      "sha256": "a5df70d7be586dec37b2170333a6445876a8bcf4a62958bf02f05d26882be288"
+      "sha256": "d0b5bb2aa832ff6dac3ef15ec7ea9471831e7272b519e22af8354ba0c9ee1712"
     },
     "native/core/abi/services/kiln_jump.h": {
       "function_macros": [],
@@ -8576,13 +8774,18 @@
             "canvas_destroy": 176,
             "canvas_info": 184,
             "canvas_update": 168,
+            "card": 264,
             "cursor": 80,
+            "filters": 296,
             "fog": 32,
             "fog_extent": 88,
             "fog_range": 56,
             "fog_read": 40,
             "fog_reveal": 48,
             "header": 0,
+            "hold": 224,
+            "hold_info": 240,
+            "hold_remove": 232,
             "invalidate_markers": 72,
             "layer_clear": 144,
             "layer_create": 96,
@@ -8592,16 +8795,22 @@
             "layer_release_tile": 136,
             "layer_supply": 128,
             "layer_update": 104,
+            "look_info": 288,
+            "look_remove": 280,
+            "look_set": 272,
             "pan_info": 208,
             "pan_limit": 192,
             "pan_limit_info": 216,
             "pan_limit_remove": 200,
+            "players": 304,
             "request": 24,
+            "select": 256,
+            "selected": 248,
             "state": 16,
             "view": 8,
             "zoom_steps": 64
           },
-          "size": 224
+          "size": 312
         },
         "KilnMapCanvasDesc": {
           "align": 8,
@@ -8645,6 +8854,27 @@
           },
           "size": 400
         },
+        "KilnMapCard": {
+          "align": 8,
+          "fields": {
+            "marker": 8,
+            "reserved": 4,
+            "size": 0,
+            "text": 208,
+            "title": 48
+          },
+          "size": 720
+        },
+        "KilnMapFilter": {
+          "align": 4,
+          "fields": {
+            "category": 4,
+            "on": 5,
+            "reserved": 6,
+            "type": 0
+          },
+          "size": 8
+        },
         "KilnMapFog": {
           "align": 8,
           "fields": {
@@ -8673,6 +8903,20 @@
             "world_width": 16
           },
           "size": 24
+        },
+        "KilnMapHoldInfo": {
+          "align": 8,
+          "fields": {
+            "frames": 24,
+            "holds": 12,
+            "kind": 4,
+            "owner": 16,
+            "pick": 32,
+            "reason": 64,
+            "size": 0,
+            "state": 8
+          },
+          "size": 224
         },
         "KilnMapLayerDesc": {
           "align": 8,
@@ -8720,6 +8964,47 @@
           },
           "size": 344
         },
+        "KilnMapLook": {
+          "align": 4,
+          "fields": {
+            "flags": 4,
+            "fog_blue": 16,
+            "fog_green": 12,
+            "fog_opacity": 20,
+            "fog_red": 8,
+            "other_arrows": 28,
+            "own_arrow": 24,
+            "size": 0
+          },
+          "size": 32
+        },
+        "KilnMapLookInfo": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "look": 56,
+            "looks": 8,
+            "owner": 16,
+            "reason": 88,
+            "reserved": 12,
+            "showing": 24,
+            "size": 0
+          },
+          "size": 248
+        },
+        "KilnMapMarker": {
+          "align": 8,
+          "fields": {
+            "flags": 0,
+            "marker": 8,
+            "name": 12,
+            "type": 4,
+            "x": 16,
+            "y": 24,
+            "z": 32
+          },
+          "size": 40
+        },
         "KilnMapPanInfo": {
           "align": 8,
           "fields": {
@@ -8743,6 +9028,31 @@
             "size": 0
           },
           "size": 48
+        },
+        "KilnMapPick": {
+          "align": 8,
+          "fields": {
+            "marker": 8,
+            "radius": 12,
+            "size": 0,
+            "type": 4,
+            "x": 16,
+            "z": 24
+          },
+          "size": 32
+        },
+        "KilnMapPlayer": {
+          "align": 8,
+          "fields": {
+            "flags": 0,
+            "offset_x": 4,
+            "offset_y": 8,
+            "reserved": 12,
+            "x": 16,
+            "y": 24,
+            "z": 32
+          },
+          "size": 40
         },
         "KilnMapRequest": {
           "align": 8,
@@ -8784,6 +9094,15 @@
             "z": 24
           },
           "size": 40
+        },
+        "KilnMapSelection": {
+          "align": 8,
+          "fields": {
+            "menu": 4,
+            "selected": 8,
+            "size": 0
+          },
+          "size": 48
         },
         "KilnMapState": {
           "align": 8,
@@ -8855,7 +9174,7 @@
           "size": 32
         }
       },
-      "sha256": "68c5409ae6dbb4376412788483aa603763b44dff7010979826ca1cdffc86f984"
+      "sha256": "6e6b70f2ba6858f373eae899df30cf7af71a108fbafa3d5aa2bd6b2eb4b827cf"
     },
     "native/core/abi/services/kiln_map_actions.h": {
       "function_macros": [],
@@ -9247,6 +9566,24 @@
           },
           "size": 16
         },
+        "KilnMarkerKind": {
+          "align": 8,
+          "fields": {
+            "base": 8,
+            "category": 24,
+            "flags": 12,
+            "image": 32,
+            "key": 56,
+            "name": 192,
+            "on": 28,
+            "owner": 48,
+            "rgba": 20,
+            "scale": 16,
+            "size": 0,
+            "type": 4
+          },
+          "size": 328
+        },
         "KilnMarkerMapRow": {
           "align": 8,
           "fields": {
@@ -9261,21 +9598,69 @@
           },
           "size": 176
         },
+        "KilnMarkerRule": {
+          "align": 8,
+          "fields": {
+            "entity": 16,
+            "icon": 72,
+            "image": 80,
+            "loca_id": 24,
+            "look": 8,
+            "match": 4,
+            "opacity": 60,
+            "position": 32,
+            "priority": 12,
+            "radius": 56,
+            "reserved": 76,
+            "rgba": 68,
+            "scale": 64,
+            "size": 0,
+            "title": 96,
+            "type": 20,
+            "visibility": 28
+          },
+          "size": 232
+        },
+        "KilnMarkerRuleHit": {
+          "align": 8,
+          "fields": {
+            "entity": 4,
+            "gives": 56,
+            "group": 48,
+            "loca_id": 12,
+            "owner": 40,
+            "position": 16,
+            "row": 60,
+            "rule": 52,
+            "size": 0,
+            "type": 8
+          },
+          "size": 64
+        },
         "KilnMarkersMapApi": {
           "align": 8,
           "fields": {
+            "add_kind": 80,
             "game_rows": 24,
             "game_rows_detail": 32,
             "header": 0,
+            "kinds": 96,
+            "marker_rule_hits": 64,
+            "marker_rules_order": 120,
             "pin_scale": 48,
+            "remove_kind": 88,
             "rows": 8,
             "set_game_rules": 16,
-            "set_pin_scale": 40
+            "set_kind_on": 104,
+            "set_marker_rules": 56,
+            "set_pin_scale": 40,
+            "subscribe_kind_filter": 112,
+            "watch_hidden": 72
           },
-          "size": 56
+          "size": 128
         }
       },
-      "sha256": "02c341d01e13a83601d7fcc663731bfa5a7c0dd5e657dab47cb76ed31ad2660a"
+      "sha256": "34d5430ebc456f6960a73becaa110c5e4b2ef57cfa7009c39d510bab24f11bff"
     },
     "native/core/abi/services/kiln_mod_values.h": {
       "function_macros": [],
@@ -10511,6 +10896,16 @@
       "function_macros": [],
       "inline_helpers": [],
       "layouts": {
+        "KilnNearEnemy": {
+          "align": 8,
+          "fields": {
+            "distance": 32,
+            "entity": 0,
+            "faction": 4,
+            "position": 8
+          },
+          "size": 40
+        },
         "KilnPlayerAction": {
           "align": 8,
           "fields": {
@@ -10762,6 +11157,7 @@
             "client_action_hold": 136,
             "client_action_info": 112,
             "client_action_interest": 168,
+            "enemies_near": 264,
             "enum_entry": 24,
             "equipment": 40,
             "equipment_slot_name": 48,
@@ -10783,7 +11179,7 @@
             "status": 8,
             "updraft": 256
           },
-          "size": 264
+          "size": 272
         },
         "KilnPlayerStateStatus": {
           "align": 8,
@@ -10805,7 +11201,7 @@
           "size": 200
         }
       },
-      "sha256": "e78c6d4942c92a39beffc08ec78ba0a18af2d163755b48105ab25f7d947ae6da"
+      "sha256": "bf2e5b5f9601cfd60b0470b077bee6398d7a863d8ceb3cf800a1fc283f52a695"
     },
     "native/core/abi/services/kiln_preview.h": {
       "function_macros": [],
@@ -11685,14 +12081,20 @@
             "mesh_draw": 512,
             "mesh_material": 528,
             "mesh_read": 520,
+            "mesh_texture": 608,
+            "mesh_texture_read": 616,
             "model_colors_clear": 432,
             "model_colors_clear_owner": 440,
             "model_colors_set": 424,
             "model_colors_status": 448,
             "outline": 112,
             "outline_clear": 136,
+            "outline_color": 576,
+            "outline_colors": 584,
+            "outline_copy": 592,
             "outline_info": 120,
             "outline_remove": 128,
+            "outline_set_color": 568,
             "outline_shape": 160,
             "outline_shape_status": 168,
             "outline_status": 144,
@@ -11732,9 +12134,13 @@
             "texture_set_png": 464,
             "texture_status": 240,
             "triangle": 72,
+            "view_read": 640,
+            "view_room": 600,
+            "view_set": 632,
+            "work_read": 624,
             "world_to_screen": 40
           },
-          "size": 568
+          "size": 648
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -11942,6 +12348,25 @@
           },
           "size": 184
         },
+        "KilnRenderMeshTexture": {
+          "align": 8,
+          "fields": {
+            "detail": 176,
+            "exposure": 36,
+            "frame": 16,
+            "has_camera": 40,
+            "height": 32,
+            "projection": 112,
+            "reserved": 44,
+            "session": 24,
+            "size": 0,
+            "state": 4,
+            "texture": 8,
+            "view": 48,
+            "width": 28
+          },
+          "size": 304
+        },
         "KilnRenderMeshVertex": {
           "align": 4,
           "fields": {
@@ -12002,6 +12427,42 @@
             "size": 0
           },
           "size": 24
+        },
+        "KilnRenderOutlineColor": {
+          "align": 4,
+          "fields": {
+            "pulse": 8,
+            "reserved": 20,
+            "rgba": 4,
+            "shown_pulse": 16,
+            "shown_rgba": 12,
+            "size": 0
+          },
+          "size": 24
+        },
+        "KilnRenderOutlineColors": {
+          "align": 4,
+          "fields": {
+            "detail": 24,
+            "reserved": 20,
+            "room": 4,
+            "size": 0,
+            "taken": 16,
+            "used": 8,
+            "wanted": 12
+          },
+          "size": 184
+        },
+        "KilnRenderOutlineCopy": {
+          "align": 4,
+          "fields": {
+            "copies": 8,
+            "detail": 16,
+            "max_copies": 12,
+            "size": 0,
+            "state": 4
+          },
+          "size": 176
         },
         "KilnRenderOutlineInfo": {
           "align": 8,
@@ -12264,6 +12725,116 @@
           },
           "size": 168
         },
+        "KilnRenderView": {
+          "align": 8,
+          "fields": {
+            "budget_ms": 168,
+            "corners": 40,
+            "detail": 216,
+            "every": 164,
+            "far_plane": 160,
+            "features": 176,
+            "flags": 4,
+            "fog": 196,
+            "fov": 152,
+            "light_shadows": 192,
+            "near_plane": 156,
+            "occlusion": 200,
+            "occlusion_scale": 204,
+            "position": 16,
+            "reflections": 208,
+            "reserved": 228,
+            "rotation": 136,
+            "scale": 172,
+            "shadow_maps": 180,
+            "shadow_quality": 188,
+            "shadow_size": 184,
+            "size": 0,
+            "texture": 8,
+            "water": 212
+          },
+          "size": 232
+        },
+        "KilnRenderViewState": {
+          "align": 8,
+          "fields": {
+            "age": 40,
+            "aspect": 116,
+            "average_ms": 140,
+            "detail": 160,
+            "drawing_ms": 136,
+            "drawn": 24,
+            "every": 64,
+            "far_plane": 124,
+            "features": 152,
+            "flags": 12,
+            "fov": 112,
+            "height": 52,
+            "made": 156,
+            "near_plane": 120,
+            "position": 72,
+            "reason": 8,
+            "record_ms": 148,
+            "rotation": 96,
+            "scale": 68,
+            "shift": 128,
+            "size": 0,
+            "skipped": 32,
+            "state": 4,
+            "step_ms": 144,
+            "texture": 16,
+            "used_height": 60,
+            "used_width": 56,
+            "width": 48
+          },
+          "size": 360
+        },
+        "KilnRenderViews": {
+          "align": 8,
+          "fields": {
+            "detail": 56,
+            "drawn_limit": 44,
+            "empty": 280,
+            "fog": 48,
+            "holds": 284,
+            "moved": 276,
+            "moved_bytes": 264,
+            "next_start": 16,
+            "previews": 28,
+            "queues": 36,
+            "queues_used": 40,
+            "reason": 8,
+            "requested": 12,
+            "reserved": 52,
+            "room": 20,
+            "scenes": 32,
+            "size": 0,
+            "state": 4,
+            "terrain_blocks": 272,
+            "terrain_bytes": 256,
+            "views": 24
+          },
+          "size": 288
+        },
+        "KilnRenderWork": {
+          "align": 8,
+          "fields": {
+            "copies_ns": 32,
+            "detail": 72,
+            "frame": 8,
+            "gpu_ns": 16,
+            "meshes_ns": 40,
+            "pairs": 200,
+            "pictures_ns": 24,
+            "size": 0,
+            "state": 4,
+            "view_frame": 56,
+            "view_gpu_ns": 64,
+            "view_pairs": 204,
+            "views_ns": 48
+          },
+          "size": 208
+        },
         "KilnTerrainChunk": {
           "align": 8,
           "fields": {
@@ -12300,7 +12871,7 @@
           "size": 336
         }
       },
-      "sha256": "c001d8c7bef1cc20a494961522e558e4edff0bdd891c90ce7acbbeda2967e3f8"
+      "sha256": "ce8a970e2712ed4a41012b1d554102a0a053ac16623d957eb688a47c788fdbc3"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -12862,7 +13433,7 @@
           "size": 128
         }
       },
-      "sha256": "ec66f67a873ff89cf281fee9a2ddd76254a0b0b736933cfb85746a85599b620a"
+      "sha256": "1ca8a15d27e26f294c9b3cf454ec6a63cf7ae89f6955713b27ef1aeb6d47d402"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -18075,7 +18646,7 @@
           "size": 40
         }
       },
-      "sha256": "a732ca4c33e287457e3c67190ebe7ad85a6636cd9078891196b2f35148a78392"
+      "sha256": "efdf7c79a24e42ff746c90648453a4fde3618be96c12cc4b8be80391320c0bac"
     },
     "native/core/abi/services/kiln_villager_guard.h": {
       "function_macros": [],
@@ -18255,6 +18826,37 @@
           },
           "size": 48
         },
+        "KilnVisualsFigure": {
+          "align": 8,
+          "fields": {
+            "count": 24,
+            "entity": 12,
+            "flags": 8,
+            "kind": 4,
+            "list": 16,
+            "parts": 32,
+            "reserved": 28,
+            "save_slot": 20,
+            "size": 0
+          },
+          "size": 40
+        },
+        "KilnVisualsFigureApi": {
+          "align": 8,
+          "fields": {
+            "base": 0,
+            "figure": 192
+          },
+          "size": 200
+        },
+        "KilnVisualsFigurePart": {
+          "align": 4,
+          "fields": {
+            "item_id": 4,
+            "slot": 0
+          },
+          "size": 8
+        },
         "KilnVisualsModelBox": {
           "align": 4,
           "fields": {
@@ -18355,7 +18957,7 @@
           "size": 192
         }
       },
-      "sha256": "90ad8ea8b0ed842f285e7c70e8cf22f4005f92cbd7dcc5117e7248323c8558c9"
+      "sha256": "54c6ed306b6791f64fd48fc0c1e4f48420c2401554f2123421970d710a6681ea"
     },
     "native/core/abi/services/kiln_wind.h": {
       "function_macros": [],
@@ -19603,7 +20205,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "315ef5d69287cb35e508daecd0d925c5da1efc46bb2373b34cdcb82df79dc5ee",
+    "src/layout.rs": "eab0a2fb3ac33e4cd14024ff01f05d0203ca5b6ca387e50bf3bc730ae0c1a6cc",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19613,15 +20215,16 @@
     "src/services/kiln_audio.rs": "f7218cb1deede54c07501d46b49bcc9e74d6157e6b3d7a5b627bc1b15bfc9ad7",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
+    "src/services/kiln_bodies.rs": "ee1342693f026e357bbbd37a168eb526d358e722426dc7026f7476338c487b61",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
-    "src/services/kiln_bone_layer.rs": "27eb85d20134c2f5eca8653ac0f270426394984efa2e057a0cb1f62592bd95ba",
+    "src/services/kiln_bone_layer.rs": "1aeca4ab66e201df6d65bb4b76608dd714b55c34b2ded58982483dbdb565ff1e",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_buff_room.rs": "60e6cb8c609bb18816dc3327eff62af36bd2e2fbb0237fc79de4dff30adf5d97",
     "src/services/kiln_build.rs": "8ed12ceaf3137f76513b2dc04d06c0237853ae543375d736fa3739580e0fd5d9",
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "ffb9eaa7888393d1b7c673a3fd6672be24f461efc9abda483a835df16af117cf",
+    "src/services/kiln_character_editor.rs": "5f759fbba65518ad742935d6bba3745ff5039d4a897e46b0d7f3cd4d6ee63e27",
     "src/services/kiln_chat.rs": "cb485d3d078969e186e55fb98e7ec6e824bc42da858336b2fcb8fdf39cc8f628",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
@@ -19631,7 +20234,7 @@
     "src/services/kiln_client_game_input.rs": "db2c19d0a38baa0367f3ad9a149b131f12bb1f977296d787d1ebeed946cad5e9",
     "src/services/kiln_client_places.rs": "496a33f77f01de14648dde4ac5a2d92c394a3ed583d1b608683415c68ff7637b",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
+    "src/services/kiln_combat.rs": "c483bdc9d58b39f38d52fa61ce9b2d46334db822a6056ade91af69f145a0e299",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
     "src/services/kiln_combat_damage.rs": "0f4363399a36a9f191bfa65ce512cd6c22733182f33ecb5bef505d2f3c1ede66",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
@@ -19643,7 +20246,7 @@
     "src/services/kiln_content.rs": "5714ffb3b8c31b10e2f90f1cdd57d4fc7cbf24366bab2ee14e59efa169fe9e64",
     "src/services/kiln_creature_control.rs": "57d08ea82986fda5e282222056a4f8eea9667ae8c219c186e2f04cc87b56941d",
     "src/services/kiln_creature_model.rs": "90c7e23ad249d4891c460a5207663c6e95e153d9eac7bfb61d4fd2d59cd7e997",
-    "src/services/kiln_creatures.rs": "37b25b7b39609ec4df407b93ce69537d310963c88a3b8a0354beeac260a2501f",
+    "src/services/kiln_creatures.rs": "c1ef9a9b92edddd623ec64cf5b31f05279d9d0145defa78b00509738b3c76291",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",
@@ -19659,27 +20262,28 @@
     "src/services/kiln_gate.rs": "3777de3b49c1d2ba204609fb13cc3c9ec4d3da16715e3b5bce45297e5d18ebf1",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "bcaa3dc04a5a5ab03bf766354f1274899beb115e600aadd368e55f7c00bed7d4",
+    "src/services/kiln_gather.rs": "1a6cea76aec493bb36d28dada54d6751b866653564b97cf27614f29edacefb9a",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
     "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "09f40fda510f9d85b6a287e6dd29e0c4a53a96f03a246c05dd1f14a351edfc46",
+    "src/services/kiln_items.rs": "67698d62628793ac119447ee75140ccfffafa598bfa2116077a0db195465c77d",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
-    "src/services/kiln_items_received.rs": "2d57facb685d3feb91705189e27cfbeb9bbe7b506432be9b4a3c12bcde3fd413",
-    "src/services/kiln_items_storage.rs": "93ad65e4feaaea1cf1e2196d5a59d9eee7f9dce8bcec330e9c9f35e1e3388238",
+    "src/services/kiln_items_received.rs": "2c97a37e862310d3ec5d44bc7c1ccc93b03b0fedbb85cdcedb4fde2c48c0644d",
+    "src/services/kiln_items_storage.rs": "b64092daf7ebbb44819f56b8ff4dfb9cd66bd80d774149fbfbb08dacc63b779b",
     "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "8d2691092cb612e44ad084f004381d85ef509f2b710b56197bb976074e2af632",
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
     "src/services/kiln_loot.rs": "71f9e3a7badf05ff5d7d45448681309443a5767a5e1756ba9b54f9c93ffe0ef3",
-    "src/services/kiln_map.rs": "423f8dea7283de3ee0c05f5befc74d991a21d1c25af5ed15d93cff5067791066",
+    "src/services/kiln_map.rs": "885dbd382626f2aa0183a447d3fa4a1d507da6c65e1be5506f590539f3f92101",
     "src/services/kiln_map_actions.rs": "5ff75ee52859166c0a70bca68fdffc778dd35b3be3c08b521c38f0fc275fc319",
     "src/services/kiln_markers.rs": "9b08c54f4253eda06b04953a2323a76b8fa4bc9def7cb338267ad2a89bc15492",
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
-    "src/services/kiln_markers_map.rs": "d1306551d7f1ebd192dfc934cd06750c7fb6ff9a08e475c1e815bb45c1a12f29",
+    "src/services/kiln_markers_map.rs": "2908a5b496462a1787974cf76a44f463de565b750c1dfc94075c87f24b68a200",
     "src/services/kiln_mod_values.rs": "b8ffa4c778b215cf6b6a9137e8b1ec0925ccdc0a9b23a916c352d9aeee00af90",
     "src/services/kiln_model_ref.rs": "031893b4de92fcfad4e075e898ec042ba54480740ba0e71fd9a1824536a4cc95",
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
@@ -19696,7 +20300,7 @@
     "src/services/kiln_player_action_holds.rs": "0c0f26edf19c541df18440c65b3714e7e76a5b37185124ce4b85dce46f589ecc",
     "src/services/kiln_playeranim.rs": "7eac0da0863b64eabefc7e35912fdfa01492712fd624a28b474bf3169986426a",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
-    "src/services/kiln_playerstate.rs": "c21f22282bced2806791fa7794b130326d7331f4d36e0ef61d6ffbda74cc8515",
+    "src/services/kiln_playerstate.rs": "0b943a5468e524b9c11d9302916ad039e2fdd8bbeb0143f10fdf69a012c7aa7b",
     "src/services/kiln_preview.rs": "f3129fcc31e06666a3f8e4563d3f02b8f32081fc870b42d600a00b78ae3b3f7c",
     "src/services/kiln_profile.rs": "cc064c64b92eb0ee536e4bc0dffc975af1b5dc898d738e16b8c12ae552e0be6c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
@@ -19705,12 +20309,12 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "479092cd0244639dadeed3504f2b88b03ddff2ad1c3a3c945556a9cc3a7c20aa",
+    "src/services/kiln_render.rs": "87bee9cd816286b026f027bbe42c324d71b8daa86ec148bb4b28d09a825f4e3e",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
     "src/services/kiln_rules.rs": "744c395a65c67ed9791a4d22285188b6d723045b634d3df56166b1a28022483a",
-    "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
+    "src/services/kiln_saves.rs": "2ee012c573a3ed8de34defa6b0fb913161c940fa3b14f2de6cfbee0bc46a8336",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "5de306161d84fb25ab302f3d20f7b6a2e929690b5f4186a6eec5ce52ffa9f9e8",
@@ -19758,7 +20362,7 @@
     "src/services/kiln_ui_widgets.rs": "2cd58b35fa3da2648b85d8c004f500f9800736856c5aff40464ba67bb64761e1",
     "src/services/kiln_vfx.rs": "fdebd2d3460a4f76767299d614f63e8db40bdcb84842a9dbf7dd8839b866b5be",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
-    "src/services/kiln_visuals.rs": "0efcbca9e03d2d68b93af5af33e2ee86b242e703192d3b60040596b33c694c18",
+    "src/services/kiln_visuals.rs": "5516fde1f45422ed7f684da6e3288b732ca50b81eee9376a2fc7f5ca73c2fe0b",
     "src/services/kiln_wind.rs": "ac935f7dbb261431300e67ac56d385b2d92a5de489f1ab066b3b2fe176749e8a",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "f3abc1b8267bb2f8a44437bd5efe7b8c73d8d92cc6215e235a90d3a6717759b8",
@@ -19767,7 +20371,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "94855962c5894bad89119b6f7d810394fe918ba66e0026a143fa5d06bb436caf"
+    "src/services/mod.rs": "2ebb465f01dbb74cd85501fb61378c1fae654f9f703fa37db6275f992e75a2ac"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

@@ -64,7 +64,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
 | `preview.factory` | Character Preview Factory | client | render | internal | call | `ui.character_preview_backend` | `preview/Factory` | - |
 | `preview.destroy` | Character Preview Destroy | client | render | internal | call | `ui.character_preview_backend` | `preview/Destroy` | - |
-| `preview.update` | Character Preview Update | client | render | internal | call | `ui.character_preview_backend` | `preview/Update` | hairGradient |
+| `preview.update` | Character Preview Update | client | render | internal | call, before, after | `ui.character_preview_backend` | `preview/Update` | hairGradient |
 | `preview.render` | Character Preview Render | client | render | internal | call | `ui.character_preview_backend` | `preview/Render` | - |
 | `preview.imageAllocate` | Render Image Allocate | client | render | internal | call | `-` | `preview/ImageAllocate` | - |
 | `preview.imageRelease` | Render Image Release | client | render | internal | call | `-` | `preview/ImageRelease` | - |
@@ -77,7 +77,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.imageRegister` | UI Image Register | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageRegister` | - |
 | `ui.bindImage` | UI Bind Image | client | render | internal | call | `ui.native_images` | `ui/BindImage` | - |
 | `ui.imageUnregister` | UI Image Unregister | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageUnregister` | - |
-| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call | `ui.world_outline` | `outline/SetGroups` | - |
+| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call, observe | `ui.world_outline` | `outline/SetGroups` | - |
 | `render.outlineSetTransparency` | Outline Set Transparency | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetTransparency` | - |
 | `render.outlineSetDissolve` | Outline Set Dissolve | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolve` | - |
 | `render.outlineSetDissolveEdge` | Outline Set Dissolve Edge | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolveEdge` | - |
@@ -151,8 +151,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.attrChanged` | Attribute Changed Float | both | any | service | call | `-` | `items/AttrChanged` | - |
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | `items/AttrChangedU32` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | `items/RecipeApply` | - |
-| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | `items/SlotTransfer` | - |
-| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | `items/SlotTransferAmount` | - |
+| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | `items/SlotTransfer` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | `items/SlotTransferAmount` | - |
+| `items.inventoryDestroyStack` | Inventory Destroy Stack | both | jobWorker | internal | observe, before | `items.contents` | `items/InventoryDestroyStack` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/QuickStack` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/MoveAll` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | `items/UnequipItem` | - |
@@ -310,6 +311,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `content.locaSlotFind` | Loca Slot Find | client | clientMain | service | call | `content.loca_tables` | `content/LocaSlotFind` | - |
 | `content.uiTextureGet` | UI Texture Get | client | clientMain | service | observe, before, after, cancel, override | `content.ui_texture` | `content/UiTextureGet` | - |
 | `content.recipeAll` | Recipe All | client | clientMain | service | observe, before, after, override | `content.recipe_ui` | `content/RecipeAll` | - |
+| `content.workshopAll` | Workshop All | client | any | internal | after | `content.workshop_list` | `content/WorkshopAll` | - |
 | `content.craftMenuCategories` | Craft Menu Categories | client | clientMain | service | observe, before, after | `content.recipe_menu` | `content/CraftMenuCategories` | - |
 | `content.itemShown` | Item Shown Identity | client | clientMain | service | observe, before, after, cancel, override | `content.shown_self` | `content/ItemShown` | - |
 | `gamedata.registerTemplateInfo` | Register Template Info | both | any | service | call | `gamedata.template_clones` | `gamedata/RegisterTemplateInfo` | - |
@@ -533,6 +535,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `core.gameLog` | Core: Game Log | both | any | internal | call, observe, before, after, cancel | `log.write` | `GameLog` | - |
 | `ui.actionHints` | Action Hints Bar | client | clientMain | internal | before, after, override | `-` | `ui/ActionHints` | entry, actionRowEnd |
 | `ui.actionHint` | Single Action Hint Draw | client | clientMain | internal | before, after, override | `ui.game_hints` | `ui/ActionHint` | entry, copied |
+| `ui.actionHintDraw` | Action Hint Binding Draw | client | clientMain | internal | taps only | `ui.game_hints` | `ui/ActionHintDraw` | bindingDraw |
 | `ui.registryDestroy` | UI Image Registry Destroy | client | clientMain | internal | taps only | `ui.native_images` | `ui/UiRegistryDestroy` | entry |
 | `ui.mapHoverCard` | Map Hover Card Draw | client | clientMain | internal | taps only | `map.hover` | `ui/MapHoverRead` | entry |
 | `ui.drawDamageNumber` | Draw Single Damage Number | client | clientMain | internal | taps only | `ui.damage_numbers` | `ui/DrawDamageNumber` | afterAnim, immuneTextCall, immuneDrawCall, beforeLabelStamps |
@@ -561,8 +564,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.hudChatGate` | HUD Chat Visibility Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/HudChatGate` | gate |
 | `chat.openGate` | Chat Open Hotkey Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/ChatOpenGate` | gate |
 | `client.cursorTrace` | Client Cursor And Crosshair Trace | client | clientMain | internal | taps only | `-` | `client/CrosshairObserved` | crosshairObserved, cursorQueryObserved |
-| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2 |
-| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2 |
+| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2, group3, group4, group1Linear, group2Linear |
+| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2, group3, group4, group1Linear, group2Linear |
 | `render.instanceUpload` | Render Instance Data Upload | client | render | internal | taps only | `ui.mesh_glow` | `outline/InstanceUpload` | upload |
 | `items.createPide` | Items: Create Pide | both | jobWorker | internal | taps only | `-` | `items/CreatePide` | pideSpawn, pideRarity |
 | `items.armorSlot` | Items: Armor Slot | both | jobWorker | internal | taps only | `items.gear.armor` | `items/ArmorSlot` | armorSlotBase, armorSlotEnd |
@@ -672,13 +675,14 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterHeapCreate` | Create Water Simulation | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterHeapCreate` | - |
 | `build.waterUsedBudget` | Get Used Water Budget | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterUsedBudget` | - |
 | `build.waterDisplayCreate` | Create Water Display | client | any | internal | observe, after | `build.water_display_dynamic` | `build/WaterDisplayCreate` | - |
+| `build.animatedBodiesCreate` | Create Animated Bodies Store | both | any | internal | before, after | `build.body_store_dynamic` | `build/AnimatedBodiesCreate` | - |
 | `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
 | `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
 | `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
-| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | - |
-| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | - |
+| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | tilePicture, tileEnd |
+| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | changed |
 | `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
 | `save.beginNewCharacter` | Begin New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/BeginNewCharacter` | - |
 | `save.finishNewCharacter` | Finish New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/FinishNewCharacter` | - |
@@ -727,7 +731,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.menuWindow` | Context Menu Window | client | clientMain | internal | observe, before, after | `-` | `ui/MenuWindow` | - |
 | `ui.mapViewportUpdate` | Map Viewport Update | client | clientMain | internal | call | `-` | `ui/MapViewportUpdate` | - |
 | `ui.mapPulse` | Map Pulse | client | clientMain | internal | call | `-` | `ui/MapPulse` | - |
-| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call, override | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSolo` | Marker Type Filter Solo | client | clientMain | internal | call, after, override | `-` | `markers/TypeFilterSolo` | - |
+| `markers.typeFilterReset` | Marker Type Filter Reset | client | clientMain | internal | call, after | `-` | `markers/TypeFilterReset` | - |
 | `quests.byId` | Quest By Id | client | clientMain | internal | call | `-` | `quests/ById` | - |
 | `quests.activeForMarker` | Active Quest For Marker | client | clientMain | internal | call | `-` | `quests/ActiveForMarker` | - |
 | `ui.pregameCommand` | Pregame Command | client | clientMain | internal | observe, before, after | `-` | `ui/PregameCommand` | - |
@@ -771,6 +777,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
 | `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 | `ui.mapInput` | World Map Input | client | clientMain | internal | observe, before, override | `-` | `ui/MapInput` | - |
+| `ui.mapCardTexts` | Map Card Texts | client | clientMain | internal | observe, before, after | `-` | `markers/TooltipTexts` | - |
 | `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, after, override | `-` | `ui/MapFilterMenu` | - |
 | `ui.mapMarkerMenu` | Map Marker Menu | client | clientMain | internal | observe, before, after | `-` | `ui/MapMarkerMenu` | - |
 | `markers.mapPlayers` | Map Player Markers | client | clientMain | internal | observe, before, after | `-` | `markers/MapPlayers` | - |
@@ -812,6 +819,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.viewDestroy` | Render View Destroy | client | any | internal | call, observe, before | `-` | `render/ViewDestroy` | - |
 | `render.viewUpdate` | Render View Update | client | render | internal | call | `-` | `render/ViewUpdate` | - |
 | `render.sceneTick` | Render Scene Tick | client | render | internal | call, observe, before | `-` | `render/SceneTick` | - |
+| `render.viewQuiet` | Render View Workers Idle | client | render | internal | call | `-` | `render/ViewQuiet` | - |
 | `render.sceneReady` | Render Scene Ready | client | render | internal | call | `-` | `render/SceneReady` | - |
 | `render.sceneEnvironment` | Render Scene Environment | client | render | internal | call | `-` | `render/SceneEnvironment` | - |
 | `render.sceneBind` | Render Scene Bind | client | any | internal | call, observe, before, after | `-` | `render/SceneBind` | - |
@@ -850,6 +858,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.meshLayoutCreate` | Mesh Pipeline Layout Create | client | render | internal | call | `-` | `render/MeshLayoutCreate` | - |
 | `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
 | `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
+| `render.frameStampsReset` | Frame Stamps Reset | client | render | internal | before | `-` | `render/FrameStampsReset` | - |
 | `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
 | `render.meshDepth` | Current Scene Depth | client | render | internal | call | `-` | `render/MeshDepth` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
@@ -943,6 +952,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudUpdate` | Update Shroud Mapping | both | any | internal | observe | `-` | `world/ShroudUpdate` | - |
 | `saves.checkHeader` | Check Save Header | both | any | internal | observe | `-` | `saves/CheckHeader` | - |
 | `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
+| `saves.writePiece` | Write Placed Piece | both | any | internal | call, override | `saves.furniture_layout` | `saves/WritePiece` | - |
 | `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
 | `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
 | `render.fogUpdate` | Fog Update | client | render | internal | taps only | `-` | `fog/client.FogUpdate` | - |
@@ -968,6 +978,15 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
 | `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
 | `render.primaryFrame` | Primary Frame | client | render | internal | taps only | `-` | `render/PrimaryFrame` | - |
+| `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
+| `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
+| `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
+| `items.spawnRandomLoot` | Put a Loose Item on the Ground | both | jobWorker | internal | call | `items.gathering` | `gather/SpawnLoot` | - |
+| `world.jobCommandBuffer` | Read a Program's Command Buffer | both | jobWorker | internal | call | `-` | `world/JobCmdBuf` | - |
+| `visuals.chainUpdate` | Swinging Line Update | client | jobWorker | internal | observe, after | `visuals.line_wind` | `models/ChainUpdate` | - |
+| `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
+| `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
+| `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
 
 ## Signatures and taps
 
@@ -2201,6 +2220,10 @@ Client player_ui ECS update pass; hosts 4 mid-function taps across HUD updates, 
 | `playerNearDistance` | `rules/client.PlayerNearDistance` | modify | no | `rules.player_near` | - | nearDistSq:f32 (xmm0) |
 | `playerNearDistanceExtra` | `rules/client.PlayerNearDistanceExtra` | modify | no | `rules.player_near_extra` | - | nearDistSq:f32 (xmm0) |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playerUiUpdate#storageUpgrade` | UI: Player: Storage Upgrade Read | `world.recordTemplatePart` | client | `ui/PlayerUiUpdate.StorageUpgradeCall` | Reads what the opened container can become (UpgradeStorage, 0x40 bytes: two offers of a recipe and a target template). Null: the window shows no upgrade button. |
+
 ### `ui.gemForgeGrid`
 
 Draws either the WEAPONS or GEMS item grid in the Shroud/Gem Forge UI. Hooked at priority 0 by ui_values_gemforge.cpp (inspect) and priority -10 by ui_values_sources.cpp (replaces header arg with copy containing offered chest gems).
@@ -2433,7 +2456,7 @@ Applies a crafting recipe inside an inventory transaction (0 ok, 2 no room, 4 re
 
 ### `items.slotTransfer`
 
-Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.
+Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.
 
 - Stable id: `0x0036007b`
 - Symbol: `items/SlotTransfer` (both, jobWorker, win64)
@@ -2449,6 +2472,16 @@ Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a t
 - Symbol: `items/SlotTransferAmount` (both, jobWorker, win64)
 - Stability: service; capability: `items.move`
 - Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), dstSlot: slotId (r8), srcSlot: slotId (r9), amount: u16 (stack0)
+- Returns: `opaquePtr`
+
+### `items.inventoryDestroyStack`
+
+Throws a whole stack away inside an inventory transaction: the cell's count and item entity become 0 at once.
+
+- Stable id: `0x00360517`
+- Symbol: `items/InventoryDestroyStack` (both, jobWorker, win64)
+- Stability: internal; capability: `items.contents`
+- Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), slot: slotId (r8)
 - Returns: `opaquePtr`
 
 ### `items.quickStack`
@@ -4069,6 +4102,16 @@ Returns a Span* of all crafting recipes for client recipe UI; wrapped to merge/f
 - Symbol: `content/RecipeAll` (client, clientMain, win64)
 - Stability: service; capability: `content.recipe_ui`
 - Parameters: out: sretPtr (rcx), recipeRegistry: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `content.workshopAll`
+
+Returns a Span* of the game data's workshop records (keen::WorkshopResource), which the client UI scans for the item whose picture stands for a workshop. Kiln answers it with mods' own workshops appended (native/services/content/newcontent.cpp).
+
+- Stable id: `0x003604b1`
+- Symbol: `content/WorkshopAll` (client, any, win64)
+- Stability: internal; capability: `content.workshop_list`
+- Parameters: out: sretPtr (rcx), workshopRegistry: opaquePtr (rdx)
 - Returns: `opaquePtr`
 
 ### `content.craftMenuCategories`
@@ -6369,6 +6412,20 @@ Draws one key hint, in the bar and in the game's windows, and returns true when 
 | `entry` | `ui/ActionHint` | observe | no | `ui.game_hints` | entry:constOpaquePtr (rcx) | - |
 | `copied` | `ui/ActionHintCopied` | observe (mutates memory) | no | `ui.game_hints` | frameBase:opaquePtr (rbp) | - |
 
+### `ui.actionHintDraw`
+
+Draws one action's input hint from its action id: fills default text when unset, re-copies the binding record from the game's binding table onto its stack, and calls doActionBindingInputHint.
+
+- Stable id: `0x003604b0`
+- Symbol: `ui/ActionHintDraw` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hints`
+- Parameters: action: u8 (cl), params: opaquePtr (rdx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `bindingDraw` | `ui/ActionHintDrawCall` | observe (mutates memory) | no | `ui.game_hints` | record:opaquePtr (rcx), params:opaquePtr (rdx) | - |
+
 ### `ui.registryDestroy`
 
 Teardown of the native UI image registry; observed at entry via MidHook2 so native_images drops dangling texture ids.
@@ -6803,6 +6860,10 @@ First outline palette colour conversion function (no parent function entry symbo
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette0.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette0.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `group3` | `outline/Palette0.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group4` | `outline/Palette0.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group1Linear` | `outline/Palette0.Group1Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group2Linear` | `outline/Palette0.Group2Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -6825,6 +6886,10 @@ Second outline palette colour conversion function (no parent function entry symb
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette1.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `group3` | `outline/Palette1.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group4` | `outline/Palette1.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group1Linear` | `outline/Palette1.Group1Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group2Linear` | `outline/Palette1.Group2Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -6923,6 +6988,11 @@ Puts a player's items into the containers near a workbench or a container (the q
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `areaDepositStockRet` | `stations/AreaDepositStockRet` | observe (mutates memory) | no | `stations.stock_overlay_guard` | frameBase:opaquePtr (rbp) | - |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.areaDeposit#kindStock` | Items: Area Deposit: Container Kind | `world.recordTemplatePart` | both | `items/AreaDeposit.KindStockCall` | Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check. |
+| `items.areaDeposit#ownSwitch` | Items: Area Deposit: Container Switch | `world.recordPart` | both | `items/AreaDeposit.OwnSwitchCall` | Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check. |
 
 ### `stations.clientCraftingMenuOption`
 
@@ -8262,6 +8332,16 @@ Makes a player's water display object and its WaterData_Client TLSF heap when th
 - Parameters: parent: opaquePtr (rcx)
 - Returns: `opaquePtr`
 
+### `build.animatedBodiesCreate`
+
+Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).
+
+- Stable id: `0x0036052b`
+- Symbol: `build/AnimatedBodiesCreate` (both, any, win64)
+- Stability: internal; capability: `build.body_store_dynamic`
+- Parameters: params: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
 ### `visuals.bodyEquipmentWorker`
 
 The world's per-character render worker: looks up the character's skin, eyebrow and eye colours and its hair and beard gradient and binds them to the body's model instances (native/services/visuals, character looks).
@@ -8331,6 +8411,11 @@ Draws the active customization tab's option grid; passes vanilla tabs (type < 10
 - Parameters: state: opaquePtr (rcx), tab: constOpaquePtr (rdx)
 - Returns: `bool`
 
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `tilePicture` | `ui/CustomizationTilePictureTap` | observe (mutates memory) | yes | `ui.character_editor.presets` | imageIdPtr:opaquePtr (rax), option:u64 (rdi), tabType:u8 (r13b), stack:opaquePtr (rsp) | - |
+| `tileEnd` | `ui/CustomizationTileEndTap` | observe | yes | `ui.character_editor.presets` | option:u64 (rdi), tabType:u8 (r13b) | - |
+
 ### `ui.barberPage`
 
 Ingame customization (barber) menu page; tracks open/close lifecycle and applied vs cancelled state.
@@ -8340,6 +8425,10 @@ Ingame customization (barber) menu page; tracks open/close lifecycle and applied
 - Stability: internal; capability: `ui.character_editor.native`
 - Parameters: arg1: opaquePtr (rcx), arg2: opaquePtr (rdx)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `changed` | `ui/BarberChangedTap` | modify | yes | `ui.character_editor.presets` | changed:u8 (r15b) | changed:u8 (r15b) |
 
 ### `ui.pushCustomizationUpdate`
 
@@ -8849,6 +8938,26 @@ Sets the world map's built-in visibility filter for one marker type ID (hidden =
 - Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx), hidden: u8 (r8b)
 - Returns: `void`
 
+### `markers.typeFilterSolo`
+
+Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.
+
+- Stable id: `0x003603a2`
+- Symbol: `markers/TypeFilterSolo` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx)
+- Returns: `void`
+
+### `markers.typeFilterReset`
+
+Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.
+
+- Stable id: `0x003603a3`
+- Symbol: `markers/TypeFilterReset` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx)
+- Returns: `void`
+
 ### `quests.byId`
 
 Looks up the journal quest entry matching quest or objective ID id and returns a read-only pointer to it, or null if not found. Watch out: the returned pointer is owned by the live client UI/journal state and should only be read on the client main thread during the same frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.
@@ -9316,7 +9425,7 @@ Draws a thin 2-unit full-height white vertical divider between two key hints in 
 
 ### `ui.mapInput`
 
-Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
+Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Hold (the map stands still while a mod drags), Map.Select, Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
 
 - Stable id: `0x003602f6`
 - Symbol: `ui/MapInput` (client, clientMain, win64)
@@ -9328,9 +9437,19 @@ Handles the mouse, the keys and the controller on the open world map for one fra
 |---|---|---|---|---|---|
 | `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | `ui/MapInput.PinEditorCall` | Edit a custom pin name. |
 
+### `ui.mapCardTexts`
+
+Writes the title and the text of one marker for the world map's hover card, the head of its marker menu and its marker list. title and text are the game's own string objects and colour is a u32; the caller owns all three. Watch out: it runs in every frame while a card or menu is open, and not only for the marker under the cursor. Kiln's own way: Map.Card and MapGameMarkers.SetRules.
+
+- Stable id: `0x003603aa`
+- Symbol: `markers/TooltipTexts` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: marker: constOpaquePtr (rcx), title: opaquePtr (rdx), text: opaquePtr (r8), colour: opaquePtr (r9)
+- Returns: `void`
+
 ### `ui.mapFilterMenu`
 
-Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.
+Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: Map.Filters, MapGameMarkers.SetRules and Map.AddLayer.
 
 - Stable id: `0x003602f7`
 - Symbol: `ui/MapFilterMenu` (client, clientMain, win64)
@@ -9354,7 +9473,7 @@ Fills the list of entries for the menu that opens on a map marker (Remove Marker
 
 ### `markers.mapPlayers`
 
-Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. Kiln's own way: Players.All, Players.PositionOf and Map.AddLayer.
+Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. The function does not read mapState. Kiln's own way: Map.PlayerArrows, Map.TintPlayerArrows, Players.All, Players.PositionOf and Map.AddLayer.
 
 - Stable id: `0x003602f9`
 - Symbol: `markers/MapPlayers` (client, clientMain, win64)
@@ -9759,6 +9878,16 @@ Steps a view's scene for the frame before it is drawn: streaming, terrain and ef
 - Parameters: view: opaquePtr (rcx), description: constOpaquePtr (rdx)
 - Returns: `void`
 
+### `render.viewQuiet`
+
+Checks whether all four workers of a view have finished. Pass zero for timeout and try again in a later frame if they are busy. Kiln's own way: dispose the RenderView and Kiln closes it when the workers finish.
+
+- Stable id: `0x00360402`
+- Symbol: `render/ViewQuiet` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: view: opaquePtr (rcx), timeout: u64 (rdx)
+- Returns: `bool`
+
 ### `render.sceneReady`
 
 Tells whether everything a scene needs for a complete picture is loaded. Watch out: it can stay false for seconds after the camera jumped, so ask again later and don't wait for it in a loop. Kiln's own way: RenderTexture.PixelsReady for a picture taken with Kiln.
@@ -9781,7 +9910,7 @@ Sets the environment light of a scene. environment points to the light's 16-byte
 
 ### `render.sceneBind`
 
-Connects a scene to the world's terrain, water and buildings. description is 0x50 bytes. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
+Connects a scene to the world's terrain, water and buildings. description is 0x60 bytes; all zero lets go of the world. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
 
 - Stable id: `0x0036031b`
 - Symbol: `render/SceneBind` (client, any, win64)
@@ -10139,6 +10268,16 @@ Drops a pipeline or pipeline layout reference under the graphics lock and clears
 - Parameters: graphics: opaquePtr (rcx), object: opaquePtr (rdx)
 - Returns: `void`
 
+### `render.frameStampsReset`
+
+Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.
+
+- Stable id: `0x003603fe`
+- Symbol: `render/FrameStampsReset` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: device: opaquePtr (rcx), pool: opaquePtr (rdx), first: u32 (r8d), count: u32 (r9d)
+- Returns: `void`
+
 ### `render.graphClose`
 
 The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.
@@ -10261,7 +10400,7 @@ Takes memory from the renderer's pool, and never from anywhere else, and returns
 
 ### `build.tlsfAllocate`
 
-Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 lets it take general memory when the pool is full. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when flag 8 takes the general memory. Kiln's own way: none; Kiln has no call for the game's memory pools.
+Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 asks for zeroed memory. A full pool takes general memory, unless flag 4 says the request may fail (the answer is then empty) or flag 2 keeps it to this pool. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when it takes general memory, and the game ends when a request that may not fail finds none. Kiln's own way: none; Kiln has no call for the game's memory pools.
 
 - Stable id: `0x00360345`
 - Symbol: `build/TlsfAllocatorAllocInternal` (both, any, win64)
@@ -11299,6 +11438,16 @@ Starts writing a save, including its key and world or character id.
 - Parameters: output: opaquePtr (rcx), writer: opaquePtr (rdx), key: constOpaquePtr (r8), id: constOpaquePtr (r9), name: opaquePtr (stack0), account: u64 (stack1)
 - Returns: `opaquePtr`
 
+### `saves.writePiece`
+
+Writes one placed thing into the save being built. Its template's family picks the writer.
+
+- Stable id: `0x00360503`
+- Symbol: `saves/WritePiece` (both, any, win64)
+- Stability: internal; capability: `saves.furniture_layout`
+- Parameters: out: sretPtr (rcx), piece: opaquePtr (rdx), record: opaquePtr (r8), family: u8 (r9)
+- Returns: `opaquePtr`
+
 ### `build.tilePoll`
 
 Takes one finished read from the queue. The output is valid only on success.
@@ -11598,4 +11747,99 @@ Draws the player's own view for a frame. Listed for the named call inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `render.primaryFrame#primaryView` | Primary Frame: Primary View | `render.view` | client | `render/PrimaryFrame.PrimaryViewCall` | Draw the player's main view into its frame target. |
+
+### `world.recordTemplatePart`
+
+Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.
+
+- Stable id: `0x0036050d`
+- Symbol: `world/RecordTemplatePart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: record: opaquePtr (rcx), accessor: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `world.recordPart`
+
+Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.
+
+- Stable id: `0x0036050e`
+- Symbol: `world/RecordPart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: resultOut: sretPtr (rcx), record: opaquePtr (rdx), accessor: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `gameplay.inventoryActions`
+
+Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's handling of the players' inventory requests (sigdbScopeOnly).
+
+- Stable id: `0x0036050f`
+- Symbol: `gameplay/InventoryActions` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
+| `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
+
+### `items.spawnRandomLoot`
+
+Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.
+
+- Stable id: `0x00360521`
+- Symbol: `gather/SpawnLoot` (both, jobWorker, win64)
+- Stability: internal; capability: `items.gathering`
+- Parameters: args: opaquePtr (rcx), item: opaquePtr (rdx), level: u32 (r8d)
+- Returns: `void`
+
+### `world.jobCommandBuffer`
+
+Returns the command buffer the running program puts its spawns and events into.
+
+- Stable id: `0x00360522`
+- Symbol: `world/JobCmdBuf` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: ctx: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `visuals.chainUpdate`
+
+The game gives the swinging lines (chains2) of one drawn model their colliders and their gravity, once a frame before they are simulated. Watch out: it runs for each such model on several threads at once, so a hook here may neither wait nor allocate. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360531`
+- Symbol: `models/ChainUpdate` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: render: opaquePtr (rcx), instance: opaquePtr (rdx), model: constOpaquePtr (r8), pose: constOpaquePtr (r9)
+- Returns: `void`
+
+### `visuals.chainWindDirect`
+
+Sets the air speed (f32[3], metres a second in the world's axes) a swinging line meets, straight in the lines' pool. index is the low 16 bits of the line's id, less one. A line with a dragCoefficient of 0 feels nothing of it. Watch out: any index but 0xffff is written to without a check, so call it only after visuals.chainUpdate, with an index of that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360532`
+- Symbol: `models/ChainWindDirect` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: pool: opaquePtr (rcx), index: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.chainWindQueued`
+
+visuals.chainWindDirect for a scene with a line queue (the player's world): takes the line's id as it is, and does nothing for a line that isn't being simulated. Watch out: not internally locked; call it only after visuals.chainUpdate, for that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360533`
+- Symbol: `models/ChainWindQueued` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: queue: opaquePtr (rcx), line: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.breezeDirection`
+
+Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vector in the world's axes) and returns the pointer. Cloth follows this direction all the time; the real weather doesn't change it. Kiln's own way: none; it is the same vector in every world.
+
+- Stable id: `0x00360534`
+- Symbol: `models/BreezeDirection` (client, any, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: directionOut: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

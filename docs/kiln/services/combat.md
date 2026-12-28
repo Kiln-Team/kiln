@@ -85,7 +85,7 @@ Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls
-are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`.
+are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) ends when the player leaves (since 1.0.0). Before, it stayed with the player's number, also when somebody else got it: end it at `Players.Left` when your mod runs on an older Kiln too.
 
 ```csharp
 using Kiln;
@@ -489,6 +489,33 @@ private void OnHurt(EntityHurtEvent e)
   while `IsArmour` is false.
 - Not yet seen in a real client: that a written material changes what is heard. The server writes it into the hit every
   client receives, and the client picks sound and sparks by those two numbers (read from the game's code).
+
+### Blocks and parries (since 0.2.0-dev.33.42)
+
+Two events tell what a guard did, after the fact, on the server and on a host. They hold nothing and change nothing: no hit
+waits for them, and to change a hit there is `EntityHurtEvent`.
+
+| Event | When | What it says |
+|---|---|---|
+| `HitBlockedEvent` | the step after a guard took a hit, a player's or a creature's | `Blocker`, `Attacker` (none for a trap), `Source`, `OwnerPlayer`, `StaminaCost`, `GuardBroken`, `GuardMaterial` (the shield or weapon that was struck), `SourceMaterial`, `Attacks`, `AttackCategory`, `WeaponCategory`, `Position`, `ImpactId`, `IsPlayer`, `Step` |
+| `AttackParriedEvent` | the step after somebody parried | `Parrier`, `Attacker`, `StaminaDrain`, `IsPlayer`, `Position`, `Step` |
+
+- **A blocked hit is a hit without damage.** The game makes the hit as usual, marks it as blocked, takes stamina instead of
+  health and gives it no change of health. So it raises no `EntityDamagedEvent`; that is as before. `HitFlags.Blocked` in a
+  hit's `Flags` is the same mark, for a mod that holds hits.
+- **A broken guard is one event, not two:** the same `HitBlockedEvent` with `GuardBroken` true.
+- **A hit that strikes several parts of one body is one event.** Two attackers in one step are two.
+- **A parry is decided by the game of the player who parries,** which tells the server. The server makes no hit for it, so there
+  is no `HitBlockedEvent` with it. `StaminaDrain` is the number in the game's message; who pays it is not known.
+- **Listening for one of them doesn't make the game hold hits.** Without a listener Kiln reads neither.
+- The server or host sets aside one program for both queues if a slot is still free after the other programs register.
+  Mods that load or reload in a running world can listen too.
+- Kiln keeps up to 256 distinct blocked hits and 128 parries per step. It logs the first time it drops events of each kind.
+- `Combat.Status.Blocks` and `.Parries`, and the capabilities `combat.blocks` and `combat.parries`, say whether this version of
+  the game can be read. If not, the events don't come, and everything else goes on.
+- `Combat.BodyMaterial(player)` reads what a player's body is made of when something hits it, without a hit: plate, chain mail,
+  leather or cloth. Null when it can't be read now.
+- Not yet seen with a real client: both events in a real fight.
 
 ### Healing received (since 0.2.0-dev.32.37)
 
@@ -1088,7 +1115,7 @@ else ActionSpeed.Set(player, ActionKind.Melee, 1.12);
 Native: `combo_speed(item, nodes, count, KilnActionComboSpeed*)` in `kiln.combat.speed` (appended); every offset, size and
 number from kiln.types by name, the resources through kiln.assets (`combo_core.h`, host-tested on the real data).
 
-### Combo hand-over (since Kiln 1.0)
+### Combo hand-over (since 0.2.0-dev.33.42)
 `ActionSpeed` scales the whole running swing (its sequence clock and animation graph). `Kiln.ComboHandover` scales only
 the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` when the game stores
 it into `FollowUp.localExecutionTime` inside `actor_basics`), leaving the running swing's animation and hit timing at
@@ -1125,11 +1152,11 @@ ComboHandover.Clear(player);                                      // restores th
 - **Authority and multiplayer:** writes are server or host only on the tick thread (`InvalidOperationException` on a
   joined client). Effective factors sync on `kiln:speed` v1 as message 7 (`ComboHandover`) and apply in both the server
   world (authority) and joined Kiln clients' prediction (`actor_basics` in `KILN_WORLD_SERVER` and `KILN_WORLD_PREDICTION`).
-  Older 33.x clients drop message 7 and predict the game's hand-over timing while the server stays authoritative.
+  Clients older than 0.2.0-dev.33.42 drop message 7 and predict the game's hand-over timing while the server stays authoritative.
 - **Capability and native table:** capability `combat.combo_handover` (`ComboHandover.Available`, `ComboHandover.Status`,
   sigdb site `speed/FollowUpTime` in `combat-speed.json`). Appended to `kiln.combat.speed` v1 (`set_combo_handover`,
-  `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). With every factor at `1.0`, the hook is not
-  installed. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-kiln-10).
+  `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). The hook is installed with the first factor other
+  than `1.0` and then stays until the next start; with every factor back at `1.0` it changes nothing. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-020-dev3342).
 
 ### What Kiln scales
 For a classified action of a player, together:
@@ -1931,7 +1958,9 @@ Combat.OnRegen((ref RegenEvent e) =>
   one without does not; a stamina ability's check names the player; `regen_pools` is 0x1e and a mana handler (x2) doubles
   the regeneration a player sees; with a health handler `EntityHealEvent` (Regeneration) reports the faster points.
 
-## Inline entity hits (upcoming mod API 0.2.47)
+<a id="inline-entity-hits-upcoming-mod-api-0247"></a>
+
+## Inline entity hits (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 The appended native `hit_subscribe(owner, callback, user, out_handle)` and `hit_unsubscribe(owner, handle)` are
 independent of `set_listener`, which retains its existing one-step managed event behavior. Check the table's byte size.
@@ -1970,7 +1999,7 @@ fell from 119 to 110. This test did not exercise a client or an enemy order.
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
 
-## Environment-damage observations (upcoming mod API 0.2.47)
+## Environment-damage observations (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 Native `environment_subscribe(owner, callback, user, out_handle)` / `environment_unsubscribe(owner, handle)` append
 a separate read-only multicast stream. `environment_status(out_active_kinds)` returns a bit per active kind: 1 fall,

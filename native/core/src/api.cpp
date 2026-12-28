@@ -48,6 +48,7 @@
 #include "owners_internal.h"
 #include "mod_values_host.h"
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
+#include "entry.h"  // KILN_ENTRY_INTERNAL_SERVICE: one call before the game's entry point (entry.cpp)
 #include "client_aim_internal.h"  // KILN_CLIENT_AIM_INTERNAL_SERVICE: kiln.client's input camera (services/client.cpp)
 #include "services/game_functions_host.h"
 #include "ui_values_host.h"  // KILN_UI_VALUES_HOST_SERVICE: Kiln.Ui's disposer for localUi.provider (services/ui_values.cpp)
@@ -392,6 +393,10 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // nobody publishes the name. The local player's input camera at kiln.client's one input observation.
     if (sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE)
         return min_version <= KILN_CLIENT_AIM_INTERNAL_VERSION ? client_aim::internal_table() : nullptr;
+    // kiln.internal.entry (entry_internal.h): the core's own, for Kiln's services only; nobody publishes the name. One call
+    // right before the game's own code runs.
+    if (sv(name) == KILN_ENTRY_INTERNAL_SERVICE)
+        return min_version <= KILN_ENTRY_INTERNAL_VERSION ? entry::internal_table() : nullptr;
 
     // kiln.profile works in safe idle too: early native mods and the managed host read it to find their mods/configs.
     if (sv(name) == KILN_PROFILE_SERVICE) return min_version <= KILN_PROFILE_VERSION ? profile::table() : nullptr;
@@ -448,14 +453,15 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend, the tick-stats note), kiln.launch,
     // kiln.internal.boot.author, kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats, kiln.internal.tick.post,
-    // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
+    // kiln.internal.client.aim, kiln.internal.entry and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
         sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
         sv(name) == KILN_NATIVE_RELOAD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
-        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE ||
+        sv(name) == KILN_ENTRY_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;
@@ -582,12 +588,18 @@ constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_l
 constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
+// kiln.ui's letters as pictures (services/ui/glyphs_internal.h, since 1.0): Kiln.Ui puts them on things in the world.
+constexpr std::string_view kUiGlyphsService = "kiln.internal.ui.glyphs";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
 // (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
+// kiln-items keeps items out of containers that do not take them (services/items/containers_internal.h, since 1.0): without it
+// here Kiln.Blocks could set no filter and every container would take everything.
+constexpr std::string_view kContainersService = "kiln.internal.containers";
 // Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
 // the published table private to Kiln services and the managed host.
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
+constexpr std::string_view kSpellEquipmentService = "kiln.internal.spell_equipment";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -606,7 +618,9 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
         sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService || sv(name) == kBuffRoomService)
+        sv(name) == kUiGlyphsService ||
+        sv(name) == kOfferReachService || sv(name) == kBuffRoomService || sv(name) == kContainersService ||
+        sv(name) == kSpellEquipmentService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "../registry/limits.h"
+#include "../registry/scene_views.h"
 #include "../registry/schema_ir.h"
 
 using namespace kc::registry;
@@ -193,6 +195,132 @@ int main() {
         CHECK(!std::memcmp(original, instruction, sizeof original), "budget restored exactly");
         setup();
         CHECK(!lm::base_value("uiTextureBytes", &base, &why), "no budget on a server");
+    }
+    // ---- limits.sceneViews: settled before the stage, which only compares its own answer with it
+    {
+        namespace sv = scene_views;
+        // A single stuck filesystem call must never stall the game's entry or publish a late answer.
+        std::promise<void> resume, done;
+        auto finished = done.get_future();
+        bool expired = false;
+        try {
+            sv::before_start([wait = resume.get_future(), finish = std::move(done)]() mutable {
+                wait.wait();
+                finish.set_value();
+                return 1;
+            }, std::chrono::milliseconds(10));
+        } catch (const std::runtime_error&) {
+            expired = true;
+        }
+        resume.set_value();
+        finished.get();
+        CHECK(expired && sv::before_start([] { return 2; }) == 2, "a stalled scan is abandoned and cannot replace the answer");
+        json base;
+        std::string why;
+        setup();
+        CHECK(!lm::base_value("sceneViews", &base, &why) && why.find("server") != std::string::npos, "no second view on a server: " + why);
+        lm::Env e = env();
+        e.draws = [] { return true; };
+        lm::bind(e);
+        CHECK(lm::base_value("sceneViews", &base, &why) && base == 0, "the game's own is none");
+        auto apply = [&](int64_t views, std::string* refused) {
+            stage::BootResource rb;
+            rb.type = model::kHooksType;
+            rb.fields = {field("sceneViews", "sceneViews", set(Value::integer(views)))};
+            std::vector<stage::BootOutcome> out;
+            std::vector<std::string> notes;
+            const size_t n = lm::apply(rb, &out, &notes);
+            *refused = out.empty() ? "" : out.front().why;
+            return n;
+        };
+        sv::reset();
+        CHECK(!sv::read().settled && !sv::read().start, "nothing before the game's entry");
+        std::string refused;
+        CHECK(!apply(1, &refused) && refused.find("nothing asked") != std::string::npos, "the stage alone makes no room: " + refused);
+        sv::reset();
+        int asked = 0;
+        const sv::Compose one = [&](int64_t* out, std::vector<std::string>* mods) { return ++asked, *out = 1, *mods = {"portals", "mirrors"}, true; };
+        CHECK(sv::settle(one).start == 1 && sv::settle(one).mods == "portals, mirrors" && asked == 1, "settled once, with who asked");
+        CHECK(apply(1, &refused) == 1 && refused.empty() && sv::read().now == 1, "the same number is what this start was made with");
+        CHECK(!apply(2, &refused) && refused.find("took 1") != std::string::npos && refused.find("content file") != std::string::npos,
+              "code that asks for another number is too late, and is told where to put it: " + refused);
+        CHECK(sv::read().start == 1 && sv::read().now == 2, "the next start would take it");
+        CHECK(!lm::probe_set("sceneViews", 2, &why) && lm::answering().empty() && g_installed.empty(), "no probe, no hook of its own");
+        sv::reset();
+        CHECK(!sv::settle([](int64_t*, std::vector<std::string>*) { return false; }).start && sv::read().settled, "nobody asked: none, and that is final");
+        CHECK(!apply(1, &refused) && sv::settle(one).start == 0 && asked == 1, "a later request does not change this start");
+        sv::reset();
+        CHECK(!sv::settle([](int64_t* out, std::vector<std::string>*) { return *out = -5, true; }).start, "a negative number is none");
+        sv::reset();
+        setup();
+    }
+    // ---- room for a world's animated bodies: both values go to kiln.bodies, the game's own asks for nothing
+    for (const bool client : {false, true}) {
+        setup();
+        const int64_t stock = client ? 26214400 : 46137344;
+        std::vector<std::pair<uint64_t, uint32_t>> asked;
+        std::string off;
+        bool measured = true;
+        auto e = env();
+        e.client = client;
+        e.feature = [&](const char* n) {
+            return measured && (std::string(n) == "qualified/build.body_store_dynamic" ||
+                                (client && std::string(n) == "qualified/build.body_store_display"));
+        };
+        e.constant = [](const char* n, int64_t* out) {
+            const std::string s = n;
+            if (s == "build/bodies.count") return *out = 2048, true;
+            if (s == "build/bodies.server_heap") return *out = 46137344, true;
+            if (s == "build/bodies.client_heap") return *out = 26214400, true;
+            return false;
+        };
+        e.ask_bodies = [&](uint64_t bytes, uint32_t places, std::string* why) {
+            asked.push_back({bytes, places});
+            return *why = off, off.empty();
+        };
+        lm::bind(e);
+        json base;
+        std::string why;
+        CHECK(lm::base_value("animatedBodyMemory", &base, &why) && base == stock, "bodies: the base is this process's store: " + why);
+        CHECK(lm::base_value("animatedBodies", &base, &why) && base == 2048, "bodies: the game's places: " + why);
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        auto apply = [&](std::vector<std::pair<std::string, int64_t>> values) {
+            out.clear();
+            stage::BootResource rb;
+            rb.type = model::kHooksType;
+            for (const auto& [n, v] : values) rb.fields.push_back(field(n, n, set(Value::integer(v))));
+            return lm::apply(rb, &out, &notes);
+        };
+        CHECK(apply({{"animatedBodyMemory", stock}, {"animatedBodies", 2048}}) == 2 && asked.empty(), "bodies: the game's own values ask for nothing");
+        CHECK(apply({{"animatedBodyMemory", 26214400}}) == 1 && asked.empty(), "bodies: nor does one that is not more than this store has");
+        CHECK(apply({{"animatedBodyMemory", 134217728}}) == 1 && asked.size() == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 0}),
+              "bodies: more memory is asked for");
+        CHECK(apply({{"animatedBodies", 4096}}) == 1 && asked.size() == 2 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 4096}),
+              "bodies: more places too, with the memory asked for before");
+        CHECK(lm::answering().empty() && !lm::probe_set("animatedBodies", 4096, &why), "bodies: no hook of kiln.content's own, no probe");
+        CHECK(apply({{"animatedBodies", 2048}}) == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 0}),
+              "bodies: reverting places withdraws only that request");
+        CHECK(apply({{"animatedBodyMemory", stock}}) == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{0, 0}),
+              "bodies: reverting the last request lets the next world keep its own heap");
+        off = "it is off in kiln/config/build.json (bodyStoreDynamic)";
+        CHECK(apply({{"animatedBodies", 8192}}) == 0 && !out.front().ok && out.front().why.find("bodyStoreDynamic") != std::string::npos,
+              "bodies: kiln.build's reason is the outcome's");
+        setup();
+        measured = false;
+        lm::bind(e);
+        asked.clear();
+        CHECK(!lm::base_value("animatedBodies", &base, &why) && asked.empty(), "bodies: a base read never requests a hook");
+        off = why;
+        CHECK(apply({{"animatedBodies", 4096}}) == 0 && asked.size() == 1 && out.front().why == why,
+              "bodies: even an unresolved base must notify kiln.bodies for OffReason");
+        std::vector<Refusal> refused(1);
+        refused[0].registry = "limits";
+        refused[0].field = "animatedBodyMemory";
+        refused[0].reason = "unmapped";
+        lm::explain_body_refusals(refused);
+        CHECK(asked.size() == 2 && refused[0].reason.find(why) != std::string::npos,
+              "bodies: even when refused before boot, an unsupported build reports why");
     }
     // ---- the answers
     CHECK(lm::altar_answer(16, 16, 0, std::nullopt) == 16, "no cap: the game's own answer");

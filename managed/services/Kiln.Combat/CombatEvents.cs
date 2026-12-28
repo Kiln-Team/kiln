@@ -360,7 +360,7 @@ public sealed class EntityHealEvent : PendingHitEvent
 
     /// <summary>Projected health after the heal applies, capped at <see cref="PendingHitEvent.HealthMax"/> when positive
     /// (and never below <see cref="PendingHitEvent.HealthBefore"/> if already above max); returns
-    /// <see cref="PendingHitEvent.HealthBefore"/> when <see cref="KilnEvent.Canceled"/>, or -1 when health is unknown.
+    /// <see cref="PendingHitEvent.HealthBefore"/> when <see cref="CancelableEvent.Canceled"/>, or -1 when health is unknown.
     /// Recomputed dynamically as handlers change <see cref="PendingHitEvent.Amount"/> or cancel.</summary>
     public int HealthAfter
     {
@@ -374,13 +374,13 @@ public sealed class EntityHealEvent : PendingHitEvent
         }
     }
 
-    /// <summary>Actual health points gained after the maximum-health cap (0 when <see cref="KilnEvent.Canceled"/>; equals
+    /// <summary>Actual health points gained after the maximum-health cap (0 when <see cref="CancelableEvent.Canceled"/>; equals
     /// <see cref="PendingHitEvent.Amount"/> when health is unknown). Recomputed dynamically.</summary>
     public int EffectiveAmount => HealthBefore >= 0 && HealthAfter >= 0
         ? Math.Max(0, HealthAfter - HealthBefore)
         : (Canceled ? 0 : Math.Max(0, Amount));
 
-    /// <summary>Healing points lost above <see cref="PendingHitEvent.HealthMax"/> (0 when <see cref="KilnEvent.Canceled"/>).
+    /// <summary>Healing points lost above <see cref="PendingHitEvent.HealthMax"/> (0 when <see cref="CancelableEvent.Canceled"/>).
     /// Note that for <see cref="HealCause.Attribute"/> the engine clamps before Kiln reads the delta, so
     /// <see cref="Overheal"/> starts at 0 unless a handler increases <see cref="PendingHitEvent.Amount"/>. Recomputed
     /// dynamically.</summary>
@@ -884,7 +884,9 @@ public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
 /// <see cref="Filled"/>). Before a container fills, <see cref="LootLevel"/>, <see cref="LootNode"/> and
 /// <see cref="LootTier"/> change what it fills with (since 0.2.0-dev.32.37).</summary>
 /// <remarks>The game spawns loot from the creature's death sequence, which only runs near a player: a creature killed
-/// where no player is has no loot (and no game EntityDiedEvent) until one comes near.</remarks>
+/// where no player is has no loot (and no game EntityDiedEvent) until one comes near. This event is for what a dead creature
+/// leaves. What is gathered (a crop, a tree, a rock, dug ground, a broken barrel) is Kiln.Items' <c>Gathering.OnReward</c>:
+/// it has the items themselves in a list, before they exist.</remarks>
 public sealed class EntityDropsEvent : CancelableEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the victim, the container or the killer. Since 0.2.0-dev.27.</summary>

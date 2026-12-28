@@ -21,7 +21,7 @@ Status:
 - **In game: an overridden weapon model renders**. Still to check: the handedness marker read
   upright, icons, and a crafted new item.
 - **Skinned models: proven offline, on a dedicated server, and drawn in a client as a held model with moving parts**
-  (2026-11-11, Kiln Equipment's Sunspire); a creature's body has not been seen drawn yet. See [Skinned models](#skinned-models). Blend shapes are written (morph targets,
+  (2026-11-11, Kiln Equipment's Sunspire). Players have also seen a mod's creature body in the game. See [Skinned models](#skinned-models). Blend shapes are written (morph targets,
   [cosmetics.md](cosmetics.md)). Cloth and bone chains are written since 0.2.0-dev.31 (on, not yet confirmed in a game client):
   [Physics](#physics).
 
@@ -276,7 +276,55 @@ GUID whichever tool runs first.
 | `material`, `materialMap`, `base` | What to draw with. One is needed. `base` (a game model) gives the default materials, and is optional on a skinned model |
 | `guid`, `mode` | Without `base` or with `"mode": "new"`, the GUID follows from `<mod>:model:<name>`. For an override: `"guid": "@input"`, `"mode": "override"` |
 | `globalScale` | Rarely needed, see [below](#globalscale) |
+| `shapedInPose` | `true`: the model was shaped on bones that stand in another pose than the skeleton's rest pose, for example [a wing in flight](#a-gliders-wing). See [below](#a-model-shaped-in-another-pose). Since 1.0 |
 | `bounds` | A wider box for a model that moves past its bind pose, see [below](#bounds) |
+
+### A glider's wing
+
+A wing model for `Visual.Animated` on a glider block ([item-blocks.md](item-blocks.md#a-gliders-wing), since 1.0) is cooked on the skeleton of the game's glider, so that the glider's own animation graph poses it:
+
+```json
+{ "format": 1, "tool": "modelcook",
+  "inputs": { "wing": { "guid": "6b5e94b1-8e15-4355-84ec-8471bd680fe2", "type": "keen::ModelHierarchyResource" },
+              "cloth": { "guid": "<a keen::RenderMaterialResource>", "type": "keen::RenderMaterialResource" } },
+  "steps": [ { "op": "model", "name": "drake_wing", "stem": "drake_wing", "gltf": "src/drake_wing.glb", "skeleton": "@wing", "shapedInPose": true, "material": "@cloth" } ] }
+```
+
+**Shape the wing for the flight.** The game's flying clip bends a glider like a cloth sail, far away from its rest pose. A stiff wing modeled in the rest pose crumples in the air, and its tips stand up. So model it as it shall look in flight:
+
+1. `kiln skeleton glider glider.glb` writes a file from your own game: the bones of the glider as they stand in flight, the gliding player (`reference_body`) and the game's own wing (`reference_wing`) in place. `--body female` gives the other body, `--glider Tool_Glider_T4_REWARD` another glider.
+2. Import it in Blender with the default settings. Set the armature to **Rest Position** (Object Data, Pose): that is the flying pose here. The flyer's head points to +Y, their right hand to +X.
+3. Model the wing around the bones and the player, and weight it:
+   - Give every stiff part (a feather, a plate) one set of weights for all its points: the middle bone `j2`, going over to the hand bone (`j6_HandL` or `j9_HandR`) the closer the part is to that hand.
+   - What the hands hold is weighted to the hand bone alone.
+   - A long bar is one smooth tube with weights that change along it, not a row of pieces.
+4. Look at it in motion. Set the armature to **Pose Position** and play `reference_fly`, then `reference_dive`, `reference_lean_left` and `reference_lean_right`. The dive and the leans move the hand bones a lot. Points shared by several bones can end up a centimetre or two elsewhere in the game than in this preview; in the flying pose itself they are exact.
+5. Set the armature back to Rest Position. Delete everything named `reference_*`, the actions too: it is the game's, and `kiln pack` warns when a file still has it. Export the armature with your wing as glTF.
+6. Cook it with `"shapedInPose": true`, as in the step above. In flight the game bends the wing back to the shape you made.
+
+The pose in the file is the average of the whole flying loop, bone by bone, so the wing sways evenly around your shape. Each bone stays within about 12 cm of it.
+
+| Glider | Skeleton | Its graph |
+|---|---|---|
+| `Tool_Glider_T1`, the one a glider block starts from, and the T2 and T3 gliders | `6b5e94b1-8e15-4355-84ec-8471bd680fe2` | `da286ade-733d-46cf-9316-d4903d2ad4d7` |
+| `Tool_Glider_T4_REWARD` | `b24a2c2b-dc5c-4d3e-822a-8d14282be701` | `627e44a5-9f8b-4cf7-82a7-371073c021b9` |
+
+- The bones are found by name, `j<index>`, with or without the rest (`j9_HandR`). Keep the names.
+- A soft wing can also be modeled in the rest pose, on a game glider's model with its armature (`python3 tools/kfc/kfc.py model <guid> --gltf wing.gltf --skin`). It is cooked without `shapedInPose`; with it the result is the same.
+- A model on another skeleton, for example on the T4 glider's, is not posed by the T1 glider's graph. Name that skeleton's graph too (`"graph": "627e44a5-9f8b-4cf7-82a7-371073c021b9"`), or cook the model on the first one.
+- Seen in a real game (0.2.0-dev.33.39) by the player who flies: a wing of a mod's own, shaped for the flight this way, with a script in place of the command and the setting. Those two are checked by Kiln's own tests so far. Another player's view of such a wing hasn't been checked yet.
+
+### A model shaped in another pose
+
+Since 1.0. The game stores a skinned model in the rest pose of its skeleton. `"shapedInPose": true` on a model step says that you shaped yours on bones that stand differently. The cook reads that pose from the file itself, from the bind of its skin, and stores every vertex where it has to be at rest, with its normals, tangents and morph targets. When the game puts the bones in your pose, the model has the shape you made.
+
+- It needs a `skeleton`, and doesn't go with `attach`.
+- The file has to say its pose: a skin with inverse bind matrices, as Blender and other editors write it.
+- Each bone's place, turn and size in the file count. Where the armature stands doesn't.
+- A file bound in the rest pose may have the setting too. It changes nothing then, and nothing is said.
+- A vertex shared by two bones that are turned far apart (near half a turn) can't always be taken back. The cook then uses its heaviest bone alone, or stores it far from its bones, and warns with the names of the bones. Give such vertices to one bone, or put a bone in between.
+- Colliders of [cloth and chains](#physics) move with their bones. Lengths and distances are measured in the rest pose, and a warning says so.
+- The [`worn` step](cosmetics.md) takes the setting too.
 
 ### bounds
 
@@ -291,13 +339,14 @@ box the model needs, and the cook stores the larger of the two:
 - Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it. With `attach` the box moves to the joint together with the model.
 - It only grows the box. A `max` below the vertices' own leaves that side as it was.
 - The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
+- With `shapedInPose` the box is that of the stored model, in the rest pose, and `bounds` is a box around that one. It isn't the shape you see in your editor. If a wing disappears at some angles, give it a box that holds both.
 - `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
 - A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
 - Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
 
 ### Authoring
 
-- **Bind in the rest pose.** Export with the armature at rest. glTF allows a mesh bound in another pose; the game can't store that, so the cook stops and says which joints disagree.
+- **Bind in the rest pose.** Export with the armature at rest. glTF allows a mesh bound in another pose; the game can't store that, so the cook stops and says which joints disagree. If you shaped the model in that pose on purpose, say [`"shapedInPose": true`](#a-model-shaped-in-another-pose).
 - **Vertices.** The file's skin decides where they go, so an armature object that is moved, turned or scaled is fine (the skeleton step bakes it into the root). A skinned mesh node's own
   transform is ignored, as in glTF.
 - **Joints are matched by name**, so LOD files with their own node order bind the same way. On a game skeleton the names are `j<index>`, since the game's names are stripped. Start from
@@ -333,11 +382,15 @@ refused most of the second table.
 | Material's effect on a skinned model | `Pbr`, as every skinned model of the game | not known |
 | Cloth colliders of a model | 32 spheres, a capsule counting as two | **the game uses none of them**: the cloth passes through the model |
 | Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
-| Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference |
+| Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference. With [`shapedInPose`](#a-model-shaped-in-another-pose) the cook takes it out |
 | `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
 | Bone chain length | up to 32.7675 m | the game keeps twice the length in millimetres, in 16 bits: it holds the joints of a longer chain within 65.535 m of the joint it hangs from. A chain that spans more than 65.535 m at rest is an error |
+| Bone chains on the character in the inventory, at the barber and in character creation | 256, everything it wears together (since 0.2.0-dev.33.42; the game alone has room for 32) | the ones past it hang still there, and `kiln.log` says once how many the character wants. In the world they swing: there the game simulates 512 at a time, of everybody around, and the others keep their last shape |
 | Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |
 | Cloth and chain tuning numbers | the known-to-work ranges in [Physics](#physics) | written as asked; extreme values may freeze, collapse or destabilize the solver |
+
+How many animated bodies a world holds is another limit, by their graphs and skeletons:
+[Room for animated bodies](animations.md#room-for-animated-bodies-since-10).
 
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.
 
@@ -361,7 +414,8 @@ To change a creature's size, scale the glTF, or its `ScaleComponent` per entity.
 - **Proven in a client:** a mod's own skinned held model with its own skeleton, clip and graph, drawn in a real client
   and seen by the owner on 2026-11-11: Kiln Equipment's Sunspire, a skinned model on a 2-joint skeleton with a looping
   clip and a one-state graph, in a copy of `Visuals_Staff_01_Magic_Basic01`.
-- **Not proven:** a creature's body drawn by a client (on the game's skeleton or its own), its far LOD and its shadow.
+- Since 2026-12-27, players have seen a custom creature model in a released mod.
+  Its far LOD and shadow still need a client check.
   See [Manual checks](#manual-checks).
 
 ### On a dedicated server
@@ -430,8 +484,8 @@ What a tool that generates creature bodies needs:
 
 ### Manual checks
 
-These need your eyes in the game client; neither creature has been seen drawn yet (a held model with moving parts has, see
-[Status](#status)). They deploy Kiln into your game folder and run on a local world, so the steps back up your saves first. They are
+These two sample creatures still need a client check (see [Status](#status)).
+The checks deploy Kiln into your game folder and run on a local world, so the steps back up your saves first. They are
 checks H3 and H4 of docs/re/npc-internals.md section 8.
 
 ```
@@ -521,7 +575,8 @@ the reason. A file an earlier cook made of a region that has changed or gone is 
 ## Physics
 Since 0.2.0-dev.31 the cook writes **cloth** (a primitive the game simulates as cloth: a banner, a cape, a skirt) and **bone chains** (2 to 8 joints
 of the model's own skeleton that swing: a pendant, a tail, a braid) into a mod's models. The game simulates them on each player's machine with its
-own cloth and chain code; a dedicated server only serves the cooked files, and Kiln adds no hook and no runtime call. Players need the mod.
+own cloth and chain code; a dedicated server only serves the cooked files, and Kiln adds no hook and no runtime call, except for chains with a
+[`wind`](#wind-on-a-chain). Players need the mod.
 
 **On, not yet confirmed in a game.** The two cook features, `modelcook.cloth` and `modelcook.chains2`, are on: a model with an entry in
 `assets/physics.json` or a body with `cloth`/`chains` is cooked with them, no switch needed. The game has not yet been seen to draw a Kiln-cooked
@@ -571,11 +626,12 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | the degrees each link may bend away from its rest |
 | `reach` (chain, since 0.2.0-dev.33.34) | 1, 2, 3, 3… m | how far each joint may get from where the pose has it: one number, or up to 7 from the root on, the last standing for the joints after it |
 | `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over |
+| `wind` (chain, since 0.2.0-dev.33.42) | 0, [0, 10] | how much the game's breeze moves the chain: 0 not at all, 1 a little, for long hair ([Wind on a chain](#wind-on-a-chain)); values above 10 warn |
 | `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
 compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81 (times `gravityScale`), angular
-and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
+and centrifugal inertia 0.2, friction 0.1, drag 0 (but for `wind`), compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
 1, 2, 3, 3, 3, 3, 3 m and no angle limit.
 
 ### A mane and a tail
@@ -604,16 +660,48 @@ own joints.
 | | Bone chains | Cloth |
 |---|---|---|
 | Gravity | Yes | Yes |
-| Wind | **No**: the game works out the wind for a chain and does not use it | Yes (fixed strength) |
+| Wind | With the chain's own [`wind`](#wind-on-a-chain); the game itself works out the wind for a chain and does not use it | Yes (fixed strength) |
 | What it does not pass through | Spheres, up to 4 per chain | Spheres and capsules, up to 32 spheres a model |
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
+
+### Wind on a chain
+Since 0.2.0-dev.33.42 (mod API 0.2.82). Long hair, a tail or a ribbon hangs dead still while the character stands. A `wind` on its chain lets the game's breeze move it, the same
+one that moves the game's capes and banners: the chain leans a little and swings as gusts come and go over seconds.
+
+```json
+{ "rootJoint": "hair_0", "tipJoint": "hair_5", "wind": 1 }
+```
+
+| `wind` | Leans on average | In lulls and gusts | Good for |
+|---|---|---|---|
+| 0.3 | 4 degrees | 0 to 9 | a thick braid, a heavy tail |
+| 0.5 | 7 | 0 to 15 | hair that should only just live |
+| 1 | 14 | 0 to 28 | long loose hair, a light tail |
+| 3 | 37 | 5 to 62 | ribbons, strips of thin cloth |
+| 10 | 68 | 45 to 78 | something that nearly flies |
+
+These numbers are worked out with the game's own formula, for a chain of 5 joints with nothing holding it back. Nobody has judged them in a game yet,
+so start at 0.5 to 1 and try. A higher `bendStiffness` and an `angleLimit` hold a chain stiller, a smaller `gravityScale` lets it lean further, and
+the mass changes nothing.
+
+- **Neighbours don't move in step.** Each chain of a model meets a gust at a moment of its own, and so do two characters who stand apart.
+- **The limits hold:** `angleLimit`, `reach` and the chain's spheres hold it back as before. Past 10 a chain only follows the air more closely. No
+  number throws it about.
+- **The direction is the game's**, the same for everybody and always. The weather doesn't change it, nor does a roof.
+- **Who sees it:** every player with the mod, on characters and creatures. It is only drawn, nothing is sent. In the game's code the character in the
+  inventory, at the barber and in character creation goes the same way, with room for 256 chains on the whole figure; nobody has seen it there yet.
+- **0 or no `wind`** cooks the same bytes as before, and a mod without one costs nothing.
+- **Can this game do it?** `Capabilities.Is(Visuals.LineWindCapability)`. On a game version Kiln doesn't know yet, the chains hang as if they had no
+  `wind`, and the log says so once.
+- **An older Kiln** can't cook the field: its cook stops and names it.
 
 **Rules the cook checks** (errors when the format or this version can't write it; warnings for everything else):
 - **Cloth:** every triangle has an area and three particles (after welding), a face once (no back faces), an edge in at most two triangles, every
   particle in a triangle, and every connected piece holds a particle with pin 1. At most 65,535 particles and render vertices per cloth mesh, 255
   cloth meshes per model, 255 colliders per model (u8/u16 field widths). A model with cloth has **one LOD** and **no morph target on a cloth
-  primitive** in this version. A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
+  primitive** in this version. Shapes on the model's other parts are fine, but the cloth doesn't follow them, so a small gap at the seam is possible
+  (measured on the game's armor: 6 to 23 mm at the median). A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
 - **Chains** need a **skeleton of the mod's own** (a skeleton step or a body's model): the game's skeletons, the player's too, are moved by the
   game's animations, so none of their joints can swing; bones of your own on the player's skeleton can ([Own bones](#own-bones)). The root's parent stays animated (the anchor, joint index < 256), a chain is 2 to 8 joints
   (more would overrun the game's fixed storage), no joint swings in two chains, bones are rigid and unit scale in this version, links have a

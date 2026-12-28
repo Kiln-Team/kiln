@@ -241,6 +241,7 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `HasArmor { get; } -> bool` — The item gives armour (armor applies).
 - `HasDamage { get; } -> bool` — The item deals damage (power, speed and damage apply).
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `ItemClass { get; set; } -> Registry.RegistryItemClass` — The class the item is for.
 - `Launch { get; } -> Registry.ItemLaunch` — What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait.
 - `Levels { get; } -> Registry.ItemLevels` — The item's level range.
 - `ManaCost { get; set; } -> double` — The mana a use costs, at the next cast.
@@ -336,12 +337,15 @@ enum: None, Common, Uncommon, Rare, Epic, Legendary
 enum: ShroudRoot, ElixirWell
 
 ## Registry.LimitsEntry `1.0.0` — An entry of the limits registry.
+- `AnimatedBodies { get; set; } -> int` — Places for animated bodies in new server and display worlds.
+- `AnimatedBodyMemory { get; set; } -> int` — Target room in bytes for animated players, creatures and villagers.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `LimitsEntry.DisplayName` comes from.
 - `GiftingRange { get; set; } -> double` — How far apart two players may be for one to give the other an item, in metres.
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
 - `MaxAltars { get; set; } -> int` — The most Flame Altars the game allows at any Flame level: its altar check answers the smaller of...
 - `Registry { get; } -> string` — The registry's name.
+- `SceneViews { get; set; } -> int` — How many extra views of the world to make room for at startup on this client.
 - `UiTextureBytes { get; set; } -> int` — Memory reserved for the game's UI pictures at startup, in bytes.
 
 ## Registry.LootRulesEntry `1.0.0` — An entry of the lootRules registry.

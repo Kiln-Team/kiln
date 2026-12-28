@@ -258,6 +258,21 @@ of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.as
   (`0x1acee8`) and Level's second slot (`0x638a979a`) = availablePerks + the unclamped base (`0x1acf6b`): that is why the lab
   above saw the second slot stay. Then it adds `PideRebalanced` (`0xD0E95C4A`, a 1-byte tag, `0x1acfb4`). A level below
   the upgrades wraps (unsigned) and ends at maxLevel + upgrades.
+- **First every new item is set to at most `itemLevelCap`** (server 27410843; 2026-12-27) **[dis] [data] [rt]**: the system
+  `item_level_check` (`0x14a5f0`, over `Level` and `ItemState`) reads `BalancingTable.itemLevelCap` (+0x14, 55; through
+  `0x94cf60`, which nothing else calls), writes it to `Level_Max` of the item entity and runs the attribute's formulas (`0xad380`), and Level's cuts the
+  level to `Level_Max` (docs/re/creatures.md section 11, progression.md 2a). What a loader or a give wrote there does not
+  last: an item of an 11..11 type reads "at most 55" too. It runs for a new entity only (60 of at most 60, written in play,
+  stays; how its query says so was not read), and nothing in it asks for the holder. So a weapon found at 55 and upgraded
+  twice at the workbench is 57 of at most 57 in play and **55 after a load**: the game itself drops the two levels.
+- **Then the rule, whose level goes up by at most the perks still locked** (`0x1afe5c`) **[dis] [rt]**: both its writes run the
+  same formulas, so the new level is cut to 55 and then to the second write, availablePerks + the unclamped base. With
+  l = min(saved level, 55) and to = unlocked + clamp(l - unlocked), a load gives **l if to = l, else min(to, 55, l + available
+  - unlocked)**: a level above the range comes all the way down, one below it can stay short. Read on a server after a load:
+  40 on a 10..10 piece 10 (of at most 43); 5 on a 10..10 piece with three perks locked 8, saved so and loaded again 10; 11
+  with three of three unlocked on an 11..11 type 11 every time, where the rule alone says 14; 28 with two unlocked on 26..26
+  28; 57 and 60 with two unlocked on 1..55 55. The saved level and whatever loads make of it have the same
+  `min(unlocked + clamp(base), 55)`, which is why Kiln.Saves compares that (`InstanceGame.LevelAsLoaded`, `HighestLevel`).
 - **The upgrades count only for a type with perks** (review of this section, 2026-11-30): `unlocked` (`sil`) is zeroed at
   `0x1accbf` [`0x40b9bf`] and only set from the perk containers after `cmp dword [ItemInfo+0x658], 0; je 0x1acdfc`
   (`perkIds[0]`, `0x1acccb`..`0x1accdb` [`0x40b9cb`..`0x40b9db`]); with `perkIds[0]` empty it stays 0, so **level =
@@ -709,6 +724,41 @@ chained pieces, so a linear `.pdata` dump stops early):
 Callers of equip: `0x144aea` (the handler above), `0x41338`, `0x427fb`, `0xaeb4d`, `0xb6885`, `0xbedeb`, `0x1482bd`
 (`swap_equipment_set_actions`); of unequip: `0x144ac9`, `0xb68a5`. Not traced.
 
+**Cosmetic gliders, server 27410843 and host client 27410447 [dis].** The new item's
+`equipment.slot` is `EquipmentSlotType.Invalid` (0). Its `equipment.placedEntity` is still a wing.
+The server reads the source cell and requested slot from the player's equipment action and calls
+`EquipItem` at `0x147418` in `0x147280`. A client without Kiln goes through the same check.
+The item type comes from the server's item row at +0x104. Explicit slot 22 requires type 35 at
+`0x1b821c` (host `0x41a83c`). Quick equip and automatic equip use slot 24 or higher to ask the game
+to choose. They first call `0x949210` (host `0xeb1720`) and then run the same comparison.
+Even if both sides resolve to 0, `EquipLocationKind` at `0x1b99e0` (host `0x41bff0`) gives type 0
+no location. The check at `0x1b8247` (host `0x41a867`) refuses it with 0x11 before any move or selection.
+
+The server's automatic calls at `0xb0548` and `0xc07cb` pass 24. Calls at `0x421b0`, `0x43673`,
+`0xb826e` and `0x14ac9d` also enter `EquipItem` (`0x1b80f0`, host `0x41a710`). All direct calls
+to `SelectEquipment` (`0x1b5b70`) are inside that function or unequip (`0x1bcdf0`). Thus picking
+up the item gives no separate route to select it as a glider. This is a code reading. A live pickup,
+quick equip and a joined player's request are still to be checked.
+
+**Cloaks, server 27410843 [dis].** A cloak has type 0 too, and no vanity slot takes it: `0x949210` gives slot 0x18 for type 0
+whether the item is a vanity one or not, and the same check at `0x1b99e0` refuses it. The other way is open: unequip (`0x1bcdf0`)
+looks up the stack by the slot and asks the type only whether it is selected in place (`0x1bcf42`, kind 4), and
+`SelectEquipment` (`0x1b5b70`) with remove 1 compares no type. So an item worn as a ring whose type became 0 (its mod moved it to
+the cloak slot) still comes off, by the player or by `Items.Unequip`.
+
+**A saved ring whose type changed, server 27410843 [dis].** Join (`0x7b36c0`, call at `0x7b38cc`) goes through
+`0x72a090` and `0x729d70` to the character reader `0x72a110`. The two ring fields are optional 56-byte records at
+`+0x1cc0` and `+0x1cfc`, read at `0x72a672` and `0x72a6ac`. They own the stacks. Join copies the present records
+at `0x7b4445` and `0x7b4492`, then builds the two equipment pages (category 2, call at `0x7b464a` to `0x7bc2a0`).
+It looks up the saved item id at `0x7bc3e1`, writes item and count at `0x7bc401` and `0x7bc409` and, for an item
+that still supports an instance, calls `0x7b60b0` at `0x7bc440`. Join restores the selections at `0x7b4865`
+and `0x7b4880` (SlotSelection +0x50 and +0x58). Capture reads those selections back at `0x732851` and
+`0x732882`. Neither path makes the new-equip type comparison (`0x1b821c`, ItemInfo +0x104).
+
+So a registered item that keeps its identity can stay on the finger until taken off. A missing registry entry is
+different. The branch at `0x7bc3ec` skips building the stack, with no backpack fallback in this path. Keep the item
+registered and its instance support intact. Verify the round trip with two distinct copies on a throwaway character.
+
 **What Kiln does (kiln.items v5, `native/services/items/equip.cpp`).** Because equip and unequip read the player from the
 running program's current entity, they cannot run inside the system program `kiln_items` (no current entity there).
 kiln.items registers a second program through kiln.world, `kiln_items_equip`: an entity program (read `PlayerInput`,
@@ -837,8 +887,8 @@ function's twin in the other exe and checks a pattern's uniqueness).
   until the next load (or a refresh). Durability current and max are saved (the item's save record keeps them as values).
 - **Levels outside the type's range.** A load re-clamps `Level - unlocked` into `itemLevelRange` (section 10 **[rt]**); within a
   session nothing sets it back (`rebalance_perks_and_level` runs once per item entity). So such a level must be written again
-  after every load; item data's fingerprint uses the level as a load gives it back (Kiln.Saves, `StableFingerprint`), so the
-  record still finds its item.
+  after every load; item data's fingerprint uses `min(unlocked + clamp(base), 55)` (Kiln.Saves, `StableFingerprint`), which the
+  saved level and the loaded one share, so the record still finds its item.
 - **Lab** (2026-11-19, server 26430253, lab `dev29-eq-p7` on a read-only copy of a real world, no player;
   `mods/tests/gear-values-test`, logs `dev29/out/eq-p7/lab-boot*-kiln.log`): boot 1, 11 PASS 0 FAIL: an armour piece
   (`Armor_T2_Warrior_Tank_Chest`, levels 10..10) to level 40 with `ANY_LEVEL` (`itemLevelUi` 40 a step later; refused
@@ -1297,6 +1347,15 @@ gives, 34 PASS: an armed move's commit sent "ItemPickupEvent receiver 16 source 
 plain one none. **Not shown:** the client side of the popup (a joined player's game shows "+N" for a PickupEvent its server
 sent, as for any pickup: not seen without a client); a walk-over pickup by a bot (it does not move).
 
+**A stack thrown away (1.0.0, op kind 6) [dis].** `destroyItemStack(Result* out, tx, slot)` (server 27410843 `0x1b5a20`, client
+27410447 `0x418040`; server 26430253 `0x1b27a0`) empties the cell at once (count and item entity 0) and queues op kind 6 with
+**amount 0**. Its callers: a player's transfer with the Destroy amount, the gem forge's recycling, a few item uses, and the
+migration of old water pouches. Every other op carries its amount, so the commit alone tells what came and went, except here:
+who wants the count reads the cell before this call. Kiln's `items.contents` hooks it (before, observe only) at the first
+listener and matches the count by transaction, op number, slot and item. The append at client `0x418120` / server
+`0x1b5b00` writes kind 6 into the next op before clearing the slot. The other kinds: 0 put new, 1 take, 2 and 3 water, 4 take for a
+move, 5 put moved, 7 select equipment. Captures: `items/InventoryDestroyStack` and the kind it queues (feature `items.contents`).
+
 ## 26. The slot transfer between two slots of one owner: move, merge, swap (dev.32 lane items-slot-move; server 26430253 `f0d824be…`) **[dis]**
 
 Static reading with capstone of read-only copies of the exes (no game, server or save was run); what `Items.MoveWithin` /
@@ -1717,3 +1776,68 @@ So a stack that stays in the host's own `Inventory`, whatever a loot action was 
 
 **Trash** (`inventory_actions` `0x1a8db0`, item action type 2, call at `0x1a95e3` to `0x1a47d0`): one transaction takes the
 piece out, adds what comes out and commits, or rolls back; all before `inventory_actions` returns.
+
+## 33. What a refused slot transfer does, and the game's storage upgrade (client 27410447, server 27410843 `8fbc801b…`) **[dis] [fixture]**
+
+Addresses are the server's unless they say client.
+
+**The slot transfer** (`0x1b77d0`) and its amount form (`0x1b7bd0`) answer 12 bytes: an error byte and how many moved.
+- Mode 0 (whole) onto **another** item changes the two stacks over: the destination's stack lands in the source slot. So a swap puts
+  an item into each of the two inventories, and both have to be asked. The stack key compares both the item id and its
+  item entity (`0x1b78aa` and `0x1b78b7`), so two swords of the same kind can swap. Mode 1 (half) and 2 (one) onto another item are an error.
+- Its amount form has three calls, at `0x147db6`, `0x14aba1` and `0x1a2328`. A nonzero error sends them to rollback at
+  `0x147dfc`, `0x14abb9` and `0x1a2352`. The first skips its follow-up event too.
+- The other form's callers: the transfer request's handler (`0x1a1ac0`), equip (`0x1b80f0`), unequip (`0x1bcdf0`), to the action bar or backpack
+  (`0x1b6670`), a program not identified (`0x7cce0`), quick stack (`0x1b6ab0`) and move all (`0x1b7230`). The first five look at the
+  error byte and take the **whole transaction** back on any error; equip and unequip answer `0x11` themselves. So a refusal there has to
+  be an error. "No error, nothing moved" would let equip point its slot at an item that never left the chest.
+- Kiln hides refused stacks before quick stack and move all. If a refusal still reaches the transfer, **quick stack must
+  see an error**. On success it looks for another matching stack and a slot with room and can choose the unchanged pair
+  again (`0x1b6e32`, back edges `0x1b6ef2`, `0x1b6fd0`, `0x1b704e`). An error exits at `0x1b71b8`. The direct request
+  rolls back at `0x1a2597` and area deposit propagates the error at `0x1b6335` to rollback at `0x89dfa`. Only move all gets "nothing moved".
+  It advances the slot and page at `0x1b7557` and `0x1b7571` regardless of the count.
+- `InventoryAddItems` (`0x1b51e0`) has 23 callers; not all were followed. A cancelled recipe's refund goes into the station's own
+  inventory. No player's request was found that adds into a plain container that way.
+
+**The area deposit** (`0x1b5cf0`, client `0x418310`) reads two things of each listed container: its kind's `InventoryCraftingStock`
+byte (call `0x1b617f`, client `0x41879f`) and the entity's `DynamicInventoryCraftingStock` (call `0x1b619b`, client `0x4187bb`).
+Neither is checked for null. Kiln answers both for a placed container with a setting of its own, or neither.
+
+**The storage upgrade** is part of `inventory_actions` (`0x1a8db0`, client `0x409c70`). Its places:
+- **The request** names the container (`PlayerInput+0x10c`), the target template (+4 from there) and the recipe (+0x14). The server
+  compares neither with the container's template. The check for the edit right, `test bl,bl` at `0x1aa56e` (client `0x40b42e`), is before the
+  recipe is looked up; its way out (`0x1ab2ee`) marks the request as done, and nothing is paid. Kiln's check sets `bl` to 0 there.
+  The two buttons share a reservation by container on the server. It starts here, before the price is taken, and expires
+  on a failed payment or the next step. Otherwise a replacement could take away the entity whose stock setting was just paid for.
+- **The payment** goes into the transaction in the frame (`+0xe790`); `test dil,dil` at `0x1aa86c` (client `0x40b72c`) asks whether it did,
+  and its way out (`0x1aad4a`) rolls the transaction back. For crafting stock Kiln takes that path and substitutes a commit for
+  that rollback only. Both exits share the array cleanup at `0x1aad56` and acknowledge the input version at `0x1ab37e`.
+- **Never roll back a committed transaction.** Commit clears the context at `0x1b3bd8` and the operation count at `0x1b3bf8`.
+  Even with zero operations rollback calls CommitEvents at `0x1bb98b`. It reads the context at `0x1bbc26` and dereferences it
+  at `0x1bbc3b`. The commit returns void. Its two rollback guards are at `0x1b2af4` and `0x1b2b00` (section 3).
+- **The price** uses payment mode 2 (`0x1aa72a`). For each ingredient it takes from the bag at `0x19d1c3`, then from each
+  base inventory as needed at `0x19d21c`, in the same transaction. The removal records touched inventories (`0x1b9e33`).
+  Commit walks the whole touched list at `0x1b2ead` and calls CommitEvents at `0x1b3bca`. The player's window still needs a client check.
+- **Whose items move**. The new container gets the old one's page links. When page zero is the container itself,
+  `0x1aa9e8` through `0x1aaac4` clears that link and copies all 96 bytes of Inventory to the replacement.
+  A separate server lab on 27410843 saw both end stacks of an eight-slot chest survive the game's upgrade and a restart.
+  No later page gets a copy, so a self-link there still rules an upgrade out.
+- **The window** (client, `ui/PlayerUiUpdate` `0x2bb410`, call `0x2bdc1f`) reads `UpgradeStorage` of the opened container's template: two
+  offers of 32 bytes, a recipe GUID and a target template GUID each; a zero GUID is no offer, and no part is no button. It shows an offer when the
+  player may edit the base and knows the recipe (one of its ingredients). Kiln answers this read for the containers it has offers for.
+
+## 34. An item's class (client 27410447, server 27410843 `8fbc801b…`) **[data] [dis]**
+
+`keen::ItemInfo.itemClassAlignment` (`keen::ItemClassAlignmentType`, one byte): None 0, Warrior 1, Mage 2, Ranger 3. Kiln finds the
+field and the words through the game's reflection. A skill node's `keen::ClassType` is another type with other numbers: Warrior 0,
+Mage 1, Ranger 2, Neutral 3.
+
+- **In the data:** set on most armour sets and rings, on most shields, on arrows (Ranger) and on most spells (Mage). None on every
+  vanity piece, glider and weapon, on some shields and on some armour sets.
+- **Readers, client:** three functions, each through a pointer to the ItemInfo at every use; no copy at load was seen. One is the
+  filter of item lists (a class mask; an item with None always passes). Two pick an entry for the screen by category and class;
+  whether that is an icon, a label or a colour was not read. All three look at the class of equipment and ammunition only.
+- **Readers, server:** none found. That is a search for one-byte reads beside other ItemInfo fields, not a proof.
+  `keen::LootModifierClassAlignment` is another type.
+- **The registry** writes `items.itemClass` into the loaded ItemInfo, as it does `items.rarity`. Not seen in a game: that a list on
+  the screen shows a changed class at once.

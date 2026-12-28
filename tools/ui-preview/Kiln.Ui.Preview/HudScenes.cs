@@ -6,7 +6,6 @@
 // panels at 1920x1080; the lease is an in-memory one that moves them the way the real one's draft would. The gamepad is not
 // simulated by the preview: the controller scenes show the controller's glyphs and the selection a D-pad press would make. Not
 // scored. Output: $KILN_OUT/preview/shell/<scene>.png.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln.UiPreview;
 
@@ -75,6 +74,12 @@ internal static unsafe class HudScenes
         /// <summary>The page's player bars: the row chosen ("bar:mana"), and what the scene did there.</summary>
         public string? Row { get; init; }
         public int Slot { get; init; } = -2;
+        /// <summary>What the colour picker's code box holds after the player left it (a text that is no colour is marked).</summary>
+        public string? Code { get; init; }
+        /// <summary>The box's letter board is up, as a controller opens it.</summary>
+        public bool CodeBoard { get; init; }
+        /// <summary>The box's texts in German (runtime/locales has them in English only so far).</summary>
+        public bool CodeGerman { get; init; }
         public bool Draft { get; init; }
         public bool BarsOff { get; init; }
         public bool PanelOff { get; init; }
@@ -231,6 +236,25 @@ internal static unsafe class HudScenes
             if (s.Draft)
                 page.BarsEditor.Edit(l => BarsOps.MoveInOrder(BarsOps.Move(l, HudBar.Mana, 40, -10), HudBar.Stamina, -1));
             r.Settle(3);
+            if (s.CodeGerman) German(r);
+            if (s.Code is not null || s.CodeBoard)
+            {
+                var box = UiColorMath.StateOf("", "hudbars." + row["bar:".Length..] + "." + s.Slot).Code;
+                r.Owned.Add(new Undo(() =>
+                {
+                    box.Board?.Close();
+                    box.Board = null;
+                    box.Forget();
+                }));
+                if (s.Code is { } code)
+                {
+                    var color = default(Color);
+                    (box.Text, box.Edited) = (code, true);
+                    box.Finish(ref color, true);
+                }
+                if (s.CodeBoard) (box.Board = new UiLetterBoard(UiColorCode.MaxBytes)).Open(box.Text);
+                r.Settle(3);
+            }
             if (s.Esc)
             {
                 // what Esc does with unsaved bars (the shell's Back key is not simulated here); never answered: the next scene starts with no question up
@@ -247,6 +271,179 @@ internal static unsafe class HudScenes
         }
         Plates.Mouse(-1000, -1000, 0);
         r.Settle(2);
+    }
+
+    // ---- the player's layouts ----
+
+    /// <summary>What a layouts scene shows.</summary>
+    internal enum Lay
+    {
+        /// <summary>No layout saved yet.</summary>
+        None,
+        /// <summary>Three saved, the first chosen and used last.</summary>
+        Three,
+        /// <summary>A pasted code, shown before anything is saved.</summary>
+        Pasted,
+        /// <summary>A text that is no whole code was pasted.</summary>
+        BadCode,
+    }
+
+    private static UiLayoutData SampleLayout(string name, int panels, bool hides, int windows = 0, bool missing = false)
+    {
+        var pieces = new Dictionary<HudPanelKey, LayoutPiece?>();
+        foreach (var k in UiLayoutCode.Known) pieces[k] = null;
+        HudPanelKey part(GameHudPart p) => new("@kiln", GameHudPartsPlan.Id(p));
+        pieces[part(GameHudPart.Vitals)] = new LayoutPiece(new(HudAnchor.TopLeft, 700, -40, 1.25f), 0.5f);
+        if (hides) pieces[part(GameHudPart.Compass)] = pieces[part(GameHudPart.Shroud)] = new LayoutPiece(new(HudAnchor.TopLeft, 0, 0, 1, true));
+        (string Mod, string Id)[] own = [("flame-altars", "altar-timer"), ("hearth-and-home", "hearth-note"), ("lantern-keeper", "lamps")];
+        for (var i = 0; i < panels; i++) pieces[new(own[i].Mod, own[i].Id)] = new LayoutPiece(new(HudAnchor.BottomRight, -40, -60 * i, 1));
+        if (missing) pieces[new("damage-meter", "meter")] = new LayoutPiece(new(HudAnchor.TopRight, -40, 200));
+        var all = new Dictionary<(string Mod, bool Window, string Id), UiPlacements.Entry?>();
+        for (var i = 0; i < windows; i++) all[(own[i % 3].Mod, true, "window-" + i)] = new UiPlacements.Entry(0.2f + 0.1f * i, 0.5f, 420, 360);
+        return new UiLayoutData { Name = name, Width = 1920, Pieces = pieces, Windows = all };
+    }
+
+    public static void Layouts(PlateRun r, Lay what)
+    {
+        var (root, here, paste) = (KilnPaths.Root, UiLayouts.IsHere, PageHud.PasteText);
+        var folder = Directory.CreateTempSubdirectory("kiln-preview-layouts-").FullName;
+        var config = KilnPaths.Config;
+        KilnPaths.Root = folder;
+        KilnPaths.Config = Path.Combine(folder, "config");
+        UiLayouts.ResetForTests();
+        UiLayoutStore.Debounce = TimeSpan.FromHours(1);
+        UiLayouts.IsHere = mod => mod != "damage-meter";
+        r.Owned.Add(new Undo(() =>
+        {
+            UiLayouts.ResetForTests();
+            KilnPaths.Root = root;
+            KilnPaths.Config = config;
+            (UiLayouts.IsHere, PageHud.PasteText) = (here, paste);
+            Directory.Delete(folder, true);
+        }));
+        if (what != Lay.None)
+        {
+            UiLayoutStore.Put(SampleLayout("Building", 2, hides: true, windows: 4));
+            UiLayoutStore.Put(SampleLayout("Raid night", 3, hides: false, windows: 2));
+            UiLayoutStore.Put(SampleLayout("Screenshots", 0, hides: true));
+            UiLayoutUndo.Set("Building", SampleLayout("Building", 0, hides: false));
+        }
+        Page(r, new() { Edited = what != Lay.None });
+        var page = (PageHud)KilnShell.PageFor(ShellSection.Hud);
+        r.Owned.Add(new Undo(() => page.StartLayouts(null)));
+        var code = UiLayoutCode.Write(SampleLayout("Healer", 2, hides: true, windows: 3, missing: true))!;
+        page.StartLayouts(what == Lay.Three ? PageHud.LayoutKey("Building") : PageHud.LayoutNowKey,
+            what switch { Lay.Pasted => code, Lay.BadCode => code[..^20], _ => null });
+        r.Settle(3);
+    }
+
+    // The HUD as the made-up game and mods draw it, before (false) or after a layout is called up: the real placement code
+    // (HudLayout.Plan) puts each piece where the layout says.
+    public static void LayoutUsed(PlateRun r, bool after)
+    {
+        var vitals = new HudPanelLayout(HudAnchor.TopLeft, 745, -160, 1.25f);
+        var places = new Dictionary<string, HudPanelLayout>
+        {
+            ["game-vitals"] = vitals, ["game-buffs"] = new(HudAnchor.TopLeft, 0, 0), ["game-hotbar"] = new(HudAnchor.TopLeft, -540, 0),
+            ["game-compass"] = Home with { Hidden = true }, ["game-shroud"] = Home with { Hidden = true },
+            ["game-chat"] = new(HudAnchor.TopLeft, 0, -270),
+            ["altar-timer"] = new(HudAnchor.BottomRight, -40, -220), ["hearth-note"] = new(HudAnchor.BottomRight, -40, -290), ["lamps"] = new(HudAnchor.BottomRight, -40, -344),
+        };
+        r.Menu = false;
+        Plates.MenuStatus(false);
+        Action<UiDraw> draw = ui =>
+        {
+            ui.DrawRect(UiLayer.Background, 0, 0, ui.Width, ui.Height, Color.FromRgba(0x2b3a3fff));
+            ui.DrawRect(UiLayer.Background, 0, ui.Height * 0.62f, ui.Width, ui.Height, Color.FromRgba(0x3a4a34ff));
+            var view = new UiViewport(ui.Width, ui.Height, ui.Height / 1080);
+            var width = ui.Width / ui.Height * 1080;
+            var inputs = new List<GameHudPartsPlan.Input>();
+            // made on 1920x1080 and called up on this screen, as UiLayouts.Use does it
+            var used = new UiLayoutData
+            {
+                Name = "Building", Width = 1920,
+                Pieces = places.ToDictionary(p => new HudPanelKey("@", p.Key), p => (LayoutPiece?)new LayoutPiece(p.Value,
+                    p.Key switch { "game-vitals" => 0.5f, "game-hotbar" => -0.5f, _ => 0 })),
+            }.For(width);
+            foreach (var i in World(false, false, false))
+            {
+                if (i.Why != HudNoRect.None) continue;
+                var layout = after && used.Pieces.TryGetValue(new("@", i.Id), out var l) ? l?.Layout : null;
+                if (i.Part is { } part)
+                {
+                    // the game keeps its parts to their side of the screen
+                    var side = GameHudPartsPlan.Pivot(i.Home.X + i.Home.Width / 2, 1920);
+                    var game = i.Home with { X = i.Home.X + (width - 1920) * side };
+                    var options = GameHudPartsPlan.Options(part, game, true);
+                    inputs.Add(new(part, game, layout ?? HudLayout.Default(options), options));
+                    continue;
+                }
+                var o = new HudPanelOptions { Title = i.Title, Width = i.Home.Width, Height = i.Home.Height, Anchor = HudAnchor.TopLeft,
+                    OffsetX = i.Home.X * width / 1920, OffsetY = i.Home.Y, Units = HudPanelUnits.Canvas1080 };
+                if (layout?.Hidden == true) continue;
+                Box(ui, HudLayout.Plan(o, layout ?? HudLayout.Default(o), view).Rect, HudNames.Of(i.Entry()));
+            }
+            var u = ui.Height / 1080;
+            foreach (var p in GameHudPartsPlan.Plan(inputs, width, 1080))
+            {
+                if (p is not { } plan || inputs.First(x => x.Part == plan.Part).Layout.Hidden) continue;
+                var q = plan.Screen;
+                Box(ui, new UiRect(q.X * u, q.Y * u, q.Width * u, q.Height * u), HudNames.Part(plan.Part));
+            }
+        };
+        Ui.Frame += draw;
+        r.Owned.Add(new Undo(() =>
+        {
+            Ui.Frame -= draw;
+            Plates.MenuStatus(true);
+        }));
+        r.Settle(3);
+
+        static void Box(UiDraw ui, UiRect q, string name)
+        {
+            ui.DrawRect(UiLayer.Background, q.X, q.Y, q.X + q.Width, q.Y + q.Height, Color.FromRgba(0x101418c8), 6);
+            ui.DrawText(UiLayer.Background, q.X + 10, q.Y + 8, name, Color.FromRgba(0xe8dcc0ff));
+        }
+    }
+
+    // Kiln in German, with a German text for the code box: a longer language has to fit too.
+    private static void German(PlateRun r)
+    {
+        var (look, locales) = (PlayerLook.Current, KilnText.Directory);
+        var dir = System.IO.Directory.CreateTempSubdirectory("kiln-preview-de").FullName;
+        var texts = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(PlatesSettings.RuntimeLocales()!, "de.json")))!;
+        texts["colorcode"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["wrong_alpha"] = "Das ist keine Farbangabe. Bitte so schreiben: #1E90FF, #1E90FF80 oder 30, 144, 255.",
+        };
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "de.json"), texts.ToJsonString());
+        KilnText.Directory = dir;
+        PlayerLook.Use(look with { Language = "de" });
+        r.Owned.Add(new Undo(() =>
+        {
+            KilnText.Directory = locales;
+            PlayerLook.Use(look);
+            System.IO.Directory.Delete(dir, true);
+        }));
+        r.Settle(3);
+    }
+
+    /// <summary>A mod's own window with a colour picker, one with an alpha and one without.</summary>
+    public static void ModPicker(PlateRun r)
+    {
+        var (glow, cloak) = (new Color(30, 144, 255, 128), new Color(176, 32, 32));
+        var window = new UiWindow("Cloak colour", ui =>
+        {
+            ui.Text("Glow");
+            ui.ColorPickerWithAlpha("glow", ref glow);
+            ui.Text("Cloak");
+            ui.ColorPicker("cloak", ref cloak, [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)]);
+        }, new UiWindowOptions { Position = (0.5f, 0.5f), Width = 420, Height = 900 }, null);
+        r.Owned.Add(window);
+        void Draw(UiDraw ui) => UiEngine.DrawWindow(ui, window);
+        Ui.Frame += Draw;
+        r.Owned.Add(new Undo(() => Ui.Frame -= Draw));
+        r.Settle();
     }
 
     // ---- Kiln's settings: the row that opens the HUD page ----

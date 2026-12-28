@@ -1297,7 +1297,7 @@ void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, 
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
-                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink};
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink, &store_on_windy_model};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }
@@ -1320,6 +1320,7 @@ void KILN_CALL on_ready(void*) {
     const bool boot_profile = kiln::boot::collect(g_api, g_self, "assets", &prepare_boot, nullptr);
     // The resource system may already be up (services load after the game's early init on the client); try to bind.
     if (uintptr_t S = g_S.load()) on_resource_system_ready(S);
+    store_graphs_tell();  // graphs put before kiln.build was there
     // Load every mod's assets.json now, before the UI builds, so boot-time icons are served from the first frame. A boot
     // profile (chapter 08) loads them in kiln.boot's prepare instead, after OnBoot, still before the game's entry point.
     if (boot_profile)

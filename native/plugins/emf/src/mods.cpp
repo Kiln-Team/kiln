@@ -1100,6 +1100,17 @@ const emf::lua::StartMarkApi g_script_mark_api{sizeof(emf::lua::StartMarkApi), 1
 
 const void* script_start_mark_api() { return &g_script_mark_api; }
 
+// Remember the Lua host's save table. Only install_ticks knows whether world stops will reach it.
+static void bind_lua_saves(HMODULE dll) {
+    using Get = const emf::lua::SavesApi* (*)();
+    const auto get = reinterpret_cast<Get>(GetProcAddress(dll, "kiln_emf_saves_v1"));
+    const auto* saves = get ? get() : nullptr;
+    if (!saves || saves->size < sizeof(*saves) || saves->version != 1 || !saves->self ||
+        !saves->start || !saves->flush || !saves->stop)
+        return;
+    lua_saves.store(saves, std::memory_order_release);
+}
+
 void load_mods(const EmfApi* table) {
     lua_libraries.store(nullptr, std::memory_order_release);
     std::vector<Mod*> order;
@@ -1184,6 +1195,7 @@ void load_mods(const EmfApi* table) {
             m->reason = "emf_mod_load returned false";
         } else {
             m->status = EMF_MOD_LOADED;
+            if (m->id == bundled_lua::id) bind_lua_saves(h);  // the bundled Lua host, or a separate copy of it
             if (m == bundled) {
                 using Get = const emf::lua::LibraryApi* (*)();
                 if (auto get = reinterpret_cast<Get>(GetProcAddress(h, "kiln_emf_libraries_v1"))) {
@@ -1203,7 +1215,8 @@ void load_mods(const EmfApi* table) {
     for (const auto& up : g_mods) {
         Mod* m = up.get();
         if (m->status == EMF_MOD_DISABLED)
-            mod_logf(m, KILN_LOG_INFO, "%s %s: switched off (%s)", m->id.c_str(), m->version.c_str(), m->reason.c_str());
+            mod_logf(m, KILN_LOG_INFO, "%s %s: %s", m->id.c_str(), m->version.c_str(),
+                     mod_switch::disabled_summary(m->reason).c_str());
         else if (m->status == EMF_MOD_REJECTED)
             mod_logf(m, KILN_LOG_WARN, "%s %s: not loaded: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
         else if (m->status == EMF_MOD_SCRIPT)

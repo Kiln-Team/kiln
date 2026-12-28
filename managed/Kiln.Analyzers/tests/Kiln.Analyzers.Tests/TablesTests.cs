@@ -162,6 +162,7 @@ public sealed class TablesTests
         ["P:Kiln.Audio.GameSoundsAvailable"] = "kiln.audio's game-sound report asked once (its own answer: the game's sound calls found), no row lookup",
         // 0.2.0-dev.32.38's HUD arrangement: Register hands back an inert handle when the overlay is off, nothing throws
         ["P:Kiln.Hud.Available"] = "a client check and the overlay's own state (UiNative.Available, UiEngine.HudReady, no drawing-off reason), no row lookup",
+        ["P:Kiln.Ui.Layouts.Available"] = "a client check and Hud.Available, no capability lookup",
         // impact-pool-116: the members carry impact.pool / impact.end; Available asks the pool itself (a server world running)
         ["P:Kiln.Abilities.Impacts.Available"] = "a native status read (kiln.abilities' impact_pool answers on the tick thread), no row lookup",
         // 0.2.0-dev.33.3's: each reads its native service's own status (the capability row is made from the same read), not the row
@@ -183,6 +184,9 @@ public sealed class TablesTests
         ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
         // boot resource copies (since mod API 0.2.80 (0.2.0-dev.33.37)): checks the native kiln.resource_copies service table directly (or a test stub), no row lookup
         ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
+        // 1.0.0's containers that take only some items: the calls answer with a ContainerChange and never throw
+        ["P:Kiln.GameFurniture.Available"] = "the answer of Offers.Available: its code asks no row the scan can show",
+        ["P:Kiln.Containers.FiltersAvailable"] = "kiln.items' filter entries asked directly (ContainerRules.FiltersAvailable: why they are off, or null), no row lookup",
     };
 
     [Fact]

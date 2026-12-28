@@ -156,7 +156,7 @@ public readonly record struct StorageFilter
     /// <summary>The native form: categories, flags and the sorted id list (a <see cref="Where"/> evaluated over
     /// <paramref name="catalog"/>, within the explicit items and categories when there are some).</summary>
     /// <exception cref="ArgumentException">The list would hold more than 1024 items, or no item at all.</exception>
-    internal (uint Categories, uint Flags, uint[] Ids) Compile(IReadOnlyList<ItemInfo> catalog)
+    internal (uint Categories, uint Flags, uint[] Ids) Compile(IReadOnlyList<ItemInfo> catalog, bool allowNoMatches = false)
     {
         var flags = (_ammo.HasFlag(AmmoKinds.Arrow) ? StorageNative.FilterAmmoArrow : 0u) |
                     (_ammo.HasFlag(AmmoKinds.Spell) ? StorageNative.FilterAmmoSpell : 0u) |
@@ -173,6 +173,8 @@ public readonly record struct StorageFilter
                                          (categories == 0 || (categories & (1u << (int)i.Category)) != 0) &&
                                          (!noPide || !i.IsGear) && picks.All(p => p(i)))
                              .Select(i => i.Id.Value).Distinct().Order()];
+            // A shared slot can outlive its last item. An empty native list admits everything. Only None admits nothing.
+            if (ids.Length == 0 && allowNoMatches) ids = [ItemId.None.Value];
             if (ids.Length == 0) throw new ArgumentException("the filter's Where takes no item of the catalog");
         }
         if (ids.Length > StorageNative.MaxFilterIds)
@@ -201,7 +203,8 @@ public enum PlayerStorageState
     /// <summary>The player has no such storage (no registration, nothing parked; or no such player).</summary>
     None = 0,
     /// <summary>Registered; the player's storages are not restored yet (the join is in progress, or the server cannot save
-    /// storages here, so none is built).</summary>
+    /// storages here, so none is built). A character that was never saved stays in this state until the first world save
+    /// after it joins: treat it as "try again shortly", not as an empty storage.</summary>
     Waiting = 1,
     /// <summary>Restored: the storage's inventory exists and takes items.</summary>
     Ready = 2,

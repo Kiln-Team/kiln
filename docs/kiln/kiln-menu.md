@@ -249,6 +249,10 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   it and says so. While a new key is asked about, choosing a row keeps the old key and goes there. A key that can't be
   changed (a locked setting of an EMF mod) has a plain cap and says why. More rows than fit scroll. With a keyboard or a
   controller, **Right** from a row's last cell goes to the first of these rows, **Down** on to the buttons, **Left** back.
+- **ShroudForge's own window** (since 0.2.0-dev.33.42): while ShroudForge's window runs beside the game, the key that opens it is a
+  row in the **ShroudForge** group and clashes like any other. ShroudForge reads the keyboard itself, so its key and a mod's action on
+  the same key both act on one press. That row is only shown: its key is set in ShroudForge's own window (**Compatibility >
+  Hotkeys**), which Kiln reads when the game starts. The mod's key can be changed here. Not yet seen in a real game.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
 - **Sort** (since 0.2.0-dev.33.18): the selector beside the search orders the groups with the Mods page's choices: **Name**
   (the list starts in it), **Load order**, **Author** or the day a mod was **added**, each both ways. Kiln's group stays
@@ -275,6 +279,8 @@ mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at
 their state (*Moved*, *Scaled x1.25*, and a **Hidden** badge); untouched ones show *As it belongs* in the side panel. A part the
 game has not shown yet (such as the boss bar) is greyed with the reason.
 
+- **Layouts**, at the top of the list, keeps where your windows and HUD pieces are under a name: **Save layout**, **Use**, **Undo**,
+  and **Copy** and **Paste** to share one as a short text ([your layouts](ui.md#your-layouts-since-10)).
 - **Hide** / **Show** (**H**, or **X** / Square on a controller) and **Reset** work on the chosen row and apply at once. **Reset
   all** puts every entry back where it belongs. They need no screen of their own, so they work in the pause menu too.
 - **Arrange on screen** (**A**, or **Y** / Triangle) closes the menu and opens the arrange mode over your game (below). It
@@ -336,11 +342,14 @@ the mod sync (content and synced settings), and the server's warnings and mods. 
 the windows the server offers you (pick one to open it), and two switches, **Server windows** (every server) and **On
 this server**. A server can never open one by itself.
 
+In a world you play offline, the game's pause menu stops the world, and a server window cannot load while it does: the
+window says so. Close the pause menu and open Kiln's menu with its key (**Insert** unless you changed it) instead.
+
 ### Commands (in a world)
 
 Since Kiln 0.2.0-dev.32.4, while you are in a world, **Commands** follows Server: the chat commands the server
 lets you use, of Kiln and its mods (other loaders' commands are not listed), with how each is typed. The command browser
-is by bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44).
+is by bisdat ([pull request 169](https://github.com/Kiln-Team/kiln/pull/169), idea #44).
 
 - **Search** names, aliases, descriptions and mod names as you type (**Ctrl+F** or **Y** jumps to the box); the selector
   beside it shows all commands or one mod's, with their counts.

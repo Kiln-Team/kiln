@@ -59,7 +59,7 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   - **Always shows** (the player must act, or it says what is wrong): the toast for mods that did not start (and a package's
     refusal); a server's refusal of this client; the do-not-save warning of a kiln-sfi start (the banner, and the line at the
     bottom of the main menu); the toast that the pause menu's scrolling was turned off after a crash; a ShroudForge mod's refused
-    change in a joined world. The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
+    change in a joined world; the toast that ShroudForge's key also does something else (`shroudforge.md` "Shortcut"). The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
     install, the prompt for a game build Kiln has not checked, the crash guard's and the overlay's reasons.
   - **The entry's precedence.** It shows only while the player's setting is on **and** no mod hid it: the player's off always
     hides it, and `KilnEntryVisible = true` never shows an entry the player hid (it only takes back your own hide, never another
@@ -637,7 +637,8 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another
   tab. An addition taken before the game's UI is up and not possible when the menu rebuilds is said once in kiln.log then,
   under your mod's name, and is not shown. `Ui.Crafting.Describe()` lists Kiln's additions as JSON.
-- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
+- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them by the title (since 1.0 the spot is
+  kept for good, under your mod's id and the panel's title or `CraftingPanelOptions.PlacementId`);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.
 - **Keyboard and controller in a panel** (since 0.2.0-dev.32.24): `Ui.Crafting.FocusPanel(panel)`
@@ -667,6 +668,9 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   reads as the station's; not yet seen in a game for a factory: **it may be 0 or another station's**, so do not key a factory
   panel on it alone), and `Station` the station's entity (the entity the game's screen is about, read every frame; the game's
   replicated ids are the server's, so a mod sends it to its server half, which checks the player is near it before acting).
+  At a **Gem Forge's own screen** (since 1.0) a panel shows with `AtGemForge = true`: its `CraftingScreen` has `IsGemForge`
+  true and `Station` the forge, `Recipe` 0. `Ui.Crafting.Current` and `GameScreen.Crafting` stay as they were there (no
+  crafting menu is open). [An action of your own at the forge](services/stations.md#an-action-of-your-own-at-the-forge).
   `When = c => c.IsFactory` picks those screens among the ones a panel shows on. `Station` is `EntityId.None` on a bench's
   menu, and on a build where the constant `ui/play.target` does not resolve (kiln.log says so once; the panel still shows).
 
@@ -1277,7 +1281,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     for a hold behaviour of your own; false on a Kiln without kiln.ui.blocks;
   - free drawing: `DrawText`, `DrawRect`, `MeasureText`;
   - a colour picker (since 0.2.0-dev.32.35): `ColorPicker(id, ref color, swatches, size)`, a square and a hue bar to
-    point at, no text field (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
+    point at, and since 0.2.0-dev.33.42 a box for the colour's code (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
   - the mouse (since 0.2.0-dev.30.3): `Pointer`, `ButtonHeld(UiMouseButton)`, `DragSource(kind, payload)` /
     `DropTarget(kind)` (see "The pointer, held buttons and drag and drop" below);
   - frame info: `Width`/`Height`/`Scale`/`DeltaSeconds`/`MenuOpen`/`Capturing`.
@@ -1419,7 +1423,7 @@ if (ui.DropTarget("stack") is { } slot) Client.Post(() => MoveToChest(int.Parse(
 
 ### A colour picker (since 0.2.0-dev.32.35)
 A picker the player points at: a square for saturation (left to right) and brightness (top to bottom), a bar beside it for
-the hue, and an optional row of swatches under them. There is no text or hex field.
+the hue, a box for the colour's code (since 0.2.0-dev.33.42), and an optional row of swatches under them.
 ```csharp
 private Color _cloak = new(176, 32, 32);
 private static readonly Color[] Dyes = [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)];
@@ -1443,7 +1447,28 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
   on the square or the bar do not move the pick (only a mouse press picks under the pointer). A mouse drag in
   progress wins over the keys. The D-pad needs the next release's kiln-ui.dll (`UiKey.GamepadDpadUp`, `Down`, `Left`,
   `Right`); on an older one only the keyboard moves the pick, and the swatches work as before.
-- The picker never changes the alpha (`Color.A`); a swatch gives its red, green and blue.
+- **The box for the colour's code (since 0.2.0-dev.33.42).** Every picker has it, with nothing to change in your mod. It shows the
+  colour as `#1E90FF` and takes, typed or pasted, `#1E90FF`, `1E90FF`, `#19F` (short for `#1199FF`) and `30, 144, 255`,
+  in capitals or not. A click into it marks the whole text, so a pasted code takes its place.
+  - Six digits count at once. A short code or three numbers count when the player presses Enter or leaves the box.
+  - A text that is no colour changes nothing: `ColorPicker` returns false and `color` stays. The box gets a red frame and
+    a line under it that says how to write one, until the player corrects it or picks another colour. An emptied box goes
+    back to the colour.
+  - With a controller, A on the box opens the [letter board](modding/game-look-ui.md#the-letter-board) in the
+    picker's place. It has no `#`, which the box does not need. Done takes the code, B leaves it as it was.
+- `ColorPicker` never changes the alpha (`Color.A`); a swatch gives its red, green and blue, and so does the box.
+- **`ColorPickerWithAlpha(id, ref color, swatches = default, size = 0)` (since 0.2.0-dev.33.42)** is the same picker for a colour that
+  may be see-through: its box also shows and takes the alpha, as two more digits (`#1E90FF80`), one more in the short form
+  (`#19F8`) or a fourth number (`30, 144, 255, 128`). A code without an alpha keeps the one the colour has, and so do the
+  square, the bar and the swatches.
+  ```csharp
+  private Color _glow = new(30, 144, 255, 128);
+
+  public override void OnLoad() => Ui.Window("Glow", ui =>
+  {
+      if (ui.ColorPickerWithAlpha("glow", ref _glow)) Log.Info($"The glow is {_glow} now");
+  });
+  ```
 - Drawn with the same `id` every frame, it keeps the hue of a pick that ends on grey or black, which the colour alone no
   longer holds.
 - On a kiln.ui without the layout calls (`HasLayout` false, an older Kiln) it draws a short greyed note and returns false.
@@ -1923,7 +1948,7 @@ out). See [shared lines and saved layouts](#shared-lines-and-saved-layouts) for 
 Details: [modding/game-look-ui.md](modding/game-look-ui.md#toasts-server-notices-and-hud-lines).
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
-named (else its reason) for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is
+named (else its reason; a mod that is installed but off after errors under its own line, with "restart the game") for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is
 back at its main menu (`ui: refusal shown` in kiln.log). Mods don't need to handle `Network.Rejected` for that.
 
 ## Key bindings
@@ -2586,7 +2611,7 @@ rather than for the handle.
 
 **Where new APIs come from.** Hooks and call sites a mod author has found in the game (as XHL has for his native mods) are
 welcome as proposals for Kiln's general API, so that every mod can use them: a GitHub issue on
-[frostdev-ops/kiln](https://github.com/frostdev-ops/kiln/issues) naming the game function or data, how to find it (a
+[Kiln-Team/kiln](https://github.com/Kiln-Team/kiln/issues) naming the game function or data, how to find it (a
 pattern or the code around it), and what a mod would do with it. Kiln adds such a site as a sigdb feature with its own
 capability row ([services/caps.md](services/caps.md)), then a typed event or service member in the Kiln.* assembly it
 belongs to (a UI site in Kiln.Ui, a gameplay site in Kiln.Gameplay, and so on). Until then a mod reaches a site
@@ -2671,7 +2696,8 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
   `kiln/data/kiln-ui/server-windows.json`); off, this game does not answer the server's windows at all. A page with a masked
   field always shows "Never type your Steam, Discord or game password here". Closing the menu or picking another section
   closes the window, and nothing it showed or that was typed stays. Tab and LB / RB do not switch sections while a field
-  there has the keyboard.
+  there has the keyboard. In the pause menu of a world hosted offline a window cannot fill (the world stands still): it says so, with
+  the key that opens it from the running game ([server windows](services/server-ui.md#while-the-game-is-paused)).
 
 Where the list comes from (`ModCatalog.cs`, internal; usable on a dedicated server, which has no menu):
 `Mods.All` for Kiln mods; `<game>/kiln/state/` for the rest: `boot.json` (chain DLLs, Kiln plugins, the profile in use),
@@ -3161,7 +3187,7 @@ being made is a tool's (the game can only ask once its `vkCreateDevice` returned
 afterwards; Kiln does not draw on a tool's queue, whatever its family. Until 0.2.0-dev.29.18 Kiln did not know such a
 queue and drew for the game's first queue family: its submit (and ImGui's texture upload before it) went to a queue of
 another family. In the player's report it failed with `VK_ERROR_UNKNOWN` and the game died right after (inbox 80; the
-most likely cause, not yet confirmed on his PC). Now kiln.log says how many queues a tool handed out when the device is
+most likely cause, not yet confirmed on that PC). Now kiln.log says how many queues a tool handed out when the device is
 made, Kiln draws nothing on them, and says so (since 0.2.0-dev.33.4 with the tool's name and what to do, and not offering
 the "draw it anyway" switch, which cannot draw there; [OptiScaler and frame generation](#optiscaler-and-frame-generation)):
 the Mods entry reads "Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini
@@ -3388,8 +3414,9 @@ builds come from; not yet seen on a PC with OptiScaler):
 
 With `OverlayMenu=false` and no frame generation OptiScaler makes none of the device, present or window patches, so
 Kiln's overlay works as it does without OptiScaler. Its upscaling still works; set it up in OptiScaler.ini instead of
-its menu. Under Wine/Proton, avoid naming OptiScaler `dbghelp.dll` (it blocks Kiln's .NET host with `0x8007013d` —
-prefer `dxgi.dll` with `WINEDLLOVERRIDES="dxgi=n,b"`). When forcing `ui.overlay="on"` while OptiScaler's menu is active
+its menu. Under Wine or Proton, a `dbghelp.dll` in the game folder can lack functions needed to start .NET.
+Kiln should supply those missing functions. If C# mods still fail to load with `0x8007013d`, update Kiln and check
+the `clr` lines in `kiln.log`. When forcing `ui.overlay="on"` while OptiScaler's menu is active
 and both default to `Insert`, rebind one menu key (for example `ShortcutKey=0x24` for Home in OptiScaler.ini, or Kiln's
 Keys tab) or turn one overlay off.
 
@@ -4240,7 +4267,7 @@ every second from the game's UI tick; when Kiln.Ui stops it gives up the claim a
 Seen in a game on client 27234833 (single player): the lines of four EMF mods in the bottom left, bottom right and top right boxes, and nothing drawn at kiln-emf's old places. Not seen: the hand-back to kiln-emf's own drawing when Kiln.Ui stops, and the order when a line comes or goes.
 The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
 Native panel authors can use
-`kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
+`kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/Kiln-Team/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
 Call `register_panel`, declare content with `set_visible` and unregister with `release`. Request frames through
 `kiln.render.acquire_frames` as usual. Call `read` inside the owner's `kiln.ui.subscribe_frame` callback.
 Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
@@ -4422,9 +4449,9 @@ their own in the page's list, **Player bars**, after the game's parts, and the s
 down, in UI units of the 1080 canvas the panels use; Shift steps ten, Ctrl a hundred), hide it, move it up or down in the order of the
 three (the others close up around it), and set five colours: the fill, the empty part, the bright end of the fill, the part just lost
 and the part just gained. A colour opens the same colour picker mods have (`UiDraw.ColorPicker`: preset swatches and a saturation and
-value square beside a hue bar, reached with the mouse, the arrow keys or the controller; no text field). **Game default** clears the
-colour (Kiln does not read the game's colours, so the row says "The game's own" instead of showing it). A picked colour never sets an
-alpha. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
+value square beside a hue bar, reached with the mouse, the arrow keys or the controller, and a box for the colour's code). **Game default** clears the
+colour (Kiln does not read the game's colours, so the row says "The game's own" instead of showing it). A picked colour
+keeps the bar's alpha; only a code with one (`#1E90FF80`) sets it. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
 bottom of the food icons. **Reset bar** and **Reset all bars** stage the game's own look.
 
 **Dragging the bars in the arrange mode.** The pause menu draws no HUD, so the steppers move a bar blind. In the arrange mode (the
@@ -4498,6 +4525,110 @@ following the pointer, nudged with the arrow keys, saved by **Apply** and put ba
 bar (the test character shows stamina as a ring), a controller on the page, in the picker and in the arrange mode, other
 resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
 through the debug bridge), and the unavailable states on an older core or game build.
+
+## Your layouts (since 1.0)
+
+Moved your windows and your HUD the way you like them? Save that as a layout, call it up again with one click, and share it with
+a friend as a short text. In a world: **Kiln's menu > HUD > Layouts**, at the top of the list.
+
+- **Save layout** keeps what is on your screen now under a name. **Use** puts it back, all of it at once and without a restart.
+  **Undo** brings back what you had before that click, also after you closed the game.
+- **Copy** puts the layout on your clipboard as a text that starts with `KILNUI1:`. Send it to a friend. It is about 800
+  characters for 40 windows and HUD pieces, so it fits into one Discord message (2,000 characters).
+- **Paste** reads such a text from your clipboard, also with other words around it. First you see what is in it: its name, how
+  many windows and HUD pieces it places, which HUD pieces it hides, and what belongs to mods you don't have. **Save layout** keeps
+  it. Nothing on your screen changes until you click **Use**.
+- **Save over**, **Rename** and **Remove** are there for each saved layout. Remove takes only the saved layout away: your screen
+  stays as it is.
+
+**What a layout holds:** where your windows and mods' screens are and how big they are, where the pieces of the HUD are, how big
+they are and which ones are hidden, and the place and order of the health, mana and stamina bars. **What it doesn't hold:**
+colours, text size, the look of windows, keys and see-through settings. They stay as you have them.
+
+- What a layout doesn't name stays where it is: a window you never moved, or a mod you installed after you saved it. The game's
+  HUD pieces are always named, so one that was at its own place goes back there.
+- A window its mod fixed in place stays fixed.
+- Places of mods you don't have are kept. They count once you install the mod.
+- Your friend's screen may have another size. Mods' HUD panels keep to the corner, edge or middle they are nearest to, the
+  game's pieces keep to their side of the screen, and windows keep their place as a part of the screen. Everything is moved back
+  inside where it would stick out.
+- While a HUD editor has changes you did not apply, **Use** and **Undo** wait: apply or discard them first.
+- Your layouts are the same in every profile. What is on your screen, and Undo, belong to the profile you play.
+
+### The files
+
+`<game>/kiln/data/kiln-ui/layouts.json` holds the layouts. It is outside the profiles, so a layout you made in one is there in
+the next. `_ui-layout-undo.json` in the profile's config folder holds the name of the layout used last and what was there before
+it. Close the game before you edit or delete one. Kiln writes them about half a second after a change and when the game quits, as a
+whole new file put in place. A file it can't read, or one a newer Kiln wrote, is left as it is: then what you save stays only until you
+close the game, and the page says so.
+
+```json
+{
+  "version": 1,
+  "layouts": [
+    {
+      "name": "Raid",
+      "width": 1920,
+      "mods": {
+        "@kiln": { "hud": {
+          "game-vitals": { "anchor": "TopLeft", "offsetX": 700, "offsetY": -40, "scale": 1.25, "hidden": false, "follow": 0.5 },
+          "game-compass": null
+        } },
+        "my-mod": { "windows": { "list": { "x": 0.25, "y": 0.5, "width": 400, "height": 300 } } }
+      },
+      "bars": { "mana": { "dx": 120, "dy": -40, "hidden": false }, "order": ["health", "mana", "stamina"], "statusUp": false }
+    }
+  ]
+}
+```
+
+The entries are the ones of `ui-placement.json` and `_hud-layout.json`; `null` means "at its own place". `width` is the width of
+the display it was made on, for a height of 1080, and `follow` says how much of a difference in width a piece of the game's HUD
+goes along with (0.5: it was moved from the left to the middle).
+
+### Layouts from a mod
+
+`Ui.Layouts` does what the page does. The layouts are the player's own: change one when they asked for it, for example with a
+button of your mod. Any thread. On a server there are none, and every call does nothing.
+
+| Do | Read it back |
+|---|---|
+| `Save(name)`: what is on the screen now, over a layout of that name | `All`, `Find(name)`: a `UiLayoutInfo` with the name and what it holds |
+| `Use(name)`, `Undo()`: a `UiLayoutResult` | `LastUsed`, `CanUndo`, the event `Applied` (`null` after an undo) |
+| `Rename(name, newName)`, `Remove(name)` | `All`, `Find(name)` |
+| `SaveCode(text)`: a layout from a code, "Raid (2)" where the name is taken | `ToCode(name)`, `TryReadCode(text, out layout, out reason)`: what a code holds, or why it holds nothing |
+
+```csharp
+// a button of your mod: the layout "Building" while the player builds, and back
+void Toggle()
+{
+    if (Ui.Layouts.LastUsed?.DisplayName == "Building" && Ui.Layouts.CanUndo) Ui.Layouts.Undo();
+    else if (Ui.Layouts.Use("Building") == UiLayoutResult.NotFound)
+        Hud.Toast("Save a layout called Building first: Kiln's menu > HUD > Layouts.");
+}
+```
+
+```csharp
+// your mod comes with a layout: say what it holds, and save it when the player wants it
+void Offer(string code)
+{
+    if (!Ui.Layouts.TryReadCode(code, out var layout, out var reason))
+    {
+        Hud.Toast(reason);
+        return;
+    }
+    if (Ui.Layouts.Find(layout.DisplayName) is null) Ui.Layouts.SaveCode(code);
+    Hud.Toast($"{layout.DisplayName} is under Kiln's menu > HUD > Layouts. It places {layout.Windows} windows and hides {layout.Hidden.Count} HUD pieces.");
+}
+```
+
+`Use` answers `EditorOpen` while a HUD editor has the arrangement (your own `Hud.BeginArrangement` counts too): nothing changed,
+so try again when it is closed. A window's place is in a layout only when it has `RememberPlacement`, and a panel's when it is a
+`Hud.Panel`.
+
+Tested without a game (Kiln.Ui's own code over a model of its windows, at 1280x800, 1920x1080, 3440x1440 and 3840x2160). Not yet
+seen in a running game.
 
 ## The EMF HUD layout, read once
 

@@ -3750,6 +3750,7 @@
       },
       "clientOnly": "仅客户端",
       "cantGo": "无法放到 {server} 上",
+      "leftOutTitle": "未装入 {server}（{count}）",
       "alreadyThere": "已在 {server} 上",
       "adminStays": "Kiln.Admin 保留",
       "adminWhy": "Kiln.Admin 是 Kiln 的一部分：它在此服务器上运行启动器的实时页面（玩家、控制台、配置）和 Kiln 的更新，并随 Kiln 一起安装和移除。",
@@ -3788,7 +3789,11 @@
         "addNamed": "将 {name} 添加到 {server}",
         "onServer": "已在服务器上",
         "otherVersion": "服务器上：{version}",
-        "notNeeded": "服务器不需要"
+        "notNeeded": "服务器不需要",
+        "leftOutTitle": "无法放到服务器上（{count}）",
+        "whyPlugin": "Kiln 插件 DLL：不会从这里放到服务器上。",
+        "whyXhl": "XHL 配套模组：需要启用配置方案，而非服务器同步。",
+        "whyOther": "这类模组不会放到服务器上。"
       },
       "menu": {
         "on": "开启",
@@ -4022,6 +4027,12 @@
       "noBundle": "修复需要先在「运行时」页面添加用于服务器的 Kiln 运行时。",
       "repair": "修复"
     },
+    "pendingMaterials": {
+      "title": "需要重启",
+      "body": {
+        "other": "{count} 种新材料（来自 {mods}）正在等待下次启动。在此之前，使用这些模组的玩家可能无法加入。"
+      }
+    },
     "recent": {
       "title": "最近操作",
       "hint": "此启动器在各服务器上的操作记录，最近的排在前面。",
@@ -4141,6 +4152,8 @@
       "installCount": "安装（{count}）",
       "stopInstall": "停止、安装并重新启动",
       "leftOut": "已略过和说明（{count}）",
+      "leftOutTitle": "已略过（{count}）",
+      "notesFold": "说明（{count}）",
       "added": "已添加到 {name}：{mods}",
       "addedHot": "已加载到运行中的服务器。",
       "addedRestart": "它们会在下次启动时加载：重启服务器即可立即加载。",
@@ -4342,6 +4355,59 @@
       "noClipboard": "此处没有剪贴板。",
       "copyFailed": "无法复制",
       "openFailed": "无法打开文件夹"
+    },
+    "join": {
+      "title": "加入地址",
+      "kind": {
+        "this-pc": "此电脑",
+        "network": "家庭网络",
+        "vpn": "VPN",
+        "public": "互联网"
+      },
+      "port": "端口（UDP）",
+      "copyAddress": "复制 {address}",
+      "copyPort": "复制端口 {port}",
+      "copied": "已复制地址",
+      "portCopied": "已复制端口",
+      "how": "在游戏中打开“Join > Dedicated server > Search by IPv4”，然后输入其中一个地址和端口。",
+      "stopped": "服务器运行后会在这些地址响应。",
+      "only": "根据 enshrouded_server.json 的设置，服务器只在 {address} 上监听。",
+      "outside": "不在你家网络中的朋友需要你的公网地址（可在路由器中查看），并且 UDP 端口 {port} 要转发到此电脑。",
+      "outsidePublic": "不在你家网络中的朋友使用互联网地址；此电脑的防火墙必须开放 UDP 端口 {port}。",
+      "unread": "无法读取加入地址：{reason}"
+    },
+    "duplicate": {
+      "menu": "创建副本…",
+      "title": "创建 {name} 的副本",
+      "action": "创建副本",
+      "copyName": "{name}（副本）",
+      "intro": "创建第二个服务器，使用相同的游戏文件、Kiln、模组和设置，方便你做各种尝试。它有自己的文件夹、端口、ID 和密码；登录信息、令牌和密钥不会被复制。",
+      "folderHint": "新文件夹或空文件夹。",
+      "portTaken": "{name} 正在使用此端口。请选择其他端口。",
+      "world": "包含世界的副本",
+      "worldHint": "关闭时，副本从新世界开始。开启时，副本会得到当前状态的世界；此后两个世界各自发展。",
+      "worldRunning": "服务器正在运行，因此副本会得到最近一次保存的世界。服务器会继续运行。",
+      "noWorld": "此服务器还没有世界。",
+      "size": "副本大小为 {size}。",
+      "sizeFree": "副本大小为 {size}；目标位置可用空间为 {free}。",
+      "sizeTight": "副本大小为 {size}，而目标位置只有 {free} 可用空间。只有磁盘能在两个服务器之间共享文件（btrfs、XFS）时才放得下；Kiln 会在复制前检查。",
+      "cant": "无法创建此服务器的副本",
+      "flowTitle": "正在创建副本 {name}",
+      "step": "复制游戏文件、Kiln、模组和设置",
+      "stepWorld": "复制游戏文件、Kiln、模组、设置和世界",
+      "done": "{name} 已就绪",
+      "what": "创建副本",
+      "recent": "已创建副本，用时 {time}。",
+      "word": "正在创建副本",
+      "busy": "正在创建副本 {name}",
+      "keepsGoing": "可以关闭此窗口，复制会继续进行：点击“创建副本”可再次打开。",
+      "cancel": "取消",
+      "nothingLeft": "副本没有留下任何内容，{name} 保持原样。",
+      "shared": "磁盘会在两个服务器之间共享未更改的文件，因此副本几乎不占用空间。",
+      "passwords": "玩家组有了新密码：请在副本的设置中查看。",
+      "leftOut": {
+        "other": "{count} 项登录信息未复制"
+      }
     },
     "control": {
       "copyAddress": "复制地址",
@@ -4559,7 +4625,8 @@
         "replaces": "替换服务器上的那个",
         "kind": "{kind} 模组",
         "dockerNote": "镜像每次启动时都会把它的模组文件夹复制到服务器。启动器修改的是那个文件夹，所以更改会保留。",
-        "kilnctlNote": "更改会写入其主机上的服务器文件夹。"
+        "kilnctlNote": "更改会写入其主机上的服务器文件夹。",
+        "leftOutTitle": "已略过（{count}）"
       },
       "backups": {
         "title": "备份",
@@ -4945,6 +5012,7 @@
       "refusedReason": "{server}：{reason}",
       "refusedMissing": "{server}：你缺少 {mods}。",
       "refusedNeeds": "{server}：你还没有安装加入这台服务器所需的模组。",
+      "refusedOff": "以下模组在游戏运行期间因出错被停用：{mods}。请重启游戏后再重新加入。错误记录在 kiln.log 中。",
       "changeFailed": "{what}失败",
       "runtime": "运行时",
       "noReason": "已停止，未报告原因。",
@@ -5463,7 +5531,8 @@
         "dlssBalancedScale": "DLSS 渲染比例（平衡）",
         "dlssPerformanceScale": "DLSS 渲染比例（性能）",
         "dlssUltraPerformanceScale": "DLSS 渲染比例（超级性能）",
-        "readout": "性能监控"
+        "readout": "性能监控",
+        "subsurface": "皮肤透光"
       },
       "sub": "游戏中也可按 Insert，在 Kiln 菜单的「图形」页调整。帧率上限和性能监控立即生效。DLSS 设置在游戏下次初始化 DLSS 时生效，超分辨率选项在游戏下次初始化 FSR 时生效。",
       "upscaler": {
@@ -5554,7 +5623,8 @@
         "dlssBalancedScale": "DLSS 渲染分辨率为 perMode 时，DLSS 平衡模式的渲染比例（默认用 DLSS 自带值）",
         "dlssPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 性能模式的渲染比例（默认用 DLSS 自带值）",
         "dlssUltraPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 超级性能模式的渲染比例（默认用 DLSS 自带值）",
-        "readout": "游戏角落的小型性能监控。显示渲染与输出帧率、帧时间、超分辨率技术及其模式、渲染与输出分辨率和 DLSS 预设"
+        "readout": "游戏角落的小型性能监控。显示渲染与输出帧率、帧时间、超分辨率技术及其模式、渲染与输出分辨率和 DLSS 预设",
+        "subsurface": "皮肤等柔软材质的明暗过渡会更柔和，耳朵等较薄的部位会透光。仅对使用此效果的模组有效。下次启动时生效。"
       }
     },
     "upscalers": {
@@ -5742,7 +5812,7 @@
     "usage": {
       "send": "发送我的模组代码中有哪些 Kiln 功能",
       "sendHint": "游戏结束后，frostdev.io 会收到在你的模组代码中找到的 Kiln 自身功能的名称，以及你的 Kiln 版本。",
-      "sendMore": "游戏关闭后，启动器会在这台电脑上根据 Kiln 的状态文件和你的模组文件生成摘要。摘要包括：你的模组代码中有哪些 Kiln 自身的挂钩、游戏函数和注册表，每一项出现在几个模组中（3 表示三个或更多），以及你的 Kiln 版本。它不会说明游戏中实际运行了什么。它不会列出你的模组名称，模组自己起的名称也会略去。其中没有账号，没有你或这台电脑的 ID，也没有游戏、服务器、世界或角色的名称。frostdev.io 会把数字计入每日总数，不保留摘要，也不保留你的网络地址。使用专用服务器，或不通过启动器启动游戏时，不会发送任何内容。关闭后：不会生成或发送任何内容，保存在这台电脑上的最后一份摘要也会删除。",
+      "sendMore": "游戏关闭后，启动器会在这台电脑上根据 Kiln 的状态文件和你的模组文件生成摘要。摘要包括：你的模组代码中有哪些 Kiln 自身的挂钩、游戏函数、注册表、事件和 API 区域，每一项出现在几个模组中（3 表示三个或更多），以及你的 Kiln 版本。它不会说明游戏中实际运行了什么。它不会列出你的模组名称，模组自己起的名称也会略去。其中没有账号，没有你或这台电脑的 ID，也没有游戏、服务器、世界或角色的名称。frostdev.io 会把数字计入每日总数，不保留摘要，也不保留你的网络地址。使用专用服务器，或不通过启动器启动游戏时，不会发送任何内容。关闭后：不会生成或发送任何内容，保存在这台电脑上的最后一份摘要也会删除。",
       "last": "上次发送的内容",
       "lastHint": "最后一份摘要的文本，保存在这台电脑上。关闭后会删除。",
       "lastNone": "尚未发送过任何内容。",
@@ -6308,7 +6378,8 @@
     "backUp": "备份",
     "note": "备注",
     "optional": "选填。",
-    "notePlaceholder": "挑战首领前"
+    "notePlaceholder": "挑战首领前",
+    "contents": "此备份包含：{saves}。"
   },
   "sfSelfHostedNotice": {
     "title": "已安装 ShroudForge 自带的加载器",
@@ -6397,6 +6468,7 @@
       "summary": "摘要：Kiln 发现的问题、你的系统、游戏和配置方案",
       "findings": "Kiln 发现的问题（供支持工具使用）",
       "kiln-log": "上次启动游戏时 Kiln 的主日志",
+      "kiln-prev-log": "再前一次会话的 Kiln 日志",
       "proxy-log": "Kiln 是如何加载进游戏的",
       "eml-log": "Kiln 的 EML 模组日志",
       "tick-stats": "每一分钟里世界各步骤的耗时",
@@ -7456,7 +7528,12 @@
       "removeItem": "移除 {item}",
       "addItem": "添加 {type}",
       "more": "展开说明",
-      "less": "收起说明"
+      "less": "收起说明",
+      "needs": "仅限{setting}：{value}",
+      "on": "开",
+      "off": "关",
+      "changed": "已修改",
+      "invalid": "无效的值"
     },
     "taskProgress": {
       "titleFailed": "{title}失败",
@@ -9241,6 +9318,9 @@
       "stepPack": "把整合包装到服务器",
       "runningTitle": "服务器正在运行",
       "running": "安装时会先停止，之后重新启动（会先询问你）。",
+      "leftOutTitle": "未装入服务器（{count}）",
+      "leftOutKind": "这类模组不能放到服务器上。",
+      "leftOutClient": "仅用于游戏客户端。",
       "kilnHas": "此服务器的 Kiln 版本是 {version}。",
       "kilnNone": "此服务器还没有 Kiln。",
       "kilnUnknown": "无法得知此服务器的 Kiln 版本。"
@@ -10615,6 +10695,14 @@
         "mod": "它属于模组 {mod}。",
         "models": "目前放不下的模型数：{models}。"
       },
+      "program-room": {
+        "title": "模组中的部分法术或增益可能不会生效",
+        "text": "游戏可以容纳 {places} 个效果程序。Kiln 未能扩充列表，导致模组中的 {left} 个程序未能加载。依赖这些程序的法术和增益在该世界中不会生效。",
+        "mods": "占用位置最多的模组为 {mods}。",
+        "out": "各模组未加载的程序数量为 {out}。",
+        "unknown": "未知模组（{programs} 个）",
+        "more": "其他 {groups} 个模组（共 {programs} 个）"
+      },
       "effect-textures": {
         "title": "特效看不见了：贴图放不下",
         "text": "游戏把所有特效的贴图放在同一块显存里，这次没有全部放下。游戏本身或模组的部分特效会看不见。",
@@ -10713,6 +10801,7 @@
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
       "creature-room": "要查看每个模组的用量，管理员在聊天中输入 /kiln.templates。\n如果某个模组的生物缺失或没有反应，请更新 Kiln 和你的模组，然后重新启动。如果仍然如此，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "model-room": "关闭游戏后重新启动：这块空间从空开始。\n让身边同时出现的不同坐骑、生物和建筑部件少一些，可能会有帮助。\n更新你的模组：新版本可能使用更小的模型。\n如果模型仍然缺失，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
+      "program-room": "如果 kiln/config/content.json 里写着 \"expandedRoom\": false，请改成 true。\n更新 Kiln 和你的模组，然后重新启动游戏。\n如果法术或增益仍然不起作用，请从 Kiln 发送支持报告，方便我们查看原因。",
       "effect-textures": "关闭游戏后重新启动。没放下的内容会重新加载。\n更新你的模组：新版本可能使用更小的贴图。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "effect-data": "关闭游戏后重新启动。\n更新 Kiln 和你的模组。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "missing-content": {
@@ -11247,7 +11336,8 @@
       "whatsNew": "新功能"
     },
     "last": {
-      "kicker": "上次游玩",
+      "line": "上次游玩：{world} - {date}",
+      "lineShort": "上次游玩：{world}",
       "world": "世界槽位 {n}",
       "played": "游玩于 {ago}",
       "joined": "加入于 {ago}",

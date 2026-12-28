@@ -33,7 +33,7 @@ A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps).
 the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
-made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
+made before the release's commit exists. `run --cold --post DIR` is the proof from nothing (`--same-bytes`: to the last byte), `plan --machines N --json` the forecast for 1 to N
 machines. Releases have their own part below: "A release".
 
 `pipe get` brings the outputs of the steps that a target names (its checks are not run). Without `@COMMIT` it means the working tree as it is, with
@@ -207,7 +207,8 @@ records the limits in `cores` and `ram_gb` and the reservations in `held`.
 the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
 own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
 `.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
-the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` goes to a helper that has nothing else to do, and is alone there.
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` goes to a helper that has nothing else to do, and is alone there. It never goes to one that was
+started with `--no-timing`, because its machine has other work too.
 A helper gets what has no room on the run's own machine; only a `lab` goes to one first, away from the compilers.
 A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
 `ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
@@ -433,6 +434,10 @@ carries over any connection. The connection, the door and every helper may go aw
   again, a check that passed keeps its answer. So a full check that ended `UNSURE` ends in moments after `pipe accept`: the same command goes on with it. A step that was red in an earlier run with the same inputs says so.
 - **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
   bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
+  With `--same-bytes` nothing less than the release's bytes is enough: `alike` and `unknown` make it `FAIL` too, and a check whose files another
+  step makes something of or delivers (the server image) is held to its files, not only to its answer. A step that takes in what changes from day to day writes
+  down what it took, as `ingredients.txt` among its outputs. This run gives it the release's list as `$PIPE_AGAIN`: it takes exactly that,
+  or says `INFRA` when it cannot be had any more, which is `unknown` here, not `different`.
 
 The post box: `out/<n>.json` to the door, kept until it says `ack`; `in/<n>.json` from it; `door` (its time: when the door was last heard;
 over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:
@@ -440,7 +445,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | To the door | |
 |---|---|
 | `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}`, to a question only after its answer: a door that dies before is asked again |
-| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes; `--begin BYTES` goes on where an earlier connection ended |
+| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes (`log`: of a step that is not green, the end of what each of its tries printed); `--begin BYTES` goes on where an earlier connection ended |
 | `{"engine": "works" or "none", "end": {"exit": 1, "error": "…"}}`, `{"beat": 1}` | |
 
 | Message | Answer or effect |
@@ -546,6 +551,9 @@ name this release. It says what it can't take back, and ends with 2 when the bui
 
 **Exceptions** name one check, one file, one finding in the check's own words, and a reason. Anything else that the check finds in that file is red as before, and so are the same words
 a second time. `pipe accept STEP --release VERSION --reason "…"` writes one for each thing that a red check found. Read them before you commit them.
+**A red step of the full check** (`pipe check --full`, or `--base vLAST`) gets one line with `key` in place of `file`: `pipe accept STEP --run RUN --release VERSION --reason "…"`. It stands for that step
+with exactly those inputs, whatever it found, so the run counts as it is and is not repeated. It counts only when every red step in it has such a line, whoever was unsure was accepted, and nothing was
+left out behind a red one. The checks of the finished folder never take a line with a key.
 What one red try found and the next one did not has to be in a line too. A check that was cut off, crashed, or was red once without a finding is never accepted this way.
 
 **In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
@@ -558,7 +566,7 @@ that a release asks for before it is built: `pipe check --full`, and `pipe check
 They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
 `pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
 `unchecked = "…"`; that line is in the receipt. A run on this machine counts only with `PIPE_TRUST=release`. What was red in such a run and accepted
-(by a person, the quarantine, or an `[[accept]]` that the data file still has) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
+(by a person, the quarantine, or an `[[accept]]` that the data file still has; for a red step, one with its key) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
 the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`

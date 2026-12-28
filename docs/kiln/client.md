@@ -240,7 +240,7 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 - The default target is the Steam folder (`~/.local/share/Steam/steamapps/common/Enshrouded`). Writing there needs
   `--real`. `--dir <folder>` targets a copy instead; a copy only needs `enshrouded.exe`, not the 40 GB of data.
 - Status reads launch options only from an explicitly set `STEAM_ROOT` for the lab's own Steam client. Without it,
-  that section is skipped. The owner's `~/.local/share/Steam` config (including symlink aliases) is never read.
+  that section is skipped. The config of the main Steam install in `~/.local/share/Steam` (also through a symlink) is never read.
 - Deploy writes only `<client>/dinput8.dll` and `<client>/kiln/` (core, services, Kiln's own plugins such as
   kiln-emf, recorded in `kiln/.kiln-plugins`, sigdb, .NET, host). A `dinput8.dll` that is not Kiln's (another loader) is
   copied to `~/.local/share/kiln/client-backups/<time>/` first, along with the previous `kiln.json`.
@@ -555,6 +555,16 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   var host = Game.IsHostPlayer(ctx.Player) || Players.Find(ctx.Player) is { IsAdmin: true };
   if (!host) return;
   ```
+
+  **Does a server world run here?** Code of a mod with side `both` that needs one (`Build.Bases`, for example) starts with
+  the line below, wherever it also runs on players' PCs. It takes both halves: `Game.IsHost` alone is false on a dedicated
+  server, and `Mods.Side == ModSide.Server` alone is false in single player and on a hosting player's PC. Without the line
+  such a call throws on every joined client, and [five errors within a minute](modding/faults.md#fault-policy) switch the
+  mod off there.
+
+  ```csharp
+  if (Mods.Side != ModSide.Server && !Game.IsHost) return;   // a joined client, or the main menu
+  ```
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also
@@ -631,7 +641,8 @@ and its KAP/1 listener binds 127.0.0.1 only.
   `world-started`) reach every mod. kiln.log: `hosting: N of M server-side mod folder(s) loaded for the hosted world in
   X ms: ...`, `lifecycle: hosted server world started (step S); N server-side mod(s) loaded for it`.
 - Paused: the pause menu of a world hosted offline stops the server world, and with it everything Kiln runs on its tick
-  (the service tick, `Context.Tick`, the requests Kiln's menus queue for it). Since 0.2.0-dev.32.17 kiln.log says so
+  (the service tick, `Context.Tick`, the requests Kiln's menus queue for it, a mod's
+  [server windows](services/server-ui.md#while-the-game-is-paused)). Since 0.2.0-dev.32.17 kiln.log says so
   once per pause, from the game's UI frame (which still runs): `lifecycle: hosted world paused at step S (no step for N
   ms; the pause menu of a world hosted offline stops it)` when it has not stepped for a second, then `lifecycle: hosted
   world resumed at step S after N s` at its next step. This is a no-step heuristic, not the game's pause flag: a save

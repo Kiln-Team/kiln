@@ -65,7 +65,7 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 | Cold, Freezing | `environmental_hazards` | |
 | InSneakMode | `actor_water_locomotion`, `actor_handle_sequence_playback_end`, cleared by `actor_simulation_end` | 11 |
 | Unhappy | `wildlife` (not players) | |
-| HasAggro | `post_enemy_combat_targets` (enemies) | |
+| HasAggro | `post_enemy_combat_targets`, on every target an enemy has noticed; cleared each step by `actor_hasaggro_reset` | |
 | InCombat | `actor_in_combat`, `set_cluster_combat_state` | |
 | InRangeCombat, ...Preparing, ...Shooting | `server_player_ranged_weapon` | 27 |
 | HeavyAttack | | 6 |
@@ -81,6 +81,32 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 | IsSequenceTriggerInputActive | `base_player_action` | |
 | IsChargingFishingRod, IsFishing, IsHoldingFish | `server_player_fishing` | |
 | Others | not traced | |
+
+**HasAggro and InCombat of a player** (server 27410843 / client 27410447, same code in both) **[dis]**. In this order in a step:
+1. `actor_hasaggro_reset` (server `0x7c230`, client `0x26afe0`) takes HasAggro off every actor.
+2. `post_enemy_combat_targets` (`0x141480`): for each enemy, HasAggro on the actor of every one of its 6 aggro slots that is Noticed or Alarmed. So it is on for a player while an enemy is after them, in view or not.
+3. `actor_to_network` (`0x88200`) sends `Actor.currentState` whole, with InCombat as the step before left it.
+4. `actor_in_combat` (`0x7c380`, client `0x26b130`): an actor with `PlayerState` gets InCombat with an `EnemyAttackStartedEvent` aimed at them while HasAggro is on, and loses it when HasAggro is off or they are dead. Any other actor has it while it has a selected target.
+5. `set_cluster_combat_state` (`0x10c8e0`) gives InCombat to the other players of the cluster of one who has it.
+
+The client's prediction runs 1 and 4 on its own player and has no enemies for 2, so both bits are off there whatever the server says. `NetworkActor.currentState` in the client world has them, also for the own player; `kiln.playerstate` takes the two from there. Not seen in a running game yet.
+
+## Enemies nearby
+What the game means with "not with enemies nearby" (server 27410843 / client 27410447) **[dis]**. Not seen in a running game.
+- It is bit 9 (`0x200`) of `keen::ecs::CursorFlag`, set by the building cursor's main checks (`AltarCursorMain`, server
+  `0x9fce0`, client `0x29d750`; the bit at server `0xa05e7`), and only when the held item asks for it: the byte
+  `ItemInfo+0x1b8`, by its place in the reflected `CursorConfig` the field `checkBuildZoneEnemies` (inferred). With any other
+  item in the hand, or none, the bit says nothing.
+- The box: `BalancingTable.buildzoneSizesPerAltarLevel` at index 1, 40 m, centred on the cursor, so 20 m to each side.
+- The test (server `0x231410`): of at most 64 creatures the query found, each with `CurrentTransform` and `Faction`: strictly
+  inside the box, and `FactionHostileValue(Player, faction)`. Awareness, aggro, health and line of sight are not read.
+- The query (server `0x233500`, client `0x49e4e0`, asked every step for the cursor, 64 m to each side) wants the component
+  `keen::ecs::Enemy01BehaviorState` (its hash `0x52487b01` in both programs). That is a template component: creatures with
+  the game's enemy brain, not wildlife and not villagers. A dead creature counts while its entity is there (from the code).
+- The client runs the same test on its own world, so a joined client can answer for the creatures it has loaded.
+
+`kiln.playerstate` `enemies_near` asks the same around a player: `Faction` entities (server: `kiln.world` `find`; client: its
+bounded `ecs_query`), the box, `FactionHostileValue`, then `GetTemplateComponent(Enemy01BehaviorState)`.
 
 ## How an action starts and ends **[dis]**
 Program order inside a step, from `RegisterAllPrograms` `0x245960`. Before any of them SimStep copies the clients' input into `PlayerInput` (`InputApply`, below) and delivers last step's events (`DeliverEvents`):
@@ -191,6 +217,20 @@ real input InputJump: jumps [JumpDefault], states [-Grounded +Jumping -Locomotio
 real input InputEvade: actions [Ability_Movement_Dodge ActionEvade item (none)], states [+Dodging ...]
 ```
 The glider comes from the equipment slot, as the code says (`0x1444a0` with `EquipmentSlot.Glider`). Item use from the main action and quick use keys did not start on this character: a gate in `0xb1410` stays closed, and which one was not traced. Consumption after the trigger was run instead by writing the used item into the trigger context as the game does: 5 mushrooms to 4 through `actor_apply_buff`, the buff in the food slot.
+
+### The wing and its streaks (client 27410447, game data)
+
+The player flies using the worn glider's `gliderConfig`. The server spawns the wing named by
+`equipment.placedEntity` at the start of the glide. A cosmetic swap changes that wing and its sound.
+The wing's program `3b2abe6c-be46-4fb9-a8fa-926f960363bd` runs while the player is in `HangGliding`.
+It keeps renewing one hidden, unsaved 50 ms buff on the player, using one of the 16 general buff places.
+The wing's `GliderTier` (setting `85556d01`, config `0xde60ff50`) selects tiers 0 through 3.
+Meteoric Descent selects a fifth buff. An unmatched tier or the end of the glide removes the wing.
+
+All five buffs have no program and no stat values. Their only effect is `whileApplied` on both hands and
+both feet, using `cb7d5c91-cf74-482a-a5df-6e9488f12876` with different colours and strengths. None of
+the other 571 programs references these buffs. The wing program changes no flight, stamina or damage
+values. This check covers the programs and buff data. Native references to the buff ids were not surveyed.
 
 ## Ready for gameplay and the client's area latch (0.2.0-dev.32.12) **[dis] [refl]**
 Asked for Greeneye's Hollow Halls (its loading screen during a journey waits for the client's "ready for gameplay" byte):

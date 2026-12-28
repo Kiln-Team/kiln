@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Mod look content (char-3-looks, experimental KILNX037): the colours, presets and hairstyles mods define as blocks
+// Mod look content (char-3-looks): the colours, presets and hairstyles mods define as blocks
 // (CharacterColorBlock, CharacterPresetBlock, HairBlock, BeardBlock in Kiln.Blocks). Kiln.Blocks registers each when the mod's
 // blocks commit and forgets a mod's when it reloads. CharacterCatalog lists them after the game's entries, Appearance keeps
 // them in the look overlay (the game's bytes take each one's vanilla Base) and draws them for Kiln clients, server character
 // profiles name them by block name. Ids: a colour's and a preset's are FNV-1a-32 of the block's GUID (BlockIds.Derive of the
 // mod, "character-color" or "character-preset" and the block name), a hairstyle's is its item's.
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Kiln;
@@ -15,14 +14,13 @@ namespace Kiln;
 /// through <see cref="Appearance.Set"/> or <c>Barber.Wear</c> is set. A barber pick the rule refuses is put back (the
 /// character keeps what it had), and a refused one a character joins with in the game's bytes (the creator's) gets its base.
 /// Kiln's look layer is not checked again: on a client-side character it is carried data, the player's like the character
-/// itself. Since 0.2.0-dev.33.</summary>
+/// itself. Since 0.2.0-dev.33.18.</summary>
 /// <example><code>
 /// Unlock = LookUnlock.ModOnly,                                        // a reward the mod hands out
 /// Unlock = LookUnlock.Knowledge("my-mod:horns"),                      // a knowledge name (Knowledge.Has)
 /// Unlock = LookUnlock.When(c => Vips.Contains(c), "VIP"),                // the mod's own test
 /// </code>
 /// In <c>blocks/*.json</c>: <c>"unlock": "always"</c>, <c>"mods"</c> or <c>"knowledge:&lt;name&gt;"</c>.</example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class LookUnlock
 {
     private readonly Func<EntityId, bool>? _test;
@@ -73,6 +71,9 @@ public sealed class LookUnlock
     /// <summary>The rule's name, never null or empty: "Always", "Mods only", "Knowledge: &lt;name&gt;", or the name
     /// <see cref="When"/> got ("Unlockable" without one).</summary>
     public string DisplayName { get; }
+
+    /// <summary>Anyone, any time: no character has to be asked about.</summary>
+    internal bool IsAlways => !_modOnly && _test is null;
 
     /// <summary>True for <see cref="ModOnly"/>.</summary>
     public bool IsModOnly => _modOnly;
@@ -133,6 +134,8 @@ internal sealed record ModPreset(string Mod, string Block, uint Id, string Name,
     public IReadOnlyDictionary<string, string>? Places { get; private init; } =
         Places is null ? null : new Dictionary<string, string>(Places, StringComparer.Ordinal).AsReadOnly();
     internal IReadOnlyDictionary<BodyPartSlot, PresetPartBinding>? Bindings { get; init; }
+    /// <summary>It asks for a tile in the game's own creator and barber (CharacterEditorPresets).</summary>
+    internal bool InCreator { get; init; }
 
     internal ModPreset Bind(BodyPartSlot slot, BodyPartInfo? part)
     {
@@ -173,6 +176,10 @@ internal static class ModLooks
     /// <summary>Changes with every registration and removal (the catalog's lists and the drawn looks follow it).</summary>
     internal static int Version => Volatile.Read(ref _version);
 
+    private static volatile bool _anyInCreator;
+    /// <summary>A preset asks for a tile in the game's creator.</summary>
+    internal static bool AnyInCreator => _anyInCreator;
+
     internal static void Register(ModColor c) => Put(ColorById, ColorOrder, c.Id, c, c.Mod);
     internal static void Register(ModPreset p) => Put(PresetById, PresetOrder, p.Id, p, p.Mod);
     internal static void Register(ModStyle s) => Put(StyleById, StyleOrder, s.Item, s, s.Mod);
@@ -212,6 +219,7 @@ internal static class ModLooks
             ModRank.TryAdd(mod, ModRank.Count);
             if (!map.ContainsKey(id)) order.Add(id);
             map[id] = value;
+            _anyInCreator = PresetById.Values.Any(static p => p.InCreator);
             Interlocked.Increment(ref _version);
         }
     }
@@ -223,6 +231,7 @@ internal static class ModLooks
         {
             var n = Drop(ColorById, ColorOrder, c => c.Mod == mod) + Drop(PresetById, PresetOrder, p => p.Mod == mod) +
                     Drop(StyleById, StyleOrder, s => s.Mod == mod);
+            _anyInCreator = PresetById.Values.Any(static p => p.InCreator);
             if (n > 0) Interlocked.Increment(ref _version);
         }
     }
@@ -246,6 +255,7 @@ internal static class ModLooks
             PresetOrder.Clear();
             StyleOrder.Clear();
             ModRank.Clear();
+            _anyInCreator = false;
             Interlocked.Increment(ref _version);
         }
     }

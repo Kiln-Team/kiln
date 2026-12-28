@@ -19,6 +19,7 @@ internal static unsafe class VisualsCaps
     public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
     public const string HairColors = Visuals.HairColorsCapability;
+    public const string LineWind = Visuals.LineWindCapability;
     public const string BodyPlaces = Kiln.BodyPlaces.Capability;
     public const string BodyRegions = Kiln.BodyRegions.Capability;
 
@@ -55,10 +56,11 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors, LineWind,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
-                CreatureModels.Capability, BodyPlaces, BodyRegions);
+                CreatureModels.Capability, PropModels.Capability, BodyPlaces, BodyRegions,
+                CharacterEditor.PreviewPartsCapability);
         }
         else if (VisualsNative.T2 == null)
         {
@@ -69,14 +71,36 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerFeatures(CharacterEditorNative.ServiceName,
                 CharacterEditor.Capability,
                 CharacterEditor.NativeTabsCapability,
-                CharacterEditor.PreviewCapability);
+                CharacterEditor.PreviewCapability,
+                CharacterEditor.PresetTilesCapability);
         }
         else
         {
             ServiceCaps.TakeBackOff(CharacterEditor.Capability);
             ServiceCaps.TakeBackOff(CharacterEditor.NativeTabsCapability);
             ServiceCaps.TakeBackOff(CharacterEditor.PreviewCapability);
+            if (CharacterEditorNative.OpenTable == null)
+                ServiceCaps.LowerOff(CharacterEditor.PresetTilesCapability, CapabilityReason.ServiceOlder,
+                    "kiln.character_editor is older than presets as tiles (0.2.0-dev.33.42)");
+            else ServiceCaps.TakeBackOff(CharacterEditor.PresetTilesCapability);
         }
+        switch (PlayerBonesNative.Served)
+        {
+            case (_, true):
+                ServiceCaps.TakeBackOff(CharacterEditor.PreviewShapeCapability);
+                break;
+            case (true, _):
+                ServiceCaps.LowerOff(CharacterEditor.PreviewShapeCapability, CapabilityReason.ServiceOlder,
+                    "kiln.visuals is older than a body shape in the character preview (0.2.0-dev.33.42)");
+                break;
+            default:
+                ServiceCaps.LowerFeatures(PlayerBonesNative.Service, CharacterEditor.PreviewShapeCapability);
+                break;
+        }
+        if (here && CharacterEditorPartsNative.T == null)
+            ServiceCaps.LowerOff(CharacterEditor.PreviewPartsCapability, CapabilityReason.ServiceOlder,
+                "kiln.visuals is older than body parts in the character preview (0.2.0-dev.33.42)");
+        else if (here) ServiceCaps.TakeBackOff(CharacterEditor.PreviewPartsCapability);
         if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
         {
             const string older = "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)";
@@ -98,9 +122,16 @@ internal static unsafe class VisualsCaps
             ServiceCaps.TakeBackOff("visuals.attachment_draw");
         }
         if (here && VisualsNative.TCreatures == null)
-            ServiceCaps.LowerOff(CreatureModels.Capability, CapabilityReason.ServiceOlder,
-                "kiln.visuals is older than creature models (0.2.0-dev.33.28)");
-        else if (here) ServiceCaps.TakeBackOff(CreatureModels.Capability);
+        {
+            const string older = "kiln.visuals is older than creature models (0.2.0-dev.33.28)";
+            ServiceCaps.LowerOff(CreatureModels.Capability, CapabilityReason.ServiceOlder, older);
+            ServiceCaps.LowerOff(PropModels.Capability, CapabilityReason.ServiceOlder, older);
+        }
+        else if (here)
+        {
+            ServiceCaps.TakeBackOff(CreatureModels.Capability);
+            ServiceCaps.TakeBackOff(PropModels.Capability);
+        }
         if (here && VisualsNative.TPlaced == null)
         {
             const string older = "kiln.visuals is older than parts in mods' places (0.2.0-dev.33.34)";

@@ -62,7 +62,7 @@ public static partial class Coverage
             "8-slot inventories unless the test says) and per container entity (AddContainer); Give and Take run as one transaction " +
             "at the start of the next step (stacks topped up first, gear one per slot with an item entity, Partial or NoRoom when it " +
             "does not fit, take all or nothing, dry runs), ItemsGivenEvent and ItemsTakenEvent are Kiln.Items'; Read, FindInventories " +
-            "and the catalog read the fake; KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
+            "and the catalog read the fake (an item's Class: KilnHarness.Items.SetItemClass; a JoinedClient has no item list of a world, as in the game: Items.IdsOf, Is, NameOf and ClassOf know the items there); KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
             "durability and a stamp (FakeSlot.Ref); GearOf, SetRarity, SetEnhancements and SetLevel run with kiln.items' rules at the " +
             "next step, the shown rarity and level a step later, the gear events are Kiln.Items' (the game's own change: " +
             "KilnHarness.Items.SetGear; perk slots of a type: SetPerkSlots). Rarity upgrades: Items.UpgradeRarity runs Kiln.Items' own " +
@@ -82,6 +82,12 @@ public static partial class Coverage
             "PlayerStorage, a container what the test sets (FakeInventory.Kind; Unknown by default, as an ordinary chest). Offline: the " +
             "game's components (FactoryStation, the bases' crafting stock) are not read",
             [InventoryKindsNative.Service, Items.InventoryKindsCapability]);
+        Row("Container contents", CoverageKind.RecordingFake,
+            "Kiln.Items' ContainerContentsEvent and Items.OnContentsChanged on the kit's kiln.items.received (listen_contents): each " +
+            "container is compared with what it held a step before, one event per container and step with what came and went; a mod's Give " +
+            "or Take carries its mod, FakeInventory.MoveTo the player whose inventory is one side; the test's own hand (Put, Clear) is no " +
+            "change. Offline: what players receive (ItemsReceivedEvent), and the game's own moves, crafting and loot",
+            [ReceivedNative.Service, ItemsFake.ContentsFeature]);
         Row("Combat", CoverageKind.RecordingFake,
             "Kiln.Combat's own code on the kit's kiln.combat (the v1 table): health is what the test gives an entity of the fake world " +
             "or a fake player (KilnHarness.Combat.SetHealth); a mod's Damage or Kill and the game's hit (KilnHarness.Combat.Hit) apply " +
@@ -91,7 +97,8 @@ public static partial class Coverage
             "(KilnHarness.Combat.Revive: a friend's revive; a heal of a downed player, as in the game: kind Heal) and " +
             "PlayerGaveUpEvent (KilnHarness.Combat.GiveUp: the respawn's teleport), Players.IsDowned on the fake's dead state; " +
             "SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
-            "KilnHarness.Combat.Hits records each hit. Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
+            "KilnHarness.Combat.Hits records each hit; HitBlockedEvent and AttackParriedEvent for what the test says a guard did " +
+            "(KilnHarness.Combat.Block, Parry; the kit has no guards or stamina of its own); Combat.BodyMaterial is what the test says (SetBodyMaterial). Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
             "knockback, loot drops, the game's damage formulas and kill credit",
             [CombatAbi.Service, .. CombatFake.Features, .. CombatFake.OfflineRows]);
         Row("Time", CoverageKind.RecordingFake,

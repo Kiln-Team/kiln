@@ -16,7 +16,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit.v3;
 
-#pragma warning disable KILNX033 // UiWidgets and UiLetterBoard, experimental, reset between the tests
 
 [assembly: Kiln.TestIsolation]
 
@@ -32,6 +31,9 @@ internal static class TestIsolation
     [ModuleInitializer]
     internal static void Start()
     {
+        // Each fixture can replace KilnPaths.Config and delete it on disposal. Keep the permissions
+        // poll on the simulated tick so it cannot write into the next fixture's temporary profile.
+        OffTickPoller.InlineForTests = true;
         ItemIcons.Synchronous = true;
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;

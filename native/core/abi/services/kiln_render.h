@@ -29,27 +29,31 @@
  *    InvalidState 1, ValidState 2 and MutedState 3 for the building cursor's hovered entity (and the ConstructionCursor
  *    preview); Group1 to Group3 (4 to 6) are transparent in its palette and unused; Group4 (7) is orange and unused by the
  *    game itself. RE: docs/re/client-render.md "Highlight groups (outlines)".
- *  - Kiln keeps two groups for mods, Group1 (4) and Group2 (5), and colours them itself (their palette entries are
- *    replaced as the renderer reads them; a pulse breathes the colour). Each distinct (colour, pulse) pair in use takes
- *    one of the two; a third pair at once shares the group whose colour is nearest (reported as merged). Group3 and
- *    Group4 stay free for other tools (Greeneye's Quick Deposit uses 6, Find and The Worst Map Mod use 7).
+ *  - Each distinct (colour, pulse) pair in use takes one highlight group, which Kiln colours itself (a pulse breathes the
+ *    colour). Group1 (4) and Group2 (5) are Kiln's. Since 1.0 a third and a fourth pair take Group3 (6) and Group4 (7)
+ *    while no other tool uses them (Greeneye's Quick Deposit uses 6, Find 7, The Worst Map Mod 4, 5 and 7): a tool that
+ *    sets one, 4 and 5 included, gets it back at once, and Kiln's outlines move to another group or share. A pair without a group of its own
+ *    shares the group whose colour is nearest (reported as merged). outline_colors reads how many there are now.
  *  - outline(owner, entity, opts, out): asks for an outline of the client-world entity (a replicated entity has the
  *    server's id) until outline_remove, outline_clear, duration_ms, the entity's despawn or the end of the client world.
  *    Requests on one entity: the highest priority wins, then the newest; the others wait (state WAITING, reason
- *    OUTSHONE) and take over when it goes. When more than two (colour, pulse) pairs are in use, the pairs of the highest
- *    priority winners (then the newest) keep the two groups. The game's own highlight wins over every mod unless the
+ *    OUTSHONE) and take over when it goes. When more (colour, pulse) pairs are in use than groups, the pairs of the highest
+ *    priority winners (then the newest) keep the groups. The game's own highlight wins over every mod unless the
  *    player's kiln.json "ui": {"outlines": "mods-first"} says otherwise; "off" turns mod outlines off (requests are
- *    accepted and wait). Mods-first covers only the game's groups 1 to 3: another tool's group (6, 7) is never taken.
- *  - Mechanism: the first request installs, on the game's main thread at a safe point, a checked mid hook on each of the
- *    renderer's two palette reads of Group1 and Group2 (feature ui.world_outline) and an After stage on the client
+ *    accepted and wait). Mods-first covers only the game's groups 1 to 3: an instance another tool lit is never taken.
+ *  - Mechanism: the first request installs, on the game's main thread at a safe point, a checked mid hook after each of the
+ *    renderer's two colour conversions of Group1 and Group2 (feature ui.world_outline) and an After stage on the client
  *    world's dynamic_render_model program (kiln.world game_program_wrap). That stage, once per client step on the world's
  *    thread, sets and restores the group of each outlined entity's model instance through the renderer's own setter, the
  *    way the game's render programs do. It only takes an instance whose group is 0 or Kiln's, and gives it back to 0 when
  *    the outline ends (unless someone else changed it since). With no request left the stage is removed again; the
- *    palette hooks then pass the game's colours through. Nothing is installed for a player whose mods never ask.
+ *    palette hooks then pass the game's colours through. Nothing is installed for a player whose mods never ask. While
+ *    more pairs are wanted than those two groups can show, or another tool redirected one of their conversions, Kiln also
+ *    watches the renderer's setter, to see which groups other tools use.
  *  - Entities drawn through ModelComponent (props, chests, stations, NPCs, creatures, dropped items) can be outlined;
  *    voxel models and the terrain cannot (state WAITING, reason NO_MODEL). The game's highlight is drawn with the model
- *    and hidden by what stands in front of it: there is no through-walls mode.
+ *    and hidden by what stands in front of it. Through walls: KILN_RENDER_OUTLINE_THROUGH_WALLS (a silhouette the caller
+ *    draws) and, since 1.0, KILN_RENDER_OUTLINE_COPY (the living shape, drawn by the game).
  *  - Threads: every outline function on any thread. */
 #ifndef KILN_RENDER_H
 #define KILN_RENDER_H
@@ -151,6 +155,13 @@ enum {
      * this bit. Without THROUGH_WALLS the bit does nothing. A kiln-core before v9 refuses the flag
      * (KILN_ERR_INVALID_ARGUMENT, like any unknown flag): send it only when header.version >= 9. */
     KILN_RENDER_OUTLINE_NO_SHAPES = 4u,
+    /* 1.0, with THROUGH_WALLS (alone it is refused): the entity's own model through walls, moving as it moves. While the
+     * outline shows, the renderer draws the model a second time on the same animation, shrunk toward the eye so that it
+     * covers the same pixels in front of the walls. The copy goes when the entity dies or loses its model, when the
+     * outline ends or is outshone, when the mod unloads and when the world ends. Every copy is drawn by the graphics card
+     * like one more creature: use it for a few. Equipment that is a model of its own is not copied. outline_copy says
+     * what became of it. Send the flag only when the table has outline_copy (an older kiln-core refuses it). */
+    KILN_RENDER_OUTLINE_COPY = 8u,
 };
 /* KilnRenderOutlineInfo.state */
 enum {
@@ -178,7 +189,7 @@ typedef struct KilnRenderOutline {
     uint32_t size;        /* set to sizeof(KilnRenderOutline) */
     uint32_t rgba;        /* 0xRRGGBBAA; alpha 0 is refused */
     int32_t priority;     /* among mods' requests on the same entity: higher wins; ties: the newest. Also which colours
-                             keep the two groups when more than two are in use */
+                             keep a group of their own when more are in use than there are groups */
     uint32_t flags;       /* KILN_RENDER_OUTLINE_* */
     uint32_t duration_ms; /* 0 = until removed */
     uint32_t reserved;    /* 0 */
@@ -189,8 +200,8 @@ typedef struct KilnRenderOutlineInfo {
     uint32_t state;     /* KILN_RENDER_OUTLINE_WAITING / _SHOWN / _GAME / _ENDED */
     uint32_t reason;    /* KILN_RENDER_OUTLINE_* reason */
     KilnEntity entity;
-    uint32_t group;     /* the game's highlight group this request's colour uses now (4 or 5), 0 when none */
-    uint32_t merged;    /* 1: more than two colours are in use, this one shows with another's group */
+    uint32_t group;     /* the game's highlight group this request's colour uses now (4 to 7), 0 when none */
+    uint32_t merged;    /* 1: more colours are in use than groups, this one shows with another's group */
     /* 0.2.0-dev.30.5 (record 56 bytes; a 24-byte record is still answered, without these): for a THROUGH_WALLS request, the
      * entity's position in metres at the latest client step (position_ok 1), else position_ok 0 (no such request, the
      * entity not here or its transform not readable now) and the position zero. position_step: the client step it is of. */
@@ -215,6 +226,47 @@ typedef struct KilnRenderOutlineStatus {
     uint64_t steps;     /* client steps the stage worked in */
     char detail[160];   /* why outlines are off or failed, in words, NUL-terminated; "" when all works */
 } KilnRenderOutlineStatus;
+
+/* The colour of one request (1.0): what it asks for, and what its model shows now (another request's colour while it is
+ * merged; 0 while it is not shown). */
+typedef struct KilnRenderOutlineColor {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineColor) before calling */
+    uint32_t rgba;        /* 0xRRGGBBAA */
+    uint32_t pulse;       /* 1: the colour breathes */
+    uint32_t shown_rgba;
+    uint32_t shown_pulse;
+    uint32_t reserved;
+} KilnRenderOutlineColor;
+
+/* How many outline colours can show at once now (1.0). A colour with and without a pulse counts as two. */
+typedef struct KilnRenderOutlineColors {
+    uint32_t size;      /* set to sizeof(KilnRenderOutlineColors) before calling */
+    uint32_t room;      /* distinct colours that can show at once now: up to 4, fewer while other tools hold groups, 0 when they hold all */
+    uint32_t used;      /* groups Kiln's outlines have now */
+    uint32_t wanted;    /* distinct colours the outlines ask for now; more than room: some share */
+    uint32_t taken;     /* of the four groups, how many another tool uses now (looked at while more than two are wanted, or another
+                         tool converts the colours of Kiln's own two) */
+    uint32_t reserved;
+    char detail[160];   /* why there are only two on this build, NUL-terminated; "" otherwise */
+} KilnRenderOutlineColors;
+
+/* KilnRenderOutlineCopy.state (1.0) */
+enum {
+    KILN_RENDER_COPY_NONE = 0,    /* the request asks for none, has ended or is not shown now */
+    KILN_RENDER_COPY_SHOWN = 1,   /* the copy stands in front of the walls */
+    KILN_RENDER_COPY_WAITING = 2, /* nothing to add now: the entity is behind the camera, or nearer than the player */
+    KILN_RENDER_COPY_NO_ROOM = 3, /* max_copies are there already */
+    KILN_RENDER_COPY_DEAD = 4,    /* the creature has died: its outline stays, the copy does not */
+    KILN_RENDER_COPY_REFUSED = 5, /* the game made no copy of this model (tried again every two seconds or so) */
+    KILN_RENDER_COPY_OFF = 6,     /* no copies on this build, or they stopped: detail says why */
+};
+typedef struct KilnRenderOutlineCopy {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineCopy) before calling */
+    uint32_t state;       /* KILN_RENDER_COPY_* */
+    uint32_t copies;      /* copies in the scene now, of every mod */
+    uint32_t max_copies;  /* at most this many at once */
+    char detail[160];     /* why copies are off, in words, NUL-terminated; "" when they work */
+} KilnRenderOutlineCopy;
 
 /* ---- mesh shapes of through-walls requests (v5, since 0.2.0-dev.32.13) ----
  * For a THROUGH_WALLS request without NO_SHAPES (v9) whose outline shows (state SHOWN), kiln.render reads, once per client step inside the
@@ -266,13 +318,13 @@ typedef struct KilnRenderShapeStatus {
  * all of its; every texture also ends when the client world it was made in stops or another starts. An ended texture's
  * GPU image is destroyed once no overlay frame in flight uses it. Ended handles answer texture_info (state ENDED) until
  * the owner's next texture_clear.
- * Limits: 16 live textures and 256 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 1.0 nothing is
+ * Limits: 16 live textures and 256 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 0.2.0-dev.33.42 nothing is
  * refused past them: Kiln writes one warning a mod in its log. What still refuses: a side over 4096, a graphics card with
  * no memory left, and kiln.ui's 960 overlay images.
  * Budget: per overlay frame at most 4 captures and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting
  * one always goes), and at most 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms.
  * What does not fit waits, in the order asked (no younger one takes the second's room an older one waits for). A mod's own
- * pictures (1.0, "pixel upload" below) wait in the same row and count the same.
+ * pictures (0.2.0-dev.33.42, "pixel upload" below) wait in the same row and count the same.
  * Threads: every texture function on any thread.
  * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.3; no new table member, the row render.capture_world says
  * whether they work; an older kiln.render refuses the flag with KILN_ERR_INVALID_ARGUMENT): the picture comes from the
@@ -290,7 +342,7 @@ typedef struct KilnRenderShapeStatus {
 /* KilnRenderTextureInfo.state */
 enum {
     KILN_RENDER_TEXTURE_WAITING = 0,     /* no picture yet (or the last one is stale: reason says why) */
-    KILN_RENDER_TEXTURE_READY = 1,       /* a picture is in it and draws: a capture, or one a mod set (1.0) */
+    KILN_RENDER_TEXTURE_READY = 1,       /* a picture is in it and draws: a capture, or one a mod set (0.2.0-dev.33.42) */
     KILN_RENDER_TEXTURE_ENDED = 2,       /* terminal: released, its owner retired, the world changed */
     KILN_RENDER_TEXTURE_FAILED = 3,      /* terminal: refused at creation (a limit) or its GPU image failed */
     KILN_RENDER_TEXTURE_UNAVAILABLE = 4, /* no render textures here (a server, the overlay off): detail says why */
@@ -308,11 +360,11 @@ enum {
     KILN_RENDER_TEXTURE_WORLD = 7,           /* ENDED: the client world it was made in stopped, or another started */
     KILN_RENDER_TEXTURE_DEVICE = 8,          /* ENDED: the game's Vulkan device went away or changed */
     KILN_RENDER_TEXTURE_GPU_MEMORY = 9,      /* FAILED: the graphics card had no memory for its image. refusal (a picture a
-                                                mod set, 1.0): it had none for that one, and the old picture stays */
-    KILN_RENDER_TEXTURE_OWNER_LIMIT = 10,    /* FAILED before 1.0: the owner held 16 live textures. Not given since 1.0 */
-    KILN_RENDER_TEXTURE_TOTAL_LIMIT = 11,    /* FAILED before 1.0: 64 live textures existed. Not given since 1.0 */
-    KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* refusal (a picture a mod set, 1.0): the computer has no memory left for
-                                                it. Before 1.0: over 128 MiB for the owner or 512 MiB in all */
+                                                mod set, 0.2.0-dev.33.42): it had none for that one, and the old picture stays */
+    KILN_RENDER_TEXTURE_OWNER_LIMIT = 10,    /* FAILED before 0.2.0-dev.33.42: the owner held 16 live textures. Not given since 0.2.0-dev.33.42 */
+    KILN_RENDER_TEXTURE_TOTAL_LIMIT = 11,    /* FAILED before 0.2.0-dev.33.42: 64 live textures existed. Not given since 0.2.0-dev.33.42 */
+    KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* refusal (a picture a mod set, 0.2.0-dev.33.42): the computer has no memory left for
+                                                it. Before 0.2.0-dev.33.42: over 128 MiB for the owner or 512 MiB in all */
     KILN_RENDER_TEXTURE_PICTURE_CHANGED = 13,/* WAITING: the swapchain's format or colour space changed since the capture */
     KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
     KILN_RENDER_TEXTURE_NO_WORLD_SOURCE = 15,/* refusal (WORLD): no picture of the world before the HUD here: the sigdb feature
@@ -330,10 +382,10 @@ enum {
 };
 /* KilnRenderTextureInfo.flags */
 enum {
-    KILN_RENDER_TEXTURE_PENDING = 1u,   /* a capture, or a picture a mod set (1.0), waits for an overlay frame */
+    KILN_RENDER_TEXTURE_PENDING = 1u,   /* a capture, or a picture a mod set (0.2.0-dev.33.42), waits for an overlay frame */
     KILN_RENDER_TEXTURE_REPEATING = 2u, /* a repeating capture is on */
     KILN_RENDER_TEXTURE_COVERED = 4u,   /* Kiln's screen pass (effects, backdrop) drew over the last captured frame */
-    KILN_RENDER_TEXTURE_PIXELS = 8u,    /* texture_read has pixels: the last capture's (READBACK), or since 1.0 those of a
+    KILN_RENDER_TEXTURE_PIXELS = 8u,    /* texture_read has pixels: the last capture's (READBACK), or since 0.2.0-dev.33.42 those of a
                                            picture a mod set (KILN_RENDER_TEXTURE_SET_READBACK) once it shows */
     KILN_RENDER_TEXTURE_WORLD_CAPTURE = 16u, /* the picture the texture holds comes from a world capture (WORLD): no HUD or
                                            overlay in it. A waiting capture changes it only when it completes (an earlier
@@ -366,14 +418,14 @@ typedef struct KilnRenderTextureStatus {
     uint32_t size;        /* set to sizeof(KilnRenderTextureStatus) before calling */
     uint32_t available;   /* 1: textures and captures work now; 0: detail says why (pending until the overlay draws) */
     uint32_t live;        /* live textures, all owners */
-    uint32_t pending;     /* captures, and pictures mods set (1.0), that wait for an overlay frame */
+    uint32_t pending;     /* captures, and pictures mods set (0.2.0-dev.33.42), that wait for an overlay frame */
     uint64_t bytes;       /* memory the live textures hold: on the GPU, for read-back, pictures on their way */
     uint64_t captures;    /* captures recorded since start */
     uint64_t deferred;    /* frames in which a waiting capture was put off by the budget */
     char detail[128];
 } KilnRenderTextureStatus; /* 168 bytes */
 
-/* ---- pixel upload (1.0, issue #440) ----
+/* ---- pixel upload (0.2.0-dev.33.42, issue #440) ----
  * A mod puts its own picture on a texture (texture_set_pixels, texture_set_png at the end of the table). The capability
  * row ui.render_texture_upload says whether that works.
  * Showing: the picture is copied to the graphics card in the overlay's next frames and shows once all of it is there. The
@@ -644,7 +696,9 @@ typedef struct KilnRenderSurface {
 } KilnRenderSurface;        /* 128 bytes */
 
 /* 1.0. Pass &base with LIGHT and base.size = sizeof(KilnRenderLitSurface). A full-view world
- * capture with read-back supplies an estimated brightness, shared by any number of surfaces. */
+ * capture with read-back supplies an estimated brightness, shared by any number of surfaces. base.tint's colours may be
+ * 0..16 here: the estimate times the tint, at most 1, multiplies each texel (dark wood in full light reads about 0.45, so
+ * 2.2 shows a white picture on it white). A surface that `replaces` one with the same light goes on with its estimate. */
 typedef struct KilnRenderLitSurface {
     KilnRenderSurface base;
     KilnHandle light;
@@ -869,6 +923,47 @@ typedef struct KilnRenderMaterial {
     char detail[128];      /* written on return, empty on acceptance */
 } KilnRenderMaterial;
 
+/* 1.0. A picture of the world on a retained mesh: the newest finished one of a render texture's world captures
+ * (KILN_RENDER_CAPTURE_WORLD), drawn by the game's own passes with their depth, exposure and anti-aliasing. All fields
+ * belong to that one picture. It is never this frame's own: a new one shows when it is finished, and a texture whose
+ * captures rest keeps its last. */
+#define KILN_MESH_TEXTURE_NONE    0u  /* no texture is set: the mesh shows its own picture */
+#define KILN_MESH_TEXTURE_WAITING 1u  /* set, no finished picture yet: still its own picture; detail says what is missing */
+#define KILN_MESH_TEXTURE_SHOWN   2u
+typedef struct KilnRenderMeshTexture {
+    uint32_t size, state;      /* sizeof(KilnRenderMeshTexture), KILN_MESH_TEXTURE_* */
+    KilnHandle texture;        /* the render texture set, 0: none */
+    uint64_t frame;            /* the game's frame number it was captured in (gpu_frames counts the same), 0: none yet */
+    uint32_t session;          /* client world number */
+    uint32_t width, height;    /* the size used, from the top left corner of the image; may change from one to the next */
+    float exposure;            /* the game's exposure of that frame, 0: not known */
+    uint32_t has_camera;       /* 1: view and projection are that picture's */
+    uint32_t reserved;
+    float view[16], projection[16]; /* row vectors, reverse Z, with the frame's sampling offset */
+    char detail[128];          /* empty when shown */
+} KilnRenderMeshTexture;
+
+/* What one finished frame cost (work_read). The graphics numbers are the game's own time stamps around the work it hands
+ * to the graphics card, so they come two or three frames later; every number here is of the same frame. */
+#define KILN_WORK_WAITING 0u  /* measuring has begun; the first finished frame is not in yet */
+#define KILN_WORK_READY   1u
+typedef struct KilnRenderWork {
+    uint32_t size;          /* in: sizeof(KilnRenderWork) */
+    uint32_t state;         /* KILN_WORK_* */
+    uint64_t frame;         /* the game's number of the frame measured; 0: none yet */
+    int64_t gpu_ns;         /* the whole frame's work on the graphics card; -1: not known, detail says why */
+    int64_t pictures_ns;    /* processor time in Kiln: handing over pictures of the world */
+    int64_t copies_ns;      /* ... recording their copies */
+    int64_t meshes_ns;      /* ... drawing mods' meshes */
+    int64_t views_ns;       /* ... running second views, without the game's own drawing of them */
+    uint64_t view_frame;    /* view: the frame of its last measured drawing; 0: none */
+    int64_t view_gpu_ns;    /* view: that drawing's work on the graphics card; -1: not known */
+    char detail[128];       /* why a number is missing; empty when none is */
+    uint32_t pairs;         /* command lists the game put time stamps around in that frame. It has room for 256 pairs and adds up
+                             * 128 of them itself: its dynamic resolution goes by a part of the time from there on */
+    uint32_t view_pairs;    /* of these, `view`'s, in its last measured drawing */
+} KilnRenderWork;           /* 208 bytes */
+
 /* One client-local photo, since 1.0. The hide is visible in the player's own view.
  * Only the game's local camera-distance and linked equipment decisions are borrowed. */
 #define KILN_PHOTO_IDLE        0u
@@ -947,6 +1042,150 @@ typedef struct KilnTerrainSnapshot {
     char detail[128];         /* source or refresh status, empty when ready */
     char omission[128];       /* last skipped read or chunk in this revision */
 } KilnTerrainSnapshot;
+
+/* ---- room for a second view of the world (1.0; limits.sceneViews) ----
+ * The game sizes its renderer once, while it starts, for the two scenes it has itself. A mod that wants a second view of the
+ * world says so in a content file (limits.sceneViews, {"min": 1}); Kiln then makes room for it in that start. This is what
+ * came of it. Reading never changes anything and costs nothing between two reads. */
+/* KilnRenderViews.state */
+enum {
+    KILN_RENDER_VIEWS_NONE = 0,    /* nothing was asked in this start: the game started as it always does */
+    KILN_RENDER_VIEWS_WAITING = 1, /* there is room; no world yet */
+    KILN_RENDER_VIEWS_READY = 2,   /* a second view can be made now, or there is one */
+    KILN_RENDER_VIEWS_OFF = 3,     /* asked, and not possible now: reason */
+};
+/* KilnRenderViews.reason */
+enum {
+    KILN_RENDER_VIEWS_OK = 0,
+    KILN_RENDER_VIEWS_NEEDS_RESTART = 1, /* a mod asked after the game had started: from the next start */
+    KILN_RENDER_VIEWS_UNSUPPORTED = 2,   /* a part of the game Kiln needs was not found on this build */
+    KILN_RENDER_VIEWS_LAYOUT = 3,        /* the game's world view is not laid out as Kiln knows it */
+    KILN_RENDER_VIEWS_NO_WORLD = 4,      /* no world yet */
+    KILN_RENDER_VIEWS_SCENES = 5,        /* every scene of the renderer is in use (previews and the view hold them) */
+    KILN_RENDER_VIEWS_QUEUES = 6,        /* too few task queues are free in this world */
+    KILN_RENDER_VIEWS_LIMIT = 7,         /* the game draws no more views in one frame: it would stay empty without a word */
+    KILN_RENDER_VIEWS_DEVICE = 8,        /* this graphics card and upscaler hung with a second view (kiln.json overrides) */
+    KILN_RENDER_VIEWS_SWITCHED_OFF = 9,  /* the player's setting (kiln.json graphics.secondView) */
+    KILN_RENDER_VIEWS_MEMORY = 10,       /* this PC has too little free memory for one now */
+    KILN_RENDER_VIEWS_TEXTURE = 11,      /* view_set: the render texture cannot take its pictures; detail says why */
+    KILN_RENDER_VIEWS_LOST = 12,         /* view_set: the graphics card stopped answering; nothing more is drawn in this start */
+    KILN_RENDER_VIEWS_FAILED = 13,       /* a refusal is retried. A caught fault ends second views until restart */
+};
+typedef struct KilnRenderViews {
+    uint32_t size;        /* set to sizeof(KilnRenderViews) before calling */
+    uint32_t state;       /* KILN_RENDER_VIEWS_NONE .. _OFF */
+    uint32_t reason;      /* KILN_RENDER_VIEWS_OK .. _SWITCHED_OFF */
+    uint32_t requested;   /* limits.sceneViews as this start took it, before the game's own code ran */
+    uint32_t next_start;  /* what the mods ask for by now; other than requested: it counts from the next start */
+    uint32_t room;        /* second views that can be there at the same time now, `views` of them included */
+    uint32_t views;       /* scenes a second view holds (being made, live, or not yet given back) */
+    uint32_t previews;    /* scenes Kiln's character previews hold */
+    uint32_t scenes;      /* scenes the renderer was made with, the game's own two included */
+    uint32_t queues;      /* the game's task queues (0: not read, no world) */
+    uint32_t queues_used; /* of these, in use now */
+    uint32_t drawn_limit; /* the game's own limit; it draws this many views in a frame and one more (0: not read) */
+    uint32_t fog;         /* 1: the fog tiles were made with room for a second view */
+    uint32_t reserved;    /* 0 */
+    char detail[200];     /* why, in words, NUL-terminated; "" when nothing is wrong */
+    uint64_t terrain_bytes;  /* memory the second views' own terrain holds now, beside the game's render memory */
+    uint64_t moved_bytes;    /* since the game's start: what the game's full render memory could not give while a second view
+                              * was there, and Kiln had the game take from its general memory instead */
+    uint32_t terrain_blocks; /* terrain_bytes, in blocks; 0 once the game has given back the last of a view */
+    uint32_t moved;          /* moved_bytes, in requests */
+    uint32_t empty;          /* requests that stayed empty all the same: something of the game's is not drawn */
+    uint32_t holds;          /* second views that hold memory now; 0: nothing of Kiln's is in the game's allocator */
+} KilnRenderViews;           /* 288 bytes */
+
+/* ---- a second view of the world (1.0) ----
+ * The world from another place: its terrain, sky and light, drawn by the game itself into the mod's render texture, which
+ * shows on meshes and on the screen like any other. limits.sceneViews makes the room for it at the game's start.
+ * The view has settings of its own, never the player's, and is drawn in one game frame out of `every`. In a frame without a
+ * drawing it costs nothing. Its size, then its rate follow budget_ms, unless KILN_RENDER_VIEW_FIXED is set. */
+/* KilnRenderView.flags */
+enum {
+    KILN_RENDER_VIEW_HIDDEN = 1,  /* keep it, and do nothing for it until this is off again */
+    KILN_RENDER_VIEW_CUT = 2,     /* this pose is another place, not a movement (found by itself past 8 m) */
+    KILN_RENDER_VIEW_CORNERS = 4, /* the lens is the opening between `corners`; rotation and fov are not used */
+    KILN_RENDER_VIEW_FIXED = 8,   /* scale and every stay as they are asked for */
+};
+/* KilnRenderView.features: what the game's renderer does for this view. */
+enum {
+    KILN_RENDER_VIEW_SHADOWS = 1,
+    KILN_RENDER_VIEW_FOG = 2,                 /* with the sky's haze; needs SHADOWS */
+    KILN_RENDER_VIEW_OCCLUSION = 4,           /* ambient occlusion: the dark in corners */
+    KILN_RENDER_VIEW_GRASS = 8,               /* grass and small plants on the ground */
+    KILN_RENDER_VIEW_GRASS_MOVEMENT = 16,
+    KILN_RENDER_VIEW_CONTACT_SHADOWS = 32,
+    KILN_RENDER_VIEW_BLOOM = 64,
+    KILN_RENDER_VIEW_WATER = 128,             /* two more of the game's task queues; needs SHADOWS */
+    KILN_RENDER_VIEW_REFLECTIONS = 256,       /* reflections in the picture's own space */
+    KILN_RENDER_VIEW_SNOW = 512,
+    KILN_RENDER_VIEW_BOUNCED_LIGHT = 1024,    /* hung graphics cards in a second view: the log warns */
+    KILN_RENDER_VIEW_WORLD_DISTANCE = 2048,   /* the world's distance field: the same */
+    KILN_RENDER_VIEW_ALL = 4095,
+};
+typedef struct KilnRenderView {
+    uint32_t size;            /* sizeof(KilnRenderView) */
+    uint32_t flags;           /* KILN_RENDER_VIEW_HIDDEN .. _FIXED */
+    KilnHandle texture;       /* where its pictures go: the same mod's; its size is the picture's, 256 x 256 at least */
+    double position[3];       /* of the eye, metres in the world */
+    double corners[4][3];     /* with CORNERS: lower left, lower right, upper right, upper left, as the eye sees them */
+    float rotation[4];        /* x, y, z, w, as KilnRenderCamera's */
+    float fov;                /* up and down, radians */
+    float near_plane;         /* metres; 0: the game's own */
+    float far_plane;          /* metres; 0: the game's own */
+    uint32_t every;           /* drawn in one game frame out of this many, 1 .. 600; 0: 3 */
+    float budget_ms;          /* graphics time it may take on average for each game frame; 0: 1.5 */
+    float scale;              /* the largest part of the picture's width and height that is drawn; 0: 1 */
+    uint32_t features;        /* KILN_RENDER_VIEW_SHADOWS .. */
+    uint32_t shadow_maps;     /* 1 .. 6 */
+    uint32_t shadow_size;     /* pixels, 256 .. 4096 */
+    uint32_t shadow_quality;  /* 0 .. 3 */
+    uint32_t light_shadows;   /* shadows of lamps and fires, 0 .. 4 */
+    uint32_t fog;             /* 0 Low .. 3 Ultra */
+    uint32_t occlusion;       /* 0 .. 2 */
+    float occlusion_scale;    /* of the picture's size, 0.25 .. 1 */
+    uint32_t reflections;     /* 0 Low .. 3 Ultra */
+    uint32_t water;           /* 0 Low .. 3 Ultra */
+    float detail[3];          /* metres up to which the terrain is finest, fine and coarse, growing */
+    uint32_t reserved;        /* 0 */
+} KilnRenderView;             /* 232 bytes */
+
+/* KilnRenderViewState.state */
+enum {
+    KILN_RENDER_VIEW_WAITING = 0,  /* not there yet: reason says for what it waits */
+    KILN_RENDER_VIEW_MAKING = 1,
+    KILN_RENDER_VIEW_LOADING = 2,  /* its place's terrain is loading: no picture yet, or a coarse one after 20 seconds */
+    KILN_RENDER_VIEW_LIVE = 3,
+    KILN_RENDER_VIEW_ENDED = 4,
+};
+typedef struct KilnRenderViewState {
+    uint32_t size;            /* sizeof(KilnRenderViewState) */
+    uint32_t state;           /* KILN_RENDER_VIEW_WAITING .. _ENDED */
+    uint32_t reason;          /* KILN_RENDER_VIEWS_OK .. _FAILED */
+    uint32_t flags;           /* KILN_RENDER_VIEW_* as set */
+    KilnHandle texture;
+    uint64_t drawn;           /* drawings so far */
+    uint64_t skipped;         /* times it was its turn and it could not be drawn */
+    uint64_t age;             /* game frames since the last drawing; UINT64_MAX: none yet */
+    uint32_t width, height;   /* the picture's */
+    uint32_t used_width, used_height; /* the last drawing's own size; the picture is stretched over the whole texture */
+    uint32_t every;           /* the step in use now */
+    float scale;              /* in use now */
+    double position[3];       /* the last drawing's, with everything below */
+    float rotation[4];
+    float fov;                /* the straight lens the game got: with corners it covers the opening */
+    float aspect;
+    float near_plane, far_plane;
+    float shift[2];           /* where the lens' middle lies in the picture: 0, 0 in its middle, 1 at its right and upper edge */
+    float drawing_ms;         /* graphics time of one drawing, average of the last ones; negative: unknown */
+    float average_ms;         /* the same for each game frame; negative: unknown */
+    float step_ms;            /* processor time of the last drawing on the game's own thread: stepping its scene */
+    float record_ms;          /* ... and recording it */
+    uint32_t features;        /* in use now */
+    uint32_t made;            /* how often the game made it (again after each change of world) */
+    char detail[200];         /* why, in words; "" when nothing is wrong */
+} KilnRenderViewState;        /* 360 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1138,7 +1377,7 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* model_colors_clear)(KilnOwner owner, KilnEntity entity, uint32_t fade_ms);
     KilnResult(KILN_CALL* model_colors_clear_owner)(KilnOwner owner);
     KilnResult(KILN_CALL* model_colors_status)(KilnRenderModelColorsStatus* out);
-    /* ---- pixel upload (1.0, issue #440, appended at 456 without a version bump: check
+    /* ---- pixel upload (0.2.0-dev.33.42, issue #440, appended at 456 without a version bump: check
      * header.size >= offsetof(KilnRenderApi, texture_reads) + sizeof(void*) and non-NULL) ----
      * texture_set_pixels: puts a mod's own picture on the texture: 8-bit sRGB RGBA, straight alpha, rows top down, exactly
      *   width * height * 4 bytes. The bytes are copied. KILN_OK: taken; the old picture stays until this one is on the
@@ -1179,6 +1418,37 @@ typedef struct KilnRenderApi {
     /* Since 1.0. Null request reads. A refusal or cancellation keeps the previous picture and stamp together.
      * hide_local=0 leaves visibility to the game. A successful request starts a three second deadline. */
     KilnResult(KILN_CALL* camera_photo)(KilnOwner owner, KilnHandle texture, const KilnCameraPhotoRequest* request, KilnCameraPhoto* out);
+    /* ---- outline colours and living copies (1.0; check header.size through outline_copy and all four pointers) ----
+     * outline_set_color: another colour for a running request, every frame if wanted. The outline stays on: the same
+     *   handle, the same place among the others, no gap. Requests that shared a group and now differ part. rgba is
+     *   0xRRGGBBAA, alpha 0 is refused (INVALID_ARGUMENT); pulse 0 or 1. NOT_FOUND: ended, or never a request.
+     * outline_color: what a request asks for and what shows. outline_colors: how many colours can show at once now.
+     * outline_copy: what became of a KILN_RENDER_OUTLINE_COPY request's copy; handle 0 reads the counts and detail. */
+    KilnResult(KILN_CALL* outline_set_color)(KilnHandle outline, uint32_t rgba, uint32_t pulse);
+    KilnResult(KILN_CALL* outline_color)(KilnHandle outline, KilnRenderOutlineColor* out);
+    KilnResult(KILN_CALL* outline_colors)(KilnRenderOutlineColors* out);
+    KilnResult(KILN_CALL* outline_copy)(KilnHandle outline, KilnRenderOutlineCopy* out);
+    /* Since 1.0, any thread. The room this start made for a second view of the world, and why there is none. Never makes a
+     * view, a link or a request. */
+    KilnResult(KILN_CALL* view_room)(KilnRenderViews* out);
+    /* ---- a picture of the world on a mesh, and what a frame costs (1.0; check header.size through work_read) ----
+     * mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or
+     * repeated) in place of its own, from the first finished one on; texture 0 goes back to its own. The texture must be
+     * the same mod's. Changing the mesh or its material keeps it. out: as mesh_texture_read, or why it was refused.
+     * mesh_texture_read: which picture the last drawn frame can show, with the camera it was taken with.
+     * work_read: what one finished frame cost. Asking starts the measuring; it ends about two seconds after the last
+     * question. view: 0, or a second view whose own share is wanted too. */
+    KilnResult(KILN_CALL* mesh_texture)(KilnOwner owner, KilnHandle mesh, KilnHandle texture, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* mesh_texture_read)(KilnOwner owner, KilnHandle mesh, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* work_read)(KilnHandle view, KilnRenderWork* out);
+    /* ---- a second view of the world (1.0; check header.size through view_read; any thread) ----
+     * view_set: handle 0 makes one, else changes that one; all of `view` counts each time. KILN_OK: taken; what comes of it
+     *   is in view_read. The texture cannot change. KILN_ERR_INVALID_ARGUMENT: a short record, a value out of its range or not finite,
+     *   corners that are no opening, another texture. KILN_ERR_NOT_FOUND: not this mod's view, or ended; or not its texture.
+     *   KILN_ERR_REVOKED: the mod is unloading. KILN_ERR_UNAVAILABLE: the game is closing.
+     * view_read: the view as it is now. NULL ends it: at once for the mod, in the game once the graphics card is done with it. */
+    KilnResult(KILN_CALL* view_set)(KilnOwner owner, KilnHandle handle, const KilnRenderView* view, KilnHandle* out);
+    KilnResult(KILN_CALL* view_read)(KilnOwner owner, KilnHandle handle, KilnRenderViewState* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1223,7 +1493,23 @@ static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 18
 static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536);
 static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_watch) == 544);
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
-static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && sizeof(KilnRenderApi) == 568);
+static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560);
+static_assert(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176);
+static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592,
+              "outline colours and copies (1.0) are appended at 568");
+static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrain_bytes) == 256 && offsetof(KilnRenderApi, view_room) == 600,
+              "the room for a second view (1.0) is appended at 600");
+static_assert(sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
+              offsetof(KilnRenderApi, work_read) == 624,
+              "pictures on meshes and the cost of a frame (1.0) are appended at 608");
+static_assert(sizeof(KilnRenderView) == 232 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
+              offsetof(KilnRenderView, detail) == 216, "KilnRenderView is 232 bytes");
+static_assert(sizeof(KilnRenderViewState) == 360 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
+              offsetof(KilnRenderViewState, step_ms) == 144 && offsetof(KilnRenderViewState, detail) == 160, "KilnRenderViewState is 360 bytes");
+static_assert(offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648,
+              "second views (1.0) are appended at 632");
+static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&
+              offsetof(KilnRenderMeshTexture, detail) == 176, "KilnRenderMeshTexture is 304 bytes");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");

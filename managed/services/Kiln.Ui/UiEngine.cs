@@ -745,10 +745,12 @@ internal static unsafe partial class UiEngine
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
         HudMouseKey.Changed.RemoveOwnedBy(mod);
+        UiLayouts.Applied.RemoveOwnedBy(mod);
         HudMouseKey.PanelClosed();
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
         HudLayouts.Flush();
+        UiLayouts.Flush();
         PlayerLook.FlushSave();  // nor a change of Settings > Kiln or Graphics that waits for its half second (kiln.json)
         GraphicsTools.FlushSave();
     }
@@ -1129,9 +1131,7 @@ internal static unsafe partial class UiEngine
     {
         var o = w.Options;
         var looks = ui.LookDepth;
-#pragma warning disable KILNX033 // the redesign's option
         var classic = o.ClassicLook;
-#pragma warning restore KILNX033
         ui.PushWindowLook(o.Theme, o.Style, w.Owner, classic);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
         if (w.Placer.WaitForViewport(vp, o))
@@ -1182,6 +1182,8 @@ internal static unsafe partial class UiEngine
         {
             var inner = ui.LookDepth;
             ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
+            var windowWas = ui.CurrentWindow;
+            ui.CurrentWindow = w;
             var contentWas = UiWindowChrome.ContentScale;
             UiWindowChrome.ContentScale = w.ContentScale;  // Ui.Scale, the widgets' units and styled text inside: this window's, and only inside
             try
@@ -1191,6 +1193,7 @@ internal static unsafe partial class UiEngine
             }
             finally
             {
+                ui.CurrentWindow = windowWas;
                 UiWindowChrome.ContentScale = contentWas;
             }
             ui.ClassicHere = false;
@@ -1237,9 +1240,7 @@ internal static unsafe partial class UiEngine
         {
             var o = s.Options;
             var looks = ui.LookDepth;
-#pragma warning disable KILNX033 // the redesign's option
             var classic = o.ClassicLook;
-#pragma warning restore KILNX033
             ui.PushWindowLook(o.Theme, o.Style, s.Owner, classic);  // an older mod's screen keeps the classic look (UiWindowChrome.cs)
             if (o.FullScreen)
             {
@@ -1342,10 +1343,8 @@ internal static unsafe partial class UiEngine
                 if (h.Disposed || h.Owner is { Alive: false } or { Unloading: true } ||
                     h.PlayHudOnly && (equipment || screen is { CoversWorld: true })) continue;
                 var text = h.Text;
-#pragma warning disable KILNX033 // the redesign's line parts
                 var value = h.Value;
                 var icon = h.Icon is { Handle: not 0 } im ? im : null;  // a disposed image is no icon
-#pragma warning restore KILNX033
                 if (h.Provider is { } p)
                 {
                     // as the line's mod, like a window's draw: what it reads is read as that mod (05b review)

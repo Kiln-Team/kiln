@@ -1,6 +1,6 @@
 # kiln.visuals / Kiln.Visuals: equipment and glider visual overrides
 
-Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317-experimental-kilnx037)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
+Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
 
 | Part | Where | What |
 |---|---|---|
@@ -39,6 +39,16 @@ if (Visuals.Available)
 - **Change notifications**: `Visuals.EffectiveChanged` fires on the server tick thread only when the winning server-authoritative override for `(entity, slot)` actually changes (including on `Set`, `Clear`, `ClearAll`, player departure, entity despawn, and mod unload). Lower-priority edits hidden behind a higher-priority winner fire no event and send no network delta.
 - **Vanilla client compatibility**: `MainHand`, `Shield`, and `Glider` spawn server-replicated entities, so both vanilla and Kiln clients see swapped weapons, swapped or hidden shields, and swapped gliders. Armour overrides render on Kiln clients via `kiln:visuals` v1 while vanilla clients continue to see the real equipped or native vanity armour cleanly.
 - **Shield hide and animation stance**: Hiding `VisualSlot.Shield` sets the shield hide bit in `VisualEquipmentMask` without clearing `resolved[Shield].itemInfo`, preserving `SingleAndShield` idle and block stances.
+
+## What a player is seen in (since 1.0)
+
+`Visuals.Seen(player, slot)` answers what a player is seen in right now: the item, the entity that is drawn, and where to play an
+effect on it. `SeenGearChangedEvent` tells when it changes. A mod's look counts before the vanity piece, and the vanity piece
+before the armour. It works on a server for every player and on a client for the own player and those it has near. An open wing is
+an entity of its own with five slots; a weapon and a shield have none, so `AttachTo` names the player and the part of the body
+they hang on. `Empty` (nothing is there) and `Unknown` (it can't be read now) are two answers. Nothing is watched while no mod
+listens. `SeenGear.Is("Armor_T0_Fur_Chest")` says whether it is a certain piece, by name or id, on a server and a client alike;
+`DisplayName` (never empty) and `Name` (the internal one) say what it is called. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
 
 ## Villagers and NPCs
 
@@ -190,13 +200,13 @@ A new colour replaces the previous one. Clearing the multiplier leaves the dyes 
 
 From the top:
 
-1. a local try-on on that client (`SetLocalPreview`, with or without colours);
-2. any mod's override of the slot (`Set`: `Show`, `Hide`, `Recolor`), by priority, then owner id: whatever its priority,
-   it wins over item colours;
-3. the item's colours (`SetItemColors`);
-4. the game: the worn piece with its dye.
+1. A local try-on on that client (`SetLocalPreview`). It never selects the shared wing, even on a host.
+2. A mod's `Set` override (`Show`, `Hide`, `Recolor`), by priority, then owner id.
+3. An extra equipment slot linked with [`SetSlotLook`](#show-an-extra-slots-item-since-10) since 1.0.
+4. The worn item's colours (`SetItemColors`).
+5. The game's worn piece with its dye.
 
-Clearing a layer shows the next. Kiln's item-colour entries use the native base layer
+Clearing a layer shows the next. Kiln's entries for extra slots and item colours use the native base layer
 (`KILN_VISUAL_FLAG_BASE_LAYER`), which every entry without it beats.
 
 ### Kiln clients only
@@ -297,7 +307,7 @@ colour. See [What is not coloured](#what-is-not-coloured).)
 Kiln gives the mechanism only: no cost, no limit on how many items or players have colours, no allowed palette, and no
 rule about who may colour what. A mod that wants a dye cost, an unlock or a palette builds it on top.
 
-## Body slots (since 0.2.0-dev.33.17, experimental KILNX037)
+## Body slots (since 0.2.0-dev.33.17)
 
 Eighteen slots for the character's own body (its colours, hair and beard, and 13 more body parts), beside the equipment
 slots. They layer like the rest (priority, per-mod clear,
@@ -326,7 +336,7 @@ if (Visuals.Available && Visuals.BodyAvailable)
 - **Hair and beard colours**: the game draws hair through a colour gradient texture, one per hair colour preset. A free
   colour is drawn with the gradient of the game's hair colour nearest to it (`CharacterCatalog.Nearest`, swatch distance);
   `VisualOverride.GradientColor` names the preset outright. A colour no preset is close to comes out as the nearest one:
-  Kiln-made gradient textures for exact colours are planned.
+  Kiln makes no gradient textures of its own for exact colours.
 - **Hair and beard layer their style and their colour apart.** The style (a `Show` item or `Hide`) goes to the best entry
   that has one, the colour to the best entry with colours that doesn't hide, so one mod's recolour (or a try-on colour)
   colours another mod's hairstyle instead of putting the character's own back. A style entry with colours of its own
@@ -345,7 +355,9 @@ if (Visuals.Available && Visuals.BodyAvailable)
   (records 0..`body/slot.body_last`), each colour the entity sets and no other. Each preview keeps its own copy. A hair
   colour's gradient is not shown there yet (the preview binds it in `preview/Update`), and the creator's and the
   character select screen's previews (other `AppearancePrefix` callers with no resolve) show the saved look. Body-part
-  slots are drawn in the world only (a local `SetLocalPreview` on them rides `ResolveEquipmentVisuals`).
+  slots show on the barber's, the creator's and the player's own figure since 0.2.0-dev.33.42 (`visuals.preview_parts`,
+  [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` on them rides
+  `ResolveEquipmentVisuals` and shows in the world and on the player's own pages.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
@@ -355,7 +367,7 @@ preset the winning entry names. Hairstyle, beard, and the 13 humanoid body-part 
 (`ResolveEquipmentVisuals`) as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
 
-## Body shapes (since 0.2.0-dev.33.18, experimental KILNX037)
+## Body shapes (since 0.2.0-dev.33.18)
 
 A character's size ([Appearance, body shape](appearance.md#body-shape)): mods set it with `CharacterBody.Set` or
 `Appearance.Set` on the server; this section is how it is drawn.
@@ -374,6 +386,13 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   [proportions](appearance.md#proportions-since-020-dev3334) are drawn as bone sizes (`visuals.body_proportions`), sent
   on `kiln:body-proportions`; not yet seen in a real game. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
   scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
+- **Feet on the ground** (`visuals.body_feet`, client, since 0.2.0-dev.33.42): the game's foot solver expects the ground's
+  normal to be one long, and on a body drawn at another size it isn't. Before, a shaped player stood up to a few
+  centimetres above level ground from a height of about 1.015 on, and slopes and steps came out wrong at every other
+  height. Two links around the game's own functions put it right for entities with a shape, players and creatures;
+  everybody else's pose stays the game's. Where they can't be linked, the size is drawn all the same and one warning says so.
+  Measured with the game's own functions, called outside the game; not yet seen in a real game
+  (RE: [character-editor-body.md](../../re/character-editor-body.md), section 3.10).
 - **Held items under unequal axes** (`visuals.body_attach`, client): with a `World.SetTransformScale` with unequal axes
   (a body shape no longer draws unequal axes), the game splits a held item's slot matrix into a rotation and one scale
   z-axis first, which tilts the item out of the hand (about 30° at X/Z 1.3, Y 0.75; RE: character-editor-body.md 3.8).
@@ -540,6 +559,66 @@ private void Calm(EntityId horse)
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.
 
+## Show an extra slot's item (since 1.0)
+
+The slot still needs a game check.
+
+An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your mod can be a cosmetic slot. One call says where its
+item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
+
+```csharp
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+```
+
+- Register links on the server. On a client joined to another server, `SetSlotLook` does nothing,
+  `ClearSlotLook` returns false and `AddGliderSlot` returns null. `SlotLookOf`, `SlotLooks` and `GliderSlot` read local
+  registrations. The server sends the winning looks and the player's sheet (`Items.LocalExtraEquipment`).
+- It works for the five armour slots, `Shield`, `MainHand`, `Glider` and `Cloak`. The worn item keeps its stats, and only its look changes.
+- Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
+  The shown item keeps its own dye and colours.
+- When several extra slots show in the same place, the first one with an item wins, in the order of the character sheet.
+- With nothing worn in that place nothing is shown, unless you pass `VisualOverrideFlags.ApplyWhenEmpty`. Without a worn glider
+  nobody glides, whatever a cosmetic slot holds.
+- A change shows within about half a second. A wing is made when a glide starts, so a new glider shows from the next glide on.
+- The link ends when your mod or the slot's mod unloads, or with `ClearSlotLook`. The item stays in its slot, and what happens to it
+  when a mod goes away is the [extra slots' own rule](player-storage.md#saving-travel-removal-and-trust).
+- Players without Kiln see swapped weapons, shields and gliders of the game too, because the server makes them. Armour shows on Kiln
+  clients only, like every armour override.
+
+`Visuals.AddGliderSlot()` gives every player Kiln's slot for a glider that is only looked at. Call it in `OnLoad` and don't check whether
+another mod did: there is never a second one. It takes any glider, the game's, a mod's or a
+[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while any requester is loaded. After the last one unloads,
+Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
+If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
+`Visuals.AddCloakSlot()` is the same for a [cloak](../modding/cosmetics.md#a-cloak), read back with `Visuals.CloakSlot`. Only the mods'
+own cloaks fit. An explicit request opens the slot even before any are defined. Until then it accepts nothing. `VisualSlot.Cloak` is
+Kiln's own. It is drawn beside the chest piece and needs nothing worn in its place. Its overrides have owners and priorities like
+every slot's, and go to clients with the body parts (`kiln:body-parts`). A Kiln 1.0 client with the cloak's mod draws them;
+a 33.x client has no such cloak and draws none.
+
+Mods can't redirect Kiln's links. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
+sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.
+
+### Worn or shown
+
+| Ask | Answer |
+|---|---|
+| `Items.Equipped`, `player.Equipment`, `PlayerGlideEvent.Glider` | the **worn** glider: it flies, with its stats |
+| `PlayerGlideEvent.ShownGlider` | the shared wing's item when the start was observed, including the worn one if no override applied. The end event remembers that item. A joined client uses the server look it has received so far |
+| `Visuals.Effective(entity, VisualSlot.Glider)` | the local winner right now, including a try-on, or null for no override. A change in mid-air does not replace the open wing |
+| `Visuals.GliderSlot?.Equipped(player)` | the glider in the cosmetic slot, shown or not |
+| `GliderWing.Of(entity)` | no item: the turn a mod gave the wing |
+
+Two events tell of a change. Worn: `PlayerEquipmentChangedEvent`. Cosmetic: `ExtraEquipmentChangedEvent`, also when a player joins with
+something in the slot.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -555,7 +634,7 @@ private void Calm(EntityId horse)
   including `VisualSlot.BodyHead`..`VisualSlot.BodyFeet` with a 32-bit slot mask). A peer gets every frame in the newest
   format it negotiates; peers on older formats receive downgraded frames with unsupported slots omitted.
 - Since 0.2.0-dev.33.18 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
-  frames ([Body shapes](#body-shapes-since-020-dev3318-experimental-kilnx037)).
+  frames ([Body shapes](#body-shapes-since-020-dev3318)).
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
@@ -579,6 +658,7 @@ private void Calm(EntityId horse)
 | `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Character looks (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
 | `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform`, `render_transform_with_teleport` and `render_transform_init` wraps). Off on a server (wrong side): the shapes are kept and sent |
+| `visuals.body_feet` | (capability row) | Client | Since 0.2.0-dev.33.42, body shapes: the feet of a shaped entity stand on the ground as at the game's own size (`anim/FeetPlanes` and `anim/PawPlanes` links, in only while a shape is drawn). Off on a server (wrong side) |
 | `visuals.body_labels` | `CharacterBody.LabelsCapability` | Client | Body shapes (KILNX037): nameplate, health bar and prompt heights follow `Labels` (client program on `UiOffsets`). Off on a server, as `visuals.body_scale` |
 | `visuals.body_attach` | (capability row) | Client | Body shapes and `World.SetTransformScale`: held items keep to an unevenly scaled hand (`visuals.slotAttachment` `slotWorld` tap, linked only while a holder's drawn scale has unequal axes). Off on a server (wrong side). |
 | `kiln.internal.body_physics` | (internal service table) | Client and server | Body shapes (KILNX037): internal `KilnBodyPhysicsApi` v1 table feeding server colliders, movement collider/step height and client camera |
@@ -598,3 +678,6 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Visuals.SetOverlay` / `ClearOverlay` / `ClearOverlays` → `Visuals.OverlayOf(entity, key)`, `Visuals.OverlaysOf(entity)`.
 - `Visuals.SetLocalOverlayPreview` / `ClearLocalOverlayPreview` → `Visuals.LocalOverlayPreview(key)`.
 - `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.
+- `Visuals.SetSlotLook` / `ClearSlotLook` → `Visuals.SlotLookOf(slot)`, `Visuals.SlotLooks`.
+- `Visuals.AddGliderSlot` → `Visuals.GliderSlot`.
+- `Visuals.AddCloakSlot` → `Visuals.CloakSlot`.

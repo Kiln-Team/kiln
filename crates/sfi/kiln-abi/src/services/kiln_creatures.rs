@@ -51,6 +51,9 @@ pub const KILN_CLIP_TIME_UNKNOWN: u32 = 0;
 pub const KILN_CLIP_TIME_UNREADABLE: u32 = 7;
 pub const KILN_CREATURES_SERVICE: &[u8] = b"kiln.creatures\0";
 pub const KILN_CREATURES_VERSION: u32 = 1;
+pub const KILN_CREATURE_AGGRO_HOLD: u32 = 0;
+pub const KILN_CREATURE_AGGRO_NO_SLOT: u32 = 4294967295;
+pub const KILN_CREATURE_AGGRO_RELEASE: u32 = 1;
 pub const KILN_CREATURE_ANIMAL: i32 = 3;
 pub const KILN_CREATURE_CALM_ALL: u32 = 1;
 pub const KILN_CREATURE_CALM_PLAYERS: u32 = 0;
@@ -78,6 +81,8 @@ pub const KILN_CREATURE_NOISE_SOURCE_GONE: u32 = 8;
 pub const KILN_CREATURE_NONE: i32 = 0;
 pub const KILN_CREATURE_READY_FORCE: i32 = 1;
 pub const KILN_CREATURE_READY_GAME: i32 = 0;
+pub const KILN_CREATURE_ROUSE_FIGHT: u32 = 0;
+pub const KILN_CREATURE_ROUSE_SETTLE: u32 = 1;
 pub const KILN_CREATURE_T_ALLY: i32 = 16;
 pub const KILN_CREATURE_T_BOSS: i32 = 1;
 pub const KILN_CREATURE_T_BOSS_BAR: i32 = 64;
@@ -412,6 +417,26 @@ pub struct KilnCreatureCalmResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureRouseResult {
+    pub size: u32,
+    pub changed: u32,
+    pub before: u32,
+    pub after: u32,
+    pub reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureAggroResult {
+    pub size: u32,
+    pub changed: u32,
+    pub slot: u32,
+    pub held: u32,
+    pub reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureScreenGraph {
     pub size: u32,
     pub state_id: u32,
@@ -620,4 +645,8 @@ pub struct KilnCreaturesApi {
     pub circle_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureCircleState) -> KilnResult>,
     pub graph_time_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureClipTime) -> KilnResult>,
     pub graph_screen_time_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureClipTime) -> KilnResult>,
+    pub rouse: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, *mut KilnCreatureRouseResult) -> KilnResult>,
+    pub rouse_ready: Option<unsafe extern "C" fn(*mut KilnStr) -> KilnResult>,
+    pub aggro_hold: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, u32, *mut KilnCreatureAggroResult) -> KilnResult>,
+    pub aggro_hold_ready: Option<unsafe extern "C" fn(*mut KilnStr) -> KilnResult>,
 }

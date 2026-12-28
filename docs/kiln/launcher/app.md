@@ -102,13 +102,13 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
 | `/catalog` | Enshrouded's mods on Nexus Mods ([catalog.md](catalog.md)): Kiln mods (default), All Enshrouded, Installed; search, sort; cards with endorsements, downloads, what the mod is and its state (Installed, Update <version>); an updates banner; `?mod=<id>` opens a mod's details (pictures, description, requirements, files, Add / Update / Download on Nexus Mods, Open on Nexus Mods). Mod Manager Download links are taken anywhere in the app (`shell/catalogInstall.tsx`, `NxmListener`) | `nexus_*` |
 | `/runtime` | install/update/rollback per bundle (bundles of one version and day are ordered by when they were built, never by the git id), uninstall (typed), proxy chain (receipt + live `boot.json` chain), switch from ShroudForge (typed), add bundle; while the launcher's own runtime is not downloaded: its size (and what is left of a download that stopped), and the file to add by hand on a PC without internet; "Remove old runtimes" with a tick per runtime (below) | `runtime_*` |
 | `/logs` | the support report above the tabs ("Save report..." through "What's in this report", where other mods' logs can be left out; "Copy summary": [support-report.md](support-report.md)); kiln.log, game log, proxy.log, the launcher's own launcher.log (Launcher tab, 0.2.0-dev.32, kiln#164; its Open folder shows the file in `<data>/logs`), mod logs (follow, filter), crash reports, tick stats (sparklines); Engines: one line per engine plugin that wrote `kiln/state/<engine>.json` or has mods in the active profile (EML `phase`, ShroudForge `mode`, `reason`, each mod's state and reason; ShroudForge's own per-mod runtime report while it is current, never shown as proof of a gameplay effect; the XHL-Core check when the profile has XHL companions or the host was recognized), plus read-only shared archive backup guidance | `logs_*`, `report_save`, `report_preview`, `report_summary`, `engine_status`, `eml_backup` |
-| `/saves` | save files, backups, manual backup, restore (refused while running; Steam Cloud hint), delete | `saves_*` |
+| `/saves` | save files (1.0.0: worlds and characters by their own names, also in a backup's and an archive's questions), backups, manual backup, restore (refused while running; Steam Cloud hint), delete | `saves_*` |
 | `/conflicts` | Registry conflicts ([registry-conflicts.md](registry-conflicts.md)) | `registry_*` |
 | `/studio`, `/studio/:packId/:tab` | Pack Studio ([pack-studio.md](pack-studio.md)) | `studio_*` |
 | `/editor` | the Save Editor (lazy chunk); opens characters of record revision 6 (the game's Patch #2); an item it does not know is shown as "an item Kiln does not know yet" | `editor_*`, `kiln-asset://` |
 | `/settings`, `/settings/<section>` | (dev.30 redesign, `pages/SettingsPage.tsx`, `pages/settings/`) Six sections down the left, each with a live line ("English · fire on · Deck: Auto"), the open one's groups as links under it and the launcher's version at the bottom; one section at a time on the right as titled groups of rows: a name, one line of help with More for the rest, "next start" where a setting applies later, the control on the right. `/settings` opens the section last shown in this run (General first). **General**: Language (the launcher's; Kiln's in the game, `ui.language`), Look (Animated fire: off draws the plain Play button), Tabs (0.2.0-dev.33.1; [below](#header-tabs): which pages have a tab at the top), Steam Deck (Start in, Open Deck mode), **Tray and notifications** (0.2.0-dev.32.9; [below](#tray-and-desktop-notifications)): Keep running in the tray when closed (off by default) and Desktop notifications (on by default), On this computer (the AppImage's app menu entry). **Mods & profiles**: **Profiles** (`components/ProfilesSettings.tsx`; `#profiles`, also at `/profiles`): every saved profile with its mod count over every kind and the server it is for, which one is loaded, Load (the main list then shows it), "Copy this profile…" (`profile_create` with the loaded one as `copyFrom`; disabled when no profile is loaded) and "New empty profile…" (`profile_create` with `copyFrom: null`; always visible) — both open a single guided dialog with Name, three Worlds & characters choices ("Keep using the same ones", "Own copy of the current ones", "Empty slots", taking an automatic `ProfileSwap` backup before touching saves), a "Load this profile now" switch, and a readable summary banner afterwards showing what was copied, which saves it uses, where to find the backup (Saves → Backups) and how to switch back — plus Rename, Folders and notes (name, mod data, drop-in folders, notes), Worlds & characters… (per-profile save isolation), Delete (typed; never a loaded one), and "No profile" (the game folder decides: `profile_deactivate`); the modpack flow's "Server: <name>" profiles are listed too; Crucible's packs under it (`#crucible`). Adding and removing mods ("Switch new mods on", default on; folder notes; the daily mod update check; "Type a mod's name to remove it", default off). **Library** (`components/LibrarySettings.tsx`, `#library`): how many mods and versions, the size on disk, the data folder (Change, Open), Clean up (every version no profile and no game's profile file uses, one `library_remove_many`; typed; never a version kept for a roll back), "Earlier versions to keep" (`keepVersions`, 0 to 5, default 1), (0.2.0-dev.32.17) "Remove replaced versions" (`removeReplacedVersions`, a switch, off by default: an update or import that replaces a mod removes the version it left once Clean up's rule allows it, `kiln_manage::replaced`; [catalog.md](catalog.md), "Rolling back an update") and (dev.29) the earlier versions an update kept for a roll back behind Show, each with its size, its settings files and Remove ([catalog.md](catalog.md), "Rolling back an update"). **Game & Kiln** (the selected game; "For" picks another client): Games (detect/add/forget; each row says "custom folder" for one no Steam library knows, how it starts with the start dialog behind it, and an unknown game build; Default game; (0.2.0-dev.33.2) "Back up saves before Play when mods change" (`backUpSaves`, a switch, on by default: off makes every start of the launcher pass `skipBackup`, so Play copies no saves; the Saves page, restores and a modpack install's own copy stay as they are; `shell/sfiWarnings.ts` `withSaveBackup`); Save backups to keep), Kiln in the game (kiln.json's `ui.look`, `ui.theme`, `ui.background`, `ui.scale`, `ui.chatHistory`, `ui.chatCompletion`, `ui.outlines` and `ui.kilnMenusAndNotices` via SchemaForm; the last is "Show Kiln in the game's menus and notices", on by default: turn it off to make Kiln quiet in the game (its Mods entry in the main menu and pause menu, its line in the main menu's footer and its What's new window go; what the player has to act on still shows, the mods keep working and Kiln's menu still opens with its key), and this toggle is the way back for a player with a controller only), ShroudForge (`#shroudforge`). **Graphics** (dev.29.18, a client only): one line per tool next to which Kiln's frame cap, DLSS settings and upscaler step aside (`GameStatus.graphicsStepAside`) at the top; Kiln's graphics tools (`#graphics`: kiln.json's `graphics` section: frame cap, DLSS preset and render scale, readout; `config_kiln_*`), "Behind the game's FSR 3" (the upscaler choice, the offer of its files, what runs now or ran in the last game) and "Upscaler files" (`components/UpscalerSettings.tsx`, `#upscalers`; section "Upscaler behind FSR 3 and the upscaler files" below). **Updates & online**: Launcher updates, Nexus Mods in enabled builds only (`#nexus`: OAuth account sign-in/sign-out and "Mod Manager Download links"; `components/NexusSettings.tsx`), Discord ("Show the Community page"), What Kiln sends (Crucible's install counts). **Advanced** (rarely needed): Drawing the launcher (Linux: without the GPU, the X11 switch), Protection (WebKit's sandbox, http modpacks), Steam folders, Kiln's file (the rest of kiln.json: everything but the entries above and `shroudforge.*`, any key a newer core adds included), Game art, Developer (the desktop app). **Search** (Ctrl+F; Esc clears) reads every row's name, help and More text in the launcher's language (and kiln.json keys): the hits are the working controls under their place ("Graphics ›", "Open in Graphics") with a count per section in the list; Enter opens the first. Enter, "Open in" and every `#<group>` link (`pages/settings/model.ts`, the old ones included) open the section, scroll to the row or group and flush it with ember for 2 s | `profile_*`, `library_unused`, `library_remove_many`, `app_settings_*`, `game_*`, `config_kiln_*`, `nexus_account`, `nexus_sign_in`, `nexus_sign_out`, `nexus_handler_*`, `vendor_*` |
 | `/about` | versions, CREDITS.md, "Theme and design: frostdev"; Updates (the state, Check now), in the Nexus Mods build "New versions: Nexus Mods" | `app_info` |
-| `/servers` | every server, one line each (or a redirect to the first server when there is no `ServersPage.tsx`); a server's pages are in [servers.md](servers.md). Its Overview has "Open web panel" while it runs with Kilnwarden (`kilnwarden`) or Kiln Web Admin (`kiln-webadmin`, Kilnwarden's old name; 0.2.0-dev.31.14: either id, Kilnwarden first) enabled | `server_list`, `admin_open_web_panel` |
+| `/servers` | every server, one line each (or a redirect to the first server when there is no `ServersPage.tsx`); a server's pages are in [servers.md](servers.md). Its Overview has "Open web panel" while it runs with Kilnwarden (`kilnwarden`) or Kiln Web Admin (`kiln-webadmin`, Kilnwarden's old name; 0.2.0-dev.31.14: either id, Kilnwarden first) enabled. While a local server runs and loaded mods have defined new building or terrain materials that wait for the next start (`ServerStatus.pendingMaterials`), its frame shows a "Restart needed" banner naming the count and mods, with the page's own Restart button beside it (`PendingMaterialsNotice.tsx`) | `server_list`, `admin_open_web_panel` |
 | `/community` | Kiln's Discord, all of it optional ([discord.md](discord.md)): Get help (Send a report, Save report instead), your support posts with their states and replies (Open in Discord; `···`: Copy link, It's fixed, Delete my post), the tester programme (Volunteer with the hardware shown first, the checklist), news and events, the Discord account (Sign in with Discord through frostdev.io, Sign out, Sign out and forget me, "Tell me when Kiln support replies"), Rich Presence with its preview card, links, "What is sent and kept". The last word of the header when its tab is shown (hidden by default since 0.2.0-dev.33.1, "Header tabs" below; it shows while the page is open or a reply is unread); new replies put a flame numeral after it. Settings, Updates & online, Discord: "Show the Community page" (default on): off hides the page, the numeral and every "Send to Kiln support", and the launcher stops everything it does with Discord. "Send to Kiln support" also sits on the Logs page's support report row, after the fix of Play's problem banners (Kiln is not loading, Kiln did not start, Kiln update failed, No mods loaded; ShroudForge's failed startup pass on Engines) and on Play's crash notice (a banner after the game closed while Kiln wrote a crash report in that run: See the crash report, then Send to Kiln support; it shows without the button when the page is hidden) | `community_*`, `tester_*` |
 
 "Shared archive backup differs" (`components/EngineStatus.tsx`): read-only guidance on Logs > Engines and the mods'
@@ -235,7 +235,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the profile's config editor, opened on its file), Use <version> (the Library's other versions), Roll back to <version>
   (dev.29: an earlier version an update kept, with its settings; `library_rollback`, Undo in the toast is
   `profile_revert`; `shell/rollback.ts`), the mod's folders (below), Remove <version> (one of several versions), Remove.
-- **A mod's folders** (0.2.0-dev.32.37, HTR; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
+- **A mod's folders** (0.2.0-dev.32.37; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
   entries are in the row's menu and, as buttons, in the mod's details panel (`mod-details-folders`).
   - **Open folder** opens the mod's own folder in the active game, where its settings and ini files are: ShroudForge's and
     SET's mods folders, `greeneye/<id>`, Flame's, EMF Lua mods' and the EML mods a native DLL reads in `mods/`, and in Copy mode
@@ -243,7 +243,7 @@ text is about Kiln's own kind it says "Kiln mods".
     the game folder opens its folder there. It is there only when the mod has such a folder: not for a Kiln or native mod in
     Z or native mode (the game loads it from the Library), a mod that is switched off and was taken out of its folder (SET,
     Greeneye, Flame; ShroudForge keeps a switched-off mod in its folder), or one not activated yet.
-  - **Open library copy** (More menu and panel; HTR asked to keep it) opens the Library's copy, the files as imported. It is
+  - **Open library copy** (More menu and panel) opens the Library's copy, the files as imported. It is
     always there when the Library has the mod. When there is no Open folder it is the mod's one folder entry, and its tooltip
     says why ("Opens the Library's copy of this mod: it is not installed in a folder of its own in the game"). It is left out
     only when it is literally the folder Open folder opens.
@@ -288,7 +288,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the Library already uses `library_remove_settings`. What could not go is a notice ("Some settings stayed", with why).
   Remove… of several selected mods has the same box ("Remove their settings too"), and the Deck's remove dialogs a row
   above the buttons that A switches (Off by default).
-- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; HTR, #general, 31.29: the configs
+- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; since 0.2.0-dev.31.30 configs
   of mods he had removed were listed with switches that looked live, and he asked whether Remove really removes): the
   loaded profile's config folder, a file list beside the form (SchemaForm) and the raw file. For a profile, `config_list`
   says per file whether its mod is installed (`ConfigFileInfo.orphaned`, `kiln_manage::config_orphans`, 0.2.0-dev.31.30):
@@ -309,16 +309,21 @@ text is about Kiln's own kind it says "Kiln mods".
   snapshots into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder "Remove its settings too" writes to,
   with its layout and `removed.json`) and a toast says where the copy is. The backend checks the orphan state again, so a
   stale window or a hand-made call cannot clear an installed mod's file: the whole request is refused (conflict, nothing
-  touched), as it is while a game runs (`game_running`). **Open config folder** (since 1.0, kiln#349), above the list
-  and in the empty window, shows the folder in the file manager (`config_open_folder`): the profile's `config/`, or
-  `kiln/config` of a server or game; the window names only whose, the backend knows where, and a profile only by its id
-  (`..`, a separator or a drive in its place is `not_found`, for every config command). A folder that is not there yet:
-  the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A remote server has
-  no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The Configs page of a
-  running server is the web admin's (`admin/pages/AdminConfigsPage.tsx`) and does not share the component: for a server
-  on this PC the launcher hands it the same button (`ConfigFolderButton`, the server named, `config_open_folder`) for
-  its head, on the settings view and not on "Locked for players". A remote server has none there either (and the
-  backend refuses one, as above); the web admin has none.
+  touched), as it is while a game runs (`game_running`). **A mod's own words** (since 0.2.0-dev.33.42, kiln#505): a Kiln mod's
+  settings show the names, descriptions, options and section captions of its `locales/<language>.json` in the launcher's
+  language (`config_texts`, picked as the game picks them: `shell/settingsWords.ts`), and a config with a caption
+  (`config.<file>/name`) has it as its title in the list, the file name under it. The filter finds a setting by the
+  words shown and by its key. Without texts, or for a mod that is not here, the code's words, as before; the web admin's
+  pages keep the code's words (the mod's files may be on another machine). **Open config folder** (since 1.0, kiln#349),
+  above the list and in the empty window, shows the folder in the file manager (`config_open_folder`): the profile's
+  `config/`, or `kiln/config` of a server or game; the window names only whose, the backend knows where, and a profile
+  only by its id (`..`, a separator or a drive in its place is `not_found`, for every config command). A folder that is
+  not there yet: the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A
+  remote server has no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The
+  Configs page of a running server is the web admin's (`admin/pages/AdminConfigsPage.tsx`) and does not share the
+  component: for a server on this PC the launcher hands it the same button (`ConfigFolderButton`, the server named,
+  `config_open_folder`) for its head, on the settings view and not on "Locked for players". A remote server has none
+  there either (and the backend refuses one, as above); the web admin has none.
 - **Above the list**: Filter (words in the name or id) and Kind (when more than one kind is present), shown with more
   than six rows; then the actions, one group on one line: Check for updates, Load order, Engines, Catalog (Nexus builds),
   Notes (N) when the last activation said something about mod folders (below), Last adds, Add mods (the file dialog:
@@ -766,8 +771,7 @@ the button in it removes the ticked ones, and nothing is removed before that.
 The Deck interface does not list runtimes, so it has no such button: use the desktop interface.
 
 ### Updating a pack without the game (0.2.0-dev.32.25)
-Owner 12-06: "crucible pack updates need to be quicker and allow the user to "update" the pack without launching the
-game". The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
+A pack can be updated without starting the game. The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
 Profiles and in the pack preview; with a `path` for a dropped .kilnpack of a newer version of an installed pack: the
 preview's `Update to <version>`, from `PackPreview.installed`; an older file loads or repairs as before) has one primary
 button, **Update**, never "Update and play". It opens on the plan without downloading a mod (`crucible_update_plan` /
@@ -964,13 +968,13 @@ started with the launcher has closed, the launcher sends one `POST` to `https://
 `Content-Type: application/json`, the agent `kiln-launcher`, no cookie and no id:
 
 ```json
-{"v":1,"kiln":"1.0.0","used":{"hooks":{"…":2},"gameFunctions":{"…":1},"registries":{"items":3}}}
+{"v":1,"kiln":"1.0.0","used":{"api":{"Kiln.Api":2},"events":{"…":1},"gameFunctions":{"…":1},"hooks":{"…":2},"registries":{"items":3}}}
 ```
 
 - `kiln`: the version of Kiln that ran, with `+beta.N` for a test build.
-- `used`: which of Kiln's own hooks, game functions and registries are in your mods' code, from Kiln's own list
-  (`launcher/src-tauri/usage/names.json`, made from Kiln's sources by `tools/launcher/usage_names.py`). The number is how
-  many of the loaded mods have it (3: three or more). It does not say that any of it ran.
+- `used`: which of Kiln's own hooks, game functions, registries, events and API areas are in your mods' code, from Kiln's
+  own list (`launcher/src-tauri/usage/names.json`, made from Kiln's sources by `tools/launcher/usage_names.py`). The
+  number is how many of the loaded mods have it (3: three or more). It does not say that any of it ran.
 - No mod's name, id, version, author or file name, no number of mods, no name a mod made up, no account, install or
   device id, no game, server, world or character name, no path and no error text.
 
@@ -994,9 +998,8 @@ most, in its own thread, 5 s, no retry, no redirect followed, one line in launch
 kept as `state/usage-counts-last.json` in the data folder. frostdev.io adds the numbers to
 daily totals and keeps neither the message nor your network address. Code: `src-tauri/src/usage_counts.rs` (when and where), `crates/kiln-manage/src/usage_counts/` (what is in it).
 
-frostdev.io answers the first two without an access log: nginx keeps none for `/kiln/updates/`, and none for
-`/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
-happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
+The server configuration calls for no access log on `/kiln/updates/` and a separate location for `/kiln/game-start/`
+that returns 204 without logging. The launcher cannot check which configuration is deployed.
 Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
 reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
 country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.
@@ -1204,14 +1207,14 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   that draws with the GPU and no variable explains it (`WEBKIT_DISABLE_COMPOSITING_MODE` / `WEBKIT_DISABLE_DMABUF_RENDERER`),
   on a screen whose GDK scale factor is above 1, the launcher starts again once with `KILN_LAUNCHER_X11_RESTARTED=1`; that start sets `GDK_BACKEND=x11` itself (named in
   `KILN_LAUNCHER_RENDER_SET`: programs of the host, the game and the tools never get it).
-  - X11 does not bring the GPU back (Oryx593's `GDK_BACKEND=x11` starts read policy Never and "WebKit composites: no" too):
+  - X11 does not bring the GPU back (on the PC that showed it, `GDK_BACKEND=x11` starts read policy Never and "WebKit composites: no" too):
     it is faster because XWayland draws a HiDPI window at scale 1 (1024 x 640 at devicePixelRatio 1 against 1280 x 800 at
     2; p50 16 ms against 43-73 ms a frame on Play), less sharp. So at scale 1 the launcher does not switch (as many pixels
     on the CPU; a marker would stick for nothing). The launcher never sets the policy Never itself with the GPU (only
     software mode does); before 0.2.0-dev.29.22 the policy line was logged in software mode only. The PROBLEM line names
     the DRM render nodes and `nvidia_drm modeset` (WebKitGTK 2.50 needs a GBM device on a render node);
   - that X11 start writes `<data>/state/x11.json`, later starts go straight to X11; also when WebKit still composites
-    nothing through X11 (work-cm 2026-11-20: Oryx593's lag was gone under `GDK_BACKEND=x11` although the torch stood
+    nothing through X11 (on that PC the lag was gone under `GDK_BACKEND=x11` although the torch stood
     still, so X11's painting on the CPU was far better than Wayland's);
   - the page late through X11: `x11-no-help.json` and a restart on Wayland (`KILN_LAUNCHER_X11_RESTARTED=0`: X11 is not
     tried again in that chain), whose own late page then takes the steps above (DMA-BUF, then software);
@@ -1370,7 +1373,7 @@ only SIGTERM ended it).
 
 ### A window that can't draw: a broken font cache (Linux) (0.2.0-dev.31.14)
 `src-tauri/src/fonthang.rs`, `src-tauri/src/dialog.rs` (`hint`), the watchdog in `src-tauri/src/render.rs`. A player
-(ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
+(on ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
 `WebKitWebProcess` showed one thread in fontconfig's `FcPatternGetString` (called from libwebkit2gtk-4.1) and the rest
 in `pthread_cond_timedwait`. Clearing the fontconfig cache fixed it; GNOME Web hung the same way. No renderer change
 helps there, and up to 31.13 the watchdog's restarts (and their sticky markers) were all the launcher did.
@@ -1935,8 +1938,6 @@ FSR 3"). A client with Kiln in it only.
   `kiln/state/graphics.json`; "Now" while the mock game runs).
 
 ## Known limits
-- Profiles/library depend on kiln-manage M3; until then those screens show `not_implemented` (or mock data in dev
-  builds, flagged MOCK).
 - HTML5 drag-and-drop inside the webview is replaced by pointer events (SortableList): Tauri's file-drop handler
   disables it on Windows.
 - The editor's game assets are local only: the launcher extracts them from the installed client into

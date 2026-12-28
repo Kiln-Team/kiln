@@ -5,6 +5,7 @@
 using Kiln.FakeUi;
 using Xunit;
 
+
 namespace Kiln.SettingsWordsTests;
 
 public enum Pickup { TakeAll, LeaveRest, Never }
@@ -61,6 +62,28 @@ public sealed class SpecialKeySettings
 public sealed class WorldRuleSettings
 {
     [Comment("Keep fires lit in this world.")] public bool EternalFire { get; set; } = true;
+}
+
+public sealed class StarTint
+{
+    public int Tint { get; set; }
+    public bool Enabled { get; set; }
+}
+
+public sealed class StarFountain
+{
+    public bool Enabled { get; set; } = true;
+    public StarMood Mode { get; set; }
+    public StarTint Colour { get; set; } = new();
+}
+
+public enum StarMood { Calm, Wild }
+
+public sealed class StarSettings
+{
+    public bool Enabled { get; set; }
+    public StarFountain Red { get; set; } = new();
+    public StarFountain Blue { get; set; } = new();
 }
 
 [Collection(UiSerial.Name)]
@@ -151,6 +174,28 @@ public sealed class SettingsWordsTests : IDisposable
           }
         }
         """;
+
+    [Fact]
+    public void Settings_texts_bound_layout_work_and_remove_direction_overrides_without_changing_mod_text()
+    {
+        var longText = new string('界', 10000);
+        Locale("en.json", "{\"config.enabled.name\":\"Valid\",\"config.enabled.description\":\"Short\"}");
+        Locale("de.json", System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["config.enabled.name"] = longText, ["config.enabled.description"] = longText,
+            ["config.radius.name"] = "前\u202e後\u2069\u2028値\u2029{{0}}",
+            ["config.missing\n\u202eother.name"] = "unused",
+        }));
+        Register<LootSettings>();
+        KilnText.Configure("de");
+        var owner = Owner();
+        var enabled = owner.Fields.Single(f => f.Key.EndsWith("/enabled", StringComparison.Ordinal));
+        Assert.Equal("Valid", enabled.Label);
+        Assert.Equal("Short", enabled.Description);
+        Assert.Equal("前後 値 {0}", owner.Fields.Single(f => f.Key.EndsWith("/radius", StringComparison.Ordinal)).Label);
+        Assert.Equal(longText, _mod.Locale.GetIn("de", "config.enabled.name"));
+        Assert.Contains(_backend.Logs, l => l.Contains("config.missing other.name", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void Names_descriptions_options_and_captions_are_the_mods_in_the_menus_language()
@@ -486,6 +531,63 @@ public sealed class SettingsWordsTests : IDisposable
         Assert.NotNull(refused);
         Assert.StartsWith("Maximaler Radius", refused, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_star_text_counts_in_every_section_and_the_exact_one_wins_within_a_language()
+    {
+        Locale("en.json", """
+            { "config": {
+                "*.enabled": { "name": "Switched on", "description": "Whether it runs." },
+                "client/*.enabled": { "name": "Switched on here" },
+                "client/red.enabled": { "name": "Red here" },
+                "red.enabled": { "name": "Red on" },
+                "*.mode": { "name": "Mode", "options": { "Wild": "Very wild" } },
+                "blue.mode": { "name": "Blue mode" },
+                "*.colour": { "name": "Colour" },
+                "*.tint": { "name": "Tint" },
+                "*.colour.tint": { "name": "Colour tint" }
+            } }
+            """);
+        Register<StarSettings>();
+        KilnText.Configure("en");
+        Assert.Equal("Red here", Field("red.enabled").Label);          // file and exact
+        Assert.Equal("Switched on here", Field("blue.enabled").Label);  // file and star before the plain star
+        Assert.Equal("Whether it runs.", Field("blue.enabled").Description);
+        Assert.Equal("Blue mode", Field("blue.mode").Label);
+        Assert.Equal("Mode", Field("red.mode").Label);
+        Assert.Equal(["Calm", "Very wild"], Field("blue.mode").Choices.Select(c => c.Label));
+        Assert.Equal("Colour tint", Field("red.colour.tint").Label);    // the longest tail
+        Assert.Equal("Red · Colour", Field("red.colour.tint").Section);
+        Assert.Equal("Enabled", Field("enabled").Label);                // outside every section: no star
+    }
+
+    [Fact]
+    public void A_star_text_in_the_players_language_is_before_an_exact_english_one()
+    {
+        Locale("en.json", """{ "config": { "red.enabled": { "name": "Red on" } } }""");
+        Locale("de.json", """{ "config": { "*.enabled": { "name": "Eingeschaltet" } } }""");
+        Register<StarSettings>();
+        KilnText.Configure("de");
+        Assert.Equal("Eingeschaltet", Field("red.enabled").Label);
+    }
+
+    [Fact]
+    public void A_star_text_that_matches_no_section_is_named_and_a_used_one_is_not()
+    {
+        Locale("en.json", """
+            { "config": {
+                "*.enabled": { "name": "Switched on" }, "client/*.tint": { "name": "Tint" }, "*.mode": { "options": { "Wild": "Very wild" } },
+                "*.colour": { "name": "Colour" }, "*.enabld": { "name": "Typo" }, "server/*.enabled": { "name": "No such file" }
+            } }
+            """);
+        Register<StarSettings>();
+        KilnText.Configure("en");
+        _ = Owner();
+        var hint = Assert.Single(_backend.Logs, l => l.Contains("match no setting", StringComparison.Ordinal));
+        Assert.Contains("2 key(s)", hint, StringComparison.Ordinal);
+        Assert.Contains("config.*.enabld.name", hint, StringComparison.Ordinal);
+        Assert.Contains("config.server/*.enabled.name", hint, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>Layout checks for translated settings at large UI and text scales: inspector key/value pairs never overlap,
@@ -502,7 +604,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     private static readonly Stack<float> TitleScales = new();
     private static readonly List<(float X, float Y, float Width, string Text, GameTextStyle Style, bool InBody)> Texts = [];
     private static readonly List<(string Key, string Value, float X0, float X1)> ValueRows = [];
-    private static readonly List<(string Caption, bool InBody)> Dividers = [];
+    private static readonly List<(string Caption, string Mark, bool InBody)> Dividers = [];
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Place(float x0, float y0, float x1, float y1) => (_placeX0, _placeY0, _placeX1, _placeY1) = (x0, y0, x1, y1);
@@ -514,7 +616,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     private static int GetWidgetState(WidgetsNative.State* s) => 1;
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void Divider(NativeStr caption, NativeStr trailing) => Dividers.Add((caption.ToString(), _inBody));
+    private static void Divider(NativeStr caption, NativeStr trailing) => Dividers.Add((caption.ToString(), trailing.ToString(), _inBody));
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static uint ValueRow(NativeStr key, NativeStr value, uint flags)
@@ -772,6 +874,35 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         Assert.NotEmpty(hugeLines);
         foreach (var line in hugeLines)
             Assert.True(line.X + line.Width <= x1 + 0.5f, $"huge title '{line.Text}' ends at {line.X + line.Width}, past {x1}");
+    }
+
+    [Fact]
+    public void A_long_closed_caption_and_its_warnings_share_the_available_width()
+    {
+        _windowWidth = 360;
+        _charPx = 14;
+        _lineH = 28;
+        var field = new SettingField
+        {
+            Key = Mod + "/one", Label = "表示", Section = new string('界', 60), SectionStartsClosed = true,
+            Kind = SettingControl.Toggle, Default = false, Value = true, Active = false, RequiresRestart = true, Error = "invalid",
+        };
+        var src = new Source(() => [field, field with { Key = Mod + "/two", Section = "別", SectionStartsClosed = false }]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Scale = 1, Content = new PageRect(Left, Top, 1280, 720) };
+        var page = new PageSettings { SourceOf = id => id == Mod ? src : null };
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        ctx.BeginFrame(ctx.Nav.TakeEntry());
+        page.Draw(_ui, ctx);
+        ctx.Nav.EndFrame();
+
+        var first = Dividers.First(d => d.InBody);
+        Assert.StartsWith("界", first.Caption, StringComparison.Ordinal);
+        Assert.NotEmpty(first.Mark);
+        var width = Measure(first.Caption, GameTextStyle.UiCaption) + Measure(first.Mark, GameTextStyle.UiSecondary);
+        var room = _windowWidth - 24 - 18 - 40;  // body padding, disclosure arrow and rule
+        Assert.True(width <= room + 0.5f, $"'{first.Caption}' and '{first.Mark}' need {width}px in {room}px");
     }
 
     [Fact]

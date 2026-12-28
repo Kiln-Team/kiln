@@ -30,6 +30,7 @@
 #include "game_functions/ui.g.h"
 #include "image_budget.h"
 #include "ui.h"
+#include "work_time.h"
 #include "overlay_text.h"
 #include "hud_panels.h"
 #include "character_preview.h"
@@ -56,6 +57,11 @@
 #include "imgui_errors_setting.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): the id of the owner whose drawing erred
 #include "ui_text.h"
+#include "glyph_pictures.h"
+#include "glyphs_internal.h"
+#include "text_glyphs.h"
+#include "second_view.h"
+#include "view_room.h"
 #include "ui_memory_internal.h"
 #include "theme.h"
 #include "window_skin.h"
@@ -1025,6 +1031,29 @@ uint32_t KILN_CALL memory_video(uint64_t* used, uint64_t* budget) {
     }
 }
 const KilnUiMemoryApi kMemoryTable = {{sizeof(KilnUiMemoryApi), 1}, &memory_video};
+
+// kiln.internal.ui.glyphs (glyphs_internal.h): letters as small pictures, for the texts Kiln.Ui puts on things in the world.
+KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyphs, uint32_t count, uint8_t* coverage,
+                                 uint32_t capacity, uint32_t* done, float line[2]) {
+    if (!in_frame()) return KILN_ERR_WRONG_THREAD;
+    if (font > KILN_UI_FONT_GAME_BOLD_ITALIC) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        for (uint32_t i = 0; glyphs && i < count && i < 4096; ++i) {  // a Chinese, Japanese or Korean letter: its fonts load now
+            char utf8[5] = {};
+            const int n = ImTextCharToUtf8(utf8, glyphs[i].codepoint) ? static_cast<int>(std::strlen(utf8)) : 0;
+            kui::note_text(utf8, static_cast<size_t>(n));
+        }
+        const ImGuiIO& io = ImGui::GetIO();
+        ImFont* other = io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
+        return kui::glyphs::read_cut(font == KILN_UI_FONT_DEFAULT ? other : style_font(font),
+                                     font == KILN_UI_FONT_DEFAULT ? nullptr : style_font(KILN_UI_FONT_GAME), other, em, glyphs, count,
+                                     coverage, capacity, done, line);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+const KilnUiGlyphsApi kGlyphsTable = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &style_generation, &kui::glyphs::field_wrap, &kui::glyphs::field_marked,
+    &kui::glyphs::field_mark};
 }  // namespace
 
 namespace kui {
@@ -1048,7 +1077,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"" KILN_UI_SESSIONS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"" KILN_UI_SESSIONS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\",\"kiln.internal.ui.glyphs\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1077,6 +1106,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
              "shown in the game%s", imerr::mode_name(g_imgui_errors),
              g_imgui_errors == imerr::Mode::Break ? "; with a debugger attached, Kiln breaks at each new one" : "");
     overlay_guard_start();
+    subsurface::start();
     fog_shader_start();  // kiln#203: the fog shader patch's switch and state files; its Vulkan hooks ride the overlay's install (vk.cpp)
     mesh_glow_shader_start();  // kiln#325: held-weapon G-buffer shader patch; rides the overlay's Vulkan hooks (vk.cpp)
     vk_memory_check_start();  // the overlay's graphics-memory check: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK
@@ -1100,6 +1130,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
     const bool owner_cleanup = owner_retire_attach(api, owner);
     stages::ready(owner_cleanup);
+    wview::views_ready(owner_cleanup);
     region::ready(owner_cleanup);
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
@@ -1112,15 +1143,18 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     overlay::init();        // whole-character overlays: lazy hooks on the first layers
     mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
+        subsurface::ready();
         game_ready();
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
+        work_time::ready();                   // the same: what a frame costs; its link comes with the first question
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
         overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);
+        wview::ready(g_api, g_owner);  // limits.sceneViews: called once more right before the game's own code
     };
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's
@@ -1128,6 +1162,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            wview::views_shutdown();
             region::shutdown();
             stages::shutdown();
             art_exit();
@@ -1191,6 +1226,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{"kiln.internal.ui.overlay", sizeof("kiln.internal.ui.overlay") - 1}, &kOverlayDemand);
     // the card's memory for the host's memory line (Kiln-internal, ui_memory_internal.h)
     api->register_service(owner, KilnStr{"kiln.internal.ui.memory", sizeof("kiln.internal.ui.memory") - 1}, &kMemoryTable);
+    // letters as pictures, for the texts Kiln.Ui puts on things in the world (Kiln-internal, glyphs_internal.h)
+    api->register_service(owner, KilnStr{"kiln.internal.ui.glyphs", sizeof("kiln.internal.ui.glyphs") - 1}, &kGlyphsTable);
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.

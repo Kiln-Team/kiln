@@ -220,6 +220,7 @@ typedef struct KilnVisualsBodyShape {
 /* ---- creature models (0.2.0-dev.33.28): the model a living creature is drawn with ---- */
 #define KILN_VISUALS_CREATURE_MODELS_REPLACE 0x1u /* the owner's rows become exactly these */
 #define KILN_VISUALS_CREATURE_MODELS_DROP 0x2u    /* the bodies are gone (a world change): nothing to take off them */
+#define KILN_VISUALS_CREATURE_MODELS_FIXED 0x4u   /* since 1.0.0: the rows are placed props, a table of their own (8192) */
 
 /* creature_models: one creature of one owner. model_guid all zero takes the owner's row away. The row counts only while
  * the entity has template_guid. GUIDs are in the game's byte order. */
@@ -390,8 +391,12 @@ typedef struct KilnVisualsApi {
      * change is made inside the game's own drawing program, once the model is loaded. Tick thread (server or client).
      * A model this game doesn't have, or one with another skeleton, is kept as a REFUSED row: the call still succeeds.
      * KILN_ERR_INVALID_ARGUMENT: rows NULL with count > 0, row_size smaller than a row, entity 0, a zero template with a
-     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures. KILN_ERR_UNAVAILABLE: the
-     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing. */
+     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures
+     * (FIXED: 8192 placed props). KILN_ERR_UNAVAILABLE: the
+     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing.
+     * FIXED (1.0.0, row visuals.prop_model; older versions answer KILN_ERR_INVALID_ARGUMENT): the rows are placed props.
+     * REPLACE and DROP then touch those rows only. Any model fits a prop the game doesn't pose; the skeleton is checked
+     * at the change, so a posed prop can go from LOADING to REFUSED. */
     KilnResult (KILN_CALL* creature_models)(KilnOwner owner, const KilnVisualsCreatureModel* rows, uint32_t count,
                                             uint32_t row_size, uint32_t flags);
     /* Appended at 144. What one creature is drawn with, also one nobody changed (then OWN and its template's model).
@@ -429,6 +434,44 @@ typedef struct KilnVisualsWingsApi {
     KilnResult (KILN_CALL* wings)(KilnOwner owner, const KilnVisualsWing* rows, uint32_t count);
 } KilnVisualsWingsApi;
 
+/* Since 0.2.0-dev.33.42. The figure in the game's own character preview, and what of a mod's body it wears (capability row
+ * visuals.preview_parts). */
+enum {
+    KILN_VISUALS_FIGURE_NONE = 0,   /* the game's own figure everywhere */
+    KILN_VISUALS_FIGURE_EDITOR = 1, /* the character creator's or the barber's */
+    KILN_VISUALS_FIGURE_OWN = 2     /* the player's own character on the inventory pages */
+};
+enum {
+    /* the rows are all it wears; without it the rows are ignored and it wears what `entity` wears in the world */
+    KILN_VISUALS_FIGURE_ROWS = 1
+};
+#define KILN_VISUALS_FIGURE_BARBER 0xffffffffu /* save_slot of the barber */
+
+typedef struct KilnVisualsFigurePart {
+    uint32_t slot;    /* KILN_VISUAL_HAIR, KILN_VISUAL_BEARD or KILN_VISUAL_BODY_* */
+    uint32_t item_id; /* 0: nothing is drawn there */
+} KilnVisualsFigurePart;
+
+typedef struct KilnVisualsFigure {
+    uint32_t size; /* sizeof(KilnVisualsFigure) */
+    uint32_t kind; /* KILN_VISUALS_FIGURE_* */
+    uint32_t flags;
+    uint32_t entity;    /* the player's character in the client world; 0: none (the creator) */
+    uint32_t list;      /* whose placed_parts it wears: a character's, or an id of the caller's own; 0: none */
+    uint32_t save_slot; /* EDITOR: the save slot the creator fills, or KILN_VISUALS_FIGURE_BARBER */
+    uint32_t count;     /* rows in parts */
+    uint32_t reserved;  /* 0 */
+    const KilnVisualsFigurePart* parts;
+} KilnVisualsFigure;
+
+typedef struct KilnVisualsFigureApi {
+    KilnVisualsWingsApi base;
+    /* Replaces what the figure wears (NULL or KIND_NONE: nothing). Any thread. *left (may be NULL): 1 while something of
+     * Kiln's is still on a figure the game has not updated since; call again to have the last links taken out.
+     * KILN_ERR_INVALID_ARGUMENT, KILN_ERR_REVOKED, or KILN_ERR_UNAVAILABLE where the row is off. */
+    KilnResult (KILN_CALL* figure)(KilnOwner owner, const KilnVisualsFigure* figure, uint32_t* left);
+} KilnVisualsFigureApi;
+
 #ifdef __cplusplus
 static_assert(sizeof(KilnVisualOverride) == 32, "KilnVisualOverride ABI v1 size mismatch");
 static_assert(sizeof(KilnVisualsStatus) == 148, "KilnVisualsStatus ABI v1 size mismatch");
@@ -450,6 +493,8 @@ static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlac
               "placed part def layout (x64)");
 static_assert(sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "placed part layouts");
 static_assert(sizeof(KilnVisualsRigidPart) == 76 && sizeof(KilnVisualsWing) == 36, "player model layouts");
+static_assert(sizeof(KilnVisualsFigure) == 40 && offsetof(KilnVisualsFigure, parts) == 32 && sizeof(KilnVisualsFigurePart) == 8 &&
+              offsetof(KilnVisualsFigureApi, figure) == sizeof(KilnVisualsWingsApi), "preview figure layouts");
 static_assert(sizeof(KilnVisualsRigidPart) == 76 && offsetof(KilnVisualsRigidPart, rotation) == 56, "rigid part layout");
 static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
               "creature model row layout");

@@ -115,6 +115,23 @@ btrfs/XFS; config, saves, logs, Kiln and dinput8.dll are not copied), runs `stea
 (progress from its `progress:` lines), writes `enshrouded_server.json` (name, port), creates the prefix (`wineboot -i`,
 `Graphics=null`). Kiln goes in afterwards with `server_deploy` (a runtime bundle through `kiln_manage::install`).
 **Import** (`server_import`): a Steam library folder becomes a steam record; any other folder a kilnctl instance.
+**Duplicate** (1.0.0; `server_duplicate_plan`, `server_duplicate`; `kiln_manage::server::duplicate`): a second server from
+one on this PC, to try mods on. The same game files, Kiln version, mods, their settings and the server's settings, in a
+folder of its own.
+- Its own: name, id, folder, ports, backup folder, Wine prefix (made at its first start), install id, server id, control
+  key, and a new password for every player group that had one. If the first server uses a launcher profile, the copy
+  gets a copy of that profile; where that can't be made, the result says so. Tokens, keys, passwords and the fixed server
+  id in that profile's settings are emptied too and named (`profile config/<file> <key>`).
+- Left out, and named in the result: the data folders of Kiln.Admin, Kiln.Network and Kilnwarden, and any token, key or
+  password in a settings file (the value is empty in the copy). Kilnwarden has to be set up again there. A secret a mod
+  keeps inside its own folder under `kiln/mods` is not looked for.
+- The world is off at first: a test server without it can't be mistaken for the real one, and the copy is small. With
+  it, a running server's world comes from its last whole save: the files are copied between two looks that find nothing
+  written, and every world file of the copy is checked.
+- Room: on btrfs and XFS both servers share the unchanged files and the copy takes almost none. Elsewhere it is a full
+  copy (no hard links: a change on one server would change the other). The free space is checked before.
+- The first server is only read; its own start and update wait until the copy is made. The copy is built beside its place
+  and moved there in one step, and listed last. A failure or Cancel deletes everything made until then.
 **Remove** forgets the server; `deleteFiles` also deletes its folder and its own prefix and backups (never a Steam install,
 never while it runs). Only backups with this server's complete name go, even in its default backup folder.
 A custom prefix or one shared with another server stays. If another server keeps its world or other files in this
@@ -123,7 +140,7 @@ take part of another world, a custom prefix or files to keep in a backup folder 
 
 ## Supervision: restarts, crash restarts, the update before a restart (0.2.0-dev.31.31)
 
-Asked for by Genshi (Nexus Mods, Kiln 301): scheduled backups with a number to keep, daily restarts, crash recovery, an
+What it covers: scheduled backups with a number to keep, daily restarts, crash recovery, an
 own SteamCMD location and a game update on restart. The schedules themselves (backups every N hours or at times with
 keep-K, daily restarts with in-game warnings) are Kilnwarden's (the web panel mod: its Schedules and Supervision pages);
 Kiln provides what brings a server back and the settings Kilnwarden reads and writes. Code:
@@ -226,6 +243,15 @@ this server" with **Repair** (stop, `server_deploy` of the installed version's b
 start again), and a support report gets the finding `server-kiln-silent`. The Servers list's ··· menu offers **Reinstall
 Kiln** for a server on the newest Kiln (the same version again), where its **Update Kiln** used to stay greyed out.
 
+(1.0.0) When a running local server has loaded mods that defined new building or terrain materials while it ran,
+`ServerStatus.pendingMaterials` (`kiln_manage::server::pending_materials`) reports their count and mods (`id`, display
+`name` when known, `count`): `kiln/data/worldtables/pending/<mod>/<block>.json` entries (`buildingMaterials` or
+`terrainMaterials`) whose `(mod, block)` is not in this start's `kiln/data/worldtables/status.json` `materials` or
+`refused` (nor unchanged boot `errors`) and whose mod is loaded in a fresh `kiln/state/mods.json`. Absent when none
+wait, while stopped/starting, when `status.json` or `mods.json` is missing, stale, unreadable, or `off`, and for
+remote/rented servers. The server's pages show a "Restart needed" banner with the count, mod names and the page's own
+**Restart** button (`PendingMaterialsNotice.tsx`).
+
 Windows' "prefer system images" rule (the image-load mitigation PreferSystem32Images) makes the loader take a DLL from
 System32 before the exe's folder, and every process passes it on to the processes it starts; a creation attribute cannot
 turn it off for a child. A launcher that inherited it (from its installer, started by a program that had it) would start
@@ -284,11 +310,17 @@ Content, Permissions), Files (Settings, Configs, Mods, Backups, Saves, Modpack, 
 (`ServerLayout.tsx`) shows the server's name (a button: change server), its live sentence (state, uptime, players, the
 admin connection) and Start or Restart and Stop; Update the game, Install Kiln (Update Kiln once the folder has Kiln:
 `ServerStatus.installed` or a running Kiln), the admin transport and Remove sit in its `···` menu (Install Kiln only for
-local servers). It holds the shared admin session while the server runs. (0.2.0-dev.32.25, owner: "an easy way to see
-where the server's folder is"; `pages/servers/ServerFolder.tsx`) Under the live sentence, the server's folder: the path
+local servers). It holds the shared admin session while the server runs. (0.2.0-dev.32.25; `pages/servers/ServerFolder.tsx`) Under the live sentence, the server's folder: the path
 in mono, shortened in the middle (the whole path on hover), with Open folder and Copy path; a remote or rented server
 shows its host and the folder there, with Copy. Overview shows it too, labelled, and the `···` menu and the server
 list's right-click menu have Open folder for a server on this PC.
+- **overview, "Join at"** (1.0.0; `server_join`, `kiln_manage::server::join`; `pages/servers/ServerJoin.tsx`): for a
+  server on this PC, what players type into the game's "Search by IPv4": `127.0.0.1` for this PC, the IPv4 addresses of
+  the home network (the adapter's name where there are several), VPN addresses marked as such, and the UDP query port,
+  each with a copy button. Adapters of virtual machines and containers are left out. When `ip` in
+  `enshrouded_server.json` names one address, only that one is listed. Friends from outside need the public address and
+  the forwarded port; the launcher asks no outside service for that address and shows it only when an adapter of this PC
+  has it. The addresses are read again every 30 seconds.
 - **overview**: the Console (above) and an aside: step p99 over the last minutes (tick stats), steps per second, max
   step, run by, port, admin endpoint, policy, game and Kiln versions, pid. A local server without Kiln gets a banner
   above them, "Kiln isn't installed" with Install Kiln (the same dialog as the menu; held, with "Stop the server to
@@ -340,8 +372,8 @@ list's right-click menu have Open folder for a server on this PC.
   server: the values file and its schema snapshot, never over an existing values file). Local servers only (a rented or
   remote server's folder is not on this PC); the launcher's host seam `AdminHost.useOwnSettings`
   (`pages/servers/ownSettings.ts`) hands it to the same page that runs in Kilnwarden, which has none.
-- **mods** (0.2.0-dev.32.25, owner: "a simple 'add from library' where you can drag mods in and out and manage
-  them"; `pages/servers/ServerModsPage.tsx`, `ServerModsPanes.tsx`, `serverModsModel.ts`, `serverModsFlows.ts`,
+- **mods** (0.2.0-dev.32.25;
+  `pages/servers/ServerModsPage.tsx`, `ServerModsPanes.tsx`, `serverModsModel.ts`, `serverModsFlows.ts`,
   `kiln_manage::server::{manage, effects}`). Two panes:
   - **The server's mods**: one table of every mod in the server folder the page knows (`kiln/mods/*` folders and `.kiln`
     packages, `kiln/native/*`, the engines' mods, switched-off ones under `kiln/disabled/`) and what the running Kiln
@@ -360,8 +392,8 @@ list's right-click menu have Open folder for a server on this PC.
     any other version had Update), "On the server: <version>" alone when the server's is newer or the same version,
     can't be ordered, or is a copy put there by hand that can't be told to be this mod (its menu still has Use
     <version> and Add another version...), or "Not needed on a server" (made for the game client only, or a
-    package for Enshrouded ModLoader; these sort last and can't be dragged). Plugin DLLs, EMF and XHL mods are not
-    listed (a server folder does not take them from here). Under the search (0.2.0-dev.32.37), while its mods run in
+    package for Enshrouded ModLoader; these sort last and can't be dragged). Plugin DLLs and XHL mods are not
+    listed (a server folder does not take them from here); EMF mods are, since 0.2.0-dev.33.40. Under the search (0.2.0-dev.32.37), while its mods run in
     more than one place, the side filter of the main list ([app.md](app.md#the-list-of-every-mod-play), "Filter"), with
     one chip more: **All**, **Server + Both** (what a dedicated server loads: the mods for the server only and the ones
     for both), **Server**, **Both**, **Client** and, while one has no known side, **Unknown**, each with how many of
@@ -405,13 +437,13 @@ list's right-click menu have Open folder for a server on this PC.
     or folder selected in the file manager), Copy path, Copy id, Open its settings (Configs with its file picked),
     Open its log (Logs, Mods tab, its log picked), and while the server runs Reload, Unload, Load (or Try again for a
     failed one). On a Library row: Add to <server>, Add another version..., Show in Library, Open folder (when the mod is on
-    the server and the server is on this PC) and Open library copy (always). Since 0.2.0-dev.32.37 (HTR) **Open folder** on a
+    the server and the server is on this PC) and Open library copy (always). Since 0.2.0-dev.32.37 **Open folder** on a
     Library row opens the mod's copy in the server's mods folder (`libraryRowFolders` in `serverModsModel.ts`:
     `kiln/mods/<id>`, `kiln/native/<id>`, an engine's folder, `kiln/disabled/...` for one that is switched off). A mod that
     is not on the server, and every mod of a rented server, has Open library copy only, and its tooltip says why ("...: it
     is not on this server" / "...: this server's files are not on this PC"). There is no Open game folder here: the
     server's own folder is the one on the page's head and Overview (Open folder, Copy path).
-  - **Use a Crucible code** (header, 0.2.0-dev.32.37, Pawz; shown while Crucible is on; `pages/servers/ServerCrucibleCode.tsx`):
+  - **Use a Crucible code** (header, 0.2.0-dev.32.37; shown while Crucible is on; `pages/servers/ServerCrucibleCode.tsx`):
     a Crucible pack on this server from its code, not only from a `.kilnpack` file. The code (or a share or kiln://
     link) is the dialog's one text field, filled in from the clipboard as Got a code? does (Paste too). Open reads the
     pack and downloads what the Library lacks of its server part (`crucible_server_preview`; a client-only mod is never
@@ -437,7 +469,7 @@ list's right-click menu have Open folder for a server on this PC.
     what the last start loaded, and the server's automatic switch ([catalog.md](catalog.md), "On a server";
     `src/modInstall/Server.tsx`). The marks below are what a build without it shows, and what such a build's rows keep
     for a mod the update itself has nothing to say about.
-  - **Update marks** (0.2.0-dev.33.2, SirVulpin; `pages/servers/serverModUpdates.ts`, `ServerModsPanes.tsx`
+  - **Update marks** (0.2.0-dev.33.2; `pages/servers/serverModUpdates.ts`, `ServerModsPanes.tsx`
     `ServerUpdateMark`/`ServerUpdateLine`): a server mod with a newer version gets a mark beside its version, the way the
     main list marks a mod. Nothing new asks a provider: the marks read the main list's one update result
     ([catalog.md](catalog.md), "Update notices"), offline until **Check for updates** (header: the main list's check,
@@ -487,8 +519,8 @@ list's right-click menu have Open folder for a server on this PC.
     through a shared path, updates through `server_mods_add`; a rented server's Update is one plan (`rented_plan`,
     written on the player's yes); a server reached over SSH shows the marks with what to do ("copy <version> into its
     mods folder there").
-  - **What a change does to players' characters** (`server::effects`, work-2d 12-06: the owner's server lost
-    free-airborne-architect and both players' talent trees were reset at their next join). Each server mod and each
+  - **What a change does to players' characters** (`server::effects`). Why: removing a mod that makes skills cheaper can
+    reset players' talent trees at their next join. Each server mod and each
     add's plan carries `effects`:
     - `skillCosts`: the mod changes what skill nodes cost: a data pack's `skills` section with `costs`
       (`{"skills": {"0x4475e8dd": {"costs": 0}}}`), a `skills` registry edit of `cost`, or code that sets
@@ -510,7 +542,7 @@ list's right-click menu have Open folder for a server on this PC.
       For a mod whose manifest has no `joinEffects` a short built-in list answers, `effects::CHANGES_CHARACTERS`:
       `kiln-kindred-flame` (Kindred Flame merges the world's shared progression into each joining character); the
       manifest's own words come first. Adding or switching on such a mod says what it does and asks first; with other
-      mods in the change, "Add only the others". Adding a mod that raises skill costs asks nothing (owner, 12-06: the
+      mods in the change, "Add only the others". Adding a mod that raises skill costs asks nothing (the
       skill-cost ask is for taking such a mod away or switching it off).
     The backend checks the same on the mod's files (`server_mods_add`, `server_mods_remove` and `server_mod_enable`
     (`manage::switch`: off for skill costs, on for characters; a switch that changes nothing asks nothing) refuse with
@@ -518,7 +550,7 @@ list's right-click menu have Open folder for a server on this PC.
     until the options say yes), so a list that changed since the page read it still asks. In Match a profile both are warning rows under their change,
     and those rows start unticked. A rented server asks the same before its plan.
   - The page's head shows the server's folder (above): where the mods are.
-  - **Add mods: drag and drop** (0.2.0-dev.31.31, Genshi; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
+  - **Add mods: drag and drop** (0.2.0-dev.31.31; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
     `kiln_manage::server::add`). Archives, folders and DLLs dropped anywhere on the page (or picked with "Add mods",
     desktop app only) go to this server, not to the game: the page is marked `data-drop`, so the window's own drop
     (which adds to the game's profile) leaves it alone, and the veil says "Drop to add, into <server>'s folder". The
@@ -531,6 +563,7 @@ list's right-click menu have Open folder for a server on this PC.
     |---|---|
     | Kiln | `kiln/mods/<id>` |
     | native | `kiln/native/<id>` |
+    | EMF (since 0.2.0-dev.33.40) | `emf/mods/<id>` |
     | EML | `kiln/eml/mods/<id>` |
     | ShroudForge | ShroudForge's mods folder (`mods/<id>`, `sfi_routing`) |
     | Shrouded Engine Tweaks | `shrouded_engine_tweaks/mods/<id>` |
@@ -541,7 +574,7 @@ list's right-click menu have Open folder for a server on this PC.
     `new`, `update` (the launcher's copy of another version: "Replaces 1.1.0"; a switched-off copy stays off), `same`
     (this exact copy is there), or `refused` with the reason: made for the game client only (the manifest's side
     `client`; a DLL dropped without a native.json counts as one), a package for Enshrouded ModLoader (client only), a
-    Kiln plugin DLL or an EMF mod (not placed on servers from here), an XHL companion (a profile places those), a
+    Kiln plugin DLL (not placed on servers from here), an XHL companion (a profile places those), a
     folder put there by hand with that name, another mod's folder, or an engine folder changed on the server.
     Nothing in the server folder changes until Install.
   - While the server runs, each mod that goes in says how the server takes it (`live`): `hot`, a Kiln mod, loaded
@@ -562,8 +595,8 @@ list's right-click menu have Open folder for a server on this PC.
     (on by default: players need it to join), and a client-only mod as "Add <mod> to <profile> instead" (off by
     default). Both use `library_add_to_profile` on the game's active profile, with the drop's game copy
     (`profileEntry`); without an active profile the dialog says to load one on Play.
-  - **A modpack dropped on a server** (0.2.0-dev.32.3, Genshi; owner: "modpack onto a server = server-side mods
-    only"). A Crucible pack (`.kilnpack`, format 2) brings the mods a server runs: those its index does not mark
+  - **A modpack dropped on a server** (0.2.0-dev.32.3): only the server's
+    part of the pack goes on. A Crucible pack (`.kilnpack`, format 2) brings the mods a server runs: those its index does not mark
     `env.server: "unsupported"`, optional ones as the pack has them by default, and only those go into the Library.
     They join the plan as any dropped mod (rows marked with the pack, `pack`), so every refusal above applies, and the
     install is the same addition (`server_mods_add`: never removes the server's other mods; not Pack Studio's
@@ -583,7 +616,7 @@ list's right-click menu have Open folder for a server on this PC.
     `packSkipped`):
     - what stays off the server, grouped, each mod with its icon and name (the id on hover): client-side mods
       ("players install these with the pack": `env.server` unsupported), mods that can't go on a server (refused
-      by the plan: the manifest's side `client`, EMF, XHL, another tool's package; with the reason), mods not in this
+      by the plan: the manifest's side `client`, XHL, another tool's package; with the reason), mods not in this
       file, optional mods the pack has off;
     - "This pack file was made for players" when mods a server runs are missing from the file (Crucible's download
       assembles a pack for game clients and leaves out server-only mods; a format-1 modpack only ever holds what
@@ -630,7 +663,7 @@ list's right-click menu have Open folder for a server on this PC.
   marked "safety copy for mod content": in the same folder, made by Kiln's core before the first save of a world that was
   loaded without things from mods it was saved with
   ([dedicated-servers.md](../dedicated-servers.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)), restored the same way.
-- **Reset world** (0.2.0-dev.32.37, Pawz, for modpack testing): World > World rules has a "Reset the world" card, there
+- **Reset world** (0.2.0-dev.32.37, for modpack testing): World > World rules has a "Reset the world" card, there
   while the server is stopped too (`admin/pages/WorldResetCard.tsx` through `AdminHost.useWorldReset`,
   [admin-pages.md](admin-pages.md)). The dialog names the server, says what happens in order and asks for the server's
   name. "Start the server again afterwards" is on by default. The launcher stops a running server first, which
@@ -658,7 +691,7 @@ list's right-click menu have Open folder for a server on this PC.
   says its host's panel resets the world (with Open the host's panel when its address is set; the launcher writes only
   `kiln/` and `mods/` there); a remote server's card says to do it on that machine. Not offered to the AI assistants
   (destructive).
-- **modpack**: [modpacks.md](modpacks.md). (0.2.0-dev.32.37, Pawz) Above it, **Pack code for players**
+- **modpack**: [modpacks.md](modpacks.md). (0.2.0-dev.32.37) Above it, **Pack code for players**
   (`pages/servers/ServerPlayersPack.tsx`; a server on this PC, while Crucible is on): one Crucible code that installs
   everything a player needs to join, so players install it and join with every mod and setting in place. The card lists
   the pack as mod tiles with icons: **From the server** (the server's switched-on mods from the Library; "server only"
@@ -698,8 +731,7 @@ list's right-click menu have Open folder for a server on this PC.
 
 A server at a game host (GTXGaming, G-Portal, HostHavok, Apex, Bisect and the like) that the host runs, and that the
 player reaches only through the file access the host gives: SFTP (Pterodactyl-based panels, often port 2022), FTPS with
-explicit TLS (`AUTH TLS`, usually port 21), FTPS with implicit TLS (usually 990), or plain FTP. Asked for by
-AlphaNovaLight (0.2.0-dev.31.33). Code: `crates/kiln-manage/src/rented/**` (feature `rented`), records in
+explicit TLS (`AUTH TLS`, usually port 21), FTPS with implicit TLS (usually 990), or plain FTP. Since 0.2.0-dev.31.33. Code: `crates/kiln-manage/src/rented/**` (feature `rented`), records in
 `crates/kiln-manage/src/server/rented.rs`; commands `launcher/src-tauri/src/commands/rented.rs`; pages
 `launcher/src/pages/servers/{RentedLink,RentedServer}.tsx`, `rentedApi.ts`.
 
@@ -735,14 +767,15 @@ are replaced every few months): if one is later replaced by a self-signed one, t
 not as "changed". The kept password goes only to the host, port, protocol and login it was kept for: a test of an
 edited connection asks for it again.
 
-**What the launcher writes there.** Inside `kiln/` and `mods/` only, plus the game folder's `dinput8.dll` while Kiln is
+**What the launcher writes there.** Inside `kiln/`, `mods/` and (since 0.2.0-dev.33.40) `emf/mods/<id>/` only, plus
+the game folder's `dinput8.dll` while Kiln is
 installed (`rented::transport::may_write`). It deletes only what it renamed to a `.kiln-up-`, `.kiln-old-` or `.kiln-rm-`
 name first, and a mod's `.disabled` switch (`may_delete`): nothing live is ever deleted by its own name. The one
 exception (0.2.0-dev.32.18): putting back a change on a host that refuses the `.kiln-rm-` name, what that same change
-uploaded under its own name inside `kiln/` or `mods/` (the journal's `Stored` step: nothing was there before it) is
+uploaded under its own name inside `kiln/`, `mods/` or `emf/mods/<id>/` (the journal's `Stored` step: nothing was there before it) is
 deleted under that name (`may_delete_stored`); never in the game folder itself. Engine mods
-whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
-refused with the reason; place those by hand.
+whose server folder is elsewhere (Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
+refused with the reason; place those by hand. Before 0.2.0-dev.33.40 EMF mods were left out too.
 
 **Mods that run at start** (`"boot": true`) on a rented server can read the game's data then. Nobody can run
 `kiln boot-snapshot` there, and a Kiln of 0.2.0-dev.33.34 or newer on the server needs no snapshot (it reads the game's
@@ -1028,6 +1061,9 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
+- "Join at" and Duplicate (1.0.0): `cargo test -p kiln-manage --all-features --lib -- server::join server::duplicate`,
+  `bun test unit/server-duplicate.test.ts`, Playwright `tests/server-join.spec.ts` and `tests/server-duplicate.spec.ts`
+  (mock).
 - After a launcher restart (0.2.0-dev.32.14): `cargo test -p kiln-manage --features server,admin --lib server::adopt`
   (adoption by pid, program and start against a fake process table: a reused pid, another folder, a 32.13 state file,
   rights, Keep running), `server::tests::` `a_server_the_launcher_started_is_its_own_again_after_a_restart`,

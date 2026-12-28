@@ -22,6 +22,7 @@
 #include "container_disk.h"
 #include "blob_hash.h"
 #include "kiln_assets_internal.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_hooks.h"
 #include "../../vfx/cook/contenthash.h"
 #include "texture_types_fixture.h"
@@ -90,7 +91,23 @@ KilnResult KILN_CALL observe_owner(KilnOwner, KilnOwnerRetiringFn fn, void* user
     return KILN_OK;
 }
 const void* g_fake_types = nullptr;  // carry tests: kiln.types (the resources' type maps), else the texture fixture
+// kiln.bodies: who asked for room, "mod|what|first byte of the graph" in order; looked up only once a mod's graph was put
+KilnBodiesApi g_fake_bodies{};
+bool g_bodies_there = false;
+int g_bodies_looked_up = 0;
+std::vector<std::string> g_wants;
+KilnResult KILN_CALL fake_want(KilnStr mod, KilnStr what, const uint8_t graph[16]) {
+    g_wants.push_back(std::string(mod.ptr, mod.len) + "|" + std::string(what.ptr, what.len) + "|" + std::to_string(graph[0]));
+    return KILN_OK;
+}
+
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) == KILN_BODIES_SERVICE) {
+        ++g_bodies_looked_up;
+        g_fake_bodies.header = {sizeof g_fake_bodies, KILN_BODIES_VERSION};
+        g_fake_bodies.want = &fake_want;
+        return g_bodies_there ? &g_fake_bodies : nullptr;
+    }
     static const KilnHooksApi hooks = [] {
         KilnHooksApi t{};
         t.header = {sizeof t, KILN_HOOKS_VERSION};
@@ -1810,6 +1827,57 @@ void streamed_sounds(KilnOwner manifest) {
 }  // namespace
 #endif
 
+// Mods' own animation graphs are told to kiln.bodies (store_graphs_tell): each once, also one put before the service was there; taken
+// back at the end of a world once the mod is gone. Without a mod's graph the service is not even looked up.
+void graphs_told() {
+    bool ok;
+    const uint32_t graph_type = type_hash("keen::anim_graph::runtime_graph::AnimationGraphResource2_0", &ok);
+    const Key made = key("000000a1-0000-4000-8000-000000000001", graph_type), more = key("000000a2-0000-4000-8000-000000000002", graph_type),
+              games = key("000000a3-0000-4000-8000-000000000003", graph_type), item = key("000000a4-0000-4000-8000-000000000004", 0x0badf14eu);
+    g_game[games] = {0x5f100u, "GAME-GRAPH"};
+    const KilnOwner a = 241, b = 242;
+    auto as = [](const char* mod, auto&& fn) {
+        RegCtx ctx;
+        ctx.mod = mod;
+        RegScope scope(ctx);
+        return fn();
+    };
+    g_wants.clear();
+    g_bodies_looked_up = 0;
+    check(put(a, item, "X", KILN_ASSET_PUT_NEW) == KILN_OK && g_bodies_looked_up == 0 && g_wants.empty(),
+          "graphs: a mod's other resource asks for nothing");
+    store_world(KILN_WORLD_SERVER, true);
+    store_world(KILN_WORLD_SERVER, false);
+    store_graphs_tell();
+    check(g_bodies_looked_up == 0, "graphs: no mod graph: kiln.bodies is not looked up, at a world's end neither");
+    check(as("mod-a", [&] { return put(a, made, "GRAPH", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_bodies_looked_up == 1 && g_wants.empty(),
+          "graphs: put before kiln.bodies is there: kept");
+    g_bodies_there = true;
+    store_graphs_tell();
+    const std::string told = "mod-a|an animation graph|" + std::to_string(made.g[0]);
+    check(g_wants == std::vector<std::string>{told}, "graphs: told once it is there");
+    store_graphs_tell();
+    check(as("mod-a", [&] { return put(a, made, "GRAPH-2", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_wants.size() == 1, "graphs: put again: not told again");
+    check(as("mod-b", [&] { return put(b, games, "OWN", KILN_ASSET_PUT_OVERRIDE); }) == KILN_OK && g_wants.size() == 2 &&
+              g_wants[1] == "mod-b|an animation graph|" + std::to_string(games.g[0]),
+          "graphs: a mod's own version of a game graph is told too");
+    check(as("mod-b", [&] { return put(b, more, "OWN-2", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_wants.size() == 3, "graphs: and its second one");
+    store_world(KILN_WORLD_SERVER, true);
+    op_revert_owner(b);
+    check(g_wants.size() == 3, "graphs: the mod goes while a world runs: nothing changes in it");
+    store_world(KILN_WORLD_SERVER, false);
+    std::vector<std::string> gone(g_wants.begin() + 3, g_wants.end());
+    std::sort(gone.begin(), gone.end());
+    std::vector<std::string> want{"mod-b||" + std::to_string(games.g[0]), "mod-b||" + std::to_string(more.g[0])};
+    std::sort(want.begin(), want.end());
+    check(gone == want, "graphs: at that world's end its two are taken back, the other mod's stays");
+    op_revert_owner(a);
+    check(g_wants.size() == 6, "graphs: a mod removed between worlds must withdraw before the next world opens");
+    store_graphs_tell();
+    check(g_wants.size() == 6 && g_wants.back() == "mod-a||" + std::to_string(made.g[0]), "graphs: and the last one");
+    g_bodies_there = false;
+}
+
 // Which override came while the worlds that run now were running (store_world, store_resource_late): the game's registries hold what was
 // served before it. A whole resource of a kind they hold is said once per key; any other kind, a new resource and a put with no world
 // running say nothing.
@@ -2814,6 +2882,7 @@ int main(int argc, char** argv) {
 
     std::puts("-- 20: overrides put while a world runs, and whose a block is");
     late_overrides();
+    graphs_told();
     // 21. The host's memory line (kiln_assets_internal.h memory, model_mods): the copies Kiln keeps, by mod and by kind.
     std::puts("-- 21: the copies Kiln keeps, by mod");
     {
@@ -2881,6 +2950,41 @@ int main(int argc, char** argv) {
         check(of(now, "alpha.mod").first == 0 && store_model_mods("cave_wyrm_body") == "gamma.mod", "memory: a removed mod's copies are not listed");
         for (const KilnOwner o : {302, 303, 304}) op_revert_owner(o);
         set_owner_names(nullptr);
+    }
+
+    // The first model with a swinging line that has a wind (../line_wind_format.h) is told on, once, whoever listens first.
+    {
+        const auto swinging = [](bool wind) {  // RenderModel.chain, one RenderModelChain2, the cook's mark in it
+            std::string b(0x120 + 140, 0);
+            const int32_t chain = 0x100 - 0xe0, lines = 0x120 - 0x108;
+            const uint32_t one = 1;
+            std::memcpy(b.data() + 0xe0, &chain, 4);
+            std::memcpy(b.data() + 0x108, &lines, 4);
+            std::memcpy(b.data() + 0x10c, &one, 4);
+            b[0x120] = 1;
+            if (wind) std::memcpy(b.data() + 0x121, "KW1", 3);
+            return b;
+        };
+        int told = 0;
+        const auto count = +[](void* user) {
+            ++*static_cast<int*>(user);
+            // none of the store's locks is held
+            const Key again = key("a1900000-0000-4000-8000-000000000009", 0x11112222u);
+            check(put(311, again, "x", KILN_ASSET_PUT_NEW) == KILN_OK && remove(311, again) == KILN_OK, "wind: the listener can use the store");
+        };
+        const Key still = key("a1900000-0000-4000-8000-000000000001", 0x177394c7u), windy = key("a1900000-0000-4000-8000-000000000002", 0x177394c7u),
+                  more = key("a1900000-0000-4000-8000-000000000003", 0x177394c7u), other = key("a1900000-0000-4000-8000-000000000004", 0x11112222u);
+        store_on_windy_model(count, &told);
+        check(put(311, still, swinging(false), KILN_ASSET_PUT_NEW) == KILN_OK && put(311, other, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 0,
+              "wind: a line without one and a resource that is no model say nothing");
+        check(put(311, windy, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 1, "wind: the first model with a wind is told on");
+        check(put(311, more, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 1, "wind: and no other");
+        store_on_windy_model(nullptr, nullptr);
+        check(told == 1, "wind: taking the listener back calls nobody");
+        store_on_windy_model(count, &told);
+        check(told == 2, "wind: a later listener hears of it at once");
+        store_on_windy_model(nullptr, nullptr);
+        op_revert_owner(311);
     }
 
     run_fast_path_and_ebr_tests();

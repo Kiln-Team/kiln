@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterLook (0.2.0-dev.33.17, experimental KILNX037): the typed form of a character's appearance, the game's
+// CharacterLook (0.2.0-dev.33.17): the typed form of a character's appearance, the game's
 // keen::CharacterSetup. Mods see the packed form a save and the creator upload hold (38 bytes: u8 gender, u32 voicePackId,
 // presetId, hair, beard, hairColorId, beardColorId, skinColor, eyeBrowColor, eyeColor, u8 useNewProportions; 37 bytes below
 // character revision 5, without the last byte; docs/re/player-storage.md). Kiln alone reads and writes the 44-byte ECS
@@ -8,16 +8,13 @@
 // that in-memory layout is the game's, so it stays internal (review of char-1a-look). Every id is the game's FNV-1a-32 of
 // the thing's GUID; the id types name themselves through CharacterCatalog.
 using System.Buffers.Binary;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Kiln;
 
-/// <summary>The experimental id of the character look API (<c>KILNX037</c>) and its documentation link.</summary>
+/// <summary>GUID and hex helpers for the character look API.</summary>
 internal static class LookApi
 {
-    internal const string Id = "KILNX037";
-    internal const string Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx037";
 
     /// <summary>The game's id of a GUID reference: FNV-1a-32 of its 16 bytes as stored; 0 for <see cref="Guid.Empty"/>.</summary>
     internal static uint IdOf(Guid guid)
@@ -33,9 +30,9 @@ internal static class LookApi
     internal static string Hex(uint v) => v.ToString("x8", CultureInfo.InvariantCulture);
 }
 
+// kiln-game-value: sigdb body/GraphGenderInputs (keen::Gender Female = 0, Male = 1; public API enum mirroring packed CharacterSetup byte 0)
 /// <summary>The body a character is drawn with: the game's <c>keen::Gender</c>, picked in the creator's preset tab ("Body
-/// type"). Other byte values pass through unchanged. Since 0.2.0-dev.33.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// type"). Other byte values pass through unchanged. Since 0.2.0-dev.33.17.</summary>
 public enum BodyType : byte
 {
     /// <summary>The female body (0).</summary>
@@ -47,8 +44,7 @@ public enum BodyType : byte
 
 // kiln-game-value: not a game value: Kiln's own BodyPartSlot ordinal (mapped via kiln.types in native)
 /// <summary>One of the 15 humanoid body-part slots on the existing player rig (matching the game's <c>BodyPart_*</c>
-/// visual slots). Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// visual slots). Since 0.2.0-dev.33.18.</summary>
 public enum BodyPartSlot : byte
 {
     /// <summary>Head mesh (<c>BodyPart_Head</c>).</summary>
@@ -98,9 +94,8 @@ public enum BodyPartSlot : byte
 }
 
 /// <summary>A character preset: the game's <c>CharacterPresetId</c>, FNV-1a-32 of the preset's GUID. The creator's preset
-/// tab lists 25 of the game's 54; the rest are NPC presets. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// tab lists 25 of the game's 54; the rest are NPC presets. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct CharacterPresetRef(uint Value)
 {
     /// <summary>No preset (0).</summary>
@@ -122,9 +117,8 @@ public readonly record struct CharacterPresetRef(uint Value)
 }
 
 /// <summary>A colour preset of a character (skin, hair, beard, eyes or eyebrows): the game's <c>ColorPresetId</c>,
-/// FNV-1a-32 of the colour's GUID. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// FNV-1a-32 of the colour's GUID. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct CharacterColorRef(uint Value)
 {
     /// <summary>No colour (0).</summary>
@@ -146,9 +140,8 @@ public readonly record struct CharacterColorRef(uint Value)
 }
 
 /// <summary>A voice pack: the game's <c>VoicePackId</c>, FNV-1a-32 of the <c>keen::VoicePackResource</c> GUID.
-/// <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct VoicePackRef(uint Value)
 {
     /// <summary>No voice (0).</summary>
@@ -170,9 +163,8 @@ public readonly record struct VoicePackRef(uint Value)
 
 /// <summary>A hairstyle, beard or body part: the item the game draws in a humanoid body slot (an <see cref="ItemId"/>;
 /// the game's styles and parts are <c>VC_Hair...</c>, <c>VC_Beard...</c> and <c>VC_Body_...</c> items, a mod's are its
-/// own items). Converts from and to <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// own items). Converts from and to <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The item id; 0 is none (no hair, no beard, or hidden body part).</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct LookItemRef(uint Value)
 {
     /// <summary>No item (0): no hair or no beard.</summary>
@@ -202,13 +194,12 @@ public readonly record struct LookItemRef(uint Value)
 /// A character's look, typed: the game's <c>keen::CharacterSetup</c> (what the creator and the barber pick). Immutable; change
 /// it with <c>with</c> (<c>look with { Skin = CharacterCatalog.SkinColors[4].Id }</c>) and apply it with
 /// <see cref="Appearance.Set"/>. <see cref="Decode"/> reads and <see cref="Encode"/> writes the 38-byte form saves and the
-/// creator upload hold (37 bytes for characters from before revision 5). Since 0.2.0-dev.33.
+/// creator upload hold (37 bytes for characters from before revision 5). Since 0.2.0-dev.33.17.
 /// </summary>
 /// <remarks>Ids are kept as they are: a look may name a preset, colour or item the game doesn't have, and Kiln refuses none
 /// (mechanism, not policy). In the game's own bytes such an id draws nothing in those body slots
 /// (docs/re/character-editor-body.md), so <see cref="Appearance.Set"/> keeps it in Kiln's look overlay instead.
 /// <see cref="CharacterCatalog"/> lists the game's own.</remarks>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record CharacterLook
 {
     /// <summary>The packed form's size: 38 bytes (character revision 5 and later).</summary>
@@ -228,6 +219,10 @@ public sealed record CharacterLook
 
     /// <summary>The preset: the body parts (head, torso, arms, legs) the game draws come from it.</summary>
     public CharacterPresetRef Preset { get; init; }
+
+    // A copy of a saved look keeps the original game base. WithPreset is a new
+    // selection, even for the same id. Neither equality nor packing includes this.
+    internal (CharacterLook Game, CharacterLook Worn)? Carried { get; init; }
 
     // CurrentLook can carry a player's barber tile through a mod's unrelated
     // "with" edit. Assigning the style explicitly is a mod choice, even when
@@ -274,8 +269,16 @@ public sealed record CharacterLook
     public BodyShape Shape
     {
         get => _shape;
-        init => _shape = value ?? BodyShape.Normal;
+        init
+        {
+            _shape = value ?? BodyShape.Normal;
+            ShapeNamed = true;
+        }
     }
+
+    // Somebody gave the look this shape, the game's size too. CurrentLook at the barber shows the size the character has
+    // without it, so a draft made from that look names the size only when a mod sets one. Not part of the look's value.
+    internal bool ShapeNamed { get; init; }
 
     /// <summary>Custom body-part overrides on the existing player rig for the 13 body slots other than
     /// <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> (which are <see cref="Hair"/> and
@@ -283,7 +286,7 @@ public sealed record CharacterLook
     /// <see cref="LookItemRef.None"/>: the slot is hidden. Non-zero item id: that part draws on Kiln clients (carried in
     /// Kiln's look overlay; the game's 38-byte look stays vanilla-valid for players without Kiln). <see cref="WithPreset"/>
     /// puts a mod preset's own parts here (<see cref="CharacterPresetInfo.Parts"/>). Prefer <see cref="WithPart"/>,
-    /// <see cref="WithoutPart"/> and <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// <see cref="WithoutPart"/> and <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33.18.</summary>
     public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts
     {
         get => _parts;
@@ -295,7 +298,7 @@ public sealed record CharacterLook
     /// <summary>What the character wears in mods' places (<see cref="BodyPlaces"/>): one part per place, any number of
     /// places. Kiln's look layer only, as <see cref="Parts"/>: the 38-byte form (<see cref="Encode"/>) has no place for it,
     /// and players without Kiln don't see it. Prefer <see cref="WithPlace"/>, <see cref="WithoutPlace"/> and
-    /// <see cref="WithoutPlaces"/> to edit. Since 0.2.0-dev.33.34 (experimental, not yet seen in a real game).</summary>
+    /// <see cref="WithoutPlaces"/> to edit. Since 0.2.0-dev.33.34 (not yet seen in a real game).</summary>
     public IReadOnlyDictionary<BodyPlaceRef, PlacedPart> Places
     {
         get => _places;
@@ -569,10 +572,10 @@ public sealed record CharacterLook
     public CharacterLook WithPreset(CharacterPresetRef preset)
     {
         if (CharacterCatalog.Preset(preset) is not { } p)
-            return this with { Preset = preset, Parts = EmptyParts, Places = BodyPlaces.Nothing };
+            return this with { Preset = preset, Carried = null, Parts = EmptyParts, Places = BodyPlaces.Nothing };
         return this with
         {
-            Preset = preset, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
+            Preset = preset, Carried = null, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
             BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = p.Parts,
             Places = PresetPlaces(preset),
         };

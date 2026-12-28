@@ -208,7 +208,9 @@ public sealed record RecipeDefinition
 
     /// <summary>Where it is crafted: a recipe whose station to use, a workshop id (<c>"0x…"</c>), <c>"hand"</c> (the
     /// player's own crafting menu), or <c>"workshop:&lt;guid&gt;"</c>: a workshop of a mod's own, whose id is FNV-1a of the GUID, new if nothing
-    /// has it yet. Without <see cref="BaseOn"/> the recipe has no level / comfort / prop needs.</summary>
+    /// has it yet. Since 1.0 also <c>"gem-forge"</c>: the game's Gem Forges, all of them, in a crafting menu every mod's recipes there share
+    /// (then leave out <see cref="Menu"/>, <see cref="StationItem"/>, <see cref="NpcWorkshop"/> and <see cref="WorkshopNameTag"/>). Without
+    /// <see cref="BaseOn"/> the recipe has no level / comfort / prop needs.</summary>
     public string? Station { get; init; }
 
     /// <summary>The workshop (<c>"0x…"</c>) whose crafting menu lists it, when that is not the one it is crafted at. Null: its own. At a
@@ -337,6 +339,10 @@ public sealed record ContentDefinition(ContentKind Kind, Guid Guid, uint Id, str
     /// <summary>A placeholder "[Missing: mod:item]" that keeps saved stacks of an item whose mod is gone.</summary>
     public bool IsPlaceholder { get; init; }
 
+    /// <summary>The item's mod is here, but the world that keeps the saves did not take the item (<see cref="Problem"/> says why).
+    /// With <see cref="IsPlaceholder"/> its stand-in is there, and this is the stand-in's entry.</summary>
+    internal bool Refused { get; init; }
+
     /// <summary>Parts of the definition that were skipped (a kitbash reference that is not loaded, ...).</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
@@ -385,6 +391,7 @@ public static unsafe class NewContent
         static uint? Hex(string? s) => s is { Length: > 2 } && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
                                        && uint.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v) ? v : null;
         if (Hex(def.Menu) is { } menu) return menu;
+        if (GemForgeRecipes.Is(def.Station)) return Hex(GemForgeRecipes.Menu);
         if (string.Equals(def.Station, "hand", StringComparison.OrdinalIgnoreCase)) return 0;
         return def.Station?.StartsWith("workshop:", StringComparison.Ordinal) == true ? null : Hex(def.Station);
     }
@@ -635,6 +642,7 @@ public static unsafe class NewContent
             {
                 Mod = e.TryGetProperty("mod", out var m) && m.GetString() is { Length: > 0 } ms ? ms : null,
                 IsPlaceholder = e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True,
+                Refused = e.TryGetProperty("refused", out var re) && re.ValueKind == JsonValueKind.True,
                 Warnings = e.TryGetProperty("warnings", out var ws) ? ws.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [],
                 DefinitionJson = e.TryGetProperty("definition", out var dj) ? dj.GetRawText() : null,
             });
@@ -736,7 +744,7 @@ public static unsafe class NewContent
         return new ContentDefinition(kind, guid, id != null ? ParseId(id) : IdOf(guid), (string)j["name"]!, state ?? "defined", [], null, warning);
     }
 
-    private static uint ParseId(string? s) =>
+    internal static uint ParseId(string? s) =>
         s != null && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? uint.Parse(s[2..], NumberStyles.HexNumber) : 0;
 
     private static JsonArray Stacks(IReadOnlyList<RecipeIngredient> list)

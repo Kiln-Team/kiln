@@ -3,7 +3,7 @@
 Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the
 release policy's `kiln-sfi.sf18`. Since 0.2.0-dev.32.6 a game build's record can also hold single features on that build,
 with a reason players read ([sigport.md](../sigport.md#holds)). Each release's notes list what a real game has not
-confirmed under "Not yet tried in a real game".
+confirmed under "Not yet seen in a real game".
 
 A service is one capability (teleport, items, chat, ...) with three layers. Which services and features a build has
 available is generated from a boot's `capabilities.json`: [../status.generated.md](../status.generated.md). The template is `example`:
@@ -73,12 +73,13 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [air-currents.md](air-currents.md) | Kiln.Rules air currents for open gliders (since mod API 0.2.80, 0.2.0-dev.33.37) |
 | [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
+| [server-characters.md](server-characters.md) | Server characters and character profiles on a dedicated server: each character's own progress on one world, what the first join copies, the built-in and your own profiles, admin commands (off by default) |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |
 | [nightlight.md](nightlight.md) | kiln.nightlight / NightLight, ClientNightLight (Kiln.Vfx): how dark the night is drawn, torches aside (since 0.2.0-dev.33.34, mod API 0.2.79) |
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |
 | [skills.md](skills.md) | kiln.skills: the game's skill tree for mods, and Kiln talent trees |
 | [spawn.md](spawn.md) | kiln.spawn: create and destroy entities from templates (creatures, item drops, props) |
-| [steamguard.md](steamguard.md) | kiln.steamguard / SteamGuard: the achievement guard (game client only, experimental) |
+| [steamguard.md](steamguard.md) | kiln.steamguard / SteamGuard: the achievement guard (game client only) |
 | [surfaces.md](surfaces.md) | kiln.surfaces: building surfaces |
 | [tasks.md](tasks.md) | kiln.tasks: Kiln-owned worker threads for off-tick work (`submit`/`cancel`/`status`/`release`/`drain_owner`), states, quiescence, AFTER_STEP sessions, exit and the `tasks.pool` capability |
 | [terrain-tool-carving.md](terrain-tool-carving.md) | Terrain-tool removal: per-tool material filters, terrain-only carving and native mining yields (since 0.2.0-dev.30.5) |
@@ -138,7 +139,7 @@ row above and grows its own page.
 | [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted worlds only (a joined client is refused with reason `session`); the server checks and pays the Runes; one request at a time, confirmed by the hosted world (since mod API 0.2.37) |
 | [items.md](items.md#from-a-joined-client-since-020-dev3213) | kiln.items.client / `ClientItems` (Kiln.Items, since 0.2.0-dev.32.13): a game client's own view of inventories (read, find, container names, positions) and the local player's item moves sent through the game's own client request path, so they work on any server; the server checks and runs each move; paced one per 100 ms |
 | [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
-| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted) or, since 1.0, with a mod's own PNG or pixels (`SetPng`, `SetPixels`, `Render.CreateTextureFromPng`), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image` (since 0.2.0-dev.32.14) |
+| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted) or, since 0.2.0-dev.33.42, with a mod's own PNG or pixels (`SetPng`, `SetPixels`, `Render.CreateTextureFromPng`), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image` (since 0.2.0-dev.32.14) |
 | [world-faces.md](world-faces.md) | `Render.CreateFaces` / kiln.render v7 `faces_*` (Kiln.Ui, client): owner-scoped batches of translucent faces in the world (`WorldFace`, `WorldFace.CellSide` for voxel sides), drawn by Kiln's overlay at every frame and tested against the game's scene depth (read at its upscaler pass), with a per-frame face budget; `Render.CreateRings`: circles that lie on the ground, slopes and walls (since 0.2.0-dev.33.27); capabilities `ui.world_faces`, `ui.world_faces.depth` (since 0.2.0-dev.32.16) |
 | [client-build-cursor.md](client-build-cursor.md) | kiln.client.build_cursor / `BuildCursor` (Kiln.Ui, client, since 0.2.0-dev.32.16): a mod's session-scoped target (world position and surface normal) for the game's own building cursor: the hammer's shapes and held props are placed there instead of under the crosshair; the server judges the placement as always |
 | [gameplay-hammer.md](gameplay-hammer.md) | kiln.gameplay.hammer / `HammerMaterials` (Kiln.Gameplay, server, since 0.2.0-dev.32.16): a voxel material per player for the game's own hammer placements (any terrain or building material the game defines) |
@@ -156,15 +157,16 @@ row above and grows its own page.
 | [blast-and-grapple.md](blast-and-grapple.md) | `ExplosionSpec.Blockable` (Kiln.Abilities: can guarding block this blast) and `GrappleTargets` / kiln.gameplay.grapple (Kiln.Gameplay: which actors the Grounding Hook may pull). Guide: [modding/blast-and-grapple.md](../modding/blast-and-grapple.md). |
 | [creature-attack-speed.md](creature-attack-speed.md) | `CreatureAttackSpeed.Set` / `Clear` (Kiln.Combat): an attack multiplier for one creature's arsenal attacks; players use [ActionSpeed](combat.md#action-speed). Guide: [modding/creature-attack-speed.md](../modding/creature-attack-speed.md). |
 | [creature-model.md](creature-model.md) | The model a living creature is drawn with: `CreatureRef.Model` (Kiln.Creatures, server), `CreatureModels.TryGet` and `CreatureModelChangedEvent` (Kiln.Visuals, every game that draws). |
+| [prop-model.md](prop-model.md) | The model one placed piece is drawn with, for every player and kept with the world: `PropModels.Set`, `PropModels.TryGet` and `PropModelChangedEvent` (Kiln.Visuals, since 1.0.0). |
 | [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a point, and the world's preferred respawn altar (`Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`: one per world, shared by every player); server tick. Guide: [modding/villager-walk-and-travel.md](../modding/villager-walk-and-travel.md). |
 | [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client support for mod files (`assets.disk_container`, the Windows 11 default since 0.2.0-dev.33.20) and the wired DualSense: `PadRumble` over USB, its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`) and its adaptive triggers (`PadTriggers`; `ui.pad_triggers.usb`, `ui.pad_triggers.game`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
 
-### Service pages added with the character editor (dev.33.17, experimental)
+### Service pages added with the character editor (dev.33.17)
 
 | Page | What |
 |---|---|
-| [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals, `KILNX037`): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) |
-| [character-editor.md](character-editor.md) | `kiln.character_editor` / `CharacterEditor` (Kiln.Visuals, client, `KILNX037`): creator and barber lifecycle events, 3D draft preview (`SetPreview` over body-slot `Visuals.SetLocalPreview`, auto-cleared on close), `SetDraft` with vanilla split + new-character sidecar overlay, and native custom tabs (`EditorTab`, swatches, visual tiles with RGBA images, sliders, toggles, buttons) |
+| [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev3317) |
+| [character-editor.md](character-editor.md) | `kiln.character_editor` / `CharacterEditor` (Kiln.Visuals, client): creator and barber lifecycle events, 3D draft preview (`SetPreview` over body-slot `Visuals.SetLocalPreview`, auto-cleared on close), `SetDraft` with vanilla split + new-character sidecar overlay, and native custom tabs (`EditorTab`, swatches, visual tiles with RGBA images, sliders, toggles, buttons) |
 
 ### Kiln-internal pages
 
@@ -247,6 +249,12 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+`kiln.internal.entry` is of the same kind (`native/core/src/entry_internal.h`, since 1.0): `before(owner, fn, user)` calls a
+service once, right before the game's own code runs. By then the mods and their content files are known, and the game has
+made nothing yet. kiln.ui asks it when it gets ready, for `limits.sceneViews`.
+`kiln.internal.scene_views` belongs to kiln.content (`native/services/content/include/kiln_scene_views.h`, since 1.0, game
+clients only): that field's number for this start, settled in that one call and read by kiln.ui, which makes the room
+([render.md](../render.md#room-for-a-second-view-since-10)).
 Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
 and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
 clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses

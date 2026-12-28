@@ -29,6 +29,7 @@ export const qk = {
   library: (k: ModKind | null) => ["library_list", k] as const,
   configs: (t: api.ConfigTarget) => ["config_list", t] as const,
   config: (t: api.ConfigTarget, f: string) => ["config_read", t, f] as const,
+  configTexts: (t: api.ConfigTarget, f: string) => ["config_texts", t, f] as const,
   nativeState: (t: api.ConfigTarget) => ["config_native_state", t] as const,
   kilnJson: (g: GameId) => ["config_kiln_read", g] as const,
   logs: (t: api.LogTarget) => ["logs_list", t] as const,
@@ -37,6 +38,7 @@ export const qk = {
   saveSlots: (g: GameId) => ["saves_slots", g] as const,
   /** Under `saves`: whatever refetches the save files refetches this too. */
   saveOldCopies: (g: GameId) => ["saves_list", g, "old"] as const,
+  backupSlots: (g: GameId, b: string) => ["saves_backup_slots", g, b] as const,
   saveArchives: (g: GameId) => ["saves_archives", g] as const,
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,

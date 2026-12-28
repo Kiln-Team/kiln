@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The blocks boneSets and boneClips (0.2.0-dev.33.34, experimental KILNX037): bones of a mod's own on the player's skeleton,
+// The blocks boneSets and boneClips (0.2.0-dev.33.34): bones of a mod's own on the player's skeleton,
 // and clips for them and for the player's. They go into the catalogue CharacterBones reads (Kiln.Visuals/Bones); the models
 // and the clips themselves are cooked, and every player's game draws them. docs/kiln/modding/character-bones.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,7 +14,7 @@ namespace Kiln;
 /// <see cref="WornLook.Bones"/>; a <see cref="BoneClipBlock"/> moves its bones, and <see cref="CharacterBones"/> turns them by
 /// code. Its full name is <c>mod:block</c>, its bones are <c>mod:block/bone</c>. Needs <c>clients: mod</c>.
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
+[BlockClients(ClientsLevel.Mod)]
 public sealed record BoneSetBlock : IBlock
 {
     /// <summary>The set's name as players read it. Null: the block's name.</summary>
@@ -35,7 +34,7 @@ public sealed record BoneSetBlock : IBlock
 /// <summary>A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Kiln plays it while the
 /// player is in <see cref="While"/>'s state, or a mod starts it with <see cref="CharacterBones.Play"/>. Its full name is
 /// <c>mod:block</c>. Needs <c>clients: mod</c>. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
+[BlockClients(ClientsLevel.Mod)]
 public sealed record BoneClipBlock : IBlock
 {
     /// <summary>The clip's name as players read it. Null: the block's name.</summary>
@@ -189,12 +188,14 @@ internal static partial class Compiler
             }
         }
         var number = BoneNumber(ctx, clip: false, full);
-        var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was);
+        var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
+            [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))]);
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject
         {
             ["number"] = number, ["bones"] = bones.Count, ["swinging"] = swinging.Count, ["cooked"] = cooked.Length > 0,
+            ["windy"] = s.Swing.Count(l => l.Wind > 0),
         };
         low.AfterCommit(() => BoneCatalog.Register(entry));
         return handle;
@@ -395,7 +396,7 @@ internal static partial class Compiler
         if (dir.Length == 0) return null;
         var full = Path.Combine(dir, file);
         if (!File.Exists(full))
-            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. The build copies a mod's folders to where it runs: a folder of models has to be one of them (KilnModFolders, or a None item with CopyToOutputDirectory)");
+            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         return full;
     }
 

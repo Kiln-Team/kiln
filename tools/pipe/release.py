@@ -154,10 +154,12 @@ def parse_data(text, version):
         else:
             bad += [f"nexus.files names {x!r}; known: {', '.join(NEXUS_FILES)}" for x in n["files"] if x not in NEXUS_FILES]
     for a in d.get("accept", []) if isinstance(d.get("accept"), list) else []:
-        if not isinstance(a, dict) or set(a) != {"check", "file", "finding", "reason"} or not all(LINE[0](x) for x in a.values()):
-            bad.append(f"an [[accept]] needs exactly check, file, finding and reason, each one line of text: {a!r}")
-        elif re.search(r"[*?\[\]]", a["check"] + a["file"]):
-            bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a['file']!r}")
+        if not isinstance(a, dict) or set(a) not in ({"check", "file", "finding", "reason"}, {"check", "key", "finding", "reason"}) or not all(LINE[0](x) for x in a.values()):
+            bad.append(f"an [[accept]] needs exactly check, file, finding and reason (or key in place of file), each one line of text: {a!r}")
+        elif re.search(r"[*?\[\]]", a["check"] + a.get("file", "")):
+            bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a.get('file', '')!r}")
+        elif "key" in a and not formats.SHA256.fullmatch(a["key"]):
+            bad.append(f"the key of an [[accept]] is the step's, 64 digits: {a['key']!r}")
     signs = d["sign_off"] if isinstance(d.get("sign_off"), list) else []
     for s in signs:
         if not isinstance(s, dict) or set(s) != {"name", "file", "must_say"} or not LINE[0](s["name"]) or not TEXTS[0](s["must_say"]) or not s["must_say"]:
@@ -361,6 +363,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "site.repo": (str, "a local clone of the private site"),
     "site.remote": (str, "its remote"),
     "site.main": (str, "its main branch"),
+    "site.folder": (str, "the folder of site.repo that holds the site, when it is not the whole repository"),
     "site.pages": (str, "address of the site's Kiln pages"),
     "site.live": (str, "command on the web server that prints the commit that is live"),
     "site.staged": (str, "command on the web server that ends well when the commit $1 is staged"),
@@ -420,6 +423,8 @@ class Private:
                 bad.append(f"{k} must be one line of text")
             elif PRIVATE[k][0] is list and not TEXTS[0](v):
                 bad.append(f"{k} must be a list of texts")
+        if not re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", str(self.values.get("site.folder", "x"))):
+            bad.append("site.folder must be a folder inside site.repo, like \"web\"; leave the line out when the site is the whole repository")
         if self.values.get("standing_go", "patches") != "patches":
             bad.append("standing_go can only be \"patches\"; leave the line out to ask for every release")
         for k in ("words.attribution", "words.banned", "words.unpublished", "site.files", "site.may_differ", "public.files", "public.unlisted"):

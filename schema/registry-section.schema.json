@@ -263,6 +263,7 @@
             "glider.pitchSpeed",
             "glider.rollSpeed",
             "altarSlot",
+            "itemClass",
             "fishingRod.shoeWeightFactor",
             "fishingRod.trashWeightFactor",
             "fishingBait.boosts",
@@ -4977,7 +4978,10 @@
         "field": {
           "enum": [
             "maxAltars",
+            "animatedBodyMemory",
+            "animatedBodies",
             "uiTextureBytes",
+            "sceneViews",
             "giftingRange"
           ]
         },

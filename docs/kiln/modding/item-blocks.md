@@ -29,24 +29,24 @@ A part is a block of its own. Write it inline, define it once and share the hand
 
 | Part | Fields | Premades |
 |---|---|---|
-| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts; on a container or a door, its [lid or swing](world-blocks.md#a-lid-and-a-door-of-your-own)), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
+| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts; on a glider, [its wing](#a-gliders-wing); on a container or a door, its [lid or swing](world-blocks.md#a-lid-and-a-door-of-your-own)), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
 | `WeaponStats` | `Level`, `Power`, `Rarity`, `Damage`, `Block`, `StaminaCost`; since 0.2.0-dev.32.37 `Bonus`, `Overcharge`, `DrawTime`, `ChargeTime`, `FireTime`, `ArrowSpeed`, `ParryPower`, `AttackSpeed`, `ExtraArrows` ([Weapon numbers](#weapon-numbers)) | |
 | `ArmorStats` | `Level`, `Rarity`, `Physical`, `Magical`, `Resist`, `Bonus` | |
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
-| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring` |
+| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring`; since 1.0 `Cloak` ([a cloak](cosmetics.md#a-cloak)) |
 | `ArmorSet` | a look per slot: a `VisualBlock` or a `WornLook` | `Warrior`, `Mage`, `Ranger` |
-| `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 1.0 | |
+| `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 0.2.0-dev.33.42 | |
 | `OnHitBlock` | `Effects`, `Vfx` | |
 
 ```csharp
 var blade = Blocks.Define("ember-blade", WeaponClass.Sword with { Visual = emberLook, Stats = veteran });
 Blocks.Define("ember-edge", new WeaponBlock { Name = "Ember Edge", Class = blade, OnHit = searing });
 ```
-**An effect on a held item.** `VisualBlock.Vfx` (`visual.vfx` in JSON) belongs to the model while it is held. Since 1.0, Kiln reads the starter's attachment when content is ready. Swords, one-handed axes, wands and staffs stay in the right hand. Bows, great axes and hammers go in the left hand, and shields on the left arm. Changing the effect's `Slot` does not move the item.
+**An effect on a held item.** `VisualBlock.Vfx` (`visual.vfx` in JSON) belongs to the model while it is held. Since 0.2.0-dev.33.42, Kiln reads the starter's attachment when content is ready. Swords, one-handed axes, wands and staffs stay in the right hand. Bows, great axes and hammers go in the left hand, and shields on the left arm. Changing the effect's `Slot` does not move the item.
 
-- `Offset` is in metres along the local axes. Give all three coordinates. Since 1.0, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe.
+- `Offset` is in metres along the local axes. Give all three coordinates. Since 0.2.0-dev.33.42, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe. That is past the blade of a dagger: give daggers an `offset`, for example `[0, 0.2, 0]`.
 - Daggers keep one model in each hand. Both carry the effect by default, including with `"slot": "weapon"`. To light just one, use `"slot": "leftHand"` or `"slot": "rightHand"` (`VfxSlot.LeftHand` or `VfxSlot.RightHand`). Kiln measures the offset from each lit blade's own origin. This also works with moving models.
-- Since 1.0, set `Tint`, `Size` and `Parameters` on the effect itself. Both lit blades get the same values. Two items can use the same effect with different values. Pick names the effect takes, as listed by `Vfx.Layout`. A game effect named by template starts with that template's values.
+- Since 0.2.0-dev.33.42, set `Tint`, `Size` and `Parameters` on the effect itself. Both lit blades get the same values. Two items can use the same effect with different values. Pick names the effect takes, as listed by `Vfx.Layout`. A game effect named by template starts with that template's values.
 - The model carries the effect while held. `Seconds` can set a game effect's `duration` parameter when its parameter block is written. With a template name, set a tint, size or named value too. A one-shot can finish while the item is still held. `Loop` is only for zones.
 - For worn armor use `look.vfx`. With `visual.vfx` the armor loads without that effect and Kiln warns once for the block.
 
@@ -67,7 +67,7 @@ Blocks.Define("glow-daggers", new WeaponBlock
 });
 ```
 
-A 1.0 server sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with a 33.x client's single `.held` template. A 33.x server still builds one right-hand template for a rigid look and skips zero coordinates, even for 1.0 clients. Each client needs the mod for custom models or effects. Use 1.0 on both sides for mods that set held effect values. Older versions can refuse those blocks. Mixed versions and the final positions on screen still need an in-game check.
+A server on 0.2.0-dev.33.42 or later sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with an older client's single `.held` template. An older server still builds one right-hand template for a rigid look and skips zero coordinates, even for newer clients. Each client needs the mod for custom models or effects. Use 0.2.0-dev.33.42 on both sides for mods that set held effect values. Older versions can refuse those blocks. Mixed versions and the final positions on screen still need an in-game check.
 
 On a placed prop, `VisualBlock.Vfx` belongs to the prop. Use `OnHitBlock.Vfx` for an effect where a hit lands or `CastBlock.Vfx` for a wand's cast.
 
@@ -97,9 +97,48 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 - Kiln makes a template of the item's own, `<mod>.<item>.moving`, from one of the game's staffs (a skinned model with a graph already), with the model, the graph and the look's `Vfx` on the model's root at its `Offset` (no `Vfx`: none, not the staff's), and the item holds it. The look's rigid `Model` is set on the item as for any look (a weapon's `equipment.equipmentEntityModelSetup.model`) and is the stand-in below; the icon and the model lying on the ground are the look's `Icon` and `Dropped` as for any look; without `Dropped`, a rigid `Model` of the mod's own lies on the ground as itself (dev.27), and with neither, the class's own (read back in the lab before dev.27: `iconModel` stays the starter's). The rigid `.held` template above is not made.
 - The hand is the class's own: when content is ready Kiln reads the slot of the visual template of the item's starter (a sword's right hand, a hammer's or a bow's left, a shield's arm) and puts the template there. A starter held in no hand is reported by block, and the model then stays in the staff's right hand.
 - **Daggers** have a parent copied from the game's dual daggers and a moving child in each hand, `<mod>.<item>.moving.r` and `.moving.l`. `LeftModel` and `LeftGraph` are the left one's. If omitted, the left hand uses `Model` and `Graph` too. Both children take the look's `Vfx` unless its slot selects one hand. Kiln reads which child goes in which hand from the starter's pair when content is ready. `LeftModel` on any other class is refused.
-- This is what it does for what a player holds (a weapon, a wand, a tool), and it asks `clients: mod`. On a container or a door it is the lid that opens or the door that swings: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). A prop, a station, a bed or a seat refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
+- This is what it does for what a player holds (a weapon, a wand, a tool), and it asks `clients: mod`. On a container or a door it is the lid that opens or the door that swings: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). On a glider it is [the wing](#a-gliders-wing), which needs no graph. A prop, a station, a bed or a seat refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
 - Every machine has the template under the same GUID, cooked or not, and the item always holds it: a server spawns the held entity from it. Where the moving model or its graph is not served on that machine (not cooked there), the template stands in with the look's rigid model (with none, the `Like` item's or the class's own) and no graph of its own, so that player sees the rigid weapon in the same hand with the same VFX: see [models.md](models.md), "On a dedicated server". Each machine keeps its own model and graph for this template, the content sync leaving those two fields out; the rest of it (the hand, the VFX) syncs as any clone's.
 - Not seen in a game yet: that the template moves in the hand, in the class's hand, with its VFX where the offset says, and for daggers one in each hand.
+
+### A glider's wing
+
+Since 1.0. A glider is never held: while a player glides, the game spawns the wing the item names, a skinned model with the animation graph that poses it. `VisualBlock.Animated` gives a glider block a wing model of your own:
+
+```csharp
+Blocks.Define("drake-glider", new ItemBlock
+{
+    Name = "Drake Glider",
+    Tool = new ToolBlock { Harvests = ToolClass.Glider },
+    // "drake_wing": the model step of assets/cook.json; "item:" shows the game's own glider on the ground
+    Visual = new VisualBlock { Model = "item:Tool_Glider_T3", Animated = new AnimatedModel { Model = "drake_wing" } },
+});
+```
+```jsonc
+"items": { "drake-glider": { "name": "Drake Glider", "tool": { "harvests": "glider" }, "visual": { "animated": { "model": "drake_wing" } } } }
+```
+
+What each part of the look does on a glider:
+
+| Field | On a glider |
+|---|---|
+| `Animated.Model` | The wing, in flight. Kiln copies the starter's wing (`Tool_Glider_T1`'s) as `<mod>.<item>.wing`, puts your model on it and points the item's `equipment.placedEntity` at the copy. Flight, trail and sounds stay the starter's |
+| `Animated.Graph` | May be left out: the starter's graph poses your model. Give one only with a skeleton of your own ([animations.md](animations.md)) |
+| `Like` | Another glider, of the game or a block of yours: its icon, its model on the ground and its wing. Something that is no glider gives the first two, and a warning says that the wing stays the starter's. Beside `Animated`, `Like` gives the icon and the model on the ground only |
+| `Model`, `Dropped`, `Icon` | As on any item: what lies on the ground, and the icon. `Model` never changes the wing; without `Animated` a warning says so ([KL316](lint.md#kl316-look-ground-only) says it before you start the game) |
+| `Vfx` | An effect at the wing's root, with its `Offset`. With `Like` alone the copy keeps the chosen game wing's streaks and sound. With `Animated` it uses the starter's wing and your model |
+
+**Cook the wing on the glider's own skeleton.** The game poses a model only if its skeleton is the one the graph moves. `kiln skeleton glider` writes the bones as they stand in flight, with the player in place, to model on; [models.md](models.md#a-gliders-wing) goes from there to the cook step. When content is ready on a player's game, Kiln compares the two and warns with the skeleton to use. It never refuses the block.
+
+- `Animated` asks for `clients: mod`, as every model of your own does: a player without the mod is refused at join. `Like` and `Vfx` ask no more than the item itself.
+- A dedicated server has no models and needs none. Its copy keeps the starter's wing, and it says nothing about it. A player's game on which the model isn't cooked shows the starter's wing. The content sync leaves each machine its own model and graph.
+- `tweak` wins, as everywhere: a block that sets `equipment.placedEntity` itself keeps that wing.
+- `GliderWing.Set` ([a player's body](player-body.md#turn-a-glider)) and `VisualOverride.Show(VisualSlot.Glider, item)` use the wing the item names, so they work with yours.
+- If the mod is removed, the item becomes a stand-in like any other item of a mod. The wing exists only in flight, so nothing of it is in the save.
+- For a wing that players show over the glider they wear, without stats of its own, make a [cosmetic glider](cosmetics.md#a-cosmetic-glider).
+- To read it back: `Content.ItemData.Get("<mod>.<item>")` has `equipment.placedEntity`, and `Content.Templates.Get("<mod>.<item>.wing")` has `ModelResource.model`. The `wing` entry in the block report says what was made.
+- The wing's program draws its streaks. There is no setting to change or disable them independently.
+- Seen in a real game (0.2.0-dev.33.39) by the player who flies: a skinned wing of a mod's own on a copy of the first glider's wing, moving with the flight. The copy a block makes by itself and another player's view still need a game check.
 
 ## Blocks
 | Block | Fields |
@@ -111,6 +150,20 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 | `StationBlock` | `Kind`, `Visual`, `Recipe`, `Loot`, and more: [world-blocks.md](world-blocks.md) |
 
 All take `Name`, `Description` and `Was` (the name before a rename: ids come from the oldest name, so saves keep it).
+
+### The class of an item (since Kiln 1.0)
+
+`WeaponBlock`, `WandBlock`, `ArmorBlock` and `CosmeticBlock` take `ItemClass` (JSON `"itemClass"`): `none`, `warrior`, `mage` or
+`ranger`. It says whose item it is, and mods read it as `Items.ClassOf(id)`. The game uses it for item lists and what the
+screen shows; it changes no number and stops nobody from using the item. A weapon's `Class` is something else, the kind of weapon.
+
+```json
+{ "armor": { "ember-robe": { "name": "Ember Robe", "slot": "chest", "itemClass": "mage" } } }
+```
+
+Left out, the item keeps the class of the game item it is made from. For a cosmetic that is always none, because the game names no
+class for its vanity pieces. A 0.2.0-dev.33.x Kiln refuses `"itemClass"` in JSON as an unknown
+field, so state it only in a mod that needs Kiln 1.0.
 
 An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arrow, `Feeds` food, `Heals` or `OnUse` a potion, anything else a material. Say `Kind` to be explicit; a field the kind has no use for is an error. A water container is always named: `ItemKind.WateringCan` or `ItemKind.WaterPouch` (`"watering-can"`, `"water-pouch"`). The kinds are these premades only: an item that starts from a game item you choose is `Content.Items.Register`'s ([content.md](../services/content.md), "New items and recipes").
 
@@ -124,7 +177,7 @@ An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arr
 | `Axe` (`wood`), `Pickaxe` (`stone`) | The game's axe and pickaxe | `Power` (wood, stone damage; the rest scales along), `StaminaCost`, `BreaksInto` |
 | `Rake` (`rake`) | Flattens the ground where it aims, in a base | `Power` (flattening strength: the game's rakes 500, 1000), `Range` (metres, the box the cursor shows too; 3), `StaminaCost`, `BreaksInto` |
 | `Sieve` (`sieve`) | The game's mining sieve | `Power` (stone damage), `StaminaCost`, `BreaksInto` |
-| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots | `StaminaCost`; a hook's `Range` (13.5) |
+| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots; a glider can have [a wing of your own](#a-gliders-wing) | `StaminaCost`; a hook's `Range` (13.5) |
 | `FishingRod` (`fishing-rod`) | The game's simple rod | `Fishing` (`Strength` 1, `Endurance` 30, the tooltip's numbers) |
 | `Torch` (`torch`) | Held, it lights and burns down | `Durability` (seconds it burns while held, the tooltip's Duration: 600), `BreaksInto` |
 
@@ -317,7 +370,7 @@ Blocks.Define("ember-scavenger", new CreatureBlock { Body = Bodies.Vukah, Drops 
 - **`clients`.** A table asks nothing of players' games. The items in it ask what they ask.
 
 ## Rarity at creation (RarityRollBlock)
-Since 0.2.0-dev.30 (the equipment wave). Name item types and five weights, and the server rolls the item's rarity, Common to
+Since 0.2.0-dev.30. Name item types and five weights, and the server rolls the item's rarity, Common to
 Legendary, whenever the game makes one: a craft at a station or by hand, random loot in a container or on the ground, a
 random drop-table stack. The game then makes the item at that rarity itself: its enhancement slots (one more than the
 rank), the weapon socket chance of that rarity, its durability. So one item type with five perk slots covers common to
@@ -360,7 +413,7 @@ Blocks.Define("ember-rolls", new RarityRollBlock
   content pack's `gearRules`, not this block.
 
 ## Rarity upgrades (RarityUpgradeBlock)
-Since 0.2.0-dev.30 (the equipment wave). The rule of an upgrade a station, a command or a quest runs on an item: which items
+Since 0.2.0-dev.30. The rule of an upgrade a station, a command or a quest runs on an item: which items
 it takes, up to which rarity, and what each step costs. An upgraded item gets its next enhancement slot in place (the same
 item, its item data and affixes kept), which the player then unlocks at the workbench as usual. The upgrade itself is
 `Items.UpgradeRarity(player, item, "name")` ([../services/items.md](../services/items.md#upgrading-rarity-v8-since-020-dev30));
@@ -425,7 +478,7 @@ Blocks.Define("ember-charcoal", new RecipeBlock
   "recipes": { "ember-charcoal": { "output": "Material_T1_Charcoal", "makes": 2, "station": "0x4da88f73",
       "needs": { "ember-shard": 2, "Material_T1_Wood_Logs": 1 } } } }
 ```
-The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
+The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), `"gem-forge"` (`Stations.GemForge`, since 1.0: [the game's Gem Forges](../services/stations.md#recipes-at-the-gem-forge-since-10)), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
 
 - A game recipe for the same item stays. This is another one, registered beside it (read back from the game's recipe registry; the workbench screen in a player's game is not checked yet).
 - `clients` is `kiln`: Kiln clients get the recipe from the server.
@@ -449,7 +502,7 @@ Blocks.Define("make-staff", new RecipeBlock
     "menuGroup": "0xbddd74e6/8c91ca52-be38-468c-ae74-bc6a5ffab28e" } }
 ```
 - The tab's workshop is the recipe's station: a tab of another menu is refused by field (`"hand"` is workshop `0x00000000`, `CraftingGroups.Hand`). A
-  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`.
+  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`. The Gem Forge's menu has the Workbench's tabs (`CraftingGroups.Workbench`).
 - When a player's game has no such tab (a game update moved it), the recipe is listed where Kiln would put it, and its definition says why in its
   warnings (`NewContent.Definitions`) and in kiln.log.
 
@@ -562,7 +615,7 @@ Blocks.Define("big-can", new ItemBlock
 - Lab test: `mods/tests/blocks-water-test` (and `Observer/`). Measurements and the game's code: [docs/re/items.md](../../re/items.md), "Water containers".
 
 ## Effects on items
-Since 1.0, `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` puts an effect on both hands while the gloves show. Use `look.vfx` on armor or vanity, or give an armor set an `"arms": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` entry. A piece with its own look takes that look instead. See [worn effects](cosmetics.md#an-effect-on-the-wearer) for the other slots and the C# example.
+Since 0.2.0-dev.33.42, `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` puts an effect on both hands while the gloves show. Use `look.vfx` on armor or vanity, or give an armor set an `"arms": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` entry. A piece with its own look takes that look instead. See [worn effects](cosmetics.md#an-effect-on-the-wearer) for the other slots and the C# example.
 
 `OnHit`, `OnKill` and `OnHitTaken` take the same `EffectBlock` a spell or status does. They run while the item is in an equipment slot, with no unlock:
 - `OnHit`: on what the wielder hit. A hit dealt by an effect doesn't count, so an effect can't trigger itself.
@@ -628,7 +681,7 @@ A bow's and a staff's primary slot holds only the motion of having no ammo: thei
 ### What Kiln does for a move
 1. **Clone.** A move with `Like` is a clone of that sequence, made at load; one without is a clone of the slot's own sequence, made when content is ready. Name `<mod>.<weapon>.<slot>`, in a chain `<mod>.<weapon>.<slot>.<n>` (n from 1); GUID `derive(mod, "sequence", "<key>.<slot>[.<n>]")` with `key` = `Was` or the block's name. A sequence with two sub-sequences (the greataxe special has one for the ground and one for the air) is cloned whole, and the move applies to each sub-sequence.
 2. **State.** The move's states go into the clone's state events in order (below).
-3. **Retime.** When content is ready, from the clone's own events (no game timing is written into a mod or into Kiln): one map over the sequence's clock, with `h0` its first damage event (`SpawnImpact`) and `len0` its length: up to `h0`, `f(t) = t × hitAt / h0`; after it a shift, `f(t) = hitAt + (t − h0)`, or with `Length`, `f(t) = hitAt + (t − h0) × (length − hitAt) / (len0 − h0)`. `Length` alone keeps the blow where it is and scales what follows; a move with no damage event (a block) and a `Length` scales as a whole. Through the map go every event's `time`, the end of every window (`time + duration`; a damage window keeps its own duration), the end of the spans an event carries (`lerpDuration`, `hitStopDuration`), every `SetActionOportunity.followUpTime`, and the length. The map keeps the events' order, and the rules are written so that no event overtakes another on the way (later ones from the last to the first, then earlier ones from the first to the last): kiln.gamedata keeps events sorted and `[Type#k]` counts in the current order ([gamedata.md](../services/gamedata.md), "Event order"). At run time, `ComboHandover` ([services/combat.md](../services/combat.md#combo-hand-over-since-kiln-10)) multiplies each `SetActionOportunity.followUpTime`, so it composes on top of retimed moves.
+3. **Retime.** When content is ready, from the clone's own events (no game timing is written into a mod or into Kiln): one map over the sequence's clock, with `h0` its first damage event (`SpawnImpact`) and `len0` its length: up to `h0`, `f(t) = t × hitAt / h0`; after it a shift, `f(t) = hitAt + (t − h0)`, or with `Length`, `f(t) = hitAt + (t − h0) × (length − hitAt) / (len0 − h0)`. `Length` alone keeps the blow where it is and scales what follows; a move with no damage event (a block) and a `Length` scales as a whole. Through the map go every event's `time`, the end of every window (`time + duration`; a damage window keeps its own duration), the end of the spans an event carries (`lerpDuration`, `hitStopDuration`), every `SetActionOportunity.followUpTime`, and the length. The map keeps the events' order, and the rules are written so that no event overtakes another on the way (later ones from the last to the first, then earlier ones from the first to the last): kiln.gamedata keeps events sorted and `[Type#k]` counts in the current order ([gamedata.md](../services/gamedata.md), "Event order"). At run time, `ComboHandover` ([services/combat.md](../services/combat.md#combo-hand-over-since-020-dev3342)) multiplies each `SetActionOportunity.followUpTime`, so it composes on top of retimed moves.
 4. **Chain.** In each clone of a `Primary` chain, every `SetActionOportunity` for `Primary` with a follow-up names the next link (the last the first), and every one for `Heavy` names the first `Heavy` clone when the weapon has a `Heavy` move. In `Heavy` clones, `Heavy` follow-ups name the next heavy link (a single heavy names itself where the game's heavy names itself, and keeps the game's follow-up otherwise), and `Primary` follow-ups the first primary link. An opening with no follow-up (an evade) stays.
 5. **Slots.** The item's matching `sequences[i].sequence` name the clones.
 

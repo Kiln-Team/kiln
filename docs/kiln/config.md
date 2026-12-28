@@ -1,6 +1,6 @@
 # Mod configs (`Kiln.Config`, like Forge's `ForgeConfigSpec` + `ModConfig`)
 
-`managed/Kiln.Api/Config*.cs`. Tests: `managed/tests/Kiln.Api.Tests/ConfigTests.cs`; lab: `mods/tests/api-test`.
+`managed/Kiln.Api/Config*.cs`. Tests are in `managed/tests/Kiln.Api.Tests/ConfigTests.cs` and `mods/tests/api-test`. This page is about a mod's own settings; for Kiln's see [Kiln's own settings](#kilns-own-settings-kilnkilnjson).
 
 ## Declaring
 ```csharp
@@ -126,7 +126,7 @@ public sealed class AltarSettings
   nothing changes for your mod.
 
 ## Settings that hold items (`[ItemPicker]`)
-Since 1.0.0 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
+Since 0.2.0-dev.33.42 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
 instead of typed as a debug name:
 
 ```csharp
@@ -155,12 +155,71 @@ public sealed class LootSettings
 - A text no item has (a mod that is not installed, a typing error in the file) stays in the list, marked "Not in this game",
   until the player removes it. Your mod still has to expect one.
 - It is display only: the file, its comments, the schema snapshot and every value are as without it. The launcher's editor
-  shows the entry as it does any text, number or list. A mod built with it needs Kiln 1.0.
+  shows the entry as it does any text, number or list. A mod built with it needs mod API 0.2.82 (0.2.0-dev.33.42) or later.
 
 A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
 
+## Settings that need another one (`[ShowWhen]`)
+Since 0.2.0-dev.33.42 the Settings form can hide a setting or a whole section until the player picks an option.
+
+```csharp
+public enum FountainMotion { Still, Fountain, Cascade }
+
+public sealed class FountainSettings
+{
+    public FountainMotion Motion { get; set; } = FountainMotion.Still;
+
+    [ShowWhen(nameof(Motion), FountainMotion.Fountain, FountainMotion.Cascade)]
+    public float Height { get; set; } = 3;   // Hidden while Motion is Still
+
+    public bool OwnLook { get; set; }
+
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; } = 1;
+}
+
+public sealed class WaterSettings
+{
+    public bool Fountains { get; set; } = true;
+    [ShowWhen(nameof(Fountains))] public FountainSettings Garden { get; set; } = new();   // everything in the section
+    [Collapsed] public FountainSettings Harbour { get; set; } = new();                     // starts closed
+}
+```
+- **Which setting:** a member of the same class, by its C# name (`nameof`): a bool, an enum, a number, a text or a duration (its
+  value written as text, `"5m"`). A class used for several sections works in each of them.
+- **Which values** match? Any one of those listed. With no values, a switch must be on. Values are compared as the
+  other setting's type, so `3` fits a `float`. Use named enum values.
+- **Where it shows:** right under the setting it needs, a little indented, also when the class declares it elsewhere. That setting
+  gets a small arrow before its name: down while something shows under it, right while nothing does. Picking the option opens and
+  closes it; the pointer can turn the arrow too, to put those rows away and get them back, until the setting changes. While
+  the picked option uses none of them, the arrow is only a hint that others do. Errors, pending restarts, `Greyed = true` rows
+  and the row a search or a jump goes to always show. A section with `[ShowWhen]` keeps its caption and its place. Only the page's order changes, never the file's.
+- **It chains:** a setting that needs one that is not used itself is not used either.
+- **`Greyed = true`** keeps the setting visible while it is unused. The player can read its value and what it needs
+  ("Only with Own look: On"), but cannot edit it there. A search also shows hidden matches this way, for example
+  "Only with Motion: Fountain / Cascade". A hidden row with an error stays visible with the error until it clears.
+- **Reset to defaults** and **Undo** cover hidden and greyed settings too.
+- It follows the value the player sees, while they still drag a slider too.
+- **Display only.** The file, its comments, the saved value, what your mod reads, the sync, the locks and the checks are the same as
+  without it, so your mod still decides what the value does.
+- A tag that is wrong (no such member, the setting itself, a list or a section, a value the other setting cannot have, settings
+  that need each other in a circle) is ignored with one warning in the mod's log; the setting shows as without it.
+- `ConfigEntry.ShowWhen` lists an entry's conditions, those of the sections around it first, and `ConfigFile.IsUsed(path)` says
+  whether they hold now: for a page you draw yourself.
+
+## Sections that open and close (`[Collapsed]`)
+Since 0.2.0-dev.33.42 the caption of each section in the Settings form opens and closes it, with the pointer, the keys and the controller, when the
+form has more than one section. Every section starts open. `[Collapsed]` on a section member or on the section's class makes it start
+closed; it counts for the sections inside it too.
+- What the player opened and closed stays that way until the game closes. It is not saved.
+- A closed section flags errors and changes that need a restart. Its modified mark counts only settings visible when it opens.
+  A section with no visible settings has no caption.
+- A search opens the sections it finds something in while it runs, and going to a setting opens its section.
+- The launcher's config editor and Kilnwarden's do the same, with both attributes. A launcher or a Kiln older than 0.2.0-dev.33.42 ignores what
+  the schemas say of them: every setting shows as always.
+
 ## Settings in the player's language
-Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
+Since 0.2.0-dev.33.42 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
 [locale files](modding/lifecycle.md#mod-texts-locales) have texts for them. The class and its `Config.Register` stay as they are:
 
 ```json
@@ -179,6 +238,7 @@ Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's m
 | `config.<path>.description` | what it does | its `[Comment]` |
 | `config.<path>.options.<Option>` | an enum's option, by its name in the code | the name in words ("Take all") |
 | `config.<section>.name` | the caption over a section's settings | the section's key in words |
+| `config.*.<setting>.name`, `.description`, `.options.<Option>` | the same setting in every section | its own text above, then as there |
 | `config.<file>/name` | the caption of one config of a mod that has several | the file's name in words |
 
 - **Which text:** the language of Kiln's menu (`KilnLanguage.Current`), then its main variety, then English, as for `Mod.Text`; then
@@ -191,14 +251,24 @@ Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's m
 - **Several configs:** `config.<path>` counts for each config of the mod that has the path. Where two share a path and mean
   different things, put the file before it: `config.server/enabled.name`, `config.menus-client/enabled.name` (the file's name in
   `kiln/config` without the mod's id and `.json`). In each language that one is asked first.
+- **The same setting in several sections:** `*` stands for the section (its whole path, one part or more), so a class used for five
+  sections needs its texts once: `"*.enabled": { "name": "Eingeschaltet" }` under `config`. With a file before it:
+  `config.server/*.enabled.name`. It never names a setting outside every section. In one language the setting's own text comes
+  first, and one for the file before one for any file: `server/red.enabled`, `red.enabled`, `server/*.enabled`, `*.enabled`. Only
+  then the next language is asked, so a German text with a star comes before an English one without. In nested sections the
+  longer end wins: `*.colour.tint` before `*.tint`.
 - A setting called `name` inside a section that has a caption: write its keys with dots
   (`"config.shop.name.name": "Name of the shop"`), because in the nested form the caption has that place.
 - An option with an `[ItemIcon]` item keeps the item's name in the player's language.
 - The form's search finds a setting by the words the player sees and, as before, by its key in the file.
 - **Unmatched keys:** if a `config.*` key in `locales/` matches no registered setting of the mod (a typo in the path, case, config
-  file prefix or option name), Kiln logs one info line in the mod's log naming it.
-- Display only: the config file and its comments, the schema snapshot, the launcher's offline editor, the old config page and a
-  mod's own `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
+  file prefix or option name), Kiln logs one info line in the mod's log naming it. Before the mod runs, `kiln lint` gives a hint
+  for a name, description or option whose setting its code never names ([KL212](modding/lint.md#kl212-locale-key)).
+- **The launcher:** its Configs window shows the same texts, in the launcher's language, for the mod the profile lists or the
+  one in the game's or server's `kiln/mods` (`config_texts`), and names a config by its `config.<file>/name` in the file list.
+  A server's web admin pages keep the code's words.
+- Display only: the config file and its comments, the schema snapshot, the old config page and a mod's own
+  `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
 
 ## Hints for server admins (`[Personal]`)
 Since 0.2.0-dev.32.37 (mod API 0.2.56) `[Personal("why")]` on an entry, a section or the config class says the setting
@@ -352,9 +422,12 @@ written anew.
 `Config.Register` also writes `<configDir>/.schema/<id>.json`: the config's schema without values (format
 `schema/config-schema.schema.json`, contracts.md 5.5), so the launcher can edit the file while the game is not
 running. It holds `format`, `source: "kiln"`, `file` (`<id>.json`), `valueFormat: "jsonc"`, `id`, `mod`,
-`modVersion`, `kind`, `kiln`, `sections[]` (path, comment, synced, personal), `entries[]` (path, type, comment, default,
-requiresRestart, synced, min, max, step, softMin, softMax, options, personal), `written` and `schemaHash` (sha256 of the rest). Written atomically, and only when the schema changed:
+`modVersion`, `kind`, `kiln`, `sections[]` (path, comment, synced, personal, collapsed, showWhen), `entries[]` (path, type, comment, default,
+requiresRestart, synced, min, max, step, softMin, softMax, options, personal, serverReads, showWhen), `written` and `schemaHash` (sha256 of the rest). Written atomically, and only when the schema changed:
 a reload of the same mod version with the same class keeps the file; a changed class or mod version rewrites it.
+`showWhen` gives the other setting's full `path` and its allowed `values` as written in the file. Only `Greyed = true`
+adds `greyed: true`. An entry carries its own `showWhen` when set. Conditions on enclosing sections also apply.
+A section that starts closed has `collapsed: true`.
 `ConfigFile.SchemaSnapshot()` / `SnapshotPath` give the same in code.
 
 ## Reloading edits
@@ -412,7 +485,7 @@ Kiln reads it, to tell its own earlier comments from an admin's after a mod upda
 ## Registry (for the dashboard / an in-game menu)
 - `Config.All`, `Config.Find(id)`, `Config.Schema()` (JSON array), `Config.Directory`.
 - `ConfigFile`: `Id`, `ModId`, `Kind`, `FilePath`, `Entries` (path, type, comment, default, value, file value, min,
-  max, options, requiresRestart, synced, fromServer, personal), `Get(path)`, `TrySet(path, value, out error)` / `Set` (validates, refuses
+  max, options, requiresRestart, synced, fromServer, personal, showWhen), `Get(path)`, `IsUsed(path)`, `TrySet(path, value, out error)` / `Set` (validates, refuses
   out-of-range, writes the file, raises the change; values may be CLR values, `JsonElement`/`JsonNode` or text such as
   "12", "on", "Hard", "5m", "[1, 2]"), `Save()` (after changing `Value` in code), `Reload()`, `Schema()`/`SchemaJson()`,
   `ValuesJson()`, `SyncedValuesJson()`, `PendingRestart`, `Warnings`, `LastError`, `LastWriteError`, `LoadedAt`.
@@ -430,3 +503,74 @@ Kiln reads it, to tell its own earlier comments from an admin's after a mod upda
   lists in `exports`, and a lambda that only returns `Register`'s result (`() => Config.Register<T>()`), where .NET can drop
   the lambda from the call stack. Store the result in a variable first to avoid the second.
 - A mod's configs leave the registry when it unloads; the file stays.
+
+## Kiln's own settings (`kiln/kiln.json`)
+`<game or server folder>/kiln/kiln.json` says how Kiln itself runs. Every key is optional. The table gives the value
+Kiln uses when a key is absent. Kiln reads most keys when the game or server starts.
+
+A `"server"` or `"client"` section overrides top-level keys on that side, for the keys marked "sides" below
+([kiln.json per side](client.md#kilnjson-per-side) says more about most keys).
+
+| Key | Default | Values and what it does |
+|---|---|---|
+| `policy` (sides) | `"ask"` | On an unverified game version, `ask` prompts the player or warns and continues on a dedicated server. `any` continues. To keep Kiln idle, set `verified-only` inside `client` or `server`. At the top level Kiln treats it as `ask`. |
+| `clr` (sides) | `true` | `false`: no .NET, so no C# mods or Kiln services |
+| `plugins` (sides) | `true` | `false`: no native plugins |
+| `log_level` (sides) | `"info"` | `error`, `warn` (or `warning`), `info`, `debug`, `trace` |
+| `native.policy` (sides) | `"always"` | `always`, `verified-only`, `never`: whether native mods load ([Native mods](native-mods.md)) |
+| `preview` (sides) | `false` | `true`, `"all"` or a list of capability names lifts the client gate for what waits for a game test ([Capabilities](services/caps.md)) |
+| `developer_debugging` (sides) | `false` | the debug file and pipe for `kiln debug` ([Debugging](modding/debugging.md)) |
+| `mapLayersTrace` (sides) | `false` | extra map drawing lines in `kiln.log` |
+| `tasks.workers` (sides) | a quarter of the processor cores, 1 to 4 | 1 to 8 ([Tasks](services/tasks.md)) |
+| `tasks.long_running_global` (sides) | `8` | 1 to 16 |
+| `tasks.watchdog_running_s`, `tasks.watchdog_queued_s` (sides) | `30` | 5 to 600 seconds |
+| `new_build_backup.enabled` (sides) | `true` | the world backup at a new game version, and the copy of a world that misses a mod |
+| `new_build_backup.max_mib` (sides) | `4096` | 1 to 1048576: a bigger backup is not made |
+| `new_build_backup.keep` (sides) | `3` | 1 to 50 automatic backups of a new game version |
+| `unloadAtExit` | `"auto"` | `auto`, `on`, `off`: exit steps when the game closes; `auto` calls native plugins under Wine only ([Native mods](native-mods.md)) |
+| `cooked` (sides) | `"warn"` | `warn`, `local`, `any`: a mod's cooked file that no cook of this game made ([Cooking](modding/cooking.md)) |
+| `assets.ioRing` | `"auto"` | `auto`, `off`, `on`, `disk`: the game's I/O ring on Windows 11 ([Assets](services/assets.md#the-games-io-ring-020-dev3237)) |
+| `riding.playerCarry` (sides) | `true` | players can ride ([Riding](services/ride-seats.md)) |
+| `riding.playerFlight` (sides) | `true` | players can fly on creatures |
+| `mods.community_libraries` | `true` | mods can use community libraries ([Community libraries](modding/community-libraries.md)) |
+| `mods.hosted` | `true` | a game that hosts a world also loads `server` mods |
+| `mods.fault_limit`, `mods.fault_window_s` | `5`, `60` | a mod with this many errors within this many seconds is switched off |
+| `mods.stop_timeout_ms` | `5000` | how long Kiln waits for a mod to stop (at most 60000) |
+| `mods.test_timeout_s` | `30` | the time limit of one mod test |
+| `mods.crash_reports` | `true` | Kiln writes a crash report file, for example when it switches a failing mod off |
+| `impacts.staminaLifeTime` | `true` | ends the stamina-damage hits of Chain Lightning and Lightning Channel |
+| `impacts.orphanCleanup`, `impacts.orphanCleanupAfter` | `false`, `60` | ends hits the game can no longer end, after this many seconds (10 to 3600) |
+| `gate.holds` | `true` | `false` switches all gate holds off |
+| `gate.frameBudget.reads`, `gate.frameBudget.hard` | `20000`, `false` | reads each owner may make per step; `true` enforces the limit |
+| `gate.turnBudgetUs`, `gate.holdBudgetUs` | `1000`, `500` | time budgets in microseconds (server world) |
+| `shroudforge.backend` | `"hosted"` | `hosted`, `installed`, `kiln`: what runs ShroudForge mods ([ShroudForge mods](shroudforge-compat.md)) |
+
+**Menus, chat and overlay** (`"ui"`, on the player's PC, top level only). Most of them are in the game under
+Settings > Kiln or in the launcher's Settings.
+
+| Key | Default | Values |
+|---|---|---|
+| `ui.look`, `ui.theme` | `"game"`, `""` | `game`, `translucent`, `kiln`, `theme` ([Looks and themes](ui.md)) |
+| `ui.background`, `ui.opacity`, `ui.scale` | `0.55`, `1`, `1` | 0.1 to 1, 0.3 to 1, 0.75 to 1.5 |
+| `ui.text_scale` | `1` | `0.8`, `1`, `1.2`, `1.4` |
+| `ui.language` | `"auto"` | the game's language, or a tag such as `de-de` |
+| `ui.sounds`, `ui.reduced_motion` | `true`, `false` | |
+| `ui.glyphs` | `"auto"` | `auto`, `xbox`, `playstation`, `switch` |
+| `ui.rumble`, `ui.rumble_strength`, `ui.rumble_quiet_ms` | `false`, `1`, `300` | strength 0 to 2, quiet time at least 50 ms |
+| `ui.kilnMenusAndNotices` | `true` | `false` keeps Kiln out of the game's menus |
+| `ui.item_icons.max_icons`, `ui.item_icons.max_mib` | `512`, `48` | 64 to 512 icons, 8 to 128 MiB |
+| `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
+| `ui.subsurface` | `true` | Light under the skin for mods that use it. Change it in Settings > Graphics. Applies at the next start. `KILN_SUBSURFACE=0` or `1` overrides it. |
+| `ui.overlayMemoryCheck`, `ui.fogPatch`, `ui.meshGlowPatch`, `ui.backpackScroll` | `true` | |
+| `ui.chatHistory` | `false` | Up/Down history in the chat field |
+| `ui.chatCompletion`, `ui.chatColors`, `ui.chatRich`, `ui.chatPad`, `ui.chatClicks`, `ui.chatLinks`, `ui.chatLog`, `ui.offlineChat` | `true` | [Chat history and the chat log](chat-history.md) |
+| `ui.chatLogLines` | `2000` | 200 to 10000 |
+| `ui.outlines` | `"game-first"` | `game-first`, `mods-first`, `off` |
+| `ui.imguiErrors` | `"log"` | `log`, `show`, `break` (for mod authors) |
+| `ui.ammoTrace` | `false` | a log of which ammunition the game picked |
+
+**Graphics** (`"graphics"`): `fpsCap`, DLSS settings, `readout`, `upscaler` and `amdUpscaler`, with their defaults, are
+listed in [Kiln's graphics tools](graphics.md).
+
+Kiln's services keep their settings in other files, mostly in `kiln/config/`: see [Files](files.md) and, on a server,
+[Kiln's server settings](dedicated-servers.md#kilns-server-settings-kilnconfig).

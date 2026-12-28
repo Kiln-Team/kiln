@@ -1153,6 +1153,16 @@ export interface ConfigDocument {
   schema: SchemaSnapshot | null;
   errors: ValidationError[];
 }
+/** (0.2.0-dev.33.42, kiln#505) A mod's own words for a config's settings: the `config.*` texts of its `locales/<language>.json`, by
+ *  language tag ("de", "pt-br"), as the files have them (blank ones left out). The editor picks the launcher's language
+ *  (shell/settingsWords.ts). `mod` is null, and `languages` empty, when the file has no snapshot, is Kiln's or EMF's, or its
+ *  mod is not here. */
+export interface ConfigTexts {
+  mod: string | null;
+  /** The config's name within its mod, as a key writes it before `/` (`config.server/enabled.name`); "" for the mod's main one. */
+  file: string;
+  languages: Record<string, Record<string, string>>;
+}
 export interface NativeUserState {
   format: number;
   mods: Record<string, { enabled?: boolean }>;
@@ -1554,6 +1564,9 @@ export interface LastServer {
   required: RequiredMod[];
   truncated: boolean;
   missing: string[];
+  /** On a refusal: the mods the server refused for that are installed in its version, but off after errors since that
+   *  game started. A restart brings them back; there is nothing to install. Not in `missing`. Absent in an older file. */
+  switchedOff?: string[];
   /** The server was this game's own hosted world (nothing it advertises is missing; modpack_pending never offers it).
    *  Absent in a file an older Kiln wrote: then the backend compares the server id with the game's own. */
   hosted?: boolean;
@@ -1658,6 +1671,16 @@ export interface SaveArchive {
   /** (0.2.0-dev.33.33) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
    *  there and into no save slot. */
   fromOldCopies?: boolean;
+  /** (1.0.0) The world's or character's own name, read from the archived save. */
+  displayName?: string | null;
+}
+/** (1.0.0) A world or character inside a save backup. */
+export interface BackupSlot {
+  kind: ArchiveKind;
+  format: SlotFormat;
+  slotKey: string;
+  slotIndex?: number | null;
+  displayName?: string | null;
 }
 /** (0.2.0-dev.33.33) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
 export interface OldSaveCopies {
@@ -1675,6 +1698,8 @@ export interface SlotOccupancy {
   file: string;
   occupied: boolean;
   existingFile?: string | null;
+  /** (1.0.0) The own name of what is in an occupied slot. */
+  existingName?: string | null;
   isOriginal: boolean;
   recommended: boolean;
   targetDirLabel: string;
@@ -1883,6 +1908,20 @@ export interface ServerStatus {
   /** (since 0.2.0-dev.32.17) Kiln is in the folder of this running local server, yet this run never loaded it: the
    * server page's warning with Repair (KilnSilentNotice). Absent otherwise. */
   kilnSilent?: KilnSilent | null;
+  /** (since 1.0.0) New building or terrain materials defined while this running local server is up that wait for the
+   * next start (PendingMaterialsNotice). Absent when none wait, while not running, and for remote/rented servers. */
+  pendingMaterials?: PendingMaterials | null;
+}
+/** kiln_manage::server::pending_materials::PendingMaterials: new building or terrain materials waiting for the next
+ * start on a running local server. */
+export interface PendingMaterials {
+  count: number;
+  mods: PendingMaterialMod[];
+}
+export interface PendingMaterialMod {
+  id: string;
+  name?: string | null;
+  count: number;
 }
 /** kiln_manage::server::KilnSilent: the run (`pid`, `started`) wrote no `kiln/logs/proxy.log` (`proxyLog`: the last
  * one, from an earlier start; null: none). Windows: whether the server process (`serverPrefersSystem32`) and this
@@ -3119,7 +3158,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "program-room" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3155,7 +3194,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, embervale-toolkit, emf-lua-host. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, program-room-full, embervale-toolkit, emf-lua-host. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3461,6 +3500,8 @@ export const configList = (target: ConfigTarget) => call<ConfigFileInfo[]>("conf
 /** The Configs window's "Open config folder": the folder those files are in, in the file manager. The backend knows where it is. */
 export const configOpenFolder = (target: ConfigTarget) => call<null>("config_open_folder", { target });
 export const configRead = (target: ConfigTarget, file: string) => call<ConfigDocument>("config_read", { target, file });
+/** The settings' words of the file's mod (kiln#505); a separate call, so the texts stay when config_set gives the document again. */
+export const configTexts = (target: ConfigTarget, file: string) => call<ConfigTexts>("config_texts", { target, file });
 export const configSet = (target: ConfigTarget, file: string, path: string, value: Json) =>
   call<ConfigDocument>("config_set", { target, file, path, value });
 export const configWrite = (target: ConfigTarget, file: string, text: string) => call<ConfigDocument>("config_write", { target, file, text });
@@ -3650,6 +3691,8 @@ export const savesRestore = (gameId: GameId, backupId: string) => call<SaveResto
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
 export const savesOldCopies = (gameId: GameId) => call<OldSaveCopies[]>("saves_old_copies", { gameId });
+/** (1.0.0) The worlds and characters inside a backup, by their own names. */
+export const savesBackupSlots = (gameId: GameId, backupId: string) => call<BackupSlot[]>("saves_backup_slots", { gameId, backupId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });
 export const savesArchive = (gameId: GameId, path: string, name: string, note: string | null, freeSlot: boolean) =>
   call<ArchiveSlotResult>("saves_archive", { gameId, path, name, note, freeSlot });
@@ -3727,6 +3770,45 @@ export const serverList = () => call<ServerInstance[]>("server_list");
 export const serverGet = (serverId: ServerId) => call<ServerInstance>("server_get", { serverId });
 /** Task result: ServerInstance. */
 export const serverCreate = (spec: ServerSpec) => call<TaskId>("server_create", { spec });
+/** (1.0.0) kiln_manage::server::duplicate: a copy of a server on this PC. */
+export interface DuplicateSpec {
+  from: ServerId;
+  id: ServerId;
+  name: string;
+  /** a new or empty folder */
+  dir: string;
+  port: number;
+  withWorld: boolean;
+}
+export interface DuplicatePlan {
+  from: ServerId;
+  id: ServerId;
+  dir: string;
+  port: number;
+  bytes: number;
+  files: number;
+  /** 0: it has no world yet */
+  worldBytes: number;
+  free: number | null;
+  running: boolean;
+}
+export interface Duplicated {
+  server: ServerInstance;
+  bytes: number;
+  files: number;
+  /** the disk shares the unchanged files between both servers */
+  shared: boolean;
+  world: boolean;
+  /** what signs somebody in and stayed behind: files, and "file key" for a value left empty */
+  leftOut: string[];
+  /** the player groups with a new password */
+  newPasswords: string[];
+  warnings: string[];
+}
+/** What a copy takes, with a free id, folder and port (nothing changes). */
+export const serverDuplicatePlan = (serverId: ServerId) => call<DuplicatePlan>("server_duplicate_plan", { serverId });
+/** Task result: Duplicated. */
+export const serverDuplicate = (spec: DuplicateSpec) => call<TaskId>("server_duplicate", { spec });
 export const serverImport = (dir: string, name: string) => call<ServerInstance>("server_import", { dir, name });
 export const serverRemove = (serverId: ServerId, deleteFiles = false) => call<null>("server_remove", { serverId, deleteFiles });
 export const serverStatus = (serverId: ServerId) => call<ServerStatus>("server_status", { serverId });
@@ -3772,6 +3854,18 @@ export const serverBackupCreate = (serverId: ServerId) => call<TaskId>("server_b
 export const serverBackupRestore = (serverId: ServerId, name: string) => call<TaskId>("server_backup_restore", { serverId, name });
 /** (dev.32.37) Reset world: the stopped server's world backed up, then deleted (a fresh one at the next start). Task result: WorldReset. */
 export const serverWorldReset = (serverId: ServerId) => call<TaskId>("server_world_reset", { serverId });
+/** (1.0.0) kiln_manage::server::join: where a server on this PC is joined, for the game's "Search by IPv4". */
+export type ServerJoinKind = "this-pc" | "network" | "vpn" | "public";
+export interface ServerJoin {
+  serverId: ServerId;
+  /** UDP (queryPort) */
+  port: number;
+  /** the one address the server listens on, when enshrouded_server.json names one */
+  only: string | null;
+  /** the likeliest first */
+  addresses: { address: string; kind: ServerJoinKind; adapter: string | null }[];
+}
+export const serverJoin = (serverId: ServerId) => call<ServerJoin>("server_join", { serverId });
 export const serverQuery = (serverId: ServerId) => call<ServerQuery>("server_query", { serverId });
 export const serverModpackStatus = (serverId: ServerId) => call<ModpackPublishState>("server_modpack_status", { serverId });
 /** Task result: BuiltModpack. */
@@ -4027,21 +4121,21 @@ export const COMMANDS = [
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
-  "config_list", "config_open_folder", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
+  "config_list", "config_open_folder", "config_read", "config_texts", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
   "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log", "launch_crash_skips", "launch_try_again",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
-  "saves_slots", "saves_old_copies", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
+  "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",
-  "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
+  "server_list", "server_get", "server_create", "server_duplicate_plan", "server_duplicate", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
-  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_open_panel", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
+  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_open_panel", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query", "server_join",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
   "modpack_pending", "last_server_get", "modpack_inspect", "modpack_install", "modpack_dismiss",
@@ -5007,6 +5101,7 @@ export interface PackServerInstallPlan {
   /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
    *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
   kiln: { needs: string | null; has: string | null; ok: boolean | null };
+  packSkipped?: PackSkipped[];
 }
 
 export const studioList = () => call<StudioSummary[]>("studio_list");

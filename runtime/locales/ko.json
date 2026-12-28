@@ -3,6 +3,8 @@
     "steps": "플레이어 {0} · 기류가 달랐던 단계 수는 {1}입니다."
   },
   "equipment_manager": {
+    "cosmetic_glider": "외형용 글라이더",
+    "appearance": "외형",
     "right_click_to_unequip": "우클릭하면 해제됩니다.",
     "more_slots": "추가 칸: {0}",
     "reach_slots": "오른쪽 스틱을 누르면 이 칸을 선택할 수 있습니다."
@@ -223,7 +225,10 @@
     "open_browser": "브라우저에서 열기",
     "copy": "복사",
     "copied": "복사했습니다.",
-    "copy_failed": "링크를 복사하지 못했습니다."
+    "copy_failed": "링크를 복사하지 못했습니다.",
+    "paused": "게임이 일시 정지되어 이 창은 기다려야 합니다. 이 메뉴와 일시 정지 메뉴를 닫은 다음, 게임이 진행 중일 때 {key} 키를 눌러 여세요.",
+    "paused_sent": "게임이 일시 정지되었습니다. 누른 내용은 게임이 재개되면 한 번만 전송됩니다.",
+    "no_answer": "서버가 아직 응답하지 않았습니다. 응답이 오면 이 창은 자동으로 이어서 진행됩니다."
   },
   "serverpage": {
     "title": "서버",
@@ -1188,7 +1193,12 @@
       "change": "{from}에서 {to}(으)로 변경할까요?",
       "bind": "{to}(으)로 지정할까요? 지금은 지정된 키가 없습니다."
     },
-    "no_clash": "충돌 없음"
+    "no_clash": "충돌 없음",
+    "window": {
+      "name": "ShroudForge 창 열기",
+      "note": "ShroudForge에서 설정",
+      "info": "이 키는 ShroudForge 자체 창의 Compatibility, Hotkeys에서 설정합니다. Kiln은 게임이 시작될 때 이 키를 읽습니다. 같은 키를 쓰는 모드의 키는 여기서 바꿀 수 있습니다."
+    }
   },
   "network": {
     "on": "Kiln 네트워크가 켜져 있습니다. 모드가 이 게임과 Kiln 서버 사이에서 통신할 수 있습니다.",
@@ -1536,6 +1546,11 @@
     "render_off_slow": "{mod}: 렌더링 핸들러를 껐습니다 (너무 느림)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln이 일부 모드 데이터를 저장하지 못했습니다. 어떤 데이터인지는 kiln.log에 있습니다."
   },
   "modstart": {
@@ -1571,6 +1586,9 @@
     "more": "외 {count}개",
     "modpack": "Kiln 런처가 이 서버의 모드팩을 제공합니다.",
     "add": "Kiln 런처에서 추가한 뒤 다시 접속하세요.",
+    "off_one": "게임을 시작한 뒤 오류로 꺼진 모드가 필요합니다:",
+    "off_many": "게임을 시작한 뒤 오류로 꺼진 모드들이 필요합니다:",
+    "off_restart": "게임을 다시 시작한 뒤 다시 접속하세요. 오류는 kiln.log에 있습니다.",
     "no_reason": "서버가 거부했습니다."
   },
   "creative": {
@@ -2026,7 +2044,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1}초"
   },
   "gemforge": {
-    "outcome": "보석 세공소: {message}"
+    "outcome": "보석 세공소: {message}",
+    "craft": {
+      "title": "보석 세공소",
+      "button": "제작",
+      "key": "보석 세공소에서 제작",
+      "refused": "제작 화면이 열리지 않았습니다: {reason}"
+    }
   },
   "dev": {
     "window_key": "{window} 창",
@@ -2368,7 +2392,8 @@
     "form_none": "\"{term}\" 검색에 맞는 설정이 여기에는 없습니다. 검색을 지우면 모두 표시됩니다.",
     "marker": {
       "restart": "재시작 필요",
-      "modified": "변경됨"
+      "modified": "변경됨",
+      "error": "잘못된 값"
     },
     "empty": {
       "title": "일치하는 설정 없음",
@@ -2380,6 +2405,9 @@
     "general": "일반",
     "now": "현재",
     "applies_next": "다음 실행 때 적용",
+    "needs": {
+      "line": "{setting}: {value}일 때만"
+    },
     "actions": "{mod} 동작",
     "actions_failed": "여기서 문제가 생겼습니다. 자세한 내용은 모드의 로그에 있습니다.",
     "form_failed": "이 설정을 표시할 수 없습니다. 표시하는 중에 Kiln에서 문제가 생겼습니다(내용은 kiln.log에 있음). 뒤로 갔다가 다시 열어 보세요. 다른 모드의 설정은 모두 그대로 작동합니다.",
@@ -2500,7 +2528,11 @@
     "graphics": {
       "name": "그래픽",
       "preset_default": "기본값",
-      "render_scale": "렌더링 배율"
+      "render_scale": "렌더링 배율",
+      "lighting": "조명",
+      "subsurface": "피부 속으로 퍼지는 빛",
+      "subsurface_about": "피부를 비롯한 부드러운 재질은 빛과 그림자의 경계가 더 부드러워지고, 귀처럼 얇은 부분은 빛이 비쳐 보입니다. 이 효과를 쓰는 모드에만 해당합니다. 다음 시작부터 적용됩니다.",
+      "subsurface_override": "KILN_SUBSURFACE={value} 값이 이 설정보다 우선합니다."
     }
   },
   "map_pins": {
@@ -2530,5 +2562,9 @@
       "teal": "청록",
       "grey": "회색"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} 키를 누르면 ShroudForge가 열리고 다음 동작도 실행됩니다: {actions}. 바꾸려면 Kiln 메뉴의 키 페이지에서 다른 키를 선택하세요.",
+    "action": "{action} ({owner})"
   }
 }

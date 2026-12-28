@@ -71,10 +71,8 @@ internal readonly record struct SettingChoice(string Value, string Label)
     /// <summary>The slot's rarity tint when Kiln knows the item's rarity; null: the plain slot.</summary>
     public Color? Rarity { get; init; }
 
-#pragma warning disable KILNX033 // optional setting preview metadata
     /// <summary>Optional local PNG or sprite-sheet preview declared on this choice; null when none.</summary>
     public ConfigPreview? Preview { get; init; }
-#pragma warning restore KILNX033
 }
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
@@ -95,6 +93,19 @@ internal sealed record SettingField
 
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
+
+    /// <summary>The section's own name, the same in every language ("lights-client/fountain"); null: its caption is.</summary>
+    public string? SectionId { get; init; }
+
+    /// <summary>The section is closed until the player opens it ([Collapsed]).</summary>
+    public bool SectionStartsClosed { get; init; }
+
+    /// <summary>The config that answers whether the setting is used now ([ShowWhen]), and its path there; null: always used.</summary>
+    public (ConfigFile File, string Path)? Needs { get; init; }
+
+    /// <summary>It is not used now: <see cref="Locked"/> says what it needs. The page's own (PageSettings.Dressed), never an
+    /// owner's.</summary>
+    public bool Unused { get; init; }
 
     public SettingControl Kind { get; init; }
 
@@ -154,10 +165,8 @@ internal sealed record SettingField
     /// applies when the drag ends. One Undo step either way.</summary>
     public bool LiveDrag { get; init; }
 
-#pragma warning disable KILNX033 // optional setting preview metadata
     /// <summary>Optional local PNG or sprite-sheet preview declared on the setting itself; null when none.</summary>
     public ConfigPreview? Preview { get; init; }
-#pragma warning restore KILNX033
 
     /// <summary>The loaded mod whose <see cref="ModFiles"/> supplies preview PNGs for this setting and its choices; null
     /// for settings without a declaring mod.</summary>
@@ -460,13 +469,16 @@ internal sealed class SettingsEditor
 
     /// <summary>The value to show for a field: the held one while its gesture runs.</summary>
     public object? Shown(string owner, SettingField f) =>
-        _held is { } h && h.Owner == owner && h.Key == f.Key ? h.Value : f.Value;
+        _held is { } h && h.Owner == owner && h.Key == f.Key && (f.Editable || f.Unused) ? h.Value : f.Value;
 
     /// <summary>A gesture of this field is held.</summary>
     public bool Holding(string owner, string key) => _held is { } h && h.Owner == owner && h.Key == key;
 
     /// <summary>Any gesture is held.</summary>
     public bool HoldingAny => _held is not null;
+
+    // A new held value, a commit and a cancellation each invalidate the form's condition results.
+    internal object? Gesture => _held;
 
     /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
     /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
@@ -663,6 +675,28 @@ internal static class SettingsText
         _ => v as string ?? "",
     };
 
+    /// <summary>What a setting that is not used now needs: "Only with Motion: Fountain / Cascade", in the form's words.
+    /// <paramref name="by"/>: the setting it depends on; null: the form does not show it (its key in words).</summary>
+    public static string Needs(SettingField? by, ConfigCondition needs)
+    {
+        var value = string.Join(" / ", needs.Values.Select(v => NeededValue(by, v)).Distinct(StringComparer.Ordinal));
+        return KilnText.T("settingspage.needs.line", ("setting", by?.Label ?? Humanize(needs.Path)), ("value", value));
+    }
+
+    private static string NeededValue(SettingField? by, object value)
+    {
+        object shown = value switch
+        {
+            bool or string => value,
+            Enum => value.ToString() ?? "",
+            TimeSpan t => ConfigScreens.FormatDuration(t),
+            _ when by is { Kind: SettingControl.Slider } => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+        };
+        var words = by is not null ? Value(by, shown) : shown is bool on ? KilnText.T(on ? "settingspage.on" : "settingspage.off") : (string)shown;
+        return words.Length > 0 ? words : "\"\"";
+    }
+
     /// <summary>"40–240 m": the range with the unit once; a soft end says that values past it are allowed.</summary>
     public static string Range(SettingField f)
     {
@@ -763,11 +797,15 @@ internal static class ConfigFields
             var readOnly = ConfigScreens.ReadOnly(f);
             var words = SettingsWords.Of(f);
             var caption = files.Count > 1 || captionFiles ? words.File() ?? FileCaption(f) : null;
+            (string? Path, bool Closed) section = (null, false);
             foreach (var e in entries)
             {
                 var key = Key(f, e);
                 if (key == skip) continue;
-                fields.Add(Field(f, e, readOnly, caption, words));
+                var dot = e.Path.LastIndexOf('.');
+                if (dot > 0 && (section.Path is not { } p || p.Length != dot || !e.Path.StartsWith(p, StringComparison.Ordinal)))
+                    section = (e.Path[..dot], f.StartsClosed(e.Path[..dot]));
+                fields.Add(Field(f, e, readOnly, caption, words) with { SectionStartsClosed = dot > 0 && section.Closed });
             }
         }
         // an entry outside every section, among sectioned ones, would read as part of the section drawn before it
@@ -805,6 +843,8 @@ internal static class ConfigFields
             Description = words.Description(e),
             Note = ConfigScreens.ServerReads(e),
             Section = section,
+            SectionId = f.Id + "/" + (dot > 0 ? e.Path[..dot] : ""),
+            Needs = e.ShowWhen.Count > 0 ? (f, e.Path) : null,
             Kind = kind,
             Value = ToSetting(e, kind, shown),
             Default = e.Default is null ? null : ToSetting(e, kind, ConfigScreens.Display(e, e.Default)),
@@ -820,9 +860,7 @@ internal static class ConfigFields
             Visual = visual,
             Items = kind == SettingControl.Items ? SettingItemLists.Of(e, where, warn) : null,
             Unit = kind == SettingControl.Slider ? SettingsText.UnitSuffix(e.Unit) : "",
-#pragma warning disable KILNX033
             Preview = e.Preview,
-#pragma warning restore KILNX033
             PreviewOwner = SettingPreviewOwner.From(f),
             Locked = locked,
             Who = who,

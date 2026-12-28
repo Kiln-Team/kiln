@@ -39,6 +39,49 @@ public enum ItemRarity : byte
     Legendary = 4,
 }
 
+/// <summary>The class the game names for an item: whose armour, weapon or ammunition it is
+/// (<see cref="ItemInfo.Class"/>). Since Kiln 1.0.</summary>
+/// <remarks>These are not the numbers of a skill node's class (<c>SkillNode.ClassAlignment</c> in Kiln.Players: 0 Warrior,
+/// 1 Mage, 2 Ranger, 3 Neutral), which are one lower. Never cast one to the other:
+/// <see cref="ItemClassNames.FromSkillNode"/> does it right.</remarks>
+public enum ItemClass : byte
+{
+    /// <summary>The game names no class for the item. That is so for every vanity piece, glider and weapon, for some shields and
+    /// for some armour sets, so it does not mean "for everybody". A mod that wants those too keeps a list of items.</summary>
+    None = 0,
+    /// <summary>The warrior.</summary>
+    Warrior = 1,
+    /// <summary>The mage.</summary>
+    Mage = 2,
+    /// <summary>The ranger.</summary>
+    Ranger = 3,
+}
+
+/// <summary>Names of <see cref="ItemClass"/> for players, and the way from a skill node's class. Since Kiln 1.0.</summary>
+public static class ItemClassNames
+{
+    /// <summary>The class as players read it, in English, never null or empty: "Warrior", "Mage", "Ranger", "None".</summary>
+    public static string DisplayName(this ItemClass itemClass) => itemClass switch
+    {
+        ItemClass.Warrior => "Warrior",
+        ItemClass.Mage => "Mage",
+        ItemClass.Ranger => "Ranger",
+        _ => "None",
+    };
+
+    /// <summary>The item class of a skill node's class number (<c>SkillNode.ClassAlignment</c>,
+    /// <c>ClientSkillNode.ClassAlignment</c>): the game counts the two differently. Neutral (3), and a number the game does
+    /// not have, is <see cref="ItemClass.None"/>.</summary>
+    /// <param name="classAlignment">The node's number: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.</param>
+    public static ItemClass FromSkillNode(int classAlignment) => classAlignment switch
+    {
+        0 => ItemClass.Warrior,
+        1 => ItemClass.Mage,
+        2 => ItemClass.Ranger,
+        _ => ItemClass.None,
+    };
+}
+
 /// <summary>The game's ItemCategory (ItemInfo +0xCC). Values measured against the dashboard catalog on svn 1285601
 /// (docs/re/items.md); 14 was not seen.</summary>
 public enum ItemCategory : byte
@@ -125,6 +168,15 @@ public sealed record ItemInfo(
     uint Flags,
     Guid Guid)
 {
+    /// <summary>The class the game names for the item: Warrior, Mage, Ranger or None, with what a mod or the server changed
+    /// (<c>items.itemClass</c>). On a server and a host only, as every <see cref="ItemInfo"/>; <see cref="Items.ClassOf"/> answers
+    /// on a joined client too, and from a piece a player just put on: <c>Items.ClassOf(new ItemId(e.Now.Id))</c>
+    /// (<c>PlayerEquipmentChangedEvent</c>). None says only that the game names no class (<see cref="ItemClass.None"/>). Since
+    /// Kiln 1.0.</summary>
+    /// <remarks>It is no part of the constructor or of <c>Deconstruct</c>, so mods built before it still load. A record a mod
+    /// makes with <c>new</c> has None; <c>with</c> keeps it, and two records are equal only when it is the same.</remarks>
+    public ItemClass Class { get; init; }
+
     /// <summary>Blueprints and other unlock items (ItemFlag IsBlueprint).</summary>
     public bool IsBlueprint => (Flags & 0x8) != 0;
 
@@ -195,7 +247,8 @@ public sealed record ItemInfo(
 /// with <c>generateRarity</c> set).</param>
 public readonly record struct Gear(int? Level = null, ItemRarity? Rarity = null)
 {
-    /// <summary>Upgrades (perks) unlocked at creation, as the workbench's upgrade does it: each raises the level by 1.
+    /// <summary>Upgrades (perks) unlocked at creation. Each raises the level by 1 up to the game's item level cap.
+    /// Since 0.2.0-dev.33.41 this can go past the type's maximum, including for gear with one base level.
     /// 1-4, or 5 or 255 for all the item has (the rarity decides how many: Common 1 .. Legendary 5). Null or 0: none, the
     /// game's default. Needs <see cref="Items.GearOptionsAvailable"/> (else the give is Unavailable).</summary>
     [RequiresCapability(Items.Caps.GearOptions)]

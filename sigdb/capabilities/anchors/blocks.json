@@ -193,11 +193,26 @@
     "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps": [
       "/// world.vitals and"
     ],
+    "managed/services/Kiln.Blocks/World/FurnitureCompiler.cs#Compiler.ApplyInteract": [
+      "private static void ApplyInteract"
+    ],
     "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against": [
       "internal string? Against"
     ],
     "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Ready": [
       "internal void Ready("
+    ],
+    "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.Advance": [
+      "private static bool Advance"
+    ],
+    "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.ReportRow": [
+      "internal static void ReportRow"
+    ],
+    "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.Store": [
+      "private static bool? Store"
+    ],
+    "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.StoreRules": [
+      "private static void StoreRules"
     ],
     "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Press": [
       "public bool Press(EntityId"
@@ -275,6 +290,12 @@
     ],
     "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#Bases.MayBuildAvailable": [
       "public static bool MayBuildAvailable"
+    ],
+    "managed/services/Kiln.Blocks/World/Texts/PlacedTextRules.cs#PlacedTextRules.Set": [
+      "internal static PlacedTextChange Set"
+    ],
+    "managed/services/Kiln.Blocks/World/Texts/TextGame.cs#PlacedTextCalls.ReportRow": [
+      "internal static void"
     ],
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow": [
       "/// <summary>Reports"

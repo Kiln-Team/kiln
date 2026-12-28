@@ -8,7 +8,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX002  // MapCanvasShape, MapCanvasView.Shape (0.2.0-dev.33.17): Kiln's own use
 
 namespace Kiln;
 
@@ -227,11 +226,13 @@ internal static unsafe class MapCanvasRuntime
     }
 
     // Turning is a second answer of the service (canvas 0's flags): a kiln-core without it leaves the bit clear.
-    internal static bool RotationAvailable()
+    internal static bool RotationAvailable(out string why)
     {
-        if (!Available(out _)) return false;
+        if (!Available(out why)) return false;
         var i = InfoOf(MapCanvasNative.T5, 0, out var rc);
-        return rc == MapNative.Ok && (i.Flags & MapCanvasNative.CanRotate) != 0;
+        if (rc == MapNative.Ok && (i.Flags & MapCanvasNative.CanRotate) != 0) return true;
+        why = "turning a map canvas is not measured on this game build";
+        return false;
     }
 
     // ---- checks ----

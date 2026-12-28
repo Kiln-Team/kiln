@@ -30,16 +30,16 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
 | `bodyParts` | object |  | Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs "clients": "mod". |
-| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34). |
-| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
+| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, since 0.2.0-dev.33.34). |
+| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
 | `boneClips` | object |  | Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs "clients": "mod". |
 | `boneSets` | object |  | Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
 | `buildingTools` | object |  |  |
-| `characterColors` | object |  | Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games. |
-| `characterPresets` | object |  | Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group ("Race" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names. |
+| `characterColors` | object |  | Named character colours of the mod (CharacterColorBlock): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games. |
+| `characterPresets` | object |  | Character presets of the mod (CharacterPresetBlock): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group ("Race" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names. |
 | `comforts` | object |  | Parts: what the game's comfort counts. |
 | `containers` | object |  | Things that hold items, as the game's chests do: a lid, sounds and upgrades from the game's small chest. |
 | `cosmetics` | object |  | Pieces for the vanity slots: shown over what is worn there, with no stats. A look with files of the mod's own needs "clients": "mod". |
@@ -48,6 +48,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `gameFurniture` | object |  | GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds. |
 | `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
@@ -193,7 +194,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `faction` | string |  |  |
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
-| `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
+| `flight` | object |  | Since 0.2.0-dev.33.28. How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
 | `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
@@ -278,11 +279,11 @@ Type: string or object
 
 ## animatedModel
 
-A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
+A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a glider: its wing (since 1.0). On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. min length 1 |
+| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. A glider's wing can leave it out and moves as the game's first glider. min length 1 |
 | `leftGraph` | string |  | Daggers only: the left hand's graph. Default: graph. min length 1 |
 | `leftModel` | string |  | Daggers only: the left hand's model. Default: model. min length 1 |
 | `model` | string |  | The skinned model: a GUID or its model step's name. min length 1 |
@@ -363,6 +364,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) |  | What it looks like on the body: a model of the mod's own. It wins over visual for what is worn; visual still gives the dropped model and the tint. |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
@@ -370,7 +372,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 | `perks` | [perks](#perks) |  |  |
 | `recipe` | [recipe](#recipe) |  |  |
 | `set` | `"warrior"` \| `"mage"` \| `"ranger"` or [ref](#ref) or [armorSet](#armorset) |  | A family of looks: this takes the look the set has for its slot. visual wins over it. |
-| `slot` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` or [ref](#ref) or [armorSlot](#armorslot) | yes | Where it is worn. |
+| `slot` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` \| `"cloak"` or [ref](#ref) or [armorSlot](#armorslot) | yes | Where it is worn. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded; the piece needs a look. |
 | `source` | string |  | Where to get it, in the tooltip. Not given: nothing. |
 | `stats` | [armorStatsRef](#armorstatsref) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
@@ -391,6 +393,7 @@ A family of looks, one per slot.
 |---|---|---|---|
 | `arms` | [armorLook](#armorlook) |  |  |
 | `chest` | [armorLook](#armorlook) |  |  |
+| `cloak` | [armorLook](#armorlook) |  | The look of a cloak, a worn look. Since 1.0. |
 | `feet` | [armorLook](#armorlook) |  |  |
 | `head` | [armorLook](#armorlook) |  |  |
 | `legs` | [armorLook](#armorlook) |  |  |
@@ -401,7 +404,7 @@ Your own slot: it brings its look and stats to the pieces worn there.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `like` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` | yes | The premade it starts from. |
+| `like` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` \| `"cloak"` | yes | The premade it starts from. |
 | `stats` | [armorStatsRef](#armorstatsref) |  |  |
 | `visual` | [visualRef](#visualref) |  |  |
 
@@ -440,11 +443,11 @@ A beard: a worn look on the jaw. A morph target named Female is its shape on a f
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour. |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
@@ -467,6 +470,7 @@ A bed: the game's sleep and rest. Starts from the game's wooden bed; visual.like
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `skipsNight` | boolean |  | When every player in the world sleeps at night in such beds, the morning comes. Kiln's, on the server. |
 | `spawnPoint` | boolean |  | A player who dies comes back at the last of these beds they slept in. Kiln's, on the server. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -556,7 +560,7 @@ A custom humanoid body part on the existing player rig: a worn look in one of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient. |
 | `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
 | `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
 | `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
@@ -574,7 +578,7 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 
 ## bodyPlace
 
-A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).
+A place on the character that holds one body part (BodyPlaceBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -594,7 +598,7 @@ A place on the character that holds one body part (BodyPlaceBlock, experimental 
 
 ## bodyRegion
 
-A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
+A region of one of the game's body parts that can be hidden (BodyRegionBlock), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -751,7 +755,7 @@ How a spell or an ability is cast: animation, timing, costs.
 
 ## characterColor
 
-A named character colour (CharacterColorBlock, experimental KILNX037).
+A named character colour (CharacterColorBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -765,7 +769,7 @@ A named character colour (CharacterColorBlock, experimental KILNX037).
 
 ## characterPreset
 
-A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.
+A character preset (CharacterPresetBlock). Every field left out is its base's.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -779,10 +783,11 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `group` | string |  | The mod's grouping of its presets ("Race", "Class"): pickers show presets by group. min length 1 |
 | `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
+| `inCreator` | boolean |  | True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `false`. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
 | `parts` | object |  | Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or "none" to hide the part. Use "mod:name" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic. |
 | `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
-| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
+| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best). |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `voice` | string |  | One of the game's voices ("Voice 04", its number or id). min length 1 |
@@ -835,6 +840,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `accepts` | [itemSelector](#itemselector) |  | The items players may put in, by hand or with one of the game's buttons. What is inside stays and can always be taken out. Default: every item. |
 | `areaDeposit` | boolean |  | True: takes quick-stack area deposits into base storage (enables craftingStock when craftingStock is left out; refused when craftingStock is false). False: turns area deposits off while keeping crafting stock. Default: the starter's (or false when craftingStock is added to a non-Magic starter). |
 | `comfort` | [ref](#ref) or [comfort](#comfort) |  |  |
 | `craftingStock` | boolean |  | True: counts as its base's crafting stock (linked storage, as Magic chests do). False: takes crafting stock off even on a Magic chest starter. Default: the starter's. |
@@ -842,32 +848,48 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `description` | string |  |  |
 | `lid` | object |  | How its lid moves: the game's toggle animation. A client sight. A field left out is the starter's. |
 | `light` | [vfx](#vfx) |  | A VFX on it for as long as it stands: where the game's lamps have their light. |
+| `looks` | array of [containerLook](#containerlook) |  | What it looks like by what is in it, to every player: the first look whose conditions are met; when none is met, its own look. Only the picture changes. |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `onInteract` | [interactionRef](#interactionref) |  | What happens when a player uses it. |
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
-| `slots` | integer |  | Inventory slots. Default: the starter's. min 1 max 120 |
+| `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
+| `stockUpgrade` | object |  | What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
+| `upgrade` | object |  | Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button. |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
 | `was` | [name](#name) |  |  |
 | `windowTitle` | string |  | Opt-in title for the chest's screen, given as the container's name in place of "Storage Chest" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten. max length 48 |
 
+## containerLook
+
+A model, and when it shows. Every condition written must be met; a look without one always fits, so it goes last.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `fullAtLeast` | number |  | At least this share of its slots holds something: 0.5 is half of them, 1 all. min 0 max 1 |
+| `fullAtMost` | number |  | At most this share of its slots holds something: 0 is empty. min 0 max 1 |
+| `holds` | [itemSelector](#itemselector) |  | It holds at least one of these items. |
+| `model` | string | yes | A .glb or .gltf in the mod's folder, "item:<name>" for an item's model, "prop:<template name>" for a placed piece's, or a model's GUID. A model of your own needs "clients": "mod". min length 1 |
+
 ## cosmetic
 
-A piece for a vanity slot: it shows over what is worn there, with no stats of its own and none taken away.
+A piece for a vanity slot, or a glider or a cloak that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask. Default false. |
+| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false. |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `recipe` | [recipe](#recipe) |  |  |
-| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` | yes | Which vanity slot it goes in. |
+| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` \| `"glider"` \| `"cloak"` | yes | Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
@@ -1015,6 +1037,7 @@ A door. Starts from the game's wooden door; visual.like names another.
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sides` | `"both"` \| `"front"` \| `"back"` |  | Which side a player can use it from (default both). A player on the other side is declined, as Kiln's other checks decline. Kiln's, on the server. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1118,11 +1141,11 @@ Type: number or [eternalMul](#eternalmul)
 
 ## fitName
 
-Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"`
+Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"` \| `"jaw01"` \| `"jaw02"` \| `"jaw03"` \| `"jaw04"` \| `"jaw05"` \| `"jaw06"` \| `"jaw07"` \| `"jaw08"` \| `"jaw09"` \| `"jaw10"` \| `"jaw11"` \| `"jaw12"` \| `"jaw13"` \| `"jaw14"` \| `"jaw15"` \| `"jaw16"`
 
 ## fits
 
-What a look makes the rest of the character do: "hood" gives hair its hood cut. A name, or a list of names.
+What a look makes the rest of the character do: "hood" gives hair its hood cut. A head says its jaw with it ("jaw02"), so that the beard and hair fit. A name, or a list of names.
 
 Type: [fitName](#fitname) or array of [fitName](#fitname)
 
@@ -1131,6 +1154,17 @@ Type: [fitName](#fitname) or array of [fitName](#fitname)
 How the target flinches. longStun (0.2.0-dev.32.37+) is the game's stun of a creature; with no damage it stuns and hurts nothing.
 
 Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"boss"` \| `"longStun"` \| `"trapStun"` \| `"throwIntoAir"`
+
+## gameFurniture
+
+Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `holds` | object |  | The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again. |
+| `onInteract` | [interactionRef](#interactionref) |  | The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only. |
+| `pieces` | array of string | yes | The pieces, by the item that places them: game items, "other-mod:name", or a pattern with * over the game's item names ("Prop_Decoration_T1_Cabinet_*"). min items 1 max items 1024 |
+| `sits` | [spot](#spot) |  | The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time. |
 
 ## guid
 
@@ -1175,11 +1209,11 @@ A hair style: a worn look on the head. A morph target named Female is its shape 
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour. |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
@@ -1232,6 +1266,7 @@ What happens when a player uses a placed thing. A field left out is what its sta
 | `toggle` | object |  | Two states, and each use flips it, as a door's: the guest's sequence flips it. A prompt left out is its starter's. |
 | `upgrade` | [upgradeAction](#upgradeaction) |  | The use raises an item's rarity by one step of a rarity upgrade (rarityUpgrades), on the server once the game has accepted it: the item in the player's hand, or the one they pick in a window on a Kiln player's game. Without plays the player plays the hand on it (toggle), which replaces what the starter's own use did. |
 | `verb` | `"open"` \| `"close"` \| `"use"` \| `"activate"` \| `"deactivate"` \| `"flip"` \| `"read"` \| `"sit"` \| `"sleep"` \| `"search"` \| `"inspect"` \| `"talk"` \| `"craft"` \| `"collect"` \| `"harvest"` \| `"drink"` |  | The prompt's word: one of the game's, so every language has it. |
+| `write` | string |  | The use opens the text window with the text of this place (a name in the block's texts; one without a name is "text"). Not with toggle or upgrade. Since 1.0. min length 1 Pattern `\S`. |
 
 ## interactionRef
 
@@ -1273,11 +1308,27 @@ Its kind follows from what you fill in: tool, ammo, feeds, heals or onUse, else 
 | `visual` | [visualRef](#visualref) |  |  |
 | `was` | [name](#name) |  |  |
 
+## itemClass
+
+The class the item is for. It changes no number and stops nobody from using it. Not given: the class of the game item this one is made from.
+
+Type: `"none"` \| `"warrior"` \| `"mage"` \| `"ranger"`
+
 ## itemRef
 
 An item: a game item (Material_T1_Twigs), an item of this mod by its block name, or "other-mod:name". min length 1
 
 Type: string
+
+## itemSelector
+
+Which items: an id or a glob ("game:weapon_*"; a name without a mod in front is one of the game's), an object as a registry edit's select, or a list of them (any member counts).
+
+Type: [itemSelectorPart](#itemselectorpart) or array of [itemSelectorPart](#itemselectorpart)
+
+## itemSelectorPart
+
+Type: string or object
 
 ## keyBinding
 
@@ -1448,6 +1499,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
+| `wind` | number |  | How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `0`. min 0 |
 
 ## modelCloth
 
@@ -1750,6 +1802,7 @@ Something placed that stands there: furniture, a banner, a lamp.
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) | yes | Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves). |
@@ -1987,7 +2040,7 @@ How something is crafted.
 | `output` | [itemRef](#itemref) |  | What it makes: in a station's list of recipes, and in a recipes block of its own, where it is needed. Elsewhere a recipe makes the block it is on. |
 | `seconds` | number |  | Seconds at a station that works on its own. Needed at one with a workshop of its own. |
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
-| `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
+| `station` | string |  | "hand" (the default): the player's own menu; "gem-forge" (since 1.0): the game's Gem Forges; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
 | `unlock` | string |  | Who has it in the crafting menu: "always" (the default), "start" (also before anything was picked up, since 1.0), "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28), or "pickup:<item>" / "pickup:a,b", a player who has picked up one of those items (since 1.0). |
 
@@ -2184,6 +2237,7 @@ A seat: the game's sitting. Starts from the game's wooden chair; visual.like nam
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sits` | [spot](#spot) |  | Where the player sits. Default: the starter's spot. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2273,6 +2327,7 @@ A station a player builds: a prop that makes things. With processing it works on
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `recipes` | array of [recipe](#recipe) |  | What it makes, each with output. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2505,6 +2560,40 @@ A new terrain material: it starts from a game terrain material and looks like on
 | `mode` | `"remove"` \| `"add"` | yes |  |
 | `removeMaterials` | array of integer |  |  |
 | `terrainOnly` | `true` |  |  |
+
+## textPlace
+
+A rectangle on a placed thing where text stands, flat on its surface (TextPlace). Kiln keeps the text with the world and shows it to every player with Kiln 1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `align` | `"left"` \| `"center"` \| `"right"` |  | Where the lines stand (default center). |
+| `at` | array of number | yes | The rectangle's centre in metres from the model's origin: x right, y up, z to its front. min items 3 max items 3 |
+| `color` | string |  | The paint, #rrggbb or #rrggbbaa (default: by surfaceBrightness, #2a1a10, a dark brown, or below 0.35 #e8dcc0, a light cream). Pattern `^#([0-9a-fA-F]{6}\|[0-9a-fA-F]{8})$`. |
+| `depthBias` | number |  | Metres rough wood may stick out in front of the rectangle without hiding the text (default 0.05). min 0 max 1000 |
+| `facing` | array of number |  | The direction the text faces, to its reader (default [0, 0, 1], the model's front). min items 3 max items 3 |
+| `font` | `"default"` \| `"game"` \| `"gameBold"` \| `"gameItalic"` \| `"gameBoldItalic"` |  | The letters (default game). |
+| `formatting` | boolean |  | Players and mods can format the text with tags: [b], [i], [color=#rrggbb], and [left], [center] or [right] at the start of a line (default true); false: tags are letters like any other. |
+| `glows` | boolean |  | It shines by itself, also at night (default false: as light or dark as what it stands on). |
+| `height` | number | yes | Metres from top to bottom. max 65536 |
+| `letterSize` | number |  | The largest letters, in metres (default: as large as the lines fit in the height). max 65536 |
+| `lines` | integer |  | How many lines there can be (default 3). min 1 max 65535 |
+| `maxLetters` | integer |  | How many letters a text can have, tags not counted (default 80; tried up to 500). min 1 max 16000 |
+| `name` | string |  | Its name in this block (default "text"); the world's save keeps the text under it. Pattern `^[a-z0-9_-]{1,32}$`. |
+| `nightBrightness` | number |  | How bright the letters stay in the dark so that they can still be read (default 0.35; 0: as dark as what they stand on). min 0 max 1 |
+| `seenFrom` | number |  | Metres from which players see it (default 24; tried up to 64). |
+| `smallestLetters` | number |  | The smallest letters, in metres: a long text shrinks to this before it is cut (default 0.02). max 65536 |
+| `surfaceBrightness` | number |  | How bright its surface is in daylight (default 0.45, brown wood; 0.8 for white plaster). min 0.0625 max 1 |
+| `up` | array of number |  | Where the top of a letter points (default [0, 1, 0]). min items 3 max items 3 |
+| `width` | number | yes | Metres across. max 65536 |
+| `wrap` | boolean |  | A line too long goes on in the next (default true); false: it shrinks. |
+| `writers` | `"builders"` \| `"everyone"` |  | Who may write in the text window (default builders: whoever may build there). |
+
+## textPlaces
+
+Places on it where text stands that players or the mod write while the game runs (since 1.0).
+
+Type: array of [textPlace](#textplace)
 
 ## texts
 
@@ -2863,6 +2952,12 @@ A rarity upgrade as what a use does (UpgradeAction): one step of a rarity upgrad
 | `rule` | string | yes | The rarity upgrade it runs: a rarityUpgrades block of this mod by name, or "other-mod:name". min length 1 Pattern `\S`. |
 | `target` | `"held"` \| `"choose"` |  | held (default): the item in the player's hand, for every player; choose: a window lists the player's gear with each next step's cost and chance (Kiln players; others get held). |
 
+## upgradeNeeds
+
+Item -> count: a game item, an item of this mod by its block name, or "other-mod:name". Taken from the player's bag and their base's crafting stock.
+
+Type: object
+
 ## upgradeStep
 
 One step of a rarity upgrade: what reaching its rarity costs and how likely it is.
@@ -2902,10 +2997,10 @@ What an item looks like. Empty: its starter's look.
 | `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
 | `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
-| `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
-| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
+| `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. A glider like another glider has its wing too (since 1.0). |
+| `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model, and a glider its wing (that is animated). |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
-| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
+| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
 
 ## visualRef
 
@@ -2920,6 +3015,7 @@ Type: [ref](#ref) or [visual](#visual)
 | `class` | [weaponClassRef](#weaponclassref) |  |  |
 | `description` | string |  |  |
 | `heavy` | [wandAttack](#wandattack) |  | Default: the primary again. Its damage is exactly what it says. |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `onHit` | [hits](#hits) |  |  |
@@ -2952,6 +3048,7 @@ One of a wand's attacks: how it is cast and what it sends.
 |---|---|---|---|
 | `class` | [weaponClassRef](#weaponclassref) | yes |  |
 | `description` | string |  |  |
+| `itemClass` | [itemClass](#itemclass) |  |  |
 | `loot` | [loot](#loot) |  |  |
 | `moves` | [weaponMoves](#weaponmoves) |  |  |
 | `name` | string | yes | min length 1 |
@@ -3055,6 +3152,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `animated` | [animatedModel](#animatedmodel) |  | Only for a cosmetic glider: the wing, a skinned model of the mod's own and the graph that moves it. For another glider's wing say like. Since 1.0. |
 | `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>; with bones, also one of the bone set's bones by name. Its origin is the joint. min length 1 |
 | `bones` | string |  | The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34. |
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
@@ -3068,7 +3166,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `model` | [wornModel](#wornmodel) |  | Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body. |
 | `pixelSizes` | array of number |  | When each level shows: one per level, 0 first, rising. |
 | `variants` | object |  | Whole models for what the character wears or is: "shield", "female+tight". The most specific that applies is drawn, and model otherwise. |
-| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0. |
+| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. On a cosmetic glider it is on the wing while the player glides. Since 1.0. |
 
 ## wornLookRef
 

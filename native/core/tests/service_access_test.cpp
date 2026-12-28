@@ -43,6 +43,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 #include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 #include "../src/client_aim_internal.h"  // kiln.internal.client.aim (Kiln-internal)
+#include "../src/entry_internal.h"  // kiln.internal.entry (Kiln-internal)
 #include "../src/ui_values_host.h"  // kiln.internal.ui.values.host (Kiln-internal, the managed host's view)
 
 namespace {
@@ -138,6 +139,10 @@ const KilnClientAimInternalApi aim_own{{sizeof(KilnClientAimInternalApi), KILN_C
                                        nullptr, nullptr, nullptr, nullptr};
 const KilnClientAimInternalApi* internal_table() { return &aim_own; }
 }  // namespace client_aim
+namespace entry {
+const KilnEntryInternalApi entry_own{{sizeof(KilnEntryInternalApi), KILN_ENTRY_INTERNAL_VERSION}, nullptr};
+const KilnEntryInternalApi* internal_table() { return &entry_own; }  // stands for entry.cpp's table
+}  // namespace entry
 namespace uivalues {
 // stands for services/ui_values.cpp's kiln.internal.ui.values.host table (NULL on a server)
 const KilnUiValuesHostApi ui_host{{sizeof(KilnUiValuesHostApi), KILN_UI_VALUES_HOST_VERSION}, nullptr};
@@ -315,6 +320,11 @@ void managed_host_view() {
     check(api_register_service_services(1, rides, &holds_tbl) == KILN_OK &&
           api_service_managed_host(rides, 1) == &holds_tbl && !api_service(rides, 1),
           "only the host and Kiln services see kiln.world's rides table");
+    constexpr char containers_name[] = "kiln.internal.containers";
+    const KilnStr containers{containers_name, sizeof containers_name - 1};
+    check(api_register_service_services(1, containers, &holds_tbl) == KILN_OK &&
+          api_service_managed_host(containers, 1) == &holds_tbl && !api_service(containers, 1),
+          "only the host and Kiln services see kiln.items' container filters");
     constexpr char view_name[] = "kiln.internal.rider_view";
     const KilnStr riders{view_name, sizeof view_name - 1};
     check(api_register_service(1, riders, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
@@ -441,12 +451,14 @@ void resource_rules_host_view() {
 }
 
 // Every Kiln-internal name Kiln's own managed code asks the host for (test-service-access.sh lists the
-// "kiln.internal.*" literals under managed/, outside the tests, leaving out the kiln.saves relays it names) resolves in
+// "kiln.internal.*" literals under managed/, outside the tests) resolves in
 // the managed host view: as one of the core's own tables, or as the table a Kiln service of this build published under
 // it. A name added on the managed side without the host view (bug-body-scale-3319: kiln.internal.body_physics) fails here.
+// Kiln.Saves and Kiln.Network get the relayed tables through gate_table. They stay out of the direct host view.
 struct ManagedName {
     const char* name;
     const char* where;
+    bool relayed;
 };
 const ManagedName kManagedNames[] = {
 #include "managed_internal_names.inc"
@@ -462,6 +474,13 @@ void managed_names_resolve() {
     check(std::size(kManagedNames) >= 10, "the managed sources name their Kiln-internal tables");
     for (const ManagedName& m : kManagedNames) {
         const KilnStr n{m.name, std::strlen(m.name)};
+        if (m.relayed) {
+            check(!api_service_managed_host(n, 1), "the host cannot bypass the kiln.saves relay");
+            api_register_service_services(7, n, &tbl);
+            check(!api_service_managed_host(n, 1) && !api_service(n, 1),
+                  "a published name cannot expose a kiln.saves relay to the host or plugins");
+            continue;
+        }
         bool ok = api_service_managed_host(n, 1) != nullptr;  // the core's own
         if (!ok) ok = api_register_service_services(7, n, &tbl) == KILN_OK && api_service_managed_host(n, 1) == &tbl;
         if (!ok) std::fprintf(stderr, "  %s (%s): Kiln's managed code asks for it, the managed host view never resolves it\n",
@@ -763,6 +782,21 @@ void ui_memory_host_view() {
     check(!api_service_managed_host(name, 1), "a revoked card-memory table is unavailable");
 }
 
+// kiln.internal.ui.glyphs: kiln.ui publishes it, Kiln.Ui reads it, plugins never.
+void ui_glyphs_host_view() {
+    using namespace kiln;
+    constexpr char key[] = "kiln.internal.ui.glyphs";
+    const KilnStr name{key, sizeof(key) - 1};
+    const KilnServiceHeader table{16, 1};
+    alive.insert(13);
+    service_owner_add(13);
+    check(api_register_service_services(13, name, &table) == KILN_OK, "a Kiln service publishes the letters' table");
+    check(api_service_managed_host(name, 1) == &table, "the managed services read the letters' table");
+    check(!api_service(name, 1), "plugins cannot bind the letters' table");
+    alive.erase(13);
+    check(!api_service_managed_host(name, 1), "a revoked letters' table is unavailable");
+}
+
 // kiln.internal.tickstats (since 0.2.0-dev.32.9): the services' view only. kiln.internal.tickstats.host (since
 // 0.2.0-dev.32.17): the managed host's view (Kiln.Host names its slowest handler of a step for worst.hostSlow) and, since
 // 0.2.0-dev.32.25, the services' (kiln.content names a slow part of its Pre); never the plugins'. Nobody publishes either name.
@@ -830,6 +864,17 @@ void tickstats_views() {
               api_register_service(2, aim, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
               api_service_services(aim, 1) == &client_aim::aim_own,
           "nobody publishes or shadows kiln.internal.client.aim, not even a Kiln service owner");
+    // kiln.internal.entry (entry_internal.h): Kiln's own services right before the game's entry point, and nobody else
+    const KilnStr last{KILN_ENTRY_INTERNAL_SERVICE, std::strlen(KILN_ENTRY_INTERNAL_SERVICE)};
+    check(std::string_view(KILN_ENTRY_INTERNAL_SERVICE) == "kiln.internal.entry" && internal_name(sv(last)) &&
+              api_service_services(last, 1) == &entry::entry_own && api_service_services(last, 2) == nullptr,
+          "the services' view resolves kiln.internal.entry v1 (and rejects higher versions)");
+    check(api_service(last, 1) == nullptr && api_service_managed_host(last, 1) == nullptr,
+          "the plugins' and managed host's views never resolve kiln.internal.entry");
+    check(api_register_service_services(10, last, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, last, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_service_services(last, 1) == &entry::entry_own,
+          "nobody publishes or shadows kiln.internal.entry, not even a Kiln service owner");
     alive.erase(10);
 }
 
@@ -941,6 +986,7 @@ int main() {
     registry_host_view();
     hud_panel_host_view();
     ui_memory_host_view();
+    ui_glyphs_host_view();
     managed_host_view();
     body_physics_host_view();
     resource_rules_host_view();
