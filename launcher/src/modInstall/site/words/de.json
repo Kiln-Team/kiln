@@ -55,19 +55,19 @@
     "source": "Dieses Update käme von woanders als deine Kopie. Aktualisiere nur, wenn du der Quelle vertraust.",
     "yes": "Vom neuen Besitzer aktualisieren",
     "yesSource": "Von dort aktualisieren",
-    "said": "Du hast zugestimmt. Es kommt mit dem Knopf „Aktualisieren“.",
+    "said": "Du hast zugestimmt. Mit dem Knopf „Updaten“ wird das Update installiert.",
     "look": "Update ansehen"
   },
   "plan": {
     "beta": "Das ist eine Beta: Das Projekt hat noch keine fertige Version.",
     "brings": "Bringt außerdem {name} {version} mit.",
     "needs": "Bringt außerdem {name} {version} mit, das {by} braucht.",
-    "leaves": "Nimmt {name} heraus: Die neue Version enthält es nicht mehr."
+    "leaves": "Nimmt {name} heraus: Die neue Version enthält sie nicht mehr."
   },
   "undo": {
-    "returns": "Kommt zurück, weil das Update es herausgenommen hat: {names}",
+    "returns": "Wieder dabei, weil das Update sie herausgenommen hat: {names}",
     "takenDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder ins Profil. Aktualisiere die Mod oder entferne sie.",
-    "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere den Pack oder entferne die Mod."
+    "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere das Pack oder entferne die Mod."
   },
   "server": {
     "recalled": "Dieses Update wurde vor dem Neustart des Servers zurückgezogen, deshalb hat Kiln es zurückgenommen. Der Server bleibt, wie er ist.",
@@ -132,8 +132,8 @@
     },
     "newOwner": "Sie kommt jetzt von jemand anderem. Mach nur weiter, wenn du der Person vertraust.",
     "brings": {
-      "one": "Bringt {count} Mod:",
-      "other": "Bringt {count} Mods:"
+      "one": "Bringt {count} Mod mit:",
+      "other": "Bringt {count} Mods mit:"
     },
     "side": {
       "both": "Spiel und Server",
@@ -147,7 +147,7 @@
     "players": "Mitspieler brauchen diese vielleicht auch: {names}",
     "gameOnly": "Diese Mod läuft nur im Spiel, sie kann nicht auf einen Server.",
     "install": "Installieren",
-    "addMine": "Zu Meine Mods hinzufügen",
+    "addMine": "Zu meinen Mods hinzufügen",
     "addServer": "Zum Server hinzufügen",
     "show": "Anzeigen",
     "openPack": "Pack öffnen",
@@ -171,43 +171,43 @@
     "why.withdrawn": "von der Autorin oder dem Autor zurückgezogen",
     "why.onHold": "vorübergehend gesperrt",
     "why.gone": "nicht mehr vorhanden",
-    "why.otherFile": "die Datei ist nicht die, die der Pack nennt",
-    "unavailable.one": "Dieser Pack braucht eine Mod, die es nicht gibt: {list}. Nichts wurde geändert.",
-    "unavailable.other": "Dieser Pack braucht Mods, die es nicht gibt: {list}. Nichts wurde geändert.",
-    "offline.one": "{count} Mod muss noch von kiln.nexus kommen: Geh online, um diesen Pack zu installieren.",
-    "offline.other": "{count} Mods müssen noch von kiln.nexus kommen: Geh online, um diesen Pack zu installieren.",
-    "updateKiln.one": "{count} Mod muss noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann den Pack.",
-    "updateKiln.other": "{count} Mods müssen noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann den Pack.",
+    "why.otherFile": "die Datei ist nicht die, die das Pack nennt",
+    "unavailable.one": "Dieses Pack braucht eine Mod, die nicht zu bekommen ist: {list}. Nichts wurde geändert.",
+    "unavailable.other": "Dieses Pack braucht Mods, die nicht zu bekommen sind: {list}. Nichts wurde geändert.",
+    "offline.one": "{count} Mod muss noch von kiln.nexus kommen: Geh online, um dieses Pack zu installieren.",
+    "offline.other": "{count} Mods müssen noch von kiln.nexus kommen: Geh online, um dieses Pack zu installieren.",
+    "updateKiln.one": "{count} Mod muss noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann das Pack.",
+    "updateKiln.other": "{count} Mods müssen noch von kiln.nexus kommen, das braucht ein neueres Kiln: Aktualisiere Kiln und installiere dann das Pack.",
     "unchecked.one": "{count} Mod muss noch von kiln.nexus kommen, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
     "unchecked.other": "{count} Mods müssen noch von kiln.nexus kommen, und Kiln konnte sie dort gerade nicht prüfen. Versuch es noch einmal.",
-    "wrong": "Die Datei von {name} {version} von kiln.nexus enthält nicht, was der Pack nennt. Nichts wurde installiert.",
+    "wrong": "Die Datei von {name} {version} von kiln.nexus enthält nicht, was das Pack nennt. Nichts wurde installiert.",
     "studio": {
       "column": "Dateien",
       "inPack": "Datei mitliefern",
       "link": "Seite verlinken",
       "linkAll": "Alle mit Seite verlinken",
       "choiceAria": "Woher Spieler {name} bekommen",
-      "goesIn": "Für diese Version gibt es keine Seite, sie kommt in den Pack.",
+      "goesIn": "Für diese Version gibt es keine Seite, sie kommt ins Pack.",
       "leaveOut": "Der Autor bittet darum, die Mod nicht in Packs aufzunehmen.",
       "lookFailed": "Kiln konnte bei kiln.nexus nicht nachfragen, welche Mods eine Seite haben. {error}",
       "changeFailed": "Das ließ sich nicht ändern.",
       "byPage": "Von der Seite",
-      "needsKiln.one": "Spieler brauchen Kiln {version} oder neuer: Dieser Pack verlinkt {count} Mod.",
-      "needsKiln.other": "Spieler brauchen Kiln {version} oder neuer: Dieser Pack verlinkt {count} Mods.",
-      "carried.one": "{list} kommt jetzt in den Pack: Für diese Version gibt es keine Seite.",
-      "carried.other": "Diese kommen jetzt in den Pack, sie haben keine Seite: {list}.",
+      "needsKiln.one": "Spieler brauchen Kiln {version} oder neuer: Dieses Pack verlinkt {count} Mod.",
+      "needsKiln.other": "Spieler brauchen Kiln {version} oder neuer: Dieses Pack verlinkt {count} Mods.",
+      "carried.one": "{list} kommt jetzt ins Pack: Für diese Version gibt es keine Seite.",
+      "carried.other": "Diese kommen jetzt ins Pack, sie haben keine Seite: {list}.",
       "pageNames": "Die Seite nennt, von wem die Mod ist.",
       "typeCredit": "Autor angeben",
-      "lost.one": "{list} kann nicht mehr verlinkt werden und kommt jetzt in den Pack. Veröffentliche noch einmal, um weiterzumachen.",
-      "lost.other": "Diese können nicht mehr verlinkt werden und kommen jetzt in den Pack: {list}. Veröffentliche noch einmal, um weiterzumachen."
+      "lost.one": "{list} kann nicht mehr verlinkt werden und kommt jetzt ins Pack. Veröffentliche noch einmal, um weiterzumachen.",
+      "lost.other": "Diese können nicht mehr verlinkt werden und kommen jetzt ins Pack: {list}. Veröffentliche noch einmal, um weiterzumachen."
     },
     "refused": {
-      "title": "kiln.nexus hat den Pack nicht angenommen",
+      "title": "kiln.nexus hat das Pack nicht angenommen",
       "cant": "Diese lassen sich nicht verlinken:",
       "choice": "Diese darf ein Pack nicht enthalten:",
       "off": "kiln.nexus nimmt gerade keine Links in Packs an.",
-      "putIn.one": "Datei in den Pack legen",
-      "putIn.other": "Dateien in den Pack legen",
+      "putIn.one": "Datei ins Pack legen",
+      "putIn.other": "Dateien ins Pack legen",
       "linkInstead.one": "Stattdessen verlinken",
       "linkInstead.other": "Stattdessen verlinken",
       "takeOut.one": "Nimm die Mod aus dem Pack und versuche es erneut.",
@@ -217,7 +217,7 @@
       "missing": "sie ist dort nicht zu bekommen",
       "unpublished": "sie ist noch nicht veröffentlicht",
       "withdrawn": "der Autor hat sie zurückgezogen",
-      "pulled": "sie wurde entfernt",
+      "pulled": "sie wurde zurückgezogen",
       "none": "der Autor bittet darum, sie nicht in Packs aufzunehmen",
       "mismatch": "die Datei dort ist eine andere",
       "carry": "stattdessen die Seite verlinken",
@@ -229,11 +229,11 @@
     "down": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Mod nicht auf den Server. Nichts wurde geändert."
   },
   "settings": {
-    "statsHint": "Crucible zählt für jedes Pack und jede Mod die Installationen pro Tag. Von dir wird nichts gesendet."
+    "statsHint": "Crucible zählt für jedes Pack und jede Mod die Installationen pro Tag. Über dich wird nichts gesendet."
   },
   "browse": {
     "title": "Stöbern",
-    "tabsHint": "Stöbern ist anfangs sichtbar. Der eigene Tab für Nexus Mods ist anfangs ausgeblendet.",
+    "tabsHint": "Stöbern ist anfangs sichtbar. Der separate Tab für Nexus Mods ist anfangs ausgeblendet.",
     "tabs": {
       "aria": "Mods oder Modpacks",
       "mods": "Mods",
@@ -288,8 +288,8 @@
     },
     "by": "von {name}",
     "back": "Zurück",
-    "toList": "Zu Stöbern",
-    "old": "{why}. Letzte Daten: {when}",
+    "toList": "Zu „Stöbern“",
+    "old": "{why}. Stand: {when}.",
     "trouble": {
       "again": "Erneut versuchen",
       "offline": {
@@ -378,7 +378,7 @@
         "update": "{place} hat {version}",
         "updateKiln": "{version} braucht ein neueres Kiln",
         "olderKiln": "Die Mod ist nicht für dein Kiln gemacht. Klick, um zu sehen, warum.",
-        "unchecked": "Kiln konnte diese Mod nicht prüfen. Klick, um noch einmal zu fragen."
+        "unchecked": "Kiln konnte diese Mod nicht prüfen. Klick, um es noch einmal zu versuchen."
       }
     },
     "place": {
