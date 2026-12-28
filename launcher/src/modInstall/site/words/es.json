@@ -13,7 +13,7 @@
     "update": "Actualízalo a {to}.",
     "back": "Vuelve a {to} o quítalo.",
     "backOnly": "Vuelve a {to}.",
-    "far": "Kiln no puede quitarlo de un servidor en otro ordenador. Quítalo allí a mano.",
+    "far": "Kiln no puede quitarlo de un servidor en otro PC. Quítalo allí a mano.",
     "remove": "Quítalo.",
     "stays": "Ya está la versión {to}, pero elegiste quedarte en esta. Para tenerla, elige «{ask}».",
     "itself": "Kiln no lo quita por su cuenta.",
@@ -55,7 +55,7 @@
     "source": "La actualización vendría de un sitio distinto al de tu copia. Actualízalo solo si te fías.",
     "yes": "Actualizar desde el nuevo dueño",
     "yesSource": "Actualizar desde allí",
-    "said": "Has dicho que sí. Entra con el botón Actualizar.",
+    "said": "Has dicho que sí. Se instala con el botón Actualizar.",
     "look": "Ver la actualización"
   },
   "plan": {
@@ -65,7 +65,7 @@
     "leaves": "Quita {name}: la nueva versión ya no lo trae."
   },
   "undo": {
-    "returns": "Vuelve, porque la actualización lo quitó: {names}",
+    "returns": "Vuelve lo que la actualización había quitado: {names}",
     "takenDown": "{name} {version} se retiró, así que Kiln no lo vuelve a poner. Actualízalo o quítalo.",
     "takenDownPack": "{name} {version} se retiró, así que Kiln no vuelve atrás. Actualiza el pack o quita el mod."
   },
@@ -112,7 +112,7 @@
     "into": "Va a",
     "servers": "Servidores",
     "otherServers": "Estos servidores reciben sus mods en su propia página: {names}",
-    "farServer": "Kiln no puede añadir {name} desde aquí a un servidor en otro ordenador. La página de mods de ese servidor explica cómo.",
+    "farServer": "Kiln no puede añadir {name} desde aquí a un servidor en otro PC. La página de mods de ese servidor explica cómo.",
     "unread": "Kiln aún no ha leído este servidor. Abre su página una vez y vuelve a intentarlo.",
     "row": {
       "same": "Ya tienes esta versión.",
@@ -252,7 +252,7 @@
     "sort": {
       "label": "Ordenar por",
       "relevance": "Más relevantes",
-      "trending": "Tendencia",
+      "trending": "Tendencias",
       "downloads": "Más descargados",
       "upvotes": "Más votados",
       "updated": "Actualizados hace poco",
@@ -267,7 +267,7 @@
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln no puede saber qué Kiln tiene {place}, así que se muestran mods para todas las versiones.",
       "hideHave": "Ocultar lo que tengo",
-      "hideAdult": "Ocultar mods para adultos",
+      "hideAdult": "Sin mods para adultos",
       "side": "Se ejecuta en",
       "category": "Categoría",
       "kind": "Tipo de mod",
@@ -325,7 +325,7 @@
         "text": "kiln.nexus no tiene nada con este nombre. Puede que haya cambiado de nombre."
       },
       "gone": {
-        "title": "Este se retiró",
+        "title": "Contenido retirado",
         "text": "Ya no está en kiln.nexus. Si lo tienes, se queda entre tus mods."
       }
     },
@@ -354,7 +354,7 @@
       "waiting": "Tras el juego",
       "update": "Actualizar {version}",
       "updateKiln": "Actualizar Kiln",
-      "olderKiln": "Para Kiln anterior",
+      "olderKiln": "Para Kiln antiguo",
       "unchecked": "Sin comprobar",
       "going": "Instalando",
       "goingPct": "Instalando {pct} %",
@@ -378,7 +378,7 @@
         "update": "{place} tiene la {version}",
         "updateKiln": "La {version} necesita un Kiln más nuevo",
         "olderKiln": "No está hecho para tu Kiln. Pulsa para ver por qué.",
-        "unchecked": "Kiln no pudo comprobar este mod. Pulsa para volver a preguntar."
+        "unchecked": "Kiln no pudo comprobar este mod. Pulsa para volver a intentarlo."
       }
     },
     "place": {
@@ -393,7 +393,7 @@
     },
     "done": {
       "server": "{name} está en {server}",
-      "asks": "{name} está descargado. {server} tiene antes una pregunta.",
+      "asks": "{name} está descargado. Antes, {server} tiene una pregunta.",
       "look": "Ver"
     },
     "failed": {
