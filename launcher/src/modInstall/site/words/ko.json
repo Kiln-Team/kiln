@@ -275,6 +275,32 @@
       "client": "내 게임",
       "server": "서버"
     },
+    "category": {
+      "qol": "편의성",
+      "building": "건축",
+      "combat": "전투",
+      "creatures": "생물",
+      "companions": "동료",
+      "items": "아이템·전리품",
+      "world": "월드",
+      "ui": "인터페이스",
+      "server": "서버 도구",
+      "library": "라이브러리"
+    },
+    "kind": {
+      "kiln": "Kiln 모드",
+      "native": "네이티브 모드",
+      "plugin": "Kiln 플러그인",
+      "of": "{name} 모드",
+      "server": "{name} 서버 모드"
+    },
+    "kindNeeds": {
+      "native": "게임 안에서 네이티브 코드를 실행합니다",
+      "support": "Kiln의 {name} 지원을 통해 실행됩니다",
+      "xhl": "실행하려면 XHL-Core를 따로 다운로드해야 합니다",
+      "shroudlink": "Kiln의 shroudlink 지원을 통해 서버에서 실행됩니다",
+      "ember": "Kiln이 보관은 하지만 아직 실행할 수는 없습니다. Ember가 모드 인터페이스를 공개하지 않았기 때문입니다"
+    },
     "nothing": {
       "words": "“{q}”에 맞는 모드가 없습니다",
       "filters": "이 필터에 맞는 모드가 없습니다",

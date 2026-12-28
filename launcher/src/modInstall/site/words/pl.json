@@ -309,6 +309,32 @@
       "client": "Twoja gra",
       "server": "Serwer"
     },
+    "category": {
+      "qol": "Ułatwienia",
+      "building": "Budowanie",
+      "combat": "Walka",
+      "creatures": "Stwory",
+      "companions": "Towarzysze",
+      "items": "Przedmioty i łupy",
+      "world": "Świat",
+      "ui": "Interfejs",
+      "server": "Narzędzia serwerowe",
+      "library": "Biblioteka"
+    },
+    "kind": {
+      "kiln": "Mod Kiln",
+      "native": "Mod natywny",
+      "plugin": "Wtyczka Kiln",
+      "of": "Mod {name}",
+      "server": "Mod serwerowy {name}"
+    },
+    "kindNeeds": {
+      "native": "Uruchamia kod natywny wewnątrz gry",
+      "support": "Kiln uruchamia go dzięki swojej obsłudze modów {name}",
+      "xhl": "Do działania trzeba osobno pobrać XHL-Core",
+      "shroudlink": "Działa na serwerze dzięki obsłudze shroudlink w Kiln",
+      "ember": "Kiln go przechowuje, ale nie może go jeszcze uruchomić: Ember nie opublikował swojego interfejsu dla modów"
+    },
     "nothing": {
       "words": "Brak modów dla „{q}”",
       "filters": "Brak modów przy tych filtrach",

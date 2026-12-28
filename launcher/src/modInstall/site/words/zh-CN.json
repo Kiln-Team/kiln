@@ -275,6 +275,32 @@
       "client": "你的游戏",
       "server": "服务端"
     },
+    "category": {
+      "qol": "便利功能",
+      "building": "建造",
+      "combat": "战斗",
+      "creatures": "生物",
+      "companions": "伙伴",
+      "items": "物品与战利品",
+      "world": "世界",
+      "ui": "界面",
+      "server": "服务器工具",
+      "library": "前置模组"
+    },
+    "kind": {
+      "kiln": "Kiln 模组",
+      "native": "原生模组",
+      "plugin": "Kiln 插件",
+      "of": "{name} 模组",
+      "server": "{name} 服务端模组"
+    },
+    "kindNeeds": {
+      "native": "在游戏内运行原生代码",
+      "support": "Kiln 通过 {name} 支持功能运行它",
+      "xhl": "需要另行下载 XHL-Core 才能运行",
+      "shroudlink": "通过 Kiln 的 shroudlink 支持在服务器上运行",
+      "ember": "Kiln 会保留它，但暂时无法运行：Ember 尚未公开模组接口"
+    },
     "nothing": {
       "words": "没有与「{q}」相符的模组",
       "filters": "没有符合这些筛选条件的模组",

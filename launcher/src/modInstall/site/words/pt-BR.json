@@ -279,6 +279,32 @@
       "client": "Seu jogo",
       "server": "Servidor"
     },
+    "category": {
+      "qol": "Qualidade de vida",
+      "building": "Construção",
+      "combat": "Combate",
+      "creatures": "Criaturas",
+      "companions": "Companheiros",
+      "items": "Itens e saque",
+      "world": "Mundo",
+      "ui": "Interface",
+      "server": "Ferramentas de servidor",
+      "library": "Biblioteca"
+    },
+    "kind": {
+      "kiln": "Mod do Kiln",
+      "native": "Mod nativo",
+      "plugin": "Plugin do Kiln",
+      "of": "Mod {name}",
+      "server": "Mod de servidor {name}"
+    },
+    "kindNeeds": {
+      "native": "Roda código nativo dentro do jogo",
+      "support": "O Kiln roda este mod com seu suporte a mods {name}",
+      "xhl": "Precisa de um download à parte para rodar (XHL-Core)",
+      "shroudlink": "Roda em um servidor, pelo suporte do Kiln ao shroudlink",
+      "ember": "O Kiln guarda este mod, mas ainda não consegue rodá-lo: o Ember não publicou sua interface para mods"
+    },
     "nothing": {
       "words": "Nenhum mod para “{q}”",
       "filters": "Nenhum mod com esses filtros",

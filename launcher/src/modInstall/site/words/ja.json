@@ -275,6 +275,32 @@
       "client": "自分のゲーム",
       "server": "サーバー"
     },
+    "category": {
+      "qol": "便利機能",
+      "building": "建築",
+      "combat": "戦闘",
+      "creatures": "クリーチャー",
+      "companions": "コンパニオン",
+      "items": "アイテム・戦利品",
+      "world": "ワールド",
+      "ui": "インターフェース",
+      "server": "サーバーツール",
+      "library": "前提モッド"
+    },
+    "kind": {
+      "kiln": "Kiln モッド",
+      "native": "ネイティブモッド",
+      "plugin": "Kiln プラグイン",
+      "of": "{name} モッド",
+      "server": "{name} サーバーモッド"
+    },
+    "kindNeeds": {
+      "native": "ゲーム内でネイティブコードを実行します",
+      "support": "Kiln の {name} サポートで動作します",
+      "xhl": "動かすには別途ダウンロードが必要です（XHL-Core）",
+      "shroudlink": "Kiln の shroudlink サポートを使ってサーバーで動作します",
+      "ember": "Kiln に保管はできますが、まだ実行できません。Ember がモッド用のインターフェースを公開していないためです"
+    },
     "nothing": {
       "words": "「{q}」に一致するモッドはありません",
       "filters": "この条件に合うモッドはありません",
