@@ -20,10 +20,10 @@ use std::path::{Path, PathBuf};
 
 /// A server that runs, its Kiln.Admin staging Kiln mods over a folder on this PC: its own, or one that stands for a
 /// server on another computer.
-struct Staging {
+pub(super) struct Staging {
     instance: ServerInstance,
     folder: PathBuf,
-    silent: Cell<bool>,
+    pub(super) silent: Cell<bool>,
     /// The version of Kiln its Kiln.Admin says.
     kiln: String,
 }
@@ -34,7 +34,7 @@ fn bundle(w: &World) -> crate::bundle::RuntimeBundle {
 }
 
 /// A server on this PC with that Kiln installed in it, so a version's fit is known.
-fn with_kiln(w: &World) -> ServerInstance {
+pub(super) fn with_kiln(w: &World) -> ServerInstance {
     let to = w.server();
     let folder = to.dir.clone().unwrap();
     std::fs::remove_dir_all(folder.join("kiln")).unwrap();
@@ -74,12 +74,12 @@ fn read_json(path: &Path) -> Option<Value> {
 }
 
 impl Staging {
-    fn here(w: &World, on: &ServerInstance) -> Staging {
+    pub(super) fn here(w: &World, on: &ServerInstance) -> Staging {
         Staging { instance: on.clone(), folder: on.dir.clone().unwrap(), silent: Cell::new(false), kiln: bundle(w).version }
     }
 
     /// The same folder as a server on another computer: nothing of it is read but through Kiln.Admin.
-    fn elsewhere(w: &World, on: &ServerInstance) -> Staging {
+    pub(super) fn elsewhere(w: &World, on: &ServerInstance) -> Staging {
         let mut s = Staging::here(w, on);
         s.instance.dir = None;
         s.instance.remote = Some(serde_json::from_value(json!({"host": "owner@server", "dir": "/srv/enshrouded"})).unwrap());
@@ -112,7 +112,7 @@ impl Staging {
         json!({"units": units, "results": []})
     }
 
-    fn restart(&self) {
+    pub(super) fn restart(&self) {
         for folder in names(&self.at("kiln/staged/mods")) {
             let unit = self.at("kiln/staged/mods").join(&folder);
             let _ = std::fs::remove_dir_all(self.at("kiln/mods").join(&folder));
@@ -209,14 +209,14 @@ fn on(folder: &Path) -> Vec<String> {
 
 impl World {
     /// The window for that server.
-    fn said(&self, host: &dyn Host, slug: &str) -> (Box<Found>, ServerView, ServerPlan) {
+    pub(super) fn said(&self, host: &dyn Host, slug: &str) -> (Box<Found>, ServerView, ServerPlan) {
         let found = self.found(slug, None);
         let (view, plan) = self.with_ctx(false, |ctx, site| server::view_on(ctx, site, &found, host).unwrap());
         (found, view, plan)
     }
 
     /// The window's button.
-    fn onto_update(&self, host: &dyn Host, found: &Found, said: &ServerView, yes: bool) -> Result<Vec<Outcome>> {
+    pub(super) fn onto_update(&self, host: &dyn Host, found: &Found, said: &ServerView, yes: bool) -> Result<Vec<Outcome>> {
         self.with_ctx(false, |ctx, site| {
             let plan = server::as_shown_on(ctx, site, found, host, said, yes)?.update.expect("the update's way");
             let fetched = updates::fetch(ctx, host, &plan, None, &mut NoProgress)?;

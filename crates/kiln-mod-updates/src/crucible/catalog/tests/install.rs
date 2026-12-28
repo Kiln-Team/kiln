@@ -34,7 +34,7 @@ impl World {
         }
     }
 
-    fn view(&self, slug: &str, mv: Option<&str>) -> (View, Plan) {
+    pub(super) fn view(&self, slug: &str, mv: Option<&str>) -> (View, Plan) {
         let found = self.found(slug, mv);
         self.with_ctx(false, |ctx, site| install::view(ctx, site, &found, &self.pid).unwrap())
     }
@@ -53,7 +53,7 @@ impl World {
         self.b.site.urls().iter().filter(|u| u.starts_with("https://cdn.frostdev.io/f/")).count()
     }
 
-    fn withdrawn(&mut self, slug: &str, mv: &str, days_ago: i64) {
+    pub(super) fn withdrawn(&mut self, slug: &str, mv: &str, days_ago: i64) {
         let at = self.b.clock.load(Ordering::SeqCst) - days_ago * DAY;
         self.version_page(slug, mv, "withdrawn", at, &["lamp"]);
         self.take_back(slug, mv, "withdrawn");
@@ -491,7 +491,7 @@ impl World {
     }
 }
 
-fn changed(e: crate::Result<Vec<Outcome>>) -> bool {
+pub(super) fn changed(e: crate::Result<Vec<Outcome>>) -> bool {
     e.is_err_and(|e| e.detail.is_some_and(|d| d["reason"] == "changed"))
 }
 

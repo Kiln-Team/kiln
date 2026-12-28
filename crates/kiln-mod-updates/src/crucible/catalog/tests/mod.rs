@@ -2,14 +2,18 @@
 //! are signed with a test key that only test code trusts, and [`sign`] makes more with it.
 
 mod answers;
+mod at_once;
+mod browse;
 mod cache;
 mod download;
 mod envelope;
 mod feed;
 mod fixtures;
+mod flights;
 mod hosts;
 mod install;
 mod keys;
+mod marks;
 mod packs;
 mod records;
 mod server;

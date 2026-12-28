@@ -82,8 +82,6 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
     let o = zip::write::SimpleFileOptions::default();
     for (i, id) in mods.iter().enumerate() {
         let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
-        // (only a mod the server alone runs says so in its file: what a link's window shows comes from the record)
-        let side = if side == "server" { "server" } else { "both" };
         let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
         if i == 0 && !depends.is_empty() {
