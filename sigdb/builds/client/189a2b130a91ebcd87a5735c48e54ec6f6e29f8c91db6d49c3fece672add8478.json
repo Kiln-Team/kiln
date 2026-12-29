@@ -104,9 +104,9 @@
     }
   },
   "declared": {
-    "symbols": 3687,
-    "constants": 3511,
-    "features": 688
+    "symbols": 3697,
+    "constants": 3520,
+    "features": 689
   },
   "features": {
     "abilities.attributes": true,
@@ -259,6 +259,7 @@
     "creatures.commands": true,
     "creatures.foot_lead": true,
     "creatures.hit_shapes": true,
+    "creatures.leg_solver": true,
     "creatures.ready": true,
     "creatures.reflection": true,
     "creatures.rules": true,
@@ -834,6 +835,8 @@
     "anim/GenericFeetRaycast": "0x38f220",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
+    "anim/LegBody": "0x9385a0",
+    "anim/LegChains": "0x91a694",
     "anim/NodeFind": "0x936c40",
     "anim/NodeLookup": "0x939920",
     "anim/PawFeet": "0x91c940",
@@ -3129,6 +3132,15 @@
     "anim/instance.stride": "0xfd0",
     "anim/instance.two_pass": "0x508",
     "anim/instance.updates": "0x420",
+    "anim/legs.body": "0x3d8",
+    "anim/legs.chains": "0x440",
+    "anim/legs.graph": "0x560",
+    "anim/legs.hash": "0xcc",
+    "anim/legs.mixed": "0x630",
+    "anim/legs.numbers": "0x1c0",
+    "anim/legs.rig": "0x588",
+    "anim/legs.stride": "0xd0",
+    "anim/legs.weight": "0x50",
     "anim/machine.current": "0x8",
     "anim/machine.transitions": "0xc",
     "anim/map.bits": "0x8",
@@ -11293,6 +11305,37 @@
       },
       "features": {
         "items.container_upgrade": "static"
+      }
+    },
+    "leg-solver": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/Legs.body": "static",
+        "@anim/Legs.graph": "static",
+        "@anim/Legs.indices": "static",
+        "@anim/Legs.inputs": "static",
+        "@anim/Legs.mixed": "static",
+        "@anim/Legs.origin": "static",
+        "@anim/Legs.rig": "static",
+        "@anim/Legs.weight": "static",
+        "anim/LegBody": "static",
+        "anim/LegChains": "static"
+      },
+      "constants": {
+        "anim/legs.body": "static",
+        "anim/legs.chains": "static",
+        "anim/legs.graph": "static",
+        "anim/legs.hash": "static",
+        "anim/legs.mixed": "static",
+        "anim/legs.numbers": "static",
+        "anim/legs.rig": "static",
+        "anim/legs.stride": "static",
+        "anim/legs.weight": "static"
+      },
+      "features": {
+        "creatures.leg_solver": "static"
       }
     },
     "limits": {

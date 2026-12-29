@@ -120,6 +120,21 @@
     "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each": [
       "if (auto* cur_dst = static_cast"
     ],
+    "native/services/creatures/leg_frame.h#write_turns": [
+      "inline bool write_turns"
+    ],
+    "native/services/creatures/leg_plan.h#finish": [
+      "inline bool finish(const"
+    ],
+    "native/services/creatures/leg_solver.cpp#arm": [
+      "bool arm() {"
+    ],
+    "native/services/creatures/leg_solver.cpp#on_pose": [
+      "void on_pose(const Commit"
+    ],
+    "native/services/creatures/leg_solver.cpp#sample": [
+      "void sample(const Sample"
+    ],
     "native/services/creatures/motion.cpp#npc_go_to_api": [
       "KilnResult KILN_CALL npc_go_to_api"
     ],
@@ -146,6 +161,9 @@
     ],
     "sigdb/symbols/client.d/foot-lead.json#creatures.foot_lead": [
       "\"creatures.foot_lead"
+    ],
+    "sigdb/symbols/client.d/leg-solver.json#creatures.leg_solver": [
+      "\"creatures.leg_solver"
     ],
     "sigdb/symbols/server.d/anim-time.json#symbols": [
       "\"@anim/NodeFind.head\":"

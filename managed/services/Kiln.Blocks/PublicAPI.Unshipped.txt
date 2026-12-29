@@ -361,6 +361,135 @@
 *REMOVED*[KILNX038]override Kiln.FlightBlock.ToString() -> string!
 *REMOVED*[KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 *REMOVED*[KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+*REMOVED*[KILNX039]Kiln.FeetBlock.Mode.get -> string?
+*REMOVED*[KILNX039]Kiln.FeetBlock.Mode.init -> void
+*REMOVED*[KILNX039]Kiln.FeetBlock.Plans.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegPlanBlock!>?
+*REMOVED*[KILNX039]Kiln.FeetBlock.Plans.init -> void
+*REMOVED*[KILNX039]Kiln.FootLanding
+*REMOVED*[KILNX039]Kiln.FootLanding.BlendWeight.get -> float
+*REMOVED*[KILNX039]Kiln.FootLanding.FootLanding() -> void
+*REMOVED*[KILNX039]Kiln.FootLanding.Height.get -> double?
+*REMOVED*[KILNX039]Kiln.FootLanding.Normal.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX039]Kiln.FootLanding.Point.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX039]Kiln.FootLanding.Settings.get -> Kiln.LegPlanBlock?
+*REMOVED*[KILNX039]Kiln.FootLanding.State.get -> Kiln.FootPlanState
+*REMOVED*[KILNX039]Kiln.FootLanding.SwingPhase.get -> float
+*REMOVED*[KILNX039]Kiln.FootPlanState
+*REMOVED*[KILNX039]Kiln.FootPlanState.Fallback = 0 -> Kiln.FootPlanState
+*REMOVED*[KILNX039]Kiln.FootPlanState.Stance = 1 -> Kiln.FootPlanState
+*REMOVED*[KILNX039]Kiln.FootPlanState.Swing = 2 -> Kiln.FootPlanState
+*REMOVED*[KILNX039]Kiln.LegHingeBlock
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.<Clone>$() -> Kiln.LegHingeBlock!
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.Axis.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.Axis.init -> void
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.Equals(Kiln.LegHingeBlock? other) -> bool
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.FoldWeight.get -> double?
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.FoldWeight.init -> void
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.LegHingeBlock() -> void
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.MaxDegrees.get -> double?
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.MaxDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.MinDegrees.get -> double?
+*REMOVED*[KILNX039]Kiln.LegHingeBlock.MinDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.<Clone>$() -> Kiln.LegPlanBlock!
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.AnkleIndex.get -> int?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.AnkleIndex.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.BlendInSeconds.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.BlendInSeconds.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.BlendOutSeconds.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.BlendOutSeconds.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.ClipFoldSpeedShare.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.ClipFoldSpeedShare.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.CrestLiftTaper.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.CrestLiftTaper.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Equals(Kiln.LegPlanBlock? other) -> bool
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootAlignPhase.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootAlignPhase.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootSlopeWeight.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootSlopeWeight.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootSmoothingPerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.FootSmoothingPerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Hinges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegHingeBlock!>?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Hinges.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LegPlanBlock() -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LockPhase.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.LockPhase.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFoldDeltaDegrees.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFoldDeltaDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxGroundDeltaMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxGroundDeltaMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxReachMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxReachMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MinFoldDegreesPerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MinFoldDegreesPerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MinReachMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.MinReachMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PairGroup.get -> int?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PairGroup.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PlantLock.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.PlantLock.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Side.get -> int?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Side.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Sprawling.get -> bool
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.Sprawling.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceDistalFoldScale.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceDistalFoldScale.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceGroundRatePerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceGroundRatePerSecond.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceReleasePhase.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.StanceReleasePhase.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.SwingArcSmooth.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.SwingArcSmooth.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.get -> double
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.init -> void
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.get -> double?
+*REMOVED*[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.init -> void
+*REMOVED*[KILNX039]override Kiln.LegHingeBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX039]override Kiln.LegHingeBlock.GetHashCode() -> int
+*REMOVED*[KILNX039]override Kiln.LegHingeBlock.ToString() -> string!
+*REMOVED*[KILNX039]override Kiln.LegPlanBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX039]override Kiln.LegPlanBlock.GetHashCode() -> int
+*REMOVED*[KILNX039]override Kiln.LegPlanBlock.ToString() -> string!
+*REMOVED*[KILNX039]static Kiln.CreatureFeet.Landing(Kiln.EntityId creature, int leg) -> Kiln.FootLanding
+*REMOVED*[KILNX039]static Kiln.CreatureFeet.Landings(Kiln.EntityId creature, System.Span<Kiln.FootLanding> destination) -> int
+*REMOVED*[KILNX039]static Kiln.LegHingeBlock.operator !=(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+*REMOVED*[KILNX039]static Kiln.LegHingeBlock.operator ==(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+*REMOVED*[KILNX039]static Kiln.LegPlanBlock.operator !=(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
+*REMOVED*[KILNX039]static Kiln.LegPlanBlock.operator ==(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
 *REMOVED*~[KILNX037]override Kiln.LookRef.Equals(object obj) -> bool
 *REMOVED*~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
 *REMOVED*~[KILNX037]override Kiln.StrandCurve.ToString() -> string
@@ -739,6 +868,10 @@ Kiln.EntitySpeechCapabilities.NativeNpcBubble = 1 -> Kiln.EntitySpeechCapabiliti
 Kiln.EntitySpeechCapabilities.NativeNpcMenu = 2 -> Kiln.EntitySpeechCapabilities
 Kiln.EntitySpeechCapabilities.None = 0 -> Kiln.EntitySpeechCapabilities
 Kiln.EquipBonusRegistry
+Kiln.FeetBlock.Mode.get -> string?
+Kiln.FeetBlock.Mode.init -> void
+Kiln.FeetBlock.Plans.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegPlanBlock!>?
+Kiln.FeetBlock.Plans.init -> void
 Kiln.FlightBlock
 Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
 Kiln.FlightBlock.Acceleration.get -> double?
@@ -754,6 +887,19 @@ Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
 Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
 Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
 Kiln.FlightRolesBlock.Looks.init -> void
+Kiln.FootLanding
+Kiln.FootLanding.BlendWeight.get -> float
+Kiln.FootLanding.FootLanding() -> void
+Kiln.FootLanding.Height.get -> double?
+Kiln.FootLanding.Normal.get -> System.Numerics.Vector3?
+Kiln.FootLanding.Point.get -> Kiln.WorldPosition?
+Kiln.FootLanding.Settings.get -> Kiln.LegPlanBlock?
+Kiln.FootLanding.State.get -> Kiln.FootPlanState
+Kiln.FootLanding.SwingPhase.get -> float
+Kiln.FootPlanState
+Kiln.FootPlanState.Fallback = 0 -> Kiln.FootPlanState
+Kiln.FootPlanState.Stance = 1 -> Kiln.FootPlanState
+Kiln.FootPlanState.Swing = 2 -> Kiln.FootPlanState
 Kiln.FurnitureStorage
 Kiln.FurnitureStorage.<Clone>$() -> Kiln.FurnitureStorage!
 Kiln.FurnitureStorage.Accepts.get -> Kiln.ItemSelector?
@@ -925,6 +1071,106 @@ Kiln.KeyBindingBlock.Context.get -> Kiln.UiKeyContext?
 Kiln.KeyBindingBlock.Context.init -> void
 Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBindingBlock.ContextLabel.init -> void
+Kiln.LegHingeBlock
+Kiln.LegHingeBlock.<Clone>$() -> Kiln.LegHingeBlock!
+Kiln.LegHingeBlock.Axis.get -> System.Numerics.Vector3?
+Kiln.LegHingeBlock.Axis.init -> void
+Kiln.LegHingeBlock.Equals(Kiln.LegHingeBlock? other) -> bool
+Kiln.LegHingeBlock.FoldWeight.get -> double?
+Kiln.LegHingeBlock.FoldWeight.init -> void
+Kiln.LegHingeBlock.LegHingeBlock() -> void
+Kiln.LegHingeBlock.MaxDegrees.get -> double?
+Kiln.LegHingeBlock.MaxDegrees.init -> void
+Kiln.LegHingeBlock.MinDegrees.get -> double?
+Kiln.LegHingeBlock.MinDegrees.init -> void
+Kiln.LegPlanBlock
+Kiln.LegPlanBlock.<Clone>$() -> Kiln.LegPlanBlock!
+Kiln.LegPlanBlock.AnkleIndex.get -> int?
+Kiln.LegPlanBlock.AnkleIndex.init -> void
+Kiln.LegPlanBlock.BlendInSeconds.get -> double
+Kiln.LegPlanBlock.BlendInSeconds.init -> void
+Kiln.LegPlanBlock.BlendOutSeconds.get -> double
+Kiln.LegPlanBlock.BlendOutSeconds.init -> void
+Kiln.LegPlanBlock.ClipFoldSpeedShare.get -> double?
+Kiln.LegPlanBlock.ClipFoldSpeedShare.init -> void
+Kiln.LegPlanBlock.CrestLiftTaper.get -> double?
+Kiln.LegPlanBlock.CrestLiftTaper.init -> void
+Kiln.LegPlanBlock.Equals(Kiln.LegPlanBlock? other) -> bool
+Kiln.LegPlanBlock.FootAlignPhase.get -> double?
+Kiln.LegPlanBlock.FootAlignPhase.init -> void
+Kiln.LegPlanBlock.FootSlopeWeight.get -> double?
+Kiln.LegPlanBlock.FootSlopeWeight.init -> void
+Kiln.LegPlanBlock.FootSmoothingPerSecond.get -> double?
+Kiln.LegPlanBlock.FootSmoothingPerSecond.init -> void
+Kiln.LegPlanBlock.Hinges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegHingeBlock!>?
+Kiln.LegPlanBlock.Hinges.init -> void
+Kiln.LegPlanBlock.LandThresholdMetres.get -> double?
+Kiln.LegPlanBlock.LandThresholdMetres.init -> void
+Kiln.LegPlanBlock.LegPlanBlock() -> void
+Kiln.LegPlanBlock.LevelDeadZoneMetres.get -> double?
+Kiln.LegPlanBlock.LevelDeadZoneMetres.init -> void
+Kiln.LegPlanBlock.LiftThresholdMetres.get -> double?
+Kiln.LegPlanBlock.LiftThresholdMetres.init -> void
+Kiln.LegPlanBlock.LockPhase.get -> double?
+Kiln.LegPlanBlock.LockPhase.init -> void
+Kiln.LegPlanBlock.MaxAimDegreesPerSecond.get -> double
+Kiln.LegPlanBlock.MaxAimDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFoldDeltaDegrees.get -> double?
+Kiln.LegPlanBlock.MaxFoldDeltaDegrees.init -> void
+Kiln.LegPlanBlock.MaxFootDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MaxFootDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFootPitchDegrees.get -> double
+Kiln.LegPlanBlock.MaxFootPitchDegrees.init -> void
+Kiln.LegPlanBlock.MaxFootRollDegrees.get -> double
+Kiln.LegPlanBlock.MaxFootRollDegrees.init -> void
+Kiln.LegPlanBlock.MaxGroundDeltaMetres.get -> double?
+Kiln.LegPlanBlock.MaxGroundDeltaMetres.init -> void
+Kiln.LegPlanBlock.MaxHipSwingDegrees.get -> double
+Kiln.LegPlanBlock.MaxHipSwingDegrees.init -> void
+Kiln.LegPlanBlock.MaxLiftMetres.get -> double?
+Kiln.LegPlanBlock.MaxLiftMetres.init -> void
+Kiln.LegPlanBlock.MaxPlantPullMetres.get -> double?
+Kiln.LegPlanBlock.MaxPlantPullMetres.init -> void
+Kiln.LegPlanBlock.MaxReachMetres.get -> double?
+Kiln.LegPlanBlock.MaxReachMetres.init -> void
+Kiln.LegPlanBlock.MaxStepDownMetres.get -> double?
+Kiln.LegPlanBlock.MaxStepDownMetres.init -> void
+Kiln.LegPlanBlock.MaxStepUpMetres.get -> double?
+Kiln.LegPlanBlock.MaxStepUpMetres.init -> void
+Kiln.LegPlanBlock.MinFoldDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MinFoldDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MinReachMetres.get -> double?
+Kiln.LegPlanBlock.MinReachMetres.init -> void
+Kiln.LegPlanBlock.PairGroup.get -> int?
+Kiln.LegPlanBlock.PairGroup.init -> void
+Kiln.LegPlanBlock.PlanAheadSeconds.get -> double
+Kiln.LegPlanBlock.PlanAheadSeconds.init -> void
+Kiln.LegPlanBlock.PlantLock.get -> double?
+Kiln.LegPlanBlock.PlantLock.init -> void
+Kiln.LegPlanBlock.RayMaxDownMetres.get -> double?
+Kiln.LegPlanBlock.RayMaxDownMetres.init -> void
+Kiln.LegPlanBlock.RayStartAboveMetres.get -> double?
+Kiln.LegPlanBlock.RayStartAboveMetres.init -> void
+Kiln.LegPlanBlock.RestFootHeightMetres.get -> double?
+Kiln.LegPlanBlock.RestFootHeightMetres.init -> void
+Kiln.LegPlanBlock.Side.get -> int?
+Kiln.LegPlanBlock.Side.init -> void
+Kiln.LegPlanBlock.Sprawling.get -> bool
+Kiln.LegPlanBlock.Sprawling.init -> void
+Kiln.LegPlanBlock.StanceDistalFoldScale.get -> double
+Kiln.LegPlanBlock.StanceDistalFoldScale.init -> void
+Kiln.LegPlanBlock.StanceGroundRatePerSecond.get -> double?
+Kiln.LegPlanBlock.StanceGroundRatePerSecond.init -> void
+Kiln.LegPlanBlock.StanceReleasePhase.get -> double?
+Kiln.LegPlanBlock.StanceReleasePhase.init -> void
+Kiln.LegPlanBlock.SwingArcSmooth.get -> double?
+Kiln.LegPlanBlock.SwingArcSmooth.init -> void
+Kiln.LegPlanBlock.SwingHeightMetres.get -> double
+Kiln.LegPlanBlock.SwingHeightMetres.init -> void
+Kiln.LegPlanBlock.TargetSmoothingPerSecond.get -> double?
+Kiln.LegPlanBlock.TargetSmoothingPerSecond.init -> void
 Kiln.LookRef
 Kiln.LookRef.Deconstruct(out string! Value) -> void
 Kiln.LookRef.Equals(Kiln.LookRef other) -> bool
@@ -1378,6 +1624,12 @@ override Kiln.JobTask.<Clone>$() -> Kiln.JobTask!
 override Kiln.JobTask.Equals(object? obj) -> bool
 override Kiln.JobTask.GetHashCode() -> int
 override Kiln.JobTask.ToString() -> string!
+override Kiln.LegHingeBlock.Equals(object? obj) -> bool
+override Kiln.LegHingeBlock.GetHashCode() -> int
+override Kiln.LegHingeBlock.ToString() -> string!
+override Kiln.LegPlanBlock.Equals(object? obj) -> bool
+override Kiln.LegPlanBlock.GetHashCode() -> int
+override Kiln.LegPlanBlock.ToString() -> string!
 override Kiln.LookRef.GetHashCode() -> int
 override Kiln.LookRef.ToString() -> string!
 override Kiln.PlacedText.Equals(object? obj) -> bool
@@ -1477,6 +1729,8 @@ static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
 static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!
 static Kiln.Containers.SetAreaDeposit(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
 static Kiln.Containers.SetCraftingStock(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
+static Kiln.CreatureFeet.Landing(Kiln.EntityId creature, int leg) -> Kiln.FootLanding
+static Kiln.CreatureFeet.Landings(Kiln.EntityId creature, System.Span<Kiln.FootLanding> destination) -> int
 static Kiln.DecalBlock.operator !=(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
 static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
 static Kiln.EquipBonusRegistry.AddBonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double amount) -> void
@@ -1515,6 +1769,10 @@ static Kiln.GuidePageBlock.operator !=(Kiln.GuidePageBlock? left, Kiln.GuidePage
 static Kiln.GuidePageBlock.operator ==(Kiln.GuidePageBlock? left, Kiln.GuidePageBlock? right) -> bool
 static Kiln.JobTask.operator !=(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
 static Kiln.JobTask.operator ==(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
+static Kiln.LegHingeBlock.operator !=(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+static Kiln.LegHingeBlock.operator ==(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+static Kiln.LegPlanBlock.operator !=(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
+static Kiln.LegPlanBlock.operator ==(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
 static Kiln.LookRef.implicit operator Kiln.LookRef(Kiln.BlockHandle! handle) -> Kiln.LookRef
 static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
 static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool

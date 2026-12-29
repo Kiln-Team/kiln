@@ -328,6 +328,10 @@
           "members": 1
         },
         {
+          "name": "creatures.leg_solver",
+          "members": 2
+        },
+        {
           "name": "items.inventory_kinds",
           "members": 1
         },
@@ -2459,7 +2463,7 @@
         },
         {
           "name": "ui.character_editor.native",
-          "members": 1
+          "members": 2
         },
         {
           "name": "ui.character_editor.preview",

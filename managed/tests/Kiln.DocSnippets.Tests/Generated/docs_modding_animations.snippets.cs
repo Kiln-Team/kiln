@@ -48,7 +48,42 @@ public static float? FirstTarget(EntityId creature)
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 727 "docs/kiln/modding/animations.md"
+    public sealed partial class Snippet : Mod
+    {
+#line 724 "docs/kiln/modding/animations.md"
+public static FeetBlock PlannedLeg() => new()
+{
+    Mode = "planned", Legs = [["base", "knee", "tip"]],
+    Plans = new Dictionary<string, LegPlanBlock>
+    {
+        ["tip"] = new()
+        {
+            Hinges = new Dictionary<string, LegHingeBlock>
+            {
+                ["knee"] = new() { Axis = -System.Numerics.Vector3.UnitX, MinDegrees = -110, MaxDegrees = 0 },
+            },
+            PlanAheadSeconds = 0.6,
+            LiftThresholdMetres = 0.018, LandThresholdMetres = 0.01,
+            RayStartAboveMetres = 1.8, RayMaxDownMetres = 4.2,
+        },
+    },
+};
+
+private readonly FootLanding[] _legs = new FootLanding[8];
+
+[ClientOnly]
+public int ReadLandings(EntityId creature)
+{
+    if (!Capabilities.Is("creatures.leg_solver")) return 0;
+    return CreatureFeet.Landings(creature, _legs);
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_animations_4
+{
+#line 891 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -92,9 +127,9 @@ public sealed class Leaning : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_4
+namespace DocSnippets.docs_modding_animations_5
 {
-#line 802 "docs/kiln/modding/animations.md"
+#line 966 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -171,9 +206,9 @@ public sealed class Watching : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_5
+namespace DocSnippets.docs_modding_animations_6
 {
-#line 893 "docs/kiln/modding/animations.md"
+#line 1057 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -182,9 +217,9 @@ public static class Beats
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_6
+namespace DocSnippets.docs_modding_animations_7
 {
-#line 922 "docs/kiln/modding/animations.md"
+#line 1086 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -205,9 +240,9 @@ public static class Shivers
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_7
+namespace DocSnippets.docs_modding_animations_8
 {
-#line 967 "docs/kiln/modding/animations.md"
+#line 1131 "docs/kiln/modding/animations.md"
 public sealed class Paddling : Mod
 {
     // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
@@ -237,11 +272,11 @@ public sealed class Paddling : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_8
+namespace DocSnippets.docs_modding_animations_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 1081 "docs/kiln/modding/animations.md"
+#line 1245 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -262,9 +297,9 @@ public AnimationLease? Throw(EntityId creature)
     }
 }
 
-namespace DocSnippets.docs_modding_animations_9
+namespace DocSnippets.docs_modding_animations_10
 {
-#line 1331 "docs/kiln/modding/animations.md"
+#line 1495 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
@@ -290,11 +325,11 @@ public sealed class VillagerMovesMod : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_10
+namespace DocSnippets.docs_modding_animations_11
 {
     public sealed partial class Snippet : Mod
     {
-#line 1594 "docs/kiln/modding/animations.md"
+#line 1758 "docs/kiln/modding/animations.md"
 [Command("bodies", Description = "Room for animated bodies on this server")]
 public void Bodies(CommandContext ctx)
 {

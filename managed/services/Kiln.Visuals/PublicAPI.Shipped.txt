@@ -344,6 +344,10 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.CharacterEditorCamera.Eyes = 3 -> Kiln.CharacterEditorCamera
 [KILNX037]Kiln.CharacterEditorCamera.FullBody = 1 -> Kiln.CharacterEditorCamera
 [KILNX037]Kiln.CharacterEditorCamera.Head = 2 -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorDraftResetEvent
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.Mode.get -> Kiln.CharacterEditorMode
 [KILNX037]Kiln.CharacterEditorFinishedEvent
 [KILNX037]Kiln.CharacterEditorFinishedEvent.Applied.get -> bool
 [KILNX037]Kiln.CharacterEditorFinishedEvent.Character.get -> Kiln.CharacterKey
@@ -593,10 +597,21 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorTab.Modes.init -> void
 [KILNX037]Kiln.EditorTab.Order.get -> int
 [KILNX037]Kiln.EditorTab.Order.init -> void
+[KILNX037]Kiln.EditorTab.Place.get -> Kiln.EditorTabPlace?
+[KILNX037]Kiln.EditorTab.Place.init -> void
 [KILNX037]Kiln.EditorTab.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>!
 [KILNX037]Kiln.EditorTab.Rows.init -> void
 [KILNX037]Kiln.EditorTab.Title.get -> string!
 [KILNX037]Kiln.EditorTab.Title.init -> void
+[KILNX037]Kiln.EditorTabPlace
+[KILNX037]Kiln.EditorTabPlace.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
+[KILNX037]Kiln.EditorTabRef
+[KILNX037]Kiln.EditorTabRef.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTabRef.Equals(Kiln.EditorTabRef? other) -> bool
+[KILNX037]Kiln.EditorTabRef.GameTab.get -> Kiln.CharacterEditorTabIcon?
+[KILNX037]Kiln.EditorTabRef.ModId.get -> string?
+[KILNX037]Kiln.EditorTabRef.TabId.get -> string?
 [KILNX037]Kiln.EditorTile
 [KILNX037]Kiln.EditorTile.<Clone>$() -> Kiln.EditorTile!
 [KILNX037]Kiln.EditorTile.Color.get -> Kiln.Color?
@@ -862,6 +877,12 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.EditorTab.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorTab.GetHashCode() -> int
 [KILNX037]override Kiln.EditorTab.ToString() -> string!
+[KILNX037]override Kiln.EditorTabPlace.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTabPlace.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTabPlace.ToString() -> string!
+[KILNX037]override Kiln.EditorTabRef.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTabRef.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTabRef.ToString() -> string!
 [KILNX037]override Kiln.EditorTile.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorTile.GetHashCode() -> int
 [KILNX037]override Kiln.EditorTile.ToString() -> string!
@@ -985,6 +1006,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
 [KILNX037]static Kiln.CharacterEditor.Available.get -> bool
 [KILNX037]static Kiln.CharacterEditor.ClearPreview() -> void
+[KILNX037]static Kiln.CharacterEditor.ClearTabOrder() -> void
 [KILNX037]static Kiln.CharacterEditor.ClearTabs() -> void
 [KILNX037]static Kiln.CharacterEditor.CurrentCharacter.get -> Kiln.CharacterKey
 [KILNX037]static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
@@ -1005,6 +1027,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.VisualOverride entry) -> void
 [KILNX037]static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
 [KILNX037]static Kiln.CharacterEditor.SetTab(Kiln.EditorTab! tab) -> System.IDisposable!
+[KILNX037]static Kiln.CharacterEditor.SetTabOrder(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! order, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> System.IDisposable!
+[KILNX037]static Kiln.CharacterEditor.TabOrder.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 [KILNX037]static Kiln.CharacterLook.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.CharacterLook!
 [KILNX037]static Kiln.CharacterLook.FromHex(string! hex) -> Kiln.CharacterLook!
 [KILNX037]static Kiln.CharacterLook.FromPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!
@@ -1033,6 +1057,25 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.EditorSwatchesRow.operator ==(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
 [KILNX037]static Kiln.EditorTab.operator !=(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
 [KILNX037]static Kiln.EditorTab.operator ==(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+[KILNX037]static Kiln.EditorTabPlace.After(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Before(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.First.get -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Last.get -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.operator !=(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+[KILNX037]static Kiln.EditorTabPlace.operator ==(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+[KILNX037]static Kiln.EditorTabRef.Beard.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.BeardColor.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Body.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.EyeBrows.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Eyes.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Hair.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.HairColor.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Mod(string! modId, string! tabId) -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Name.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Skin.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Voice.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.operator !=(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+[KILNX037]static Kiln.EditorTabRef.operator ==(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
 [KILNX037]static Kiln.EditorTile.operator !=(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
 [KILNX037]static Kiln.EditorTile.operator ==(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
 [KILNX037]static Kiln.EditorTilesRow.operator !=(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
