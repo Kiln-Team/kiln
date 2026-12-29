@@ -20,12 +20,17 @@
       "with": [
         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
+    },
+    "queries.client_ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "Client 27093864: feet ray call chain, try-reader, filter, hit layout and capacity check in client_ray_sigdb_test.py. Live behavior pending."
     }
   },
   "declared": {
-    "symbols": 2085,
-    "constants": 2187,
-    "features": 452
+    "symbols": 2091,
+    "constants": 2190,
+    "features": 453
   },
   "features": {
     "abilities.attributes": true,
@@ -270,6 +275,7 @@
     "players.skill_knowledge": true,
     "players.skills": true,
     "players.xp_gained": true,
+    "queries.client_ray": true,
     "queries.path": true,
     "queries.playable_bounds": true,
     "queries.shroud": true,
@@ -1103,6 +1109,8 @@
     "preview/VulkanBackendInit": "0xfe7560",
     "preview/VulkanBackendVtable": "0x1e033a0",
     "preview/VulkanCreateTexture": "0x1009a30",
+    "queries/ClientRayCast": "0x3c1d0",
+    "queries/ClientRayFilter": "0x9b6e40",
     "queries/CreatePathQuery": "0x9661b0",
     "queries/DestroyPathQuery": "0x966ac0",
     "queries/FogSample": "0x1251130",
@@ -2868,7 +2876,10 @@
     "queries/query.target": "0x1c",
     "queries/query.target_search_v": "0xfc",
     "queries/query.target_type": "0x36",
+    "queries/ray.lock": "0x1c",
     "queries/ray.min_length_bits": "0x1e3ce508",
+    "queries/ray.physics": "0x1a0",
+    "queries/ray.scene": "0x10",
     "queries/ray_grid.horizontal_count": "0x14",
     "queries/ray_grid.origin": "0x70",
     "queries/ray_grid.shift": "0x10",
@@ -10442,6 +10453,27 @@
       },
       "features": {
         "ui.world_faces.depth": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     }
   }

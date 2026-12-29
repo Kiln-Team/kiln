@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.61",
+      "version": "0.1.62",
       "since": "0.1.0",
       "history": [
         {
@@ -9140,6 +9140,9 @@
         },
         {
           "version": "0.1.61"
+        },
+        {
+          "version": "0.1.62"
         }
       ],
       "fields": {
@@ -27520,6 +27523,53 @@
             "budget:opaquePtr@r9"
           ],
           "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "queries.clientRayFilter": {
+          "id": 1337,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayFilter",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "filter:opaquePtr@rcx",
+            "flags:u8@rdx",
+            "mask:u32@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "queries.clientRayCast": {
+          "id": 1338,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayCast",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "buffer:opaquePtr@rcx",
+            "scene:opaquePtr@rdx",
+            "segment:constOpaquePtr@r8",
+            "filter:constOpaquePtr@r9",
+            "exclude:entityId@stack0",
+            "second:entityId@stack1"
+          ],
+          "returns": "u64",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

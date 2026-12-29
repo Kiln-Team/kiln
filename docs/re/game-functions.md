@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.61, stable
+- Version: 0.1.62, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -704,6 +704,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 | `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
+| `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
+| `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
 
 ## Signatures and taps
 
@@ -8301,4 +8303,24 @@ Loads up to *budget baked placements of a server SceneChunk from its SceneEntity
 - Stability: internal; capability: `build.prop_reset_keep`
 - Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
 - Returns: `u8`
+
+### `queries.clientRayFilter`
+
+Builds the World and Solid ray filter in caller storage.
+
+- Stable id: `0x00360539`
+- Symbol: `queries/ClientRayFilter` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: filter: opaquePtr (rcx), flags: u8 (rdx), mask: u32 (r8)
+- Returns: `void`
+
+### `queries.clientRayCast`
+
+Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.
+
+- Stable id: `0x0036053a`
+- Symbol: `queries/ClientRayCast` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
+- Returns: `u64`
 

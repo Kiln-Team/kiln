@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.61",
+  "version": "0.1.62",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26584,6 +26584,87 @@
       ],
       "returns": "u8",
       "notes": "Before-hook runs only at cursor 0 when Kiln has removed-prop records for this chunk: verifies each record's template GUID and position against sceneAsset and sets its destroyed bit before any placement spawns (deferring by one step with a zero budget on first load after boot so the game allocates the bitset first)."
+    },
+    {
+      "id": "queries.clientRayFilter",
+      "displayName": "Client Ray Filter",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayFilter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Builds the World and Solid ray filter in caller storage.",
+      "params": [
+        {
+          "name": "filter",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "flags",
+          "type": "u8",
+          "reg": "rdx"
+        },
+        {
+          "name": "mask",
+          "type": "u32",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
+    },
+    {
+      "id": "queries.clientRayCast",
+      "displayName": "Client Ray Cast",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayCast",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.",
+      "params": [
+        {
+          "name": "buffer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "segment",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "filter",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "exclude",
+          "type": "entityId",
+          "reg": "stack0"
+        },
+        {
+          "name": "second",
+          "type": "entityId",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u64",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
     }
   ]
 }

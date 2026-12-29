@@ -42,6 +42,11 @@
       "date": "2026-12-19",
       "evidence": "DialogWindow, its NPC-layer call site and the game's leave, SayLine's entry copy and the end-action reads measured on this exe, every address derived from the code (the same derivation gives 26430625's row): test_npcdialog_close.py passes with its 27410447 row. UI queue +0x34320, voice event kind 0x59, saved flag in r15. No client run."
     },
+    "queries.client_ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "Client 27410447: feet ray call chain, try-reader, filter, hit layout and capacity check in client_ray_sigdb_test.py. Live behavior pending."
+    },
     "queries.collider_residency": {
       "level": "static",
       "date": "2026-12-15",
@@ -94,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 2860,
-    "constants": 3096,
-    "features": 596
+    "symbols": 2866,
+    "constants": 3099,
+    "features": 597
   },
   "features": {
     "abilities.attributes": true,
@@ -408,6 +413,7 @@
     "players.skill_knowledge": true,
     "players.skills": true,
     "players.xp_gained": true,
+    "queries.client_ray": true,
     "queries.collider_residency": true,
     "queries.collider_volume": true,
     "queries.path": true,
@@ -1553,6 +1559,8 @@
     "preview/VulkanBackendInit": "0xfe7960",
     "preview/VulkanBackendVtable": "0x1e04840",
     "preview/VulkanCreateTexture": "0x100a020",
+    "queries/ClientRayCast": "0x3c1d0",
+    "queries/ClientRayFilter": "0x9b7270",
     "queries/ColliderVolume": "0x9ac270",
     "queries/CreatePathQuery": "0x9665e0",
     "queries/DestroyPathQuery": "0x966ef0",
@@ -4064,7 +4072,10 @@
     "queries/query.target": "0x1c",
     "queries/query.target_search_v": "0xfc",
     "queries/query.target_type": "0x36",
+    "queries/ray.lock": "0x1c",
     "queries/ray.min_length_bits": "0x1e3ce508",
+    "queries/ray.physics": "0x1a0",
+    "queries/ray.scene": "0x10",
     "queries/ray_grid.horizontal_count": "0x14",
     "queries/ray_grid.origin": "0x70",
     "queries/ray_grid.shift": "0x10",
@@ -14251,6 +14262,27 @@
       },
       "features": {
         "world.relevance_range": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     }
   }
