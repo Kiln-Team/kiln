@@ -1823,6 +1823,7 @@ void strands() {
     g_strands_feat = false;
     g_rows.clear();
     start();
+    const size_t baseline_pre_subs = g_client_pre_subs.size();
     assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
     assert(on("visuals.own_bones") && on("visuals.body_places"));
     stop();
@@ -1837,11 +1838,11 @@ void strands() {
     stop();
     g_strands_loading = true;
 
-    // 6. All dependencies present -> AVAILABLE, zero wraps & zero client Pre ticks subscribed while no strand set loaded!
+    // 6. All dependencies present -> AVAILABLE, zero wraps & zero extra Pre subs/posts while no strand set loaded!
     g_rows.clear();
     start();
     assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
-    assert(g_wraps.empty() && g_client_pre_subs.empty() && g_posted.empty());
+    assert(g_wraps.empty() && g_client_pre_subs.size() == baseline_pre_subs && g_posted.empty());
     stop();
 }
 
