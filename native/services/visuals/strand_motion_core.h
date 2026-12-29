@@ -379,7 +379,8 @@ public:
         };
         if (!file.has_strands) return refuse("the bone set has no KST1 strand block");
         if (file.solver_version != kst::kSolverVersion) return refuse("the strand solver version is not supported");
-        if (set.own() != file.set.own() || set.parents != file.set.parents)
+        if (set.number != file.set.number || set.skeleton != file.set.skeleton ||
+            set.own() != file.set.own() || set.parents != file.set.parents)
             return refuse("the bone set does not match the parsed KST1 file");
 
         detail::FileBodyView view{};
