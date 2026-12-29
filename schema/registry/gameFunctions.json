@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.59",
+  "version": "0.1.60",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26511,6 +26511,39 @@
       ],
       "returns": "u8",
       "notes": "Before/After hooks temporarily substitute the base-box array's {data, count} for this single call only when a Kiln kept chunk overlaps chunkId, and unconditionally restore it in After."
+    },
+    {
+      "id": "build.voxelWorldReset",
+      "displayName": "Reset Voxel World Box",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelWorldReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.voxel_reset_keep",
+      "doc": "Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fog) except those overlapping the exclude-box span (native/services/build/voxel_reset.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "box",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "excludeBoxes",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Before-hook matches the SceneChunk reset return address (leaving Fog and world-load callers untouched) and swaps excludeBoxes to a thread-local span containing the game's boxes plus Kiln's merged kept 16 m chunks overlapping the resetting scene."
     }
   ]
 }

@@ -4135,6 +4135,12 @@ inline constexpr KilnSigArg kParams_Build_WaterReloadChunk[] = {
     {{"chunkId", 7}, KILN_SIG_U32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Build_VoxelWorldReset[] = {
+    {{"voxelWorld", 10}, KILN_SIG_PTR, 8u},
+    {{"box", 3}, KILN_SIG_PTR, 8u},
+    {{"excludeBoxes", 12}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4824,6 +4830,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.breezeDirection", "Breeze Direction", "models/BreezeDirection", "visuals.line_wind", 0x00360534u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"build.waterSceneReset", "Reset Water Scene", "build/WaterSceneReset", "build.water_reset_keep", 0x00360535u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"build.waterReloadChunk", "Reload Static Water Chunk", "build/WaterReloadChunk", "build.water_reset_keep", 0x00360536u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"build.voxelWorldReset", "Reset Voxel World Box", "build/VoxelWorldReset", "build.voxel_reset_keep", 0x00360537u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5517,6 +5524,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Visuals_BreezeDirection, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Build_WaterSceneReset, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Build_WaterReloadChunk, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Build_VoxelWorldReset, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

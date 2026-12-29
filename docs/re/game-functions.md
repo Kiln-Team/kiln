@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.59, stable
+- Version: 0.1.60, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -702,6 +702,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
 | `build.waterSceneReset` | Reset Water Scene | both | any | internal | before | `build.water_reset_keep` | `build/WaterSceneReset` | - |
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
+| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 
 ## Signatures and taps
 
@@ -8279,4 +8280,14 @@ Reloads one 8 m water chunk from a scene's baked static WaterChunkResource after
 - Stability: internal; capability: `build.water_reset_keep`
 - Parameters: simulation: opaquePtr (rcx), span1: constOpaquePtr (rdx), span2: constOpaquePtr (r8), span3: constOpaquePtr (r9), span4: constOpaquePtr (stack0), chunkId: u32 (stack1)
 - Returns: `u8`
+
+### `build.voxelWorldReset`
+
+Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fog) except those overlapping the exclude-box span (native/services/build/voxel_reset.cpp).
+
+- Stable id: `0x00360537`
+- Symbol: `build/VoxelWorldReset` (both, any, win64)
+- Stability: internal; capability: `build.voxel_reset_keep`
+- Parameters: voxelWorld: opaquePtr (rcx), box: constOpaquePtr (rdx), excludeBoxes: constOpaquePtr (r8)
+- Returns: `void`
 

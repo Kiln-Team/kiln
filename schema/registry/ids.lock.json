@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.59",
+      "version": "0.1.60",
       "since": "0.1.0",
       "history": [
         {
@@ -9134,6 +9134,9 @@
         },
         {
           "version": "0.1.59"
+        },
+        {
+          "version": "0.1.60"
         }
       ],
       "fields": {
@@ -27469,6 +27472,28 @@
           "returns": "u8",
           "returnSize": 0,
           "stackArgs": 2,
+          "tapMasks": []
+        },
+        "build.voxelWorldReset": {
+          "id": 1335,
+          "since": "0.1.60",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelWorldReset",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx",
+            "box:constOpaquePtr@rdx",
+            "excludeBoxes:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
           "tapMasks": []
         }
       },

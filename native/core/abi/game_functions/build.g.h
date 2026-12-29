@@ -2749,6 +2749,93 @@ inline CallResult<uint8_t> invoke_for_test(void* simulation, const void* span1, 
 
 }  // namespace build::waterReloadChunk
 
+namespace build::voxelWorldReset {
+
+inline constexpr const char* kId = "build.voxelWorldReset";
+inline constexpr uint32_t kStableId = 0x00360537u;
+inline constexpr const char* kSymbol = "build/VoxelWorldReset";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
+inline constexpr uint32_t kModes = KILN_GF_MODE_BEFORE;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const voxelWorld;
+    const void* const box;
+    const void* const excludeBoxes;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : voxelWorld(detail::read_arg<void*, 0>(kiln_call_->frame)), box(detail::read_arg<const void*, 1>(kiln_call_->frame)), excludeBoxes(detail::read_arg<const void*, 2>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+struct BeforeEvent {
+    void* voxelWorld;
+    const void* box;
+    const void* excludeBoxes;
+    uintptr_t caller() const noexcept { return call_->caller; }
+    bool cancelled() const noexcept { return (call_->flags & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit BeforeEvent(KilnGameFuncCall* kiln_call_) noexcept
+        : voxelWorld(detail::read_arg<void*, 0>(kiln_call_->frame)), box(detail::read_arg<const void*, 1>(kiln_call_->frame)), excludeBoxes(detail::read_arg<const void*, 2>(kiln_call_->frame)), call_(kiln_call_), orig_voxelWorld_(voxelWorld), orig_box_(box), orig_excludeBoxes_(excludeBoxes) {}
+    void flush_() const noexcept {
+        if (detail::value_changed(voxelWorld, orig_voxelWorld_)) detail::write_arg<0>(call_->frame, voxelWorld);
+        if (detail::value_changed(box, orig_box_)) detail::write_arg<1>(call_->frame, box);
+        if (detail::value_changed(excludeBoxes, orig_excludeBoxes_)) detail::write_arg<2>(call_->frame, excludeBoxes);
+    }
+
+private:
+    KilnGameFuncCall* call_;
+    void* orig_voxelWorld_;
+    const void* orig_box_;
+    const void* orig_excludeBoxes_;
+};
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<BeforeEvent, false, true>(api, owner, kStableId, KILN_GF_PHASE_BEFORE, priority, flags, detail::resolve_label(label, kId, 21u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return before(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<BeforeEvent, false, true, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_BEFORE, priority, flags, detail::resolve_label(label, kId, 21u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return before<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*, const void*, const void*>{}, std::index_sequence<0, 1, 2>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* voxelWorld, const void* box, const void* excludeBoxes, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2>{}, voxelWorld, box, excludeBoxes);
+}
+inline CallResult<void> invoke_for_test(void* voxelWorld, const void* box, const void* excludeBoxes, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), voxelWorld, box, excludeBoxes, kiln_caller_);
+}
+
+}  // namespace build::voxelWorldReset
+
 }  // namespace kiln::gate::functions
 
 #endif /* KILN_GAME_FUNCTIONS_AREA_BUILD_G_H */

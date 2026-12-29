@@ -754,6 +754,60 @@
           "pattern": "66 41 0F 6E 88 {build/water.sim_origin_z:d32} F3 0F 59 C2 0F 5B"
         }
       ]
+    },
+    "build/RetVoxelWorldResetScene": {
+      "comment": "Return address of SceneChunkReset's (S:0x68dd20 / C:0x9f4c10 on 27410843 / 27410447) call to build/VoxelWorldReset for the Solid VoxelWorld, right before it queues build/WaterSceneResetRequest. Captures build/VoxelWorldReset directly from that call site (avoiding client's unrelated 42-byte wrapper at another offset) and lets kiln.build's Before-hook intercept only SceneChunkReset while leaving the Fog callers and world-load caller untouched (docs/re/build.md).",
+      "find": [
+        {
+          "pattern": "F3 0F 11 44 24 20 F3 0F 11 5C 24 30 F3 0F 11 4C 24 28 F3 0F 11 54 24 38 E8 {build/VoxelWorldReset:rel32} 49 8B 8E ?? ?? ?? ?? 48 8B D3 E8 ?? ?? ?? ?? 45 33 C0 48 8D 4D C0",
+          "offset": 29
+        }
+      ]
+    },
+    "@build/VoxelWorldReset.body": {
+      "comment": "Verifies build/VoxelWorldReset's 42-byte wrapper shape: reads [rcx + build/world.store], copies Span<AABB32>{data, count} from [r8] and [r8+8] to a stack span (never retaining r8 or r8->data after return), and calls build/VoxelStoreReset; also votes for build/world.store (0x1220) and proves a 14-byte detour-safe prologue.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelWorldReset",
+            "size": 48
+          },
+          "pattern": "48 83 EC 38 49 8B 00 48 8B 89 {build/world.store:d32} 48 89 44 24 20 49 8B 40 08 4C 8D 44 24 20 48 89 44 24 28 E8 {build/VoxelStoreReset:rel32} 48 83 C4 38 C3"
+        }
+      ]
+    },
+    "@build/VoxelStoreReset.span": {
+      "comment": "Proves build/VoxelStoreReset iterates its Span<AABB32> exclude_boxes strictly by (data, u64 count) with stride 0x20 in both its per-16m-chunk loop and its per-4m-block loop, with no fixed stack array or 255-entry cap. If a game update introduces a fixed-size cap on exclude_boxes, this probe fails and build.voxel_reset_keep turns off cleanly.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "49 8B 7C 24 08 40 32 ED 33 C9 48 85 FF 0F 84 ?? ?? 00 00 49 8B 04 24 48 83 C0 04"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "40 0F B6 ED 41 0F 43 E9 48 FF C1 48 83 C0 20 48 3B CF 72 82"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "40 84 ED 74 ?? 33 C9 48 85 FF 74 ?? 49 8B 04 24"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "0F 2F 68 08 73 70 48 FF C1 48 83 C0 20 48 3B CF 72 C4"
+        }
+      ]
     }
   },
   "constants": {
@@ -1169,6 +1223,18 @@
         "build/water.base_boxes_count",
         "build/water.reset_box_limit",
         "build/water.reload_box_limit"
+      ]
+    },
+    "build.voxel_reset_keep": {
+      "symbols": [
+        "build/VoxelWorldReset",
+        "build/RetVoxelWorldResetScene",
+        "@build/VoxelWorldReset.body",
+        "build/VoxelStoreReset",
+        "@build/VoxelStoreReset.span"
+      ],
+      "constants": [
+        "build/world.store"
       ]
     },
     "build.water_store_dynamic": {
