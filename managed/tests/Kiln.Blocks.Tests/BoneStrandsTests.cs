@@ -808,6 +808,23 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.False(BoneCatalog.FigureStrands);
     }
 
+    [Fact]
+    public void A_mod_with_only_cook_json_loaded_again_between_ticks_gets_its_new_files()
+    {
+        Compiler.BonesDrawnHere = () => true;
+        Cook("mane", CookedLock($"{ModId}:mane", replaces: Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")));
+        Cook("old", CookedLock($"{ModId}:old"));
+        BlocksStartup.BeforeReady();
+        Assert.Equal(1, BoneCatalog.FindSet($"{ModId}:mane")!.StrandModels);
+        File.Delete(Path.Combine(_dir, "assets", "cooked", "old.kbones"));
+        Cook("mane", CookedLock($"{ModId}:mane"));
+        ModsBackend.Current = new Folder(new ModEntry(ModId, ModId, "1.0", _dir, ModSide.Server, ModState.Loaded,
+            null, [], 0, new ModInfo(ModId, ModId, "1.0", _dir)));
+        BlocksStartup.BeforeReady();
+        Assert.Null(BoneCatalog.FindSet($"{ModId}:old"));
+        Assert.Equal(0, BoneCatalog.FindSet($"{ModId}:mane")!.StrandModels);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

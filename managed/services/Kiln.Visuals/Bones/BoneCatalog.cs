@@ -164,6 +164,20 @@ internal static class BoneCatalog
         }
     }
 
+    // A reload can finish between two data passes. A block of the new load may already have replaced this entry.
+    internal static void ForgetCooked(BoneSetEntry set)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(SetsByName.GetValueOrDefault(set.Full), set)) return;
+            SetsByName.Remove(set.Full);
+            SetNumbers.Remove(set.Number);
+            _version++;
+            _figureStrands = SetsByName.Values.Any(CookedStrands);
+        }
+        BoneRuntime.OnForgot([], [set.Number]);
+    }
+
     internal static void Register(BoneClipEntry e)
     {
         lock (Gate)
