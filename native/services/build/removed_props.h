@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -75,10 +76,8 @@ inline constexpr size_t kDiskEntrySize = 36u;
 inline constexpr size_t kTrailerSize = 4u;
 // Room for large forest-clearing builds (~4.5 MiB on disk at cap) while keeping files and RAM strictly bounded.
 inline constexpr uint32_t kMaxRemovedProps = 131072u;
-// 1/65536 m fixed-point scale (matches SceneEntityChunkSpawnEntry compressed transform; 0.25 m = 16384 units).
+// SceneChunkLoadStep shifts these positions into 32.32 exactly. KilnVec3 uses doubles.
 inline constexpr double kFixedScale = 65536.0;
-// kiln-game-value: not a game value: Kiln's 0.25 m position verification tolerance in 1/65536 m fixed-point units
-inline constexpr int64_t kPosToleranceFixed = 16384;
 
 inline constexpr bool is_scene_entity(uint32_t entity) noexcept { return (entity & kSceneEntityBit) != 0u; }
 inline constexpr uint32_t scene_cell(uint32_t entity) noexcept { return (entity >> kCellShift) & kCellMask; }
@@ -101,12 +100,8 @@ inline bool pos_to_fixed(double metres, int32_t& out) noexcept {
 
 inline double fixed_to_m(int32_t fixed) noexcept { return static_cast<double>(fixed) / kFixedScale; }
 
-inline bool pos_matches(const int32_t a[3], const int32_t b[3], int64_t tol = kPosToleranceFixed) noexcept {
-    for (int k = 0; k < 3; ++k) {
-        const int64_t d = static_cast<int64_t>(a[k]) - static_cast<int64_t>(b[k]);
-        if (d < -tol || d > tol) return false;
-    }
-    return true;
+inline bool pos_matches(const int32_t a[3], const int32_t b[3]) noexcept {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
 struct Entry {
@@ -498,9 +493,10 @@ struct ChunkLayout {
     int64_t asset_entities_count = -1;
 
     bool valid() const noexcept {
-        auto ok = [](int64_t v) { return v >= 0 && v < 0x1000; };
-        return ok(cell) && ok(destroyed_bits) && ok(destroyed_bits_count) && ok(destroyed_set) && ok(destroyed_ver) &&
-               ok(cursor) && ok(asset_entities) && ok(asset_entities_count);
+        // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields. Only the audited layout may receive writes.
+        return cell == 0x30 && destroyed_bits == 0x38 && destroyed_bits_count == 0x40 &&
+               destroyed_set == 0x50 && destroyed_ver == 0x54 && cursor == 0x8c &&
+               asset_entities == 0x18 && asset_entities_count == 0x1c;
     }
 };
 
@@ -528,7 +524,7 @@ inline void decode_spawn_entry(const uint8_t raw[kSpawnEntrySize], uint16_t& tpl
 }
 
 // Verify every candidate entry in `entries` against `sceneAsset` (index bounds, exact 16-byte template GUID, and
-// position within kPosToleranceFixed = 0.25 m) and set matching clear bits in `sceneChunk`'s destroyed bitset.
+// exact fixed-point position) and set matching clear bits in `sceneChunk`'s destroyed bitset.
 // Two-phase: all reads and verifications complete before any write touches `sceneChunk`, so a fault in `sceneAsset`
 // leaves `sceneChunk` completely unmodified.
 template <class ReadFn, class WriteFn>
@@ -537,7 +533,10 @@ ApplyStatus apply_to_chunk(uintptr_t chunk_addr, uintptr_t asset_addr, const Chu
                            ApplyStats& stats, uint32_t* out_entities_count = nullptr) {
     stats = {};
     if (out_entities_count) *out_entities_count = 0;
-    if (!chunk_addr || !asset_addr || !layout.valid()) return ApplyStatus::Faulted;
+    // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields, sizes of SceneChunk and SceneEntityChunkResource.
+    constexpr size_t chunk_size = 0xb0, header_size = 0x8c;
+    if (!chunk_addr || !asset_addr || !layout.valid() || chunk_addr > UINTPTR_MAX - chunk_size ||
+        asset_addr > UINTPTR_MAX - header_size) return ApplyStatus::Faulted;
 
     uint32_t cursor = 0;
     if (!read_mem(&cursor, chunk_addr + static_cast<uintptr_t>(layout.cursor), sizeof(cursor)))
@@ -552,12 +551,19 @@ ApplyStatus apply_to_chunk(uintptr_t chunk_addr, uintptr_t asset_addr, const Chu
     if (entities_count == 0u) return ApplyStatus::NoEntities;
     if (!entries || entry_count == 0u) return ApplyStatus::Ok;
 
+    uint32_t cell = 0;
+    if (!read_mem(&cell, chunk_addr + static_cast<uintptr_t>(layout.cell), sizeof(cell))) return ApplyStatus::Faulted;
+    if (entities_count > kMaxIndices || entry_count > kMaxRemovedProps || cell >= kMaxCells)
+        return ApplyStatus::NoEntities;
     uint64_t bits_count = 0;
     uintptr_t bits_ptr = 0;
     if (!read_mem(&bits_count, chunk_addr + static_cast<uintptr_t>(layout.destroyed_bits_count), sizeof(bits_count)) ||
         !read_mem(&bits_ptr, chunk_addr + static_cast<uintptr_t>(layout.destroyed_bits), sizeof(bits_ptr)))
         return ApplyStatus::Faulted;
-    if (bits_count != static_cast<uint64_t>(entities_count) || bits_ptr == 0u) return ApplyStatus::NeedsBitsetAlloc;
+    const bool allocating = bits_count != entities_count;
+    const size_t words = (entities_count + 63u) / 64u;
+    if (!allocating && (!bits_ptr || bits_ptr % alignof(uint64_t) || bits_ptr > UINTPTR_MAX - words * sizeof(uint64_t)))
+        return ApplyStatus::Faulted;
 
     int32_t entities_rel = 0;
     int32_t templates_rel = 0;
@@ -568,22 +574,29 @@ ApplyStatus apply_to_chunk(uintptr_t chunk_addr, uintptr_t asset_addr, const Chu
                   sizeof(templates_count)))
         return ApplyStatus::Faulted;
 
-    if (entities_rel == 0 || templates_rel == 0 || templates_count == 0u) {
+    // Both arrays belong to this root resource. Reject backward, overlapping and wrapping spans. The
+    // loader passes no byte length, so the actual reads still go through the engine memory guard.
+    const int64_t entities_off = layout.asset_entities + entities_rel;
+    const int64_t templates_off = kAssetTemplatesOffset + templates_rel;
+    const uint64_t entities_end = static_cast<uint64_t>(entities_off) + entities_count * kSpawnEntrySize;
+    const uint64_t templates_end = static_cast<uint64_t>(templates_off) + templates_count * kTemplateGuidSize;
+    if (entities_off < static_cast<int64_t>(header_size) || templates_off < static_cast<int64_t>(header_size) ||
+        !templates_count || templates_count > UINT16_MAX + 1u || entities_end > INT32_MAX || templates_end > INT32_MAX ||
+        (static_cast<uint64_t>(entities_off) < templates_end && static_cast<uint64_t>(templates_off) < entities_end) ||
+        asset_addr > UINTPTR_MAX - std::max(entities_end, templates_end)) {
         stats.mismatches_skipped = static_cast<uint32_t>(entry_count);
         return ApplyStatus::Ok;
     }
+    const uintptr_t entities_base = asset_addr + static_cast<uintptr_t>(entities_off);
+    const uintptr_t templates_base = asset_addr + static_cast<uintptr_t>(templates_off);
 
-    const uintptr_t entities_field = asset_addr + static_cast<uintptr_t>(layout.asset_entities);
-    const uintptr_t entities_base = entities_field + static_cast<uintptr_t>(static_cast<intptr_t>(entities_rel));
-    const uintptr_t templates_field = asset_addr + static_cast<uintptr_t>(kAssetTemplatesOffset);
-    const uintptr_t templates_base = templates_field + static_cast<uintptr_t>(static_cast<intptr_t>(templates_rel));
-
-    // Phase 1: read-only verification against sceneAsset and current destroyed bitset.
-    std::vector<uint32_t> to_set;
-    to_set.reserve(entry_count);
+    // Only touched words need a read or write. Stage the original values for rollback, including metadata.
+    struct Word { uint64_t before = 0, mask = 0; };
+    std::vector<Word> changes(allocating ? 0 : words);
+    uint32_t newly_set = 0;
     for (size_t i = 0; i < entry_count; ++i) {
         const Entry& e = entries[i];
-        if (!e.valid() || e.index >= entities_count || static_cast<uint64_t>(e.index) >= bits_count) {
+        if (!e.valid() || e.cell != cell || e.index >= entities_count) {
             ++stats.mismatches_skipped;
             continue;
         }
@@ -606,86 +619,65 @@ ApplyStatus apply_to_chunk(uintptr_t chunk_addr, uintptr_t asset_addr, const Chu
             ++stats.mismatches_skipped;
             continue;
         }
-        uint64_t word = 0;
-        const uintptr_t word_addr = bits_ptr + static_cast<uintptr_t>(e.index >> 6u) * sizeof(uint64_t);
-        if (!read_mem(&word, word_addr, sizeof(word))) return ApplyStatus::Faulted;
+        if (allocating) return ApplyStatus::NeedsBitsetAlloc;
+        const size_t w = e.index >> 6u;
+        Word& word = changes[w];
+        if (!word.mask && !read_mem(&word.before, bits_ptr + w * sizeof(uint64_t), sizeof(uint64_t)))
+            return ApplyStatus::Faulted;
         const uint64_t bit = uint64_t{1} << (e.index & 63u);
-        if ((word & bit) != 0u) {
+        if ((word.before | word.mask) & bit) {
             ++stats.already_set;
             continue;
         }
-        to_set.push_back(e.index);
-    }
-
-    if (to_set.empty()) return ApplyStatus::Ok;
-
-    // Phase 2: set verified bits and bump destroyed_set + destroyed_ver.
-    uint32_t newly_set = 0;
-    for (uint32_t idx : to_set) {
-        const uintptr_t word_addr = bits_ptr + static_cast<uintptr_t>(idx >> 6u) * sizeof(uint64_t);
-        uint64_t word = 0;
-        if (!read_mem(&word, word_addr, sizeof(word))) return ApplyStatus::Faulted;
-        const uint64_t bit = uint64_t{1} << (idx & 63u);
-        if ((word & bit) != 0u) continue;  // deduplicates if caller supplied repeated indices
-        word |= bit;
-        if (!write_mem(word_addr, &word, sizeof(word))) return ApplyStatus::Faulted;
+        word.mask |= bit;
         ++newly_set;
     }
+    if (!newly_set) return ApplyStatus::Ok;
 
-    if (newly_set > 0u) {
-        uint32_t set_count = 0;
-        uint32_t ver = 0;
-        if (!read_mem(&set_count, chunk_addr + static_cast<uintptr_t>(layout.destroyed_set), sizeof(set_count)) ||
-            !read_mem(&ver, chunk_addr + static_cast<uintptr_t>(layout.destroyed_ver), sizeof(ver)))
+    struct Metadata { uint32_t count, version; };
+    static_assert(sizeof(Metadata) == 8);
+    const uintptr_t meta_addr = chunk_addr + static_cast<uintptr_t>(layout.destroyed_set);
+    Metadata before{};
+    if (!read_mem(&before, meta_addr, sizeof(before)) || before.count > entities_count - newly_set)
+        return ApplyStatus::Faulted;
+    const Metadata after{before.count + newly_set, before.version + 1u};
+    auto restore = [&](size_t end) {
+        while (end) {
+            const Word& word = changes[--end];
+            if (word.mask) write_mem(bits_ptr + end * sizeof(uint64_t), &word.before, sizeof(uint64_t));
+        }
+    };
+    for (size_t w = 0; w < words; ++w) {
+        if (!changes[w].mask) continue;
+        const uint64_t updated = changes[w].before | changes[w].mask;
+        if (!write_mem(bits_ptr + w * sizeof(uint64_t), &updated, sizeof(updated))) {
+            restore(w + 1);
             return ApplyStatus::Faulted;
-        set_count += newly_set;
-        ver += 1u;
-        if (!write_mem(chunk_addr + static_cast<uintptr_t>(layout.destroyed_set), &set_count, sizeof(set_count)) ||
-            !write_mem(chunk_addr + static_cast<uintptr_t>(layout.destroyed_ver), &ver, sizeof(ver)))
-            return ApplyStatus::Faulted;
-        stats.bits_set = newly_set;
+        }
     }
+    if (!write_mem(meta_addr, &after, sizeof(after))) {
+        write_mem(meta_addr, &before, sizeof(before));
+        restore(words);
+        return ApplyStatus::Faulted;
+    }
+    stats.bits_set = newly_set;
     return ApplyStatus::Ok;
 }
 
-// Tracks one-step zero-budget deferrals on first load after boot (when destroyed_bits has not been allocated yet).
-// Prevents an infinite deferral loop if the game fails to allocate the bitset (e.g. OOM).
+// One bit per possible scene cell. A long load queue or changing asset count must never evict a pending retry.
 class DeferTracker {
 public:
-    static constexpr size_t kMaxPending = 256u;
-
-    struct Pending {
-        uintptr_t chunk = 0;
-        uint32_t cell = 0;
-        uint32_t entities_count = 0;
-    };
-
-    // True on the first deferral for (chunk, cell, entities_count); false if already deferred (do not defer again).
-    bool try_defer(uintptr_t chunk, uint32_t cell, uint32_t entities_count) {
-        for (auto& p : pending_) {
-            if (p.chunk == chunk) {
-                if (p.cell == cell && p.entities_count == entities_count) return false;
-                p.cell = cell;
-                p.entities_count = entities_count;
-                return true;
-            }
-        }
-        if (pending_.size() >= kMaxPending) pending_.erase(pending_.begin());
-        pending_.push_back({chunk, cell, entities_count});
+    bool try_defer(uint32_t cell) noexcept {
+        if (cell >= kMaxCells || pending_[cell]) return false;
+        pending_[cell] = true;
         return true;
     }
-
-    void clear_chunk(uintptr_t chunk) {
-        pending_.erase(
-            std::remove_if(pending_.begin(), pending_.end(), [chunk](const Pending& p) { return p.chunk == chunk; }),
-            pending_.end());
-    }
-
-    void reset() { pending_.clear(); }
-    size_t size() const noexcept { return pending_.size(); }
+    void clear_cell(uint32_t cell) noexcept { if (cell < kMaxCells) pending_[cell] = false; }
+    void reset() noexcept { pending_.reset(); }
+    size_t size() const noexcept { return pending_.count(); }
 
 private:
-    std::vector<Pending> pending_;
+    std::bitset<kMaxCells> pending_;
 };
 
 }  // namespace kb::removed_props

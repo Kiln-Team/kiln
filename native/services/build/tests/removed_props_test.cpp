@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Exhaustive host tests for native/services/build/removed_props.h (ASan+UBSan, no Windows or game dependency).
-// Covers: baked scene entity bit helpers, fixed-point conversion and tolerance, KRP1 v1 binary serialization and
+// Covers: baked scene entity bit helpers, fixed-point conversion and exact matches, KRP1 v1 binary serialization and
 // CRC-32 validation, damaged/truncated/oversized files, per-world cap and warning latch, 50k forest-clearing stress
 // test, world switching and unknown-world discard on close, Build.Release box filtering, Undo/Redo forget+remember,
 // and SceneChunkLoadStep verification/bit-setting logic (multi-word bitsets, idempotency, shifted index / wrong
@@ -185,10 +185,10 @@ void test_entity_bits_and_fixed_point() {
     assert(!rp::pos_to_fixed(1e9, f));
     assert(!rp::pos_to_fixed(-1e9, f));
 
-    // Tolerance boundary: exactly ±0.25 m (16384 units) matches; ±16385 mismatches; extreme int32 no overflow.
+    // A nearby prop of the same type at a shifted index must not be hidden.
     const int32_t a[3] = {100000, -50000, 0};
-    const int32_t b_ok[3] = {100000 + 16384, -50000 - 16384, 16384};
-    const int32_t b_bad[3] = {100000 + 16385, -50000, 0};
+    const int32_t b_ok[3] = {100000, -50000, 0};
+    const int32_t b_bad[3] = {100000 + 1, -50000, 0};
     assert(rp::pos_matches(a, b_ok));
     assert(!rp::pos_matches(a, b_bad));
     const int32_t lo[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
@@ -500,20 +500,21 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
     // Build test entries covering:
     //  - idx 0 (oak, exact match -> set)
     //  - idx 10 (pine, already set by player/previous load -> already_set)
-    //  - idx 63 (oak, word 0 high bit, nudged by 0.10 m <= 0.25 m -> set)
+    //  - idx 63 (oak, word 0 high bit, exact match -> set)
     //  - idx 64 (pine, word 1 low bit, exact match -> set)
     //  - idx 130 (pine, word 2 -> set)
     //  - idx 2 (bush, WRONG template GUID -> skipped!)
-    //  - idx 5 (bush, SAME template GUID, moved 0.50 m > 0.25 m -> skipped!)
+    //  - idx 5 (bush, SAME template GUID, moved just 0.10 m -> skipped!)
     //  - idx 200 (OOB >= entities_count -> skipped!)
     std::vector<rp::Entry> entries = {
         make_test_entry(42, 0, 10, spawns[0].x, spawns[0].y, spawns[0].z),
         make_test_entry(42, 10, 20, spawns[10].x, spawns[10].y, spawns[10].z),
-        make_test_entry(42, 63, 10, spawns[63].x + 0.10, spawns[63].y - 0.05, spawns[63].z + 0.20),
+        make_test_entry(42, 63, 10, spawns[63].x, spawns[63].y, spawns[63].z),
         make_test_entry(42, 64, 20, spawns[64].x, spawns[64].y, spawns[64].z),
         make_test_entry(42, 130, 20, spawns[130].x, spawns[130].y, spawns[130].z),
         make_test_entry(42, 2, 10 /* wrong: asset has bush (30) */, spawns[2].x, spawns[2].y, spawns[2].z),
-        make_test_entry(42, 5, 30, spawns[5].x + 0.50, spawns[5].y, spawns[5].z),
+        make_test_entry(42, 5, 30, spawns[5].x + 0.10, spawns[5].y, spawns[5].z),
+        make_test_entry(43, 3, 10, spawns[3].x, spawns[3].y, spawns[3].z),  // wrong cell
         make_test_entry(42, 200, 10, 0.0, 0.0, 0.0),
     };
 
@@ -525,10 +526,10 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
     assert(ecount == 140u);
     assert(st.bits_set == 4u);
     assert(st.already_set == 1u);
-    assert(st.mismatches_skipped == 3u);
+    assert(st.mismatches_skipped == 4u);
     assert(fake.bit(0) && fake.bit(10) && fake.bit(63) && fake.bit(64) && fake.bit(130));
     // Untouched and mismatched plants MUST remain standing (bit == 0)!
-    assert(!fake.bit(1) && !fake.bit(2) && !fake.bit(5) && !fake.bit(62) && !fake.bit(65) && !fake.bit(131));
+    assert(!fake.bit(1) && !fake.bit(2) && !fake.bit(3) && !fake.bit(5) && !fake.bit(62) && !fake.bit(65) && !fake.bit(131));
     assert(fake.destroyed_set() == 1u + 4u);
     assert(fake.destroyed_ver() == 5u + 1u);
 
@@ -541,6 +542,28 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
     assert(st2.mismatches_skipped == 3u);
     assert(fake.destroyed_set() == 5u);
     assert(fake.destroyed_ver() == 6u);
+
+    // Failed writes to the second word or to metadata can be partial. Restore the previously touched words.
+    const std::vector<rp::Entry> extra = {
+        make_test_entry(42, 3, 10, spawns[3].x, spawns[3].y, spawns[3].z),
+        make_test_entry(42, 65, 30, spawns[65].x, spawns[65].y, spawns[65].z),
+    };
+    const auto original_bits = fake.bits;
+    const auto original_chunk = fake.chunk;
+    for (int failure : {1, 2, 3}) {
+        int writes = 0;
+        auto partial = [&](uintptr_t dst, const void* src, size_t n) {
+            if (++writes != failure) return write_mem(dst, src, n);
+            write_mem(dst, src, n / 2);
+            return false;
+        };
+        assert(rp::apply_to_chunk(chunk_addr, asset_addr, FakeChunkAndAsset::kLayout, extra.data(), extra.size(),
+                                  read_mem, partial, st) == rp::ApplyStatus::Faulted);
+        assert(fake.bits == original_bits && fake.chunk == original_chunk && st.bits_set == 0);
+    }
+    auto layout = FakeChunkAndAsset::kLayout;
+    layout.destroyed_set = 0x58;  // changed capture points at the base bitset
+    assert(!layout.valid());
 
     // Non-zero cursor returns CursorNonZero and touches nothing.
     fake.set_cursor(1u);
@@ -579,13 +602,29 @@ void test_first_load_defer_and_fault_atomicity() {
                               read_mem, write_mem, st, &ecount) == rp::ApplyStatus::NeedsBitsetAlloc);
     assert(ecount == 2u);
 
-    // DeferTracker defers once per (chunk, cell, count), guards against infinite OOM loop, re-arms after clear.
+    // A replacement nearby, a bad relative offset, overlapping arrays or impossible counts do not even defer.
+    auto mismatch = entries.front();
+    mismatch.pos_fixed[0]++;
+    assert(rp::apply_to_chunk(chunk_addr, asset_addr, FakeChunkAndAsset::kLayout, &mismatch, 1, read_mem,
+                              write_mem, st) == rp::ApplyStatus::Ok);
+    for (const auto& [offset, bad] : std::array<std::pair<size_t, uint32_t>, 6>{{
+             {0, UINT32_MAX}, {4, UINT32_MAX}, {0x18, 1}, {0x18, 0x100 - 0x18}, {0x18, INT32_MAX},
+             {0x1c, rp::kMaxIndices + 1}}}) {
+        auto* field = fake.asset_blob.data() + offset;
+        const uint32_t saved = rp::get_u32(field);
+        rp::put_u32(field, bad);
+        const auto result = rp::apply_to_chunk(chunk_addr, asset_addr, FakeChunkAndAsset::kLayout,
+                                                entries.data(), entries.size(), read_mem, write_mem, st);
+        assert(result == rp::ApplyStatus::Ok || result == rp::ApplyStatus::NoEntities);
+        rp::put_u32(field, saved);
+    }
+
+    // No retry is evicted even when all possible cells request a first step.
     rp::DeferTracker dt;
-    assert(dt.try_defer(chunk_addr, 12, 2));
-    assert(!dt.try_defer(chunk_addr, 12, 2));
-    assert(dt.try_defer(chunk_addr + 0xb0, 13, 5));
-    dt.clear_chunk(chunk_addr);
-    assert(dt.try_defer(chunk_addr, 12, 2));
+    for (uint32_t i = 0; i < rp::kMaxCells; ++i) assert(dt.try_defer(i));
+    for (uint32_t i = 0; i <= rp::kMaxCells; ++i) assert(!dt.try_defer(i));
+    dt.clear_cell(12);
+    assert(dt.try_defer(12));
     dt.reset();
     assert(dt.size() == 0u);
 
@@ -595,8 +634,9 @@ void test_first_load_defer_and_fault_atomicity() {
     int reads = 0;
     int writes = 0;
     auto faulting_read = [&](void* dst, uintptr_t src, size_t n) noexcept {
-        // Let cursor, entities_count, bits_count, bits_ptr, rels, and entry #0 succeed, then fault on entry #1's spawn read.
-        if (++reads == 11) return false;
+        ++reads;
+        if (src == reinterpret_cast<uintptr_t>(fake.asset_blob.data() + 0x100 + 16 + rp::kSpawnEntrySize))
+            return false;
         std::memcpy(dst, reinterpret_cast<const void*>(src), n);
         return true;
     };
@@ -609,7 +649,7 @@ void test_first_load_defer_and_fault_atomicity() {
                               reinterpret_cast<uintptr_t>(fake.asset_blob.data()), FakeChunkAndAsset::kLayout,
                               entries.data(), entries.size(), faulting_read, counting_write, st) ==
            rp::ApplyStatus::Faulted);
-    assert(reads == 11);
+    assert(reads > 1);
     assert(writes == 0);
     assert(!fake.bit(0) && !fake.bit(1));
     assert(fake.destroyed_set() == 0u && fake.destroyed_ver() == 3u);

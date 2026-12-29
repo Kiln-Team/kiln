@@ -10,7 +10,7 @@
 //   - On first load after boot when the game has not allocated destroyed_bits yet (bits_count != entities_count),
 //     swaps *budget to a zero thread-local uint32_t for one step so SceneChunkLoadStep allocates the bitset and returns
 //     without spawning; on the next step (~33 ms) cursor is still 0 with the bitset ready (DeferTracker guards OOM).
-//   - Verifies each recorded placement's index, 16-byte template GUID, and position (within 0.25 m) against
+//   - Verifies each recorded placement's index, 16-byte template GUID, and exact fixed-point position against
 //     SceneEntityChunkResource before setting its bit in destroyed_bits and incrementing destroyed_set / destroyed_ver,
 //     so shifted indices after a game update or map mod never delete the wrong tree or prop.
 //   - If build.prop_reset_keep is missing on a game build, logs one info line at start and behaves as before.
@@ -131,9 +131,8 @@ void on_scene_chunk_load_step(gf::build::sceneChunkLoadStep::BeforeEvent& ev) no
         };
 
         rp::ApplyStats st{};
-        uint32_t entities_count = 0;
         const rp::ApplyStatus status = rp::apply_to_chunk(chunk_addr, asset_addr, g_layout, t_entries.data(),
-                                                          t_entries.size(), read_mem, write_mem, st, &entities_count);
+                                                          t_entries.size(), read_mem, write_mem, st);
         if (status == rp::ApplyStatus::Faulted) {
             disable_with_warning("reading or updating SceneChunk destroyed bits faulted");
             return;
@@ -142,7 +141,7 @@ void on_scene_chunk_load_step(gf::build::sceneChunkLoadStep::BeforeEvent& ev) no
             bool do_defer = false;
             {
                 std::lock_guard lock(g_mu);
-                do_defer = g_defer.try_defer(chunk_addr, cell, entities_count);
+                do_defer = g_defer.try_defer(cell);
             }
             if (do_defer) {
                 t_zero_budget = 0u;
@@ -157,7 +156,7 @@ void on_scene_chunk_load_step(gf::build::sceneChunkLoadStep::BeforeEvent& ev) no
         if (status == rp::ApplyStatus::Ok) {
             {
                 std::lock_guard lock(g_mu);
-                g_defer.clear_chunk(chunk_addr);
+                g_defer.clear_cell(cell);
             }
             if (st.bits_set > 0u) {
                 g_chunks_applied.fetch_add(1, std::memory_order_relaxed);
