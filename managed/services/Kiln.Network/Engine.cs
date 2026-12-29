@@ -1557,7 +1557,9 @@ internal static partial class NetEngine
                     ? "the server has Kiln, but its handshake could not be read (the warning above): Kiln and its mods stay off here"
                     : link.TooBigLogged
                         ? "this game's Kiln handshake could not be sent (the warning above): Kiln and its mods stay off here"
-                        : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
+                        : link.FramesIn > 0
+                            ? "received Kiln traffic from the server but no WELCOME or REJECT. Kiln and its mods stay off here. Ask the server owner to check the handshake size in kiln.log."
+                            : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
             }
         }
         ExpirePartial(link, now);

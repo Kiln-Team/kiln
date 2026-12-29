@@ -833,7 +833,9 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   per connection, with the number of mods and channels, and Kiln stays off on that server. A server whose WELCOME is too big
   for a joining 33.x client sends a REJECT explaining the limit before admitting the player. If a channel table grows too
   big after a player joins, the server keeps using the last table it could send them until an update fits again.
-  Between two 1.0 sides the same pack goes in parts.
+  Between two 1.0 sides the same pack goes in parts. A 33.x server can drop an oversized WELCOME and still ping the
+  game. In that case 1.0 logs that it received Kiln traffic without a reply to the handshake and keeps Kiln off.
+  The server owner can shorten the list or update Kiln.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary
