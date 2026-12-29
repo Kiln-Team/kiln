@@ -1880,10 +1880,10 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         CHECK(vp.scene.live_inst(vp.records[kHairSlot].primary_handle)->views == kss::kAllViews);
         const uint32_t ch = vmgr.companion_handle(vp.preview_id(), {kss::SlotKind::GameSlot, kHairSlot});
         CHECK(ch == 0 || vp.scene.live_inst(ch)->views == 0);
-        // Recovery once renderer accepts visibility again.
+        // Recovery once renderer accepts visibility again (after bounded kLoadRetrySteps backoff).
         vg.refuse_show = false;
         vg.refuse_hide = false;
-        for (int k = 0; k < 40; ++k) {
+        for (int k = 0; k < static_cast<int>(kss::kLoadRetrySteps) + 2; ++k) {
             vt += dt;
             vp.update(vmgr, vg, snap_v2.get(), vopt, vt, dt);
         }
