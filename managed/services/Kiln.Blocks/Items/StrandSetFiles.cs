@@ -17,8 +17,13 @@ internal static class StrandSetFiles
         if (directory.Length == 0 || !Compiler.BonesDrawnHere()) return;
         lock (Gate)
         {
-            if (!Read.TryGetValue(mod, out var seen) || seen.Load is { } was && !(was.TryGetTarget(out var at) && ReferenceEquals(at, load)))
+            if (!Read.TryGetValue(mod, out var seen) ||
+                !(seen.Load is { } was ? was.TryGetTarget(out var at) && ReferenceEquals(at, load) : load is null))
+            {
+                if (seen.Sets is not null)
+                    foreach (var prior in seen.Sets) BoneCatalog.ForgetCooked(prior);
                 Read[mod] = seen = (load is null ? null : new(load), Find(mod, Path.Combine(directory, "assets", "cooked")));
+            }
             foreach (var set in seen.Sets)
                 if (BoneCatalog.FindSet(set.Full) is null) BoneCatalog.Register(set);
         }

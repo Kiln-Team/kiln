@@ -45,7 +45,6 @@ public sealed record BoneSetBlock : IBlock
 
 /// <summary>Per-body overrides for the female body on a <see cref="BoneSetBlock"/> with <see cref="BoneSetBlock.Strands"/>.
 /// Either <see cref="Rest"/> or <see cref="Strands"/> may be left null to keep the set's own. Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneSetFemaleBlock
 {
     /// <summary>Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).

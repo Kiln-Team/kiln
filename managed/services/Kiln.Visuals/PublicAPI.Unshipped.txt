@@ -1040,6 +1040,7 @@ Kiln.BoneSetInfo.DisplayName.get -> string!
 Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 Kiln.BoneSetInfo.Mod.get -> string!
 Kiln.BoneSetInfo.Name.get -> string!
+Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 Kiln.BoneSize
 Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
 Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
@@ -1657,6 +1658,17 @@ Kiln.SlotLook.Shown.init -> void
 Kiln.SlotLook.Slot.get -> Kiln.ExtraEquipmentSlot!
 Kiln.SlotLook.Slot.init -> void
 Kiln.SlotLook.SlotLook(Kiln.ExtraEquipmentSlot! Slot, Kiln.VisualSlot Shown, Kiln.VisualOverrideFlags Flags) -> void
+Kiln.StrandInfo
+Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+Kiln.StrandInfo.Preset.get -> string?
+Kiln.StrandInfo.Preset.init -> void
+Kiln.StrandInfo.RootBone.get -> string!
+Kiln.StrandInfo.RootBone.init -> void
+Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+Kiln.StrandInfo.TipBone.get -> string!
+Kiln.StrandInfo.TipBone.init -> void
 Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
 Kiln.VisualOverride.GradientColor.init -> void
 Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
@@ -1693,23 +1705,6 @@ Kiln.VoicePackRef.Value.get -> uint
 Kiln.VoicePackRef.Value.init -> void
 Kiln.VoicePackRef.VoicePackRef() -> void
 Kiln.VoicePackRef.VoicePackRef(uint Value) -> void
-[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
-[KILNX037]Kiln.StrandInfo
-[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
-[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
-[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
-[KILNX037]Kiln.StrandInfo.Preset.get -> string?
-[KILNX037]Kiln.StrandInfo.Preset.init -> void
-[KILNX037]Kiln.StrandInfo.RootBone.get -> string!
-[KILNX037]Kiln.StrandInfo.RootBone.init -> void
-[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
-[KILNX037]Kiln.StrandInfo.TipBone.get -> string!
-[KILNX037]Kiln.StrandInfo.TipBone.init -> void
-[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
-[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
-[KILNX037]override Kiln.StrandInfo.ToString() -> string!
-[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
-[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 abstract Kiln.EditorRow.<Clone>$() -> Kiln.EditorRow!
 const Kiln.BodyPlaces.Capability = "visuals.body_places" -> string!
 const Kiln.BodyRegions.Capability = "visuals.body_regions" -> string!
@@ -1840,6 +1835,9 @@ override Kiln.SeenGearChangedEvent.ToString() -> string!
 override Kiln.SlotLook.Equals(object? obj) -> bool
 override Kiln.SlotLook.GetHashCode() -> int
 override Kiln.SlotLook.ToString() -> string!
+override Kiln.StrandInfo.Equals(object? obj) -> bool
+override Kiln.StrandInfo.GetHashCode() -> int
+override Kiln.StrandInfo.ToString() -> string!
 override Kiln.VoicePackInfo.ToString() -> string!
 override Kiln.VoicePackRef.GetHashCode() -> int
 override Kiln.VoicePackRef.ToString() -> string!
@@ -2038,6 +2036,8 @@ static Kiln.SeenGear.operator ==(Kiln.SeenGear left, Kiln.SeenGear right) -> boo
 static Kiln.SeenGearStateNames.DisplayName(this Kiln.SeenGearState state) -> string!
 static Kiln.SlotLook.operator !=(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
 static Kiln.SlotLook.operator ==(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
 static Kiln.Visuals.AddCloakSlot() -> Kiln.ExtraEquipmentSlot?
 static Kiln.Visuals.AddGliderSlot() -> Kiln.ExtraEquipmentSlot?

@@ -3,7 +3,7 @@
 Kiln has its own solver for hair. You put bones in your model and list each line of bones as a **strand**. The strand should
 then hang, swing when its wearer moves, and stay out of the body.
 
-Since 0.2.0-dev.33.44 (mod API 0.2.84), experimental (`KILNX037`). Nobody has seen a strand in a real game yet, so this page
+Since 0.2.0-dev.33.44 (mod API 0.2.84), experimental in 0.2 (`KILNX037`) and part of the regular API in 1.0. Nobody has seen a strand in a real game yet, so this page
 says what *should* happen.
 
 - Your mod needs `"kiln": ">=0.2.0-dev.33.44"` in its `dependencies`, and `clients: mod`: every player needs your files.

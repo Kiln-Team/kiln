@@ -15,7 +15,6 @@ public sealed record SwingingLine(string RootBone, string TipBone, double Wind);
 /// <param name="RootBone">The first bone of the strand, as the glTF file has it.</param>
 /// <param name="TipBone">The last bone of the strand, below <paramref name="RootBone"/> along one branch.</param>
 /// <param name="Preset">The preset name it started from (from <c>strand_presets.json</c>, e.g. <c>hair</c>, <c>frontLock</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>), or null when none was recorded.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record StrandInfo(string RootBone, string TipBone, string? Preset = null);
 
 /// <summary>A bone set of a loaded mod: the bones it adds to the player's skeleton (<see cref="CharacterBones.Sets"/>).
@@ -159,6 +158,20 @@ internal static class BoneCatalog
             if (CookedStrands(e)) _figureStrands = true;
             else if (replaced is not null && CookedStrands(replaced)) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
+    }
+
+    // A reload can finish between two data passes. A block of the new load may already have replaced this entry.
+    internal static void ForgetCooked(BoneSetEntry set)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(SetsByName.GetValueOrDefault(set.Full), set)) return;
+            SetsByName.Remove(set.Full);
+            SetNumbers.Remove(set.Number);
+            _version++;
+            _figureStrands = SetsByName.Values.Any(CookedStrands);
+        }
+        BoneRuntime.OnForgot([], [set.Number]);
     }
 
     internal static void Register(BoneClipEntry e)

@@ -647,6 +647,7 @@ internal static class BlocksStartup
             foreach (var m in Mods.All)
                 if (m.IsLoaded) FollowLoad(m);
             CompileLoaded();
+            FollowStrandSets();
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
