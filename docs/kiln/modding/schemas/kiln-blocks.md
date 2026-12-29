@@ -322,8 +322,13 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `leadFromBody` | boolean |  | Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `false`. |
+| `leadSeconds` | number |  | Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 0.6 |
+| `leadSecondsByFoot` | object |  | Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
+| `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
@@ -1299,6 +1304,41 @@ The game's tracking of one of the mod's items or recipes. One of of and identity
 A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), their primary language (pt for pt-BR), or * for every language.
 
 Type: string
+
+## legHinge
+
+How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `axis` | array of number |  | [x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there. min items 3 max items 3 |
+| `foldWeight` | number |  | Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend. min -10 max 10 |
+| `maxDegrees` | number | yes | Largest bend, relative to the standing rig. Not below minDegrees. min -360 max 360 |
+| `minDegrees` | number | yes | Least bend, relative to the standing rig. min -360 max 360 |
+
+## legPlan
+
+How one leg may bend and step with "mode": "planned". See "Legs that plan their steps" in the animation docs. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `ankleIndex` | integer |  | Which joint of the leg the fold brings to its place, counted from 0. Left out: the last. min 1 max 15 |
+| `blendInSeconds` | number |  | Seconds to take over from the game's pose. Default `0.22`. min 0.04 max 5 |
+| `blendOutSeconds` | number |  | Seconds to go back to the game's pose. Default `0.14`. min 0.04 max 5 |
+| `hinges` | object |  | Every joint between the leg's first and last, by its exact name. The first is a ball joint. |
+| `maxAimDegreesPerSecond` | number |  | How fast that turn may change. Default `260`. min 0.001 max 3600 |
+| `maxFootPitchDegrees` | number |  | How far a foot tilts forward or back with a slope. Default `24`. min 0 max 90 |
+| `maxFootRollDegrees` | number |  | How far a foot tilts sideways with a slope. Default `14`. min 0 max 90 |
+| `maxHipSwingDegrees` | number |  | How far the leg's first joint may turn away from the clip. Default `40`. min 0 max 180 |
+| `maxReachMetres` | number |  | Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. max 100 |
+| `minReachMetres` | number |  | Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. min 0 max 100 |
+| `pairGroup` | integer |  | Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig. min 0 max 3 |
+| `planAheadSeconds` | number |  | How long a step lasts before Kiln has measured one. Default `0.45`. min 0.15 max 1 |
+| `restFootHeightMetres` | number |  | The last joint's height in the standing rig. Left out: from the rig. min -100 max 100 |
+| `side` | integer |  | 0 left, 1 right. Left out: from the rig. min 0 max 1 |
+| `sprawling` | boolean |  | For a leg that reaches out to the side, as a crocodile's. Default `false`. |
+| `stanceDistalFoldScale` | number |  | Share of the second hinge's fold while the foot stands. Default `0.85`. min 0 max 1 |
+| `swingHeightMetres` | number |  | Extra room over the ground in a step. Default `0.06`. min 0 max 2 |
 
 ## level
 
