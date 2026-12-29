@@ -71,11 +71,12 @@ public sealed class MoveAlongLabMod : Mod
             switch (args[0])
             {
                 case "orders":
-                    var meadow = new WorldPosition(3845.25, 770, 1480.25);
+                    // The whole detour fits on this plateau. At the old site the start was 28 m up a cliff.
+                    var plateau = new WorldPosition(3024.25, 903, 1548.25);
                     foreach (var x in new[] { -27.5, 27.5 })  // in four parts: one call takes at most 4 million cells
                         foreach (var z in new[] { -27.5, 27.5 })
-                            await Build.Load(Build.BoxAround(meadow with { X = meadow.X + x, Z = meadow.Z + z }, 27.5, 45, 27.5));
-                    await GoTo(player, meadow);
+                            await Build.Load(Build.BoxAround(plateau with { X = plateau.X + x, Z = plateau.Z + z }, 27.5, 45, 27.5));
+                    await GoTo(player, plateau);
                     await Wait(90);
                     await Wake(player);
                     await Walk(player);
@@ -134,14 +135,23 @@ public sealed class MoveAlongLabMod : Mod
     private async Task Walk(EntityId player)
     {
         var p = Here(player);
-        var c = await Make(Enemy, await Ground(p, -15));
-        c.PreferTarget(player);
-        for (var i = 0; i < 300 && !Fights(c, player); i++) await Wait(1);
-        c.ReleaseTarget();
-        var started = Fights(c, player);
-        var near = Here(c.Entity).DistanceTo(p) < 25;
         var side = await Ground(p, -5, 14);
         var behind = await Ground(p, 12);
+        // At 15 m the enemy sometimes returned home even with the bot selected. Start in sight of the bot.
+        var c = await Make(Enemy, await Ground(p, -9));
+        // Release both holds before the detour so only the move can bring it back into combat.
+        var initial = c.State.ToString();
+        c.PreferTarget(player, 15);
+        for (var i = 0; i < 300 && !Fights(c, player); i++)
+        {
+            c.HoldThreat(player);
+            if (c.Target == player) c.Rouse();
+            await Wait(1);
+        }
+        c.ReleaseThreat(player);
+        c.ReleaseTarget();
+        var started = Fights(c, player);
+        var distance = Here(c.Entity).DistanceTo(Here(player));
         var m = c.MoveAlong([side, behind], new() { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(60) }).Move!;
         var first = false;
         var last = false;
@@ -156,7 +166,7 @@ public sealed class MoveAlongLabMod : Mod
         }
         var end = (await m.Completion).ToString();
         var resumed = Fights(c, player);
-        Tell("WALK", new { started, near, first, last, dropped, end, resumed });
+        Tell("WALK", new { initial, started, distance, near = distance < 25, first, last, dropped, end, resumed });
         Spawn.Destroy(c.Entity);
     }
 
