@@ -67,6 +67,10 @@ const KilnWorldApi* g_world = nullptr;
 const KilnClientApi* g_client = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
 const KilnAssetsInternalApi* g_assets_internal = nullptr;
+std::mutex g_assets_mu;
+bool g_assets_attached = false;
+std::mutex g_rebuild_mu;
+std::atomic<FigureRoutesHook> g_figure_routes_hook{nullptr};
 HairGradientOverrideFn g_gradient_override = nullptr;
 
 std::atomic<bool> g_enabled{false};
@@ -274,7 +278,35 @@ CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& exp
     return CompanionCheck::Ready;
 }
 
+void notify_figure_routes() {
+    if (const FigureRoutesHook fn = g_figure_routes_hook.load(std::memory_order_acquire)) fn();
+}
+
+void rebuild_routes_now();
+void KILN_CALL on_resources_ready(void*);
+
+void attach_assets_once() {
+    if (!g_api || !g_api->service) return;
+    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER)
+        return;
+    std::lock_guard lock(g_assets_mu);
+    if (g_assets_attached) return;
+    g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
+    const auto* inside =
+        static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
+    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
+        inside->registry_generation && inside->registry_entry) {
+        g_assets_internal = inside;
+    }
+    if (g_assets && g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
+        g_assets->when_resources_ready) {
+        (void)g_assets->when_resources_ready(&on_resources_ready, nullptr);
+    }
+    g_assets_attached = true;
+}
+
 void rebuild_routes_now() {
+    std::lock_guard lock(g_rebuild_mu);
     if (g_assets_internal && g_assets_internal->registry_generation) {
         g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
     }
@@ -292,10 +324,13 @@ void rebuild_routes_now() {
 void KILN_CALL on_resources_ready(void*) {
     if (g_unloaded.load(std::memory_order_acquire)) return;
     g_routes.mark_dirty();
-    if (g_enabled.load(std::memory_order_acquire) && g_routes.has_any_sets()) {
+    const bool want = g_enabled.load(std::memory_order_acquire) ||
+                      g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
+    if (want && g_routes.has_any_sets()) {
         rebuild_routes_now();
-        sync_pre_soon();
+        if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
     }
+    notify_figure_routes();
 }
 
 // ---- SEH-guarded game adapters (client world thread only) ----
@@ -718,26 +753,36 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
         }
     }
     g_routes.set_sets(owner, std::move(records));
-    if (g_enabled.load(std::memory_order_acquire)) {
+    const bool world_on = g_enabled.load(std::memory_order_acquire);
+    const bool figure_on = g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
+    if (world_on || figure_on) {
         if (g_routes.has_any_sets()) {
             rebuild_routes_now();
-            sync_pre_soon();
-            kpl::wake_stage();
-        } else {
+            if (world_on) {
+                sync_pre_soon();
+                kpl::wake_stage();
+            }
+        } else if (world_on) {
             // Last strand set removed: wake equipment stage + Pre so active companions are cleaned up cleanly.
             sync_pre_soon();
             if (g_runtime.active()) kpl::wake_stage();
         }
     }
+    notify_figure_routes();
 }
 
 void hook_on_retire(KilnOwner owner) {
     g_routes.retire(owner);
-    if (g_enabled.load(std::memory_order_acquire)) {
+    const bool world_on = g_enabled.load(std::memory_order_acquire);
+    const bool figure_on = g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
+    if (world_on || figure_on) {
         rebuild_routes_now();
-        sync_pre_soon();
-        if (g_runtime.active()) kpl::wake_stage();
+        if (world_on) {
+            sync_pre_soon();
+            if (g_runtime.active()) kpl::wake_stage();
+        }
     }
+    notify_figure_routes();
 }
 
 bool hook_pose_stage_wanted() {
@@ -1069,6 +1114,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
         return;
     }
+    attach_assets_once();
     if (caps && kiln_caps_held(caps, ks(kCap))) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
         return;
@@ -1108,17 +1154,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
     }
 
     g_client = static_cast<const KilnClientApi*>(g_api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
-    g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
-    const auto* inside =
-        static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
-    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
-        inside->registry_generation && inside->registry_entry) {
-        g_assets_internal = inside;
-    }
-    if (g_assets && g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
-        g_assets->when_resources_ready) {
-        (void)g_assets->when_resources_ready(&on_resources_ready, nullptr);
-    }
+    attach_assets_once();
 
     g_enabled.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
@@ -1165,8 +1201,37 @@ void strands_unload() {
     }
     g_slice_entities.clear();
     g_routes.clear();
+    {
+        std::lock_guard lock(g_assets_mu);
+        g_assets_attached = false;
+        g_assets = nullptr;
+        g_assets_internal = nullptr;
+    }
+    g_figure_routes_hook.store(nullptr, std::memory_order_release);
 }
 
 bool strands_available() { return g_enabled.load(std::memory_order_acquire); }
+
+void set_figure_routes_hook(FigureRoutesHook fn) { g_figure_routes_hook.store(fn, std::memory_order_release); }
+
+std::shared_ptr<const RouteSnapshot> route_snapshot() { return g_routes.snapshot(); }
+
+bool has_any_strand_sets() { return g_routes.has_any_sets(); }
+
+bool has_strand_routes() { return g_routes.has_routes(); }
+
+void refresh_routes_if_dirty() {
+    if (g_unloaded.load(std::memory_order_acquire)) return;
+    attach_assets_once();
+    if (!g_routes.has_any_sets()) return;
+    bool want = g_routes.dirty();
+    if (!want && g_assets_internal && g_assets_internal->registry_generation) {
+        const uint64_t gen = g_assets_internal->registry_generation();
+        if (gen != g_assets_gen_seen.load(std::memory_order_acquire)) want = true;
+    }
+    if (want) rebuild_routes_now();
+}
+
+bool is_strand_set_any(uint32_t set) { return kop::is_strand_set(set) || g_routes.is_strand_set(set); }
 
 }  // namespace kss
