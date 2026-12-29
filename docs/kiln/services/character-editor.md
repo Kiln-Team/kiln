@@ -100,7 +100,8 @@ if (CharacterEditor.NativeTabsAvailable)
 - A switch fills the width of the tab. Click anywhere on the row to toggle it. Its value uses the game's words
   for On and Off in the player's language, with English as a fallback. The row is 84 UI units high, or 56 with
   `new EditorToggleRow("prop", "Proportions", true) { Small = true }` (native `KILN_CHAR_EDITOR_ROW_SMALL`).
-  The vertical gap between rows is 10 units.
+  Buttons use the same heights and `Small` option. Their text is centered, and `EditorButtonRow.Color` still
+  sets the background. The vertical gap between rows is 10 units.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
   and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
   are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's

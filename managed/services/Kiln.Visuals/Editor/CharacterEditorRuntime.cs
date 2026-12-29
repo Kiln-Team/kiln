@@ -310,6 +310,7 @@ internal static unsafe class CharacterEditorRuntime
                                 nr.Checked = tg.Checked ? 1u : 0u;
                                 break;
                             case EditorButtonRow bt:
+                                if (bt.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowButton;
                                 nr.ColorRgba = bt.Color?.Rgba ?? 0u;
                                 break;

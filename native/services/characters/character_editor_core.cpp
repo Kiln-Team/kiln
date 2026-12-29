@@ -1253,11 +1253,13 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_BUTTON: {
-                FrameGuard btn(ops, ops.begin_child(++widget_id, 34.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+                FrameGuard btn(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
                 if (!btn.h) break;
-                const uint32_t bg = disabled ? kColorButtonDisabled : (row.color_rgba ? rgba_to_abgr(row.color_rgba) : kColorButtonBg);
-                ops.fill_rect(btn.h, bg, 1.0f);
-                if (!row.label.empty()) ops.draw_text(row.label, disabled ? kColorTextMuted : kColorWhite, false, true);
+                draw_panel(ops, btn.h, disabled, row.color_rgba ? rgba_to_abgr(row.color_rgba) : 0);
+                if (!row.label.empty()) {
+                    FrameGuard text(ops, ops.begin_child(++widget_id, 0, kRowInset, 0, kRowInset, 0));
+                    ops.row_text(row.label, disabled ? kColorTextMuted : kColorWhite, small_text, 0x0202u, true);
+                }
                 if (!disabled && ops.click_test(btn.h)) {
                     KilnCharEditorEvent ev{};
                     ev.size = sizeof(ev);

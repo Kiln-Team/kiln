@@ -294,7 +294,11 @@ public sealed record EditorButtonRow(
     string Label,
     Action? OnClick = null,
     Color? Color = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
 /// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18
 /// (experimental).</summary>

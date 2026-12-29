@@ -413,6 +413,43 @@ void test_switch_panel() {
     assert(!off.click_calls && !off.sounds && !off.hover_tests && off.slices.front().tint.intensity == 0.5f);
 }
 
+void test_action_panel() {
+    Core core;
+    KilnCharEditorRow row{sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_BUTTON, 5, ks("Reset"), 0x112233ffu, 0, 0,
+                          -1, 0, 0, 0, 0, 0, 0, nullptr, 0, 0};
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 9;
+    tab.rows = &row;
+    tab.row_count = 1;
+    for (int state = 0; state < 5; ++state) {
+        FakeUi ui;
+        ui.enable_art();
+        ui.hot = true;
+        ui.click_on_test_num = {1, 2};
+        if (state == 1) ui.decorated = false;
+        if (state == 2) ui.skin.outline = {};
+        if (state == 3) ui.skin.pattern = {};
+        if (state == 4) row.flags = KILN_CHAR_EDITOR_ROW_DISABLED | KILN_CHAR_EDITOR_ROW_SMALL;
+        assert(core.set_tab(7, &tab) == KILN_OK);
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
+        assert(ui.open_frames.empty() && ui.fitted_texts.size() == 1 && ui.bold.front());
+        assert(ui.fitted_texts[0].text == "Reset" && ui.fitted_texts[0].align == 0x0202u);
+        if (!state) assert(ui.slices.size() == 3 && ui.slices[0].tint.abgr == 0xff332211u);
+        if (state == 1 || state == 2) assert(ui.fills.size() == 1 && ui.fills[0] == 0xff332211u);
+        if (state == 3) assert(ui.slices.size() == 2 && ui.slices.back().texture == 6);
+        KilnCharEditorEvent ev[2]{};
+        uint32_t n = 0;
+        assert(core.poll_events(ev, 2, &n) == KILN_OK);
+        if (state == 4) {
+            assert(!n && !ui.click_calls && !ui.hover_tests && ui.child_heights.front() == 56);
+        } else {
+            assert(n == 1 && ev[0].row_id == 5 && ev[0].item_index == -1 && ui.click_calls == 1);
+            assert(ui.child_heights.front() == 84);
+        }
+    }
+}
+
 void test_lifecycle_and_preview_auto_clear() {
     Core core;
     uint8_t guid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -949,6 +986,7 @@ int main() {
     test_all_row_widgets_and_actions();
     test_tile_art_and_fallbacks();
     test_switch_panel();
+    test_action_panel();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
     test_image_upload_retry_and_refusal();
