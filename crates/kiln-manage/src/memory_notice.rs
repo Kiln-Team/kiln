@@ -770,21 +770,41 @@ fn is_client_only_resource_type(ty: &str) -> bool {
     matches!(
         ty,
         "keen::RenderModel"
-            | "keen::RenderModelResource"
             | "keen::RenderMaterialResource"
             | "keen::RenderTextureResource"
             | "keen::UiTextureResource"
             | "keen::SoundResource"
             | "keen::SoundContainerResource"
-            | "keen::SoundCueResource"
-            | "keen::VfxResource"
     )
+}
+
+// Mirror client_only_entries in kiln.assets. A standalone blob is skipped only if all resources
+// patching it are client-only. A fixed hash can replace content the server already asks for.
+fn client_only_blobs(entries: &[serde_json::Value], client: bool) -> HashSet<String> {
+    let mut only = HashSet::new();
+    if !client {
+        let mut shared = HashSet::new();
+        for e in entries {
+            if e["kind"] != "resource" {
+                continue;
+            }
+            let refs = if is_client_only_resource_type(e["type"].as_str().unwrap_or("")) { &mut only } else { &mut shared };
+            if let Some(patches) = e["patch"].as_array() {
+                for file in patches.iter().filter_map(|p| p["blob"].as_str()) {
+                    refs.insert(file.replace('\', "/"));
+                }
+            }
+        }
+        only.retain(|file| !shared.contains(file));
+    }
+    only
 }
 
 fn scan_assets_json_in_dir(mod_dir: &Path, text: &str, client: bool, out: &mut ModFileScan) {
     let Ok(doc) = serde_json::from_str::<serde_json::Value>(text) else { return };
     let Some(entries) = doc.get("entries").and_then(|v| v.as_array()) else { return };
     let assets_base = mod_dir.join("assets");
+    let skipped = client_only_blobs(entries, client);
     let mut seen_blobs = HashSet::<PathBuf>::new();
     let mut seen_res = HashSet::<PathBuf>::new();
     let mut seen_icons = HashSet::<PathBuf>::new();
@@ -803,6 +823,9 @@ fn scan_assets_json_in_dir(mod_dir: &Path, text: &str, client: bool, out: &mut M
         };
         match kind {
             "blob" => {
+                if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\', "/")) {
+                    continue;
+                }
                 if let Some((p, len)) = resolve(file) {
                     if file.starts_with("cooked/") || file.starts_with("cooked\\") {
                         out.has_cooked_output = true;
@@ -956,6 +979,7 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
     if let Some(text) = assets_json_text {
         if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) {
             if let Some(entries) = doc.get("entries").and_then(|v| v.as_array()) {
+                let skipped = client_only_blobs(entries, client);
                 let mut seen_blobs = HashSet::<String>::new();
                 let mut seen_res = HashSet::<String>::new();
                 let mut seen_icons = HashSet::<String>::new();
@@ -976,6 +1000,9 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
                     let file = obj.get("file").and_then(|v| v.as_str()).unwrap_or("");
                     match kind {
                         "blob" => {
+                            if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\', "/")) {
+                                continue;
+                            }
                             if let Some((k, sz)) = resolve(file) {
                                 if k.starts_with("assets/cooked/") {
                                     scan.has_cooked_output = true;
@@ -2120,7 +2147,7 @@ mod tests {
             mod_dir.join("assets/assets.json"),
             r#"{"entries":[
                 {"kind":"blob","file":"cooked/mesh.blob"},
-                {"kind":"resource","file":"cooked/model.res","type":"keen::RenderModelResource","patch":[{"offset":0,"blob":"cooked/mesh.blob"}]}
+                {"kind":"resource","file":"cooked/model.res","type":"keen::RenderModel","patch":[{"offset":0,"blob":"cooked/mesh.blob"}]}
             ]}"#,
         )
         .unwrap();
@@ -2175,6 +2202,16 @@ mod tests {
         assert_eq!(disk.mods[0].video_bytes, expected_vfx);
         assert!(disk.disk_container);
         assert_ne!(memq.mod_set_hash, disk.mod_set_hash);
+
+        // A server skips both the model and its blob, even when the blob has a standalone entry.
+        let server = estimate_profile(&dirs, Some(&prof), None, HoldPolicy::for_kiln_v1(GameKind::Server, false), None);
+        assert_eq!(server.mods[0].ram_bytes, PER_MOD_BASE_BYTES);
+        let game = tmp.path().join("game");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::write(game.join("kiln/kiln.json"), r#"{"assets":{"blobs":"disk"}}"#).unwrap();
+        let folder = estimate_profile(&dirs, Some(&prof), Some(&game), HoldPolicy::for_kiln_v1(GameKind::Client, false), None);
+        assert_eq!(folder.mods[0].ram_bytes, PER_MOD_BASE_BYTES + MIB + expected_vfx);
+        assert_ne!(folder.mod_set_hash, memq.mod_set_hash);
     }
 
     #[test]
