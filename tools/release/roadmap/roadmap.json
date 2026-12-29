@@ -10424,7 +10424,51 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.43",
+      "status": "next",
+      "title": "Large modpacks and Hide HUD",
+      "summary": "A smaller patch: modpacks can hold very large mods, a server should prepare its mods by itself when it starts, and the game's Hide HUD should hide mods' displays too.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Very large mods in modpacks",
+          "text": "A modpack can hold mods of up to 64 GB a file, and the launcher should share packs of up to 4 GB. Everybody with such a pack needs this version.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Servers prepare their mods",
+          "text": "A server should prepare mods with their own models and animations by itself when it starts, and the launcher shows how far it is.",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Hide HUD hides mods' displays",
+          "text": "Panels, lines, minimaps and markers of mods, and Kiln's own messages, should disappear with the game's HUD. Mods' keys keep working.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Joining with the content sync off",
+          "text": "Players who have the same buff mods installed should get onto a server that doesn't send its mods' content.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Looks that share a model file",
+          "text": "Pieces of one mod that share a model file should each show their own colors and materials.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "World light",
