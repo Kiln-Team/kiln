@@ -1101,7 +1101,7 @@ class StrandCookTests(unittest.TestCase):
             "inputs": {"van": {"guid": fakegame.BASE_MODEL, "type": "keen::RenderModel"}},
             "steps": [
                 {"op": "boneSet", "name": "over_set", "model": "models/over.glb", "strands": [{"rootJoint": "b0", "tipJoint": "b1", "preset": "beard"}]},
-                {"op": "model", "gltf": "models/over.glb", "base": "van", "guid": "@van", "mode": "override",
+                {"op": "model", "gltf": "../models/over.glb", "base": "van", "guid": "@van", "mode": "override",
                  "bones": "over_set", "material": fakegame.MATERIAL, "stem": "van_beard"},
             ],
         }))

@@ -15,7 +15,7 @@ public sealed record SwingingLine(string RootBone, string TipBone, double Wind);
 /// <summary>A strand of own bones driven by Kiln's hair and strand solver (<see cref="BoneSetInfo.Strands"/>). Not yet seen in a real game.</summary>
 /// <param name="RootBone">The first bone of the strand, as the glTF file has it.</param>
 /// <param name="TipBone">The last bone of the strand, below <paramref name="RootBone"/> along one branch.</param>
-/// <param name="Preset">The preset name it started from (<c>hair</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>), or null when none was recorded.</param>
+/// <param name="Preset">The preset name it started from (from <c>strand_presets.json</c>, e.g. <c>hair</c>, <c>frontLock</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>), or null when none was recorded.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record StrandInfo(string RootBone, string TipBone, string? Preset = null);
 
