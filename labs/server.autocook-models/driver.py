@@ -336,7 +336,7 @@ class Harness:
                 stale.unlink(missing_ok=True)
             python_zip = self.lab / "kiln/cooktools/python.zip"
             print(f"note: start4 shipped Python: {python_zip.is_file()}", flush=True)
-            run_log4 = self.run_log_text()
+            starts_before = self.run_log_text().count("---- kilnctl start ")
             r_up = subprocess.run([self.ctl, "start"], capture_output=True, text=True, timeout=360)
             kiln_log4 = (self.lab / "kiln/logs/kiln.log").read_text(encoding="utf-8", errors="replace") if (self.lab / "kiln/logs/kiln.log").is_file() else ""
             self.save_evidence("start4-direct", r_up, [])
@@ -349,8 +349,10 @@ class Harness:
             for l in lines4:
                 if "cook: " in l:
                     print(f"note: start4 {l}", flush=True)
-            self.check("start4.server-cooked-before-loading", bool(cook4) and bool(assets4) and cook4[-1] < assets4[0] and self.run_log_text() == run_log4,
-                       f"cook lines={cook4} assets lines={assets4}")
+            # Only new starts count: the kilnctl of Start 3 may still write its last lines after "stop" is back.
+            kilnctl_starts = self.run_log_text().count("---- kilnctl start ") - starts_before
+            self.check("start4.server-cooked-before-loading", bool(cook4) and bool(assets4) and cook4[-1] < assets4[0] and kilnctl_starts == 0,
+                       f"cook lines={cook4} assets lines={assets4} kilnctl starts={kilnctl_starts}")
             self.check("start4.server-loads-its-own-cook", bool(assets4) and "errors 0" in lines4[assets4[-1]] and "resources 1" in lines4[assets4[-1]],
                        str([lines4[n] for n in assets4]))
             state4 = json.loads(cooked_state_path.read_text(encoding="utf-8")) if cooked_state_path.is_file() else {}
