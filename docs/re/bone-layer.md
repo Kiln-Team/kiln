@@ -95,15 +95,18 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
   `"mod:name"`, non-zero).
 - **Own bone rows (`own * 48` bytes):** `u16 parent` (`< 102 + i`), `u16 flags` (bit 0: native swing), `f32 rot[4]` (xyzw),
   `f32 pos[3]`, `f32 scale[3]`, `u32 name_offset` (from file start). For strand sets, these rows hold body 0's resting pose (`bodies[0].rest`).
-- **Names:** `own` NUL-terminated UTF-8 strings starting at `48 + 48 * own`. Sets without strands end immediately after the last
-  NUL byte.
+- **Names** are packed in joint order from `48 + 48 * own`, each immediately following the previous NUL terminator.
+  The cook requires distinct, nonempty names made of ASCII letters, digits and underscores. A leading `j` followed by
+  a digit is reserved for player bones. Sets without strands end at the last NUL byte. The file limit is 32 MiB.
 - **Optional `KST1` tagged block (starts right after the last name's NUL byte):** present only for sets with `strands`. When
   present, `KBN1.flags` bit 0 and every bone's swing bit stay `0`.
   - **Block header (12 bytes):** `char[4] "KST1"`, `u16 version` (1), `u16 solver_version` (1), `u32 payload_length` (must reach
     exact EOF).
   - **Set header (12 bytes):** `u16 body_count` (`1` or `2`), `u16 route_count` (0..4096), `u32 flags` (0), `u32 reserved` (0).
   - **Bind pose (`own * 28` bytes, always present):** `own` × `{ f32 turn[4] (xyzw), f32 place[3] (xyz) }` relative to parent in
-    game space (scale 1), exposed as `kst::File::bind`.
+    game space (scale 1), exposed as `kst::File::bind`. Strand sets also require unit scale in the KBN1 rows.
+    Each local position component must be within 100 m of the parent. In each body the link lengths must agree with
+    the bind lengths within 1 mm, allowing for float32 rounding. Links along a strand must measure 1 µm to 10 m.
   - **Bodies (`body_count` entries, accessed via `kst::File::body(bool female)`):** each starts with an 8-byte body header
     (`u16 strand_count` 1..76, `u16 collider_count` 0..32 or 0..16 when any strand in that body uses body shapes, `u32 reserved` 0).
     Body 0 takes its `rest` pose from KBN1's own rows; body 1 (optional female) writes its own resting pose (`own * 28` bytes,
@@ -122,7 +125,9 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
     - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`; an active collider used by strand `i`
       must not attach to a bone owned by or below strand `>= i`), `f32 a[3]`, `f32 b[3]` (upright game bind model space, `|c| <= 100` m;
       sphere repeats joint and point), `f32 radius` (`[0.01, 0.50]` m). At runtime the file's own
-      colliders come first (keeping their `collider_mask` bits) and Kiln's body shapes follow.
+      colliders come first (keeping their `collider_mask` bits) and Kiln's body shapes follow. A custom collider used
+      for support is active even if its bit is clear. The radius at rest must be below 10 m after scaling by the mean
+      of the two endpoint width ratios between rest and bind.
   - **Routes (`route_count * 32` bytes):** `u8 source_guid[16]` (REST model GUID, non-zero, unique), `u8 companion_guid[16]`
     (derived companion GUID, non-zero, `!= source_guid`).
 
