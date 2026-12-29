@@ -72,6 +72,14 @@ pub struct KilnOwnBonesStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnOwnBonesRestJoint {
+    pub orientation: [f32; 4],
+    pub position: [f32; 3],
+    pub scale: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnOwnBonesApi {
     pub header: KilnServiceHeader,
     pub set_sets: Option<unsafe extern "C" fn(KilnOwner, *const KilnOwnBonesFile, u32, u32) -> KilnResult>,
@@ -82,4 +90,5 @@ pub struct KilnOwnBonesApi {
     pub drawn: Option<unsafe extern "C" fn(KilnEntity, u32, u32, *mut KilnOwnBonesDrawn) -> KilnResult>,
     pub clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnOwnBonesStatus) -> KilnResult>,
+    pub set_player_rest: Option<unsafe extern "C" fn(KilnOwner, *const KilnOwnBonesRestJoint, u32, u32) -> KilnResult>,
 }
