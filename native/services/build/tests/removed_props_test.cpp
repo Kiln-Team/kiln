@@ -238,6 +238,13 @@ void test_serialization_and_damaged_files() {
 
     assert(!rp::deserialize(raw.data(), raw.size(), "22222222-2222-3333-4444-555555555555", parsed, &err));
     assert(err == "wrong world" && parsed.empty());
+    {
+        std::vector<uint8_t> bad;
+        assert(rp::serialize({items[0], items[0]}, world, bad));
+        expect_bad(bad, "duplicate placement");
+        assert(rp::serialize({items[1], items[0]}, world, bad));
+        expect_bad(bad, "unsorted placements");
+    }
     expect_bad({}, "empty");
     expect_bad(std::vector<uint8_t>(raw.begin(), raw.begin() + 20), "short header");
     {
@@ -558,6 +565,7 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
     //  - idx 130 (pine, word 2 -> set)
     //  - idx 2 (bush, WRONG template GUID -> skipped!)
     //  - idx 5 (bush, SAME template GUID, moved just 0.10 m -> skipped!)
+    //  - idx 3 (right placement, wrong cell -> skipped!)
     //  - idx 200 (OOB >= entities_count -> skipped!)
     std::vector<rp::Entry> entries = {
         make_test_entry(42, 0, 10, spawns[0].x, spawns[0].y, spawns[0].z),
@@ -592,7 +600,7 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
                               read_mem, write_mem, st2) == rp::ApplyStatus::Ok);
     assert(st2.bits_set == 0u);
     assert(st2.already_set == 5u);
-    assert(st2.mismatches_skipped == 3u);
+    assert(st2.mismatches_skipped == st.mismatches_skipped);
     assert(fake.destroyed_set() == 5u);
     assert(fake.destroyed_ver() == 6u);
 
@@ -601,6 +609,12 @@ void test_apply_to_chunk_happy_idempotent_and_shifted_index() {
         make_test_entry(42, 3, 10, spawns[3].x, spawns[3].y, spawns[3].z),
         make_test_entry(42, 65, 30, spawns[65].x, spawns[65].y, spawns[65].z),
     };
+    // A damaged count must never be incremented past the end of the bitset.
+    fake.set_destroyed_meta(ecount, 6u);
+    assert(rp::apply_to_chunk(chunk_addr, asset_addr, FakeChunkAndAsset::kLayout, extra.data(), extra.size(),
+                              read_mem, write_mem, st) == rp::ApplyStatus::Faulted);
+    assert(!fake.bit(3) && !fake.bit(65) && fake.destroyed_set() == ecount && fake.destroyed_ver() == 6u);
+    fake.set_destroyed_meta(5u, 6u);
     const auto original_bits = fake.bits;
     const auto original_chunk = fake.chunk;
     for (int failure : {1, 2, 3}) {
