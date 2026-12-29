@@ -20,9 +20,8 @@ namespace Kiln;
 /// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
 /// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.44) spares them during the 30-minute area reset
 /// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Natural trees and baked world
-/// props removed through Kiln with default flags also stay gone across the 30-minute area reset (since
-/// 0.2.0-dev.33.44); what players chop, mine, loot or kill stays gone over a restart in the game's save and comes back
-/// at the 30-minute area reset, also inside ground Kiln keeps.
+/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.44).
+/// The game handles player actions as usual. A tree a player chopped can return at a reset even on kept ground.
 /// </remarks>
 [ServerOnly]
 public static partial class Build
@@ -757,10 +756,10 @@ public static partial class Build
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). Natural trees and baked world
-    /// props removed with default flags stay gone across both restarts and 30-minute area resets (since
-    /// 0.2.0-dev.33.44; removals made before 0.2.0-dev.33.44, removals with <see cref="BuildFlags.GameSave"/> or
-    /// <see cref="BuildFlags.Transient"/>, undone removals, and props released with <see cref="Release"/> come back at
-    /// the next area reset). False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
+    /// props normally stay gone over a restart. Since 0.2.0-dev.33.44 Kiln also records default removals across area
+    /// resets while the map placement still matches. Earlier removals, <see cref="BuildFlags.GameSave"/> and
+    /// <see cref="BuildFlags.Transient"/> follow the game's rules. Undo and <see cref="Release"/> let a recorded prop
+    /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
     /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items;
     /// <see cref="TryRemoveProp"/> says which.</summary>
     [TickThreadOnly]
@@ -896,9 +895,9 @@ public static partial class Build
         Check(t->Keep(o, d), "keep");
     }
 
-    /// <summary>Removes every 16 m chunk this box touches from the world's kept list. Returns the number removed.
-    /// Edits can revert at the next area reset or restart. A base or a box grouping nearby edits can still
-    /// protect them. Trees and world props a mod removed in the box return at the next area reset.</summary>
+    /// <summary>Releases every 16 m chunk this box touches and forgets removed world props whose positions are
+    /// inside the box (high edge excluded). Returns the chunk count only. Edits can revert at the next area reset
+    /// or restart. Nearby edits can still protect terrain. Released props can return at a reset outside bases.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe long Release(CellBox box)

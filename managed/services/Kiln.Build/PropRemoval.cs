@@ -66,9 +66,9 @@ public static partial class Build
     /// <summary>Removes a prop as <see cref="RemoveProp"/> does, and says why when it does not: no such prop, a
     /// <see cref="BuildEditingEvent"/> handler canceled it, or <see cref="BuildOptions.KeepFilledContainers"/> left a prop
     /// that holds items (or whose items could not be read). <see cref="RemoveProp"/> answers the same call with
-    /// <see cref="PropRemoveResult.Ok"/>. Since 0.2.0-dev.32.18. Since 0.2.0-dev.33.44, baked world props removed with
-    /// default flags (neither <see cref="BuildFlags.GameSave"/> nor <see cref="BuildFlags.Transient"/>) stay gone across
-    /// 30-minute area resets until undone or released with <see cref="Build.Release"/>.</summary>
+    /// <see cref="PropRemoveResult.Ok"/>. Since 0.2.0-dev.32.18. Since 0.2.0-dev.33.44 Kiln records default removals
+    /// of baked props across area resets while the placement matches. <see cref="BuildFlags.GameSave"/> and
+    /// <see cref="BuildFlags.Transient"/> leave resets to the game.</summary>
     /// <remarks>With <see cref="BuildOptions.KeepFilledContainers"/> an inventory the game has not set up yet always stays
     /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>; fail closed, so no items are ever destroyed), although the journal
     /// records nothing for one.</remarks>

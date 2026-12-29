@@ -149,15 +149,15 @@ public enum BuildFlags
     /// <summary>Compute and report; change nothing.</summary>
     DryRun = 1 << 4,
     /// <summary>Adds no kept region. An area reset can remove the edit early. For saved voxels, Kiln restores
-    /// the earlier cells at the next start unless someone changed them again. A removed tree or world prop returns
-    /// at the next area reset.
+    /// the earlier cells at the next start unless someone changed them again. Removed world props follow the game's usual
+    /// reset rules.
     /// Incompatible with <see cref="Unloaded"/> (<see cref="ArgumentException"/>). Refused
     /// (<see cref="BuildException"/>) when the transient journal is full or cannot be written (a full disk), or
     /// the world's identity is unknown (no kiln.saves).</summary>
     Transient = 1 << 5,
     /// <summary>Write and shape without adding a kept region. Edits outside bases and Kiln's boxes can revert
     /// at the next area reset or restart. ShroudForge's voxel writes use this rule too. Cells this write sets
-    /// leave the transient journal as a kept write's do. A removed tree or world prop returns at the next area reset.
+    /// leave the transient journal as a kept write's do. Removed world props follow the game's reset rules.
     /// Incompatible with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
     /// <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since 0.2.0-dev.31.18 (an older one ignores it and keeps the
     /// chunks), the managed member since 0.2.0-dev.32.1.</summary>
