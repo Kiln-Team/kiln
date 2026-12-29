@@ -4684,7 +4684,7 @@ mod tests {
             ..Default::default()
         }, &out, &mut crate::task::NoProgress).unwrap();
         assert_eq!(built.index.kiln.as_deref(), Some(">=0.2.0-dev"));
-        assert_eq!(built.index.api.as_deref(), Some(format!(">={}", crate::profile::KILN_API).as_str()));
+        assert_eq!(built.index.api.as_deref(), Some(">=0.2.0"));
 
         let copy = dir.path().join("rewritten.kilnpack");
         std::fs::copy(&built.file, &copy).unwrap();
