@@ -108,6 +108,9 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public ushort Slot;
 
         public readonly Dictionary<(ulong Owner, ulong TabKey), EditorTab> Tabs = new();
+        public readonly Dictionary<(ulong Owner, ulong TabKey), string> TabModIds = new();
+        public readonly Dictionary<(ulong Owner, ulong OrderId), (string ModId, CharacterEditorShow Modes, IReadOnlyList<EditorTabRef> Order)> TabOrders = new();
+        public IReadOnlyList<EditorTabRef> ResolvedOrder = [];
         public readonly Dictionary<(ulong Owner, uint Layer), CharacterEditorNative.PreviewStruct> Previews = new();
         public readonly Dictionary<(ulong Owner, ulong ImageKey), (int W, int H, byte[] Rgba)> Images = new();
         public int ImageUploadCount;
@@ -142,22 +145,48 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
-        public int SetTab(ulong owner, ulong tabKey, EditorTab tab)
+        public int SetTab(ulong owner, string modId, ulong tabKey, EditorTab tab)
         {
             Tabs[(owner, tabKey)] = tab;
+            TabModIds[(owner, tabKey)] = modId;
             return 0;
         }
 
         public int RemoveTab(ulong owner, ulong tabKey)
         {
             Tabs.Remove((owner, tabKey));
+            TabModIds.Remove((owner, tabKey));
             return 0;
         }
+
+        public int SetTabOrder(ulong owner, string modId, ulong orderId, CharacterEditorShow modes, IReadOnlyList<EditorTabRef> order)
+        {
+            TabOrders[(owner, orderId)] = (modId, modes, order);
+            return 0;
+        }
+
+        public int RemoveTabOrder(ulong owner, ulong orderId)
+        {
+            if (orderId == 0)
+            {
+                foreach (var k in TabOrders.Keys.Where(k => k.Owner == owner).ToArray()) TabOrders.Remove(k);
+                return 0;
+            }
+            return TabOrders.Remove((owner, orderId)) ? 0 : 2;
+        }
+
+        public IReadOnlyList<EditorTabRef> GetTabOrder() =>
+            Mode == CharacterEditorNative.ModeNone ? [] : ResolvedOrder;
 
         public int ClearOwner(ulong owner)
         {
             ClearOwnerCount++;
-            foreach (var k in Tabs.Keys.Where(k => k.Owner == owner).ToArray()) Tabs.Remove(k);
+            foreach (var k in Tabs.Keys.Where(k => k.Owner == owner).ToArray())
+            {
+                Tabs.Remove(k);
+                TabModIds.Remove(k);
+            }
+            foreach (var k in TabOrders.Keys.Where(k => k.Owner == owner).ToArray()) TabOrders.Remove(k);
             foreach (var k in Previews.Keys.Where(k => k.Owner == owner).ToArray()) Previews.Remove(k);
             foreach (var k in Images.Keys.Where(k => k.Owner == owner).ToArray()) Images.Remove(k);
             return 0;
@@ -1004,6 +1033,66 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void TabOrder_Place_SetTabOrder_Getter_Dispose_AndUnload()
+    {
+        CharacterEditorRuntime.CallerModIdOverride = () => _owner == 101 ? "mod.races" : "mod.pack";
+        var race = EditorTabRef.Mod("MOD.RACES", "race");
+        var afterRace = EditorTabPlace.After(race);
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("race", "Race", []) { Place = EditorTabPlace.First }));
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("subrace", "Subrace", []) { Place = afterRace }));
+        var key = (101ul, CharacterEditorRuntime.HashId("subrace"));
+        Assert.Equal("mod.races", _host.TabModIds[key]);
+        Assert.Equal(afterRace, _host.Tabs[key].Place);
+
+        _host.ResolvedOrder = [race, EditorTabRef.Body, EditorTabRef.Name];
+        Assert.Empty(CharacterEditor.TabOrder);
+        _host.Mode = CharacterEditorNative.ModeCreator;
+        Assert.Equal(_host.ResolvedOrder, CharacterEditor.TabOrder);
+        _host.Mode = CharacterEditorNative.ModeBarber;
+        _host.ResolvedOrder = [EditorTabRef.Body, race];
+        Assert.Equal(_host.ResolvedOrder, CharacterEditor.TabOrder);
+        _host.NativeTabsAvailable = false;
+        Assert.Empty(CharacterEditor.TabOrder);
+        _host.NativeTabsAvailable = true;
+
+        var mine = CharacterEditor.SetTabOrder([EditorTabRef.Name, EditorTabRef.Body]);
+        _owner = 202;
+        EditorTabRef[] input = [EditorTabRef.Hair, race, EditorTabRef.Body];
+        var order = CharacterEditor.SetTabOrder(input, CharacterEditorShow.Creation);
+        input[0] = EditorTabRef.Name;
+        var sent = Assert.Single(_host.TabOrders, kv => kv.Key.Owner == 202).Value;
+        Assert.Equal(("mod.pack", CharacterEditorShow.Creation), (sent.ModId, sent.Modes));
+        Assert.Equal([EditorTabRef.Hair, race, EditorTabRef.Body], sent.Order);
+        order.Dispose();
+        order.Dispose();
+        Assert.Equal(101ul, Assert.Single(_host.TabOrders).Key.Owner);
+
+        using var other = CharacterEditor.SetTabOrder([race, EditorTabRef.Body], CharacterEditorShow.Barber);
+        CharacterEditorRuntime.OnOwnerUnloaded(202);
+        Assert.Equal(101ul, Assert.Single(_host.TabOrders).Key.Owner);
+        _owner = 101;
+        CharacterEditor.ClearTabOrder();
+        Assert.Empty(_host.TabOrders);
+        Assert.Equal(2, _host.Tabs.Count);
+        using var replacement = CharacterEditor.SetTabOrder([EditorTabRef.Voice, EditorTabRef.Body]);
+        mine.Dispose();
+        Assert.Single(_host.TabOrders);
+
+        Assert.Equal(race, EditorTabRef.Mod("mod.races", "race"));
+        Assert.NotEqual(race, EditorTabRef.Mod("mod.races", "Race"));
+        Assert.Throws<ArgumentNullException>(() => CharacterEditor.SetTabOrder(null!));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.SetTabOrder([null!]));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.SetTabOrder([EditorTabRef.Body], 0));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.SetTabOrder([race], (CharacterEditorShow)5));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.SetTabOrder(Enumerable.Repeat(race, 267).ToArray()));
+        Assert.Throws<ArgumentException>(() => EditorTabRef.Mod("", "race"));
+        Assert.Throws<ArgumentException>(() => EditorTabRef.Mod("mod", " "));
+        Assert.Throws<ArgumentException>(() => EditorTabRef.Mod(new string('é', 33), "race"));
+        Assert.Equal(32, EditorTabRef.Mod(new string('é', 32), "race").ModId!.Length);
+        Assert.Throws<ArgumentNullException>(() => EditorTabPlace.Before(null!));
+    }
+
+    [Fact]
     public void DedicatedServer_ReportsUnavailable_AndRefusesMutations()
     {
         _host.IsDedicatedServer = true;
@@ -1013,9 +1102,12 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.False(CharacterEditor.IsOpen);
         Assert.Equal(CharacterEditorMode.None, CharacterEditor.CurrentMode);
         Assert.Null(CharacterEditor.CurrentLook);
+        Assert.Empty(CharacterEditor.TabOrder);
 
         Assert.Throws<InvalidOperationException>(() =>
             CharacterEditor.SetTab(new EditorTab("id", "Title", [new EditorLabelRow("r", "Hi")])));
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetTabOrder([EditorTabRef.Body]));
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.ClearTabOrder());
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetPreview(BaseLook()));
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetDraft(BaseLook()));
     }
@@ -1025,6 +1117,12 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     {
         var img = EditorImage.FromSolid(4, 4, Color.White);
         Assert.False(string.IsNullOrWhiteSpace(img.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabRef.Body.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabRef.Mod("mod.a", "race").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.First.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.Last.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.Before(EditorTabRef.Name).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.After(EditorTabRef.Mod("mod.a", "race")).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red, "Red").DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorTile("").DisplayName));

@@ -428,6 +428,39 @@ def exe_cases(build, path):
             self.assertTrue(feats["ui.character_editor.native"])
             self.assertTrue(feats["ui.character_editor.presets"])
 
+        def test_tab_navigation(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no custom tab bar")
+            raw = self.image.img
+            page = self.symbols["ui/CustomizationPage"]["rva"]
+
+            def code(offset, pattern):
+                expected = bytes.fromhex(pattern)
+                self.assertEqual(raw[page+offset:page+offset+len(expected)], expected)
+
+            def calls(offset, symbol):
+                code(offset, "e8")
+                target = page + offset + 5 + struct.unpack_from("<i", raw, page+offset+1)[0]
+                self.assertEqual(target, self.symbols[symbol]["rva"])
+
+            # The first preset and reset finish before the bar. The page reads the
+            # restored record, tests Name, then calls the grid on all other pages.
+            calls(0x9d, "ui/BuildCustomizationTabs")
+            code(0x1a9, "48 89 b7 c0 00 00 00")
+            code(0x318, "41 b7 01 80 bd d0 ee 00 00 00 74 40")
+            code(0x35d, "c6 87 b9 00 00 00 01")
+            calls(0x3b3, "ui/CustomizationTabBar")
+            code(0x3d8, "4c 8b af c0 00 00 00 49 83 fd 09 0f 84 c9 01 00 00")
+            calls(0x400, "ui/CustomizationOptionGrid")
+            # Only the affirmative Next branch increments current_tab and sets
+            # grid_resync. Name signals completion to its caller instead.
+            code(0x509, "84 c0 74 44")
+            code(0x51f, "48 ff 87 c0 00 00 00")
+            code(0x532, "c6 87 b9 00 00 00 01")
+            code(0xa4b, "c6 06 01")
+            code(0xb27, "41 0f 11 28 66 0f 7e d8 f2 41 0f 11 60 10")
+            calls(0xfe2, "ui/CommitSelections")
+
         def test_bar_layout(self):
             if build not in NEW_CLIENTS:
                 self.skipTest("the older client has no custom tab bar")
