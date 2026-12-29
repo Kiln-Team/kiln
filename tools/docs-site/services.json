@@ -324,6 +324,10 @@
           "members": 1
         },
         {
+          "name": "creatures.leg_solver",
+          "members": 2
+        },
+        {
           "name": "items.inventory_kinds",
           "members": 1
         },
