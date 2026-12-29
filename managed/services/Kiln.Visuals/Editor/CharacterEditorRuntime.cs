@@ -231,8 +231,9 @@ internal static unsafe class CharacterEditorRuntime
                 else
                 {
                     result.Kind = CharacterEditorNative.TabRefMod;
-                    result.TabId = HashId(target.TabId!);
-                    result.ModId = Text(target.ModId);
+                    result.TabId = target.NativeKey != 0 ? target.NativeKey : HashId(target.TabId!);
+                    result.Owner = target.NativeOwner;
+                    if (result.Owner == 0) result.ModId = Text(target.ModId);
                     result.TabName = TabName(target.TabId!);
                 }
                 return result;
@@ -478,9 +479,10 @@ internal static unsafe class CharacterEditorRuntime
                         lock (Gate)
                             if (Tabs.TryGetValue((e->Owner, e->TabId), out var entry)) tabName = entry.TabId;
                     }
-                    if (string.IsNullOrWhiteSpace(modId)) modId = ModContext.ModOfOwner(e->Owner)?.Id ?? $"owner-{e->Owner}";
+                    var byOwner = modId.Length == 0;
+                    if (byOwner) modId = ModContext.ModOfOwner(e->Owner)?.Id ?? $"owner-{e->Owner}";
                     if (string.IsNullOrWhiteSpace(tabName)) tabName = $"tab-{e->TabId}";
-                    list.Add(EditorTabRef.Mod(modId, tabName));
+                    list.Add(EditorTabRef.FromNative(modId, tabName, e->TabId, byOwner ? e->Owner : 0));
                 }
             }
             return list;

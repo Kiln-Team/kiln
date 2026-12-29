@@ -94,6 +94,13 @@ public sealed class EditorTabRef : IEquatable<EditorTabRef>
         TabId = tabId;
     }
 
+    // Native callers may supply a numeric key unrelated to the display text.
+    // A legacy tab with no mod id can only be addressed through its owner.
+    internal ulong NativeKey { get; private init; }
+    internal ulong NativeOwner { get; private init; }
+    internal static EditorTabRef FromNative(string modId, string tabId, ulong key, ulong owner) =>
+        new(null, modId, tabId) { NativeKey = key, NativeOwner = owner };
+
     /// <summary>The built-in tab, or null for a mod tab.</summary>
     public CharacterEditorTabIcon? GameTab { get; }
 
