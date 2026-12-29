@@ -9,7 +9,7 @@ namespace reference {
 using namespace kcr::legs;
 
 inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& frame, Joint* joints,
-                Transform* pose, float dy) {
+                Transform* pose, float dy, LegState& state) {
     const int ankle = leg.ankle_index;
     const Quat base = pose[0].q;
     const Vec3 chord = sub(pose[ankle].p, pose[0].p);
@@ -35,16 +35,25 @@ inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& 
     }
     const Vec3 have = sub(pose[ankle].p, pose[0].p), axis = cross(have, want);
     const float sine = length(axis);
+    Quat delta{};
     if (sine > 1.e-7f) {
         const float angle = std::min(leg.max_hip_swing_deg, kRadToDeg * std::atan2(sine, dot(have, want)));
-        auto& hip = joints[leg.joints[0]];
-        const Quat parent = product(base, inverse(hip.rot));
-        hip.rot = normalized(product(turn(rotate(inverse(parent), mul(axis, 1/sine)), angle), hip.rot));
-        if (frame.has_previous) {
-            const float distance = 2 * kRadToDeg * std::acos(std::min(1.f, std::abs(dot(hip.rot, hip.previous))));
-            if (distance > 0) hip.rot = blend(hip.previous, hip.rot, tune.max_aim_deg_per_s * frame.dt_s / distance);
-        }
+        delta = turn(mul(axis, 1/sine), angle);
     }
+    // Rate-limit the correction in rig space. The clip itself is free to move.
+    const Quat prior = state.prev_aim_delta;
+    const float distance = 2 * kRadToDeg * std::acos(std::min(1.f, std::abs(dot(delta, prior))));
+    const float limit = tune.max_aim_deg_per_s * frame.dt_s;
+    if (distance > limit) {
+        Quat offset = normalized(product(delta, inverse(prior)));
+        if (offset.w < 0) offset = {-offset.x, -offset.y, -offset.z, -offset.w};
+        const Vec3 v{offset.x, offset.y, offset.z};
+        if (length(v) > 1.e-7f) delta = normalized(product(turn(mul(v, 1/length(v)), limit), prior));
+    }
+    state.prev_aim_delta = delta;
+    auto& hip = joints[leg.joints[0]];
+    const Quat parent = product(base, inverse(hip.rot));
+    hip.rot = normalized(product(inverse(parent), product(delta, base)));
 
     // A ball aim can change the projection onto a rig plane. Recheck from proximal
     // to distal, so a later correction cannot undo one already made.
@@ -102,8 +111,10 @@ inline StepOutput step(const RigConfig& rig, CreatureState& state, const FrameIn
             ls.land_normal = hit.normal;
             ls.land_valid = true;
             ls.planted_age_s = 0;
-        } else if (hit.status == GroundStatus::Miss || !ls.land_valid || (ls.planted_age_s += f.dt_s) > 0.25f) {
-            return out;
+        } else {
+            if (!ls.land_valid || (ls.planted_age_s += f.dt_s) > 0.25f) return out;
+            // A completed miss releases stance. An unavailable ray keeps the plan.
+            if (hit.status == GroundStatus::Miss) ls.planted = false;
         }
         auto& plan = out.legs[i];
         plan.land_world = ls.land_world;
@@ -116,9 +127,9 @@ inline StepOutput step(const RigConfig& rig, CreatureState& state, const FrameIn
         const float surface = plan.land_dy + local.y * f.body_scale.y - p.y;
         const float rise = std::abs(surface) <= t.level_deadzone_m ? 0 :
             surface + arc * std::min(t.max_extra_lift_m, t.swing_clearance_m);
-        const float goal = std::clamp(rise, -t.max_target_down_m, t.max_target_up_m);
+        const float goal = f.weight * std::clamp(rise, -t.max_target_down_m, t.max_target_up_m);
         ls.smooth_y_err += (goal - ls.smooth_y_err) * (1 - std::exp(-t.target_smooth_rate * f.dt_s));
-        if (!reference::aim(leg, t, f, joints, pose, ls.smooth_y_err)) return out;
+        if (!reference::aim(leg, t, f, joints, pose, ls.smooth_y_err, ls)) return out;
     }
     state.initialized = true;
     state.prev_body_pos = f.body_pos;

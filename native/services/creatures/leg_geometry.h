@@ -36,12 +36,6 @@ inline Quat turn(Vec3 axis, float degrees) {
     const float a = degrees * (0.5f * kDegToRad), s = std::sin(a);
     return {s * axis.x, s * axis.y, s * axis.z, std::cos(a)};
 }
-inline Quat blend(Quat a, Quat b, float t) {
-    if (t >= 1) return b;
-    const float s = 1 - t;
-    if (dot(a, b) < 0) t = -t;
-    return normalized({s*a.x + t*b.x, s*a.y + t*b.y, s*a.z + t*b.z, s*a.w + t*b.w});
-}
 inline Vec3 projected(Vec3 v, Vec3 axis) { return sub(v, mul(axis, dot(v, axis))); }
 inline bool bend(Vec3 a, Vec3 b, Vec3 axis, float& deg) {
     a = projected(a, axis);

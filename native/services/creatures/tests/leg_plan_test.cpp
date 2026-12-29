@@ -50,17 +50,26 @@ struct Course {
     bool run() { return run(&kiln::leg_walk::step); }
     bool commit(bool ok) {
         std::copy_n(mixed, rig.count, post);
-        // Generic knee intentionally outside the planner's limit.
-        post[2].rot = turn({-1, 0, 0}, 40);
-        const auto before = prev.committed ? prev.turns[1] : post[2].rot;
-        const bool blending = !prev.committed || prev.output.active != ok || !prev.complete[0];
+        // Exercise every joint, including a deliberately out-of-range game knee.
+        for (int i = 0; i < rig.config.leg_count; ++i) {
+            const auto& leg = rig.config.legs[i];
+            post[leg.joints[0]].rot = turn({0, 1, 0}, -65);
+            post[leg.joints[1]].rot = turn({-1, 0, 0}, 40);
+            post[leg.joints[2]].rot = turn({0, 0, 1}, 175);
+        }
         const bool wrote = finish(rig, key, frame, prev, trial, mixed, post, ok);
-        const auto after = wrote ? trial.turns[1] : post[2].rot;
-        if (blending) {
-            const auto& t = rig.config.for_leg(0);
+        for (int i = 0; i < rig.config.leg_count; ++i) {
+            if (prev.committed && prev.output.active == ok && prev.complete[i]) continue;
+            const auto& t = rig.config.for_leg(i);
+            const auto& leg = rig.config.legs[i];
             const float duration = ok ? t.blend_in_s : t.blend_out_s;
-            const float delta = 2*kRadToDeg*std::acos(std::min(1.f, std::abs(dot(before, after))));
-            assert(delta <= 180.f/60/duration + 0.01f);
+            for (int k = 0; k < leg.joint_count; ++k) {
+                const int j = leg.joints[k], at = rig.slot[j]-1;
+                const auto before = prev.committed ? prev.turns[at] : post[j].rot;
+                const auto after = wrote ? trial.turns[at] : post[j].rot;
+                const float delta = 2*kRadToDeg*std::acos(std::min(1.f, std::abs(dot(before, after))));
+                assert(unit(after) && delta <= 180.f/60/duration + 0.01f);
+            }
         }
         if (wrote) prev = trial;
         else prev = {};
@@ -74,7 +83,7 @@ struct Course {
 void checks() {
     Course c(8);
     assert(c.run() && c.casts == 8 && c.trial.output.leg_count == 8);
-    for (int fault = 0; fault < 9; ++fault) {
+    for (int fault = 0; fault < 10; ++fault) {
         assert(!c.run([&](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
             auto o = step(r, s, f, j, n, q, ctx);
             switch (fault) {
@@ -87,6 +96,7 @@ void checks() {
             case 6: j[4].rot.w = 2; break;
             case 7: q(ctx, 0, 1, 0, 2); break;
             case 8: o.legs[5].land_valid = false; break;
+            case 9: s.legs[2].prev_foot_delta.x = nan_value; break;
             }
             return o;
         }));
@@ -105,7 +115,9 @@ void checks() {
     assert(!valid_rig(c.rig));
 }
 void transient() {
-    Course c;
+    Course c(4);
+    c.rig.config.leg_tuning[1].blend_in_s = 0.07f;
+    c.rig.config.leg_tuning[2].blend_out_s = 0.09f;
     for (int i = 0; i < 24; ++i) {
         c.frame.body_pos.z += 0.16;
         assert(c.run() && c.commit(true));
@@ -153,7 +165,14 @@ void transient() {
     }
     assert(!continuous(c.prev, c.key, {100, 0, 0}));
     c.status = GroundStatus::Miss;
-    assert(!c.run());
+    assert(c.run() && !c.trial.output.legs[0].planted);
+    // A changed post translation invalidates an otherwise sound candidate.
+    std::copy_n(c.mixed, c.rig.count, c.post);
+    c.post[2].pos.y = -10;
+    assert(finish(c.rig, c.key, c.frame, c.prev, c.trial, c.mixed, c.post, true));
+    assert(!c.trial.output.active && c.trial.committed);
+    c.prev = {};
+    assert(!c.run());  // no last known landing to keep
 }
 }  // namespace
 int main() {

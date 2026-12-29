@@ -235,6 +235,15 @@ void adapter() {
     assert(get(42, 0, &target) == KILN_OK && target.state == 1);
     assert(get(43, 0, &target) == KILN_OK && !target.state);
     a.unknown = false;
+    a.begin();
+    // Only the ray sample has the stale clock. The final pose is continuous.
+    const auto now = int64_t{1000000000} + (a.counter-1)*int64_t{16666667};
+    put(a.inst+0x1b8, now-1);
+    a.observe();
+    put(a.inst+0x1b8, now);
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    a.run(); post(nullptr, nullptr);
     a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
     assert(get(42, 0, &target) == KILN_OK && !target.state);
     a.run(); post(nullptr, nullptr);

@@ -64,10 +64,13 @@ struct Plan {
     bool complete[kMaxLegs]{};
     StepOutput output{};
 };
+inline bool same_rig(const Stamp& a, const Stamp& b) {
+    return a.instance == b.instance && a.generation == b.generation && a.entity == b.entity &&
+           a.graph == b.graph && a.rig == b.rig;
+}
 inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
     const auto& p = prev.key;
-    if (!prev.committed || p.instance != now.instance || p.generation != now.generation || p.entity != now.entity ||
-        p.graph != now.graph || p.rig != now.rig || now.counter != p.counter + 1 || now.step != p.step + 1 ||
+    if (!prev.committed || !same_rig(p, now) || now.counter != p.counter + 1 || now.step != p.step + 1 ||
         p.ns < 0 || now.ns <= p.ns || now.ns - p.ns > 250000000) return false;
     const auto& old = prev.frame.body_pos;
     const double x = pos.x - old.x, y = pos.y - old.y, z = pos.z - old.z;
@@ -119,9 +122,27 @@ struct Budget {
         return {};
     }
 };
+// History is part of the transaction too. A bad step cannot poison the next frame.
+inline bool valid_history(const CreatureState& s, int count) {
+    if (!finite(s.prev_body_pos) || !finite(s.smooth_body_pos) || !finite(s.vel_world) ||
+        !std::isfinite(s.prev_yaw) || !std::isfinite(s.yaw_rate) || !std::isfinite(s.since_move_s) ||
+        !std::isfinite(s.active_weight)) return false;
+    for (int i = 0; i < count; ++i) {
+        const auto& l = s.legs[i];
+        if (!finite(l.land_world) || !finite(l.land_normal) || !finite(l.planted_world) || !finite(l.planted_normal) ||
+            !unit(l.prev_aim_delta) || !unit(l.prev_foot_delta) || !std::isfinite(l.lift_world_x) ||
+            !std::isfinite(l.lift_world_z)) return false;
+        for (float v : {l.rest_foot_y, l.swing_time_s, l.est_swing_dur_s, l.clip_peak_lift_m, l.cur_swing_peak_m,
+                        l.est_land_body_x, l.est_land_body_z, l.lift_world_y, l.max_mid_ground_y, l.planted_age_s,
+                        l.prev_fold_s, l.smooth_y_err, l.smooth_ground_y})
+            if (!std::isfinite(v)) return false;
+    }
+    return true;
+}
 inline bool valid_output(const Rig& r, const Plan& p, const Joint* in, const Joint* solved, const Budget& b) {
     const auto& out = p.output;
-    if (b.failed || !out.active || out.leg_count != r.config.leg_count || out.rays_used != b.used ||
+    if (b.failed || !out.active || !valid_history(p.state, r.config.leg_count) ||
+        out.leg_count != r.config.leg_count || out.rays_used != b.used ||
         !std::isfinite(out.planned_body_dy) || !std::isfinite(out.planned_pitch_rad) || !std::isfinite(out.planned_roll_rad))
         return false;
     for (int j = 0; j < r.count; ++j) {
@@ -194,6 +215,26 @@ inline Quat approach(Quat from, Quat to, float fraction, float max_deg, bool& re
 inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan& last,
                    Plan& p, const Joint* mixed, Joint* post, bool accepted) {
     const bool previous = continuous(last, key, frame.body_pos);
+    accepted = accepted && p.key == key;
+    // Validate all chains against the actual post translations and scales before
+    // mixing even one rotation. A rejected solution uses the release path below.
+    for (int i = 0; i < r.config.leg_count; ++i) {
+        const auto& l = r.config.legs[i];
+        Quat game[kMaxChainJoints];
+        for (int k = 0; k < l.joint_count; ++k) {
+            const int j = l.joints[k];
+            game[k] = post[j].rot;
+            if (!unit(game[k])) return false;
+        }
+        if (!accepted) continue;
+        for (int k = 0; k < l.joint_count; ++k) {
+            const int j = l.joints[k];
+            post[j].rot = p.turns[r.slot[j]-1];
+            if (!unit(post[j].rot)) accepted = false;
+        }
+        accepted = accepted && legal(l, post, model(mixed, l.joints[0]).q);
+        for (int k = 0; k < l.joint_count; ++k) post[l.joints[k]].rot = game[k];
+    }
     if (!previous && !accepted) return false;
     frame.dt_s = previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns)*1.e-9f) : 1.f/60;
     if (!accepted) {
@@ -213,19 +254,11 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
         const float fraction = duration - elapsed <= dt + 1.e-6f ? 1 : dt / (duration - elapsed);
         const bool done = same && last.complete[i];
         bool reached = true;
-        Quat game[kMaxChainJoints];
         for (int k = 0; k < l.joint_count; ++k) {
             const int j = l.joints[k], at = r.slot[j]-1;
-            game[k] = post[j].rot;
-            if (!unit(game[k])) return false;
-            if (accepted) post[j].rot = p.turns[at];
-        }
-        // Recheck the complete solution against the REAL post translations and scales.
-        if (accepted && !legal(l, post, model(mixed, l.joints[0]).q)) return false;
-        for (int k = 0; k < l.joint_count; ++k) {
-            const int j = l.joints[k], at = r.slot[j]-1;
-            const Quat target = accepted ? p.turns[at] : game[k];
-            const Quat start = previous ? last.turns[at] : game[k];
+            const Quat game = post[j].rot;
+            const Quat target = accepted ? p.turns[at] : game;
+            const Quat start = previous ? last.turns[at] : game;
             const Quat q = done ? target : approach(start, target, fraction, 180 * dt / duration, reached);
             if (!unit(q)) return false;
             p.turns[at] = q;

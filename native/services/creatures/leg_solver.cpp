@@ -174,9 +174,8 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
     Span mixed;
     auto& w = t.work;
     const bool guards = stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
-                        t.hierarchy_key == job.key &&
-                        mixed_pose(build, s.rig, inst, w, mixed) && valid_input(s.rig, frame, w.mixed);
-    const bool ok = guards && (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos)) &&
+                        same_rig(t.hierarchy_key, job.key) && mixed_pose(build, s.rig, inst, w, mixed) && valid_input(s.rig, frame, w.mixed);
+    const bool ok = guards && t.hierarchy_key == job.key && (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos)) &&
                     enabled(build, s, inst, node, frame, false, job.key.counter) &&
                     propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::down, &q, &kiln::leg_walk::step);
     std::lock_guard lock(mu);
@@ -213,6 +212,9 @@ bool prepare_commit(Job& job, uintptr_t inst, uintptr_t stack, uintptr_t graph, 
     const bool running = enabled(build, s, inst, node.state, frame, true, job.key.counter);
     const auto& candidate = t.candidate;
     const bool accepted = job.fresh && candidate.key == job.key && running && frame.state_id == candidate.frame.state_id &&
+                          frame.weight == candidate.frame.weight && frame.body_rot.x == candidate.frame.body_rot.x &&
+                          frame.body_rot.y == candidate.frame.body_rot.y && frame.body_rot.z == candidate.frame.body_rot.z &&
+                          frame.body_rot.w == candidate.frame.body_rot.w && frame.body_scale.x == candidate.frame.body_scale.x &&
                           candidate.frame.body_pos.x == frame.body_pos.x && candidate.frame.body_pos.y == frame.body_pos.y &&
                           candidate.frame.body_pos.z == frame.body_pos.z;
     if (t.previous.committed && !continuous(t.previous, job.key, frame.body_pos)) return false;
