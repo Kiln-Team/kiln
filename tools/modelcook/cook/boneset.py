@@ -196,11 +196,15 @@ class OwnSet:
 
     def add_route(self, source_guid, companion_guid):
         src, comp = S._norm_guid(source_guid), S._norm_guid(companion_guid)
+        if not any(guid_bytes(src)) or not any(guid_bytes(comp)) or src == comp:
+            raise BoneSetError(f"{self.full}: give the model and its strand companion distinct, nonzero GUIDs")
         for existing_src, existing_comp in self.routes:
             if existing_src == src:
                 if existing_comp != comp:
                     raise BoneSetError(f"{self.full}: model {src} already routes to {existing_comp}, cannot also route to {comp}")
                 return
+        if len(self.routes) >= ST.MAX_ROUTES:
+            raise BoneSetError(f"{self.full}: split the models across sets with at most {ST.MAX_ROUTES} routes each")
         self.routes.append((src, comp))
 
     def sorted_routes(self):
