@@ -99,20 +99,22 @@ inline StepOutput step(const RigConfig& rig, CreatureState& state, const FrameIn
         const Vec3 local = pose[leg.joint_count - 1].p;
         const Vec3 p = rotate(f.body_rot, mul(local, f.body_scale.x));
         const float lift = local.y - leg.rest_foot_height_m;
-        ls.planted = lift <= (ls.planted ? t.lift_threshold_m : t.land_threshold_m);
-        ls.swing_time_s = ls.planted ? 0 : ls.swing_time_s + f.dt_s;
-        const float ahead = ls.planted ? 0 : std::max(0.f, t.plan_ahead_s - ls.swing_time_s);
+        const bool planted = lift <= (ls.planted ? t.lift_threshold_m : t.land_threshold_m);
+        const float swing = planted ? 0 : ls.swing_time_s + f.dt_s;
+        const float ahead = planted ? 0 : std::max(0.f, t.plan_ahead_s - swing);
         const double x = f.body_pos.x + p.x + vx * ahead, z = f.body_pos.z + p.z + vz * ahead;
         const auto hit = query(ctx, x, f.body_pos.y + p.y + t.ray_start_above_m, z, t.ray_max_down_m);
         ++out.rays_used;
         // This simple planner uses planted_age_s as time without a ground answer.
         if (hit.status == GroundStatus::Hit) {
+            ls.planted = planted;
+            ls.swing_time_s = swing;
             ls.land_world = {x, hit.y, z};
             ls.land_normal = hit.normal;
             ls.land_valid = true;
             ls.planted_age_s = 0;
         } else {
-            if (!ls.land_valid || (ls.planted_age_s += f.dt_s) > 0.25f) return out;
+            if (!ls.land_valid || (ls.planted_age_s += f.dt_s) > 0.25f + 1.e-6f) return out;
             // A completed miss releases stance. An unavailable ray keeps the plan.
             if (hit.status == GroundStatus::Miss) ls.planted = false;
         }

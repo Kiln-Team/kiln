@@ -8,6 +8,14 @@ namespace kcr {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 1;
 void logf(int, const char*, ...) {}
+bool seh_type_by_hash(uint32_t hash, uintptr_t* out) {
+    *out = 1;
+    return hash == fnv1a("keen::anim_graph::runtime_graph::AnimationNodeType");
+}
+bool enum_value(uintptr_t type, std::string_view name, int64_t* out) {
+    *out = 62;
+    return type == 1 && name == "GenericFeetIKSolver";
+}
 bool seh_read(const void* p, void* out, size_t n) { std::memcpy(out, p, n); return true; }
 bool seh_write(void* p, const void* in, size_t n) { std::memcpy(p, in, n); return true; }
 }  // namespace kcr
@@ -204,6 +212,7 @@ void adapter() {
     a.inst[0xfc4] = 3; unchanged(); a.inst[0xfc4] = 1;
     records[0].guid = &other; unchanged(); records[0].guid = &guid;
     put(a.def, solver+64); unchanged(); put(a.def, solver);
+    a.def[4] = 61; unchanged(); a.def[4] = 62;
     a.joints[1] = 3; unchanged(); a.joints[1] = 2;
     put(a.def+12, 2u); unchanged(); put(a.def+12, 1u);
     put(a.inst+0x31c, off); unchanged(); put(a.inst+0x31c, 2u);
@@ -246,6 +255,17 @@ void adapter() {
     a.run(); post(nullptr, nullptr);
     a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
     assert(get(42, 0, &target) == KILN_OK && !target.state);
+    a.run(); post(nullptr, nullptr);
+    a.begin(); a.observe();
+    put(a.inst+0x1b8, int64_t{1000000000} + (a.counter-1)*int64_t{16666667} + 1);
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    // The stack may never alias the mixed input, even during a release.
+    a.begin(); a.observe(); a.attach();
+    put(a.stack+0x18, Span{address(a.locals), sizeof a.pose});
+    on_pose({a.inst, a.stack, a.graph, 1, 0});
+    assert(a.pose == a.untouched && !std::memcmp(a.locals, a.before, sizeof a.locals));
+    post(nullptr, nullptr);
     a.run(); post(nullptr, nullptr);
     a.begin(); a.observe();
     put(a.inst+0x588, 4u);

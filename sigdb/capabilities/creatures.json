@@ -304,7 +304,13 @@
       "inputs": {
         "capabilities": [
           "kiln.creatures",
-          "kiln.internal.foot_lead"
+          "kiln.internal.foot_lead",
+          "creatures.reflection",
+          "creatures.foot_lead",
+          "visuals.bone_layer"
+        ],
+        "enums": [
+          "keen::anim_graph::runtime_graph::AnimationNodeType.GenericFeetIKSolver"
         ]
       },
       "hooks": [

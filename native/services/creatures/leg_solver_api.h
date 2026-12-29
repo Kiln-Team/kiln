@@ -84,8 +84,7 @@ using GroundQueryFn = GroundSample (*)(void* ctx, double x, double y_top, double
 // Per-joint hinge specification in rig/body space (degrees; 0 = collinear straight continuation).
 struct HingeLimit {
     // Unit hinge axis in rig/body space (+X right, +Y up, +Z forward).
-    // If length < 0.5, the solver auto-uses the leg's vertical plane normal cross(up, foot - hip)
-    // (appropriate for sprawling ball-hip limbs).
+    // Kiln infers and normalizes the axis at load, requiring it for a straight rest chain.
     Vec3 axis = {-1.0f, 0.0f, 0.0f};
     float min_deg = -120.0f;      // Minimum signed planar bend angle (degrees).
     float max_deg = 120.0f;       // Maximum signed planar bend angle (degrees).

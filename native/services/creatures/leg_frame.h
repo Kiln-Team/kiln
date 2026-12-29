@@ -15,6 +15,7 @@ using foot_lead::Hit;
 struct Build {
     record_read::Layout records{};
     anim_time::Layout nodes{};
+    uint8_t solver_kind{};
     uint64_t template_offset{}, kind{}, client_kind{}, entity{}, enabled{}, ids{}, time{}, state{}, two_pass{};
     uint64_t body{}, chains{}, hash{}, stride{}, weight{}, numbers{}, graph{}, rig{}, mixed{}, stack{};
     uint64_t depth{}, joints{}, frame{}, buffer{}, count{}, parents{};
@@ -54,6 +55,12 @@ inline bool resolve_fields(Build& b) {
         if (g_api->constant(kstr(field.key), &n) != KILN_OK || n < 0 || n > 0x100000) return false;
         *field.dest = static_cast<uint32_t>(n);
     }
+    uintptr_t types = 0;
+    int64_t solver_kind;
+    if (!seh_type_by_hash(fnv1a("keen::anim_graph::runtime_graph::AnimationNodeType"), &types) || !types ||
+        !enum_value(types, "GenericFeetIKSolver", &solver_kind) || solver_kind < 0 || solver_kind > UINT8_MAX)
+        return false;
+    b.solver_kind = static_cast<uint8_t>(solver_kind);
     r.bits = a.map_bits;
     r.keys = a.map_keys;
     return a.map_cap == r.cap && a.map_values == r.values && a.node_defs + 4 == count && b.stride >= b.hash + 4 &&
@@ -138,9 +145,11 @@ inline bool layout(const Build& b, const Setup& s, uintptr_t inst, uintptr_t def
     const auto& cfg = s.rig.config;
     Span chains;
     uint32_t id, count;
+    uint8_t kind;
     int32_t rel;
+    if (!def || !read(def, id) || id != s.solver || !read(def + b.nodes.type, kind) || kind != b.solver_kind) return false;
     // kiln-game-value: sigdb definition+8 relative list / +12 count pinned by the generic worker and anim/LegChains.
-    if (!def || !read(def, id) || id != s.solver || !read(def + 8, rel) || !rel || !read(def + 12, count) ||
+    if (!read(def + 8, rel) || !rel || !read(def + 12, count) ||
         count != static_cast<uint32_t>(cfg.leg_count) || !read(inst + b.chains, chains) || !chains.data ||
         chains.count != count || chains.data > UINTPTR_MAX - count*b.stride) return false;
     uint32_t hashes[kMaxLegs];

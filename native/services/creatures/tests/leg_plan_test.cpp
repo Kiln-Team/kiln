@@ -140,7 +140,8 @@ void transient() {
     bool active = false;
     for (int i = 0; i < 18; ++i) {
         active = c.run();
-        if (i < 14) assert(active);
+        if (i < 15) assert(active);
+        else assert(!active);
         assert(c.commit(active));
     }
     assert(!active && !c.prev.output.active);
