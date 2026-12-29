@@ -2,7 +2,7 @@
 // gate: binder creatureState (client planned feet, docs/re/leg-solver.md)
 #include <limits>
 #include "leg_frame.h"
-#include "leg_reference.h"  // replace just this include with "leg_walk.h"
+#include "leg_walk.h"
 #include "../owner_retire.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/creatures.g.h"
