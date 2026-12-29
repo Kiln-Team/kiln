@@ -570,7 +570,7 @@ public sealed class Schematic
         var cells = Build.WriteCore(box, _cells, mask, bo, entry);
         var placed = new List<EntityId>();
         int failed = 0, cleared = 0, kept = 0;
-        if (!cells.Refused && o.Props)
+        if (!cells.Refused && o.Props && (bo.Flags & BuildFlags.DryRun) == 0)
         {
             if (o.ClearProps)
                 foreach (var p in Build.Props(box, PropFilter.Placed))

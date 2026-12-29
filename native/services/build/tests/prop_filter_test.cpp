@@ -736,6 +736,8 @@ int main() {
         std::snprintf(ph.name, sizeof ph.name, "PLACEMENT_HELPER_T1_Animal_Farm_Goat");
         assert(kb::template_is_living(ph));
     }
+    assert(kb::prop_remove(4010, KILN_BUILD_F_DRY_RUN) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_entities.count(4010) == 1);
     assert(kb::prop_remove(4010) == KILN_OK);
 
     // ---- 2b. Resilience: kiln.types available, KILN_TEMPLATE_FLAG_FAMILY unset -> template_component fallback ----

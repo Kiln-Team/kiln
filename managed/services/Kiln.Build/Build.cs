@@ -762,6 +762,7 @@ public static partial class Build
     /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
     /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items;
     /// <see cref="TryRemoveProp"/> says which.</summary>
+    /// <exception cref="ArgumentException">Prop removal does not support <see cref="BuildFlags.DryRun"/>.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)

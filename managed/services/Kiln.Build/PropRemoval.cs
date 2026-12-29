@@ -77,7 +77,8 @@ public static partial class Build
     /// <see cref="RemoveProp"/>.</param>
     /// <returns>What happened; never null.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
-    /// <exception cref="ArgumentException">The options name a transaction they cannot join, or the entity is a creature or a
+    /// <exception cref="ArgumentException">The options request <see cref="BuildFlags.DryRun"/> or name a transaction
+    /// they cannot join, or the entity is a creature or a
     /// villager, which kiln.build never removes (as for <see cref="RemoveProp"/>).</exception>
     /// <exception cref="BuildException">kiln.build could not remove it (the world is not running, or a zone or base refused
     /// it), as for <see cref="RemoveProp"/>.</exception>
@@ -93,6 +94,8 @@ public static partial class Build
     // journal entry, the removal. The items check (KeepFilledContainers) comes last, right before the game's destroy.
     internal static PropRemoveResult RemovePropChecked(EntityId entity, BuildOptions o)
     {
+        // No dry-run result exists for a single prop. Reject before invoking even the flagless fallback.
+        if ((o.Flags & BuildFlags.DryRun) != 0) throw new ArgumentException("Prop removal has no dry run", nameof(o));
         var info = Prop(entity);
         if (info is null) return new(entity, PropRemoveRefusal.NotFound, null, 0);
         var box = new CellBox(CellOf(info.Position).X, CellOf(info.Position).Y, CellOf(info.Position).Z, 1, 1, 1);

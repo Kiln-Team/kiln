@@ -80,6 +80,32 @@ public sealed class BuildRemovedPropsTests
     }
 
     [Fact]
+    public async Task Dry_run_cannot_remove_or_journal_a_tree_or_clear_a_paste_box()
+    {
+        using var kiln = Start();
+        using var probe = new RemovedPropsProbe();
+        var tree = FakeBuildTable.SeedBakedProp(Baked(12, 4), Guid.NewGuid(), TreePos);
+        var options = Options(95107, BuildFlags.DryRun);
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Build.TryRemoveProp(tree, options)));
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Build.RemoveProp(tree, options)));
+
+        var corner = kiln.Run(() => Build.CellOf(TreePos));
+        var prop = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), TreePos, itemId: 0x7001,
+            options: new BuildOptions { Journal = false }));
+        var schematic = new Schematic(4, 4, 4, Enumerable.Repeat(Voxel.Of(155), 64).ToArray());
+        var result = await kiln.Run(() => schematic.PasteAt(corner, new PasteOptions
+        {
+            ClearProps = true, Flags = BuildFlags.DryRun, Actor = options.Actor,
+        }));
+        Assert.True(result.Ok, result.Reason);
+        Assert.Equal(0, result.PropsCleared);
+        Assert.Empty(probe.Removals);
+        Assert.NotNull(kiln.Run(() => Build.Prop(tree)));
+        Assert.NotNull(kiln.Run(() => Build.Prop(prop)));
+        Assert.Empty(kiln.Run(() => Build.History("player:95107")));
+    }
+
+    [Fact]
     public void Refused_or_missing_removals_never_invoke_removed_props_remove()
     {
         using var kiln = Start();

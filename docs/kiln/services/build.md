@@ -272,7 +272,8 @@ names the unavailable feature at startup. Water (`build.water_reset_keep`) and t
 a destroyed tree across a restart, but an area reset can bring it back outside a base. By default `Build.RemoveProp`
 and `Build.TryRemoveProp` also record trees and other props built into the map. When the area loads, Kiln skips
 a recorded prop only if its place in the map data, template and position still match. Player actions, `GameSave`,
-`Transient` and removals before this update follow the game's usual rules.
+`Transient` and removals before this update follow the game's usual rules. Both removal calls reject `DryRun` with an
+`ArgumentException`. A dry-run paste skips clearing and placing props.
 
 A successful `Build.Undo` places a copy and takes the original off the list. `Build.Redo` removes the copy and puts
 the original back on the list. Undo history ends with the session. After a restart you can still use `Build.Release(box)`.

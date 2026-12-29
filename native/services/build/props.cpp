@@ -677,6 +677,7 @@ KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 
 KilnResult prop_remove(KilnEntity e, uint32_t build_flags) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (build_flags & KILN_BUILD_F_DRY_RUN) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
     if (is_player_entity(e)) return KILN_ERR_INVALID_ARGUMENT;
     KilnEntitySnapshot snap{};
@@ -694,8 +695,6 @@ KilnResult prop_remove(KilnEntity e, uint32_t build_flags) {
         constexpr uint32_t kNoKeepRemoved = KILN_BUILD_F_GAME_SAVE | KILN_BUILD_F_TRANSIENT;
         if ((build_flags & kNoKeepRemoved) == 0u && snap.has_template)
             removed_props_record(e, snap.template_guid.b, snap.position);
-#else
-        (void)build_flags;
 #endif
     }
     return rc;
