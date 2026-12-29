@@ -1183,9 +1183,8 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.creates == base_poses_0);  // zero extra poses
     CHECK(g_models_mgr.acquires == 0);
 
-    // 2. Register player skeleton + player rest pose (managed sends these on client startup, before any world),
-    //    then load cooked strand.kbones via own_pose (NO world, NO preview_parts figure -> pure GUID route!).
-    {
+    // 2. The cooked set can arrive before the hierarchy can be read in the menu.
+    const auto deliver_hierarchy = [] {
         uint16_t parents[102]{};
         parents[0] = 0xffffu;
         for (uint32_t i = 1; i < 102; ++i) parents[i] = static_cast<uint16_t>(i - 1);
@@ -1197,7 +1196,7 @@ int main(int argc, char** argv) {
             rest[i].scale[0] = rest[i].scale[1] = rest[i].scale[2] = 1.0f;
         }
         CHECK(g_own_api->set_player_rest(kModOwner, rest, 102, sizeof rest[0]) == KILN_OK);
-    }
+    };
     g_comp_ready = true;
     KilnOwnBonesFile bf{};
     bf.number = parsed.set.number;
@@ -1259,7 +1258,7 @@ int main(int argc, char** argv) {
 
     // 4. Marked creator slot 0 wearing routed style (pure GUID, NO placed list), including when kiln.assets
     //    records a kiln.visuals body-regions composition layer over the game's model:
-    //    Frame 1 = first-update hold on new base_pose; Frame 2 = companion switches in!
+    //    Remain on the original even after the first-update hold until the managed retry.
     g_reg_entries[kss::guid_hex(src_guid)] =
         R"({"game":true,"layers":[{"who":"kiln.visuals","generation":0,"via":"resource","served":true}]})";
     ++g_reg_gen;
@@ -1272,10 +1271,14 @@ int main(int argc, char** argv) {
     CHECK(g_comp_ready && kss::has_strand_routes());
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
+    pv.run_update(t += dt, dt, kGameCaller, 0x7788u);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
+    deliver_hierarchy();  // no world, second set submission or new route registration
 
     t += dt;
     pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.25f, 0);
-    pv.run_update(t, dt, kGameCaller, 0x7788u);  // Frame 2: companion created, bound, visible; original hidden!
+    pv.run_update(t, dt, kGameCaller, 0x7788u);
     const uint32_t comp_h = g_scene1.find_inst_with_model(comp_bytes);
     CHECK(comp_h != 0);
     CHECK(g_scene1.lookup(comp_h)->views() == kAllViews);
