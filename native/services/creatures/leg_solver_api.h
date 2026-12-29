@@ -145,6 +145,17 @@ struct LiveTuning {
     float ray_max_down_m = 2.60f;         // Downward ray span (metres).
     float stance_xz_lock = 0.65f;         // World-XZ plant lock strength on uneven ground [0..1].
     float max_stance_pull_m = 0.24f;      // Soft cap on planted world-XZ anchor offset from clip (metres).
+    float foot_smooth_rate = 24.0f;      // Filter rate on the foot's vertical offset from the clip (1/s).
+    float stance_ground_rate = 6.0f;     // Filter rate for ground height and normal under a standing foot (1/s).
+    float max_ground_delta_m = 1.4f;     // Accepted ground hit above or below body_pos.y (metres).
+    float swing_arc_smooth = 0.65f;      // Linear to smoothstep blend in the swing's vertical arc [0..1].
+    float crest_lift_taper = 0.35f;      // Share of clip lift trimmed over a crest [0..0.8], preserving swing_clearance_m.
+    float stance_release_phase = 0.22f;  // Fraction of swing to release the planted XZ offset after lift-off (0..0.5].
+    float foot_align_phase = 0.35f;      // Windows at swing start and end for leaving and taking the ground slope (0..0.5].
+    float foot_slope_weight = 1.0f;      // Strength of alignment to ground normal [0..1], zero keeps the clip.
+    float clip_fold_speed_share = 0.18f; // Extra fold speed cap along the clip's motion as a share of joint speed [0..1].
+    float min_fold_deg_per_s = 60.0f;    // Floor below which clip_fold_speed_share never throttles (deg/s).
+    float max_fold_delta_deg = 90.0f;    // Cap on fold added to the clip's pose (degrees).
 };
 
 struct RigConfig {
