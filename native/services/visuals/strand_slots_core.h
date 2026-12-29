@@ -1002,7 +1002,7 @@ public:
                     pub.placement = wp.world_place;
                 }
                 // Publish thickness for this pose's locals BEFORE first visible use.
-                game.publish_pose_thickness(wp.entity, pe.pose_handle, pe.file->own(), pe.file->set.parents.data(), pe.file,
+                game.publish_pose_thickness(wp.entity, pe.pose_handle, total_joints, pe.file->set.parents.data(), pe.file,
                                             step);
                 return !game.faulted();
             };

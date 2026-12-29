@@ -613,7 +613,10 @@ struct FakeGame {
         if (hit("read_pose_locals")) return false;
         return scene->read_pose_locals(pose, out, expected_count);
     }
-    void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {
+    void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t total_joints, const uint16_t*,
+                                std::shared_ptr<const void>, uint64_t) {
+        const FakePose* fp = scene ? scene->live_pose(pose) : nullptr;
+        CHECK(fp != nullptr && total_joints == fp->joint_count && total_joints > kop::kGameJoints);
         published_thickness.emplace_back(entity, pose);
     }
     void build_own_rest(uint32_t entity, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest,

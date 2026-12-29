@@ -890,11 +890,12 @@ int main(int argc, char** argv) {
 
     g_reg_entry_json.clear();
     g_reg_gen = 3;
-    fire_pre(8);
-    run_stage(10, 8, sd);
-    run_stage(20, 9, sd);
-    env.live_inst(eq.handles[1])->set_views(kAllViews);
+    fire_pre(8);  // rebuilds routes and wakes body_places' Pre
+    fire_pre(9);  // body_places' Pre re-wraps prog 10
     run_stage(10, 9, sd);
+    run_stage(20, 10, sd);
+    env.live_inst(eq.handles[1])->set_views(kAllViews);
+    run_stage(10, 10, sd);
     CHECK(env.creates == creates_before_block + 1);
     CHECK(env.live_inst(eq.handles[1])->views() == 0);
 
