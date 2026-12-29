@@ -121,6 +121,36 @@ public static class CharacterEditor
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearTabs() => CharacterEditorRuntime.ClearTabs(Assembly.GetCallingAssembly());
 
+    /// <summary>Sets a preferred order for all tabs (the game's and mods') in the character creator and/or barber.
+    /// A list may be partial: what it names gets that relative order, and what it leaves out stays next to its neighbour.
+    /// Where two callers disagree, the later call wins. Disposing the returned handle takes this order back; orders are
+    /// also removed automatically when the mod unloads. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    /// <param name="order">The tabs in their wanted relative order.</param>
+    /// <param name="modes">Which editor screens this order applies to.</param>
+    /// <returns>A handle whose disposal removes this tab order wish.</returns>
+    [ClientOnly, AnyThread, RequiresCapability(NativeTabsCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IDisposable SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes = CharacterEditorShow.Both) =>
+        CharacterEditorRuntime.SetTabOrder(order, modes, Assembly.GetCallingAssembly());
+
+    /// <summary>Removes every tab order wish set by the calling mod with <see cref="SetTabOrder"/>.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearTabOrder() => CharacterEditorRuntime.ClearTabOrder(Assembly.GetCallingAssembly());
+
+    /// <summary>The current tab order of the open editor (the game's tabs and registered mod tabs, with any tabs under
+    /// More listed in their order at More's position), or empty when neither editor is open.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [AnyThread]
+    public static IReadOnlyList<EditorTabRef> TabOrder => CharacterEditorRuntime.GetTabOrder();
+
+    /// <summary>The current resolved tab order for <paramref name="mode"/> (<see cref="CharacterEditorMode.Creation"/>
+    /// or <see cref="CharacterEditorMode.Barber"/>), or empty for <see cref="CharacterEditorMode.None"/> or on a
+    /// dedicated server. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [AnyThread]
+    public static IReadOnlyList<EditorTabRef> GetTabOrder(CharacterEditorMode mode) => CharacterEditorRuntime.GetTabOrder(mode);
+
     /// <summary>Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber,
     /// the inventory and character pages. It is drawn with the next picture, over the draft's shape and the character's own;
     /// of several mods the one that set it last shows. It goes with null, <see cref="ClearPreview"/>, the creator or barber

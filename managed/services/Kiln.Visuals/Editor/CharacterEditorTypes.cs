@@ -80,6 +80,197 @@ public enum CharacterEditorTabIcon
     Name = 9,
 }
 
+/// <summary>How an <see cref="EditorTab"/> asks to stand in the creator or barber tab bar (<see cref="EditorTabPlace.Kind"/>).
+/// Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public enum EditorTabPlaceKind
+{
+    /// <summary>Place at the start of the tab bar (the first tab).</summary>
+    First = 1,
+
+    /// <summary>Place at the end of the tab bar (the last tab).</summary>
+    Last = 2,
+
+    /// <summary>Place immediately before <see cref="EditorTabPlace.Target"/>.</summary>
+    Before = 3,
+
+    /// <summary>Place immediately after <see cref="EditorTabPlace.Target"/>.</summary>
+    After = 4,
+}
+
+/// <summary>Identifies one tab in the character creator or barber: either one of the game's built-in tabs
+/// (<see cref="Game"/>) or a mod's custom tab (<see cref="Mod"/>). Since 0.2.0-dev.33.43 (mod API 0.2.83,
+/// experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class EditorTabRef : IEquatable<EditorTabRef>
+{
+    private EditorTabRef(CharacterEditorTabIcon? gameTab, string? modId, string? tabId)
+    {
+        GameTab = gameTab;
+        ModId = modId;
+        TabId = tabId;
+    }
+
+    /// <summary>True when this refers to one of the game's built-in tabs.</summary>
+    public bool IsGame => GameTab.HasValue;
+
+    /// <summary>The built-in tab when <see cref="IsGame"/> is true; null for a mod's tab.</summary>
+    public CharacterEditorTabIcon? GameTab { get; }
+
+    /// <summary>The owning mod's id when <see cref="IsGame"/> is false; null for a game tab.</summary>
+    public string? ModId { get; }
+
+    /// <summary>The mod's <see cref="EditorTab.Id"/> when <see cref="IsGame"/> is false; null for a game tab.</summary>
+    public string? TabId { get; }
+
+    /// <summary>Short description, never empty.</summary>
+    public string DisplayName => GameTab is { } g ? g.ToString() : $"{ModId}/{TabId}";
+
+    /// <summary>The game's Body / preset tab.</summary>
+    public static EditorTabRef Body { get; } = new(CharacterEditorTabIcon.Body, null, null);
+    /// <summary>The game's Skin colour tab.</summary>
+    public static EditorTabRef Skin { get; } = new(CharacterEditorTabIcon.Skin, null, null);
+    /// <summary>The game's Hairstyle tab.</summary>
+    public static EditorTabRef Hair { get; } = new(CharacterEditorTabIcon.Hair, null, null);
+    /// <summary>The game's Hair colour tab.</summary>
+    public static EditorTabRef HairColor { get; } = new(CharacterEditorTabIcon.HairColor, null, null);
+    /// <summary>The game's Beard style tab.</summary>
+    public static EditorTabRef Beard { get; } = new(CharacterEditorTabIcon.Beard, null, null);
+    /// <summary>The game's Beard colour tab.</summary>
+    public static EditorTabRef BeardColor { get; } = new(CharacterEditorTabIcon.BeardColor, null, null);
+    /// <summary>The game's Eye colour tab.</summary>
+    public static EditorTabRef Eyes { get; } = new(CharacterEditorTabIcon.Eyes, null, null);
+    /// <summary>The game's Eyebrow colour tab.</summary>
+    public static EditorTabRef EyeBrows { get; } = new(CharacterEditorTabIcon.EyeBrows, null, null);
+    /// <summary>The game's Voice tab.</summary>
+    public static EditorTabRef Voice { get; } = new(CharacterEditorTabIcon.Voice, null, null);
+    /// <summary>The game's Name tab (creator only).</summary>
+    public static EditorTabRef Name { get; } = new(CharacterEditorTabIcon.Name, null, null);
+
+    /// <summary>Refers to one of the game's built-in tabs.</summary>
+    public static EditorTabRef Game(CharacterEditorTabIcon tab) => tab switch
+    {
+        CharacterEditorTabIcon.Body => Body,
+        CharacterEditorTabIcon.Skin => Skin,
+        CharacterEditorTabIcon.Hair => Hair,
+        CharacterEditorTabIcon.HairColor => HairColor,
+        CharacterEditorTabIcon.Beard => Beard,
+        CharacterEditorTabIcon.BeardColor => BeardColor,
+        CharacterEditorTabIcon.Eyes => Eyes,
+        CharacterEditorTabIcon.EyeBrows => EyeBrows,
+        CharacterEditorTabIcon.Voice => Voice,
+        CharacterEditorTabIcon.Name => Name,
+        _ => throw new ArgumentOutOfRangeException(nameof(tab), tab, "Unknown built-in editor tab"),
+    };
+
+    /// <summary>Refers to a mod's custom tab by mod id and <see cref="EditorTab.Id"/>.</summary>
+    public static EditorTabRef Mod(string modId, string tabId)
+    {
+        if (string.IsNullOrWhiteSpace(modId))
+            throw new ArgumentException("modId must not be empty", nameof(modId));
+        if (string.IsNullOrWhiteSpace(tabId))
+            throw new ArgumentException("tabId must not be empty", nameof(tabId));
+        return new EditorTabRef(null, modId, tabId);
+    }
+
+    /// <summary>Compares two tab references; mod ids compare case-insensitively and tab ids compare ordinally.</summary>
+    public bool Equals(EditorTabRef? other) =>
+        other is not null &&
+        GameTab == other.GameTab &&
+        string.Equals(ModId, other.ModId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(TabId, other.TabId, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is EditorTabRef other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => GameTab is { } g
+        ? HashCode.Combine(1, g)
+        : HashCode.Combine(2, StringComparer.OrdinalIgnoreCase.GetHashCode(ModId!), StringComparer.Ordinal.GetHashCode(TabId!));
+
+    /// <summary>Returns <see cref="DisplayName"/>.</summary>
+    public override string ToString() => DisplayName;
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(EditorTabRef? left, EditorTabRef? right) => Equals(left, right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(EditorTabRef? left, EditorTabRef? right) => !Equals(left, right);
+}
+
+/// <summary>A requested position for a custom <see cref="EditorTab"/> in the creator or barber tab bar
+/// (<see cref="EditorTab.Place"/>). Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
+{
+    private EditorTabPlace(EditorTabPlaceKind kind, EditorTabRef? target)
+    {
+        Kind = kind;
+        Target = target;
+    }
+
+    /// <summary>Which placement rule applies.</summary>
+    public EditorTabPlaceKind Kind { get; }
+
+    /// <summary>The anchor tab for <see cref="EditorTabPlaceKind.Before"/> and <see cref="EditorTabPlaceKind.After"/>;
+    /// null for <see cref="EditorTabPlaceKind.First"/> and <see cref="EditorTabPlaceKind.Last"/>.</summary>
+    public EditorTabRef? Target { get; }
+
+    /// <summary>Short description, never empty.</summary>
+    public string DisplayName => Target is not null ? $"{Kind} {Target.DisplayName}" : Kind.ToString();
+
+    /// <summary>Place the tab first in the tab bar.</summary>
+    public static EditorTabPlace First { get; } = new(EditorTabPlaceKind.First, null);
+
+    /// <summary>Place the tab last in the tab bar.</summary>
+    public static EditorTabPlace Last { get; } = new(EditorTabPlaceKind.Last, null);
+
+    /// <summary>Place the tab immediately before <paramref name="target"/>.</summary>
+    public static EditorTabPlace Before(EditorTabRef target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return new(EditorTabPlaceKind.Before, target);
+    }
+
+    /// <summary>Place the tab immediately before one of the game's tabs.</summary>
+    public static EditorTabPlace Before(CharacterEditorTabIcon tab) => Before(EditorTabRef.Game(tab));
+
+    /// <summary>Place the tab immediately before another mod's tab.</summary>
+    public static EditorTabPlace Before(string modId, string tabId) => Before(EditorTabRef.Mod(modId, tabId));
+
+    /// <summary>Place the tab immediately after <paramref name="target"/>.</summary>
+    public static EditorTabPlace After(EditorTabRef target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return new(EditorTabPlaceKind.After, target);
+    }
+
+    /// <summary>Place the tab immediately after one of the game's tabs.</summary>
+    public static EditorTabPlace After(CharacterEditorTabIcon tab) => After(EditorTabRef.Game(tab));
+
+    /// <summary>Place the tab immediately after another mod's tab.</summary>
+    public static EditorTabPlace After(string modId, string tabId) => After(EditorTabRef.Mod(modId, tabId));
+
+    /// <inheritdoc />
+    public bool Equals(EditorTabPlace? other) =>
+        other is not null && Kind == other.Kind && Equals(Target, other.Target);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is EditorTabPlace other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Kind, Target);
+
+    /// <summary>Returns <see cref="DisplayName"/>.</summary>
+    public override string ToString() => DisplayName;
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(EditorTabPlace? left, EditorTabPlace? right) => Equals(left, right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(EditorTabPlace? left, EditorTabPlace? right) => !Equals(left, right);
+}
+
 /// <summary>An RGBA8 bitmap drawn on a tile (<see cref="EditorTile.Image"/>) or custom tab button
 /// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18
 /// (experimental).</summary>
@@ -351,6 +542,11 @@ public sealed record EditorTab(
     EditorImage? IconImage = null,
     CharacterEditorCamera Camera = CharacterEditorCamera.Default)
 {
+    /// <summary>Where this tab asks to stand in the tab bar (first, last, before or after another tab).
+    /// Null keeps the default placement after the game's tabs, sorted by <see cref="Order"/>.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public EditorTabPlace? Place { get; init; }
+
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? (string.IsNullOrWhiteSpace(Id) ? "Tab" : Id) : Title;
 }

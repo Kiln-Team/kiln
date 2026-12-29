@@ -11,6 +11,7 @@ internal static unsafe class CharacterEditorNative
 
     public const int SetupBytes = 44;
     public const int NameCap = 128;
+    public const int IdCap = 64;
 
     public const uint ModeNone = 0;
     public const uint ModeBarber = 1;
@@ -61,6 +62,16 @@ internal static unsafe class CharacterEditorNative
     public const uint TileLocked = 1;
     public const uint TileBaseKnown = 2;  // the running game's data has the base, though its creator doesn't list it
     public const uint DraftHasMore = 1;   // MarkPreset: the barber's Apply is on
+
+    public const uint PlaceNone = 0;
+    public const uint PlaceFirst = 1;
+    public const uint PlaceLast = 2;
+    public const uint PlaceBefore = 3;
+    public const uint PlaceAfter = 4;
+
+    public const uint TabRefNone = 0;
+    public const uint TabRefGame = 1;
+    public const uint TabRefMod = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ServiceHeader
@@ -136,6 +147,47 @@ internal static unsafe class CharacterEditorNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct TabRefStruct
+    {
+        public uint Size;
+        public uint Kind;
+        public uint GameTab;
+        public uint Reserved;
+        public ulong Owner;
+        public ulong TabId;
+        public KilnStr ModId;
+        public KilnStr TabName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TabOrderStruct
+    {
+        public uint Size;
+        public uint Modes;
+        public ulong OrderId;
+        public KilnStr ModId;
+        public TabRefStruct* Tabs;
+        public uint TabCount;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TabOrderEntryStruct
+    {
+        public uint Size;
+        public uint Kind;
+        public uint GameTab;
+        public uint SlotIndex;
+        public uint InMore;
+        public ushort ModIdLen;
+        public ushort TabNameLen;
+        public ulong Owner;
+        public ulong TabId;
+        public fixed byte ModId[IdCap];
+        public fixed byte TabName[IdCap];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct TabStruct
     {
         public uint Size;
@@ -150,6 +202,12 @@ internal static unsafe class CharacterEditorNative
         public RowStruct* Rows;
         public uint RowCount;
         public uint Reserved1;
+        // 0.2.0-dev.33.43 additions (base v1/v2 size = 72, full size = 176):
+        public KilnStr ModId;
+        public KilnStr TabName;
+        public uint PlaceKind;
+        public uint PlaceReserved;
+        public TabRefStruct PlaceTarget;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -223,9 +281,14 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, uint, int> MarkPreset;
         public delegate* unmanaged[Cdecl]<byte*, ulong, int> DraftPreset;
         public delegate* unmanaged[Cdecl]<ulong, ulong, byte*, ulong, uint, uint, int> SupplyPng;
+        // 0.2.0-dev.33.43: read only through TabOrderTable, which checks Header.Size covers them.
+        public delegate* unmanaged[Cdecl]<ulong, TabOrderStruct*, int> SetTabOrder;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> RemoveTabOrder;
+        public delegate* unmanaged[Cdecl]<uint, TabOrderEntryStruct*, uint, uint*, int> GetTabOrder;
     }
 
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
+    internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.SetTabOrder));
 
     /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
     internal static Table* OpenTable
@@ -233,7 +296,18 @@ internal static unsafe class CharacterEditorNative
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(Table) && t->Open != null && t->CancelOpen != null ? t : null;
+            return t != null && t->Header.Size >= (uint)V2Size && t->Open != null && t->CancelOpen != null ? t : null;
+        }
+    }
+
+    /// <summary>The table with tab ordering members (0.2.0-dev.33.43), or null with an older kiln-core.</summary>
+    internal static Table* TabOrderTable
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table) &&
+                   t->SetTabOrder != null && t->RemoveTabOrder != null && t->GetTabOrder != null ? t : null;
         }
     }
 

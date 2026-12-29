@@ -20,6 +20,25 @@
 [KILNX037]Kiln.EditorChoiceRow.Small.init -> void
 [KILNX037]Kiln.EditorSliderRow.Small.get -> bool
 [KILNX037]Kiln.EditorSliderRow.Small.init -> void
+[KILNX037]Kiln.EditorTab.Place.get -> Kiln.EditorTabPlace?
+[KILNX037]Kiln.EditorTab.Place.init -> void
+[KILNX037]Kiln.EditorTabPlace
+[KILNX037]Kiln.EditorTabPlace.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
+[KILNX037]Kiln.EditorTabPlace.Kind.get -> Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabPlace.Target.get -> Kiln.EditorTabRef?
+[KILNX037]Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabPlaceKind.After = 4 -> Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabPlaceKind.Before = 3 -> Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabPlaceKind.First = 1 -> Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabPlaceKind.Last = 2 -> Kiln.EditorTabPlaceKind
+[KILNX037]Kiln.EditorTabRef
+[KILNX037]Kiln.EditorTabRef.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTabRef.Equals(Kiln.EditorTabRef? other) -> bool
+[KILNX037]Kiln.EditorTabRef.GameTab.get -> Kiln.CharacterEditorTabIcon?
+[KILNX037]Kiln.EditorTabRef.IsGame.get -> bool
+[KILNX037]Kiln.EditorTabRef.ModId.get -> string?
+[KILNX037]Kiln.EditorTabRef.TabId.get -> string?
 [KILNX037]Kiln.EditorTilesRow.TextTabs.get -> bool
 [KILNX037]Kiln.EditorTilesRow.TextTabs.init -> void
 [KILNX037]Kiln.EditorToggleRow.Small.get -> bool
@@ -39,11 +58,45 @@
 [KILNX037]override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorChoiceRow.GetHashCode() -> int
 [KILNX037]override Kiln.EditorChoiceRow.ToString() -> string!
+[KILNX037]override Kiln.EditorTabPlace.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTabPlace.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTabPlace.ToString() -> string!
+[KILNX037]override Kiln.EditorTabRef.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTabRef.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTabRef.ToString() -> string!
 [KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
 [KILNX037]override Kiln.StrandInfo.ToString() -> string!
 [KILNX037]override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]static Kiln.CharacterEditor.ClearTabOrder() -> void
+[KILNX037]static Kiln.CharacterEditor.GetTabOrder(Kiln.CharacterEditorMode mode) -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+[KILNX037]static Kiln.CharacterEditor.SetTabOrder(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! order, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> System.IDisposable!
+[KILNX037]static Kiln.CharacterEditor.TabOrder.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 [KILNX037]static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
 [KILNX037]static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+[KILNX037]static Kiln.EditorTabPlace.After(Kiln.CharacterEditorTabIcon tab) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.After(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.After(string! modId, string! tabId) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Before(Kiln.CharacterEditorTabIcon tab) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Before(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Before(string! modId, string! tabId) -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.First.get -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.Last.get -> Kiln.EditorTabPlace!
+[KILNX037]static Kiln.EditorTabPlace.operator !=(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+[KILNX037]static Kiln.EditorTabPlace.operator ==(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+[KILNX037]static Kiln.EditorTabRef.Beard.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.BeardColor.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Body.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.EyeBrows.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Eyes.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Game(Kiln.CharacterEditorTabIcon tab) -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Hair.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.HairColor.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Mod(string! modId, string! tabId) -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Name.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Skin.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.Voice.get -> Kiln.EditorTabRef!
+[KILNX037]static Kiln.EditorTabRef.operator !=(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+[KILNX037]static Kiln.EditorTabRef.operator ==(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
