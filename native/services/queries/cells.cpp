@@ -65,7 +65,7 @@ std::atomic<bool> g_on{false};  // latched off by a fault: never back on in this
 // One live world's cells, and what was read of them.
 struct Binding {
     uint32_t session = 0;
-    uintptr_t world = 0, wrapper = 0;
+    uintptr_t world = 0, wrapper = 0, collider = 0;
     kc::Grid grid;
     int32_t tile[2] = {0, 0};  // cells of a streaming tile along x and z
 };
@@ -76,6 +76,7 @@ struct Bound {
     std::atomic<uint32_t> session{0};  // of `now`, 0: nothing bound (a step that changes nothing costs two loads)
     std::atomic<uintptr_t> world{0};
 } g_server, g_client;
+bool retry_client_collider = false;  // client Pre only, when the voxel grid arrived first
 
 void say(int32_t level, const std::string& text) {
     if (g_api && g_api->log) g_api->log(g_owner, level, KilnStr{text.data(), text.size()});
@@ -202,9 +203,24 @@ void bind(Bound& b, uint32_t kind) {
     if (g_api->session(&s) != KILN_OK) return;
     const uint32_t session = s.sessions[kind];
     const uintptr_t world = g_api->world(kind);
-    if (session && world && b.session.load(std::memory_order_acquire) == session && b.world.load(std::memory_order_acquire) == world) return;
+    if (session && world && b.session.load(std::memory_order_acquire) == session &&
+        b.world.load(std::memory_order_acquire) == world) {
+        if (kind == KILN_WORLD_CLIENT && retry_client_collider) {
+            const uintptr_t system = g_api->singleton(world, KilnStr{"ecs::ColliderSystem", sizeof("ecs::ColliderSystem") - 1});
+            if (system) {
+                std::lock_guard lock(b.mutex);
+                if (b.now.world == world && b.now.session == session) b.now.collider = system;
+                retry_client_collider = false;
+            }
+        }
+        return;
+    }
     Binding found;
     const bool there = session && world && resolve_world(world, &found);
+    if (there && kind == KILN_WORLD_CLIENT) {
+        found.collider = g_api->singleton(world, KilnStr{"ecs::ColliderSystem", sizeof("ecs::ColliderSystem") - 1});
+        retry_client_collider = !found.collider;
+    }
     std::lock_guard lock(b.mutex);
     unbind_locked(b);
     if (!there) return;  // asked again at the next step or question
@@ -462,6 +478,46 @@ void cells_start() {
     }
 }
 
+// The client step joins its workers before teardown. Also close admission and drain any readers
+// at Kiln's STOPPING event, before the game can destroy the ColliderSystem and its lock.
+std::shared_mutex& client_ray_lifetime() {
+    static std::shared_mutex lifetime;
+    return lifetime;
+}
+
+bool client_cells_enabled() { return g_on.load(std::memory_order_acquire); }
+
+// The wrap pins the game step. Use the same session binding and streaming test as GroundHeight.
+// Check the whole rectangle (including intermediate tiles of oblique rays), before taking any physics lock.
+KilnStr client_ray_tiles(uintptr_t world, uint32_t session, const KilnQueryRayRequest& ray, uintptr_t* system) {
+    std::unique_lock lock(g_client.mutex, std::try_to_lock);
+    if (!lock) return KQC_STR("NotNow");
+    const Binding& b = g_client.now;
+    if (!client_cells_enabled() || !session || b.session != session || b.world != world || !b.collider)
+        return KQC_STR("WorldNotReady");
+    int32_t lo[3], hi[3];
+    const double from[] = {ray.from.x, ray.from.y, ray.from.z}, to[] = {ray.to.x, ray.to.y, ray.to.z};
+    for (int i = 0; i < 3; ++i) {
+        const double a = (from[i] - b.grid.origin[i]) / b.grid.cell;
+        const double z = (to[i] - b.grid.origin[i]) / b.grid.cell;
+        if (!(a >= 0 && z >= 0 && a < b.grid.cells[i] && z < b.grid.cells[i])) return KQC_STR("OutOfGrid");
+        lo[i] = static_cast<int32_t>(a < z ? a : z);
+        hi[i] = static_cast<int32_t>(a > z ? a : z);
+    }
+    for (int x = lo[0] / b.tile[0]; x <= hi[0] / b.tile[0]; ++x) {
+        for (int z = lo[2] / b.tile[1]; z <= hi[2] / b.tile[1]; ++z) {
+            alignas(16) const float point[4] = {static_cast<float>(b.grid.origin[0] + (x + 0.5) * b.tile[0] * b.grid.cell),
+                                             static_cast<float>(ray.from.y),
+                                             static_cast<float>(b.grid.origin[2] + (z + 0.5) * b.tile[1] * b.grid.cell), 0};
+            bool ready = false;
+            if (!guarded_ready(g_game.ready, b.wrapper, point, &ready)) return KQC_STR("ColliderQueryFault");
+            if (!ready) return KQC_STR("NotLoaded");
+        }
+    }
+    *system = b.collider;
+    return KQC_STR("");
+}
+
 void cells_ready() {
     if (g_on.load(std::memory_order_acquire))
         report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
@@ -471,6 +527,8 @@ void cells_ready() {
 
 void cells_world_closed(uint32_t kind) {
     if (kind != KILN_WORLD_SERVER && kind != KILN_WORLD_CLIENT) return;
+    std::unique_lock drain(client_ray_lifetime(), std::defer_lock);
+    if (kind == KILN_WORLD_CLIENT) drain.lock();
     Bound& b = kind == KILN_WORLD_SERVER ? g_server : g_client;
     std::lock_guard lock(b.mutex);  // waits for a question that is reading
     unbind_locked(b);

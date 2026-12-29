@@ -120,7 +120,7 @@
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/prop-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "members" }, "8": { "wrap": "file" }, "9": { "wrap": "members" } } },
+    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "members" }, "9": { "wrap": "file" }, "10": { "wrap": "members" } } },
     "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
       "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] },
@@ -366,6 +366,7 @@
     } },
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
       "10": { "wrap": "method", "stubs": ["WorldPosition center"] },
+      "11": { "wrap": "method", "stubs": ["WorldPosition above", "EntityId mount", "void Plant(double y, bool solid) { }"] },
       "3": { "wrap": "method" },
       "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
       "6": { "wrap": "method", "stubs": ["WorldPosition goal", "void Mark(WorldPosition at) { }"] },

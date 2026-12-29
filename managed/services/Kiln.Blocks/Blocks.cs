@@ -455,6 +455,7 @@ internal sealed class ModBlocks(string id, ulong owner)
 {
     public string Id { get; } = id;
     public ulong Owner { get; set; } = owner;
+    internal bool HasFootLead;
     // A token per load. The aim cache must not retain this ledger or delete a newer load's requests.
     private object? _aimOwner;
     internal object AimOwner => _aimOwner ??= new object();
@@ -587,6 +588,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         MoveApplications.Forget(Id);
         ToolWearRuntime.Forget(this);
         VisibilityRangeRuntime.Forget(this);
+        FootLeadRuntime.Forget(this);
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
         ContainerRules.Forget(Id);

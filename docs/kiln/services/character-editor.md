@@ -12,7 +12,7 @@ barber near.
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
 | Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
@@ -137,9 +137,9 @@ Things to know:
 
 Mods add tabs with `CharacterEditor.SetTab`. When no mod registers a tab, the game's creator and barber UI are
 untouched. When tabs are registered, they appear in the game's own tab bar (up to 6 direct custom tab buttons; any
-additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Every control is
-drawn with the game's own UI primitives and visual pickers (labels, colour swatches, visual tiles with optional custom
-RGBA8 images, stepped sliders, toggles and buttons — no free-text inputs):
+additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Kiln uses the
+game's UI to draw labels, swatches, pictures, text tabs, sliders, switches, choices and buttons. A mod can supply
+its own RGBA8 images. Here is a tab with custom controls.
 
 ```csharp
 if (CharacterEditor.NativeTabsAvailable)
@@ -173,18 +173,40 @@ if (CharacterEditor.NativeTabsAvailable)
 - Disposing the returned `IDisposable` handle, calling `RemoveTab` / `ClearTabs`, or unloading the mod automatically
   removes the mod's tabs and releases its uploaded `EditorImage` assets.
 - `EditorTab.Camera` frames the 3D preview (`FullBody`, `Head`, or `Eyes`) while that tab is selected.
+- A switch fills the width of the tab. Click anywhere on the row to toggle it. Its value uses the game's words
+  for On and Off in the player's language, with English as a fallback. The row is 84 UI units high, or 56 with
+  `new EditorToggleRow("prop", "Proportions", true) { Small = true }` (native `KILN_CHAR_EDITOR_ROW_SMALL`).
+  Buttons use the same heights and `Small` option. Their text is centered, and `EditorButtonRow.Color` still
+  sets the background. The vertical gap between rows is 10 units.
+- Since 0.2.0-dev.33.43 (mod API 0.2.83), `EditorChoiceRow` shows one value in the same 84- or 56-unit panel.
+  For example, `new EditorChoiceRow("build", "Build", ["Light", "Medium", "Heavy"], selected, OnSelect: Pick)`.
+  Supply nonempty labels and an in-range zero-based index. A click calls `Pick` once with the next index, wrapping
+  from the last to zero. The displayed choice updates immediately. Save that index for your next `SetTab` call. A single value is read-only.
+  Native callers use `KILN_CHAR_EDITOR_ROW_CHOICE`, `items[].label`, `selected_index` and the returned `item_index`.
+- `EditorSliderRow` also uses 84 units, or 56 with `Small = true`. Click the line or drag the diamond. When pointer
+  coordinates are unavailable, 21 positions along the line still accept clicks. A positive `Step` snaps the result.
+  With `Step = 0`, dragging is continuous and the minus and plus buttons move by a tenth of the range.
+- To show text tabs like the game's Local and Steam selectors, set `TextTabs = true` on an `EditorTilesRow`
+  (native `KILN_CHAR_EDITOR_ROW_TEXT_TABS`, mod API 0.2.83). Use short nonempty labels, for example
+  `new EditorTilesRow("group", "", [new EditorTile("Face"), new EditorTile("Body")], 0, OnSelect: Pick) { TextTabs = true }`.
+  This draws one 40-unit line in the capitalization you supply. The selected word is white and bold. The tabs
+  divide the available width evenly and ignore images, colours, `Columns` and `TileAspect`.
+- The game draws the tab title once. A nonempty label above swatches, tiles or text tabs uses the game's regular
+  font in light grey. Leave the label empty to start immediately with the grid.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
-  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Columns
-  in swatch and tile grids stay equal width even on partial rows or with long tile captions; captions that exceed a tile
-  clip inside the tile instead of widening its column (the same applies to fallback names on mod preset tiles in the
-  Body type list).
-- Custom tabs scroll inside the space above `Next` and `Back` when their rows are taller than the panel (~780 usable UI
-  units at both 1080p and 1440p at UI scale 1.0, out of ~805 UI units between the tab bar and the bottom buttons; taller
-  UI scales leave proportionally less space before scrolling begins).
+  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
+  are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's
+  width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
+  in swatch and tile grids stay equal width even on partial rows or with long tile captions. Long captions
+  clip inside the tile, including fallback names on mod preset tiles in the Body type list.
+- Tall tabs scroll above the bottom controls. In the creator, allow about 780 units at 1080p or 1440p at UI scale
+  1.0. The barber uses its own panel size. Larger UI scales leave less space before scrolling begins.
+- If the game version lacks a drawing function or texture, Kiln uses a plain control or border for that part. The
+  pictures, captions and clicks work independently of the decorative frame.
 - `EditorTile.Image`, `EditorTab.IconImage` and preset tile pictures upload RGBA8 pixels through the native UI image
-  pool at the main menu (no world) as well as at the in-game barber; deferred uploads retry with bounded backoff, and
+  pool at the main menu and at the barber. Deferred and evicted pictures retry with bounded backoff, and
   refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
-  semi-transparent 30-unit strip along the lower edge; while an image is uploading or absent, the tile falls back to
+  semi-transparent strip up to 30 units high along the lower edge. While an image is uploading or absent, the tile falls back to
   `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
 
 ## 3D draft preview and live draft edits

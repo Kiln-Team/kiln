@@ -72,16 +72,16 @@ public sealed unsafe class ShroudPatchContractTests : FakeTableTest
             var c = stackalloc byte[64];
             *(ServiceHeader*)c = new ServiceHeader { Size = 64, Version = 1 };
             *(delegate* unmanaged[Cdecl]<uint*, int>*)(c + 8) = &State;
-            var t = stackalloc byte[248];
-            *(ServiceHeader*)t = new ServiceHeader { Size = 240, Version = 1 };
-            *(delegate* unmanaged[Cdecl]<uint, uint, uint*, byte*, uint, byte*, int>*)(t + 240) = &Patches;
+            var t = stackalloc byte[256];
+            *(ServiceHeader*)t = new ServiceHeader { Size = 248, Version = 1 };
+            *(delegate* unmanaged[Cdecl]<uint, uint, uint*, byte*, uint, byte*, int>*)(t + 248) = &Patches;
             var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
             Swap(typeof(Client), "_table", Pointer.Box(null, field.FieldType));
             Backend.Tables["kiln.client"] = (nint)c;
             Backend.Tables["kiln.queries"] = (nint)t;
             ModsBackend.Current = new Live(Mod, second);
-            Assert.Null(ShroudPatches.Read("root"));  // 240-byte prefix
-            ((ServiceHeader*)t)->Size = 248;
+            Assert.Null(ShroudPatches.Read("root"));  // 248-byte prefix through client_rays
+            ((ServiceHeader*)t)->Size = 256;
             Assert.Null(ShroudPatches.Read("unknown"));
             Assert.False(ShroudPatches.Read("root")!.Cleared);
             Assert.Equal(0, _writes);

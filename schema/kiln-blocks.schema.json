@@ -417,6 +417,27 @@
           "minLength": 1,
           "description": "A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0."
         },
+        "leadSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0,
+          "description": "Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "leadSecondsByFoot": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.6
+          },
+          "description": "Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "leadFromBody": {
+          "type": "boolean",
+          "default": false,
+          "description": "Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
         "settings": {
           "type": "object",
           "additionalProperties": false,
@@ -437,7 +458,7 @@
                 },
                 "blendPlaneVelocity": {
                   "type": "number",
-                  "description": "The share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, from 2 on the legs fly apart. Default 0.4."
+                  "description": "The share of the way to newly found ground a foot goes in each frame, independent of frame time. A value of 1 is immediate and less is softer. Above 1 it overshoots, from 2 on the legs fly apart. Default 0.4."
                 },
                 "pelvisVerticalVelocity": {
                   "type": "number",
@@ -480,11 +501,11 @@
                 },
                 "disableIKFootMinDistance": {
                   "type": "number",
-                  "description": "By its name the metres over the ground at which a foot begins to be let go. No effect measured. Default 0.15."
+                  "description": "Lower distance in metres for a weight the generic solver computes and ignores. Default 0.15."
                 },
                 "disableIKFootMaxDistance": {
                   "type": "number",
-                  "description": "By its name the metres at which it is let go. No effect measured. Default 0.35."
+                  "description": "Upper distance in metres for a weight the generic solver computes and ignores. Default 0.35."
                 },
                 "maxSpeedForPelvisMotionBlending": {
                   "type": "number",

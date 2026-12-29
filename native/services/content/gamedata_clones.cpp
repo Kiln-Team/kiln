@@ -1967,7 +1967,21 @@ bool copy_components(const Def& d, const TType* type, std::vector<uint8_t>* byte
             *err = "\"copyComponents\": " + brief + ": the template " + from + " is not readable";
             return false;
         }
-        store_originals(src, buf.size(), buf.data());  // what other mods changed on the donor does not leak into the clone
+        store_originals(src, buf.size(), buf.data());
+        // As for copied sequence events, restore just the definition. A block and its kind plan can have
+        // different owners in the same mod. Never copy runtime rules or a relative header into another allocation.
+        if (donor->clone && !d.mod.empty()) {
+            const auto own = find_def(donor->guid);
+            if (own != g_defs.end() && own->section == KILN_GD_TEMPLATES && own->mod == d.mod && own->data == src &&
+                !own->orphan && !own->placeholder && own->state == "registered") {
+                store_for_each([&](uintptr_t a, const Slot& s) {
+                    if (s.kind != GD_KIND_BASE + KILN_GD_TEMPLATES || s.id != donor->id || s.sub != -1 ||
+                        a < src || a - src > buf.size() || s.n > buf.size() - (a - src)) return;
+                    for (const Layer& l : s.layers)
+                        if (l.owner == g_defs_owner && !l.eval) std::memcpy(buf.data() + (a - src), l.bytes, s.n);
+                });
+            }
+        }
         specs.push_back({brief, from, std::move(buf)});
     }
     std::vector<CopySource> copies;

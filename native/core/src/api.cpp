@@ -567,6 +567,8 @@ constexpr std::string_view kRiderViewService = "kiln.internal.rider_view";
 // kiln-world leans a flying mount ahead of the server on its rider's own screen, for the same ride seats
 // (services/world/flight_lead_view.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
+// Kiln.Blocks registers a cooked creature's client foot lead with kiln-creatures.
+constexpr std::string_view kFootLeadService = "kiln.internal.foot_lead";
 // kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
@@ -624,7 +626,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kClientReadsCharactersService || sv(name) == kClientReadsTimeService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
-        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
+        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kFootLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
         sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
         sv(name) == kUiGlyphsService ||

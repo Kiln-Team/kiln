@@ -207,13 +207,13 @@ public sealed record EditorSwatchesRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
-/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..6.0. Since 0.2.0-dev.33.18.</summary>
+/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 UI units) to 0.4..6.0. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Tiles">The tiles, in grid order.</param>
 /// <param name="SelectedIndex">The highlighted tile (zero-based), or -1 for none.</param>
 /// <param name="Columns">Tiles per line (1..10).</param>
-/// <param name="TileAspect">The tile height, 1 = 72 px (0.4..6.0).</param>
+/// <param name="TileAspect">The tile height, 1 = 72 UI units (0.4..6.0).</param>
 /// <param name="OnSelect">Called with the index of the tile the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 public sealed record EditorTilesRow(
@@ -224,9 +224,13 @@ public sealed record EditorTilesRow(
     int Columns = 4,
     float TileAspect = 1.0f,
     Action<int>? OnSelect = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Show the labels as one line of text tabs. Images, colours, Columns and TileAspect are ignored. Since 0.2.0-dev.33.43.</summary>
+    public bool TextTabs { get; init; }
+}
 
-/// <summary>A native stepped/segmented slider row with decrement/increment buttons and clickable track segments. Since
+/// <summary>A slider with a clickable track, optional dragging and decrement/increment buttons. Since
 /// 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the slider.</param>
@@ -246,9 +250,33 @@ public sealed record EditorSliderRow(
     float Step = 0f,
     Color? Color = null,
     Action<float>? OnChange = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
-/// <summary>A native boolean toggle row (ON/OFF button beside its label). Since 0.2.0-dev.33.18.</summary>
+/// <summary>A selector that advances one value per click and wraps to the first. Since 0.2.0-dev.33.43
+/// (mod API 0.2.83).</summary>
+/// <param name="Id">Stable id unique within the tab.</param>
+/// <param name="Label">Text on the left of the selector.</param>
+/// <param name="Choices">One or more nonempty labels in selection order. A single value is read-only.</param>
+/// <param name="SelectedIndex">Zero-based index of the displayed value.</param>
+/// <param name="OnSelect">Receives the next index. Keep it when setting the tab again.</param>
+/// <param name="Disabled">Dim the row and ignore clicks.</param>
+public sealed record EditorChoiceRow(
+    string Id,
+    string Label,
+    IReadOnlyList<string> Choices,
+    int SelectedIndex = 0,
+    Action<int>? OnSelect = null,
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row.</summary>
+    public bool Small { get; init; }
+}
+
+/// <summary>A native switch. Click anywhere on the row to change its value. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the toggle.</param>
 /// <param name="Checked">Whether the toggle is drawn ON.</param>
@@ -259,7 +287,11 @@ public sealed record EditorToggleRow(
     string Label,
     bool Checked,
     Action<bool>? OnToggle = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
 /// <summary>A clickable native action button row. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
@@ -272,7 +304,11 @@ public sealed record EditorButtonRow(
     string Label,
     Action? OnClick = null,
     Color? Color = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
 /// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The tab's id, unique within the mod: <see cref="CharacterEditor.SetTab"/> with the same id updates the tab in

@@ -2,7 +2,7 @@
 // Pure host-testable core of kiln.character_editor v2 (no Windows or game memory):
 //  - Owner-scoped mod tab & row store with deterministic ordering and automatic overflow paging past 6 inline slots
 //  - Safe TabBarList builder (never overflows the game's 10-slot stack array)
-//  - Native row widget renderer over injectable UiOps (Label, Swatches, Tiles, Slider, Toggle, Button)
+//  - Native row widget renderer over injectable UiOps (Label, Swatches, Tiles, Slider, Toggle, Button, Choice)
 //  - Creator & Barber lifecycle state machine with frame-liveness close detection & auto preview clear
 //  - The one waiting request to open the barber screen (v2)
 //  - Layered 3D draft preview compositor (CharacterEditor.SetPreview over Visuals.SetLocalPreview)
@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -183,28 +184,62 @@ struct ImageAsset {
     uint64_t pool_key = 0;
     uint32_t width = 0;
     uint32_t height = 0;
-    std::vector<uint8_t> rgba8;
+    // A UI-frame retry takes a snapshot without copying every pixel under the store lock.
+    std::shared_ptr<const std::vector<uint8_t>> rgba8;
     bool needs_supply = true;
     bool refused = false;
     uint32_t defer_count = 0;
     uint64_t retry_after_frame = 0;
 };
 
+// Plain, by-value copies of the current UI bundle fields. No resource or frame pointer survives a draw.
+struct UiRect {
+    float x, y, w, h;
+    UiRect expanded(float d) const { return {x - d, y - d, w + 2 * d, h + 2 * d}; }
+};
+struct UiTint {
+    uint32_t abgr;
+    float intensity;
+    bool valid() const;
+};
+struct NineSlice {
+    uint8_t image[16];
+    float border[4];
+    bool valid() const;
+};
+static_assert(sizeof(UiRect) == 16 && sizeof(UiTint) == 8 && sizeof(NineSlice) == 32);  // kiln-game-value: kiln.types keen::UiNineSliceTexture (image, border) and the UI call's own float4 and color
+struct EditorArt {
+    float corner{};
+    UiTint gold{};
+    NineSlice tile{}, selected{}, shadow{};
+    NineSlice panel{}, outline{}, pattern{}, arrow{};
+    NineSlice rail{}, knob{};
+    UiTint dark{}, lit{}, pattern_colour{};
+};
+
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
 struct UiOps {
     virtual ~UiOps() = default;
     // Optional scrolling wrapper around the tab body (returns 0 if unavailable; paired with end_scroll).
-    virtual uintptr_t begin_scroll() { return 0; }
+    virtual uintptr_t begin_scroll(KilnOwner, uint64_t) { return 0; }
     virtual void end_scroll(uintptr_t handle) { (void)handle; }
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;
     virtual uintptr_t begin_grid(uint32_t cols, float spacing_x, float spacing_y) = 0;
+    // One line of columns, stretched vertically inside a fixed-height row.
+    virtual uintptr_t begin_columns(uint32_t cols, float gap) { return begin_grid(cols, gap, 0); }
     virtual uintptr_t begin_child(uint64_t id, float fixed_height, float pad_l, float pad_t, float pad_r, float pad_b) = 0;
     // Bottom-aligned full-width strip inside the parent frame (label bar over a tile picture).
     virtual uintptr_t begin_bottom_strip(uint64_t id, float height) {
         return begin_child(id, height, 0.0f, 0.0f, 0.0f, 0.0f);
     }
     virtual void end_frame(uintptr_t handle) = 0;
+    // The original flat renderer remains usable without any of these optional primitives.
+    virtual const EditorArt* art() { return nullptr; }
+    virtual bool frame_rect(uintptr_t, UiRect&) { return false; }
+    virtual bool hovered(uintptr_t) { return false; }
+    virtual bool draw_nine(uintptr_t, UiRect, const NineSlice&, float, UiTint) { return false; }
+    virtual void plain(const char*) {}
     virtual bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) = 0;
     virtual bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) = 0;
     virtual bool draw_text(std::string_view text, uint32_t abgr, bool small_text, bool centered) = 0;
@@ -213,6 +248,14 @@ struct UiOps {
     virtual bool draw_text_fitted(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) {
         return draw_text(text, abgr, small_text, (align & 0xffu) == 2u);
     }
+    virtual bool row_text(std::string_view text, uint32_t abgr, bool small, uint16_t align, bool /*bold*/) {
+        return draw_text_fitted(text, abgr, small, align);
+    }
+    virtual std::string toggle_text(bool on) { return on ? "On" : "Off"; }
+    virtual void toggle_sound() {}
+    // Pointer and node rectangles must come from the same frame coordinate system.
+    virtual bool pointer_x(uintptr_t, float&) { return false; }
+    virtual uint8_t press_state(uintptr_t handle) { return click_test(handle) ? 1 : 0; }
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;
@@ -447,6 +490,7 @@ private:
     void erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys);
 
     std::mutex mu_;
+
     std::vector<KilnOwner> revoked_;
     std::vector<TabDef> tabs_;
     std::vector<PreviewEntry> previews_;

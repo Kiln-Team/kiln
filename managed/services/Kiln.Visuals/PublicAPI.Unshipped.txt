@@ -1302,6 +1302,20 @@ Kiln.EditorButtonRow.EditorButtonRow(string! Id, string! Label, System.Action? O
 Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
 Kiln.EditorButtonRow.OnClick.get -> System.Action?
 Kiln.EditorButtonRow.OnClick.init -> void
+Kiln.EditorButtonRow.Small.get -> bool
+Kiln.EditorButtonRow.Small.init -> void
+Kiln.EditorChoiceRow
+Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.EditorChoiceRow.Choices.init -> void
+Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+Kiln.EditorChoiceRow.OnSelect.init -> void
+Kiln.EditorChoiceRow.SelectedIndex.get -> int
+Kiln.EditorChoiceRow.SelectedIndex.init -> void
+Kiln.EditorChoiceRow.Small.get -> bool
+Kiln.EditorChoiceRow.Small.init -> void
 Kiln.EditorImage
 Kiln.EditorImage.DisplayName.get -> string!
 Kiln.EditorImage.Height.get -> int
@@ -1340,6 +1354,8 @@ Kiln.EditorSliderRow.Min.get -> float
 Kiln.EditorSliderRow.Min.init -> void
 Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
 Kiln.EditorSliderRow.OnChange.init -> void
+Kiln.EditorSliderRow.Small.get -> bool
+Kiln.EditorSliderRow.Small.init -> void
 Kiln.EditorSliderRow.Step.get -> float
 Kiln.EditorSliderRow.Step.init -> void
 Kiln.EditorSliderRow.Value.get -> float
@@ -1410,6 +1426,8 @@ Kiln.EditorTilesRow.OnSelect.get -> System.Action<int>?
 Kiln.EditorTilesRow.OnSelect.init -> void
 Kiln.EditorTilesRow.SelectedIndex.get -> int
 Kiln.EditorTilesRow.SelectedIndex.init -> void
+Kiln.EditorTilesRow.TextTabs.get -> bool
+Kiln.EditorTilesRow.TextTabs.init -> void
 Kiln.EditorTilesRow.TileAspect.get -> float
 Kiln.EditorTilesRow.TileAspect.init -> void
 Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
@@ -1422,6 +1440,8 @@ Kiln.EditorToggleRow.EditorToggleRow(string! Id, string! Label, bool Checked, Sy
 Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
 Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
 Kiln.EditorToggleRow.OnToggle.init -> void
+Kiln.EditorToggleRow.Small.get -> bool
+Kiln.EditorToggleRow.Small.init -> void
 Kiln.GliderWing
 Kiln.HiddenRegion
 Kiln.HiddenRegion.By.get -> string!
@@ -1786,6 +1806,10 @@ override Kiln.EditorButtonRow.<Clone>$() -> Kiln.EditorButtonRow!
 override Kiln.EditorButtonRow.Equals(object? obj) -> bool
 override Kiln.EditorButtonRow.GetHashCode() -> int
 override Kiln.EditorButtonRow.ToString() -> string!
+override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+override Kiln.EditorChoiceRow.GetHashCode() -> int
+override Kiln.EditorChoiceRow.ToString() -> string!
 override Kiln.EditorImage.ToString() -> string!
 override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
 override Kiln.EditorLabelRow.Equals(object? obj) -> bool
@@ -1859,6 +1883,7 @@ override Kiln.VoicePackInfo.ToString() -> string!
 override Kiln.VoicePackRef.GetHashCode() -> int
 override Kiln.VoicePackRef.ToString() -> string!
 override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
 override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
 override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
 override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
@@ -1991,6 +2016,8 @@ static Kiln.DrawnBone.operator !=(Kiln.DrawnBone left, Kiln.DrawnBone right) -> 
 static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
 static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
 static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
 static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
 static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
 static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool

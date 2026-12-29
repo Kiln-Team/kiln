@@ -157,6 +157,10 @@ centimetres. For a creature that has to be much larger, expect them to show.
 
 ## A creature's top speed, and its feet (since mod API 0.2.80)
 
+For the height a creature's swinging foot is aiming at on a client, see
+[`CreatureFeet.TargetHeight` and the foot lead settings](../modding/animations.md#foot-solvers) in Kiln.Blocks.
+Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
 A mod with mounts, chases or heavy beasts can set how fast one creature goes over the ground, in metres a second, and ask
 what carries it.
 

@@ -1970,6 +1970,39 @@ void test_blocks_owner_base_resolution_and_remove_components() {
     check(saw_icebox, "clones_front_end_entries exposes blocks:<mod> clone with resolved root game GUID base");
     check(saw_child, "clones_front_end_entries exposes blocks:<mod>:kind:<plan> chained clone with resolved root game GUID base");
 
+    // The same mod's kind plan gets its prop's nested collider and GUID definition, even under a live rule.
+    const char* width = "ColliderResourceComponent.colliders[0].dataArray[0].shape.halfSize.x";
+    const auto prop = kc::gjson{
+        {"guid", "61000000-0000-4000-8000-000000000001"}, {"name", "living-larder.shelf.prop"}, {"base", "Base_WithBox"},
+        {"copyComponents", {{"Destructible", "Donor_Door"}}},
+        {"fields", {{width, 1.25}, {"Destructible.debrisRef", kBaseWithBoxGuid}}},
+    };
+    check(clones_define(20, KILN_GD_TEMPLATES, prop.dump(), false, "blocks/shelf.json", &rep) == KILN_OK,
+          "own prop with custom collider registers");
+    const GEntry* shelf = greg(KILN_GD_TEMPLATES).lookup("living-larder.shelf.prop");
+    check(shelf != nullptr, "own prop found");
+    std::vector<std::string> errors;
+    if (shelf) apply_value(11, 2, KILN_GD_TEMPLATES, *shelf, width, 9.0, "other mod", &errors);
+    after_changes();
+    float x = 0;
+    check(shelf && errors.empty() && read_field(*shelf, width, &x) && x == 9.f, "other rule wins on live shelf");
+    const auto copy = [&](KilnOwner owner, const char* guid, const char* name, float expected, const char* ref) {
+        const auto plan = kc::gjson{
+            {"guid", guid}, {"name", name}, {"base", "Base_Bare"},
+            {"copyComponents", {{"ColliderResourceComponent", "living-larder.shelf.prop"}, {"Destructible", "living-larder.shelf.prop"}}},
+        };
+        check(clones_define(owner, KILN_GD_TEMPLATES, plan.dump(), false, "blocks/chest.json", &rep) == KILN_OK,
+              "chest copies prop components");
+        const GEntry* chest = greg(KILN_GD_TEMPLATES).lookup(name);
+        uint8_t want[16]{}, got[16]{};
+        kc::guid_parse(ref, want);
+        check(chest && read_field(*chest, width, &x) && x == expected, "only own prop brings its definition's collider");
+        check(chest && read_field(*chest, "Destructible.debrisRef", &got) && !std::memcmp(got, want, 16),
+              "only own prop brings its definition's GUID");
+    };
+    copy(21, "61000000-0000-4000-8000-000000000002", "living-larder.full.prop", 1.25f, kBaseWithBoxGuid);
+    copy(10, "61000000-0000-4000-8000-000000000003", "mod_a.full.prop", 2.5f, kBaseBareGuid);
+
     // 3. removeComponents: valid ECS component absent from base is skipped (no-op), while unknown names & CurrentTransform are still refused.
     KilnResult rc = KILN_ERR_INVALID_ARGUMENT;
     const auto rm_absent = define_tmpl({

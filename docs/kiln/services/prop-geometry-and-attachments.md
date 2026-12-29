@@ -59,6 +59,8 @@ A collider query can decide one kind of unknown prop by distance. Some templates
 
 `Build.RaycastProps(from, to)` lists the props that the straight line between two points passes through, nearest first. `First` is the nearest one. Each hit carries the prop with its box, the point where the line enters the box and the distance from `from`. A line that starts inside a box hits it at `from`.
 
+`Build.RaycastProps` checks prop boxes on the server, while [`Queries.RaycastClient`](queries.md#client-collider-rays) finds the first hit on the client's terrain or solid colliders.
+
 ```csharp
 // The first prop within 20 m along the aim, unless terrain or building blocks are in front of it.
 if (!Capabilities.Is("kiln.build") || !Capabilities.Is("queries.voxel_ray")) return;

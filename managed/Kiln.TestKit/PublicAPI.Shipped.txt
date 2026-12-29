@@ -121,6 +121,19 @@ Kiln.TestKit.FakeChatMessage.Consumed.get -> bool
 Kiln.TestKit.FakeChatMessage.Player.get -> Kiln.TestKit.FakePlayer?
 Kiln.TestKit.FakeChatMessage.Step.get -> ulong
 Kiln.TestKit.FakeChatMessage.Text.get -> string!
+Kiln.TestKit.FakeClientProp
+Kiln.TestKit.FakeClientProp.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out Kiln.EntityId Entity, out bool Moving) -> void
+Kiln.TestKit.FakeClientProp.Entity.get -> Kiln.EntityId
+Kiln.TestKit.FakeClientProp.Entity.init -> void
+Kiln.TestKit.FakeClientProp.Equals(Kiln.TestKit.FakeClientProp other) -> bool
+Kiln.TestKit.FakeClientProp.FakeClientProp() -> void
+Kiln.TestKit.FakeClientProp.FakeClientProp(Kiln.WorldPosition Min, Kiln.WorldPosition Max, Kiln.EntityId Entity = default(Kiln.EntityId), bool Moving = false) -> void
+Kiln.TestKit.FakeClientProp.Max.get -> Kiln.WorldPosition
+Kiln.TestKit.FakeClientProp.Max.init -> void
+Kiln.TestKit.FakeClientProp.Min.get -> Kiln.WorldPosition
+Kiln.TestKit.FakeClientProp.Min.init -> void
+Kiln.TestKit.FakeClientProp.Moving.get -> bool
+Kiln.TestKit.FakeClientProp.Moving.init -> void
 Kiln.TestKit.FakeClientSkillNode
 Kiln.TestKit.FakeClientSkillNode.ClassAlignment.get -> int
 Kiln.TestKit.FakeClientSkillNode.ClassAlignment.set -> void
@@ -1355,6 +1368,12 @@ Kiln.TestKit.HarnessPrograms.Marks.get -> System.Collections.Generic.IReadOnlyLi
 Kiln.TestKit.HarnessPrograms.Names.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessPrograms.Updates(string! program) -> int
 Kiln.TestKit.HarnessQueries
+Kiln.TestKit.HarnessQueries.ClientGround.get -> double?
+Kiln.TestKit.HarnessQueries.ClientGround.set -> void
+Kiln.TestKit.HarnessQueries.ClientProps.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeClientProp>!
+Kiln.TestKit.HarnessQueries.ClientProps.set -> void
+Kiln.TestKit.HarnessQueries.ClientRayReady.get -> bool
+Kiln.TestKit.HarnessQueries.ClientRayReady.set -> void
 Kiln.TestKit.HarnessQueries.MaxRaysPerStep.get -> int
 Kiln.TestKit.HarnessQueries.MaxRaysPerStep.set -> void
 Kiln.TestKit.HarnessQueries.OpenPaths.get -> int
@@ -1946,6 +1965,7 @@ override Kiln.TestKit.FakeBlobRegistration.GetHashCode() -> int
 override Kiln.TestKit.FakeCameraCall.GetHashCode() -> int
 override Kiln.TestKit.FakeChatLine.ToString() -> string!
 override Kiln.TestKit.FakeChatMessage.ToString() -> string!
+override Kiln.TestKit.FakeClientProp.GetHashCode() -> int
 override Kiln.TestKit.FakeControlCall.Equals(object? obj) -> bool
 override Kiln.TestKit.FakeControlCall.GetHashCode() -> int
 override Kiln.TestKit.FakeControlCall.ToString() -> string!
@@ -2059,6 +2079,8 @@ static Kiln.TestKit.FakeBlobRegistration.operator !=(Kiln.TestKit.FakeBlobRegist
 static Kiln.TestKit.FakeBlobRegistration.operator ==(Kiln.TestKit.FakeBlobRegistration left, Kiln.TestKit.FakeBlobRegistration right) -> bool
 static Kiln.TestKit.FakeCameraCall.operator !=(Kiln.TestKit.FakeCameraCall left, Kiln.TestKit.FakeCameraCall right) -> bool
 static Kiln.TestKit.FakeCameraCall.operator ==(Kiln.TestKit.FakeCameraCall left, Kiln.TestKit.FakeCameraCall right) -> bool
+static Kiln.TestKit.FakeClientProp.operator !=(Kiln.TestKit.FakeClientProp left, Kiln.TestKit.FakeClientProp right) -> bool
+static Kiln.TestKit.FakeClientProp.operator ==(Kiln.TestKit.FakeClientProp left, Kiln.TestKit.FakeClientProp right) -> bool
 static Kiln.TestKit.FakeControlCall.operator !=(Kiln.TestKit.FakeControlCall? left, Kiln.TestKit.FakeControlCall? right) -> bool
 static Kiln.TestKit.FakeControlCall.operator ==(Kiln.TestKit.FakeControlCall? left, Kiln.TestKit.FakeControlCall? right) -> bool
 static Kiln.TestKit.FakeCraftSourceRegistration.operator !=(Kiln.TestKit.FakeCraftSourceRegistration? left, Kiln.TestKit.FakeCraftSourceRegistration? right) -> bool
@@ -2185,6 +2207,8 @@ virtual Kiln.TestKit.Xunit.KilnTestSuite<TMod>.WatchdogGrace.get -> System.TimeS
 ~override Kiln.TestKit.FakeBlobRegistration.ToString() -> string
 ~override Kiln.TestKit.FakeCameraCall.Equals(object obj) -> bool
 ~override Kiln.TestKit.FakeCameraCall.ToString() -> string
+~override Kiln.TestKit.FakeClientProp.Equals(object obj) -> bool
+~override Kiln.TestKit.FakeClientProp.ToString() -> string
 ~override Kiln.TestKit.FakeEcall.Equals(object obj) -> bool
 ~override Kiln.TestKit.FakeEcall.ToString() -> string
 ~override Kiln.TestKit.FakeExplosion.Equals(object obj) -> bool

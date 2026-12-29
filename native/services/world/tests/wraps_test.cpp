@@ -853,7 +853,8 @@ void wraps_basics() {
     };
     wraps_init();
     g_fake.register_service = nullptr;
-    check(revision && revision->header.size == sizeof(*revision) && revision->header.version == 1 && revision->read,
+    check(revision && revision->header.size == sizeof(*revision) && revision->header.version == 1 && revision->read &&
+              revision->client_step && !revision->client_step(),
           "private wrap revision is available");
     auto version = [] { return revision && revision->read ? revision->read() : 0; };
     wworld(0);
@@ -3367,6 +3368,8 @@ KilnResult KILN_CALL pred_caps_find(KilnStr name, KilnCapRow* out) {
     return KILN_ERR_NOT_FOUND;
 }
 void KILN_CALL st_kind(KilnGameSlice* s, void* user) {
+    const bool read = s->world_kind == KILN_WORLD_CLIENT && s->stage != KILN_WRAP_REPLACE;
+    check(kRevision.client_step() == (read ? s->step : 0), "only a live client Before/After can read physics");
     trace(std::string(static_cast<const char*>(user)) + (s->world_kind == KILN_WORLD_PREDICTION ? "@p" : s->world_kind == KILN_WORLD_CLIENT ? "@c" : "@?"));
 }
 void prediction_wraps() {
@@ -3422,9 +3425,13 @@ void prediction_wraps() {
     g_tracing = true;
     g_trace.clear();
     Job cj(4, KILN_WORLD_CLIENT), pj(1, KILN_WORLD_PREDICTION), sj(2, KILN_WORLD_SERVER);
+    auto* client_storage = g_wworld + kStorage;
+    client_storage[L.storage_kind] = KILN_WORLD_CLIENT;
+    std::memcpy(cj.bytes, &client_storage, sizeof client_storage);
     const uint64_t bad_before = g_bad_index.load();
     run_slice(wentry(fuel), cj);
     check(g_trace == std::vector<std::string>{"C@c", "orig"}, "prediction wraps: a client slice runs the client stage only");
+    check(!kRevision.client_step(), "client wrap read window ends on return");
     g_trace.clear();
     run_slice(wentry(fuel), pj);
     check(g_trace == std::vector<std::string>{"P@p", "orig", "PA@p"},

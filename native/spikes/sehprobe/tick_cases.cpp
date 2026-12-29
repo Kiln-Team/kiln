@@ -43,7 +43,13 @@ const KilnGateFunctionsApi* table() { return nullptr; }
 // world's Gate turn (tick.cpp gate_turn, after its last Pre subscriber) has nothing to apply. The probe checks the tick's own
 // fault recovery; a fault inside the Gate's turn is the Gate's (gate_turn catches it, the step goes on).
 void turn(uint32_t, uint64_t) {}
+namespace game_functions {
+const KilnGateFunctionsApi* table() { return nullptr; }  // no game function host: the client's prediction line has nothing to read
+}  // namespace game_functions
 }  // namespace gate
+namespace svc {
+const void* find(std::string_view, uint32_t) { return nullptr; }  // no service DLLs here, so no kiln.client to ask
+}  // namespace svc
 namespace hooks::chain {
 // kiln.hooks' chains (services/hooks_chain.cpp, which brings the whole hook registry, Zydis and the real log) are not part
 // of this probe: no handlers run, so a step has no hook times and no slow hook to name in tick-stats.
