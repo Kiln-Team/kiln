@@ -141,6 +141,7 @@
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 *REMOVED*[KILNX037]Kiln.BoneSize
 *REMOVED*[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
 *REMOVED*[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
@@ -573,6 +574,17 @@
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo
+*REMOVED*[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+*REMOVED*[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+*REMOVED*[KILNX037]Kiln.StrandInfo.Preset.get -> string?
+*REMOVED*[KILNX037]Kiln.StrandInfo.Preset.init -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.RootBone.get -> string!
+*REMOVED*[KILNX037]Kiln.StrandInfo.RootBone.init -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.TipBone.get -> string!
+*REMOVED*[KILNX037]Kiln.StrandInfo.TipBone.init -> void
 *REMOVED*[KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
 *REMOVED*[KILNX037]Kiln.VisualOverride.GradientColor.init -> void
 *REMOVED*[KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
@@ -714,6 +726,9 @@
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.StrandInfo.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.VoicePackInfo.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.VoicePackRef.ToString() -> string!
@@ -875,6 +890,8 @@
 *REMOVED*[KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
 *REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 *REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+*REMOVED*[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 *REMOVED*[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
 *REMOVED*[KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool
 *REMOVED*[KILNX037]static Kiln.Visuals.BodyPartsAvailable.get -> bool

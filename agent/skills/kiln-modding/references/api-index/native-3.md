@@ -311,7 +311,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_own_bones.h `KilnOwnBonesApi.drawn` @48 `0.2.79` — Where a bone of one character's set is.
 - kiln_own_bones.h `KilnOwnBonesApi.clear_owner` @56 `0.2.79` — Forgets everything 'owner' gave.
 - kiln_own_bones.h `KilnOwnBonesApi.status` @64 `0.2.79`
-- kiln_own_bones.h `KilnOwnBonesApi.set_player_rest` @72 `1.0.0` — The parent-local rest transforms of the player skeleton's 102 joints (orientation, position, scale)...
+- kiln_own_bones.h `KilnOwnBonesApi.set_player_rest` @72 `0.2.83` — The parent-local rest transforms of the player skeleton's 102 joints (orientation, position, scale)...
 
 ## services/kiln_pacing.h — service `kiln.pacing`
 ### KilnPacingApi — 48 bytes

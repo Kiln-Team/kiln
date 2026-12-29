@@ -10738,6 +10738,8 @@ managed	Kiln.Blocks	Kiln.PropBlock.Provides.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.PropBlock.Provides.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.PropBlock.Recipe.get -> Kiln.RecipeBlock?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.PropBlock.Recipe.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.PropBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.PropBlock.Texts.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.PropBlock.Tweak.get -> Kiln.FieldValues!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.PropBlock.Tweak.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.PropBlock.TweakPlaced.get -> Kiln.FieldValues!	<=0.2.0-dev.26	<=0.2.1
@@ -13988,14 +13990,28 @@ managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.BoneSetBlock() -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Female.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Model.get -> string!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Model.init -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Name.get -> string?	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Name.init -> void	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Rest.get -> string?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Rest.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Strands.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Swing.init -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Was.get -> string?	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetBlock.Was.init -> void	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.<Clone>$() -> Kiln.BoneSetFemaleBlock!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.BoneSetFemaleBlock() -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.Rest.get -> string?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.Rest.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.BoneSetFemaleBlock.Strands.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]Kiln.CharacterColorBlock	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]Kiln.CharacterColorBlock.<Clone>$() -> Kiln.CharacterColorBlock!	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]Kiln.CharacterColorBlock.Base.get -> string?	0.2.0-dev.33.18	0.2.68
@@ -14091,6 +14107,51 @@ managed	Kiln.Blocks	[KILNX037]Kiln.RegionVolume.Mirror.init -> void	0.2.0-dev.33
 managed	Kiln.Blocks	[KILNX037]Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.RegionVolume.Radii.init -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.RegionVolume.RegionVolume() -> void	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.BendStiffness.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Cohesion.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Cohesion.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Colliders.get -> Kiln.StrandColliders?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Colliders.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Damping.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Damping.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Equals(Kiln.StrandBlock? other) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.GravityScale.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.GravityScale.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Inertia.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Inertia.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Lag.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Lag.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Preset.get -> string?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Preset.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Radius.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Radius.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.RootJoint.get -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.RootJoint.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.StrandBlock() -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.TipJoint.get -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.TipJoint.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Wind.get -> Kiln.StrandCurve?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandBlock.Wind.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandColliders	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandColliders.<Clone>$() -> Kiln.StrandColliders!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandColliders.Custom.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandColliders.Equals(Kiln.StrandColliders? other) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandColliders.UsesBody.get -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Deconstruct(out double Root, out double Middle, out double Tip) -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Equals(Kiln.StrandCurve other) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Middle.get -> double	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Middle.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Root.get -> double	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Root.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.StrandCurve() -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.StrandCurve(double Root, double Middle, double Tip) -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.StrandCurve(double all) -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Tip.get -> double	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]Kiln.StrandCurve.Tip.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]Kiln.WornLook.Bones.get -> string?	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.WornLook.Bones.init -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?	0.2.0-dev.33.34	0.2.79
@@ -14110,6 +14171,9 @@ managed	Kiln.Blocks	[KILNX037]override Kiln.BoneClipBlock.ToString() -> string!	
 managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetBlock.Equals(object? obj) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetBlock.GetHashCode() -> int	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetBlock.ToString() -> string!	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetFemaleBlock.Equals(object? obj) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetFemaleBlock.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.BoneSetFemaleBlock.ToString() -> string!	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]override Kiln.CharacterColorBlock.Equals(object? obj) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]override Kiln.CharacterColorBlock.GetHashCode() -> int	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]override Kiln.CharacterColorBlock.ToString() -> string!	0.2.0-dev.33.18	0.2.68
@@ -14121,6 +14185,13 @@ managed	Kiln.Blocks	[KILNX037]override Kiln.LookRef.ToString() -> string!	0.2.0-
 managed	Kiln.Blocks	[KILNX037]override Kiln.RegionVolume.Equals(object? obj) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]override Kiln.RegionVolume.GetHashCode() -> int	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]override Kiln.RegionVolume.ToString() -> string!	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandBlock.Equals(object? obj) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandBlock.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandBlock.ToString() -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandColliders.Equals(object? obj) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandColliders.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandColliders.ToString() -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]override Kiln.StrandCurve.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool	0.2.0-dev.33.18	0.2.68
@@ -14134,6 +14205,8 @@ managed	Kiln.Blocks	[KILNX037]static Kiln.BoneClipBlock.operator !=(Kiln.BoneCli
 managed	Kiln.Blocks	[KILNX037]static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.BoneSetFemaleBlock.operator ==(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX037]static Kiln.CharacterColorBlock.operator !=(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]static Kiln.CharacterColorBlock.operator ==(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]static Kiln.CharacterPresetBlock.operator !=(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool	0.2.0-dev.33.18	0.2.68
@@ -14144,6 +14217,17 @@ managed	Kiln.Blocks	[KILNX037]static Kiln.LookRef.operator !=(Kiln.LookRef left,
 managed	Kiln.Blocks	[KILNX037]static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Blocks	[KILNX037]static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Blocks	[KILNX037]static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.None.get -> Kiln.StrandColliders!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.Of(System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>! colliders) -> Kiln.StrandColliders!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.Of(params Kiln.ClothColliderBlock![]! colliders) -> Kiln.StrandColliders!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.operator !=(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandColliders.operator ==(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandCurve.implicit operator Kiln.StrandCurve(double all) -> Kiln.StrandCurve	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandCurve.operator !=(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	[KILNX037]static Kiln.StrandCurve.operator ==(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	[KILNX038]Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	[KILNX038]Kiln.AIBlock.Flight.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	[KILNX038]Kiln.FlightBlock	0.2.0-dev.33.28	0.2.74
@@ -17168,6 +17252,8 @@ managed	Kiln.Blocks	~Kiln.BootDefinitionResult<T>.Equals(Kiln.BootDefinitionResu
 managed	Kiln.Blocks	~Kiln.ResolvedBlock<T>.<Clone>$() -> Kiln.ResolvedBlock<T>!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	~Kiln.ResolvedBlock<T>.Equals(Kiln.ResolvedBlock<T>? other) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	~[KILNX037]override Kiln.LookRef.Equals(object obj) -> bool	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Blocks	~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	~[KILNX037]override Kiln.StrandCurve.ToString() -> string	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	~override Kiln.AbilityRef.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	~override Kiln.BaseAltar.Equals(object obj) -> bool	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	~override Kiln.BaseAltar.ToString() -> string	0.2.0-dev.29.14	0.2.6
@@ -54574,6 +54660,7 @@ managed	Kiln.Visuals	[KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!	0.2.0
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!	0.2.0-dev.33.42	0.2.82
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSetInfo.Mod.get -> string!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSetInfo.Name.get -> string!	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Visuals	[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSize	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void	0.2.0-dev.33.34	0.2.79
@@ -55006,6 +55093,17 @@ managed	Kiln.Visuals	[KILNX037]Kiln.PlayingBoneClip.StartedMs.get -> long	0.2.0-
 managed	Kiln.Visuals	[KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]Kiln.PlayingBoneClip.Weight.get -> float	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]Kiln.PlayingBoneClip.Weight.init -> void	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.Preset.get -> string?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.Preset.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.RootBone.get -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.RootBone.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.TipBone.get -> string!	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]Kiln.StrandInfo.TipBone.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.VisualOverride.GradientColor.init -> void	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
@@ -55147,6 +55245,9 @@ managed	Kiln.Visuals	[KILNX037]override Kiln.PlacedPartInfo.ToString() -> string
 managed	Kiln.Visuals	[KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Visuals	[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]override Kiln.StrandInfo.ToString() -> string!	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackInfo.ToString() -> string!	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackRef.ToString() -> string!	0.2.0-dev.33.17	0.2.67
@@ -55308,6 +55409,8 @@ managed	Kiln.Visuals	[KILNX037]static Kiln.PlacedPart.operator !=(Kiln.PlacedPar
 managed	Kiln.Visuals	[KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool	0.2.0-dev.33.34	0.2.79
 managed	Kiln.Visuals	[KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool	0.2.0-dev.33.34	0.2.79
+managed	Kiln.Visuals	[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Visuals	[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]static Kiln.Visuals.BodyPartsAvailable.get -> bool	0.2.0-dev.33.18	0.2.68
@@ -57601,6 +57704,7 @@ native	services/kiln_npcspeech.h	services/kiln_npcspeech.h:KilnNpcSpeechApi:topi
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:clear_owner	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:drawn	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_clips	0.2.0-dev.33.34	0.2.79
+native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_player_rest	0.2.0-dev.33.43	0.2.83
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_player_skeleton	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_playing	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_sets	0.2.0-dev.33.34	0.2.79

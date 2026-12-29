@@ -279,6 +279,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 [KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 [KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 [KILNX037]Kiln.BoneSize
 [KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
 [KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
@@ -711,6 +712,17 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
 [KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
 [KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+[KILNX037]Kiln.StrandInfo
+[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+[KILNX037]Kiln.StrandInfo.Preset.get -> string?
+[KILNX037]Kiln.StrandInfo.Preset.init -> void
+[KILNX037]Kiln.StrandInfo.RootBone.get -> string!
+[KILNX037]Kiln.StrandInfo.RootBone.init -> void
+[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+[KILNX037]Kiln.StrandInfo.TipBone.get -> string!
+[KILNX037]Kiln.StrandInfo.TipBone.init -> void
 [KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
 [KILNX037]Kiln.VisualOverride.GradientColor.init -> void
 [KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
@@ -852,6 +864,9 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
 [KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
 [KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
+[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
+[KILNX037]override Kiln.StrandInfo.ToString() -> string!
 [KILNX037]override Kiln.VoicePackInfo.ToString() -> string!
 [KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int
 [KILNX037]override Kiln.VoicePackRef.ToString() -> string!
@@ -1013,6 +1028,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 [KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
 [KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool
 [KILNX037]static Kiln.Visuals.BodyPartsAvailable.get -> bool
