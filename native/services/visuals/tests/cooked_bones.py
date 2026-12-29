@@ -28,11 +28,12 @@ parsed_strands = strands.parse_strands([
          "b": {"x": 0.0, "y": 0.25, "z": 0.02, "radius": 0.11, "joint": "j17_Head"}},
     ]},
 ], "cooked_bones.strands")
+strand_rest = [((0.0, -0.05, 0.0), (0.0, 0.0, 0.0, 1.0))] * 5
 strand_set = boneset.OwnSet(
     full="mymod:strands", number=0x23456789, guid="11223344-5566-7788-99aa-bbccddeeff00",
     names=["lock_0", "lock_1", "lock_2", "side_0", "side_1"],
     parents=[17, 102, 103, 103, 105], bind=[],
-    rest=[((0.0, -0.05, 0.0), (0.0, 0.0, 0.0, 1.0))] * 5,
+    rest=strand_rest, bind_local=strand_rest,
     chains=(), swinging=set(), warnings=[], mod="mymod", key="strands",
     strands=parsed_strands, strand_joints=((102, 104), (105, 106)),
     strand_chains=((102, 103, 104), (105, 106)),
@@ -43,6 +44,48 @@ strand_set = boneset.OwnSet(
             ("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "22222222-3333-4444-5555-666666666666")],
 )
 (out / "strand.kbones").write_bytes(strand_set.file())
+
+# a 2-body strand set with distinct bind pose, body 0 rest pose, body 1 (female) rest pose, and per-body strands
+bind_local_2 = [((0.0, -0.08, 0.0), (0.0, 0.0, 0.0, 1.0))] * 5
+s20, c20 = math.sin(math.radians(20.0) / 2.0), math.cos(math.radians(20.0) / 2.0)
+s35, c35 = math.sin(math.radians(35.0) / 2.0), math.cos(math.radians(35.0) / 2.0)
+male_rest_2 = [((0.0, -0.08, 0.0), (s20, 0.0, 0.0, c20)), *bind_local_2[1:]]
+female_rest_2 = [((0.0, -0.08, 0.0), (0.0, 0.0, s35, c35)), *bind_local_2[1:]]
+female_strands = strands.parse_strands([
+    {"rootJoint": "lock_0", "tipJoint": "lock_2", "preset": "frontLock"},
+], "cooked_bones.female_strands")
+body0_2 = strands.StrandBody(
+    rest_local=tuple(male_rest_2),
+    strands=parsed_strands,
+    strand_joints=((102, 104), (105, 106)),
+    colliders=((17, 17, (0.0, 0.1, 0.0), (0.0, 0.1, 0.0), 0.08),
+               (15, 17, (0.0, 0.0, 0.0), (0.0, 0.25, 0.02), 0.11)),
+    collider_masks=(0, 3),
+    supports=(strands.StrandSupport(strands.SUPPORT_BODY_SHAPE, 9, parsed_strands[0].outward),
+              strands.StrandSupport(strands.SUPPORT_NONE, 0, parsed_strands[1].outward)),
+    baked_settings=(strands.bake_settings(parsed_strands[0], 0, 0.16), strands.bake_settings(parsed_strands[1], 1, 0.08)),
+    strand_chains=((102, 103, 104), (105, 106)),
+)
+body1_2 = strands.StrandBody(
+    rest_local=tuple(female_rest_2),
+    strands=female_strands,
+    strand_joints=((102, 104),),
+    colliders=(),
+    collider_masks=(0,),
+    supports=(strands.StrandSupport(strands.SUPPORT_NONE, 0, female_strands[0].outward),),
+    baked_settings=(strands.bake_settings(female_strands[0], 0, 0.16),),
+    strand_chains=((102, 103, 104),),
+)
+female_set = boneset.OwnSet(
+    full="mymod:strands_female", number=0x456789ab, guid="33445566-7788-99aa-bbcc-ddeeff001122",
+    names=["lock_0", "lock_1", "lock_2", "side_0", "side_1"],
+    parents=[17, 102, 103, 103, 105], bind=[],
+    rest=male_rest_2, bind_local=bind_local_2,
+    chains=(), swinging=set(), warnings=[], mod="mymod", key="strands_female",
+    bodies=(body0_2, body1_2),
+    routes=[("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "11111111-2222-3333-4444-555555555555")],
+)
+(out / "strand_female.kbones").write_bytes(female_set.file())
 
 # Every preset from strand_presets.json once in a single cooked .kbones (for C++ strand_file_test verification)
 preset_names = list(strands.PRESETS)
