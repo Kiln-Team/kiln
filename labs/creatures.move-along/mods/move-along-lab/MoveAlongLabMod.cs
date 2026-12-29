@@ -25,11 +25,18 @@ public sealed class MoveAlongLabMod : Mod
     private void Tell(string key, object value) => Log.Info($"move-along-lab: {key} {JsonSerializer.Serialize(value)}");
     private static WorldPosition Here(EntityId e) => World.Position(e) ?? throw new InvalidOperationException($"lost {e}");
 
-    private static WorldPosition Ground(WorldPosition at, double x = 0, double z = 0)
+    // All rays of a step share a small amount of time, and there is no answer before a player is near: then it asks again.
+    private async Task<WorldPosition> Ground(WorldPosition at, double x = 0, double z = 0)
     {
-        var ray = Queries.GroundBelow(new(at.X + x, at.Y + 30, at.Z + z), 70);
-        if (ray.Hit is not { Position: var p }) throw new InvalidOperationException("no ground");
-        return p with { Y = p.Y + 0.4 };
+        string? why = null;
+        for (var i = 0; i < 900; i++)
+        {
+            var ray = Queries.GroundBelow(new(at.X + x, at.Y + 30, at.Z + z), 70);
+            if (ray.Hit is { Position: var p }) return p with { Y = p.Y + 0.4 };
+            why = ray.Reason;
+            await Wait(1);
+        }
+        throw new InvalidOperationException($"no ground at {at} + ({x}, {z}): {why ?? "nothing there"}");
     }
 
     // Nothing can be asked where the ground is before a player is near: the first height comes from the terrain's cells.
@@ -40,8 +47,7 @@ public sealed class MoveAlongLabMod : Mod
         if (top < 0) throw new InvalidOperationException($"no terrain at {at}");
         var y = Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y;
         await Teleport.To(player, at with { Y = y + 1 }, new TeleportOptions { FindGround = true });
-        for (var i = 0; i < 900 && Queries.GroundBelow(at with { Y = at.Y + 30 }, 70).Hit is null; i++) await Wait(1);
-        return Ground(at);
+        return await Ground(at);
     }
 
     private async Task Wait(int steps)
@@ -103,7 +109,7 @@ public sealed class MoveAlongLabMod : Mod
 
     private async Task Wake(EntityId player)
     {
-        var c = await Make(Sleeper, Ground(Here(player), 40));
+        var c = await Make(Sleeper, await Ground(Here(player), 40));
         var distance = Here(c.Entity).DistanceTo(Here(player));
         for (var i = 0; i < 300 && c.State != EnemyState.Sleep; i++) await Wait(1);
         c.PreferTarget(player, 15);
@@ -128,14 +134,14 @@ public sealed class MoveAlongLabMod : Mod
     private async Task Walk(EntityId player)
     {
         var p = Here(player);
-        var c = await Make(Enemy, Ground(p, -15));
+        var c = await Make(Enemy, await Ground(p, -15));
         c.PreferTarget(player);
         for (var i = 0; i < 300 && !Fights(c, player); i++) await Wait(1);
         c.ReleaseTarget();
         var started = Fights(c, player);
         var near = Here(c.Entity).DistanceTo(p) < 25;
-        var side = Ground(p, -5, 14);
-        var behind = Ground(p, 12);
+        var side = await Ground(p, -5, 14);
+        var behind = await Ground(p, 12);
         var m = c.MoveAlong([side, behind], new() { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(60) }).Move!;
         var first = false;
         var last = false;
@@ -157,10 +163,10 @@ public sealed class MoveAlongLabMod : Mod
     private async Task Start(EntityId player)
     {
         var p = Here(player);
-        var c = await Make(Enemy, Ground(p, -15));
+        var c = await Make(Enemy, await Ground(p, -15));
         var body = EntityRef.Of(c.Entity);
         var radius = c.Ai.GetNumber(Radius);
-        var m = c.MoveAlong([Ground(p, 15, 20), Ground(p, 25)], new() { Fights = MoveFights.Drop }).Move!;
+        var m = c.MoveAlong([await Ground(p, 15, 20), await Ground(p, 25)], new() { Fights = MoveFights.Drop }).Move!;
         for (var i = 0; i < 300 && !m.Ended && c.Inspect()!.Guard.IsNone; i++) await Wait(1);
         Tell("START", new { body = body.Id.Value, serial = body.Serial, waypoint = c.Inspect()!.Guard.Value,
             moving = !m.Ended && c.Move == m, radius, suppressed = c.Ai.GetNumber(Radius) == 0 });

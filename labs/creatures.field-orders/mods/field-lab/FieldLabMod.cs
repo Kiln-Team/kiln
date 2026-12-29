@@ -27,11 +27,18 @@ public sealed class FieldLabMod : Mod
 
     private void Note(string kind, object row) => Log.Info($"field-lab: {kind} {JsonSerializer.Serialize(row)}");
 
-    private static WorldPosition Ground(WorldPosition p)
+    // All rays of a step share a small amount of time, and there is no answer before a player is near: then it asks again.
+    private async Task<WorldPosition> Ground(WorldPosition p)
     {
-        var ray = Queries.GroundBelow(p with { Y = p.Y + 30 }, 70);
-        if (ray.Hit is not { Position: var hit }) throw new InvalidOperationException($"no ground at {p}");
-        return hit with { Y = hit.Y + 0.4 };
+        string? why = null;
+        for (var i = 0; i < 900; i++)
+        {
+            var ray = Queries.GroundBelow(p with { Y = p.Y + 30 }, 70);
+            if (ray.Hit is { Position: var hit }) return hit with { Y = hit.Y + 0.4 };
+            why = ray.Reason;
+            await Wait(1);
+        }
+        throw new InvalidOperationException($"no ground at {p}: {why ?? "nothing there"}");
     }
 
     // Nothing can be asked where the ground is before a player is near: the first height comes from the terrain's cells.
@@ -42,8 +49,7 @@ public sealed class FieldLabMod : Mod
         if (top < 0) throw new InvalidOperationException($"no terrain at {at}");
         var y = Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y;
         await Teleport.To(player, at with { Y = y + 1 }, new TeleportOptions { FindGround = true });
-        for (var i = 0; i < 900 && Queries.GroundBelow(at with { Y = at.Y + 30 }, 70).Hit is null; i++) await Wait(1);
-        return Ground(at);
+        return await Ground(at);
     }
 
     private async Task Run(EntityId player, bool look)
@@ -209,9 +215,9 @@ public sealed class FieldLabMod : Mod
 
     private async Task Hear(EntityId player, WorldPosition p)
     {
-        var point = Ground(p with { Z = p.Z + 33 });
-        var a = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X + 8 }), options: Temporary));
-        var b = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X - 40 }), options: Temporary));
+        var point = await Ground(p with { Z = p.Z + 33 });
+        var a = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", await Ground(point with { X = p.X + 8 }), options: Temporary));
+        var b = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", await Ground(point with { X = p.X - 40 }), options: Temporary));
         var near = Creatures.Of(a.Id);
         var far = Creatures.Of(b.Id);
         var clean = near.LastNoise is null && far.LastNoise is null;
@@ -283,7 +289,7 @@ public sealed class FieldLabMod : Mod
     private async Task Circle(EntityId player, WorldPosition p)
     {
         var dragon = await Ready(await Spawn.Entity(new Guid("2a96cb70-4c58-42d9-82b1-2b3163ca0502"),
-            Ground(p with { X = p.X + 28 }), options: Temporary));
+            await Ground(p with { X = p.X + 28 }), options: Temporary));
         var creature = Creatures.Of(dragon.Id);
         for (var t = 0; t < 120 && Creatures.FootingOf(dragon.Id) != BodyFooting.Standing; t++) await Wait(1);
         Note("GROUND", new { standing = Creatures.FootingOf(dragon.Id) == BodyFooting.Standing });
@@ -312,7 +318,7 @@ public sealed class FieldLabMod : Mod
         }
         var follow = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
         var before = World.Position(player);
-        await Teleport.To(player, Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
+        await Teleport.To(player, await Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
         await Wait(120);
         var now = creature.Circling;
         var target = World.Position(player)!.Value;

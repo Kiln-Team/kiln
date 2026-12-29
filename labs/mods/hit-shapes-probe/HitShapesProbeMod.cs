@@ -141,9 +141,7 @@ public sealed partial class HitShapesProbeMod : Mod
     private async Task Target(EntityId bot)
     {
         await Away();
-        // The meadow falls away towards +z. The head, which is higher up than the tail, looks that way: with the tail there, it
-        // lies half in the ground, and a spell ends there first.
-        _aim = await Make("aim", Beside(Where(bot), 0, 9), yaw: 180);
+        _aim = await Make("aim", Beside(Where(bot), 0, 9));
         Creatures.Of(_aim).AiEnabled = false;
         var parts = await Parts(_aim, 3);
         Hear(_aim, true);
@@ -154,6 +152,10 @@ public sealed partial class HitShapesProbeMod : Mod
     {
         if (_aim.IsNone || !World.Exists(_aim)) throw new InvalidOperationException("there is no target");
         if (Combat.GetHealth(_aim) is { } h) Combat.SetHealth(_aim, h.Max);
+        // The meadow falls away towards +z. A creature that lies down the slope from the bot has the end it is shot at half in the
+        // ground, so for a shot at its tail it turns round and lies up the slope, as it does for one at its head.
+        await Teleport.To(_aim, Where(_aim), new TeleportOptions { FindGround = true, YawDegrees = name == "tail" && metres > 3 ? 180 : 0 });
+        await Still(_aim);
         var (feet, body) = (Where(bot), Where(_aim));
         var way = Flat(body, ShapeOf(_aim, name));
         // from outside: the rest of the creature lies behind the part, or, for the one in the middle, to its left and right
@@ -548,9 +550,9 @@ public sealed partial class HitShapesProbeMod : Mod
 
     private static CreatureHandle Handle(string name) => Blocks.Find(name, Id) as CreatureHandle ?? throw new InvalidOperationException($"the creature {name} was not built");
 
-    private async Task<EntityId> Make(string name, WorldPosition at, bool onGround = true, float yaw = 0)
+    private async Task<EntityId> Make(string name, WorldPosition at, bool onGround = true)
     {
-        var e = await Handle(name).Spawn(onGround ? Ground(at) : at, yaw, new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id });
+        var e = await Handle(name).Spawn(onGround ? Ground(at) : at, 0, new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id });
         _made.Add(e);
         return e;
     }
