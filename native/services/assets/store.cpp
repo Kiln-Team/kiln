@@ -1281,6 +1281,18 @@ void log_layers() {
     }
 }
 
+// A worker can still be returning from a stalled drive at process exit. Keep the suppression set alive,
+// and release its mutex before calling the logger.
+bool first_read_error(std::string key) {
+    struct Errors {
+        std::mutex mu;
+        std::unordered_set<std::string> seen;
+    };
+    static auto* errors = new Errors;
+    std::lock_guard lock(errors->mu);
+    return errors->seen.insert(std::move(key)).second;
+}
+
 // A blob read back from Kiln's content file (assets.disk_container), which has the only copy. A failure is the caller's
 // error, with one line per blob and reason. Any thread: a published extent is never written again.
 bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std::string* why) {
@@ -1288,10 +1300,7 @@ bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std
     const disk::Result r = c ? c->read(offset, dst, n) : disk::Result{disk::Why::NotOpen, 0};
     if (r.ok()) return true;
     *why = r.text();
-    static std::mutex said_mu;
-    static std::unordered_set<std::string> said;
-    std::lock_guard lock(said_mu);
-    if (said.insert(hash_str(h) + *why).second)
+    if (first_read_error(hash_str(h) + *why))
         LOGW("assets: blob %s (%zu bytes) cannot be read from Kiln's content file %s: %s", hash_str(h).c_str(), n,
              c ? c->path().c_str() : "(none)", why->c_str());
     return false;
@@ -2614,10 +2623,7 @@ uint32_t store_sound_take(const uint8_t guid[16]) {
 }
 
 void report_unreadable(const BlobFile& file, const std::string& why) {
-    static std::mutex said_mu;
-    static std::unordered_set<std::string> said;
-    std::lock_guard lock(said_mu);
-    if (said.insert(file.name + '\n' + why).second)
+    if (first_read_error(file.name + '\n' + why))
         LOGW("assets: %s cannot be read: %s. Where the game reads it, it gets zeros: that model, picture or sound may be "
              "missing until the next start", file.name.c_str(), why.c_str());
 }

@@ -14,11 +14,12 @@ namespace ka {
 
 // Open for as long as a registration or a running read names it (std::shared_ptr).
 struct BlobFile {
-    explicit BlobFile(std::string what) : name(std::move(what)) {}
+    explicit BlobFile(std::string what, bool hdd = false) : rotating(hdd), name(std::move(what)) {}
     virtual ~BlobFile() = default;
     // Exactly `n` bytes at `off` into `dst`, or false and *why: never bytes written after the file was opened, never a part
     // as if it were the whole. Any thread, beside other reads.
     virtual bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const = 0;
+    const bool rotating;
     const std::string name;  // for kiln.log: the mod and the file in it
 };
 

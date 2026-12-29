@@ -66,6 +66,7 @@ namespace {
 HANDLE H(uintptr_t v) { return reinterpret_cast<HANDLE>(v); }
 thread_local DWORD last_error = 0;  // as Windows keeps it: one per thread
 std::vector<std::string> logged;
+std::mutex logged_mu;
 std::deque<HANDLE> next_handles;            // the values the fake CreateFileW / CreateIoCompletionPort hand out, in order
 std::vector<HANDLE> real_reads, real_closes;  // what reached the fake imports
 std::vector<DWORD> real_shares;               // the share mode each open reached the fake import with
@@ -100,6 +101,7 @@ void log_line(const char* fmt, ...) {
     va_start(a, fmt);
     std::vsnprintf(b, sizeof b, fmt, a);
     va_end(a);
+    std::lock_guard lock(logged_mu);
     logged.emplace_back(b);
 }
 #define LOGI(...) ::ka::log_line(__VA_ARGS__)
@@ -117,11 +119,13 @@ struct ReadGuard {
     ~ReadGuard() { --readers; }
 };
 struct SoundNote {  // assets.h's, as far as the read path goes
+    bool throws = false;
     std::vector<uint64_t> answered;
 };
 std::mutex note_mu;
 void sound_note_read(SoundNote& note, uint64_t bytes) {
     std::lock_guard lock(note_mu);
+    if (note.throws) throw std::bad_alloc();
     note.answered.push_back(bytes);
 }
 struct Extent {
@@ -167,6 +171,7 @@ std::atomic<HANDLE> g_port{nullptr};
 std::atomic<ULONG_PTR> g_port_key{0};
 std::atomic<uint64_t> g_reads{0}, g_read_bytes{0}, g_read_misses{0};
 
+bool g_close_hook = true;
 #include "container_handle.inc"
 }  // namespace ka
 
@@ -206,7 +211,7 @@ struct GateFile final : ka::BlobFile {
     std::vector<uint8_t> bytes;
     mutable std::mutex mu;
     mutable std::condition_variable cv;
-    bool shut = false;
+    bool shut = false, throws = false;
     mutable std::atomic<int> waiting{0};
     GateFile(std::string what, size_t n, uint8_t seed) : BlobFile(std::move(what)), bytes(n) {
         for (size_t i = 0; i < n; ++i) bytes[i] = static_cast<uint8_t>(seed + i * 7 + (i >> 8));
@@ -222,6 +227,7 @@ struct GateFile final : ka::BlobFile {
     }
     bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
         std::unique_lock lock(mu);
+        if (throws) throw std::bad_alloc();
         if (shut) {
             ++waiting;
             cv.wait_for(lock, std::chrono::seconds(10), [this] { return !shut; });  // bounded: a read on the game thread fails, not hangs
@@ -337,6 +343,27 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         a->bytes = whole;
     }
     {
+        posted.clear();
+        std::vector<uint8_t> buf(256, 0xEE);
+        OVERLAPPED ov{};
+        ka::g_close_hook = false;
+        check(!pends(kiln, 16384, buf.data(), 256, &ov) && ov.Internal == 0 && posted.empty(),
+              "file.hook: an unguarded queue cannot submit file reads");
+        ka::g_close_hook = true;
+        a->throws = true;
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&
+              std::all_of(buf.begin(), buf.end(), [](auto x) { return x == 0; }), "file.exception: still completes");
+        a->throws = false;
+        posted.clear();
+        ka::SoundNote note{true, {}};
+        snap->extents[1].note = &note;
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&
+              equal(buf.data(), *a, 0, 256), "file.note: a failed diagnostic does not lose bytes");
+        check(ka::answers().ordinary.finished(ka::g_read_generation.load(), std::chrono::steady_clock::now() + std::chrono::seconds(2)),
+              "file.note: worker retired");
+        snap->extents[1].note = nullptr;
+    }
+    {
         // the mod is unloaded (its snapshot replaced and deleted) while a worker reads its file
         posted.clear();
         b->shutter(true);
@@ -357,33 +384,94 @@ static void file_reads(HANDLE kiln, HANDLE port) {
               "file.unload-done: the read gets the bytes, and then the file is closed");
     }
     {
-        // the game closes Kiln's container while a read runs: the close waits for it
+        // Close with one running and one queued on the same handle. The second close must not wait again.
+        using namespace std::chrono_literals;
         posted.clear();
         auto c = std::make_shared<GateFile>("mod: c", 900, 3);
-        static ka::ContentSnap held_snap;
-        held_snap.extents = {{16384, c->bytes.size(), nullptr, nullptr, c}};
+        ka::ContentSnap held_snap{{{16384, c->bytes.size(), nullptr, nullptr, c}}};
         ka::g_content.store(&held_snap);
         c->shutter(true);
-        std::vector<uint8_t> buf(900);
-        OVERLAPPED ov{};
-        check(pends(kiln, 16384, buf.data(), 900, &ov) && eventually([&] { return c->waiting.load() > 0; }), "file.close: reading");
+        std::vector<uint8_t> buf(900, 0xEE), queued(900, 0xEE);
+        OVERLAPPED ov{}, waiting{};
+        auto& a = ka::answers();
+        a.limit = 200ms;
+        const auto generation = ka::g_read_generation.load();
+        check(pends(kiln, 16384, buf.data(), 900, &ov) && eventually([&] { return c->waiting.load() > 0; }) &&
+              pends(kiln, 16384, queued.data(), 900, &waiting), "file.close: reading and queued");
         const int closes = closes_done.load();
-        std::atomic<bool> closed_after_read{false};
-        std::thread closing([&] {
-            ka::hk_CloseHandle(kiln);
-            closed_after_read = completed(&ov, 900);
-        });
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        check(closes_done.load() == closes, "file.close-waits: the handle is not closed while a worker writes the game's buffer");
-        c->shutter(false);
+        std::thread closing([&] { ka::hk_CloseHandle(port); });
+        check(eventually([&] { return !ka::g_file.load() && !ka::g_port.load(); }) && closes_done.load() == closes,
+              "file.close-waits: retire the pair before waiting for a running read");
         closing.join();
-        check(closed_after_read && closes_done.load() == closes + 1, "file.close-done: the read completes first, then the close");
+        check(closes_done.load() == closes + 1 && c->waiting == 1, "file.timeout: bounded close, queued read never starts");
+        ka::hk_CloseHandle(kiln);
+        check(ka::g_read_generation == generation + 1 && closes_done == closes + 2, "file.once: second close only reaches Windows");
+        // Both handles reused, even the same addresses now belong to someone else.
+        next_handles = {kiln};
+        ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        ka::hk_CreateIoCompletionPort(kiln, port, 9, 0);
+        ov.Internal = waiting.Internal = 44;
+        DWORD done = 73;
+        check(ka::serve_read(kiln, generation, buf.data(), 900, &done, &ov) == ka::Answer::Failed && done == 73,
+              "file.stale: a reader delayed before admission cannot enter the new queue");
+        c->shutter(false);
+        check(a.ordinary.finished(generation, std::chrono::steady_clock::now() + 2s) && posted.empty() &&
+              ov.Internal == 44 && waiting.Internal == 44 && buf[0] == 0xEE && queued[0] == 0xEE,
+              "file.late: neither buffer, OVERLAPPED nor port touched after timeout");
+        check(pends(kiln, 16384, buf.data(), 900, &ov) && eventually([&] { return completed(&ov, 900); }) &&
+              buf == c->bytes, "file.reopen: a new request works");
+        ka::hk_CloseHandle(kiln);
         ka::g_content.store(nullptr);
-        held_snap.extents.clear();
     }
 }
 
+static void scheduling() {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    static auto* q = new ka::ReadQueue(true, 150ms);
+    std::mutex mu;
+    std::condition_variable cv;
+    bool hold = true;
+    auto delayed = [&] {
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return !hold; });
+    };
+    auto release = [&] {
+        std::lock_guard lock(mu);
+        hold = false;
+        cv.notify_one();
+    };
+    auto accept = [] { return true; };
+    std::atomic<bool> started{false}, rescued{false};
+    std::vector<int> order;
+    q->post(1, 1, 10, [&] { started = true; delayed(); }, accept);
+    check(eventually([&] { return started.load(); }), "queue.sorted: first file started");
+    auto add = [&](int id, uintptr_t file, int offset) { q->post(1, file, offset, [&, id] { order.push_back(id); }, accept); };
+    add(4, 2, 30);
+    add(5, 3, 1);
+    add(3, 2, 20);
+    add(2, 1, 90);
+    add(6, 1, 5);
+    add(1, 1, 20);
+    release();
+    check(q->finished(1, Clock::now() + 3s) && order == std::vector<int>{1,2,3,4,5,6},
+          "queue.sorted: forward then the oldest file, offsets in order");
+    hold = false;
+    check(!q->post(2, 1, 0, [&] { order.clear(); }, [] { return false; }) &&
+          q->post(2, 1, 0, [] { throw 123; }, accept) && q->finished(2, Clock::now() + 2s) && order.size() == 6,
+          "queue.failure: failed admission never runs and a throw retires the running job");
+    hold = true;
+    started = false;
+    q->post(3, 1, 0, [&] { started = true; delayed(); }, accept);
+    check(eventually([&] { return started.load(); }), "queue.stall: hard disk blocked");
+    q->post(3, 2, 0, [&] { rescued = true; }, accept);
+    check(eventually([&] { return rescued.load(); }), "queue.stall: another file progresses despite the hung drive");
+    release();
+    check(q->finished(3, Clock::now() + 2s), "queue.stall: normal service resumes");
+}
+
 int main() {
+    scheduling();
     static const uint8_t blob[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     static const ka::ContentSnap snap{{{4096, sizeof blob, blob}}};
     ka::g_content.store(&snap);
