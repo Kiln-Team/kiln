@@ -250,7 +250,7 @@ Kiln.Testing and every service, then reads their sources with Roslyn (`tools/Api
   thread), so it does not inherit its callees' requirement. 328 members.
 - **Services:** the folders under `managed/services/` (22).
 - **Capability guards** (KILN121): the public static bool properties that answer what `Capabilities.Is("row")`
-  answers, with their rows. See [KILN121](#kiln121), "Properties that ask the same question". 54 properties.
+  answers, with their rows. See [KILN121](#kiln121), "Properties that ask the same question". 234 properties.
 - **Boot** (KILN035): `BootWorks`, the public members with a boot path of their own (they return early while the
   boot phase is open: `Config.Register`), which KILN035 leaves alone; `BootRefused`, the public members that throw
   while the boot phase is open (directly or through calls inside the same assembly, not through a member with a boot

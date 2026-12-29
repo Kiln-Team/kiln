@@ -948,3 +948,222 @@ fn a_world_goes_by_its_own_name_in_the_list_an_archive_the_slot_picker_and_a_bac
     );
     assert_eq!(archive::backup_slots(&f.dirs, &f.install, "nope").unwrap_err().code, ErrorCode::NotFound);
 }
+
+/// A legacy slot with a rolling copy of a different world. Only the primary selects a list.
+fn prop_slot(f: &Fixture) -> (PathBuf, PathBuf, PathBuf) {
+    let (primary, a, _) = sv2c_bytes(0x10, b"primary");
+    let (rolling, b, _) = sv2c_bytes(0x55, b"rolling");
+    let slot = f.remote.join("3ad85aea");
+    f.put(&slot, &primary);
+    f.put(&f.remote.join("3ad85aea-1"), &rolling);
+    let regions = f.install.path.join("kiln/data/kiln.build/regions");
+    let list = |id: &str| regions.join(format!("{id}.removed-props.bin"));
+    (slot, list(&a), list(&b))
+}
+
+fn assert_prop_copies(list: &Path, expected: &[&[u8]]) {
+    let prefix = format!("{}.before-restore-", list.file_name().unwrap().to_str().unwrap());
+    let mut got: Vec<_> = std::fs::read_dir(list.parent().unwrap()).unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|entry| std::fs::read(entry.path()).unwrap()).collect();
+    got.sort();
+    let mut want: Vec<_> = expected.iter().map(|bytes| bytes.to_vec()).collect();
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn removed_props_backup_restores_the_worlds_list_or_its_absence_once() {
+    let f = Fixture::new("props-backup");
+    let (_, a, b) = prop_slot(&f);
+    let (other, _, _) = sv2c_bytes(0x55, b"not an active world");
+    f.put(&f.remote.join("character0.ksd"), &other);
+    f.put(&f.local.join("migrated/world0.ksd"), &other);
+    f.put(&f.local.join("default/backup/world1.ksd"), &other);
+    let backup = || saves::backup_from(&f.dirs, &f.install, &saves::with_kiln_world_dirs(&f.install, &f.save_dirs()),
+        BackupReason::Manual, None, None).unwrap();
+    // Even explicit save folders without a regions entry need to back up the live list before moving it.
+    let restore = |id: &str| saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), id).unwrap();
+    let empty = backup();
+    f.put(&a, b"old");
+    let saved = backup();
+    f.put(&a, b"new");
+    f.put(&b, b"other");
+    restore(&empty.id);
+    let before = saves::backups(&f.dirs, &f.install).unwrap().into_iter().find(|s| s.reason == BackupReason::Restore).unwrap();
+    let regions = |id: &str| saves::backup_root(&f.dirs, &f.install, None).join(id).join("kiln-build-regions");
+    assert_eq!(std::fs::read(regions(&before.id).join(a.file_name().unwrap())).unwrap(), b"new");
+    restore(&empty.id);
+    assert!(!a.exists());
+    assert_prop_copies(&a, &[b"new"]);
+    assert_eq!(std::fs::read_dir(regions(&backup().id)).unwrap().count(), 1, "only the other world's live list");
+    f.put(&a, b"newer");
+    for _ in 0..2 {
+        restore(&saved.id);
+        assert_eq!(std::fs::read(&a).unwrap(), b"old");
+        assert_prop_copies(&a, &[b"new", b"newer"]);
+        assert_eq!(std::fs::read(&b).unwrap(), b"other");
+        assert_prop_copies(&b, &[]);
+    }
+}
+
+#[test]
+fn removed_props_archive_uses_the_primary_world_even_with_a_rolling_copy() {
+    let f = Fixture::new("props-archive");
+    let (slot, a, b) = prop_slot(&f);
+    let archive = |name: &str| archive::archive_slot_in(&f.dirs, &f.install, &f.save_dirs(), slot.to_str().unwrap(),
+        name, None, false, &|| Ok(false)).unwrap().archive;
+    let restore = |id: &str, slot: &str| archive::restore_archive_in(&f.dirs, &f.install, &f.save_dirs(), id,
+        Some(slot), true, &|| Ok(false)).unwrap();
+    let empty = archive("before");
+    f.put(&a, b"old");
+    let saved = archive("with list");
+    f.put(&a, b"new");
+    f.put(&b, b"other");
+    // An open destination slot still needs a safety backup for the list.
+    assert!(restore(&empty.id, "3bd85c7d").backup_id.is_some());
+    restore(&empty.id, "3ad85aea");
+    assert!(!a.exists());
+    assert_prop_copies(&a, &[b"new"]);
+    assert_eq!(archive("again").files, 2, "neither the saved copy nor the rolling world's list belongs here");
+    f.put(&a, b"later");
+    for _ in 0..2 {
+        restore(&saved.id, "3ad85aea");
+        assert_eq!(std::fs::read(&a).unwrap(), b"old");
+        assert_prop_copies(&a, &[b"new", b"later"]);
+        assert_eq!(std::fs::read(&b).unwrap(), b"other");
+        assert_prop_copies(&b, &[]);
+    }
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn removed_props_transfer_inspection_and_import_agree_on_an_omitted_list() {
+    use saves::transfer::{self, TransferScope};
+    let f = Fixture::new("props-transfer");
+    let (slot, a, b) = prop_slot(&f);
+    let export = |zip: &Path| transfer::export_transfer_in(&f.dirs, &f.install, &f.save_dirs(), zip,
+        TransferScope::Full, &|| Ok(false)).unwrap();
+    let import = |zip: &Path, overwrite| transfer::import_transfer_in(&f.dirs, &f.install, &f.save_dirs(), zip,
+        overwrite, &|| Ok(false));
+    let empty = f.root.join("before.zip");
+    let saved = f.root.join("with-list.zip");
+    export(&empty);
+    f.put(&a, b"old");
+    export(&saved);
+    std::fs::remove_file(slot).unwrap();
+    std::fs::remove_file(f.remote.join("3ad85aea-1")).unwrap();
+    f.put(&a, b"new");
+    f.put(&b, b"other");
+    let preview = transfer::inspect_transfer_in(&f.install, &f.save_dirs(), &empty).unwrap();
+    let rel = format!("kiln/data/kiln.build/regions/{}", a.file_name().unwrap().to_str().unwrap());
+    assert_eq!(preview.overwrite_files, vec![rel]);
+    assert_eq!(import(&empty, false).unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(std::fs::read(&a).unwrap(), b"new");
+    assert!(import(&empty, true).unwrap().backup_id.is_some());
+    import(&empty, true).unwrap();
+    assert!(!a.exists());
+    assert_prop_copies(&a, &[b"new"]);
+    assert_eq!(export(&f.root.join("again.zip")).world_data_files, 1);
+    f.put(&a, b"later");
+    for _ in 0..2 {
+        import(&saved, true).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"old");
+        assert_prop_copies(&a, &[b"new", b"later"]);
+        assert_eq!(std::fs::read(&b).unwrap(), b"other");
+        assert_prop_copies(&b, &[]);
+    }
+}
+
+#[test]
+fn removed_props_switch_with_their_owner_without_duplicating_kept_copies() {
+    let f = Fixture::new("props-profile");
+    let (world, guid, _) = sv2c_bytes(0x11, b"shared");
+    let (_, other, _) = sv2c_bytes(0x44, b"other");
+    let slot = f.remote.join("world0.ksd");
+    let regions = f.install.path.join("kiln/data/kiln.build/regions");
+    let a = regions.join(format!("{guid}.removed-props.bin"));
+    let b = regions.join(format!("{other}.removed-props.bin"));
+    let own = SaveOwner::Profile { profile_id: "own".into() };
+    let switch = |owner: &SaveOwner| profile_saves::sync_for_owner_in(&f.dirs, &f.install, &f.save_dirs(), owner, &|| Ok(false)).unwrap();
+    f.put(&slot, &world);
+    f.put(&b, b"shared only");
+    switch(&own);
+    assert!(!b.exists(), "an empty profile inherits no lists");
+    f.put(&slot, &world);
+    f.put(&a, b"profile");
+    switch(&SaveOwner::Shared);
+    assert!(!a.exists(), "shared predates the list");
+    assert_eq!(std::fs::read(&b).unwrap(), b"shared only");
+    assert_prop_copies(&a, &[b"profile"]);
+    f.put(&a, b"shared");
+    for _ in 0..2 {
+        switch(&own);
+        assert_eq!(std::fs::read(&a).unwrap(), b"profile");
+        assert!(!b.exists());
+        switch(&SaveOwner::Shared);
+        assert_eq!(std::fs::read(&a).unwrap(), b"shared");
+        assert_eq!(std::fs::read(&b).unwrap(), b"shared only");
+        assert_prop_copies(&a, &[b"profile", b"shared"]);
+        assert_prop_copies(&b, &[b"shared only"]);
+        let set = profile_saves::stash_dir(&f.dirs, &f.install.id, &own);
+        assert_eq!(std::fs::read_dir(set.join("kiln-build-regions")).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn removed_props_modern_backup_keeps_an_existing_aside_even_when_its_name_collides() {
+    let f = Fixture::new("props-collision");
+    let (world, guid, _) = sv2c_bytes(0x10, b"modern");
+    f.put(&f.remote.join("world0.ksd"), &world);
+    let backup = saves::backup_from(&f.dirs, &f.install, &f.save_dirs(), BackupReason::Manual, None, None).unwrap();
+    let regions = f.install.path.join("kiln/data/kiln.build/regions");
+    let a = regions.join(format!("{guid}.removed-props.bin"));
+    let digest = kiln_manage::hash::sha256_hex(b"new");
+    let occupied = regions.join(format!("{guid}.removed-props.bin.before-restore-{digest}"));
+    f.put(&occupied, b"already here");
+    for _ in 0..2 {
+        f.put(&a, b"new");
+        saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), &backup.id).unwrap();
+        assert!(!a.exists());
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"already here");
+        assert_prop_copies(&a, &[b"already here", b"new"]);
+    }
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn removed_props_kiln_only_transfer_uses_the_worlds_named_by_its_records() {
+    use saves::transfer::{self, TransferScope};
+    let f = Fixture::new("props-kiln-only");
+    let (_, a, b) = prop_slot(&f);
+    let (_, _, compact) = sv2c_bytes(0x10, b"primary");
+    let record = f.install.path.join(format!("kiln/data/worlds/{compact}/manifests/1.json"));
+    f.put(&record, b"{}");
+    let zip = f.root.join("kiln-only.zip");
+    transfer::export_transfer_in(&f.dirs, &f.install, &f.save_dirs(), &zip, TransferScope::KilnOnly, &|| Ok(false)).unwrap();
+    f.put(&a, b"new");
+    f.put(&b, b"other");
+    transfer::import_transfer_in(&f.dirs, &f.install, &f.save_dirs(), &zip, true, &|| Ok(false)).unwrap();
+    assert!(!a.exists());
+    assert_prop_copies(&a, &[b"new"]);
+    assert_eq!(std::fs::read(&b).unwrap(), b"other");
+    assert_prop_copies(&b, &[]);
+}
+
+#[test]
+fn removed_props_rolling_copy_alone_does_not_claim_a_list() {
+    let f = Fixture::new("props-rolling");
+    let (slot, _, b) = prop_slot(&f);
+    std::fs::remove_file(slot).unwrap();
+    let rolling = f.remote.join("3ad85aea-1");
+    f.put(&b, b"other");
+    let archived = archive::archive_slot_in(&f.dirs, &f.install, &f.save_dirs(), rolling.to_str().unwrap(),
+        "Only a rolling copy", None, false, &|| Ok(false)).unwrap().archive;
+    assert_eq!(archived.files, 1);
+    f.put(&b, b"played on");
+    archive::restore_archive_in(&f.dirs, &f.install, &f.save_dirs(), &archived.id, Some("3ad85aea"), true, &|| Ok(false)).unwrap();
+    assert_eq!(std::fs::read(&b).unwrap(), b"played on");
+    assert_prop_copies(&b, &[]);
+}

@@ -306,7 +306,11 @@ pub(crate) fn read_sv2c_guid(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut header = [0u8; 48];
     f.read_exact(&mut header).ok()?;
-    if &header[..4] != b"SV2C" {
+    sv2c_guid(&header)
+}
+
+pub(super) fn sv2c_guid(header: &[u8]) -> Option<String> {
+    if header.len() < 28 || &header[..4] != b"SV2C" {
         return None;
     }
     let b = &header[12..28];
@@ -489,10 +493,8 @@ fn collect_kiln_sidecars(
                 entries.sort_by_key(|e| e.file_name());
                 for e in entries {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    let removed_props = label == "kiln-build-regions"
-                        && name.strip_suffix(".removed-props.bin").is_some_and(|stem| {
-                            entity_guid.is_some_and(|guid| stem.eq_ignore_ascii_case(guid))
-                        });
+                    let removed_props = label == super::props::LABEL
+                        && super::props::world(&name).is_some_and(|id| matches_id(&id));
                     if !matches_json(&name) && !removed_props {
                         continue;
                     }
@@ -664,7 +666,7 @@ fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> 
 
 fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSaveSlot> {
     let primary = &g.files[0];
-    let entity_guid = read_sv2c_guid(&primary.2);
+    let entity_guid = if g.id.is_primary { read_sv2c_guid(&primary.2) } else { None };
     let display_name = read_display_name(g.id.kind, g.id.format, &primary.2);
     let sidecars = collect_kiln_sidecars(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
     let world_files = collect_world_files_for_slot(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
@@ -1109,7 +1111,7 @@ pub fn archive_slot_in(
         restore_path(&group.dir.path, rel)?;
     }
 
-    let entity_guid = read_sv2c_guid(&group.files[0].2);
+    let entity_guid = if group.id.is_primary { read_sv2c_guid(&group.files[0].2) } else { None };
     let sidecars = collect_kiln_sidecars(
         install,
         group.id.kind,
@@ -1728,6 +1730,7 @@ pub fn restore_archive_in(
     for e in &m.entries {
         // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
         // game folder, which the characters and worlds of today use: those stay.
+        if e.role == super::props::LABEL && super::props::is_aside(&e.rel) { continue; }
         if old_copy && e.role != "slot" {
             continue;
         }
@@ -1760,8 +1763,7 @@ pub fn restore_archive_in(
         if !targets.insert(key) {
             return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
         }
-        let keep_aside = super::removed_props_world(&e.role, &e.rel).is_some();
-        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside });
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
     }
 
     // An old copy claims no world's files either: those there are today's, as Kiln's other records are.
@@ -1769,7 +1771,9 @@ pub fn restore_archive_in(
         match &m.world_files {
             Some(wf) => {
                 let mut world_ids = BTreeSet::new();
-                if let Some(g) = &m.archive.entity_guid
+                // An older archive may have taken its metadata from a rolling copy.
+                if m.entries.iter().any(|e| e.role == "slot" && super::primary_world(&e.rel).is_some())
+                    && let Some(g) = &m.archive.entity_guid
                     && let Some(id) = normalize_world_id(g)
                 {
                     world_ids.insert(id);

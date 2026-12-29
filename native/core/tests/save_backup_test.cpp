@@ -304,7 +304,9 @@ static void test_folders() {
 
 static void test_first_start_copies_once() {
     reset_hooks();
-    const Client c = client_fixture("first");
+    Client c = client_fixture("first");
+    put(c.game / "kiln/data/kiln.build/regions/11111111-2222-3333-4444-555555555555.removed-props.bin.before-restore-old", "kept");
+    c.folders = client_folders(c.game, {c.steam1, c.steam2}, "1203620", c.saved);
     const Snapshot before = client_sources(c);
     Log log;
     Env e = env_for(c.game, c.folders, kSha1, &log);
