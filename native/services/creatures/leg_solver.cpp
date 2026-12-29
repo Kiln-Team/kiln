@@ -66,12 +66,13 @@ std::mutex admin, mu;
 Build build{};
 bool mapped = false;
 std::atomic<bool> failed{false};
-std::atomic<uint64_t> solvers{}, entities{};
+std::atomic<uint64_t> solvers{}, templates{}, entities{};
 std::map<Guid, std::shared_ptr<const Setup>> requests;
 uint64_t generation = 0, epoch = 1;
 gf::Subscription sample_hook, commit_hook;
 KilnHandle tick = 0, worlds = 0;
 uint64_t bit(uint32_t id) { return uint64_t{1} << (id & 63); }
+uint64_t guid_bit(const Guid& g) { return bit(fnv1a({reinterpret_cast<const char*>(g.data()), g.size()})); }
 
 void fault(const char* why) {
     if (failed.exchange(true)) return;
@@ -81,9 +82,13 @@ void fault(const char* why) {
         caps->report) caps->report(g_owner, kstr(row), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, kstr(why));
 }
 void refresh() {
-    uint64_t mask = 0;
-    for (auto& entry : requests) mask |= bit(entry.second->solver);
-    solvers.store(mask);
+    uint64_t solver_mask = 0, template_mask = 0;
+    for (auto& entry : requests) {
+        solver_mask |= bit(entry.second->solver);
+        template_mask |= guid_bit(entry.first);
+    }
+    templates.store(template_mask);
+    solvers.store(solver_mask);
 }
 void retire(uint64_t id) {
     if (pool) for (auto& t : *pool) if (!id || t.generation == id) t.entity = 0;
@@ -167,7 +172,11 @@ struct Query {
         if (!hit.valid) return {GroundStatus::Miss};
         if (hit.valid != 1 || !foot_lead::finite(hit.point) || std::abs(hit.point.x - ray.foot.x) > 0.01f ||
             std::abs(hit.point.z - ray.foot.z) > 0.01f) return {};
-        return {GroundStatus::Hit, hit.point.y, {hit.normal.x, hit.normal.y, hit.normal.z}};
+        Vec3 n{hit.normal.x, hit.normal.y, hit.normal.z};
+        // Renormalize small float/voxel normal drift; genuinely malformed normals still fail Budget::down.
+        const float len2 = dot(n, n);
+        if (std::abs(len2 - 1.f) <= 0.05f) n = mul(n, 1.f / std::sqrt(len2));
+        return {GroundStatus::Hit, hit.point.y, n};
     }
 };
 void sample(const Sample::Event& ev, Cast cast, void* context) {
@@ -189,7 +198,7 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
     auto& w = t.work;
     uintptr_t node = 0;
     // Reject mismatched ownership or counts even if a prior pose could otherwise fade.
-    const bool guards = ev.count == t.leg_count &&
+    const bool guards = ev.count == t.leg_count && stack > 0x58 &&
                         // kiln-game-value: sigdb anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
                         read(stack - 0x20, q.ray) && q.ray.entity == entity && read(stack - 0x58, node) && node &&
                         stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
@@ -236,6 +245,7 @@ bool prepare_commit(Job& job, uintptr_t inst, uintptr_t stack, uintptr_t graph, 
                           frame.weight == candidate.frame.weight && frame.body_rot.x == candidate.frame.body_rot.x &&
                           frame.body_rot.y == candidate.frame.body_rot.y && frame.body_rot.z == candidate.frame.body_rot.z &&
                           frame.body_rot.w == candidate.frame.body_rot.w && frame.body_scale.x == candidate.frame.body_scale.x &&
+                          frame.body_scale.y == candidate.frame.body_scale.y && frame.body_scale.z == candidate.frame.body_scale.z &&
                           candidate.frame.body_pos.x == frame.body_pos.x && candidate.frame.body_pos.y == frame.body_pos.y &&
                           candidate.frame.body_pos.z == frame.body_pos.z;
     if (t.previous.committed && !continuous(t.previous, job.key, frame.body_pos)) return false;
@@ -252,8 +262,9 @@ void on_pose(const Commit::Event& ev) {
         // The job clears stack[0] after the first pass (27410447, 0x94e5f8).
         // Copy only parent indices while the hierarchy is live. No pose edits here.
         Span chains;
-        if (!read(inst + build.chains, chains) || !chains.count || chains.count > kMaxLegs ||
-            !foot_job::template_of(build, entity, guid) || !job.take(guid, entity, Phase::Parents)) return;
+        if (!read(inst + build.chains, chains) || !chains.data || !chains.count || chains.count > UINT8_MAX ||
+            !foot_job::template_of(build, entity, guid) || !(templates.load() & guid_bit(guid)) ||
+            !job.take(guid, entity, Phase::Parents)) return;
         auto& t = *job.track;
         FrameInput frame;
         const bool good = stamp(build, inst, job.key, frame) &&
@@ -267,7 +278,7 @@ void on_pose(const Commit::Event& ev) {
         return;
     }
     if (!(entities.load() & bit(entity)) || !foot_job::template_of(build, entity, guid) ||
-        !job.take(guid, entity, Phase::Final)) return;
+        !(templates.load() & guid_bit(guid)) || !job.take(guid, entity, Phase::Final)) return;
     uintptr_t top = 0;
     const bool ready = prepare_commit(job, inst, stack, reinterpret_cast<uintptr_t>(ev.graph), top);
     bool broken = false;
@@ -429,22 +440,38 @@ KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uin
     if (at != nlinks || !valid_rig(s->rig)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard control(admin);
     if (failed.load()) return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
+        const auto prior = requests.find(*guid);
+        if ((prior != requests.end() && prior->second->owner != owner) ||
+            foot_job::claimed_by_other(*guid, foot_job::Mode::Planned))
+            return KILN_ERR_INVALID_ARGUMENT;
+    }
     if (!arm()) {
         disarm();
         fault("this client has no matching foot worker, solver layout or final pose tap");
         return KILN_ERR_UNAVAILABLE;
     }
-    std::lock_guard lock(mu);
-    if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
-    auto prior = requests.find(*guid);
-    if ((prior != requests.end() && prior->second->owner != owner) || !foot_job::claim(*guid, foot_job::Mode::Planned))
-        return KILN_ERR_INVALID_ARGUMENT;
-    if (prior != requests.end()) retire(prior->second->generation);
-    if (!pool) pool = std::make_unique<Pool>();
-    s->generation = ++generation;
-    requests[*guid] = std::move(s);
-    refresh();
-    return KILN_OK;
+    KilnResult result = KILN_OK;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) result = KILN_ERR_REVOKED;
+        else {
+            const auto prior = requests.find(*guid);
+            if ((prior != requests.end() && prior->second->owner != owner) || !foot_job::claim(*guid, foot_job::Mode::Planned))
+                result = KILN_ERR_INVALID_ARGUMENT;
+            else {
+                if (prior != requests.end()) retire(prior->second->generation);
+                if (!pool) pool = std::make_unique<Pool>();
+                s->generation = ++generation;
+                requests[*guid] = std::move(s);
+                refresh();
+            }
+        }
+    }
+    if (result != KILN_OK && !solvers.load()) disarm();
+    return result;
 }
 // One locked snapshot for all feet. No caller can mix two client steps in a body correction.
 KilnResult KILN_CALL get(KilnEntity entity, Target* out, uint32_t room, uint32_t* count) {
@@ -495,6 +522,7 @@ void leg_solver_unload() {
         for (const auto& entry : requests) foot_job::drop(entry.first);
         requests.clear();
         retire(0);
+        entities.store(0);
         refresh();
     }
     disarm();

@@ -57,7 +57,8 @@ inline bool resolve_fields(Build& b) {
     }
     uintptr_t types = 0;
     int64_t solver_kind;
-    if (!seh_type_by_hash(fnv1a("keen::anim_graph::runtime_graph::AnimationNodeType"), &types) || !types ||
+    if (!g_api->feature(kstr("creatures.reflection")) ||
+        !seh_type_by_hash(fnv1a("keen::anim_graph::runtime_graph::AnimationNodeType"), &types) || !types ||
         !enum_value(types, "GenericFeetIKSolver", &solver_kind) || solver_kind < 0 || solver_kind > UINT8_MAX)
         return false;
     b.solver_kind = static_cast<uint8_t>(solver_kind);
@@ -105,16 +106,32 @@ inline bool stamp(const Build& b, uintptr_t inst, Stamp& key, FrameInput& f) {
     f.body_scale = body.scale;
     return true;
 }
+inline bool offset_ptr(uintptr_t base, int32_t rel, uintptr_t& out) {
+    if (!base || !rel) return false;
+    if (rel > 0) {
+        const auto d = static_cast<uintptr_t>(rel);
+        if (d > UINTPTR_MAX - base) return false;
+        out = base + d;
+    } else {
+        const auto d = static_cast<uintptr_t>(-static_cast<int64_t>(rel));
+        if (d > base) return false;
+        out = base - d;
+    }
+    return out != 0;
+}
 inline bool enabled(const Build& b, const Setup& s, uintptr_t inst, uintptr_t node, FrameInput& f, bool committing,
                     uint32_t counter) {
     struct Id { uint32_t name, value; } ids[4];
-    uint8_t on, ready;
-    float weight;
-    uint32_t update;
-    if (!node || !read(node + b.enabled, on) || on != 1 || !read(node + b.enabled + 1, ready) || ready != 1 ||
-        !read(node + b.weight, weight) || !(weight > 0 && weight <= 1) ||
-        (committing && (!read(node + b.nodes.stamp, update) || update != counter)) ||
-        !read(inst + b.ids, ids)) return false;
+    if (!node || !read(inst + b.ids, ids)) return false;
+    if (committing) {
+        // Pass 1 updates GenericFeetIKSolver's enable flag and internal weight ramp after the ray worker.
+        uint8_t on, ready;
+        float weight;
+        uint32_t update;
+        if (!read(node + b.enabled, on) || on != 1 || !read(node + b.enabled + 1, ready) || ready != 1 ||
+            !read(node + b.weight, weight) || !(weight > 0 && weight <= 1) ||
+            !read(node + b.nodes.stamp, update) || update != counter) return false;
+    }
     bool found = false;
     for (auto id : ids) if (id.name == b.state) {
         found = true;
@@ -124,7 +141,7 @@ inline bool enabled(const Build& b, const Setup& s, uintptr_t inst, uintptr_t no
     const auto& c = s.rig.config;
     if (!found && c.off_state_count) return false;
     for (int i = 0; i < c.off_state_count; ++i) if (c.off_states[i] == f.state_id) return false;
-    f.weight = weight;
+    f.weight = 1.f;
     if (!s.strength) return true;
     // kiln-game-value: sigdb @anim/Legs.inputs pins sixteen 8-byte name/float pairs, terminated early by name 0.
     struct Number { uint32_t name; float value; } inputs[16];
@@ -133,46 +150,57 @@ inline bool enabled(const Build& b, const Setup& s, uintptr_t inst, uintptr_t no
         if (!n.name) break;
         if (n.name != s.strength) continue;
         if (!std::isfinite(n.value) || n.value <= 0) return false;
-        f.weight *= std::min(n.value, 1.f);
+        f.weight = std::min(n.value, 1.f);
         return f.weight > 0;
     }
     return false;
 }
 
-// Both callbacks check the definition's ordered chain hashes against the actual
-// skeleton's IK chains, and every u16 index against the registered sidecar.
+// Both callbacks resolve each definition chain hash across the instance's IK chains
+// (matching GenericFeetIKSolver) and check every u16 index against the registered sidecar.
 inline bool layout(const Build& b, const Setup& s, uintptr_t inst, uintptr_t def) {
     const auto& cfg = s.rig.config;
     Span chains;
     uint32_t id, count;
     uint8_t kind;
     int32_t rel;
-    if (!def || !read(def, id) || id != s.solver || !read(def + b.nodes.type, kind) || kind != b.solver_kind) return false;
+    uintptr_t list = 0;
+    if (!def || def > UINTPTR_MAX - 16 || !read(def, id) || id != s.solver || !read(def + b.nodes.type, kind) ||
+        kind != b.solver_kind) return false;
     // kiln-game-value: sigdb definition+8 relative list / +12 count pinned by the generic worker and anim/LegChains.
-    if (!read(def + 8, rel) || !rel || !read(def + 12, count) ||
+    if (!read(def + 8, rel) || !offset_ptr(def + 8, rel, list) || !read(def + 12, count) ||
         count != static_cast<uint32_t>(cfg.leg_count) || !read(inst + b.chains, chains) || !chains.data ||
-        chains.count != count || chains.data > UINTPTR_MAX - count*b.stride) return false;
+        chains.count < count || chains.count > UINT8_MAX || chains.data > UINTPTR_MAX - chains.count*b.stride) return false;
     uint32_t hashes[kMaxLegs];
-    if (!read_bytes(def + 8 + static_cast<intptr_t>(rel), hashes, count * sizeof(uint32_t))) return false;
+    if (!read_bytes(list, hashes, count * sizeof(uint32_t))) return false;
     for (uint32_t i = 0; i < count; ++i) {
         const auto& l = cfg.legs[i];
-        const uintptr_t chain = chains.data + i*b.stride;
+        uintptr_t chain = 0;
+        for (uint64_t c = 0; c < chains.count; ++c) {
+            const uintptr_t entry = chains.data + c*b.stride;
+            uint32_t hash;
+            if (!read(entry + b.hash, hash)) return false;
+            if (hash == hashes[i]) {
+                chain = entry;
+                break;
+            }
+        }
         Span indices;
-        uint32_t hash;
         uint16_t joints[kMaxChainJoints];
-        if (!read(chain + b.hash, hash) || hash != hashes[i] || !read(chain, indices) || indices.count != l.joint_count ||
+        if (!chain || !read(chain, indices) || indices.count != l.joint_count ||
             !read_bytes(indices.data, joints, indices.count * sizeof(uint16_t))) return false;
         for (int k = 0; k < l.joint_count; ++k) if (joints[k] != l.joints[k]) return false;
     }
     return true;
 }
 inline bool hierarchy_of(const Build& b, const Rig& r, uintptr_t inst, uint16_t* parents) {
-    uintptr_t hierarchy;
+    uintptr_t hierarchy, table = 0;
     uint32_t count;
     int32_t rel;
     if (!read(inst + b.stack, hierarchy) || !hierarchy || !read(hierarchy + b.count, count) ||
-        count != static_cast<uint32_t>(r.count) || !read(hierarchy + b.parents, rel) || !rel) return false;
-    return read_bytes(hierarchy + b.parents + static_cast<intptr_t>(rel), parents, count * sizeof(uint16_t));
+        count != static_cast<uint32_t>(r.count) || !read(hierarchy + b.parents, rel) ||
+        !offset_ptr(hierarchy + b.parents, rel, table)) return false;
+    return read_bytes(table, parents, count * sizeof(uint16_t));
 }
 inline bool mixed_pose(const Build& b, const Rig& r, uintptr_t inst, Work& w, Span& mixed) {
     const auto count = static_cast<uint32_t>(r.count);

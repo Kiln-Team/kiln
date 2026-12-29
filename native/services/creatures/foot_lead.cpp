@@ -240,8 +240,18 @@ KilnResult KILN_CALL set(KilnOwner owner, const uint8_t* bytes, uint32_t solver,
         any |= legs[i].seconds > 0;
     }
     if (!any) return KILN_ERR_INVALID_ARGUMENT;  // zero settings never register
+    Guid guid;
+    std::memcpy(guid.data(), bytes, guid.size());
     std::lock_guard control(admin);
     if (failed.load()) return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
+        const auto prior = requests.find(guid);
+        if ((prior != requests.end() && prior->second->owner != owner) ||
+            foot_job::claimed_by_other(guid, foot_job::Mode::Lead))
+            return KILN_ERR_INVALID_ARGUMENT;
+    }
     if (!resolve()) {
         fault("this client build has no mapped foot ray and solver");
         return KILN_ERR_UNAVAILABLE;
@@ -256,20 +266,26 @@ KilnResult KILN_CALL set(KilnOwner owner, const uint8_t* bytes, uint32_t solver,
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    Guid guid;
-    std::memcpy(guid.data(), bytes, guid.size());
     auto setup = std::make_shared<Setup>(Setup{owner, solver, body != 0, {legs, legs + count}, {}});
     if (n) setup->off.assign(off, off + n);
-    std::lock_guard lock(mu);
-    if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
-    if (auto prior = requests.find(guid); prior != requests.end()) {
-        if (prior->second->owner != owner) return KILN_ERR_INVALID_ARGUMENT;
-        std::erase_if(live, [&](const auto& entry) { return entry.second.setup == prior->second; });
+    KilnResult result = KILN_OK;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) result = KILN_ERR_REVOKED;
+        else {
+            const auto prior = requests.find(guid);
+            if ((prior != requests.end() && prior->second->owner != owner) || !foot_job::claim(guid, foot_job::Mode::Lead))
+                result = KILN_ERR_INVALID_ARGUMENT;
+            else {
+                if (prior != requests.end())
+                    std::erase_if(live, [&](const auto& entry) { return entry.second.setup == prior->second; });
+                requests[guid] = std::move(setup);
+                refresh();
+            }
+        }
     }
-    if (!foot_job::claim(guid, foot_job::Mode::Lead)) return KILN_ERR_INVALID_ARGUMENT;
-    requests[guid] = std::move(setup);
-    refresh();
-    return KILN_OK;
+    if (result != KILN_OK && !solvers.load()) disarm();
+    return result;
 }
 KilnResult KILN_CALL get(KilnOwner owner, const uint8_t* bytes, uint32_t index, Leg* leg, uint32_t* body) {
     if (!bytes || !leg || !body) return KILN_ERR_INVALID_ARGUMENT;
