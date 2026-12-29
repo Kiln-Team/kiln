@@ -265,6 +265,50 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void CreatorGetsFilesAndRetriesALateHierarchyWithoutWorldOrNetworkTicks(bool strands)
+    {
+        var previous = Backend.Current;
+        var previousSink = BoneSinks.Own;
+        var backend = new BonesBackend(previous, (nint)_table);
+        try
+        {
+            Backend.Current = backend;
+            BoneCatalog.Reset();
+            _host.IsServer = false;
+            _host.ClientWorldSession = _host.ServerWorldSession = 0;
+            BoneSinks.Own = new OwnBonesNative(_table);
+            BoneCatalog.Register(new BoneSetEntry("test", "hair", 1, "Hair", ["a", "b"], new Dictionary<string, int>(),
+                new HashSet<string>(), File("hair", "good"), Strands: strands ? [new StrandInfo("a", "b")] : null));
+            BoneRuntime.FigureTick();
+            var first = backend.ResourceLookups;
+            Assert.Equal(strands, first > 0);
+            _host.TickMs += 16;
+            BoneRuntime.FigureTick();
+            Assert.Equal(first, backend.ResourceLookups);
+            _host.TickMs += 1000;
+            BoneRuntime.FigureTick();
+            Assert.Equal(strands, backend.ResourceLookups > first);
+            if (strands)
+            {
+                Assert.Equal(1u, Assert.Single(Assert.Single(SetCalls)));
+                Assert.Contains("test:hair", Names);
+                BoneCatalog.Forget("test");
+                Assert.Empty(SetCalls[^1]);
+                Assert.False(BoneCatalog.FigureStrands);
+            }
+            else Assert.Empty(SetCalls);
+        }
+        finally
+        {
+            BoneSinks.Own = previousSink;
+            BoneCatalog.Reset();
+            Backend.Current = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void OnlyStrandsRetryLateResourcesWithoutADrawnQuery(bool strands)
     {
         var previous = Backend.Current;

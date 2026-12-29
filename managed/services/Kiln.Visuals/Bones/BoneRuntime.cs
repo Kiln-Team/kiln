@@ -714,6 +714,16 @@ internal static class BoneRuntime
 
     // ---- the sinks ----
 
+    // The host runs the visuals service tick in the menu. Client.Tick and its retry do
+    // not run there, and without the network service there is no BoneSync tick either.
+    internal static void FigureTick()
+    {
+        if (!BoneCatalog.FigureStrands || !_host.IsClient || _host.ClientWorldSession != 0) return;
+        if (BoneSinks.Own is null) OwnBonesNative.EnsureStarted();
+        lock (Gate) TellSinksLocked();
+        if (BoneSinks.Own is OwnBonesNative native) native.RetryPlayerRest();
+    }
+
     /// <summary>Tells a sink that is new, or both after the catalogue changed, everything again. While no mod has a set or a
     /// clip, they hear nothing.</summary>
     internal static void TellSinksLocked()

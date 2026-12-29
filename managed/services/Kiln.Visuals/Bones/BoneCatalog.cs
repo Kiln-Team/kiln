@@ -120,6 +120,11 @@ internal static class BoneCatalog
     private static readonly Dictionary<string, BoneClipEntry> ClipsByName = new(StringComparer.Ordinal);
     private static readonly Dictionary<uint, string> SetNumbers = new(), ClipNumbers = new();
     private static int _version;
+    private static volatile bool _figureStrands;
+
+    internal static bool FigureStrands => _figureStrands;
+
+    private static bool CookedStrands(BoneSetEntry set) => set.Cooked.Length != 0 && set.Strands is { Count: > 0 };
 
     /// <summary>Changes with every registration and removal.</summary>
     internal static int Version => Volatile.Read(ref _version);
@@ -149,9 +154,12 @@ internal static class BoneCatalog
     {
         lock (Gate)
         {
+            var replaced = SetsByName.GetValueOrDefault(e.Full);
             SetsByName[e.Full] = e;
             SetNumbers[e.Number] = e.Full;
             _version++;
+            if (CookedStrands(e)) _figureStrands = true;
+            else if (replaced is not null && CookedStrands(replaced)) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
     }
 
@@ -182,6 +190,7 @@ internal static class BoneCatalog
                 foreach (var k in table.Where(p => p.Value.StartsWith(prefix, StringComparison.Ordinal)).Select(p => p.Key).ToList())
                     table.Remove(k);
             if (sets.Count != 0 || clips.Count != 0) _version++;
+            if (_figureStrands && sets.Count != 0) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
         BoneRuntime.OnForgot(clips, [.. sets.Select(s => s.Number)]);
     }
@@ -195,6 +204,7 @@ internal static class BoneCatalog
             ClipsByName.Clear();
             SetNumbers.Clear();
             ClipNumbers.Clear();
+            _figureStrands = false;
             _version++;
         }
     }
