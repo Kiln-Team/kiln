@@ -1144,6 +1144,10 @@ public:
                 if (sr.comp_handle != 0) {
                     game.set_visibility(sr.comp_handle, kAllViews, false);
                     if (game.faulted()) return;
+                    if (!views_match(game, sr.comp_handle, 0)) {
+                        if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                        fail_companion_load(sr, ws.route, logs, "could not be hidden");
+                    }
                 }
                 sr.suppressed_views = 0;
                 continue;
@@ -1255,10 +1259,23 @@ public:
             }
             game.set_visibility(sr.comp_handle, si.intended_views, true);
             if (game.faulted()) return;
-            sr.orig_handle = si.orig_handle;
-            sr.suppressed_views = si.intended_views;
-            game.set_visibility(si.orig_handle, si.intended_views, false);
-            if (game.faulted()) return;
+            // Both visibility calls return void. Do not hide a working original until
+            // its replacement is visible, and roll back if the original stays visible.
+            bool switched = views_match(game, sr.comp_handle, si.intended_views);
+            if (switched) {
+                sr.orig_handle = si.orig_handle;
+                sr.suppressed_views = si.intended_views;
+                game.set_visibility(si.orig_handle, si.intended_views, false);
+                if (game.faulted()) return;
+                switched = views_match(game, si.orig_handle, 0);
+            }
+            if (!switched) {
+                if (game.faulted()) return;
+                restore_suppressed(game, ei.entity, si.key, sr);
+                if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                fail_companion_load(sr, ws.route, logs, "could not take over the slot's views");
+                continue;
+            }
             sr.state = SlotState::Switched;
         }
 
@@ -1586,6 +1603,13 @@ private:
         pe.dep_handles.clear();
         pe.prepared.valid = false;
         pe.motion = ksm::Motion{};
+    }
+
+    template <class Game>
+    static bool views_match(Game& game, uint32_t handle, uint32_t expected) {
+        if constexpr (requires { game.instance_has_views(handle, expected); })
+            return game.instance_has_views(handle, expected);
+        return true;
     }
 
     template <class Game>
