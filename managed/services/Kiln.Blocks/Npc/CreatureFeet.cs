@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>The generic foot solver on this game client's creatures. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-public static class CreatureFeet
+public static partial class CreatureFeet
 {
     /// <summary>The world Y in metres the look ahead gave this foot before the game's plane blend, as of the last
     /// completed client step. Null without a raised target, including a planted foot, an off state or an unavailable
@@ -43,7 +43,7 @@ internal static unsafe class FootLeadRuntime
 
     internal static Setup? Prepare(BlockContext ctx, FeetBlock feet, NpcCompiler.Graph graph)
     {
-        if (graph.Feet is not { } solved || (feet.LeadSeconds == 0 && feet.LeadSecondsByFoot?.Values.Any(x => x > 0) != true))
+        if (feet.Mode == "planned" || graph.Feet is not { } solved || (feet.LeadSeconds == 0 && feet.LeadSecondsByFoot?.Values.Any(x => x > 0) != true))
             return null;
         Setup? Missing(string reason)
         {
@@ -70,13 +70,15 @@ internal static unsafe class FootLeadRuntime
         var off = new List<uint>();
         foreach (var state in feet.Off ?? [])
         {
-            // Same lookup as anicook.feet.off_values, including engine names such as "fall".
-            if (!graph.States.TryGetValue(state, out var row))
+            if (string.IsNullOrWhiteSpace(state)) return Missing("An off state name is empty.");
+            // Same lookup as anicook.blocks._feet / anicook.feet.off_values, including engine names ("fall") and "stagger".
+            if (!graph.States.TryGetValue(state, out var row) &&
+                !(string.Equals(state, "stagger", StringComparison.OrdinalIgnoreCase) && graph.States.TryGetValue("Stagger", out row)))
             {
                 row = graph.States.Values.FirstOrDefault(x => string.Equals(x.Engine, state, StringComparison.OrdinalIgnoreCase));
                 if (row.Engine == null) return Missing($"The cooked graph has no state named {state}.");
             }
-            off.Add(row.Hash);
+            if (!off.Contains(row.Hash)) off.Add(row.Hash);
         }
         return new Setup(solved.Solver, legs, feet.LeadFromBody, off.ToArray());
     }
@@ -129,8 +131,8 @@ internal static unsafe class FootLeadRuntime
         mod.HasFootLead = false;
         var table = Native;
         if (table == null) return;
-        table->Forget(mod.Owner);
-        if (mod.DataOwner is { } dataOwner && dataOwner != mod.Owner) table->Forget(dataOwner);
+        if (mod.Owner != 0) table->Forget(mod.Owner);
+        if (mod.DataOwner is > 0 and var dataOwner && dataOwner != mod.Owner) table->Forget(dataOwner);
     }
 
     internal static float? TargetHeight(EntityId creature, int leg)

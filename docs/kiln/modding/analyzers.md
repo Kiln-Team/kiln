@@ -1096,6 +1096,16 @@ suppression is harmless and can go.
 
 ---
 
+## KILNX039: planned creature legs (retired in 1.0.0)
+
+Mod API 0.2.83 introduced [planned steps](animations.md#legs-that-plan-their-steps) in Kiln.Blocks.
+The experimental mark covered `FeetBlock.Mode`, `FeetBlock.Plans`, `LegPlanBlock`, `LegHingeBlock`,
+`FootPlanState`, `FootLanding`, `CreatureFeet.Landing` and `CreatureFeet.Landings`.
+
+Since mod API 1.0.0 these are normal API. You can remove an existing `KILNX039` suppression or leave it in place.
+
+---
+
 <a id="kiln194"></a>
 ## KILN180, KILN181, KILN182: Typed-hook descriptors
 <a id="kiln180"></a><a id="kiln181"></a><a id="kiln182"></a>

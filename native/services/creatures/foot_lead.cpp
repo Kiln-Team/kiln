@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (generic foot solver's client-only temporary ray results, docs/re/foot-lead.md)
-#include "foot_lead.h"
+#include "foot_job.h"
 
 #include <array>
 #include <map>
@@ -15,7 +15,9 @@ namespace kcr::foot_lead {
 namespace {
 namespace gf = kiln::gate::functions;
 using Tap = gf::creatures::genericFeetRaycast::tap_footResult;
-using Guid = std::array<uint8_t, 16>;
+using foot_job::Guid;
+using foot_job::Ray;
+using foot_job::read;
 constexpr char kRow[] = "creatures.foot_lead";
 
 struct Leg {
@@ -28,6 +30,7 @@ struct Table {
     KilnResult(KILN_CALL* get)(KilnOwner, const uint8_t*, uint32_t, Leg*, uint32_t*);
     KilnResult(KILN_CALL* target)(KilnEntity, uint32_t, float*);
     void(KILN_CALL* forget)(KilnOwner);
+    const void* planned;  // optional tail, separate capability and registrations
 };
 
 struct Build {
@@ -51,21 +54,6 @@ struct Creature {
     std::vector<Foot> feet;
     unsigned idle;
 };
-struct alignas(16) Ray {
-    KilnEntity entity;
-    uint32_t reserved;
-    uintptr_t physics;
-    uint32_t mask;
-    Point foot, down;
-    float below, above;
-    uint8_t pad[12];
-    float transform[16];
-};
-// kiln-game-value: sigdb @anim/GenericFeetRaycast.transform and @anim/FootRay.frame pin the entire private ray frame.
-static_assert(sizeof(Ray) == 128 && offsetof(Ray, foot) == 20 && offsetof(Ray, above) == 48 && offsetof(Ray, transform) == 64);
-// kiln-game-value: sigdb anim/FootResult pins the stride and @anim/FootRay.hit pins the fields of this temporary entry.
-static_assert(sizeof(Hit) == 40 && offsetof(Hit, updated) == 37);
-
 std::mutex admin, mu;
 Build build{};
 bool mapped = false;
@@ -119,21 +107,6 @@ bool resolve() {  // admin held, immutable once published
     return true;
 }
 
-bool read_bytes(uintptr_t at, void* out, size_t size) {
-    return at && seh_read(reinterpret_cast<const void*>(at), out, size);
-}
-template <class T>
-bool read(uintptr_t at, T& value) {
-    return read_bytes(at, &value, sizeof value);
-}
-bool template_of(KilnEntity entity, Guid& guid) {
-    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
-    if (!world) return false;
-    const uintptr_t record = record_read::record_of(read_bytes, build.records, world, entity);
-    uintptr_t info = 0;
-    return record && read(record + build.template_offset, info) && read(info, guid);
-}
-
 template <class Cast>
 void apply_sample(const Tap::Event& ev, Cast&& cast) {
     // A cheap rejection even when another mod is using this worker. The full solver AND template must match below.
@@ -151,7 +124,7 @@ void apply_sample(const Tap::Event& ev, Cast&& cast) {
     // kiln-game-value: sigdb anim/FootResult pins lea rdx,[rbp-0x20] for this exact call.
     if (!read(frame - 0x20, ray)) return fault("cannot read the foot ray");
     Guid guid;
-    if (!ray.entity || !ray.physics || !template_of(ray.entity, guid)) return;
+    if (!ray.entity || !ray.physics || !foot_job::template_of(build, ray.entity, guid)) return;
 
     std::shared_ptr<const Setup> setup;
     Track track;
@@ -267,8 +240,18 @@ KilnResult KILN_CALL set(KilnOwner owner, const uint8_t* bytes, uint32_t solver,
         any |= legs[i].seconds > 0;
     }
     if (!any) return KILN_ERR_INVALID_ARGUMENT;  // zero settings never register
+    Guid guid;
+    std::memcpy(guid.data(), bytes, guid.size());
     std::lock_guard control(admin);
     if (failed.load()) return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
+        const auto prior = requests.find(guid);
+        if ((prior != requests.end() && prior->second->owner != owner) ||
+            foot_job::claimed_by_other(guid, foot_job::Mode::Lead))
+            return KILN_ERR_INVALID_ARGUMENT;
+    }
     if (!resolve()) {
         fault("this client build has no mapped foot ray and solver");
         return KILN_ERR_UNAVAILABLE;
@@ -283,19 +266,26 @@ KilnResult KILN_CALL set(KilnOwner owner, const uint8_t* bytes, uint32_t solver,
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    Guid guid;
-    std::memcpy(guid.data(), bytes, guid.size());
     auto setup = std::make_shared<Setup>(Setup{owner, solver, body != 0, {legs, legs + count}, {}});
     if (n) setup->off.assign(off, off + n);
-    std::lock_guard lock(mu);
-    if (kiln::retire::gone(owner) || kiln::retire::down()) return KILN_ERR_REVOKED;
-    if (auto prior = requests.find(guid); prior != requests.end()) {
-        if (prior->second->owner != owner) return KILN_ERR_INVALID_ARGUMENT;
-        std::erase_if(live, [&](const auto& entry) { return entry.second.setup == prior->second; });
+    KilnResult result = KILN_OK;
+    {
+        std::lock_guard lock(mu);
+        if (kiln::retire::gone(owner) || kiln::retire::down()) result = KILN_ERR_REVOKED;
+        else {
+            const auto prior = requests.find(guid);
+            if ((prior != requests.end() && prior->second->owner != owner) || !foot_job::claim(guid, foot_job::Mode::Lead))
+                result = KILN_ERR_INVALID_ARGUMENT;
+            else {
+                if (prior != requests.end())
+                    std::erase_if(live, [&](const auto& entry) { return entry.second.setup == prior->second; });
+                requests[guid] = std::move(setup);
+                refresh();
+            }
+        }
     }
-    requests[guid] = std::move(setup);
-    refresh();
-    return KILN_OK;
+    if (result != KILN_OK && !solvers.load()) disarm();
+    return result;
 }
 KilnResult KILN_CALL get(KilnOwner owner, const uint8_t* bytes, uint32_t index, Leg* leg, uint32_t* body) {
     if (!bytes || !leg || !body) return KILN_ERR_INVALID_ARGUMENT;
@@ -321,7 +311,11 @@ KilnResult KILN_CALL target(KilnEntity entity, uint32_t index, float* y) {
 }
 void KILN_CALL forget(KilnOwner owner) {
     std::lock_guard lock(mu);
-    std::erase_if(requests, [owner](const auto& entry) { return entry.second->owner == owner; });
+    std::erase_if(requests, [owner](const auto& entry) {
+        if (entry.second->owner != owner) return false;
+        foot_job::drop(entry.first);
+        return true;
+    });
     std::erase_if(live, [owner](const auto& entry) { return entry.second.setup->owner == owner; });
     refresh();
 }
@@ -329,10 +323,10 @@ void KILN_CALL forget(KilnOwner owner) {
 }  // namespace kcr::foot_lead
 
 namespace kcr {
-void foot_lead_publish() {
+void foot_lead_publish(const void* planned) {
     using namespace foot_lead;
     if (g_api->size < offsetof(KilnApi, side) + sizeof(g_api->side) || !g_api->side || g_api->side() != KILN_SIDE_CLIENT) return;
-    static const Table table{{sizeof(Table), 1}, &set, &get, &target, &forget};
+    static const Table table{{sizeof(Table), 1}, &set, &get, &target, &forget, planned};
     if (g_api->register_service(g_owner, kstr("kiln.internal.foot_lead"), &table) != KILN_OK)
         fault("could not publish the foot lead table");
 }
@@ -342,6 +336,7 @@ void foot_lead_unload() {
     std::lock_guard control(admin);
     {
         std::lock_guard lock(mu);
+        for (const auto& entry : requests) foot_job::drop(entry.first);
         requests.clear();
         live.clear();
         refresh();

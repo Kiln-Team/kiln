@@ -359,9 +359,18 @@ def _feet(feet, name, states, where):
         raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" and optional foot lead")
     # Kiln reads the lead from the block at load. Keep the recipe and all cooked bytes independent of tuning.
     feet = dict(feet)
+    mode = feet.pop("mode", "game")
+    if mode not in ("game", "planned"):
+        raise BlocksError(f"{where}, feet.mode: expected game or planned")
+    # The rig-specific plan is validated by Kiln.Blocks against the existing graph sidecar.
+    plans = feet.pop("plans", None)
+    if plans is not None and not isinstance(plans, dict):
+        raise BlocksError(f"{where}, feet.plans: expected a map from foot joint to leg plan")
     seconds = feet.pop("leadSeconds", 0)
     overrides = feet.pop("leadSecondsByFoot", {})
     body = feet.pop("leadFromBody", False)
+    if mode == "planned":
+        seconds, overrides, body = 0, {}, False
     if not isinstance(body, bool):
         raise BlocksError(f"{where}, feet.leadFromBody: expected true or false")
     if not isinstance(overrides, dict):

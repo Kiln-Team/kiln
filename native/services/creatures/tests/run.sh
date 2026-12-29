@@ -116,6 +116,22 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/foot_lead_adapter_test.cpp" -o "$KILN_OUT/creatures-tests/foot-lead-adapter-test"
 "$KILN_OUT/creatures-tests/foot-lead-adapter-test"
 
+# Reference math, terrain with the installed walker, then both gate callbacks on a fake client frame.
+for test in leg_plan leg_fade leg_walk leg_walk_cases leg_walk_review leg_solver_adapter; do
+    g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+        -I"$here/stubs" -I"$here/../../../core/abi" "$here/${test}_test.cpp" -o "$KILN_OUT/creatures-tests/$test"
+    "$KILN_OUT/creatures-tests/$test"
+done
+
+# Check the adapter's concurrent reservations and owner retirement separately under TSan.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread -I"$here/stubs" -I"$here/../../../core/abi" \
+    "$here/leg_solver_adapter_test.cpp" -o "$KILN_OUT/creatures-tests/leg-solver-adapter-test-tsan"
+if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; then
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" setarch "$(uname -m)" -R "$KILN_OUT/creatures-tests/leg-solver-adapter-test-tsan"
+else
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/leg-solver-adapter-test-tsan"
+fi
+
 # Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)): the walk and both calls over made-up graphs, instances and worlds
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"

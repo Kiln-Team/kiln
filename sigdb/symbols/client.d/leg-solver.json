@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Optional planned creature legs. Two existing observations, no detour. See docs/re/leg-solver.md. The generic foot node, stack and map reuse the foot-lead, bone-layer, hit-shapes and anim-time captures.",
+  "symbols": {
+    "@anim/Legs.body": {
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 320},
+          "pattern": "49 8B CE F3 41 0F 10 44 24 04 F3 0F 11 45 10 89 45 F0 E8 {anim/LegBody:rel32}"
+        }
+      ]
+    },
+    "@anim/Legs.origin": {
+      "find": [
+        {
+          "scope": {"symbol": "anim/LegBody", "size": 8},
+          "pattern": "48 8D 81 {anim/legs.body:d32} C3"
+        }
+      ]
+    },
+    "anim/LegChains": {
+      "comment": "Generic solver initialization maps each definition entry to the IK chain by hash, then takes its last u16 joint.",
+      "find": [
+        {"pattern": "48 8B 93 48 04 00 00 48 8B C1 4C 8B 8B {anim/legs.chains:d32} 48 85 D2 74 ?? 8B 3C B7 49 8D 89 {anim/legs.hash:d32} 39 39 74 ?? 48 FF C0 48 81 C1 {anim/legs.stride:d32} 48 3B C2 72"},
+        {"pattern": "48 8B 93 48 04 00 00 48 8B C1 4C 8B 83 {anim/legs.chains:d32} 48 85 D2 74 ?? 8B 3C B7 49 8D 88 {anim/legs.hash:d32} 66 0F 1F 44 00 00 39 39 74 ?? 48 FF C0 48 81 C1 {anim/legs.stride:d32} 48 3B C2 72"}
+      ]
+    },
+    "@anim/Legs.indices": {
+      "find": [
+        {"pattern": "48 69 C1 D0 00 00 00 49 8B 4E 68 4A 8B 54 ?? 08 4A 8B 04 ?? 0F B7 44 50 FE 66 42 89 84 ?? ?? 00 00 00"}
+      ]
+    },
+    "@anim/Legs.weight": {
+      "find": [
+        {"pattern": "C6 ?? 55 01 EB 04 4D 8D 65 0C 4C 8B CA 4D 8B C5 48 8B ?? 48 8B ?? E8 ?? ?? ?? ?? 38 ?? 54 75 24 F3 0F 10 ?? {anim/legs.weight:d8}"}
+      ]
+    },
+    "@anim/Legs.inputs": {
+      "find": [
+        {"pattern": "44 8B 4A 14 49 8D 80 {anim/legs.numbers:d32} 0F 1F 40 00 8B 10 41 3B D1 74 ?? 85 D2 74 ?? 48 FF C1 48 83 C0 08 48 83 F9 10 72"}
+      ]
+    },
+    "@anim/Legs.graph": {
+      "find": [
+        {"pattern": "48 C7 87 28 04 00 00 00 00 00 00 44 8B 87 {anim/legs.graph:d32} 48 8D 4D ?? 48 8B 97 70 0F 00 00"}
+      ]
+    },
+    "@anim/Legs.rig": {
+      "find": [
+        {"pattern": "0F 57 C9 8B B9 {anim/legs.rig:d32} 48 8B D9 66 0F 73 D8 08 66 48 0F 7E C6 4C 89 78 20 44 0F B6 FA"}
+      ]
+    },
+    "@anim/Legs.mixed": {
+      "find": [
+        {"pattern": "44 38 A3 D8 05 00 00 74 25 48 8B 83 {anim/legs.mixed:d32} 48 8D 54 24 30 48 89 44 24 30 48 8B CF 48 8B 83 38 06 00 00 48 89 44 24 38 E8"}
+      ]
+    }
+  },
+  "features": {
+    "creatures.leg_solver": {
+      "symbols": [
+        "anim/GenericFeetRaycast", "@anim/GenericFeetRaycast.node", "@anim/GenericFeetRaycast.transform", "anim/FootResult",
+        "anim/FootRay", "@anim/FootRay.frame", "@anim/FootRay.hit", "anim/GraphPoseReady", "@anim/GraphEval.exportSlots",
+        "@anim/Legs.body", "anim/LegBody", "@anim/Legs.origin", "anim/LegChains", "@anim/Legs.indices",
+        "@anim/Legs.weight", "@anim/Legs.inputs", "@anim/Legs.graph", "@anim/Legs.rig", "@anim/Legs.mixed",
+        "@anim/NodeLookup.defs", "@anim/NodeLookup.index", "@anim/NodeFind.values"
+      ],
+      "constants": [
+        "anim/legs.body", "anim/legs.chains", "anim/legs.hash", "anim/legs.stride", "anim/legs.weight", "anim/legs.numbers",
+        "anim/legs.graph", "anim/legs.rig", "anim/legs.mixed", "anim/foot.enabled", "anim/foot.time", "anim/foot.ids", "anim/foot.state",
+        "anim/instance.kind", "anim/instance.client_kind", "anim/instance.entity", "anim/instance.pose", "anim/instance.two_pass",
+        "anim/instance.updates", "anim/instance.states", "anim/instance.nodes", "anim/node.stamp", "anim/node.type",
+        "anim/nodeval.state", "anim/nodeval.def", "anim/graph.nodes", "anim/graph.node_count", "anim/map.bits", "anim/map.cap",
+        "anim/map.keys", "anim/map.values", "anim/map.count", "anim/stack.depth", "anim/stack.joints", "anim/stack.frame",
+        "anim/stack.buffer", "anim/hierarchy.count", "anim/hierarchy.parents", "creatures/map.cap", "creatures/map.values",
+        "creatures/storage.entity_map", "spawn/record.template", "world.storage"
+      ]
+    }
+  }
+}

@@ -118,6 +118,7 @@ public sealed class ConformanceTests : ContractTest
         ["creature_control.flight.landing"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.Land in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the landing is kiln.creature_control's)",
         ["creature_control"] = "Kiln.CreatureControl at its start, with its other rows (CreatureRef.MoveAlong in Kiln.Creatures names it, since 1.0)",
         ["creatures.foot_lead"] = "The core reports this feature of kiln.creatures. Kiln.Creatures handles it for CreatureFeet.TargetHeight in Kiln.Blocks.",
+        ["creatures.leg_solver"] = "The core reports this feature of kiln.creatures. Kiln.Creatures handles it for CreatureFeet.Landing and Landings in Kiln.Blocks.",
         ["visuals.creature_model"] = "Kiln.Visuals at its start, with its other rows (CreatureRef.Model in Kiln.Creatures names it, since 0.2.0-dev.33.28; the draw is kiln.visuals')",
         ["world.relevance_range"] = "Kiln.World at its start, with its other rows (CreatureRef.VisibilityRange/VisibilityRangeInfo in Kiln.Creatures and CreatureBlock.VisibilityRange in Kiln.Blocks name it, since 0.2.0-dev.33.37; per-template visibility range is kiln.world's)",
     };

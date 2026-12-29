@@ -571,7 +571,49 @@ fn animation_feet_are_known() {
     let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"], "strength": "hooves",
         "settings": {"raycastSettings": {"startOffset": 0.5}, "computeSettings": {"heightDifferenceSettings": {"maxFootHeightDifferenceAllowedStand": 1}}}}"#;
     assert_eq!(said(good), Vec::<String>::new());
+    let planned = r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 0.6,
+        "hinges": {"shin": {"axis": [-1, 0, 0], "minDegrees": -110, "maxDegrees": 0}}}}}"#;
+    assert_eq!(said(planned), Vec::<String>::new());
+    let tuned = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {
+        "maxLiftMetres": 0.31, "liftThresholdMetres": 0.065, "landThresholdMetres": 0.027,
+        "targetSmoothingPerSecond": 14, "lockPhase": 0.8, "maxFoldDegreesPerSecond": 425,
+        "maxFootDegreesPerSecond": 390, "levelDeadZoneMetres": 0.012, "maxStepUpMetres": 0.72,
+        "maxStepDownMetres": 0.56, "rayStartAboveMetres": 1.8, "rayMaxDownMetres": 4.2, "plantLock": 0.4,
+        "maxPlantPullMetres": 0, "footSmoothingPerSecond": 18, "stanceGroundRatePerSecond": 7,
+        "maxGroundDeltaMetres": 2.4, "swingArcSmooth": 0.34, "crestLiftTaper": 0.64,
+        "stanceReleasePhase": 0.12, "footAlignPhase": 0.26, "footSlopeWeight": 0.9,
+        "clipFoldSpeedShare": 0.42, "minFoldDegreesPerSecond": 54, "maxFoldDeltaDegrees": 110
+    }}}"#;
+    assert_eq!(said(tuned), Vec::<String>::new());
+    let defaults = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": null}}}"#;
+    assert_eq!(said(defaults), Vec::<String>::new());
+    let eight_legs = format!(
+        r#"{{"legs": [{}], "mode": "planned", "off": ["jump", "fall", "stagger"], "plans": {{"l7_5": {{"ankleIndex": 3, "pairGroup": 3, "side": 1, "sprawling": true, "hinges": {{"l7_1": {{"minDegrees": -40, "maxDegrees": 40}}}}}}}}}}"#,
+        (0..8).map(|i| format!(r#"["l{i}_0","l{i}_1","l{i}_2","l{i}_3","l{i}_4","l{i}_5"]"#)).collect::<Vec<_>>().join(",")
+    );
+    assert_eq!(said(&eight_legs), Vec::<String>::new());
+    let nine_legs_game = format!(r#"{{"legs": [{}]}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&nine_legs_game), Vec::<String>::new());
+    let seventeen_joints_game = format!(r#"{{"legs": [[{}]]}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&seventeen_joints_game), Vec::<String>::new());
+    let nine_legs_planned = format!(r#"{{"legs": [{}], "mode": "planned"}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    let seventeen_joints_planned = format!(r#"{{"legs": [[{}]], "mode": "planned"}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    let ninety_seven_off_planned = format!(
+        r#"{{"legs": [["thigh", "toe"]], "mode": "planned", "off": [{}]}}"#,
+        (0..97).map(|i| format!(r#""s{i}""#)).collect::<Vec<_>>().join(",")
+    );
     for bad in [
+        nine_legs_planned.as_str(),
+        seventeen_joints_planned.as_str(),
+        ninety_seven_off_planned.as_str(),
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"plantLock": 1.01}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"rayMaxDownMetres": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"crestLiftTaper": 0.81}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhaze": 0.4}}}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "walk"}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"hinges": {"shin": {"minDegrees": -110}}}}}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 3}}}"#,
         r#"{"legs": [["thigh", "toe"]], "toes": 4}"#,
         r#"{"legs": [["thigh"]]}"#,
         r#"{"off": ["jump"]}"#,

@@ -374,12 +374,87 @@
         "was": {"$ref": "#/$defs/name"}
       }
     },
+    "legHinge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minDegrees", "maxDegrees"],
+      "description": "How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there." },
+        "minDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Least bend, relative to the standing rig." },
+        "maxDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Largest bend, relative to the standing rig. Not below minDegrees." },
+        "foldWeight": { "type": "number", "minimum": -10, "maximum": 10, "description": "Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend." }
+      }
+    },
+    "legPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How one leg may bend and step with \"mode\": \"planned\". See \"Legs that plan their steps\" in the animation docs. Omit nullable fields or use null for the current walker defaults. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "hinges": { "type": "object", "additionalProperties": { "$ref": "#/$defs/legHinge" }, "description": "Every joint between the leg's first and last, by its exact name. The first is a ball joint." },
+        "ankleIndex": { "type": "integer", "minimum": 1, "maximum": 15, "description": "Which joint of the leg the fold brings to its place, counted from 0. Left out: the last." },
+        "restFootHeightMetres": { "type": "number", "minimum": -100, "maximum": 100, "description": "The last joint's height in the standing rig. Left out: from the rig." },
+        "minReachMetres": { "type": "number", "minimum": 0, "maximum": 100, "description": "Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "maxReachMetres": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "swingHeightMetres": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.06, "description": "Extra room over the ground in a step." },
+        "maxLiftMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Cap on the extra arc over an obstacle." },
+        "liftThresholdMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Height above the standing foot at which swing begins." },
+        "landThresholdMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Height at which the foot returns to stance. Must be at most the lift threshold." },
+        "targetSmoothingPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Rate of landing height adjustment. Higher values follow the surface faster." },
+        "lockPhase": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Fraction of swing after which the landing target stops moving." },
+        "maxFoldDegreesPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 3600, "description": "Speed limit on the coupled hinge fold." },
+        "maxFootDegreesPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 3600, "description": "Speed limit on the foot orientation correction." },
+        "levelDeadZoneMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 2, "description": "Vertical error ignored on level ground." },
+        "maxStepUpMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum upward target shift relative to the clip." },
+        "maxStepDownMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum downward target shift relative to the clip." },
+        "rayStartAboveMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 30, "description": "Height above the reference point where a ground ray starts." },
+        "rayMaxDownMetres": { "type": ["number", "null"], "minimum": 0.001, "maximum": 60, "description": "Total distance the ray travels down from its start." },
+        "plantLock": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Horizontal hold in stance on uneven ground, from free to fully anchored." },
+        "maxPlantPullMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum horizontal pull of a planted foot from its clip position." },
+        "footSmoothingPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Filter rate for the foot's vertical offset from the clip." },
+        "stanceGroundRatePerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Refresh rate for ground height and normal under a standing foot." },
+        "maxGroundDeltaMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 30, "description": "Largest accepted height difference between a ground hit and the body origin, up or down." },
+        "swingArcSmooth": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Blend from linear to smoothstep interpolation of the vertical swing arc." },
+        "crestLiftTaper": { "type": ["number", "null"], "minimum": 0, "maximum": 0.8, "description": "Share of clip lift trimmed over a crest while preserving swing clearance." },
+        "stanceReleasePhase": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 0.5, "description": "Fraction of swing used to release the planted horizontal offset after lift-off." },
+        "footAlignPhase": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 0.5, "description": "Fraction at each end of swing for leaving and taking the ground slope." },
+        "footSlopeWeight": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Strength of alignment to the ground normal. Zero keeps the clip." },
+        "clipFoldSpeedShare": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed." },
+        "minFoldDegreesPerSecond": { "type": ["number", "null"], "minimum": 0, "maximum": 3600, "description": "Speed below which the clip's share cannot slow the fold further." },
+        "maxFoldDeltaDegrees": { "type": ["number", "null"], "minimum": 0, "maximum": 180, "description": "Limit on the fold added to the clip pose." },
+        "planAheadSeconds": { "type": "number", "minimum": 0.15, "maximum": 1, "default": 0.45, "description": "How long a step lasts before Kiln has measured one." },
+        "maxHipSwingDegrees": { "type": "number", "minimum": 0, "maximum": 180, "default": 40, "description": "How far the leg's first joint may turn away from the clip." },
+        "maxAimDegreesPerSecond": { "type": "number", "minimum": 0.001, "maximum": 3600, "default": 260, "description": "How fast that turn may change." },
+        "maxFootPitchDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 24, "description": "How far a foot tilts forward or back with a slope." },
+        "maxFootRollDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 14, "description": "How far a foot tilts sideways with a slope." },
+        "stanceDistalFoldScale": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.85, "description": "Share of the second hinge's fold while the foot stands." },
+        "blendInSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.22, "description": "Seconds to take over from the game's pose." },
+        "blendOutSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.14, "description": "Seconds to go back to the game's pose." },
+        "pairGroup": { "type": "integer", "minimum": 0, "maximum": 3, "description": "Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig." },
+        "side": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 left, 1 right. Left out: from the rig." },
+        "sprawling": { "type": "boolean", "default": false, "description": "For a leg that reaches out to the side, as a crocodile's." }
+      }
+    },
     "animationFeet": {
       "type": "object",
       "required": [
         "legs"
       ],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": ["mode"],
+            "properties": { "mode": { "const": "planned" } }
+          },
+          "then": {
+            "properties": {
+              "legs": { "maxItems": 8, "items": { "maxItems": 16 } },
+              "off": { "maxItems": 96 }
+            }
+          }
+        }
+      ],
       "description": "The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See \"Foot solvers\" in the animation docs. Since 0.2.0-dev.33.28.",
       "properties": {
         "legs": {
@@ -437,6 +512,17 @@
           "type": "boolean",
           "default": false,
           "description": "Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["game", "planned"],
+          "default": "game",
+          "description": "\"game\": the game's own foot solver. \"planned\": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "plans": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/legPlan" },
+          "description": "With mode \"planned\": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
         },
         "settings": {
           "type": "object",
