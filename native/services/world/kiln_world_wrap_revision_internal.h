@@ -9,4 +9,6 @@ inline constexpr char kWorldWrapRevision[] = "kiln.internal.world.wrap_revision"
 struct KilnWorldWrapRevisionApi {
     KilnServiceHeader header;
     uint64_t(KILN_CALL* read)();
+    // Zero except synchronously inside a Before/After on this live client storage, including workers.
+    uint64_t(KILN_CALL* client_step)() = nullptr;
 };
