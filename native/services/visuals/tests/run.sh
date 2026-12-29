@@ -216,6 +216,32 @@ for scenario in default empty blend renderer graph post legacy revoked bad_skele
     "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
 done
 
+# Preview figure strand slots (strand_figure_core.h + strand_figure.cpp): inventory, tinting, barber and creator figures
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
+    -I"$here/../../../third_party" "$here/strand_figure_test.cpp" -o "$out/strand-figure-asan"
+"$out/strand-figure-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_figure_test.cpp" -o "$out/strand-figure-tsan"
+"$out/strand-figure-tsan" --threads-only
+mkdir -p "$out/strand-figure-service"
+sf_flags=(-std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined
+          -fno-sanitize-recover=undefined -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall=
+          -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party")
+sf_objs=()
+sf_jobs=()
+for src in "$here/strand_figure_service_test.cpp" "$here"/../{strand_figure,strand_slots,own_pose,body_places,body_regions,preview_parts,preview_shape,preview_subject}.cpp; do
+    obj=$out/strand-figure-service/$(basename "$src" .cpp).o
+    sf_objs+=("$obj")
+    "$cxx" "${sf_flags[@]}" -c "$src" -o "$obj" &
+    sf_jobs+=($!)
+done
+for job in "${sf_jobs[@]}"; do wait "$job"; done
+"$cxx" "${sf_flags[@]}" "${sf_objs[@]}" -o "$out/strand-figure-service-asan"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones" --rest-only
+
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
 

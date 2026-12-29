@@ -10,6 +10,8 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_visuals.h"
 
+struct KilnCharEditorState;
+
 namespace kpp {
 
 // What visuals.cpp knows: the engine's body slot of a KILN_VISUAL_* slot (false: it is none), what a character's overrides
@@ -30,6 +32,13 @@ void parts_sync();
 void parts_fault(const char* why);
 // Whether a mod's items are among the rows it wears (nobody in the world need have them).
 bool parts_items();
+// Read-only identity of the current preview_parts figure if it matches `state` (for strand_figure.cpp).
+struct PartsMeta {
+    bool active = false;
+    uint64_t revision = 0;
+    uint64_t list_sequence = 0;
+};
+PartsMeta parts_meta(const KilnCharEditorState& state);
 void parts_retire(KilnOwner owner);
 void parts_unload();
 

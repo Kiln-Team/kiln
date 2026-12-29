@@ -413,6 +413,24 @@
     "native/services/visuals/preview_subject.cpp#use": [
       "KilnResult use(User user"
     ],
+    "native/services/visuals/strand_figure.cpp#figure_ready": [
+      "void figure_ready(const"
+    ],
+    "native/services/visuals/strand_figure.cpp#on_update_after": [
+      "void on_update_after"
+    ],
+    "native/services/visuals/strand_figure.cpp#on_update_before": [
+      "void on_update_before"
+    ],
+    "native/services/visuals/strand_figure.cpp#sync_hooks": [
+      "void sync_hooks() {"
+    ],
+    "native/services/visuals/strand_figure_core.h#FigureManager::on_after": [
+      "void on_after(Game& game"
+    ],
+    "native/services/visuals/strand_figure_core.h#FigureManager::on_before": [
+      "BeforeToken on_before"
+    ],
     "native/services/visuals/strand_slots.cpp#hook_equip_finish": [
       "void hook_equip_finish"
     ],

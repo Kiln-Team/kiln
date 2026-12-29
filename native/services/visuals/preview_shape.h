@@ -3,6 +3,9 @@
 // visuals.body_preview.
 #pragma once
 
+#include <cstdint>
+#include <memory>
+
 #include "bone_layer_core.h"
 #include "kiln_api.h"
 #include "services/kiln_bone_layer.h"
@@ -26,6 +29,13 @@ struct Shared {
 void preview_ready(const KilnCapsApi* caps, const Shared& shared);
 KilnResult KILN_CALL preview_set(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count, uint32_t row_size);
 bool preview_draws();
+// Per-joint thickness factor for the 102 player joints of the preview figure (false when unsized or off).
+bool preview_thickness(const void* preview, float out[102]);
+// Publishes a preview strand pose's local buffer for matrix thickening right after Submit, before first visible use.
+void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, uintptr_t locals_at, uint32_t total_joints,
+                                    const uint16_t* own_parents, std::shared_ptr<const void> set_file);
+// Removes one strand pose (pose_handle != 0) or all strand poses (pose_handle == 0) for `preview` from the thickness table.
+void clear_preview_pose_thickness(const void* preview, uint32_t pose_handle = 0);
 void preview_retire(KilnOwner owner);
 void preview_unload();
 

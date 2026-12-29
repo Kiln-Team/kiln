@@ -68,6 +68,8 @@ const KilnClientApi* g_client = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
 std::atomic<bool> g_requested_resources{false};
 const KilnAssetsInternalApi* g_assets_internal = nullptr;
+std::atomic_flag g_rebuilding{};
+std::atomic<FigureRoutesHook> g_figure_routes_hook{nullptr};
 HairGradientOverrideFn g_gradient_override = nullptr;
 
 std::atomic<bool> g_enabled{false};
@@ -225,26 +227,40 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
         const auto layers_it = doc.find("layers");
         if (layers_it == doc.end() || !layers_it->is_array()) return {};
         if (layers_it->empty()) return {SourceOwnerKind::Game, ""};
-        // Find the winning non-refused, non-skipped layer beneath any kiln.visuals body-regions composition layer.
-        bool have_mod = false;
+        // Find the winning active replacement layer beneath any kiln.visuals body-regions composition layer.
+        bool have_active = false;
+        bool our_composition = false;
         uint64_t best_gen = 0;
         std::string best_mod;
         for (const auto& l : *layers_it) {
             if (!l.is_object()) return {};
             const std::string state = l.value("state", std::string());
-            if (!state.empty() && state != "beneath" && state != "pending") continue;
+            if (state.starts_with("refused: ") || state.starts_with("skipped: ")) continue;
+            if (!state.empty() && state != "beneath" && state != "pending") return {};
             const std::string who = l.value("who", std::string());
             const std::string mod = l.value("mod", std::string());
-            // body_regions composes a layer under kiln.visuals with no mod; look beneath it for the real owner.
-            if (mod.empty() && who == "kiln.visuals") continue;
+            // "who" is a display label. Only look through a served copy that actually belongs to this service.
+            if (mod.empty() && who == "kiln.visuals" && l.value("served", false) &&
+                l.value("via", std::string()) == "resource" && g_assets_internal->serves &&
+                g_assets_internal->serves(g_owner, &key)) {
+                our_composition = true;
+                continue;
+            }
             const uint64_t gen = l.value("generation", uint64_t{0});
-            if (!have_mod || gen >= best_gen) {
-                have_mod = true;
+            if (!have_active || gen >= best_gen) {
+                have_active = true;
                 best_gen = gen;
                 best_mod = mod;
             }
         }
-        if (have_mod && !best_mod.empty()) return {SourceOwnerKind::Mod, best_mod};
+        if (have_active) {
+            return best_mod.empty() ? SourceOwner{} : SourceOwner{SourceOwnerKind::Mod, best_mod};
+        }
+        // Only kiln.visuals body-regions composition and/or refused/skipped layers exist.
+        // If kiln.assets marks the entry as a game asset ("game": true), the game's original model sits beneath.
+        if (our_composition && doc.value("game", false)) {
+            return {SourceOwnerKind::Game, ""};
+        }
         return {};
     } catch (...) {
         return {SourceOwnerKind::Unknown, ""};
@@ -274,14 +290,38 @@ CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& exp
     return CompanionCheck::Invalid;
 }
 
+void notify_figure_routes() {
+    if (const FigureRoutesHook fn = g_figure_routes_hook.load(std::memory_order_acquire)) fn();
+}
+
 void KILN_CALL on_resources_ready(void*);
 
-void rebuild_routes_now() {
-    if (g_assets_internal && g_assets_internal->registry_generation) {
-        g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
+// Set up once at service readiness, before either world or figure is enabled. As with
+// g_client, leave the table pointers immutable for callbacks already in flight at unload.
+void attach_assets() {
+    if (!g_api || !g_api->service) return;
+    g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
+    const auto* inside =
+        static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
+    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
+        inside->registry_generation && inside->registry_entry) {
+        g_assets_internal = inside;
     }
+}
+void rebuild_routes_now() {
     std::vector<RouteConflict> conflicts;
-    const bool waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    bool waiting;
+    {
+        // World Pre and preview Update may ask at once. The current rebuild owns the
+        // generation sample. A newer registration invalidates it via RouteTable's ticket.
+        if (g_rebuilding.test_and_set(std::memory_order_acquire)) return;
+        struct Done { ~Done() { g_rebuilding.clear(std::memory_order_release); } } done;
+        if (g_unloaded.load(std::memory_order_acquire)) return;
+        if (g_assets_internal && g_assets_internal->registry_generation)
+            g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
+        waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    }
+    // Already ready: the assets service calls us back inline, including another rebuild.
     if (waiting && g_assets &&
         g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
         g_assets->when_resources_ready && !g_requested_resources.exchange(true)) {
@@ -299,10 +339,13 @@ void rebuild_routes_now() {
 void KILN_CALL on_resources_ready(void*) {
     if (g_unloaded.load(std::memory_order_acquire)) return;
     g_routes.mark_dirty();
-    if (g_enabled.load(std::memory_order_acquire) && g_routes.has_any_sets()) {
+    const bool want = g_enabled.load(std::memory_order_acquire) ||
+                      g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
+    if (want && g_routes.has_any_sets()) {
         rebuild_routes_now();
-        sync_pre_soon();
+        if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
     }
+    notify_figure_routes();
 }
 
 // ---- SEH-guarded game adapters (client world thread only) ----
@@ -768,12 +811,14 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
         return;
     }
     if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
+    notify_figure_routes();
 }
 
 void hook_on_retire(KilnOwner owner) {
     if (!g_routes.has_any_sets()) return;
     g_routes.retire(owner);
     if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
+    notify_figure_routes();
 }
 
 bool hook_pose_stage_wanted() {
@@ -1117,6 +1162,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
         return;
     }
+    attach_assets();
     if (caps && kiln_caps_held(caps, ks(kCap))) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
         return;
@@ -1156,14 +1202,6 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
     }
 
     g_client = static_cast<const KilnClientApi*>(g_api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
-    g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
-    const auto* inside =
-        static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
-    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
-        inside->registry_generation && inside->registry_entry) {
-        g_assets_internal = inside;
-    }
-
     g_enabled.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            "world strand-solved companion models in equipment slots and placed parts");
@@ -1207,8 +1245,31 @@ void strands_unload() {
         }
     }
     g_routes.clear();
+    g_requested_resources.store(false, std::memory_order_release);
+    g_figure_routes_hook.store(nullptr, std::memory_order_release);
 }
 
 bool strands_available() { return g_enabled.load(std::memory_order_acquire); }
+
+void set_figure_routes_hook(FigureRoutesHook fn) { g_figure_routes_hook.store(fn, std::memory_order_release); }
+
+std::shared_ptr<const RouteSnapshot> route_snapshot() { return g_routes.snapshot(); }
+
+bool has_any_strand_sets() { return g_routes.has_any_sets(); }
+
+bool has_strand_routes() { return g_routes.has_routes(); }
+
+void refresh_routes_if_dirty() {
+    if (g_unloaded.load(std::memory_order_acquire)) return;
+    if (!g_routes.has_any_sets()) return;
+    bool want = g_routes.dirty();
+    if (!want && g_assets_internal && g_assets_internal->registry_generation) {
+        const uint64_t gen = g_assets_internal->registry_generation();
+        if (gen != g_assets_gen_seen.load(std::memory_order_acquire)) want = true;
+    }
+    if (want) rebuild_routes_now();
+}
+
+bool is_strand_set_any(uint32_t set) { return kop::is_strand_set(set) || g_routes.is_strand_set(set); }
 
 }  // namespace kss

@@ -1023,8 +1023,9 @@ int main(int argc, char** argv) {
     CHECK(env.poses.release_with_links == 0);                   // pose released ONLY after companion detached!
 
     // Composed body-regions layer ("kiln.visuals" with empty mod) sits atop "other-mod" -> "other-mod" owns source,
-    // so "testmod" route is refused while registry reports that ownership, and resumes once cleared!
-    g_reg_entry_json = R"({"layers":[{"who":"other-mod","mod":"other-mod"},{"who":"kiln.visuals","mod":""}]})";
+    // so "testmod" route is refused while registry reports that ownership.
+    g_assets_in.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == kOwner; };
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"other-mod","mod":"other-mod","state":"beneath"},{"who":"kiln.visuals","via":"resource","served":true}]})";
     g_reg_gen = 2;
     fire_pre(6);
     const int creates_before_block = env.creates;
@@ -1034,14 +1035,40 @@ int main(int argc, char** argv) {
     CHECK(env.creates == creates_before_block);
     CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
 
-    g_reg_entry_json.clear();
+    // Active unnamed non-kiln.visuals layer (e.g. Gate override) -> unidentified owner -> stays at rest!
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"gate","mod":"","served":true}]})";
     g_reg_gen = 3;
-    fire_pre(8);  // rebuilds routes and wakes body_places' Pre
-    fire_pre(9);  // body_places' Pre re-wraps prog 10
+    fire_pre(8);
+    run_stage(10, 8, sd);
+    CHECK(env.creates == creates_before_block);
+    CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
+
+    // Non-game entry ("game":false) with only a kiln.visuals composition layer -> unidentified -> stays at rest!
+    g_reg_entry_json = R"({"game":false,"layers":[{"who":"kiln.visuals","via":"resource","served":true}]})";
+    g_reg_gen = 4;
+    fire_pre(9);
     run_stage(10, 9, sd);
-    run_stage(20, 10, sd);
+    CHECK(env.creates == creates_before_block);
+    CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
+
+    // Matching display label on another owner's resource cannot establish a game model.
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"kiln.visuals","via":"resource","served":true}]})";
+    g_assets_in.serves = [](KilnOwner, const KilnAssetKey*) -> uint32_t { return 0; };
+    ++g_reg_gen;
+    fire_pre(10);
+    CHECK(!kss::has_strand_routes());
+
+    // Game model ("game":true) whose ONLY active layer is kiln.visuals body-regions composition -> Game owns source,
+    // so the single strand route resumes and shows its companion!
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"kiln.visuals","generation":0,"via":"resource","served":true}]})";
+    g_assets_in.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == kOwner; };
+    ++g_reg_gen;
+    fire_pre(10);  // rebuilds routes and wakes body_places' Pre
+    fire_pre(11);  // body_places' Pre re-wraps prog 10
+    run_stage(10, 11, sd);
+    run_stage(20, 12, sd);
     env.live_inst(eq.handles[1])->set_views(kAllViews);
-    run_stage(10, 10, sd);
+    run_stage(10, 12, sd);
     CHECK(env.creates == creates_before_block + 1);
     CHECK(env.live_inst(eq.handles[1])->views() == 0);
 

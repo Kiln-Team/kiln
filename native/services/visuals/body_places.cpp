@@ -111,6 +111,7 @@ std::atomic<bool> g_layout_ok{false};
 std::atomic<bool> g_layout_done{false};
 bool g_layout_tried = false;  // Pre only
 StrandHooks g_strand_hooks{};
+FigureStrandHooks g_figure_strand_hooks{};
 
 // The program's lists (written by the Pre before it asks for the wrap).
 struct Slot {
@@ -194,6 +195,7 @@ struct Live {
     const void* items = nullptr;
     const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
     bool in_world = true;  // false: the figure of the character preview
+    const void* scene = nullptr;     // preview's RenderScene when !in_world
     uint32_t current_base_pose = 0;  // character's normal 102-joint player pose (for strand-set REST placed parts)
     const PreviewItems* resolved = nullptr;
     kvis::seh::Fault fault;
@@ -283,10 +285,15 @@ struct Live {
         const Span one{&h, 1};
         call("InstanceSetVisibility", [&] { g_calls.visible(renderer, &one, kAllHidden, visible); });  // every view, as the game asks
     }
-    // A mod's own bones have their pose in the world's scene only. A strand-set placed part places the REST model
-    // on the character's normal 102-joint player pose; strand_slots replaces it visually with the solved companion.
+    // A mod's own bones have their pose in the world's scene only, except strand sets: a strand-set placed part places
+    // its REST model on the normal 102-joint base pose while strand_slots / strand_figure swaps in the solved companion
+    // bound to the shared scene-local strand pose.
     uint32_t pose_for(uint32_t entity, uint32_t set) {
-        if (!in_world) return 0;
+        if (!in_world) {
+            if (g_figure_strand_hooks.preview_pose_for)
+                return g_figure_strand_hooks.preview_pose_for(scene, set, current_base_pose);
+            return 0;
+        }
         if (g_strand_hooks.is_strand_set && g_strand_hooks.is_strand_set(set)) return current_base_pose;
         return kop::pose_for(entity, set);
     }
@@ -1122,6 +1129,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         if (p.failed) return false;
         Live game;
         game.in_world = false;
+        game.scene = f.scene;
         game.renderer = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(f.scene) + g_cst.renderer));
         if (!game.renderer) return false;
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
@@ -1171,6 +1179,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
             c.entity = kPreviewCharacter;
             c.transform = f.transform;
             c.pose = p.pose == f.pose ? f.pose : 0;  // a new pose has no figure in it in its first update
+            game.current_base_pose = c.pose;
             c.hide = f.hide;
             c.raw_hide = f.worn_hide;
             c.blend = f.blend | planned->fits;
@@ -1243,6 +1252,34 @@ bool preview_has() {
 uint32_t preview_gradient(const void* registry, uint32_t color) { return gradient_of(registry, color); }
 
 void set_strand_hooks(const StrandHooks* hooks) { g_strand_hooks = hooks ? *hooks : StrandHooks{}; }
+
+void set_figure_strand_hooks(const FigureStrandHooks* hooks) {
+    g_figure_strand_hooks = hooks ? *hooks : FigureStrandHooks{};
+}
+
+void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out) {
+    out.clear();
+    if (!renderer) return;
+    std::lock_guard lock(g_stage_mu);
+    const Preview& p = g_preview;
+    if (p.failed || p.renderer != renderer) return;
+    const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
+    if (!drawn) return;
+    out.reserve(drawn->size());
+    for (const Runner::Drawn& d : *drawn) {
+        if (!d.handle || d.model.zero()) continue;
+        PreviewPlacedRef ref{};
+        ref.place = d.place;
+        ref.handle = d.handle;
+        d.model.put(ref.model);
+        ref.color[0] = d.color[0];
+        ref.color[1] = d.color[1];
+        ref.color[2] = d.color[2];
+        ref.gradient = d.gradient;
+        ref.visible = d.visible;
+        out.push_back(ref);
+    }
+}
 
 void wake_stage() { sync_soon(); }
 
