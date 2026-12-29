@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>The generic foot solver on this game client's creatures. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-public static class CreatureFeet
+public static partial class CreatureFeet
 {
     /// <summary>The world Y in metres the look ahead gave this foot before the game's plane blend, as of the last
     /// completed client step. Null without a raised target, including a planted foot, an off state or an unavailable
@@ -43,7 +43,7 @@ internal static unsafe class FootLeadRuntime
 
     internal static Setup? Prepare(BlockContext ctx, FeetBlock feet, NpcCompiler.Graph graph)
     {
-        if (graph.Feet is not { } solved || (feet.LeadSeconds == 0 && feet.LeadSecondsByFoot?.Values.Any(x => x > 0) != true))
+        if (feet.Mode == "planned" || graph.Feet is not { } solved || (feet.LeadSeconds == 0 && feet.LeadSecondsByFoot?.Values.Any(x => x > 0) != true))
             return null;
         Setup? Missing(string reason)
         {

@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: MIT
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Kiln;
+
+/// <summary>A bend in the plane perpendicular to a rig-space axis. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+[Experimental("KILNX039")]
+public sealed record LegHingeBlock
+{
+    /// <summary>Right-hand rotation axis in the standing rig. Required when the two links at rest are straight.</summary>
+    public Vector3? Axis { get; init; }
+    /// <summary>Required lower bend limit in degrees relative to the standing rig.</summary>
+    public double? MinDegrees { get; init; }
+    /// <summary>Required upper bend limit in degrees relative to the standing rig.</summary>
+    public double? MaxDegrees { get; init; }
+    /// <summary>Signed contribution to the fold, from -10 to 10. Defaults to one in the direction of the resting bend.</summary>
+    public double? FoldWeight { get; init; }
+}
+
+/// <summary>One chain in <see cref="FeetBlock.Plans"/>. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+[Experimental("KILNX039")]
+public sealed record LegPlanBlock
+{
+    /// <summary>Every interior joint, keyed by its exact name. The top is a ball joint.</summary>
+    public IReadOnlyDictionary<string, LegHingeBlock>? Hinges { get; init; }
+    /// <summary>Index in the leg of the joint reached by the fold. Defaults to the end joint.</summary>
+    public int? AnkleIndex { get; init; }
+    /// <summary>Standing height of the end joint in rig metres. Defaults to its rest Y.</summary>
+    public double? RestFootHeightMetres { get; init; }
+    /// <summary>Minimum base to ankle distance in rig metres. Defaults to the shortest possible chord.</summary>
+    public double? MinReachMetres { get; init; }
+    /// <summary>Maximum base to ankle distance in rig metres. Defaults to the sum of link lengths.</summary>
+    public double? MaxReachMetres { get; init; }
+    /// <summary>Clearance over a mid-swing obstacle in metres.</summary>
+    public double SwingHeightMetres { get; init; } = 0.06;
+    /// <summary>Initial time to landing in seconds.</summary>
+    public double PlanAheadSeconds { get; init; } = 0.45;
+    /// <summary>Maximum hip or shoulder aim change from the mixed clip in degrees.</summary>
+    public double MaxHipSwingDegrees { get; init; } = 40;
+    /// <summary>Speed limit on the hip or shoulder aim correction in degrees per second.</summary>
+    public double MaxAimDegreesPerSecond { get; init; } = 260;
+    /// <summary>Maximum slope correction in pitch, in degrees.</summary>
+    public double MaxFootPitchDegrees { get; init; } = 24;
+    /// <summary>Maximum slope correction in roll, in degrees.</summary>
+    public double MaxFootRollDegrees { get; init; } = 14;
+    /// <summary>Share of the second hinge's fold when standing, from zero to one.</summary>
+    public double StanceDistalFoldScale { get; init; } = 0.85;
+    /// <summary>Seconds to take over from the game.</summary>
+    public double BlendInSeconds { get; init; } = 0.22;
+    /// <summary>Seconds to return to the game.</summary>
+    public double BlendOutSeconds { get; init; } = 0.14;
+    /// <summary>Longitudinal group, zero through three. Defaults to front or rear according to rest Z.</summary>
+    public int? PairGroup { get; init; }
+    /// <summary>Left (zero) or right (one). Defaults to the sign of rest X.</summary>
+    public int? Side { get; init; }
+    /// <summary>Use the planner's sprawling gait for a leg that reaches sideways.</summary>
+    public bool Sprawling { get; init; }
+}
+
+/// <summary>How the client placed a leg in the last completed step. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+[Experimental("KILNX039")]
+public enum FootPlanState { Fallback, Stance, Swing }
+
+/// <summary>A fresh per-leg observation. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+[Experimental("KILNX039")]
+public readonly struct FootLanding
+{
+    internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, LegPlanBlock? settings)
+        => (State, Point, Normal, Settings) = (state, point, normal, settings);
+    public FootPlanState State { get; }
+    /// <summary>World metres. Null while falling back, including a fade to the game.</summary>
+    public WorldPosition? Point { get; }
+    /// <summary>World Y of the planned surface in metres.</summary>
+    public double? Height => Point?.Y;
+    /// <summary>World unit surface normal.</summary>
+    public Vector3? Normal { get; }
+    /// <summary>Effective settings, including the defaults derived from the rig, while the client tracks this leg.</summary>
+    public LegPlanBlock? Settings { get; }
+}
+
+public static partial class CreatureFeet
+{
+    /// <summary>Plan for a zero-based leg in <see cref="FeetBlock.Legs"/> at the last client Post. An absent or stale
+    /// plan reads Fallback with no point. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [Experimental("KILNX039"), ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
+    public static FootLanding Landing(EntityId creature, int leg) => LegPlans.Landing(creature, leg);
+}
+
+internal static unsafe class LegPlans
+{
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LegRow
+    {
+        internal uint Count, Ankle, Group, Side, Sprawling;
+        internal float Rest, Minimum, Maximum, Hip, Clearance, Ahead, Rate, Enter, Leave, Pitch, Roll, Distal;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Link
+    {
+        internal int Index;
+        internal Vector3 Axis;
+        internal float Min, Max, Fold;
+    }
+
+    internal sealed record Setup(uint Solver, uint Strength, LegRow[] Rows, Link[] Links, Quaternion[] Rest, uint[] Off,
+        LegPlanBlock[] Settings);
+
+    internal static void Check(BlockContext ctx, FeetBlock feet, string path)
+    {
+        if (feet.Mode is null or "game") return;
+        if (feet.Mode != "planned") throw new BlockError(ctx.Block, $"{path}.mode", "expected game or planned");
+        if (feet.Legs is not { Count: >= 1 and <= 8 })
+            throw new BlockError(ctx.Block, $"{path}.legs", "planned feet need 1 to 8 legs");
+        if (feet.Off is { Count: > 96 }) throw new BlockError(ctx.Block, $"{path}.off", "at most 96 off states");
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var ends = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < feet.Legs.Count; ++i)
+        {
+            var leg = feet.Legs[i];
+            if (leg is not { Count: >= 2 and <= 16 })
+                throw new BlockError(ctx.Block, $"{path}.legs[{i}]", "a chain needs 2 to 16 private joints");
+            foreach (var joint in leg)
+                if (string.IsNullOrWhiteSpace(joint) || !used.Add(joint))
+                    throw new BlockError(ctx.Block, $"{path}.legs[{i}]", $"'{joint}' must name one private joint of this leg");
+            var end = leg[^1];
+            ends.Add(end);
+            string field = $"{path}.plans[{end}]";
+            var p = feet.Plans?.GetValueOrDefault(end) ?? new LegPlanBlock();
+            void Range(string key, double value, double min, double max)
+            {
+                if (!(value >= min && value <= max))
+                    throw new BlockError(ctx.Block, $"{field}.{key}", $"expected a finite value from {min} to {max}");
+            }
+            Range("ankleIndex", p.AnkleIndex ?? leg.Count - 1, 1, leg.Count - 1);
+            Range("pairGroup", p.PairGroup ?? 0, 0, 3);
+            Range("side", p.Side ?? 0, 0, 1);
+            Range("restFootHeightMetres", p.RestFootHeightMetres ?? 0, -100, 100);
+            Range("minReachMetres", p.MinReachMetres ?? 0, 0, 100);
+            Range("maxReachMetres", p.MaxReachMetres ?? 100, Math.Max(0.000001, p.MinReachMetres ?? 0), 100);
+            Range("swingHeightMetres", p.SwingHeightMetres, 0, 2);
+            Range("planAheadSeconds", p.PlanAheadSeconds, 0.15, 1);
+            Range("maxHipSwingDegrees", p.MaxHipSwingDegrees, 0, 180);
+            Range("maxAimDegreesPerSecond", p.MaxAimDegreesPerSecond, 0.001, 3600);
+            Range("maxFootPitchDegrees", p.MaxFootPitchDegrees, 0, 90);
+            Range("maxFootRollDegrees", p.MaxFootRollDegrees, 0, 90);
+            Range("stanceDistalFoldScale", p.StanceDistalFoldScale, 0, 1);
+            Range("blendInSeconds", p.BlendInSeconds, 0.04, 5);
+            Range("blendOutSeconds", p.BlendOutSeconds, 0.04, 5);
+            for (int k = 1; k < leg.Count - 1; ++k)
+            {
+                string hinge = $"hinges[{leg[k]}]";
+                var h = p.Hinges?.GetValueOrDefault(leg[k]) ??
+                    throw new BlockError(ctx.Block, $"{field}.{hinge}", "give the joint's minDegrees and maxDegrees relative to rest");
+                if (h.Axis is { } axis && !(axis.LengthSquared() is > 1e-12f and <= 1e12f))
+                    throw new BlockError(ctx.Block, $"{field}.{hinge}.axis", "expected a finite, nonzero rig axis");
+                Range($"{hinge}.minDegrees", h.MinDegrees ?? double.NaN, -360, 360);
+                Range($"{hinge}.maxDegrees", h.MaxDegrees ?? double.NaN, h.MinDegrees!.Value, 360);
+                Range($"{hinge}.foldWeight", h.FoldWeight ?? 0, -10, 10);
+            }
+            if (p.Hinges != null)
+                foreach (var name in p.Hinges.Keys)
+                    if (!leg.Skip(1).Take(leg.Count - 2).Contains(name, StringComparer.Ordinal))
+                        throw new BlockError(ctx.Block, $"{field}.hinges[{name}]", "use an interior joint of this leg");
+        }
+        if (feet.Plans != null)
+            foreach (var (name, p) in feet.Plans)
+                if (!ends.Contains(name) || p == null)
+                    throw new BlockError(ctx.Block, $"{path}.plans[{name}]", "give a plan keyed by the last joint of a leg");
+    }
+
+    internal static Setup Prepare(BlockContext ctx, FeetBlock feet, NpcCompiler.Graph graph, string mod)
+    {
+        Check(ctx, feet, "animation.feet");
+        BlockError Error(string field, string why) => new(ctx.Block, $"animation.feet.{field}", $"assets/cooked/{graph.Name}.graph.json, {why}");
+        if (graph.Feet is not { } solved || solved.Solver == 0 || solved.Count != feet.Legs.Count)
+            throw Error("legs", "the cooked solver and number of legs must match this block");
+        if (graph.Joints is not { Count: >= 3 and <= 256 } names || graph.JointRest is not { } rest ||
+            rest.Count != names.Count || graph.JointCount != names.Count)
+            throw Error("legs", "expected matching joints, jointCount and jointRest for a rig of 3 to 256 joints");
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < names.Count; ++i)
+            if (!indices.TryAdd(names[i], i)) throw Error("legs", $"duplicate joint {names[i]}");
+        var rows = new LegRow[solved.Count];
+        var settings = new LegPlanBlock[rows.Length];
+        var links = new List<Link>();
+        for (int i = 0; i < rows.Length; ++i)
+        {
+            var leg = feet.Legs[i];
+            string end = leg[^1], field = $"plans[{end}]";
+            var p = feet.Plans?.GetValueOrDefault(end) ?? new LegPlanBlock();
+            int ankle = p.AnkleIndex ?? leg.Count - 1;
+            var joints = leg.Select(j => indices.TryGetValue(j, out int index) && index > 0 ? index :
+                throw Error($"legs[{i}]", $"leg {end} needs a non-root joint named {j}")).ToArray();
+            var hinges = new Dictionary<string, LegHingeBlock>(StringComparer.Ordinal);
+            Vector3 At(int k) => rest[joints[k]].Pos;
+            double total = 0, longest = 0;
+            for (int k = 0; k < leg.Count; ++k)
+            {
+                var link = new Link { Index = joints[k] };
+                if (k > 0)
+                {
+                    var length = Vector3.Distance(At(k - 1), At(k));
+                    if (!(length is >= 0.000001f and <= 100))
+                        throw Error($"legs[{i}]", $"leg {end} needs a finite, nonzero link to {leg[k]}");
+                    if (k <= ankle) { total += length; longest = Math.Max(longest, length); }
+                }
+                if (k > 0 && k < leg.Count - 1)
+                {
+                    string key = $"{field}.hinges[{leg[k]}]";
+                    var h = p.Hinges![leg[k]];
+                    var a = At(k) - At(k - 1);
+                    var b = At(k + 1) - At(k);
+                    var axis = h.Axis ?? Vector3.Cross(Vector3.Normalize(a), Vector3.Normalize(b));
+                    if (!(axis.LengthSquared() > 1e-12f)) throw Error($"{key}.axis", "a straight rest leg needs an explicit bend axis");
+                    axis = Vector3.Normalize(axis);
+                    a -= axis * Vector3.Dot(a, axis);
+                    b -= axis * Vector3.Dot(b, axis);
+                    if (!(a.LengthSquared() > 1e-12f && b.LengthSquared() > 1e-12f))
+                        throw Error($"{key}.axis", "the axis must leave both links visible in its plane");
+                    double bend = Math.Atan2(Vector3.Dot(axis, Vector3.Cross(a, b)), Vector3.Dot(a, b)) * (180 / Math.PI);
+                    double minimum = bend + h.MinDegrees!.Value, maximum = bend + h.MaxDegrees!.Value;
+                    if (minimum < -180 || maximum > 180)
+                        throw Error($"{key}.{(minimum < -180 ? "minDegrees" : "maxDegrees")}", $"rest bend {bend:F3} plus the limit must be within -180 to 180 degrees");
+                    double fold = h.FoldWeight ?? (Math.Abs(bend) > 0.001 ? Math.Sign(bend) : Math.Abs(minimum) > Math.Abs(maximum) ? -1 : 1);
+                    hinges.Add(leg[k], h with { Axis = axis, FoldWeight = fold });
+                    link.Axis = axis;
+                    link.Min = (float)minimum;
+                    link.Max = (float)maximum;
+                    link.Fold = (float)fold;
+                }
+                links.Add(link);
+            }
+            var foot = At(leg.Count - 1);
+            double min = p.MinReachMetres ?? Math.Max(0, 2 * longest - total);
+            double max = p.MaxReachMetres ?? total;
+            if (min > max || max > 100 || min > total + 0.001 || max < 2 * longest - total - 0.001)
+                throw Error($"{field}.maxReachMetres", "minReachMetres and maxReachMetres must overlap the rig's possible reach");
+            double height = p.RestFootHeightMetres ?? foot.Y;
+            if (!(Math.Abs(height) <= 100)) throw Error($"{field}.restFootHeightMetres", "expected -100 to 100 metres");
+            int group = p.PairGroup ?? (foot.Z < 0 ? 1 : 0), side = p.Side ?? (foot.X > 0 ? 1 : 0);
+            settings[i] = p with { Hinges = new ReadOnlyDictionary<string, LegHingeBlock>(hinges), AnkleIndex = ankle,
+                MinReachMetres = min, MaxReachMetres = max, RestFootHeightMetres = height, PairGroup = group, Side = side };
+            rows[i] = new LegRow
+            {
+                Count = (uint)leg.Count, Ankle = (uint)ankle, Group = (uint)group, Side = (uint)side, Sprawling = p.Sprawling ? 1u : 0,
+                Rest = (float)height, Minimum = (float)min, Maximum = (float)max, Hip = (float)p.MaxHipSwingDegrees,
+                Clearance = (float)p.SwingHeightMetres, Ahead = (float)p.PlanAheadSeconds, Rate = (float)p.MaxAimDegreesPerSecond,
+                Enter = (float)p.BlendInSeconds, Leave = (float)p.BlendOutSeconds, Pitch = (float)p.MaxFootPitchDegrees,
+                Roll = (float)p.MaxFootRollDegrees, Distal = (float)p.StanceDistalFoldScale,
+            };
+        }
+        uint strength = 0;
+        if (feet.Strength is { } name)
+        {
+            // Match graphgen.float_input. A simple user name belongs to the animation's mod, including cross-mod references.
+            if (string.IsNullOrWhiteSpace(name)) throw Error("strength", "expected a graph number name");
+            bool engine = name is "moveDirection" or "hitDirection" or "leanYaw" or "leanPitch" or "lookYaw" or "lookPitch"
+                or "targetLookYaw" or "targetLookPitch" or "headYaw" or "headPitch" or "groundSpeed";
+            try { strength = ActorAnimations.GraphInputId(engine || name.Contains(':') || name.StartsWith("0x", StringComparison.Ordinal) ? name : $"{mod}:{name}"); }
+            catch (ArgumentException e) { throw Error("strength", e.Message); }
+        }
+        var off = new List<uint>();
+        foreach (string state in feet.Off ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(state)) throw Error("off", "expected a state name");
+            if (!graph.States.TryGetValue(state, out var value))
+            {
+                value = graph.States.Values.FirstOrDefault(x => string.Equals(x.Engine, state, StringComparison.OrdinalIgnoreCase));
+                if (value.Engine == null) throw Error("off", $"state {state} is missing");
+            }
+            off.Add(value.Hash);
+        }
+        if (feet.LeadSeconds != 0 || feet.LeadSecondsByFoot?.Values.Any(x => x != 0) == true)
+            ctx.Warn("animation.feet.leadSeconds", "Planned legs already look ahead. Kiln ignores leadSeconds and leadSecondsByFoot.");
+        return new Setup(solved.Solver, strength, rows, links.ToArray(), rest.Select(j => j.Rot).ToArray(), off.ToArray(), settings);
+    }
+
+    // Optional tail of the private host table. Keep the old foot-lead prefix usable independently.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Target
+    {
+        internal Guid Template;
+        internal double X, Y, Z;
+        internal Vector3 Normal;
+        internal uint State;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        internal uint Size, Version;
+        internal delegate* unmanaged[Cdecl]<ulong, Guid*, uint, uint, LegRow*, uint, Link*, uint, Quaternion*, uint, uint*, uint, int> Set;
+        internal delegate* unmanaged[Cdecl]<uint, uint, Target*, int> Get;
+        internal delegate* unmanaged[Cdecl]<ulong, void> Forget;
+    }
+
+    private static Table* Native
+    {
+        get
+        {
+            var prefix = (FootLeadRuntime.Table*)(FootLeadRuntime.TableForTests ?? BlocksBridge.ServiceTable("kiln.internal.foot_lead", 1));
+            if (prefix == null || prefix->Version != 1 || prefix->Size < sizeof(FootLeadRuntime.Table) + sizeof(nint)) return null;
+            var t = *(Table**)(prefix + 1);
+            return t != null && t->Version == 1 && t->Size >= sizeof(Table) && t->Set != null && t->Get != null && t->Forget != null ? t : null;
+        }
+    }
+
+    private static readonly Dictionary<Guid, (ulong Owner, LegPlanBlock[] Settings)> Active = [];
+    private static int _warned;
+
+    internal static void Add(ModBlocks mod, Guid template, Setup s)
+    {
+        if (!NpcServerSide.IsClient() || mod.Owner == 0) return;
+        var t = Native;
+        if (t == null)
+        {
+            if (Interlocked.Exchange(ref _warned, 1) == 0)
+                BlocksBridge.Log(LogLevel.Warn, "Planned legs are off. This client lacks the planned-leg table.");
+            return;
+        }
+        fixed (LegRow* rows = s.Rows)
+        fixed (Link* links = s.Links)
+        fixed (Quaternion* rest = s.Rest)
+        fixed (uint* off = s.Off)
+        {
+            int result = t->Set(mod.Owner, &template, s.Solver, s.Strength, rows, (uint)s.Rows.Length,
+                links, (uint)s.Links.Length, rest, (uint)s.Rest.Length, off, (uint)s.Off.Length);
+            if (result != 0) return; // the native service reports an unavailable place once
+        }
+        lock (Active) Active[template] = (mod.Owner, s.Settings);
+        mod.HasLegPlans = true;
+    }
+
+    internal static FootLanding Landing(EntityId creature, int leg)
+    {
+        if (creature.IsNone || leg is < 0 or >= 8 || !NpcServerSide.IsClient()) return default;
+        var t = Native;
+        Target target;
+        if (t == null || t->Get(creature.Value, (uint)leg, &target) != 0) return default;
+        LegPlanBlock? settings = null;
+        lock (Active)
+            if (Active.TryGetValue(target.Template, out var active) && leg < active.Settings.Length)
+                settings = active.Settings[leg];
+        if (target.State is not (1 or 2) || !double.IsFinite(target.X) || !double.IsFinite(target.Y) || !double.IsFinite(target.Z) ||
+            !(Math.Abs(target.Normal.LengthSquared() - 1) <= 0.002f))
+            return new FootLanding(FootPlanState.Fallback, null, null, settings);
+        return new FootLanding((FootPlanState)target.State, new WorldPosition(target.X, target.Y, target.Z), target.Normal, settings);
+    }
+
+    internal static void Forget(ModBlocks mod)
+    {
+        if (!mod.HasLegPlans) return;
+        mod.HasLegPlans = false;
+        lock (Active)
+            foreach (var key in Active.Where(x => x.Value.Owner == mod.Owner || x.Value.Owner == mod.DataOwner).Select(x => x.Key).ToArray())
+                Active.Remove(key);
+        var t = Native;
+        if (t == null) return;
+        t->Forget(mod.Owner);
+        if (mod.DataOwner is { } owner && owner != mod.Owner) t->Forget(owner);
+    }
+}

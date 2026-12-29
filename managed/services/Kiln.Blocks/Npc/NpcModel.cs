@@ -329,6 +329,15 @@ public static class Animations
 /// <c>blocks/*.json</c>; "Foot solvers" in the animation docs says what each word means and what a rig needs.</summary>
 public sealed record FeetBlock
 {
+    /// <summary>Omitted or game keeps the generic solver. Planned opts into Kiln's client leg planner.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX039")]
+    public string? Mode { get; init; }
+    /// <summary>Plans keyed by the exact last joint of each chain. Read at load in planned mode.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX039")]
+    public IReadOnlyDictionary<string, LegPlanBlock>? Plans { get; init; }
+
     /// <summary>Each leg: its joints from the one the solver starts with down to the foot, <c>["thigh_L", "shin_L", "toe_L"]</c>.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Legs { get; init; } = [];
     /// <summary>Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: <c>{ "hoof_L": "toe_L" }</c>.</summary>

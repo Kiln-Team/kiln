@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+#pragma warning disable KILNX039
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Xunit;
+using Lead = Kiln.FootLeadRuntime;
+using Plans = Kiln.LegPlans;
+
+namespace Kiln.BlockTests;
+
+public sealed unsafe class LegPlanTests
+{
+    private static readonly LegHingeBlock Hinge = new() { Axis = -Vector3.UnitX, MinDegrees = -110, MaxDegrees = 0 };
+    private static FeetBlock Feet(LegHingeBlock hinge) => new()
+    {
+        Mode = "planned", Legs = [["base", "knee", "tip"]], Off = ["jump"], Strength = "ease",
+        Plans = new Dictionary<string, LegPlanBlock>
+        {
+            ["tip"] = new() { Hinges = new Dictionary<string, LegHingeBlock> { ["knee"] = hinge }, PlanAheadSeconds = 0.6 },
+        },
+    };
+    private static readonly NpcCompiler.Graph Graph = new("moves", Guid.Empty, Guid.Empty,
+        new() { ["jump"] = (11, null, null) }, [], false, JointCount: 4, Feet: (23, 1),
+        Joints: ["root", "base", "knee", "tip"],
+        JointRest: [(Vector3.Zero, Quaternion.Identity), (new Vector3(0, 2, 0), Quaternion.Identity),
+                    (Vector3.UnitY, Quaternion.Identity), (Vector3.Zero, Quaternion.Identity)]);
+
+    [Fact]
+    public void Json_and_code_resolve_to_the_same_rows_including_the_rig_defaults()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        var block = BlockJson.Parse<AnimationBlock>("""
+            {"clips":"a.glb","feet":{"mode":"planned","legs":[["base","knee","tip"]],"off":["jump"],"strength":"ease",
+             "plans":{"tip":{"planAheadSeconds":0.6,"hinges":{"knee":{"axis":[-1,0,0],"minDegrees":-110,"maxDegrees":0}}}}}}
+            """);
+        var json = Plans.Prepare(ctx, block.Feet!, Graph, "test");
+        var code = Plans.Prepare(ctx, Feet(Hinge), Graph, "test");
+        Assert.Equal(code.Rows, json.Rows);
+        Assert.Equal(code.Links, json.Links);
+        Assert.Equal(code.Rest, json.Rest);
+        Assert.Equal(ActorAnimations.GraphInputId("test:ease"), json.Strength);
+        Assert.Equal(11u, Assert.Single(json.Off));
+        var row = Assert.Single(json.Rows);
+        Assert.Equal(2u, row.Ankle);
+        Assert.Equal(0f, row.Minimum);
+        Assert.Equal(2f, row.Maximum);
+        Assert.Equal(0.6f, row.Ahead);
+        Assert.Equal(0.22f, row.Enter);
+        Assert.Equal(0.14f, row.Leave);
+        Assert.Equal(-110f, json.Links[1].Min);
+        Assert.Equal(-1f, json.Links[1].Fold);
+        Assert.Empty(ctx.Warnings);
+
+        var bent = Graph with { JointRest = [.. Graph.JointRest!.Take(3), (new Vector3(0, 0, 1), Quaternion.Identity)] };
+        var turn = Plans.Prepare(ctx, Feet(Hinge with { Axis = null }), bent, "test").Links[1];
+        Assert.Equal(-Vector3.UnitX, turn.Axis);
+        Assert.Equal(-65f, turn.Min, 3);
+        Assert.Equal(45f, turn.Max, 3);
+    }
+
+    [Fact]
+    public void Only_planned_feet_require_hinges_and_suppress_the_old_lead()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        Plans.Check(ctx, new FeetBlock(), "feet");
+        Plans.Check(ctx, new FeetBlock { Mode = "game" }, "feet");
+        Assert.Equal("feet.mode", Assert.Throws<BlockError>(() => Plans.Check(ctx, new FeetBlock { Mode = "other" }, "feet")).Field);
+        var feet = Feet(Hinge) with { LeadSeconds = 0.3, LeadSecondsByFoot = new Dictionary<string, double> { ["tip"] = 0.4 } };
+        Assert.Null(Lead.Prepare(ctx, feet, Graph));
+        _ = Plans.Prepare(ctx, feet, Graph, "test");
+        Assert.Contains("leadSeconds", Assert.Single(ctx.Warnings).Note);
+        var one = Plans.Prepare(ctx, new FeetBlock { Mode = "planned", Legs = [["base", "knee"]] }, Graph, "test");
+        Assert.Equal(1f, Assert.Single(one.Rows).Minimum);
+    }
+
+    [Fact]
+    public void Bad_settings_name_the_leg_and_word_before_registration()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        string Field(FeetBlock feet) => Assert.Throws<BlockError>(() => Plans.Prepare(ctx, feet, Graph, "test")).Field;
+        const string prefix = "animation.feet.plans[tip].hinges[knee]";
+        Assert.Equal(prefix, Field(Feet(Hinge) with { Plans = null }));
+        Assert.Equal(prefix + ".axis", Field(Feet(Hinge with { Axis = null })));
+        Assert.Equal(prefix + ".axis", Field(Feet(Hinge with { Axis = Vector3.Zero })));
+        Assert.Equal(prefix + ".minDegrees", Field(Feet(Hinge with { MinDegrees = double.NaN })));
+        Assert.Equal(prefix + ".maxDegrees", Field(Feet(Hinge with { MaxDegrees = -120 })));
+        Assert.Equal("animation.feet.legs[0]", Field(Feet(Hinge) with { Legs = [["base", "tip", "tip"]] }));
+        var bad = new Dictionary<string, LegPlanBlock> { ["tip"] = new() { BlendInSeconds = 0 } };
+        Assert.Equal("animation.feet.plans[tip].blendInSeconds", Field(Feet(Hinge) with { Plans = bad }));
+        Assert.Throws<BlockError>(() => Plans.Prepare(ctx, Feet(Hinge), Graph with { JointRest = null }, "test"));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Prefix { internal Lead.Table Lead; internal Plans.Table* Planned; }
+
+    private static ulong _owner;
+    private static Plans.Target _target;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Set(ulong owner, Guid* template, uint solver, uint strength, Plans.LegRow* rows, uint count,
+        Plans.Link* links, uint linkCount, Quaternion* rest, uint joints, uint* off, uint n)
+    {
+        if (solver != 23 || strength == 0 || count != 1 || rows->Ankle != 2 || linkCount != 3 || links[1].Min != -110 ||
+            joints != 4 || rest[3] != Quaternion.Identity || n != 1 || off[0] != 11) return 1;
+        _owner = owner;
+        _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2 };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Get(uint id, uint leg, Plans.Target* result)
+    {
+        *result = _target;
+        return _owner != 0 && id == 42 && leg == 0 ? 0 : 2;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Forget(ulong owner)
+    {
+        if (owner == _owner) _owner = 0;
+    }
+
+    [Fact]
+    public void Client_table_publishes_the_point_phase_and_resolved_settings_and_retires_with_its_owner()
+    {
+        using var scope = new NpcFixtureScope();
+        Assert.Equal(68, sizeof(Plans.LegRow));
+        Assert.Equal(28, sizeof(Plans.Link));
+        Assert.Equal(56, sizeof(Plans.Target));
+        var table = new Plans.Table { Size = (uint)sizeof(Plans.Table), Version = 1, Set = &Set, Get = &Get, Forget = &Forget };
+        var prefix = new Prefix { Lead = new() { Size = (uint)sizeof(Prefix), Version = 1 }, Planned = &table };
+        Lead.TableForTests = (nint)(&prefix);
+        var mod = new ModBlocks("test", 7);
+        try
+        {
+            var guid = Guid.NewGuid();
+            var setup = Plans.Prepare(new BlockContext(mod, "creature"), Feet(Hinge), Graph, "test");
+            var id = new EntityId(42);
+            NpcServerSide.IsClient = () => false;
+            Plans.Add(mod, guid, setup);
+            Assert.Equal(0ul, _owner);
+            Assert.Equal(FootPlanState.Fallback, CreatureFeet.Landing(id, 0).State);
+            NpcServerSide.IsClient = () => true;
+            Plans.Add(mod, guid, setup);
+            Assert.Equal(7ul, _owner);
+            var land = CreatureFeet.Landing(id, 0);
+            Assert.Equal(FootPlanState.Swing, land.State);
+            Assert.Equal(new WorldPosition(13, 4.25, -9), land.Point);
+            Assert.Equal(4.25, land.Height);
+            Assert.Equal(Vector3.UnitY, land.Normal);
+            Assert.Same(setup.Settings[0], land.Settings);
+            Assert.Equal(2d, land.Settings!.MaxReachMetres);
+            Assert.Equal(-110d, land.Settings.Hinges!["knee"].MinDegrees);
+            _target.State = 1;
+            Assert.Equal(FootPlanState.Stance, CreatureFeet.Landing(id, 0).State);
+            _target.Y = double.NaN;
+            Assert.Null(CreatureFeet.Landing(id, 0).Point);
+            Assert.Null(CreatureFeet.Landing(id, -1).Settings);
+            Assert.Null(CreatureFeet.Landing(EntityId.None, 0).Height);
+            Assert.Null(CreatureFeet.Landing(id, 1).Settings);
+            mod.Reset();
+            Assert.Equal(0ul, _owner);
+            Assert.Null(CreatureFeet.Landing(id, 0).Settings);
+            prefix.Lead.Size = (uint)sizeof(Lead.Table);
+            Assert.Equal(FootPlanState.Fallback, CreatureFeet.Landing(id, 0).State);
+        }
+        finally
+        {
+            Plans.Forget(mod);
+            _owner = 0;
+            Lead.TableForTests = null;
+        }
+    }
+}
