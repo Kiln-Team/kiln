@@ -680,7 +680,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
 | `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
-| `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
+| `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw, iconSize, heading |
 | `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | tilePicture, tileEnd |
 | `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | changed |
 | `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
@@ -999,6 +999,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
 | `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
 | `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
+| `ui.scrollNavigation` | Scroll navigation | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/ScrollNavigation` | - |
+| `ui.registerNavigationNode` | Register navigation node | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/RegisterNavigationNode` | - |
+| `ui.frameFocused` | UI frame focus | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameFocused` | - |
+| `ui.frameAction` | UI frame action | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameAction` | - |
 
 ## Signatures and taps
 
@@ -8412,6 +8416,8 @@ Draws the customization icon tab bar; override appends Kiln mod tabs into a Kiln
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `iconDraw` | `ui/CustomizationTabBarIconTap` | observe (mutates memory) | yes | `ui.character_editor.native` | imageIdPtr:opaquePtr (rax), frame:opaquePtr (rbp), stack:opaquePtr (rsp) | - |
+| `iconSize` | `ui/CustomizationTabBarSizeTap` | observe (mutates memory) | yes | `ui.character_editor.native` | frame:opaquePtr (rbp) | - |
+| `heading` | `ui/CustomizationTabBarHeadingTap` | observe (mutates memory) | yes | `ui.character_editor.native` | text:opaquePtr (rcx) | - |
 
 ### `ui.customizationOptionGrid`
 
@@ -11978,4 +11984,44 @@ Casts a segment under the client physics reader lock. Returns the count seen, in
 - Stability: internal; capability: `queries.client_ray`
 - Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
 - Returns: `u64`
+
+### `ui.scrollNavigation`
+
+Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.
+
+- Stable id: `0x00360540`
+- Symbol: `ui/ScrollNavigation` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: layout: opaquePtr (rcx), params: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.registerNavigationNode`
+
+Register one enabled node in the current UI navigation scope, including nodes outside the viewport.
+
+- Stable id: `0x00360541`
+- Symbol: `ui/RegisterNavigationNode` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: uiApp: opaquePtr (rcx), node: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.frameFocused`
+
+Test current player focus on a native frame, optionally including descendants.
+
+- Stable id: `0x00360542`
+- Symbol: `ui/FrameFocused` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), includeChildren: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameAction`
+
+Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.
+
+- Stable id: `0x00360543`
+- Symbol: `ui/FrameAction` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), action: u8 (rdx), consume: u8 (r8), repeat: u8 (r9)
+- Returns: `u8`
 
