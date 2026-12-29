@@ -304,21 +304,7 @@ void fake_world() {
     g_world.entity_open = [](KilnOwner, uint64_t, uint32_t kind, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
         if (!(g_ecs & KILN_WORLD_CAP_ECS_READ)) return KILN_ERR_UNAVAILABLE;
         if (kind == KILN_WORLD_SERVER ? !g_server_world : !g_client_world || (e == kCreature && !g_creature_here))
-            if (g_strands_test) {
-            static const std::set<std::string> strand_syms = {
-                "ownpose/Create",          "ownpose/Submit",             "ownpose/Release",
-                "ownpose/GraphInstance",   "ownpose/GraphJoints",        "ownpose/GraphReady",
-                "visuals/CreateInstance",  "visuals/RemoveInstances",    "visuals/AcquireModel",
-                "visuals/ReleaseModel",    "body/InstanceBindPose",      "body/InstanceSetTransforms",
-                "body/InstanceTeleport",   "body/InstanceSetColor",      "body/InstanceSetGradient",
-                "body/InstanceSetBlendShapes", "body/InstanceSetVisibility", "body/InstanceLookup",
-            };
-            if (strand_syms.count(n)) {
-                *out = 0x200000;
-                return KILN_OK;
-            }
-        }
-        return KILN_ERR_NOT_FOUND;
+            return KILN_ERR_NOT_FOUND;
         ++g_asked;
         if (g_open_ms) std::this_thread::sleep_for(std::chrono::milliseconds(g_open_ms));
         ref->entity = e;
@@ -329,20 +315,6 @@ void fake_world() {
         return KILN_OK;
     };
     g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void*, uint32_t, uint32_t*) -> KilnResult {
-        if (g_strands_test) {
-            static const std::set<std::string> strand_syms = {
-                "ownpose/Create",          "ownpose/Submit",             "ownpose/Release",
-                "ownpose/GraphInstance",   "ownpose/GraphJoints",        "ownpose/GraphReady",
-                "visuals/CreateInstance",  "visuals/RemoveInstances",    "visuals/AcquireModel",
-                "visuals/ReleaseModel",    "body/InstanceBindPose",      "body/InstanceSetTransforms",
-                "body/InstanceTeleport",   "body/InstanceSetColor",      "body/InstanceSetGradient",
-                "body/InstanceSetBlendShapes", "body/InstanceSetVisibility", "body/InstanceLookup",
-            };
-            if (strand_syms.count(n)) {
-                *out = 0x200000;
-                return KILN_OK;
-            }
-        }
         return KILN_ERR_NOT_FOUND;
     };
     g_world.register_program_world = [](KilnOwner, uint32_t, const KilnProgramDesc*, KilnHandle*) -> KilnResult {
@@ -415,20 +387,6 @@ void fake_gate() {
                 g_taps.erase(it);
                 return KILN_OK;
             }
-        if (g_strands_test) {
-            static const std::set<std::string> strand_syms = {
-                "ownpose/Create",          "ownpose/Submit",             "ownpose/Release",
-                "ownpose/GraphInstance",   "ownpose/GraphJoints",        "ownpose/GraphReady",
-                "visuals/CreateInstance",  "visuals/RemoveInstances",    "visuals/AcquireModel",
-                "visuals/ReleaseModel",    "body/InstanceBindPose",      "body/InstanceSetTransforms",
-                "body/InstanceTeleport",   "body/InstanceSetColor",      "body/InstanceSetGradient",
-                "body/InstanceSetBlendShapes", "body/InstanceSetVisibility", "body/InstanceLookup",
-            };
-            if (strand_syms.count(n)) {
-                *out = 0x200000;
-                return KILN_OK;
-            }
-        }
         return KILN_ERR_NOT_FOUND;
     };
     g_gate.call = [](KilnOwner, uint32_t id, KilnCallFrame* frame) -> KilnResult {

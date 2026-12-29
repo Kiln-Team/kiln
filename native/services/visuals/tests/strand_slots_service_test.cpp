@@ -112,7 +112,6 @@ constexpr uint32_t kEntity = 42;
 constexpr uint32_t kAllViews = 0xffffffffu;
 // Layout offsets matching client 27410447 sigdb constants.
 constexpr uint32_t kOffRenderer = 0xa0;
-constexpr uint32_t kOffScenePoses = 0xa0;
 constexpr uint32_t kOffSceneModels = 0x18;
 constexpr uint32_t kOffInstViews = 0x114;
 constexpr uint32_t kOffInstPose = 0x130;
@@ -877,8 +876,31 @@ int main(int argc, char** argv) {
     CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);  // REST restored!
     CHECK(env.poses.release_with_links == 0);                   // pose released ONLY after companion detached!
 
-    // Clean shutdown.
+    // Composed body-regions layer ("kiln.visuals" with empty mod) sits atop "other-mod" -> "other-mod" owns source,
+    // so "testmod" route is refused while registry reports that ownership, and resumes once cleared!
+    g_reg_entry_json = R"({"layers":[{"who":"other-mod","mod":"other-mod"},{"who":"kiln.visuals","mod":""}]})";
+    g_reg_gen = 2;
+    fire_pre(6);
+    const int creates_before_block = env.creates;
+    run_stage(10, 6, sd);
+    run_stage(20, 7, sd);
+    run_stage(10, 7, sd);
+    CHECK(env.creates == creates_before_block);
+    CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
+
+    g_reg_entry_json.clear();
+    g_reg_gen = 3;
+    fire_pre(8);
+    run_stage(10, 8, sd);
+    run_stage(20, 9, sd);
+    env.live_inst(eq.handles[1])->set_views(kAllViews);
+    run_stage(10, 9, sd);
+    CHECK(env.creates == creates_before_block + 1);
+    CHECK(env.live_inst(eq.handles[1])->views() == 0);
+
+    // Clean shutdown while companion is live restores REST and detaches before pose release.
     kss::strands_unload();
+    CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
     kbr::regions_unload();
     kpl::places_unload();
     kop::unload();
