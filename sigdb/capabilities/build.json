@@ -729,6 +729,58 @@
       ],
       "confidence": "checked"
     },
+    "build.prop_reset_keep": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "world.lifecycle"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/SceneChunkLoadStep",
+          "mode": "steer",
+          "at": "native/services/build/removed_props.cpp#removed_props_install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "At cursor 0 of SceneChunkLoadStep for a chunk with Kiln-recorded mod-removed baked world props, verifies each entry's index, 16-byte template GUID, and position (within 0.25 m) against SceneEntityChunkResource in two phases, sets clear bits in SceneChunk's destroyed bitset (+0x38), and bumps destroyed_set (+0x50) and destroyed_ver (+0x54). On first load after boot when destroyed_bits is unallocated, swaps ev.budget to a zero uint32_t for one step so the game allocates the bitset first.",
+          "via": [
+            "build/SceneChunkLoadStep"
+          ],
+          "constants": [
+            "build/scene_chunk.cell",
+            "build/scene_chunk.destroyed_bits",
+            "build/scene_chunk.destroyed_bits_count",
+            "build/scene_chunk.destroyed_set",
+            "build/scene_chunk.destroyed_ver",
+            "build/scene_chunk.cursor",
+            "build/scene_asset.entities",
+            "build/scene_asset.entities_count"
+          ],
+          "literals": [
+            "native/services/build/removed_props.h#kSpawnEntrySize 20-byte SceneEntityChunkSpawnEntry stride and 16-byte TemplateReference GUID at asset +0x00/+0x04 verified by @build/SceneChunkLoadStep.fields"
+          ],
+          "at": "native/services/build/removed_props.cpp#on_scene_chunk_load_step"
+        }
+      ],
+      "evidence": [
+        "native/services/build/removed_props.h",
+        "native/services/build/removed_props.cpp",
+        "native/services/build/include/kiln_build_removed_props_internal.h",
+        "sigdb/symbols/server.d/build.json#symbols",
+        "docs/re/build.md#21-mod-removed-baked-world-props-across-30-minute-scenechunk-resets-since-020-dev3344"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.44. Independent of build.voxel_reset_keep and build.water_reset_keep so a game build missing one keeps the others. On with no setting on dedicated servers and hosting clients; a joined client runs no server-storage SceneChunk loads. Off with one line at start when build.prop_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds. Written from disassembly and host-test models; not yet seen in a running game."
+    },
     "build.prop_scale": {
       "kind": "service-row",
       "sides": [

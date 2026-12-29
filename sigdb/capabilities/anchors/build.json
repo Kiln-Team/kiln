@@ -12,6 +12,9 @@
     "docs/re/build.md#20-the-30-minute-scenechunk-reset-of-terrain-and-building-blocks-since-020-dev3344": [
       "## 20. The 30-minute"
     ],
+    "docs/re/build.md#21-mod-removed-baked-world-props-across-30-minute-scenechunk-resets-since-020-dev3344": [
+      "## 21. Mod-removed baked"
+    ],
     "docs/re/world.md#a-players-water-display-memory-since-020-dev3317": [
       "### A player's water"
     ],
@@ -353,6 +356,15 @@
     ],
     "native/services/build/regions.cpp#sites_notice": [
       "SitesNotice sites_notice"
+    ],
+    "native/services/build/removed_props.cpp#on_scene_chunk_load_step": [
+      "void on_scene_chunk_load_step"
+    ],
+    "native/services/build/removed_props.cpp#removed_props_install": [
+      "void removed_props_install"
+    ],
+    "native/services/build/removed_props.h#kSpawnEntrySize": [
+      "inline constexpr size_t kSpawnEntrySize"
     ],
     "native/services/build/voxel.cpp#resolve": [
       "bool resolve(uintptr_t",
