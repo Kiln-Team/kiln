@@ -328,9 +328,9 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | `leadSeconds` | number |  | Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 0.6 |
 | `leadSecondsByFoot` | object |  | Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
-| `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
+| `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
-| `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
+| `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
@@ -1394,7 +1394,7 @@ Type: string
 
 ## legHinge
 
-How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+How far one joint of a planned leg may bend. Since 0.2.0-dev.33.43 (mod API 0.2.83).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -1405,7 +1405,7 @@ How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43
 
 ## legPlan
 
-How one leg may bend and step with "mode": "planned". See "Legs that plan their steps" in the animation docs. Omit nullable fields or use null for the current walker defaults. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+How one leg may bend and step with "mode": "planned". See "Legs that plan their steps" in the animation docs. Omit nullable fields or use null for the current walker defaults. Since 0.2.0-dev.33.43 (mod API 0.2.83).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
