@@ -35,6 +35,20 @@ inline constexpr size_t kMaxTextLen = 256u;
 inline constexpr uint32_t kMaxImageDim = 1024u;
 inline constexpr uint64_t kMaxImageBytesPerOwner = 16ull << 20;
 
+// Tile label strip (shown along the bottom edge of a tile only when a picture was drawn and the tile has a label).
+inline constexpr float kTileLabelStripHeight = 30.0f;
+inline constexpr uint32_t kColorLabelStripBg = 0xb8000000u;  // ABGR dark semi-transparent strip behind white caption
+
+// NativeTextLine mode & wrap flag (sigdb ui/NativeTextLine, ui/NativeTextDraw):
+//  - clip_fit == false: mode 1 + wrap = 1 (standalone wrapped labels/headers)
+//  - clip_fit == true:  mode 3 + wrap = 0 (single-line clipped text with pref_w = 0; never widens a grid column)
+inline constexpr uint32_t kNativeTextModeWrap = 1u;
+inline constexpr uint32_t kNativeTextModeClipFit = 3u;
+constexpr uint32_t native_text_line_mode(bool clip_fit) noexcept {
+    return clip_fit ? kNativeTextModeClipFit : kNativeTextModeWrap;
+}
+constexpr uint8_t native_text_wrap_flag(bool clip_fit) noexcept { return clip_fit ? 0u : 1u; }
+
 // kiln.ui.native_image supply() status/why numbers (kiln_native_image.h / kiln_map.h v4).
 inline constexpr uint32_t kNativeImageSupplyAccepted = 1u;
 inline constexpr uint32_t kNativeImageSupplyDeferred = 2u;
@@ -176,18 +190,46 @@ struct ImageAsset {
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
 struct UiOps {
     virtual ~UiOps() = default;
+    // Optional scrolling wrapper around the tab body (returns 0 if unavailable; paired with end_scroll).
+    virtual uintptr_t begin_scroll() { return 0; }
+    virtual void end_scroll(uintptr_t handle) { (void)handle; }
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;
     virtual uintptr_t begin_grid(uint32_t cols, float spacing_x, float spacing_y) = 0;
     virtual uintptr_t begin_child(uint64_t id, float fixed_height, float pad_l, float pad_t, float pad_r, float pad_b) = 0;
+    // Bottom-aligned full-width strip inside the parent frame (label bar over a tile picture).
+    virtual uintptr_t begin_bottom_strip(uint64_t id, float height) {
+        return begin_child(id, height, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
     virtual void end_frame(uintptr_t handle) = 0;
     virtual bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) = 0;
     virtual bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) = 0;
     virtual bool draw_text(std::string_view text, uint32_t abgr, bool small_text, bool centered) = 0;
+    // Single-line text clipped to its container with pref_w = 0 (never widens a tile or grid column).
+    // align: horizontal in low byte, vertical in high byte (1 start, 2 middle, 3 end).
+    virtual bool draw_text_fitted(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) {
+        return draw_text(text, abgr, small_text, (align & 0xffu) == 2u);
+    }
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;
 };
+
+// Resolves a mod preset tile's picture into *image_id; leaves *image_id unchanged (so the game's base preset picture
+// stays) while missing or still uploading. Returns true only when replaced with a ready custom picture.
+template <class ResolveFn>
+bool apply_preset_tile_picture(KilnOwner presets_owner, const PresetTile* tile, uint32_t* image_id,
+                               ResolveFn&& resolve_fn) {
+    if (!tile || !tile->image_key || !image_id) return false;
+    const uint32_t ui_id = resolve_fn(presets_owner, tile->image_key);
+    if (ui_id == 0) return false;
+    *image_id = ui_id;
+    return true;
+}
+
+// Draws a preset tile's fallback caption when no custom picture replaced the base preset's picture.
+// Uses draw_text_fitted (mode 3, pref_w = 0, clipped) so the caption never widens its column in the game's grid.
+bool render_preset_tile_caption(std::string_view name, bool has_custom_picture, UiOps& ops);
 
 // Preview layout constants (from sigdb visuals-preview-colors.json / character-body-render.json)
 struct PreviewRecordLayout {

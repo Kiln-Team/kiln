@@ -59,7 +59,23 @@ struct FrameGuard {
     FrameGuard& operator=(const FrameGuard&) = delete;
 };
 
+struct ScrollGuard {
+    UiOps& ops;
+    uintptr_t h;
+    explicit ScrollGuard(UiOps& o, uintptr_t handle) : ops(o), h(handle) {}
+    ~ScrollGuard() {
+        if (h) ops.end_scroll(h);
+    }
+    ScrollGuard(const ScrollGuard&) = delete;
+    ScrollGuard& operator=(const ScrollGuard&) = delete;
+};
+
 }  // namespace
+
+bool render_preset_tile_caption(std::string_view name, bool has_custom_picture, UiOps& ops) {
+    if (name.empty() || has_custom_picture) return false;
+    return ops.draw_text_fitted(name, kColorWhite, true, 0x0302u);
+}
 
 float snap_slider(float raw, float min_v, float max_v, float step) noexcept {
     if (!std::isfinite(min_v)) min_v = 0.0f;
@@ -146,7 +162,7 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
         rd.label = copy_str(r.label);
         rd.color_rgba = r.color_rgba;
         rd.columns = r.columns;
-        rd.tile_aspect = (std::isfinite(r.tile_aspect) && r.tile_aspect > 0.0f) ? std::clamp(r.tile_aspect, 0.4f, 2.5f) : 1.0f;
+        rd.tile_aspect = (std::isfinite(r.tile_aspect) && r.tile_aspect > 0.0f) ? std::clamp(r.tile_aspect, 0.4f, 6.0f) : 1.0f;
         rd.selected_index = r.selected_index;
         rd.min_value = std::isfinite(r.min_value) ? r.min_value : 0.0f;
         rd.max_value = (std::isfinite(r.max_value) && r.max_value >= rd.min_value) ? r.max_value : rd.min_value;
@@ -962,8 +978,6 @@ uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
 }
 
 void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events) {
-    ops.draw_text(tab.title, kColorGold, false, false);
-
     uint64_t widget_id = 0x4b494c4e00000000ull ^ (tab.tab_id << 16);
     for (size_t ri = 0; ri < tab.rows.size(); ++ri) {
         const RowDef& row = tab.rows[ri];
@@ -1006,6 +1020,14 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         out_events.push_back(ev);
                     }
                 }
+                if (!row.items.empty() && row.items.size() < cols) {
+                    for (size_t p = row.items.size(); p < cols; ++p) {
+                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, 36.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+                        if (pad_cell.h) {
+                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
+                        }
+                    }
+                }
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_TILES: {
@@ -1033,7 +1055,17 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                                 ops.fill_rect(inner.h, it.color_rgba ? rgba_to_abgr(it.color_rgba) : kColorTileFallback, 1.0f);
                             }
                             if (!it.label.empty()) {
-                                ops.draw_text(it.label, kColorWhite, true, true);
+                                if (drew_img) {
+                                    const float inner_h = std::max(1.0f, tile_h - 2.0f * inset);
+                                    const float strip_h = std::min(kTileLabelStripHeight, inner_h);
+                                    FrameGuard strip(ops, ops.begin_bottom_strip(++widget_id, strip_h));
+                                    if (strip.h) {
+                                        ops.fill_rect(strip.h, kColorLabelStripBg, 1.0f);
+                                        ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
+                                    }
+                                } else {
+                                    ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
+                                }
                             }
                         }
                     }
@@ -1047,6 +1079,14 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         ev.row_id = row.row_id;
                         ev.item_index = static_cast<int32_t>(i);
                         out_events.push_back(ev);
+                    }
+                }
+                if (!row.items.empty() && row.items.size() < cols) {
+                    for (size_t p = row.items.size(); p < cols; ++p) {
+                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, tile_h, 0.0f, 0.0f, 0.0f, 0.0f));
+                        if (pad_cell.h) {
+                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 2.0f, 2.0f, 2.0f, 2.0f));
+                        }
                     }
                 }
                 break;
@@ -1196,6 +1236,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     std::vector<KilnCharEditorEvent> generated;
     uint32_t new_overflow_sel = overflow_sel;
 
+    ScrollGuard scroll(ops, ops.begin_scroll());
     FrameGuard root(ops, ops.begin_vstack(10.0f));
     if (!root.h) return true;
 
@@ -1214,7 +1255,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                     FrameGuard pill(ops, ops.begin_child(0x4b494c4effff0000ull + i, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f));
                     if (!pill.h) continue;
                     ops.fill_rect(pill.h, (i == new_overflow_sel) ? kColorGold : kColorButtonBg, 1.0f);
-                    ops.draw_text(drawn[i].title, kColorWhite, true, true);
+                    ops.draw_text_fitted(drawn[i].title, kColorWhite, true, 0x0202u);
                     if (ops.click_test(pill.h)) new_overflow_sel = static_cast<uint32_t>(i);
                 }
             }

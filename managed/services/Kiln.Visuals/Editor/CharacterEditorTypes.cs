@@ -221,13 +221,13 @@ public sealed record EditorSwatchesRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
-/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..2.5. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..6.0. Since 0.2.0-dev.33.18 (experimental).</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Tiles">The tiles, in grid order.</param>
 /// <param name="SelectedIndex">The highlighted tile (zero-based), or -1 for none.</param>
 /// <param name="Columns">Tiles per line (1..10).</param>
-/// <param name="TileAspect">The tile height, 1 = 72 px (0.4..2.5).</param>
+/// <param name="TileAspect">The tile height, 1 = 72 px (0.4..6.0).</param>
 /// <param name="OnSelect">Called with the index of the tile the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
