@@ -1407,7 +1407,7 @@ void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& o
     if (!drawn) return;
     out.reserve(drawn->size());
     for (const Runner::Drawn& d : *drawn) {
-        if (!d.handle || d.model.zero()) continue;
+        if (!d.skinned() || d.model.zero()) continue;
         PreviewPlacedRef ref{};
         ref.place = d.place;
         ref.handle = d.handle;

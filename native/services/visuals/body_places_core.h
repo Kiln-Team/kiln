@@ -390,6 +390,8 @@ public:
         uint32_t handle = 0;  // 0: no instance
         Guid model;           // of the instance
         uint32_t bone_set = 0, pose = 0;
+        // A rigid attachment can use the same model as a strand route. It follows its joint directly.
+        bool skinned() const { return handle && pose; }
         uint32_t color[3]{};
         uint32_t rigid_colors = 0;
         uint32_t gradient = 0;

@@ -932,7 +932,7 @@ bool hook_equip_match(kpl::StrandEntityRaw& raw) {
         if (raw.matched_slots) return true;
         if (const auto* drawn = raw.runner ? raw.runner->drawn_of(raw.entity) : nullptr)
             for (const auto& d : *drawn)
-                if (d.handle && snap->find(d.model)) return true;
+                if (d.skinned() && snap->find(d.model)) return true;
     }
     return raw.tracked || (active && raw.entity == g_local_player.load(std::memory_order_relaxed));
 }
@@ -965,7 +965,7 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
     // Retain the runner's current visibility decision even if a later game read fails.
     if (drawn) {
         for (const auto& d : *drawn) {
-            if (!d.handle || (!raw.tracked && (!snap || !snap->find(d.model)))) continue;
+            if (!d.skinned() || (!raw.tracked && (!snap || !snap->find(d.model)))) continue;
             SlotInput si{};
             si.key = {SlotKind::PlacedPart, d.place};
             si.source_model = d.model;
