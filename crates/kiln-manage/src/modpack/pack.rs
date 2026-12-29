@@ -114,42 +114,65 @@ fn nested_package_sizes(path: &Path) -> Option<(u64, u64)> {
     Some((max_entry, total))
 }
 
-/// Rewrites `kiln-modpack.json` at the start of a pack zip, copying every other entry as already compressed.
-/// Used when a pack whose unpacked files fit 0.2.0-dev.33.42 still comes out over 2 GiB compressed.
+/// Even a single raw ZIP entry can take hundreds of MiB to copy. Poll inside the copy,
+/// which the ZIP writer otherwise performs in one call.
+#[cfg(feature = "zip")]
+struct PackCopy<'a> {
+    file: &'a mut std::fs::File,
+    progress: &'a mut dyn Progress,
+    done: u64,
+}
+
+#[cfg(feature = "zip")]
+impl std::io::Write for PackCopy<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        crate::task::bytes(self.progress, "Finishing pack", self.done + buf.len() as u64, buf.len())
+            .map_err(std::io::Error::other)?;
+        let n = self.file.write(buf)?;
+        self.done += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { self.file.flush() }
+}
+
+#[cfg(feature = "zip")]
+impl std::io::Seek for PackCopy<'_> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> { self.file.seek(pos) }
+}
+
+/// Only needed when the old entry and unpacked limits fit but the finished ZIP exceeds 2 GiB.
+/// Keep the manifest first and copy the compressed entries in order. Both files live in the
+/// build's scratch folder until the finished pack passes verification.
 #[cfg(feature = "zip")]
 fn rewrite_pack_manifest(path: &Path, index_bytes: &[u8], opts: zip::write::SimpleFileOptions, progress: &mut dyn Progress) -> Result<()> {
     use std::io::Write;
-    let parent = path.parent().unwrap_or(Path::new("."));
     let len = std::fs::metadata(path).map_err(crate::util::io_at(path, "reading"))?.len();
-    crate::mod_size::room(parent, len.saturating_add(index_bytes.len() as u64), 0, false, 1)?;
-    let next = crate::util::with_suffix(path, ".kiln-rewrite");
+    crate::mod_size::room(path, len.saturating_add(index_bytes.len() as u64), 0, false, 1)?;
+    let next = path.with_extension("kiln-rewrite");
+    progress.report(Some(0.95), "Finishing pack");
     let rewritten = (|| -> Result<()> {
         let mut src = open_pack_zip(path)?;
-        let f = std::fs::File::create(&next).map_err(crate::util::io_at(&next, "writing"))?;
-        let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
+        let mut f = std::fs::File::create_new(&next).map_err(crate::util::io_at(&next, "writing"))?;
+        let copy = PackCopy { file: &mut f, progress, done: 0 };
+        let mut w = zip::ZipWriter::new(std::io::BufWriter::with_capacity(256 << 10, copy));
         let zerr = |e| super::zip_write_error(&next, e);
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
         w.write_all(index_bytes)?;
-        for i in 0..src.len() {
-            if progress.canceled() {
-                return Err(err(ErrorCode::Canceled, "canceled"));
-            }
+        // The build wrote the old manifest at index 0.
+        for i in 1..src.len() {
             let e = src.by_index_raw(i).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
-            if e.name().map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", path.display())))? == super::MANIFEST {
-                continue;
-            }
             w.raw_copy_file(e).map_err(zerr)?;
         }
-        let mut inner = w.finish().map_err(zerr)?;
-        inner.flush()?;
-        inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
+        w.finish().map_err(zerr)?.flush()?;
+        f.sync_all()?;
         Ok(())
     })();
-    if let Err(e) = rewritten {
-        let _ = std::fs::remove_file(&next);
-        return Err(e);
+    if progress.canceled() {
+        return Err(err(ErrorCode::Canceled, "canceled"));
     }
-    crate::util::rename_replace(&next, path).inspect_err(|_| { let _ = std::fs::remove_file(&next); })
+    rewritten?;
+    crate::util::rename_replace(&next, path)
 }
 
 fn yes() -> bool {
@@ -1514,7 +1537,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         entries.push((o.zip_path(), Src::Mem(bytes)));
         index.overrides.push(o);
     }
-    index.kiln = Some(format!(">={}", sizes.kiln(0)));
+    let floor = sizes.kiln(0);
+    index.kiln = Some(format!(">={floor}"));
     index.created = Some(crate::util::rfc3339(newest));
     check_index(&index)?;
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
@@ -1538,7 +1562,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         Src::Disk(_, size) => Ok(*size),
         Src::Mem(b) => Ok(b.len() as u64),
     }), index_bytes.len() as u64)?;
-    let written = (|| -> Result<()> {
+    let packed = {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e| super::zip_write_error(&tmp, e);
@@ -1547,8 +1571,6 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         let n = entries.len().max(1);
         for (i, (name, src)) in entries.iter().enumerate() {
             if progress.canceled() {
-                drop(w);
-                let _ = std::fs::remove_file(&tmp);
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
             match src {
@@ -1564,29 +1586,22 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         }
         let mut inner = w.finish().map_err(zerr)?;
         inner.flush()?;
-        inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
-        Ok(())
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
+        let f = inner.into_inner().map_err(|e| Error::from(e.into_error()))?;
+        f.sync_all()?;
+        f.metadata()?.len()
+    };
     drop(asked);
     drop(stage);
-    let packed = std::fs::metadata(&tmp).map_err(crate::util::io_at(&tmp, "reading"))
-        .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?.len();
-    let kiln = Some(format!(">={}", sizes.kiln(packed)));
-    if kiln != index.kiln {
-        index.kiln = kiln;
-        check_index(&index).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
-        index_bytes = serde_json::to_vec_pretty(&index).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    let final_floor = sizes.kiln(packed);
+    if final_floor != floor {
+        index.kiln = Some(format!(">={final_floor}"));
+        index_bytes = serde_json::to_vec_pretty(&index)?;
         index_bytes.push(b'\n');
-        rewrite_pack_manifest(&tmp, &index_bytes, opts, progress)
-            .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+        rewrite_pack_manifest(&tmp, &index_bytes, opts, progress)?;
     }
     progress.report(Some(0.96), "checking the pack");
-    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, None)
-        .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, None)?;
+    if progress.canceled() { return Err(err(ErrorCode::Canceled, "canceled")); }
     crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", file.display(), checked.index.mods.len(), checked.size));
     Ok(BuiltPack { file, sha256: checked.sha256, size: checked.size, index: checked.index, notes })
@@ -4297,7 +4312,57 @@ mod tests {
         rewrite_pack_manifest(&copy, &bytes, opts, &mut crate::task::NoProgress).unwrap();
         let verified = verify(&copy, None).unwrap();
         assert_eq!(verified, updated);
-        let mut z = zip::ZipArchive::new(std::fs::File::open(&copy).unwrap()).unwrap();
-        assert_eq!(z.by_index_raw(0).unwrap().name().unwrap(), super::super::MANIFEST);
+        let names = |file: &Path| {
+            let z = open_pack_zip(file).unwrap();
+            z.file_names().map(|n| n.unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&copy)[0], super::super::MANIFEST);
+        assert_eq!(names(&copy), names(&built.file));
+        let again = dir.path().join("again.kilnpack");
+        std::fs::copy(&built.file, &again).unwrap();
+        rewrite_pack_manifest(&again, &bytes, opts, &mut crate::task::NoProgress).unwrap();
+        assert_eq!(std::fs::read(&again).unwrap(), std::fs::read(&copy).unwrap());
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_stopped_manifest_rewrite_leaves_the_previous_pack_alone() {
+        use std::io::Write;
+        #[derive(Default)]
+        struct Stop(bool);
+        impl Progress for Stop {
+            fn report(&mut self, _: Option<f32>, message: &str) {
+                self.0 |= message.starts_with("Finishing pack (");
+            }
+            fn canceled(&self) -> bool { self.0 }
+        }
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-stop-rewrite").unwrap();
+        let old = dir.path().join("same.kilnpack");
+        std::fs::write(&old, b"previous").unwrap();
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        {
+            let scratch = crate::library::TempDir::scratch(dir.path(), "kiln-pack").unwrap();
+            let path = scratch.path().join("same.kilnpack");
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            z.start_file(super::super::MANIFEST, opts).unwrap();
+            z.write_all(b"original").unwrap();
+            z.start_file("asset", opts).unwrap();
+            z.write_all(&vec![1; 8 << 20]).unwrap();
+            z.finish().unwrap();
+            let before = crate::hash::sha256_file(&path).unwrap();
+            crate::fetch::with_free_space_for_tests(Some(1), || {
+                let e = rewrite_pack_manifest(&path, b"updated", opts, &mut crate::task::NoProgress).unwrap_err();
+                assert_eq!(e.code, ErrorCode::Io);
+                assert!(e.detail.unwrap()["neededBytes"].as_u64().unwrap() > before.1);
+                assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
+            });
+            let mut stop = Stop::default();
+            let e = rewrite_pack_manifest(&path, b"updated", opts, &mut stop).unwrap_err();
+            assert!(stop.0);
+            assert_eq!(e.code, ErrorCode::Canceled);
+            assert_eq!(crate::hash::sha256_file(&path).unwrap(), before);
+        }
+        assert_eq!(std::fs::read(&old).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

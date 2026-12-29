@@ -2234,6 +2234,29 @@ fn pack_review_overrides_are_bounded_before_collecting_cached_bytes() {
 }
 
 #[test]
+fn archive_totals_include_each_mod_the_layer_and_the_override_once() {
+    let t = tmp("sharing-counts");
+    let (dirs, pid) = creator(&t);
+    let cfg = dirs.profile(&pid).join("config");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("alpha.json"), br#"{"enabled":true}"#).unwrap();
+    let layer = t.0.join("layer");
+    std::fs::create_dir_all(layer.join("content")).unwrap();
+    std::fs::write(layer.join("content/items.json"), br#"{"format":1,"items":{}}"#).unwrap();
+    let req = pack::BuildRequest {
+        profile: pid, version: "1.0.0".into(), layer: Some(layer),
+        overrides: vec![pack::OverrideSpec { path: "alpha.json".into(), side: pack::PartSide::Both, keys: vec![] }],
+        ..Default::default()
+    };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let files = archives(&dirs, &built, &mut NoProgress).unwrap();
+    assert_eq!(files.index.kiln.as_deref(), Some(">=0.2.0-dev"));
+    assert_eq!(files.paths.len(), 4);
+    assert_eq!(files.total, files.paths.values().map(|p| p.metadata().unwrap().len()).sum::<u64>());
+    assert_eq!(pack::verify(&built.file, Some(&built.sha256)).unwrap(), built.index);
+}
+
+#[test]
 fn apply_archive_kiln_raises_floor_for_oversized_archives_and_totals() {
     const MIB: u64 = 1 << 20;
     const GIB: u64 = 1 << 30;
