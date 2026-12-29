@@ -945,7 +945,11 @@ fn kiln_fit(ix: &PackIndex) -> KilnFit {
 }
 
 fn kiln_fit_for(ix: &PackIndex, kiln: &str) -> KilnFit {
-    let ok = ix.kiln.as_deref().is_none_or(|r| pack::kiln_takes(r, kiln));
+    // A pack's range compares the actual build. Only mod dependencies treat a dev build as its release.
+    let ok = ix.kiln.as_deref().is_none_or(|r| match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(kiln)) {
+        (Ok(range), Ok(v)) => range.satisfies(&v),
+        _ => true,
+    });
     KilnFit { needs: ix.kiln.clone(), ok }
 }
 

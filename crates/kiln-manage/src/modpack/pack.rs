@@ -115,16 +115,6 @@ fn pack_kiln(s: PackSizes) -> &'static str {
     if needs_large_pack_kiln(s) { LARGE_PACK_KILN } else { env!("CARGO_PKG_VERSION") }
 }
 
-/// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is
-/// ([`crate::semver::VersionRange::satisfies_kiln`]).
-#[cfg(any(all(feature = "zip", feature = "http"), test))]
-pub(crate) fn kiln_takes(range: &str, kiln: &str) -> bool {
-    match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
-        (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
-        _ => true,
-    }
-}
-
 /// Largest entry and total unpacked bytes declared in a `.kiln` package's central directory (nothing is inflated).
 #[cfg(feature = "zip")]
 fn nested_package_sizes(path: &Path) -> Option<(u64, u64)> {
@@ -4232,11 +4222,9 @@ mod tests {
             let range = format!(">={floor}");
             let parsed = crate::semver::VersionRange::try_parse(&range).unwrap();
             for older in ["0.2.0-dev", "0.2.0-dev.33.42", "0.2.0-dev.33.42.local"] {
-                assert_eq!(kiln_takes(&range, older), !large, "{what} on {older} (satisfies_kiln)");
                 assert_eq!(parsed.satisfies(&crate::semver::SemVersion::parse(older).unwrap()), !large, "{what} on {older} (33.42 satisfies)");
             }
             for newer in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "0.2.0-dev.33.44", "1.0.0-beta.1", "1.0.0"] {
-                assert!(kiln_takes(&range, newer), "{what} on {newer} (satisfies_kiln)");
                 assert!(parsed.satisfies(&crate::semver::SemVersion::parse(newer).unwrap()), "{what} on {newer} (33.42 satisfies)");
             }
         }

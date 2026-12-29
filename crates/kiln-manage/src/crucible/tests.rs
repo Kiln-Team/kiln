@@ -2273,6 +2273,19 @@ fn kiln_fit_compares_large_pack_range_across_versions() {
             "kiln": kiln, "mods": []
         })).unwrap()
     };
+    for (build, release) in [
+        ("0.2.0-dev.33.43", "0.2.0"),
+        ("0.2.0-dev.33.43.local", "0.2.0"),
+        ("1.0.0-beta.1", "1.0.0"),
+    ] {
+        for r in [format!(">={release}"), format!("={release}"), format!("[{release},2.0.0)"), format!(">={release} || >=3")] {
+            let ix = pack(Some(&r));
+            assert!(!kiln_fit_for(&ix, build).ok, "{r} on {build}");
+            assert!(kiln_fit_for(&ix, release).ok, "{r} on {release}");
+        }
+        assert!(kiln_fit_for(&pack(Some("*")), build).ok);
+        assert!(kiln_fit_for(&pack(Some("invalid")), build).ok);
+    }
     let small = pack(Some(">=0.2.0-dev"));
     let large = pack(Some(">=0.2.0-dev.33.43"));
     let none = pack(None);
