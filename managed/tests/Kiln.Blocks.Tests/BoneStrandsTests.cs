@@ -89,6 +89,23 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Damaged_set_is_left_out_with_one_warning_naming_the_file()
+    {
+        WriteStrandGltf("hair.gltf");
+        Compiler.BonesDrawnHere = () => true;
+        File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "damaged.kbones"), "KBN1"u8.ToArray());
+        Add("damaged", new BoneSetBlock { Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }] });
+        var entry = BoneCatalog.FindSet($"{ModId}:damaged");
+        Assert.NotNull(entry);
+        Assert.Empty(entry.Cooked);
+        Assert.Empty(entry.Joints);
+        var warning = Assert.Single(_mod.Warnings);
+        Assert.Contains("assets/cooked/damaged.kbones", warning);
+        Assert.Contains("kiln cook", warning);
+    }
+
+    [Fact]
     public void Refuse_extra_rest_bones()
     {
         WriteStrandGltf("hair.gltf");

@@ -1750,6 +1750,42 @@ class StrandCookTests(unittest.TestCase):
         _rest_pose_gltf(mod2 / "models/f_rest.glb", world_pos_own=own_world, extra_rot={"h0": TB.quat((1, 0, 0), 20.0)})
         self.assertTrue(recipe.needs_cook(cp2))
 
+    def test_female_pose_follows_the_cooked_guid(self):
+        mod = self.make_mod("roles")
+        for file in ("base.glb", "other.glb"):
+            (mod / "models" / file).touch()
+        path = mod / "assets/cook.json"
+        female = "models/other.glb"
+        look = {"model": "models/base.glb", "female": female, "bones": "a", "materials": {"*": "first"}}
+        blocks = {
+            "boneSets": {"a": {"model": look["model"], "strands": [{"rootJoint": "a", "tipJoint": "b"}],
+                                "female": {"rest": "models/rest.glb"}}},
+            "hair": {"first": {"look": look}},
+        }
+
+        def roles(steps):
+            (mod / "blocks/h.json").write_text(json.dumps(blocks))
+            doc = recipe.load(path, given={"format": 1, "steps": steps})
+            return [(bool(s.get("look")), bool(s.get("femaleBody"))) for s in doc["steps"]
+                    if s["op"] == "worn" and s["model"] == female]
+
+        explicit = [{"op": "worn", "model": female, "bones": "a"}]
+        with self.subTest("explicit recipe for female GUID"):
+            self.assertEqual(roles(explicit), [(False, True)])
+        blocks["hair"]["second"] = {"look": {"model": female, "bones": "a", "materials": {"*": "second"}}}
+        with self.subTest("different materials create separate GUIDs"):
+            self.assertEqual(roles([]), [(False, True), (True, False)])
+        blocks["hair"]["second"]["look"]["materials"] = look["materials"]
+        with self.subTest("shared GUID"):
+            self.assertEqual(roles([]), [(False, False)])
+            self.assertEqual(roles(explicit), [(False, False)])
+
+    def test_recipe_error_names_file_set_and_field(self):
+        path = self.make_mod("message") / "assets/cook.json"
+        with self.assertRaisesRegex(recipe.RecipeError, r"cook\.json.*mane.*strands\[0\]\.damping"):
+            recipe.load(path, given={"format": 1, "steps": [{"op": "boneSet", "name": "mane", "model": "mane.glb",
+                         "strands": [{"rootJoint": "a", "tipJoint": "b", "damping": 70}]}]})
+
     def test_broken_or_foreign_rest_names_the_field_once(self):
         mod = self.make_mod("foreign")
         own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0))]
