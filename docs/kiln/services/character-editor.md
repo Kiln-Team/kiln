@@ -125,6 +125,8 @@ if (CharacterEditor.NativeTabsAvailable)
   width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
   in swatch and tile grids stay equal width even on partial rows or with long tile captions. Long captions
   clip inside the tile, including fallback names on mod preset tiles in the Body type list.
+- On a controller, use the shoulders to change tabs, the D-pad or left stick to move between controls and down
+  to Next, A to select, left and right to adjust a choice or slider, and B to go back.
 - Tall tabs scroll above the bottom controls. In the creator, allow about 780 units at 1080p or 1440p at UI scale
   1.0. The barber uses its own panel size. Larger UI scales leave less space before scrolling begins.
 - If the game version lacks a drawing function or texture, Kiln uses a plain control or border for that part. The
