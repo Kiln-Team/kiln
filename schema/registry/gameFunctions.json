@@ -35821,6 +35821,284 @@
       ],
       "returns": "u8",
       "notes": "Before-hook runs only at cursor 0 when Kiln has removed-prop records for this chunk: verifies each record's template GUID and position against sceneAsset and sets its destroyed bit before any placement spawns (deferring by one step with a zero budget on first load after boot so the game allocates the bitset first)."
+    },
+    {
+      "id": "ui.drawNine",
+      "displayName": "Draw UI nine-slice",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DrawNine",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "texture",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "borders",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "tint",
+          "type": "u64",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.frameHovered",
+      "displayName": "UI frame pointer hover",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameHovered",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Test a native frame under the pointer in its input context with clipping, excluding controller mode.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "include",
+          "type": "u8",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.frameMousePos",
+      "displayName": "UI frame pointer position",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameMousePos",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "creatures.genericFeetRaycast",
+      "displayName": "Creature Foot Raycasts",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/GenericFeetRaycast",
+      "modes": [],
+      "doc": "Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.",
+      "params": [
+        {
+          "name": "entity",
+          "type": "entityId",
+          "reg": "ecx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "physics",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "solver",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "footResult",
+          "symbol": "anim/FootResult",
+          "mode": "observe",
+          "mutatesMemory": true,
+          "capability": "creatures.foot_lead",
+          "reads": [
+            {
+              "name": "frame",
+              "type": "opaquePtr",
+              "reg": "rbp"
+            },
+            {
+              "name": "instance",
+              "type": "constOpaquePtr",
+              "reg": "r14"
+            },
+            {
+              "name": "definition",
+              "type": "constOpaquePtr",
+              "reg": "r13"
+            },
+            {
+              "name": "index",
+              "type": "u64",
+              "reg": "rdi"
+            },
+            {
+              "name": "count",
+              "type": "u64",
+              "reg": "rsi"
+            }
+          ],
+          "notes": "After the generic solver's vertical ray or skip and before the next leg. Only the one temporary hit can change. The processor registers stay as they are."
+        }
+      ]
+    },
+    {
+      "id": "creatures.footRay",
+      "displayName": "Creature Foot Ray",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/FootRay",
+      "modes": [
+        "call"
+      ],
+      "doc": "Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.",
+      "params": [
+        {
+          "name": "hit",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "ray",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "radius",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "queries.clientRayFilter",
+      "displayName": "Client Ray Filter",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayFilter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Builds the World and Solid ray filter in caller storage.",
+      "params": [
+        {
+          "name": "filter",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "flags",
+          "type": "u8",
+          "reg": "rdx"
+        },
+        {
+          "name": "mask",
+          "type": "u32",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
+    },
+    {
+      "id": "queries.clientRayCast",
+      "displayName": "Client Ray Cast",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayCast",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.",
+      "params": [
+        {
+          "name": "buffer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "segment",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "filter",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "exclude",
+          "type": "entityId",
+          "reg": "stack0"
+        },
+        {
+          "name": "second",
+          "type": "entityId",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u64",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
     }
   ]
 }
