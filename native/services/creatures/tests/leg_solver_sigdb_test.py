@@ -24,7 +24,8 @@ FIELDS = {**{k: v for k, v in OFFSETS.items() if k != "anim/foot.cosine"},
           "anim/stack.joints": 0x38, "anim/stack.frame": 0x28, "anim/stack.buffer": 0x18,
           "anim/hierarchy.count": 0x30, "anim/hierarchy.parents": 0x18, "anim/node.stamp": 4,
           "anim/instance.nodes": 0x4b0, "anim/instance.states": 16, "anim/graph.nodes": 0x9c,
-          "anim/graph.node_count": 0xa0, "anim/nodeval.state": 12, "anim/nodeval.def": 8}
+          "anim/graph.node_count": 0xa0, "anim/nodeval.state": 12, "anim/nodeval.def": 8, "anim/node.type": 4,
+          "anim/map.cap": 16, "anim/map.values": 64, "anim/map.count": 0x54}
 
 
 def verify(path, record, doc):
@@ -38,6 +39,9 @@ def verify(path, record, doc):
         assert constants[name]["value"] == value, (build, name)
     pose = syms["anim/GraphPoseReady"]["rva"]
     assert pose == POSE[build]
+    assert 0 < constants["world.storage"]["value"] <= 0x4000000
+    if build == max(START):
+        assert record["features"][FEATURE] and record["symbols"]["anim/GraphPoseReady"] == hex(pose)
     assert syms["anim/FootResult"]["rva"] == START[build] + 0x3f4
     assert syms["anim/FootRay"]["rva"] == START[build] + 0x4c0
     b = img.img
