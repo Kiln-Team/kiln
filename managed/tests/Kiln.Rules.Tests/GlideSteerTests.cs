@@ -291,7 +291,7 @@ public sealed unsafe class GlideSteerTests
             var p = Peer(id);
             typeof(NetPeer).GetProperty(nameof(NetPeer.Player))!.SetValue(p, _player);
             ((Dictionary<string, string>)typeof(NetPeer).GetField("Declared", InstancePrivate)!.GetValue(p)!)[ChannelName] = RulesNet.ChannelVersion;
-            NetEngineType.GetMethod("RemapServerChannels", StaticPrivate)!.Invoke(null, [p, true]);
+            NetEngineType.GetMethod("RemapServerChannels", StaticPrivate)!.Invoke(null, [p]);
             Assert.True(p.HasChannel(ChannelName));
             _snapshot.SetValue(null, new[] { p });
             _peers.Add(p);

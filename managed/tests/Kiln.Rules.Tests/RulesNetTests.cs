@@ -21,7 +21,7 @@ public sealed class RulesNetTests
         return p;
     }
 
-    private static void Remap(string method, NetPeer peer) => Engine.GetMethod(method, StaticPrivate)!.Invoke(null, method == "RemapServerChannels" ? [peer, true] : [peer]);
+    private static void Remap(string method, NetPeer peer) => Engine.GetMethod(method, StaticPrivate)!.Invoke(null, [peer]);
 
     [Fact]
     public void FlightRequiresAnAcknowledgedLiveConnectionAndCannotCarryAcrossReusedPeerIds()
