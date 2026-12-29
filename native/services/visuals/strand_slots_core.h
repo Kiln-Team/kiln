@@ -884,6 +884,9 @@ public:
             pe.wanted_revision = wp.route.set_revision;
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
+            // Consume even when hidden or refused. Identical player joints do not prove that
+            // clips, turns and their sample time still match on a later visit.
+            const bool prepared_this_visit = std::exchange(pe.prepared.valid, false);
 
             // If the set file reloaded (new revision), retire the old pose (never releasing while companions remain bound).
             if (pe.file && pe.pose_handle != 0 && pe.file_revision != wp.route.set_revision) {
@@ -931,7 +934,7 @@ public:
 
             // Corroborate Stage 1's prepared input against base_102, or build directly when Stage 1 was skipped / body changed.
             const bool prepared_matches =
-                pe.prepared.valid && pe.prepared.session == session_ && pe.prepared.scene == scene_ &&
+                prepared_this_visit && pe.prepared.session == session_ && pe.prepared.scene == scene_ &&
                 pe.prepared.base_pose == ei.base_pose && pe.prepared.set_revision == wp.route.set_revision &&
                 pe.prepared.female == wp.female && pe.prepared.full.size() == total_joints &&
                 std::memcmp(pe.prepared.finished_102, base_102, sizeof(base_102)) == 0;

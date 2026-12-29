@@ -213,15 +213,12 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         g_table.begin_step(p.game, p.slice->step, p.session, reinterpret_cast<uintptr_t>(p.game.scene));
     }
     const bool has_legacy = g_table.has(entity);
-    const bool has_strand = g_strand_hooks.needs_pose_prepare && g_strand_hooks.needs_pose_prepare(entity);
+    const bool has_strand = p.walk != Walk::Others && g_strand_hooks.needs_pose_prepare &&
+                            g_strand_hooks.needs_pose_prepare(entity);
     if (!has_legacy && !has_strand) return 0;
     if (has_strand && g_strand_hooks.prepare_entity) {
         p.game.component = reinterpret_cast<uintptr_t>(slot(KILN_GAME_LIST_WRITE, g_component_slot));
-        const uint32_t base_pose = p.game.normal_pose();
-        Joint finished[kGameJoints]{};
-        const uint32_t n = p.game.joints(finished, kGameJoints);
-        g_strand_hooks.prepare_entity(p.game.scene, p.session, entity, base_pose, finished, n == kGameJoints, kbr::clock_ms());
-        if (g_fault.load(std::memory_order_acquire)) return 1;
+        g_strand_hooks.prepare_entity(p.game.scene, p.session, entity, p.game.normal_pose(), kbr::clock_ms());
     }
     if (!has_legacy) return 0;
     g_table.seen(entity, p.slice->step);
@@ -292,7 +289,8 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     }
     (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
     if (g_fault.load(std::memory_order_acquire)) return post_sync();
-    if (pass.game.scene && g_strand_hooks.flush_retiring) g_strand_hooks.flush_retiring(pass.game.scene, pass.session);
+    if (strands_want && pass.game.scene && g_strand_hooks.flush_retiring)
+        g_strand_hooks.flush_retiring(pass.game.scene, pass.session);
     say_what_is_left_out(pass);
 }
 

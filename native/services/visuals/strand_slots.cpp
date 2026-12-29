@@ -773,11 +773,10 @@ bool hook_pose_stage_wanted() {
 }
 
 bool hook_needs_pose_prepare(uint32_t entity) {
-    return g_enabled.load(std::memory_order_acquire) && g_runtime.needs_pose_prepare(entity);
+    return hook_pose_stage_wanted() && g_runtime.needs_pose_prepare(entity);
 }
 
-void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose, const kop::Joint* finished_102,
-                         bool has_finished, int64_t now_ms) {
+void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose, int64_t now_ms) {
     if (!g_enabled.load(std::memory_order_acquire) || !scene || !session) return;
     LivePoseGame game{scene};
     std::vector<LogMessage> logs;
@@ -787,8 +786,18 @@ void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_
             g_runtime.world_gone();
             return;
         }
-        g_runtime.prepare_pose_entity(game, session, reinterpret_cast<uintptr_t>(scene), entity, base_pose, finished_102,
-                                      has_finished, now_ms, &logs);
+        // The program just submitted the finished joints. Read those through the strand guard.
+        // Re-entering the legacy Graph calls here would trip the shared own_bones fault latch.
+        kop::Joint finished[kop::kGameJoints];
+        LiveEquipGame reader{scene};
+        const bool ready = reader.read_pose_locals(base_pose, finished, kop::kGameJoints);
+        if (reader.faulted()) {
+            game.fault = reader.fault;
+            game.fault_name = reader.fault_name;
+        } else {
+            g_runtime.prepare_pose_entity(game, session, reinterpret_cast<uintptr_t>(scene), entity, base_pose, finished,
+                                          ready, now_ms, &logs);
+        }
     }
     emit_logs(logs);
     if (game.faulted()) {
@@ -814,7 +823,7 @@ void hook_flush_retiring(void* scene, uint64_t session) {
 }
 
 bool hook_own_poses(uint32_t entity, kop::OwnPoseRef* out, uint32_t capacity, uint32_t* count) {
-    if (!g_enabled.load(std::memory_order_acquire)) {
+    if (!hook_pose_stage_wanted()) {
         if (count) *count = 0;
         return false;
     }
@@ -822,7 +831,7 @@ bool hook_own_poses(uint32_t entity, kop::OwnPoseRef* out, uint32_t capacity, ui
 }
 
 bool hook_drawn(uint32_t entity, uint32_t set, uint32_t joint, KilnOwnBonesDrawn* out) {
-    if (!g_enabled.load(std::memory_order_acquire)) return false;
+    if (!hook_pose_stage_wanted()) return false;
     uint16_t parents[kop::kGameJoints]{};
     if (!kop::copy_player_parents(parents)) return false;
     return g_runtime.drawn(entity, set, joint, parents, out);

@@ -36,8 +36,7 @@ struct StrandHooks {
     void (*on_retire)(KilnOwner owner) = nullptr;
     bool (*pose_stage_wanted)() = nullptr;
     bool (*needs_pose_prepare)(uint32_t entity) = nullptr;
-    void (*prepare_entity)(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose,
-                           const Joint* finished_102, bool has_finished, int64_t now_ms) = nullptr;
+    void (*prepare_entity)(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose, int64_t now_ms) = nullptr;
     void (*flush_retiring)(void* scene, uint64_t session) = nullptr;
     bool (*own_poses)(uint32_t entity, OwnPoseRef* out, uint32_t capacity, uint32_t* count) = nullptr;
     bool (*drawn)(uint32_t entity, uint32_t set, uint32_t joint, KilnOwnBonesDrawn* out) = nullptr;
