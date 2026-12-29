@@ -180,7 +180,8 @@ alignas(16) uint8_t g_scroll_params[kScrollParamsRoom]{};
 alignas(16) uint8_t g_scroll_bar[kScrollBarRoom]{};
 float g_scroll_offset = 0.0f;
 uint32_t g_scroll_mode = KILN_CHAR_EDITOR_MODE_NONE;
-uint8_t g_scroll_tab_type = 0;
+KilnOwner g_scroll_owner = 0;
+uint64_t g_scroll_tab = 0;
 
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
 // Refuse a different reflected style size. Preserve the font and language of the current bundle.
@@ -619,8 +620,18 @@ public:
 
     bool faulted() const noexcept { return faulted_; }
 
-    uintptr_t begin_scroll() override {
-        if (faulted_ || !g_l.has_scroll || scroll_open_) return 0;
+    uintptr_t begin_scroll(KilnOwner owner, uint64_t tab) override {
+        if (faulted_ || scroll_open_) return 0;
+        if (!g_l.has_scroll) {
+            plain("scroll layout unavailable");
+            return 0;
+        }
+        // A slot can change hands or show multiple tabs under More. Bind the offset to the actual page.
+        if (owner != g_scroll_owner || tab != g_scroll_tab) {
+            g_scroll_offset = 0;
+            g_scroll_owner = owner;
+            g_scroll_tab = tab;
+        }
         uintptr_t app = 0, cfg = 0;
         if (!rd(g_l.ui_app, app) || !app || !rd(app + static_cast<uintptr_t>(g_l.ui_config), cfg) || !cfg) return 0;
         std::memset(g_scroll_params, 0, sizeof(g_scroll_params));
@@ -638,11 +649,7 @@ public:
         scroll_open_ = true;
         void* outer = nullptr;
         std::memcpy(&outer, g_scroll_layout + g_l.scroll.frame_node, sizeof(outer));
-        if (outer) {
-            uint16_t align = 0x0102u;  // horizontal Center, vertical Top (matching CustomizationOptionGrid)
-            gf::ui::nodeAlign::call(api_, g_owner, outer, &align);
-            gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
-        }
+        if (outer) gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
         const auto sp = gf::ui::scrollLayoutSpeed::call(api_, g_owner, g_scroll_layout);
         if (sp.ok()) gf::ui::scrollLayoutSetSpeed::call(api_, g_owner, g_scroll_layout, sp.value);
         return 1u;
@@ -660,7 +667,14 @@ public:
         std::memset(f, 0, sizeof(FrameSlot));
         if (!gf::ui::vstack::call(api_, g_owner, f, spacing).ok()) return mark_fault(), 0;
         void* node = read_node(f);
-        if (node) gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        if (node) {
+            // UiNodeAlign sets this node's alignment. The game's grid sets its parent's child alignment.
+            if (scroll_open_ && !top_) {
+                const uint16_t align = 0x0102u;
+                gf::ui::nodeAlign::call(api_, g_owner, node, &align);
+            }
+            gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        }
         return ++top_;
     }
 
@@ -1132,7 +1146,7 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.view_out = ev.viewOut;
     t_page.draft = ev.draft;
     t_page.reset = ev.reset;
-    if (ev.reset || t_page.mode != g_scroll_mode) {
+    if (ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
     }
@@ -1390,6 +1404,7 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
         return;
     }
     if (tab_type < kVanillaTabCount) {
+        g_scroll_owner = 0;
         uint64_t before = 0;
         if (tab_type != 0 || !g_tiles || !g_tiles->on || !g_tiles->page.index(before)) {
             ev.call_original();
@@ -1414,11 +1429,6 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
     }
 
     // Custom Kiln tab (type >= 10): draw rows with the game's own native UI primitives.
-    if (tab_type != g_scroll_tab_type || t_page.mode != g_scroll_mode) {
-        g_scroll_offset = 0.0f;
-        g_scroll_tab_type = tab_type;
-        g_scroll_mode = t_page.mode;
-    }
     GameUiOps ops(gf_api());
     g_core.render_slot(t_page.mode, tab_type, ops);
     if (ops.faulted()) disable_native_tabs("a native UI widget call faulted while rendering a custom tab");

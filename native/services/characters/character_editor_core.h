@@ -218,7 +218,7 @@ struct EditorArt {
 struct UiOps {
     virtual ~UiOps() = default;
     // Optional scrolling wrapper around the tab body (returns 0 if unavailable; paired with end_scroll).
-    virtual uintptr_t begin_scroll() { return 0; }
+    virtual uintptr_t begin_scroll(KilnOwner, uint64_t) { return 0; }
     virtual void end_scroll(uintptr_t handle) { (void)handle; }
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;

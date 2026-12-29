@@ -90,7 +90,11 @@ struct FakeUi final : UiOps {
     int scroll_begins = 0;
     int scroll_ends = 0;
 
-    uintptr_t begin_scroll() override {
+    KilnOwner scroll_owner = 0;
+    uint64_t scroll_tab = 0;
+    uintptr_t begin_scroll(KilnOwner owner, uint64_t tab) override {
+        scroll_owner = owner;
+        scroll_tab = tab;
         if (!scroll_enabled) return 0;
         assert(!scroll_open);
         scroll_open = true;
@@ -248,6 +252,7 @@ void test_tab_bar_and_overflow_paging() {
 
     FakeUi ui2;
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, ui2));
+    assert(ui.scroll_owner == 101 && ui.scroll_tab == 6 && ui2.scroll_tab == 7);
     assert(ui2.open_frames.empty());
     bool saw_tab6 = false;
     for (const auto& txt : ui2.texts)

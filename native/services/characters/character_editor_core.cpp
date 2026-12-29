@@ -1396,17 +1396,18 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     std::vector<KilnCharEditorEvent> generated;
     uint32_t new_overflow_sel = overflow_sel;
 
-    ScrollGuard scroll(ops, ops.begin_scroll());
+    if (drawn.empty()) return true;
+    if (pager && new_overflow_sel >= drawn.size()) new_overflow_sel = 0;
+    const auto& page = drawn[pager ? new_overflow_sel : 0];
+    ScrollGuard scroll(ops, ops.begin_scroll(page.owner, page.tab_id));
     FrameGuard root(ops, ops.begin_vstack(10.0f));
     if (!root.h) return true;
 
     if (!pager) {
-        if (drawn.empty()) return true;
         render_tab_body(drawn[0], mode, ops, generated);
     } else {
         // Slot 15 overflow pager: render tab selector pills for visible[5..] then the selected tab's body.
         const size_t extra_count = drawn.size();
-        if (new_overflow_sel >= extra_count) new_overflow_sel = 0;
         {
             const uint32_t cols = static_cast<uint32_t>(std::min<size_t>(extra_count, 4u));
             FrameGuard bar(ops, ops.begin_grid(cols, 6.0f, 6.0f));
