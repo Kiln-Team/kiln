@@ -154,10 +154,17 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 - `While { get; init; } -> PlayerStateRef?` — When Kiln plays it by itself: `"always"`, or a player state or action as `PlayerStateRef` reads it...
 
 ## BoneSetBlock `1.0.0` — Bones of a mod's own on the player's skeleton, read from one glTF file made from `kiln skeleton player`: all 102 of the player's bones, and the mod's own hanging...
+- `Female { get; init; } -> BoneSetFemaleBlock?` — Optional per-body overrides for the female body on a set with `BoneSetBlock.Strands`: a female resting pose file, a...
 - `Model { get; init; } -> string` — The glTF or GLB file in the mod's folder whose armature has the player's bones and the mod's.
 - `Name { get; init; } -> string?` — The set's name as players read it.
+- `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only...
+- `Strands { get; init; } -> IReadOnlyList<StrandBlock>` — Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8).
 - `Swing { get; init; } -> IReadOnlyList<ModelChainBlock>` — Lines of own bones the game swings by itself (tail, cloth tassel, braid).
 - `Was { get; init; } -> string?` — The name this block had before a rename.
+
+## BoneSetFemaleBlock `1.0.0` — Per-body overrides for the female body on a `BoneSetBlock` with `BoneSetBlock.Strands`.
+- `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
+- `Strands { get; init; } -> IReadOnlyList<StrandBlock>?` — Optional strand list for the female body (1 to 76 strands over the same own bones).
 
 ## CarryStyle `0.2.74` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
 - `static readonly Bow -> CarryStyle` — A bow.
@@ -396,3 +403,32 @@ enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, 
 - `static implicit operator HitsRef(OnHitBlock block) -> HitsRef` — An on-hit block written in place.
 - `static implicit operator HitsRef(string name) -> HitsRef` — An on-hit block by name.
 - `Part { get; } -> PartRef<OnHitBlock>?` — The on-hit block this names, when it is not a plain list.
+
+## ItemBlock — Anything else that goes in a bag: a material, a potion, food, an arrow, a tool.
+- `Ammo { get; init; } -> AmmoBlock?` — What an arrow adds to the bow.
+- `CanEat { get; init; } -> EatRule?` — When it can be used.
+- `Comfort { get; init; } -> int?` — The comfort a placed one gives.
+- `Description { get; init; } -> string?` — The item's description in its tooltip.
+- `Feeds { get; init; } -> StatusRef?` — The status eating it gives, in the game's food slots.
+- `Flow { get; init; } -> double?` — How fast a water container fills and pours, as a multiple of the game's own: at a lake, at a well or a barrel, and...
+- `Fuel { get; init; } -> double?` — Seconds it burns in a fire.
+- `Heals { get; init; } -> int?` — Health using it gives at once; the tooltip's number.
+- `Holds { get; init; } -> int?` — A `ItemKind.WateringCan`'s or `ItemKind.WaterPouch`'s capacity, in charges as the game counts them: the game's...
+- `Identity { get; init; } -> BlockIdentity?` `0.2.14` — A fixed GUID (and so game id) in place of the one Kiln derives from the mod and the name...
+- `Kind { get; init; } -> ItemKind?` — Null: a `ItemBlock.Tool` makes a tool, `ItemBlock.Ammo` an arrow, `ItemBlock.Feeds` food, `ItemBlock.Heals` or...
+- `LargeHolds { get; init; } -> bool` `0.2.17` — Lets `ItemBlock.Holds` go past 1,023, up to 65,535 charges.
+- `Level { get; init; } -> int?` — The tooltip's level, for what has one.
+- `Loot { get; init; } -> LootBlock?` — Where else it can be found.
+- `Name { get; init; } -> string` — The item's name, as players read it in its tooltip.
+- `OnEat { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to whoever used it, once the item has really gone.
+- `OnUse { get; init; } -> IReadOnlyList<EffectRef>?` — What using it does, to whoever uses it.
+- `Rarity { get; init; } -> Rarity?` — Its rarity.
+- `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
+- `Source { get; init; } -> string?` — Where to get it, in the tooltip.
+- `Stack { get; init; } -> int?` — How many fit in a stack.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` — Texts per language: `["de"] = new ItemTexts { Name = "..." }`.
+- `Tool { get; init; } -> ToolBlock?` — What a tool does.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `VanillaLook { get; init; } -> string?` `0.2.17` — The game item players without this mod see in its place (a vanilla client, a Kiln client without this mod's...
+- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like.
+- `Was { get; init; } -> string?` — The name this block had before a rename.

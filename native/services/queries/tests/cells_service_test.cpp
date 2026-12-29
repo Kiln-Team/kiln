@@ -44,7 +44,7 @@ struct FakeWorld {
     int reads = 0;
 } server_world, client_world;
 float base_size = 0.5f;
-bool far_side_unloaded = false, reader_broken = false;
+bool far_side_unloaded = false, reader_broken = false, collider_ready = false;
 int heard_faults = 0;
 
 bool fake_read(const kq::ReadRequest* r, void* wrapper) {
@@ -135,6 +135,10 @@ void start_service() {
         return kind == KILN_WORLD_CLIENT && have_client ? 0x800000 : 0;
     };
     api.singleton = [](uintptr_t world, KilnStr n) -> uintptr_t {
+        if (std::string_view(n.ptr, n.len) == "ecs::ColliderSystem") {
+            CHECK(world == 0x800000);
+            return collider_ready ? 0x900000 : 0;
+        }
         CHECK(std::string_view(n.ptr, n.len) == "ecs::VoxelGrid");
         return reinterpret_cast<uintptr_t>(world == 0x700000 ? server_world.grid : client_world.grid);
     };
@@ -235,6 +239,16 @@ int main() {
     g = ground(ground_request(KILN_WORLD_CLIENT, 10, 9, 10));
     CHECK(g.ok == 0 && text(g.reason) == "WorldNotReady");
     client_step();
+    KilnQueryRayRequest segment{sizeof(KilnQueryRayRequest), 0, {10, 9, 10}, {40, 9, 10}};
+    uintptr_t system = 0;
+    CHECK(text(kq::client_ray_tiles(0x800000, client_session, segment, &system)) == "WorldNotReady");
+    collider_ready = true;
+    client_step();
+    CHECK(!kq::client_ray_tiles(0x800000, client_session, segment, &system).len && system == 0x900000);
+    CHECK(text(kq::client_ray_tiles(0x800000, client_session + 1, segment, &system)) == "WorldNotReady");
+    far_side_unloaded = true;
+    CHECK(text(kq::client_ray_tiles(0x800000, client_session, segment, &system)) == "NotLoaded");
+    far_side_unloaded = false;
     on_tick = false;  // the client world from any thread
     g = ground(ground_request(KILN_WORLD_CLIENT, 10, 9, 10));
     CHECK(g.ok == 1 && g.found == 1 && std::fabs(g.y - 8.0) < 1e-6);

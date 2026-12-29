@@ -356,11 +356,40 @@ def _feet(feet, name, states, where):
     """An animation's "feet" as its graphs' steps have it: `off` with the graph's state names (the block's "fall" is the state Fall), and one solver
     name for the block's graph and its bodies'. The words and numbers are checked here; the joints are checked against the skeleton by the cook."""
     if not isinstance(feet, dict) or "solver" in feet:
-        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" if wanted")
+        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" and optional foot lead")
+    # Kiln reads the lead from the block at load. Keep the recipe and all cooked bytes independent of tuning.
+    feet = dict(feet)
+    mode = feet.pop("mode", "game")
+    if mode not in ("game", "planned"):
+        raise BlocksError(f"{where}, feet.mode: expected game or planned")
+    # The rig-specific plan is validated by Kiln.Blocks against the existing graph sidecar.
+    plans = feet.pop("plans", None)
+    if plans is not None and not isinstance(plans, dict):
+        raise BlocksError(f"{where}, feet.plans: expected a map from foot joint to leg plan")
+    seconds = feet.pop("leadSeconds", 0)
+    overrides = feet.pop("leadSecondsByFoot", {})
+    body = feet.pop("leadFromBody", False)
+    if mode == "planned":
+        seconds, overrides, body = 0, {}, False
+    if not isinstance(body, bool):
+        raise BlocksError(f"{where}, feet.leadFromBody: expected true or false")
+    if not isinstance(overrides, dict):
+        raise BlocksError(f"{where}, feet.leadSecondsByFoot: expected a map from foot joint to seconds")
+
+    def check_time(x, key):
+        if type(x) not in (int, float) or not 0 <= x <= 0.6:
+            raise BlocksError(f"{where}, feet.{key}: expected 0 to 0.6 seconds")
+
+    check_time(seconds, "leadSeconds")
     try:
         F.read(feet)
     except F.FeetError as e:
         raise BlocksError(f"{where}, {e}") from e
+    ends = {leg[-1] for leg in feet["legs"]}
+    for joint, value in overrides.items():
+        if joint not in ends:
+            raise BlocksError(f"{where}, feet.leadSecondsByFoot[{joint}]: use the last joint of a chain in legs")
+        check_time(value, f"leadSecondsByFoot[{joint}]")
     fields = dict(ENGINE_FIELDS, stagger="Stagger")
     out = dict(feet, solver=name)
     if "off" in feet:

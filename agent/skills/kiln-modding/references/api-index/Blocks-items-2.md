@@ -1,34 +1,5 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
-## ItemBlock — Anything else that goes in a bag: a material, a potion, food, an arrow, a tool.
-- `Ammo { get; init; } -> AmmoBlock?` — What an arrow adds to the bow.
-- `CanEat { get; init; } -> EatRule?` — When it can be used.
-- `Comfort { get; init; } -> int?` — The comfort a placed one gives.
-- `Description { get; init; } -> string?` — The item's description in its tooltip.
-- `Feeds { get; init; } -> StatusRef?` — The status eating it gives, in the game's food slots.
-- `Flow { get; init; } -> double?` — How fast a water container fills and pours, as a multiple of the game's own: at a lake, at a well or a barrel, and...
-- `Fuel { get; init; } -> double?` — Seconds it burns in a fire.
-- `Heals { get; init; } -> int?` — Health using it gives at once; the tooltip's number.
-- `Holds { get; init; } -> int?` — A `ItemKind.WateringCan`'s or `ItemKind.WaterPouch`'s capacity, in charges as the game counts them: the game's...
-- `Identity { get; init; } -> BlockIdentity?` `0.2.14` — A fixed GUID (and so game id) in place of the one Kiln derives from the mod and the name...
-- `Kind { get; init; } -> ItemKind?` — Null: a `ItemBlock.Tool` makes a tool, `ItemBlock.Ammo` an arrow, `ItemBlock.Feeds` food, `ItemBlock.Heals` or...
-- `LargeHolds { get; init; } -> bool` `0.2.17` — Lets `ItemBlock.Holds` go past 1,023, up to 65,535 charges.
-- `Level { get; init; } -> int?` — The tooltip's level, for what has one.
-- `Loot { get; init; } -> LootBlock?` — Where else it can be found.
-- `Name { get; init; } -> string` — The item's name, as players read it in its tooltip.
-- `OnEat { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to whoever used it, once the item has really gone.
-- `OnUse { get; init; } -> IReadOnlyList<EffectRef>?` — What using it does, to whoever uses it.
-- `Rarity { get; init; } -> Rarity?` — Its rarity.
-- `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
-- `Source { get; init; } -> string?` — Where to get it, in the tooltip.
-- `Stack { get; init; } -> int?` — How many fit in a stack.
-- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` — Texts per language: `["de"] = new ItemTexts { Name = "..." }`.
-- `Tool { get; init; } -> ToolBlock?` — What a tool does.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `VanillaLook { get; init; } -> string?` `0.2.17` — The game item players without this mod see in its place (a vanilla client, a Kiln client without this mod's...
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
-
 ## ItemConfigs `0.2.63` — Equipment bonuses in the same units as an item block, on a single stamped copy.
 Extension members (C# 14): call them on the receiver (`GearState.X`, `Items.X`), not on `ItemConfigs`.
 - `GearState.BonusOverride(EquipBonus bonus) -> double?` — The explicit choice in the bonus's units, or null for an inherited or unread value.
@@ -256,6 +227,36 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Stop(EntityId station, StopWhen when = StopWhen.Now) -> Task<StationResult>` `0.2.6` — Stops a station as its stop button does.
 - `const TimeLeftCapability = "stations.time_left" -> string` `0.2.56` — A cycle's time: `Stations.SetTimeLeft` (sigdb feature: the game's own end of a cycle, its pause and its resume on...
 - `static WorkshopName(uint workshop) -> string?` `0.2.7` — A workshop's name for players (since 0.2.0-dev.29.15): the name of the item that places its station ("Charcoal...
+
+## StrandBlock `1.0.0` — A strand of own bones driven by Kiln's own hair and strand solver (`BoneSetBlock.Strands`): runs from `StrandBlock.RootJoint` to `StrandBlock.TipJoint` along one...
+- `BendStiffness { get; init; } -> StrandCurve?` — Restoring angular frequency in rad/s, [0, 32] (warns below 2).
+- `Cohesion { get; init; } -> StrandCurve?` — Fraction blended toward nearby strands, [0, 1].
+- `Colliders { get; init; } -> StrandColliders?` — Collision mode: null (preset's body-shape choice), `StrandColliders.Body` (all body shapes), `StrandColliders.None`...
+- `Damping { get; init; } -> StrandCurve?` — Angular velocity decay in 1/s, [0, 30] (warns below 1).
+- `GravityScale { get; init; } -> StrandCurve?` — Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises.
+- `Inertia { get; init; } -> StrandCurve?` — Multiplier on acceleration response, [0, 10].
+- `Lag { get; init; } -> StrandCurve?` — Response gain, [0, 3].
+- `Preset { get; init; } -> string?` — Starting preset from `strand_presets.json` (`hair`, `sideLock`, `layeredHair`, `crownFront`, `crownBack`, `bob`...
+- `Radius { get; init; } -> StrandCurve?` — Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m).
+- `RootJoint { get; init; } -> string` — The first bone of the strand, as the glTF file names it.
+- `TipJoint { get; init; } -> string` — The last bone of the strand, below `StrandBlock.RootJoint` along one branch.
+- `Wind { get; init; } -> StrandCurve?` — Ambient wind multiplier, [0, 10].
+
+## StrandColliders `1.0.0` — What a strand collides against: all of Kiln's built-in body shapes (`StrandColliders.Body`), nothing (`StrandColliders.None`), or a custom list of spheres and...
+- `static Body { get; } -> StrandColliders` — All of Kiln's built-in body shapes (restores any shapes a preset leaves out).
+- `Custom { get; } -> IReadOnlyList<ClothColliderBlock>` — Custom spheres and capsules on any bone of the player or the bone set.
+- `static None { get; } -> StrandColliders` — No collision shapes.
+- `static Of(IReadOnlyList<ClothColliderBlock> colliders) -> StrandColliders` — A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the...
+- `static Of(params ClothColliderBlock[] colliders) -> StrandColliders` — A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the...
+- `UsesBody { get; } -> bool` — True when the strand explicitly requests all of Kiln's built-in body shapes.
+
+## StrandCurve `1.0.0` — A strand setting that may stay uniform along the lock or vary from root through middle to tip.
+- `StrandCurve(double Root, double Middle, double Tip)`
+- `StrandCurve(double all)` — A uniform curve with the same value at root, middle and tip.
+- `static implicit operator StrandCurve(double all) -> StrandCurve` — A single number expands to the same value at root, middle and tip.
+- `Middle { get; init; } -> double` — Value at the middle of the strand.
+- `Root { get; init; } -> double` — Value at the strand's root bone.
+- `Tip { get; init; } -> double` — Value at the strand's tip bone.
 
 ## ToolBlock — What a tool does: what it is for, and how well.
 - `BreaksInto { get; init; } -> ItemRef?` — What it becomes when its durability runs out, as the game's torch becomes a burnt one: a game item or an item of...

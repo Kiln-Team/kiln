@@ -30,8 +30,10 @@
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_caps.h"
+#include "services/kiln_content.h"
 #include "services/kiln_native_image.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_types.h"
 
 namespace kiln::chareditor {
 namespace {
@@ -40,6 +42,7 @@ namespace gf = kiln::gate::functions;
 
 constexpr const char* kCapRoot = "ui.character_editor";
 constexpr const char* kCapNative = "ui.character_editor.native";
+constexpr const char* kCapController = "ui.character_editor.controller";
 constexpr const char* kCapPreview = "ui.character_editor.preview";
 constexpr const char* kCapOpen = "ui.character_editor.open";
 constexpr const char* kCapPresets = "ui.character_editor.presets";
@@ -47,6 +50,10 @@ constexpr const char* kCapPresets = "ui.character_editor.presets";
 constexpr uintptr_t kMinUserAddr = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
 constexpr size_t kFrameBufCap = 0x80;        // kiln-game-value: sigdb ui/frame.lastByte (checked at ready: the frame must fit)
 constexpr size_t kTextBufCap = 0x180;        // kiln-game-value: sigdb ui/text.lastDword (checked at ready: the text object must fit)
+constexpr size_t kScrollLayoutRoom = 0x800;  // kiln-game-value: sigdb ui/scroll.layout_tail (checked to fit at init)
+constexpr size_t kScrollParamsRoom = 0x200;  // kiln-game-value: sigdb ui/params.tail (checked to fit at init)
+constexpr size_t kScrollBarRoom = 0x100;     // kiln-game-value: sigdb ui/list.bar_copy_tail (checked to fit at init)
+constexpr int64_t kScrollXmm = 16;           // kiln-game-value: not a game value: the bytes one movups stores (x86)
 constexpr size_t kSelectionRecordBytes = 0x30;  // kiln-game-value: sigdb preview/selection.stride (checked equal at ready)
 constexpr size_t kMaxSelectionSlots = 24;    // kiln-game-value: sigdb preview/selection.count (checked at ready: at most this many)
 
@@ -65,6 +72,7 @@ constexpr uint64_t kTabOptionsInlineCap = 64;  // kiln-game-value: sigdb ui/Buil
 static_assert(kTabOptionsInlineOff + kTabOptionsInlineCap * kTabOptionStride <= kTabColsOff, "inline options end before columns");
 
 // Layout offsets inside CustomizationTabBar's stack frame at ui/CustomizationTabBarIconTap (pinned by pattern in character-editor-ui.json)
+constexpr uintptr_t kTabBarSizeFromRbp = 0x4b0;  // kiln-game-value: sigdb ui/CustomizationTabBarSizeTap (movsd xmm6, [rbp+0x4b0])
 constexpr intptr_t kTabBarFrameFromRbp = -0x50;  // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (lea rcx, [rbp-0x50])
 constexpr intptr_t kTabBarIdxFromRsp = 0x60;     // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (entry.tab_index at [rsp+0x60])
 constexpr intptr_t kTileFrameFromRsp = 0x40;     // kiln-game-value: sigdb ui/CustomizationTilePictureTap (lea rcx, [rsp+0x40])
@@ -78,10 +86,44 @@ struct SmallArrayHeader {
     void* alloc;
 };
 
-struct UiColorTint {
-    uint32_t abgr;
-    float intensity;
+struct ScrollLayoutSpec {
+    size_t frame_node = 0;
+    size_t params_size = 0;
+    size_t global_focus = 0;
+    size_t hot_key_mask = 0;
+    uint8_t hot_keys = 0;
+    size_t scroll_bar = 0;
+    size_t bar_size = 0;
+    size_t bar_cfg_a = 0, bar_cfg_b = 0, bar_cfg_c = 0;
+    size_t cfg_a = 0, cfg_b = 0, cfg_c = 0;
+    size_t bar_flag_a = 0, bar_flag_b = 0;
+    size_t bar_size24[3] = {};
+    size_t bar_size20 = 0;
 };
+
+struct ControllerLayout {
+    int64_t open = 0, clock = 0, time = 0;
+    int64_t hint_count = 0, hint_stride = 0, hint_override = 0, next_tag = 0;
+};
+
+// The stock grid's descriptor, copied into the scroll navigator at begin. Only the game stores
+// the focused index. A non-null selection would make movement alone change the mod's selection.
+struct NavigationParams {
+    uint32_t kind = 6;                // search by rectangle, including across different grid widths
+    uint32_t restore = 0;
+    uint64_t initial = 0;
+    uint64_t* selection = nullptr;
+    uint64_t columns = 1;             // spatial mode's final group is the single Next stop
+    uint32_t clamp = 1, wrap = 0;
+    uint8_t enabled = 1, consume = 1, reserved[2]{};
+    uint32_t horizontal = 1, vertical = 2;
+    uint8_t inputs = 0x1b, repeat = 1, padding[2]{};
+    uint8_t sound[16]{};
+    uint8_t focus = 1, reset = 0, tail[6]{};
+    void* input_parent = nullptr;
+};
+static_assert(sizeof(NavigationParams) == 0x58 && offsetof(NavigationParams, columns) == 0x18 &&  // kiln-game-value: sigdb @ui/ScrollNavigation.copy, ui/CustomizationOptionGrid
+              offsetof(NavigationParams, inputs) == 0x34 && offsetof(NavigationParams, focus) == 0x48);
 
 struct Layout {
     // Native UI & text
@@ -93,11 +135,15 @@ struct Layout {
     int64_t desc_style = 0;
     int32_t desc_node = 0, desc_shown = 0, desc_align = 0, desc_wrap = 0;
     int32_t color_bits = 0, color_flags = 0, color_value = 0, color_flags2 = 0;
+    int64_t heading_mode = 0;
     bool has_fixed_height = false;
     bool has_text_recipe = false;
+    bool has_scroll = false;
+    ScrollLayoutSpec scroll{};
+    ControllerLayout controller{};
 
     // CustomizationPage / Barber
-    int64_t page_draft = 0, page_modified = 0, page_current_tab = 0, tab_stride = 0;
+    int64_t page_draft = 0, page_modified = 0, page_current_tab = 0, tab_stride = 0, grid_resync = 0;
     int64_t draft_shown = 0;
     int64_t camera_bundle = 0, cam_creation_head = 0, cam_barber_head = 0, cam_creation_eyes = 0, cam_barber_eyes = 0,
             cam_barber_body = 0;
@@ -123,6 +169,8 @@ struct HookSubs {
     gf::Subscription build_tabs_after;
     gf::Subscription tab_bar_override;
     gf::Subscription tab_bar_icon_tap;
+    gf::Subscription tab_bar_size;
+    gf::Subscription tab_bar_heading;
     gf::Subscription option_grid_override;
     gf::Subscription barber_page_before;
     gf::Subscription barber_page_after;
@@ -162,7 +210,22 @@ const KilnNativeImageApi* g_nimg = nullptr;
 KilnHandle g_img_pool = 0;
 uint32_t g_img_epoch = 0;
 
+// UI-thread scroll state & buffers for custom mod tabs (same pattern as menu_scroll.cpp)
+alignas(16) uint8_t g_scroll_layout[kScrollLayoutRoom]{};
+alignas(16) uint8_t g_scroll_params[kScrollParamsRoom]{};
+alignas(16) uint8_t g_scroll_bar[kScrollBarRoom]{};
+float g_scroll_offset = 0.0f;
+uint32_t g_scroll_mode = KILN_CHAR_EDITOR_MODE_NONE;
+KilnOwner g_scroll_owner = 0;
+uint64_t g_scroll_tab = 0;
+bool g_scroll_was_pad = false;
+std::atomic<bool> g_controller_ready{false};
+
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
+// Refuse a different reflected style size. Preserve the font and language of the current bundle.
+struct alignas(16) StyleCopy {
+    uint8_t bytes[88];  // kiln-game-value: kiln.types keen::UiCharacterStyle, its size is checked before each copy
+};
 struct PageTls {
     bool active = false;
     uint32_t mode = KILN_CHAR_EDITOR_MODE_NONE;
@@ -170,7 +233,6 @@ struct PageTls {
     void* view_out = nullptr;
     void* draft = nullptr;
     uint32_t prev_tab = 0;
-    uint8_t reset = 0;
     uint64_t reset_pick = 0;  // the barber's Reset ran before this frame
     // This frame's tab list as BuildCustomizationTabs left it (after Kiln's append): the page indexes it with its
     // current tab without a bounds check, so a stale Kiln index is moved back before the page reads it.
@@ -178,12 +240,21 @@ struct PageTls {
     uint64_t tab_count = kVanillaTabCount;
     bool in_barber = false;
     bool in_tab_bar = false;
+    bool pad_control = false;
+    bool is_opening_frame = false;
+    bool has_custom_layout = false;
+    bool has_bar_layout = false;
+    bool slot_lost_in_grid = false;
+    uint64_t page_after_bar = 0;
+    TabBarLayout bar_layout{};
+    std::vector<SlotAssignment> tab_slots;
     std::vector<TabBarEntryRaw> tab_bar_entries;
-    std::vector<std::string> tab_bar_labels;
+    std::vector<std::string> tab_bar_labels, prev_bar_labels;
     // Text handed to the game's UI (tab labels, row text) by pointer: kept for this page frame and the next, so a
     // string stays valid however many a tab draws and until the frame that used it has been rendered.
     std::deque<std::string> text_cur;
     std::deque<std::string> text_prev;
+    std::deque<StyleCopy> styles_cur, styles_prev;
 };
 thread_local PageTls t_page;
 
@@ -345,25 +416,40 @@ void release_pool_keys(const uint64_t* keys, size_t n) {
 }
 
 void pump_image_uploads() {
+    const uint64_t frame = g_ui_frame.load(std::memory_order_relaxed);
     uint32_t cur_epoch = 0;
     {
         std::lock_guard lk(g_img_mu);
         cur_epoch = g_img_epoch;
     }
-    if (!g_core.has_pending_image_uploads(cur_epoch)) return;  // every UI frame: no pool is made before an image is
+    if (!g_core.has_pending_image_uploads(cur_epoch, frame)) return;  // every UI frame: no pool is made before an image is
     const KilnNativeImageApi* nimg = ensure_image_pool();
-    if (!nimg || !nimg->supply) return;
     KilnHandle pool = 0;
     {
         std::lock_guard lk(g_img_mu);
         cur_epoch = g_img_epoch;
         pool = g_img_pool;
     }
-    const auto pending = g_core.take_pending_image_uploads(cur_epoch);
-    for (const auto& a : pending) {
-        uint32_t status = 0, why = 0;
-        nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8.data(), a.width * 4u, &status, &why);
-    }
+    g_core.pump_image_uploads(
+        cur_epoch, frame,
+        [nimg, pool](const ImageAsset& a, uint32_t* status, uint32_t* why) -> KilnResult {
+            if (!nimg || !nimg->supply || !pool) {
+                *status = kNativeImageSupplyDeferred;
+                *why = 4u;  // not ready
+                return KILN_OK;
+            }
+            const auto rc = nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8->data(), a.width * 4u, status, why);
+            // A mod can replace or release a picture while the unlocked batch is in flight. Its old key
+            // must not be resurrected by an upload which finished after the release.
+            if (rc == KILN_OK && *status == kNativeImageSupplyAccepted && nimg->release &&
+                g_core.lookup_image_pool_key(a.owner, a.key) != a.pool_key)
+                nimg->release(pool, a.pool_key);
+            return rc;
+        },
+        [](const ImageAsset& a, uint32_t why) {
+            logf(KILN_LOG_WARN, "character_editor: picture key %llu (%ux%u) could not be uploaded: %s",
+                 static_cast<unsigned long long>(a.key), a.width, a.height, native_image_refusal_reason(why));
+        });
 }
 
 uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, const void* widget) {
@@ -391,13 +477,24 @@ uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, co
     if (moved) {
         g_core.note_image_epoch_moved(use.epoch);
         pump_image_uploads();
+    } else if (use.state == KILN_NIMG_MISSING) {
+        // A single eviction or failed GPU upload does not change the pool epoch. Retry just this key.
+        g_core.defer_image_uploads(&pool_key, 1, g_ui_frame.load(std::memory_order_relaxed), false, use.epoch);
     }
     return use.state == KILN_NIMG_READY ? use.ui_id : 0u;
 }
 
 // ---- Fault handling ----
+void disable_controller(const char* why) {
+    if (!g_controller_ready.exchange(false)) return;
+    report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    logf(KILN_LOG_WARN, "character_editor: controller unavailable on mod tabs, mouse still active (%s)", why);
+}
+
 void disable_native_tabs(const char* why) {
     if (g_native_faulted.exchange(true)) return;
+    g_controller_ready.store(false);
+    report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, std::memory_order_relaxed);
     {
         std::lock_guard lk(g_reason_mu);
@@ -518,6 +615,127 @@ uintptr_t text_style_ptr() {
     return cfg + static_cast<uintptr_t>(g_l.desc_style);
 }
 
+bool style_scroll_params(uint8_t* params, uint8_t* bar, uintptr_t cfg, const ScrollLayoutSpec& L) {
+    if (!seh_read(bar + L.bar_cfg_a, cfg + L.cfg_a, 2u * static_cast<size_t>(kScrollXmm)) ||
+        !seh_read(bar + L.bar_cfg_b, cfg + L.cfg_b, 2u * static_cast<size_t>(kScrollXmm)) ||
+        !seh_read(bar + L.bar_cfg_c, cfg + L.cfg_c, sizeof(uint64_t)))
+        return false;
+    bar[L.bar_flag_a] = 1u;
+    bar[L.bar_flag_b] = 1u;
+    const float big = 24.0f, small = 20.0f;
+    for (size_t at : L.bar_size24) std::memcpy(bar + at, &big, sizeof(big));
+    std::memcpy(bar + L.bar_size20, &small, sizeof(small));
+    std::memcpy(params + L.scroll_bar, bar, L.bar_size);
+    params[L.global_focus] = 1u;
+    params[L.hot_key_mask] |= L.hot_keys;
+    return true;
+}
+
+// Offsets only. Follow reflected base classes just like game_art.cpp. A size match alone
+// is insufficient here because these fields go straight to native drawing functions.
+size_t bundle_offset(const KilnTypesApi& types, std::string_view path, std::string_view leaf, size_t bytes) {
+    const KilnType* type = types.type_by_name(ks("keen::FbUiBundle"));
+    KilnTypeInfo root{};
+    root.size = sizeof(root);
+    if (!type || types.type_info(type, &root) != KILN_OK) return 0;
+    size_t at = 0;
+    while (!path.empty()) {
+        const auto dot = path.find('.');
+        const auto name = path.substr(0, dot);
+        const KilnType* next = nullptr;
+        for (unsigned depth = 0; type && !next && depth < 16; ++depth) {
+            KilnTypeInfo info{};
+            info.size = sizeof(info);
+            if (types.type_info(type, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) return 0;
+            for (uint32_t i = 0; i < info.field_count; ++i) {
+                KilnTypeField f{};
+                if (types.type_field(type, i, &f) != KILN_OK || !f.name.ptr ||
+                    std::string_view(f.name.ptr, f.name.len) != name) continue;
+                if (f.offset >= root.type_size - at) return 0;
+                at += f.offset;
+                next = f.type;
+                break;
+            }
+            type = info.inner;
+        }
+        if (!next) return 0;
+        type = next;
+        if (dot == std::string_view::npos) break;
+        path.remove_prefix(dot + 1);
+    }
+    KilnTypeInfo info{};
+    info.size = sizeof(info);
+    if (types.type_info(type, &info) != KILN_OK || !info.qualified_name.ptr ||
+        std::string_view(info.qualified_name.ptr, info.qualified_name.len) != leaf ||
+        info.type_size != bytes || bytes > root.type_size - at) return 0;
+    return at;
+}
+
+struct ArtOffsets {
+    size_t corner, gold, tile, selected, shadow;
+    size_t panel, outline, pattern, arrow, dark, lit, pattern_colour;
+    size_t rail, knob;
+    size_t on, off, sound;
+    size_t regular, use_variant, bold, use_upper, upper, use_size, size, small;
+
+    explicit ArtOffsets(const KilnTypesApi& t)
+        : corner(bundle_offset(t, "menu.fancyBox.cornerSize", "keen::float32", sizeof(float))),
+          gold(bundle_offset(t, "menu.fancyBox.frameColor", "keen::UiColor", sizeof(UiTint))),
+          tile(bundle_offset(t, "menu.characterCreationOptionFrame", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          selected(bundle_offset(t, "menu.fancyBox.frameFullSimpleBold", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          shadow(bundle_offset(t, "primitives.boxInnerGlow", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          panel(bundle_offset(t, "menu.fancyBox.backgroundShapeFrameFullSimple", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          outline(bundle_offset(t, "menu.fancyBox.frameFullSimple", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          pattern(bundle_offset(t, "menu.fancyBox.backgroundPattern", "keen::UiTexture", 16)),
+          arrow(bundle_offset(t, "icons.genericIcons.arrowRight", "keen::UiTexture", 16)),
+          dark(bundle_offset(t, "menu.fancyBox.backgroundColorDark", "keen::UiColor", sizeof(UiTint))),
+          lit(bundle_offset(t, "menu.fancyBox.backgroundColor", "keen::UiColor", sizeof(UiTint))),
+          pattern_colour(bundle_offset(t, "menu.fancyBox.backgroundPatternColor", "keen::UiColor", sizeof(UiTint))),
+          rail(bundle_offset(t, "primitives.separatorLineHorizontalLeftHeavy", "keen::UiTexture", 16)),
+          knob(bundle_offset(t, "primitives.diamond", "keen::UiTexture", 16)),
+          on(bundle_offset(t, "locatags.menuStrings.settings.settingOn", "keen::UiLocaTagReference", 16)),
+          off(bundle_offset(t, "locatags.menuStrings.settings.settingOff", "keen::UiLocaTagReference", 16)),
+          sound(bundle_offset(t, "sounds.menu.settingWidgetToggle", "keen::SoundContainerReference", 16)),
+          regular(bundle_offset(t, "namedStyles.defaultStyle", "keen::UiCharacterStyle", sizeof(StyleCopy::bytes))),
+          use_variant(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.variant", "keen::bool", 1)),
+          bold(bundle_offset(t, "namedStyles.defaultStyle.bold", "keen::bool", 1)),
+          use_upper(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.uppercase", "keen::bool", 1)),
+          upper(bundle_offset(t, "namedStyles.defaultStyle.uppercase", "keen::bool", 1)),
+          use_size(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.size", "keen::bool", 1)),
+          size(bundle_offset(t, "namedStyles.defaultStyle.fontSize", "keen::float32", sizeof(float))),
+          small(bundle_offset(t, "fontSizes.small", "keen::float32", sizeof(float))) {}
+};
+
+const ArtOffsets* art_offsets() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* t = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
+    if (!t || t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(t->type_field) ||
+        !t->type_by_name || !t->type_info || !t->type_field) return nullptr;
+    static const ArtOffsets fields(*t);
+    return &fields;
+}
+
+template <typename T>
+T read_field(uintptr_t cfg, size_t offset) {
+    T v{};
+    return cfg && offset && rd(cfg + offset, v) ? v : T{};
+}
+
+struct BundleRef {
+    uint8_t bytes[16];
+    bool valid() const {
+        for (auto b : bytes) if (b) return true;
+        return false;
+    }
+};
+
+// UiTexture has only an image reference. Zero source and destination edges select one unstretched UV region.
+NineSlice simple_texture(uintptr_t cfg, size_t offset) {
+    NineSlice texture{};
+    if (!cfg || !offset || !rd(cfg + offset, texture.image)) return {};
+    return texture;
+}
+
 class GameUiOps final : public UiOps {
 public:
     explicit GameUiOps(const KilnGateFunctionsApi* api) : api_(api) {
@@ -527,13 +745,99 @@ public:
 
     bool faulted() const noexcept { return faulted_; }
 
+    uintptr_t begin_scroll(KilnOwner owner, uint64_t tab) override {
+        if (faulted_ || scroll_open_) return 0;
+        if (!g_l.has_scroll) {
+            plain("scroll layout unavailable");
+            return 0;
+        }
+        // A slot can change hands or show multiple tabs under More. Bind the offset to the actual page.
+        const bool changed = owner != g_scroll_owner || tab != g_scroll_tab;
+        if (changed) {
+            g_scroll_offset = 0;
+            g_scroll_owner = owner;
+            g_scroll_tab = tab;
+        }
+        uintptr_t app = 0, cfg = 0;
+        if (!rd(g_l.ui_app, app) || !app || !rd(app + static_cast<uintptr_t>(g_l.ui_config), cfg) || !cfg) return 0;
+        std::memset(g_scroll_params, 0, sizeof(g_scroll_params));
+        if (!gf::ui::scrollParamsInit::call(api_, g_owner, g_scroll_params).ok()) return 0;
+        std::memset(g_scroll_bar, 0, sizeof(g_scroll_bar));
+        if (!gf::ui::scrollbarParamsInit::call(api_, g_owner, g_scroll_bar).ok()) return 0;
+        if (!style_scroll_params(g_scroll_params, g_scroll_bar, cfg, g_l.scroll)) return 0;
+        std::memset(g_scroll_layout, 0, sizeof(g_scroll_layout));
+        if (!gf::ui::scrollLayoutBegin::call(api_, g_owner, g_scroll_layout, static_cast<uint8_t>(1u),
+                                             &g_scroll_offset, nullptr, g_scroll_params)
+                 .ok()) {
+            mark_fault();
+            return 0;
+        }
+        scroll_open_ = true;
+        void* outer = nullptr;
+        std::memcpy(&outer, g_scroll_layout + g_l.scroll.frame_node, sizeof(outer));
+        if (outer) gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
+        if (g_controller_ready.load(std::memory_order_relaxed))
+            begin_navigation(reinterpret_cast<void*>(app), changed || !g_scroll_was_pad);
+        g_scroll_was_pad = gamepad_active();
+        const auto sp = gf::ui::scrollLayoutSpeed::call(api_, g_owner, g_scroll_layout);
+        if (sp.ok()) gf::ui::scrollLayoutSetSpeed::call(api_, g_owner, g_scroll_layout, sp.value);
+        return 1u;
+    }
+
+    void end_scroll(uintptr_t handle) override {
+        if (handle == 0 || !scroll_open_) return;
+        scroll_open_ = false;
+        pad_app_ = nullptr;
+        if (!gf::ui::scrollLayoutEnd::call(api_, g_owner, g_scroll_layout).ok()) faulted_ = true;
+    }
+
+    bool gamepad_active() const override { return pad_app_ != nullptr; }
+
+    float register_node(uintptr_t h) override {
+        if (!pad_app_ || faulted_ || !h || h > top_) return 0;
+        auto* frame = frames_[h - 1].bytes;
+        auto* node = read_node(frame);
+        if (!node) return 0;
+        // Register before any visibility or art tests. Registration takes a node, focus/actions take the frame.
+        if (!gf::ui::registerNavigationNode::call(api_, g_owner, pad_app_, node).ok()) {
+            pad_fault("node registration failed");
+            return 0;
+        }
+        const auto focused = gf::ui::frameFocused::call(api_, g_owner, frame, uint8_t{1});
+        if (!focused.ok()) {
+            pad_fault("frame focus unavailable");
+            return 0;
+        }
+        return focused.value ? pad_glow_ : 0.0f;
+    }
+
+    bool take_action(uintptr_t h, uint8_t action) override {
+        if (!pad_app_ || faulted_ || !h || h > top_) return false;
+        // Settings uses repeat on the two horizontal directions, single press on accept.
+        const uint8_t repeat = action ? 1 : 0;
+        const auto result = gf::ui::frameAction::call(api_, g_owner, frames_[h - 1].bytes, action, uint8_t{1}, repeat);
+        if (!result.ok()) {
+            pad_fault("frame action unavailable");
+            return false;
+        }
+        t_page.pad_control = true;
+        return result.value != 0;
+    }
+
     uintptr_t begin_vstack(float spacing) override {
         if (faulted_ || top_ >= kMaxOpenFrames) return 0;
         uint8_t* f = frames_[top_].bytes;
         std::memset(f, 0, sizeof(FrameSlot));
         if (!gf::ui::vstack::call(api_, g_owner, f, spacing).ok()) return mark_fault(), 0;
         void* node = read_node(f);
-        if (node) gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        if (node) {
+            // UiNodeAlign sets this node's alignment. The game's grid sets its parent's child alignment.
+            if (scroll_open_ && !top_) {
+                const uint16_t align = 0x0102u;
+                gf::ui::nodeAlign::call(api_, g_owner, node, &align);
+            }
+            gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        }
         return ++top_;
     }
 
@@ -545,6 +849,15 @@ public:
         void* node = read_node(f);
         if (node) gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
         return ++top_;
+    }
+
+    uintptr_t begin_columns(uint32_t cols, float gap) override {
+        const auto h = begin_grid(cols, gap, 0);
+        if (h) {
+            if (auto* node = read_node(frames_[h - 1].bytes))
+                gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 1.0f));
+        }
+        return h;
     }
 
     uintptr_t begin_child(uint64_t id, float fixed_height, float pad_l, float pad_t, float pad_r, float pad_b) override {
@@ -568,6 +881,23 @@ public:
         return ++top_;
     }
 
+    uintptr_t begin_bottom_strip(uint64_t id, float height) override {
+        if (faulted_ || top_ >= kMaxOpenFrames) return 0;
+        uint8_t* f = frames_[top_].bytes;
+        std::memset(f, 0, sizeof(FrameSlot));
+        if (!gf::ui::childFrame::call(api_, g_owner, f, id).ok()) return mark_fault(), 0;
+        void* node = read_node(f);
+        if (node) {
+            uint16_t align = 0x0302u;  // horizontal Center, vertical End (flush along bottom edge)
+            gf::ui::nodeAlign::call(api_, g_owner, node, &align);
+            gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+            if (height > 0.0f && g_l.has_fixed_height) {
+                gf::ui::nodeFixedHeight::call(api_, g_owner, node, height);
+            }
+        }
+        return ++top_;
+    }
+
     void end_frame(uintptr_t handle) override {
         if (handle == 0 || handle > top_) return;
         uint8_t* f = frames_[handle - 1].bytes;
@@ -575,33 +905,151 @@ public:
         top_ = static_cast<size_t>(handle - 1);
     }
 
+    void plain(const char* reason) override {
+        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+        if (!logged.test_and_set(std::memory_order_relaxed))
+            logf(KILN_LOG_WARN, "character_editor: using a plain control (%s)", reason);
+    }
+
+    const EditorArt* art() override {
+        if (!art_read_) {
+            art_read_ = true;
+            const auto* a = offsets();
+            const uintptr_t cfg = config_;
+            if (a && gf::ui::drawNine::is_resolved(api_) && gf::ui::nodeRect::is_resolved(api_)) {
+                art_.corner = read_field<float>(cfg, a->corner);
+                art_.gold = read_field<UiTint>(cfg, a->gold);
+                art_.tile = read_field<NineSlice>(cfg, a->tile);
+                art_.selected = read_field<NineSlice>(cfg, a->selected);
+                art_.shadow = read_field<NineSlice>(cfg, a->shadow);
+                art_.panel = read_field<NineSlice>(cfg, a->panel);
+                art_.outline = read_field<NineSlice>(cfg, a->outline);
+                art_.pattern = simple_texture(cfg, a->pattern);
+                art_.arrow = simple_texture(cfg, a->arrow);
+                art_.rail = simple_texture(cfg, a->rail);
+                art_.knob = simple_texture(cfg, a->knob);
+                art_.dark = read_field<UiTint>(cfg, a->dark);
+                art_.lit = read_field<UiTint>(cfg, a->lit);
+                art_.pattern_colour = read_field<UiTint>(cfg, a->pattern_colour);
+            }
+        }
+        return art_.corner > 0 && art_.corner <= 256 ? &art_ : nullptr;
+    }
+
+    bool frame_rect(uintptr_t h, UiRect& rect) override {
+        if (faulted_ || !h || h > top_) return false;
+        void* node = read_node(frames_[h - 1].bytes);
+        if (!node) return false;
+        auto r = gf::ui::nodeRect::call(api_, g_owner, node);
+        if (!r.ok() || !r.value || !rd(reinterpret_cast<uintptr_t>(r.value), rect)) {
+            plain("UI layout unavailable");
+            return false;
+        }
+        // An empty first layout is normal. Never submit invalid geometry to the renderer.
+        return std::isfinite(rect.x) && std::isfinite(rect.y) && rect.w > 0 && rect.w <= 32768 &&
+               rect.h > 0 && rect.h <= 32768;
+    }
+
+    bool hovered(uintptr_t h) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        const auto result = gf::ui::frameHovered::call(api_, g_owner, frames_[h - 1].bytes, uint8_t{1});
+        if (!result.ok()) plain("hover unavailable");
+        return result.ok() && result.value != 0;
+    }
+
+    bool draw_nine(uintptr_t h, UiRect rect, const NineSlice& texture, float edge, UiTint tint) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes) || !texture.valid() ||
+            !tint.valid() || !(rect.w > 0 && rect.h > 0)) return false;
+        alignas(16) const float edges[] = {edge, edge, edge, edge};
+        alignas(16) const UiRect dst = rect;
+        alignas(16) const NineSlice src = texture;
+        uint64_t packed = 0;
+        std::memcpy(&packed, &tint, sizeof(packed));
+        return gf::ui::drawNine::call(api_, g_owner, frames_[h - 1].bytes, &dst, &src, edges, packed).ok();
+    }
+
     bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::fillRect::call(api_, g_owner, frames_[handle - 1].bytes, &tint).ok()) return mark_fault(), false;
         return true;
     }
 
     bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_ || ui_image_id == 0) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::drawImage::call(api_, g_owner, frames_[handle - 1].bytes, &ui_image_id, &tint).ok()) return mark_fault(), false;
         return true;
     }
 
     bool draw_text(std::string_view text, uint32_t abgr, bool small_text, bool centered) override {
-        return draw_text_at(text, abgr, small_text, centered ? 0x0202u : 0x0101u);
+        return draw_text_at(text, abgr, small_text, centered ? 0x0202u : 0x0101u, false);
     }
 
-    // align: across in the low byte, down in the high one; 1 start, 2 middle, 3 end.
-    bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) {
+    bool draw_text_fitted(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) override {
+        return draw_text_at(text, abgr, small_text, align, true);
+    }
+
+    bool row_text(std::string_view text, uint32_t abgr, bool small, uint16_t align, bool bold) override {
+        const auto style = row_style(bold, small);
+        if (!style) plain("default text style unavailable");
+        return draw_text_at(text, abgr, false, align, true, style);
+    }
+
+    std::string toggle_text(bool on) override {
+        const auto* a = offsets();
+        const auto tag = read_field<BundleRef>(config_, a ? (on ? a->on : a->off) : 0);
+        return localized(tag, UiOps::toggle_text(on));
+    }
+
+    std::string next_text() override {
+        offsets();
+        const auto tag = read_field<BundleRef>(config_, static_cast<size_t>(g_l.controller.next_tag));
+        return localized(tag, UiOps::next_text());
+    }
+
+    std::string localized(const BundleRef& tag, std::string fallback) {
+        if (tag.valid()) {
+            const auto* content = static_cast<const KilnContentApi*>(g_api->service(ks(KILN_CONTENT_SERVICE), 4));
+            if (content && content->header.size >= offsetof(KilnContentApi, text) + sizeof(content->text) && content->text) {
+                uint32_t id = 2166136261u;
+                for (uint8_t byte : tag.bytes) id = (id ^ byte) * 16777619u;
+                char text[kMaxTextLen + 1]{};
+                size_t len = 0;
+                if (content->text(id, text, sizeof(text), &len) == KILN_OK && len && len < sizeof(text))
+                    return std::string(text, len);
+            }
+        }
+        plain("localized control text unavailable");
+        return fallback;
+    }
+
+    void toggle_sound() override {
+        const auto* a = offsets();
+        alignas(16) const auto ref = read_field<BundleRef>(config_, a ? a->sound : 0);
+        if (!ref.valid() || !gf::ui::playSound::call(api_, g_owner, reinterpret_cast<void*>(app_), ref.bytes).ok())
+            plain("switch sound unavailable");
+    }
+
+    // Low byte horizontal, high byte vertical. Mode 3 clips without adding preferred width to a grid.
+    bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align, bool clip_fit = false,
+                      uintptr_t style = 0) {
         if (faulted_ || text.empty()) return false;
-        const uintptr_t style = text_style_ptr();
+        if (!g_l.has_text_recipe) {
+            plain("text layout unavailable");
+            return false;
+        }
+        // The bare size-override bit picks the text object's constructor value (12), not fontSizes.small.
+        // Use the reflected style for captions too, falling back to the normal description style.
+        if (!style && small_text) style = row_style(false, true);
+        if (!style) style = text_style_ptr();
         if (!style) return false;
         alignas(16) uint8_t obj[kTextBufCap]{};
         GameTextView tv{};
         tv.ptr = keep_ui_text(text, &tv.len, &tv.hash);
-        if (!gf::ui::nativeTextLine::call(api_, g_owner, obj, &tv, reinterpret_cast<const void*>(style), 1u).ok())
+        if (!gf::ui::nativeTextLine::call(api_, g_owner, obj, &tv, reinterpret_cast<const void*>(style),
+                                          native_text_line_mode(clip_fit))
+                 .ok())
             return mark_fault(), false;
         void* node = nullptr;
         std::memcpy(&node, obj + g_l.desc_node, sizeof(node));
@@ -609,7 +1057,7 @@ public:
         if (node) {
             gf::ui::nodeAlign::call(api_, g_owner, node, &align);
             std::memcpy(obj + g_l.desc_align, &align, 2);
-            obj[g_l.desc_wrap] = 1;
+            obj[g_l.desc_wrap] = native_text_wrap_flag(clip_fit);
             gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
         }
         uint16_t flags = 0;
@@ -617,25 +1065,36 @@ public:
         if (abgr != 0) {
             obj[g_l.color_bits] |= 1;
             flags |= 0x40;
-            UiColorTint tint{abgr, 1.0f};
+            UiTint tint{abgr, 1.0f};
             std::memcpy(obj + g_l.color_value, &tint, sizeof(tint));
             const uint16_t zero = 0;
             std::memcpy(obj + g_l.color_flags2, &zero, 2);
-        }
-        if (small_text) {
-            flags |= 8;
         }
         std::memcpy(obj + g_l.color_flags, &flags, 2);
         if (!gf::ui::nativeTextDraw::call(api_, g_owner, obj).ok()) return mark_fault(), false;
         return true;
     }
 
-    bool click_test(uintptr_t handle) override {
-        if (faulted_ || handle == 0 || handle > top_) return false;
-        uint32_t state = 0;
-        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), false;
-        return (state & 0xffu) == 1u;
+    bool pointer_x(uintptr_t h, float& x) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        float xy[2]{};
+        auto pos = gf::ui::frameMousePos::call(api_, g_owner, frames_[h - 1].bytes, xy);
+        if (!pos.ok() || pos.value != xy || !std::isfinite(xy[0])) {
+            plain("slider drag unavailable");
+            return false;
+        }
+        x = xy[0];
+        return true;
     }
+
+    uint8_t press_state(uintptr_t handle) override {
+        if (faulted_ || !handle || handle > top_) return 0;
+        uint32_t state = 0;
+        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), 0;
+        return static_cast<uint8_t>(state);
+    }
+
+    bool click_test(uintptr_t handle) override { return press_state(handle) == 1; }
 
     uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) override {
         if (faulted_ || handle == 0 || handle > top_) return 0;
@@ -643,6 +1102,68 @@ public:
     }
 
 private:
+    void pad_fault(const char* why) {
+        pad_app_ = nullptr;
+        disable_controller(why);
+    }
+
+    void begin_navigation(void* app, bool reset) {
+        const auto active = gf::ui::scrollGamepadActive::call(api_, g_owner, app);
+        if (!active.ok()) return disable_controller("input mode unavailable");
+        if (!active.value) return;
+        const auto& layout = g_l.controller;
+        if (g_scroll_layout[layout.open]) return disable_controller("scroll navigation already open");
+        alignas(16) NavigationParams params{};
+        params.reset = reset ? 1 : 0;
+        if (!gf::ui::scrollNavigation::call(api_, g_owner, g_scroll_layout, &params).ok() ||
+            !g_scroll_layout[layout.open]) return disable_controller("scroll navigation unavailable");
+        // ScrollLayoutEnd closes this scope and follows the focused rectangle, including on early returns.
+        pad_app_ = app;
+        uintptr_t clock = 0;
+        uint64_t time = 0;
+        if (rd(reinterpret_cast<uintptr_t>(app) + layout.clock, clock) && clock) rd(clock + layout.time, time);
+        pad_glow_ = focus_strength(time);
+    }
+
+    const ArtOffsets* offsets() {
+        if (!offsets_read_) {
+            offsets_read_ = true;
+            if (rd(g_l.ui_app, app_) && app_ && rd(app_ + g_l.ui_config, config_) && config_)
+                offsets_ = art_offsets();
+        }
+        return offsets_;
+    }
+
+    uintptr_t row_style(bool bold, bool small) {
+        // Never patch the shared defaultStyle or guess offsets into NativeTextLine.
+        auto& cached = styles_[(bold ? 1 : 0) + (small ? 2 : 0)];
+        if (cached) return cached;
+        const auto* a = offsets();
+        if (!a || !a->regular) return 0;
+        const auto fits = [&](size_t field, size_t bytes = 1) {
+            return field >= a->regular && field - a->regular <= sizeof(StyleCopy::bytes) - bytes;
+        };
+        if (!fits(a->use_variant) || !fits(a->bold) || !fits(a->use_upper) || !fits(a->upper)) return 0;
+        StyleCopy copy{};
+        if (!rd(config_ + a->regular, copy.bytes)) return 0;
+        copy.bytes[a->use_variant - a->regular] = 1;
+        copy.bytes[a->bold - a->regular] = bold ? 1 : 0;
+        copy.bytes[a->use_upper - a->regular] = 1;
+        copy.bytes[a->upper - a->regular] = 0;
+        if (small) {
+            const float size = read_field<float>(config_, a->small);
+            if (size > 0 && size <= 128 && fits(a->use_size) && fits(a->size, sizeof(size))) {
+                copy.bytes[a->use_size - a->regular] = 1;
+                std::memcpy(copy.bytes + (a->size - a->regular), &size, sizeof(size));
+            } else {
+                plain("small font unavailable");
+            }
+        }
+        t_page.styles_cur.push_back(copy);
+        cached = reinterpret_cast<uintptr_t>(t_page.styles_cur.back().bytes);
+        return cached;
+    }
+
     static constexpr size_t kMaxOpenFrames = 32;
     struct alignas(16) FrameSlot {
         uint8_t bytes[kFrameBufCap];
@@ -657,6 +1178,14 @@ private:
     const KilnGateFunctionsApi* api_;
     std::vector<FrameSlot> frames_;
     size_t top_ = 0;
+    const ArtOffsets* offsets_ = nullptr;
+    uintptr_t app_ = 0, config_ = 0, styles_[4]{};
+    bool offsets_read_ = false;
+    EditorArt art_{};
+    bool art_read_ = false;
+    bool scroll_open_ = false;
+    void* pad_app_ = nullptr;
+    float pad_glow_ = 0;
     bool faulted_ = false;
 };
 
@@ -737,17 +1266,22 @@ void hk_tile_picture(const gf::ui::customizationOptionGrid::tap_tilePicture::Eve
     const PresetTile* t = g_tiles->page.tile(ev.option);
     if (!t || !t->image_key) return;
     const void* widget = reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ev.stack) + kTileFrameFromRsp);
-    const uint32_t ui_id = resolve_native_image_for_widget(g_core.presets().owner(), t->image_key, widget);
-    if (ui_id != 0 && wr(reinterpret_cast<uintptr_t>(ev.imageIdPtr), ui_id)) g_tiles->pictured = ev.option + 1;
+    uint32_t ui_id = 0;
+    if (apply_preset_tile_picture(g_core.presets().owner(), t, &ui_id, [widget](KilnOwner owner, uint64_t key) {
+            return resolve_native_image_for_widget(owner, key, widget);
+        }) &&
+        wr(reinterpret_cast<uintptr_t>(ev.imageIdPtr), ui_id)) {
+        g_tiles->pictured = ev.option + 1;
+    }
 }
 
-// A tile without a picture of its own shows its base's: the name tells it apart.
+// A tile without a picture of its own shows its base's: the name tells it apart without widening the grid column.
 void hk_tile_end(const gf::ui::customizationOptionGrid::tap_tileEnd::Event& ev) {
     if (!g_tiles->in_grid || ev.tabType != 0) return;
     const PresetTile* t = g_tiles->page.tile(ev.option);
     if (!t || t->name.empty() || g_tiles->pictured == ev.option + 1) return;
     GameUiOps ops(gf_api());
-    ops.draw_text_at(t->name, 0xffffffffu, true, 0x0302u);
+    render_preset_tile_caption(t->name, false, ops);
     if (ops.faulted()) disable_presets("a native UI call faulted while writing a tile's name");
 }
 
@@ -813,19 +1347,35 @@ void hk_push_update_before(gf::ui::pushCustomizationUpdate::BeforeEvent& ev) {
 
 void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.active = true;
+    t_page.pad_control = false;
     t_page.mode = ev.mode ? KILN_CHAR_EDITOR_MODE_CREATOR : KILN_CHAR_EDITOR_MODE_BARBER;
     t_page.state = nullptr;
     t_page.view_out = ev.viewOut;
     t_page.draft = ev.draft;
-    t_page.reset = ev.reset;
+    const bool open = g_core.current_mode() == t_page.mode;
+    t_page.is_opening_frame = !open || g_core.take_opening_tab_pending(t_page.mode);
+    if (t_page.is_opening_frame || ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
+        g_scroll_offset = 0.0f;
+        g_scroll_mode = t_page.mode;
+        g_scroll_was_pad = false;
+    }
     t_page.tabs_data = 0;
     t_page.tab_count = kVanillaTabCount;
+    t_page.has_custom_layout = false;
+    t_page.has_bar_layout = false;
+    t_page.slot_lost_in_grid = false;
+    t_page.page_after_bar = 0;
+    t_page.bar_layout = TabBarLayout{};
+    t_page.tab_slots.clear();
+    t_page.prev_bar_labels.swap(t_page.tab_bar_labels);
+    t_page.tab_bar_labels.clear();
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
+    t_page.styles_prev.swap(t_page.styles_cur);
+    t_page.styles_cur.clear();
 
     // The barber's Reset: the draft is the setup it opened with again. The first frame of an opening asks for it too, and a
     // page just opened has no tiles yet: the character's own has to be known first.
-    const bool open = g_core.current_mode() == t_page.mode;
     const bool was_reset = ev.reset && open && t_page.mode == KILN_CHAR_EDITOR_MODE_BARBER;
     t_page.reset_pick = was_reset ? g_core.begin_pick(0) : 0;
     if (g_tiles) {
@@ -857,39 +1407,61 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     }
 }
 
+// The page gives action zero an explicit Next caption after the grid. When A belongs to a mod
+// control, use the binding's original localized confirm caption. Leave every other hint alone.
+void restore_accept_hint(uintptr_t hints) {
+    const auto& layout = g_l.controller;
+    uint8_t count = 0;
+    if (!hints || !rd(hints + layout.hint_count, count) || count > layout.hint_count / layout.hint_stride) return;
+    for (uint8_t i = 0; i < count; ++i) {
+        const auto entry = hints + i * layout.hint_stride;
+        uint8_t action = 0;
+        if (!rd(entry, action)) return;
+        if (action == 0) {
+            wr(entry + layout.hint_override, uint8_t{0});
+            return;
+        }
+    }
+}
+
 void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     const uint32_t mode = t_page.mode;
     void* state = t_page.state;
     void* view_out = t_page.view_out;
-    const uint8_t reset = t_page.reset;
     t_page.active = false;
     if (ev.unwinding()) return;
+    if (t_page.pad_control) restore_accept_hint(reinterpret_cast<uintptr_t>(ev.hints));
+
+    const auto st = reinterpret_cast<uintptr_t>(state);
+    const auto at = st + static_cast<uintptr_t>(g_l.page_current_tab);
+    uint64_t raw = 0;
+    const bool read_page = state && rd(at, raw);
+    uint64_t page = raw;
+    if (t_page.has_bar_layout)
+        page = t_page.bar_layout.after_page(t_page.page_after_bar, raw, mode, t_page.slot_lost_in_grid);
+    if (page >= t_page.tab_count || (mode == KILN_CHAR_EDITOR_MODE_BARBER && page == kVanillaTabName))
+        page = fallback_tab_index(mode);
+
     if (g_tiles) g_tiles->page.after_page(reinterpret_cast<uintptr_t>(ev.draft));
-
-    uint64_t cur_tab = 0;
-    if (state) {
-        const auto st_addr = reinterpret_cast<uintptr_t>(state);
-        if (rd(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), cur_tab)) {
-            const uint64_t clamped = g_core.clamp_tab_index(mode, cur_tab);
-            if (clamped != cur_tab) {
-                wr(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), clamped);
-                cur_tab = clamped;
-            }
-        }
-        if (cur_tab >= kVanillaTabCount && (cur_tab != t_page.prev_tab || reset)) {
-            const uint32_t cam = g_core.slot_camera(mode, static_cast<uint32_t>(cur_tab));
-            if (cam != KILN_CHAR_EDITOR_CAM_DEFAULT) apply_camera_preset(view_out, mode, cam);
-        }
-        t_page.prev_tab = static_cast<uint32_t>(cur_tab);
-    }
-
     uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
     const bool have_b = ev.draft && seh_read(draft_b, reinterpret_cast<uintptr_t>(ev.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(draft_b));
     const std::string name = read_name_span(ev.nameSpan);
     const uint64_t frame = g_ui_frame.load(std::memory_order_relaxed);
     if (mode == KILN_CHAR_EDITOR_MODE_BARBER && g_core.open_waiting()) g_core.check_open_world(client_session());
     if (mode == KILN_CHAR_EDITOR_MODE_BARBER && have_b) g_core.on_barber_page(draft_b, frame);
-    g_core.on_customization_page(mode, have_b ? draft_b : nullptr, name, static_cast<uint32_t>(cur_tab), frame);
+    page = g_core.on_customization_page(mode, have_b ? draft_b : nullptr, name, static_cast<uint32_t>(page), frame,
+                                        &t_page.tab_slots);
+    if (read_page && (page != raw || t_page.slot_lost_in_grid)) {
+        wr(at, page);
+        if (g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+    }
+    // The game writes the camera for the grid just drawn on every frame, even when
+    // Next has already advanced the record for the next frame.
+    const auto shown = t_page.page_after_bar;
+    if (t_page.has_bar_layout && !t_page.slot_lost_in_grid && shown >= kVanillaTabCount &&
+        shown - kVanillaTabCount < t_page.tab_slots.size())
+        apply_camera_preset(view_out, mode, t_page.tab_slots[shown - kVanillaTabCount].camera);
+    t_page.prev_tab = static_cast<uint32_t>(page);
     // Now that the page's draft is the one the pick or the Reset left.
     if (t_page.reset_pick) g_core.push_pick(KILN_CHAR_EDITOR_EV_RESET, 0, t_page.reset_pick);
     if (g_tiles && g_tiles->picked) g_core.push_pick(KILN_CHAR_EDITOR_EV_PRESET, g_tiles->key, g_tiles->pick);
@@ -906,15 +1478,19 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
     t_page.tab_count = hdr.count;
     if (g_tiles && g_tiles->on) g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list());
-    if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs ||
-        hdr.count >= kMaxInlineTabs)
+    if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count != kVanillaTabCount || hdr.cap < kMaxInlineTabs)
         return;
 
-    const auto slots = g_core.compute_slots(mode);
-    if (slots.empty()) return;
-
-    const size_t max_add = static_cast<size_t>(kMaxInlineTabs - hdr.count);
-    const size_t add_n = std::min(slots.size(), max_add);
+    // Bind the bar, its labels, its order and its icons to one atomic snapshot for this frame.
+    std::vector<SlotAssignment> slots;
+    TabBarLayout layout{};
+    g_core.compute_bar_layout(mode, &slots, &layout);
+    t_page.bar_layout = layout;
+    if (slots.empty()) {
+        t_page.has_custom_layout = !layout.is_identity();
+        return;
+    }
+    const size_t add_n = slots.size();
     const auto base = reinterpret_cast<uintptr_t>(hdr.data);
 
     for (size_t i = 0; i < add_n; ++i) {
@@ -953,18 +1529,37 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
 
     const uint64_t new_count = hdr.count + add_n;
     // kiln-game-value: sigdb @ui/CustomizationPage.tabs (a SmallDynamicArray: its count is the header's second word, SmallArrayHeader.count)
-    if (wr(tabs_addr + 8, new_count)) t_page.tab_count = new_count;
+    if (wr(tabs_addr + 8, new_count)) {
+        t_page.tab_count = new_count;
+        t_page.tab_slots = std::move(slots);
+        t_page.has_custom_layout = true;
+    }
 }
 
-// Moves the page's current tab back when it names a Kiln tab this frame does not have (a mod removed its tab or
-// unloaded while it was selected, or native tabs faulted). CustomizationPage reads tabs[current] right after the tab
-// bar returns, with no bounds check, so this runs before the bar reads it. The game's own tab indices are never touched.
-void move_stale_tab_back(void* state) {
-    if (!state) return;
-    const uintptr_t at = reinterpret_cast<uintptr_t>(state) + static_cast<uintptr_t>(g_l.page_current_tab);
+// Body's first preset and ResetSelections have already run. Choose the opening
+// page here, then follow the selected tab by identity on subsequent frames.
+void select_page_before_bar(void* state) {
+    const auto st = reinterpret_cast<uintptr_t>(state);
+    const uintptr_t at = st + static_cast<uintptr_t>(g_l.page_current_tab);
     uint64_t cur = 0;
-    if (!rd(at, cur) || !tab_index_stale(cur, t_page.tab_count)) return;
-    wr(at, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+    if (!rd(at, cur)) return;
+
+    uint64_t next = cur;
+    if (g_native_faulted.load(std::memory_order_relaxed)) {
+        if (cur >= kVanillaTabCount) next = fallback_tab_index(t_page.mode);
+    } else if (t_page.is_opening_frame && t_page.has_custom_layout) {
+        next = t_page.bar_layout.page_index(0);
+    } else {
+        next = g_core.reconcile_selected_tab(t_page.mode, cur, t_page.tab_slots);
+    }
+    if (next == cur) return;
+    wr(at, next);
+    // Moving a mod page between slots should keep its row focus. begin_scroll
+    // already resets navigation when the actual mod tab changes.
+    if (next < kVanillaTabCount) {
+        g_scroll_was_pad = false;
+        if (g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+    }
 }
 
 // After a mod's SetDraft the game's tabs still mark the old choices, and the next pick would write them back into the draft.
@@ -985,69 +1580,101 @@ void sync_page_to_draft(void* state) {
     hdr.count = t_page.tab_count;
     sync_vanilla_selections_from_draft(state, &hdr, draft_b);
     // The grid on screen keeps its own last index and would put it back.
-    if (shown && g_l.presets.page_resync && rd(picks + cur * sizeof(uint64_t), after) && after != before)
-        wr(st + g_l.presets.page_resync, uint8_t{1});
+    if (shown && g_l.grid_resync > 0 && rd(picks + cur * sizeof(uint64_t), after) && after != before)
+        wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
 }
 
 void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
-    if (t_page.active) {
-        t_page.state = ev.state;
-        move_stale_tab_back(ev.state);  // before the faulted / no-tabs checks: those are exactly when a Kiln index goes stale
-        sync_page_to_draft(ev.state);
-        if (g_tiles && g_tiles->on)
-            g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
-                                      g_core.presets().marked());
-    }
-    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !g_core.has_tabs_for_mode(t_page.mode)) {
+    if (!t_page.active || !ev.state) {
         ev.call_original();
         return;
     }
-
+    t_page.state = ev.state;
     struct TabBarListView {
         const TabBarEntryRaw* data;
         uint64_t count;
     };
     TabBarListView in_list{};
-    if (!rd(reinterpret_cast<uintptr_t>(ev.entries), in_list) || !in_list.data || in_list.count == 0 || in_list.count > kVanillaTabCount) {
-        ev.call_original();
-        return;
-    }
-
     TabBarEntryRaw vanilla[kVanillaTabCount]{};
-    if (!seh_read(vanilla, reinterpret_cast<uintptr_t>(in_list.data), static_cast<size_t>(in_list.count) * sizeof(TabBarEntryRaw))) {
+    // Validate the bar before moving off Body. The original list cannot index a mod page.
+    t_page.has_custom_layout = t_page.has_custom_layout && !g_native_faulted.load(std::memory_order_relaxed) &&
+        ev.entries && rd(reinterpret_cast<uintptr_t>(ev.entries), in_list) && in_list.data &&
+        in_list.count == t_page.bar_layout.vanilla && in_list.count <= kVanillaTabCount &&
+        seh_read(vanilla, reinterpret_cast<uintptr_t>(in_list.data), in_list.count * sizeof(TabBarEntryRaw)) &&
+        Core::build_tab_bar(t_page.bar_layout, t_page.tab_slots, vanilla, in_list.count,
+                            &t_page.tab_bar_entries, &t_page.tab_bar_labels);
+    if (!t_page.has_custom_layout) t_page.tab_slots.clear();
+    select_page_before_bar(ev.state);
+    sync_page_to_draft(ev.state);
+    if (g_tiles && g_tiles->on)
+        g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
+                                  g_core.presets().marked());
+    if (!t_page.has_custom_layout) {
         ev.call_original();
         return;
     }
-
-    if (!g_core.build_tab_bar(t_page.mode, vanilla, static_cast<size_t>(in_list.count), &t_page.tab_bar_entries,
-                              &t_page.tab_bar_labels)) {
-        ev.call_original();
-        return;
+    const TabBarLayout& layout = t_page.bar_layout;
+    const auto current = reinterpret_cast<uintptr_t>(ev.state) + g_l.page_current_tab;
+    uint64_t page = 0;
+    if (rd(current, page)) {
+        const uint64_t btn = layout.button_index(page);
+        if (btn < layout.count && btn != page) wr(current, btn);
     }
-    // A button sets the current tab to its index: offer only tabs this frame's list has (a tab added after
-    // BuildCustomizationTabs ran shows from the next frame).
-    auto& bar = t_page.tab_bar_entries;
-    bar.erase(std::remove_if(bar.begin(), bar.end(), [](const TabBarEntryRaw& e) { return e.tab_index >= t_page.tab_count; }),
-              bar.end());
 
-    TabBarListView kiln_list{t_page.tab_bar_entries.data(), t_page.tab_bar_entries.size()};
+    TabBarListView kiln_list{t_page.tab_bar_entries.data(), layout.count};
     t_page.in_tab_bar = true;
+    auto* original = ev.entries;
     ev.entries = &kiln_list;
     ev.call_original();
+    ev.entries = original;
     t_page.in_tab_bar = false;
+
+    // The original bar owns mouse, Q/E and shoulder changes in visual order. Restore the page's record index
+    // before CustomizationPage draws the grid or Name input.
+    uint64_t button = 0;
+    if (rd(current, button) && button < layout.count) {
+        const uint64_t mapped = layout.page_index(button);
+        if (mapped != button) wr(current, mapped);
+        t_page.page_after_bar = mapped;
+        t_page.has_bar_layout = true;
+    } else {
+        wr(current, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+    }
+}
+
+void hk_tab_bar_size(const gf::ui::customizationTabBar::tap_iconSize::Event& ev) {
+    if (!t_page.in_tab_bar || !ev.frame) return;
+    const float side = t_page.bar_layout.icon_side();
+    // The original size setter runs for every icon, before the game reads its rectangle or tests input.
+    wr(reinterpret_cast<uintptr_t>(ev.frame) + kTabBarSizeFromRbp, pack_f2(side, side));
+}
+
+void hk_tab_bar_heading(const gf::ui::customizationTabBar::tap_heading::Event& ev) {
+    if (!t_page.in_tab_bar || !ev.text || !t_page.state) return;
+    uint64_t button = 0;
+    if (!rd(reinterpret_cast<uintptr_t>(t_page.state) + g_l.page_current_tab, button) ||
+        !t_page.bar_layout.is_mod_button(button)) return;
+    // NativeTextSetup gives mode 0 and mode 3 the same line flags. Only mode 3 on a relative-width node
+    // suppresses preferred width and clips the title. Leave the game's title style, font size and alignment alone.
+    const auto text = reinterpret_cast<uintptr_t>(ev.text);
+    void* node = nullptr;
+    if (rd(text + g_l.desc_node, node) && node && gf::ui::nodeSize::call(gf_api(), g_owner, node, pack_f2(1, 0)).ok())
+        wr(text + g_l.heading_mode, static_cast<uint8_t>(kNativeTextModeClipFit));
 }
 
 void hk_tab_bar_icon_tap(const gf::ui::customizationTabBar::tap_iconDraw::Event& ev) {
     if (!t_page.in_tab_bar || g_native_faulted.load(std::memory_order_relaxed) || !ev.imageIdPtr || !ev.frame || !ev.stack) return;
     uint8_t tab_index = 0;
-    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) || tab_index < kVanillaTabCount) return;
-
-    KilnOwner owner = 0;
-    uint64_t image_key = 0;
-    if (!g_core.slot_icon_image(t_page.mode, tab_index, &owner, &image_key)) return;
-
+    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) ||
+        !t_page.bar_layout.is_mod_button(tab_index)) return;
+    const uint64_t page = t_page.bar_layout.page_index(tab_index);
+    if (page < kVanillaTabCount) return;
+    const size_t index = static_cast<size_t>(page - kVanillaTabCount);
+    if (index >= t_page.tab_slots.size()) return;
+    const auto& slot = t_page.tab_slots[index];
+    if (!slot.icon_image_key) return;
     const void* widget = reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ev.frame) + kTabBarFrameFromRbp);
-    const uint32_t ui_id = resolve_native_image_for_widget(owner, image_key, widget);
+    const uint32_t ui_id = resolve_native_image_for_widget(slot.owner, slot.icon_image_key, widget);
     if (ui_id != 0) wr(reinterpret_cast<uintptr_t>(ev.imageIdPtr), ui_id);
 }
 
@@ -1071,6 +1698,7 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
         return;
     }
     if (tab_type < kVanillaTabCount) {
+        g_scroll_owner = 0;
         uint64_t before = 0;
         if (tab_type != 0 || !g_tiles || !g_tiles->on || !g_tiles->page.index(before)) {
             ev.call_original();
@@ -1096,7 +1724,13 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
 
     // Custom Kiln tab (type >= 10): draw rows with the game's own native UI primitives.
     GameUiOps ops(gf_api());
-    g_core.render_slot(t_page.mode, tab_type, ops);
+    const size_t index = tab_type - kVanillaTabCount;
+    if (index >= t_page.tab_slots.size() || !g_core.render_slot(t_page.mode, tab_type, ops, &t_page.tab_slots[index])) {
+        // A mod went away between the bar and the grid. Do not give another mod that frame's input.
+        // Defer the move until after the game has processed Next on this frame.
+        t_page.slot_lost_in_grid = true;
+        g_scroll_was_pad = false;
+    }
     if (ops.faulted()) disable_native_tabs("a native UI widget call faulted while rendering a custom tab");
     // Return false so CustomizationPage does not overwrite draft.B with vanilla tabs' CommitSelections.
     ev.set_result(false);
@@ -1363,6 +1997,17 @@ KilnResult KILN_CALL api_mark_preset(uint64_t key, uint64_t pick, uint32_t flags
     return g_core.presets().mark(key, pick, flags);
 }
 KilnResult KILN_CALL api_draft_preset(const uint8_t* setup44, uint64_t pick) { return g_core.draft_preset(setup44, pick); }
+KilnResult KILN_CALL api_set_tab_order(KilnOwner owner, const KilnCharEditorTabOrder* order) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.set_tab_order(owner, order);
+}
+KilnResult KILN_CALL api_remove_tab_order(KilnOwner owner, uint64_t order_id) {
+    return g_core.remove_tab_order(owner, order_id);
+}
+KilnResult KILN_CALL api_get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.get_tab_order(mode, out, cap, out_count);
+}
 
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
@@ -1382,6 +2027,9 @@ const KilnCharacterEditorApi kTable = {
     &api_mark_preset,
     &api_draft_preset,
     &api_supply_png,
+    &api_set_tab_order,
+    &api_remove_tab_order,
+    &api_get_tab_order,
 };
 
 // ---- Sigdb resolution & hook installation ----
@@ -1417,6 +2065,8 @@ bool load_native_layout(std::string* why) {
     }
     g_l.frame_bytes = static_cast<int32_t>(frame_last + 1);
     g_l.text_bytes = static_cast<int32_t>(text_last + 4);
+    int64_t resync = 0;
+    if (cst("ui/customization_page.grid_resync", &resync) && resync > 0) g_l.grid_resync = resync;
 
     if (cst("ui/tt.descStyle", &g_l.desc_style) && cst("ui/tt.descText", &desc_text) && cst("ui/tt.descNode", &desc_node) &&
         cst("ui/tt.descShown", &desc_shown) && cst("ui/tt.descAlign", &desc_align) && cst("ui/tt.descWrap", &desc_wrap) &&
@@ -1438,6 +2088,93 @@ bool load_native_layout(std::string* why) {
                               g_l.color_flags2 + 2 <= g_l.text_bytes;
     }
     return true;
+}
+
+bool scroll_block_field(int64_t at, int64_t block, int64_t width, int64_t size, size_t* out) {
+    const int64_t off = at - block;
+    if (off < 0 || size < width || off > size - width) return false;
+    *out = static_cast<size_t>(off);
+    return true;
+}
+
+// Optional scroll-layout setup using the existing ui.menu_scroll sigdb constants; missing symbols only disable scrolling.
+bool load_scroll_layout(const KilnGateFunctionsApi* gf) {
+    if (!gf || !gf::ui::scrollLayoutBegin::is_resolved(gf) || !gf::ui::scrollLayoutEnd::is_resolved(gf) ||
+        !gf::ui::scrollLayoutSpeed::is_resolved(gf) || !gf::ui::scrollLayoutSetSpeed::is_resolved(gf) ||
+        !gf::ui::scrollParamsInit::is_resolved(gf) || !gf::ui::scrollbarParamsInit::is_resolved(gf) ||
+        !gf::ui::nodeAlign::is_resolved(gf) || !gf::ui::nodeSize::is_resolved(gf))
+        return false;
+
+    int64_t node = 0, tail = 0, layout_tail = 0;
+    if (!cst("ui/frame.node", &node) || !cst("ui/frame.tail", &tail) || !cst("ui/scroll.layout_tail", &layout_tail))
+        return false;
+    const int64_t builder = tail + 1, layout = layout_tail + 1, ptr = static_cast<int64_t>(sizeof(void*));
+    if (node < 0 || tail < 0 || layout_tail < 0 || node > builder - ptr || node > layout - ptr ||
+        builder > static_cast<int64_t>(kFrameBufCap) || layout > static_cast<int64_t>(kScrollLayoutRoom))
+        return false;
+
+    const char* const names[] = {
+        "ui/list.params", "ui/list.bar", "ui/list.bar_flag_a", "ui/list.bar_cfg_a", "ui/list.bar_cfg_a_hi",
+        "ui/list.bar_cfg_b", "ui/list.bar_cfg_b_hi", "ui/list.bar_size24_a", "ui/list.bar_size24_b",
+        "ui/list.bar_size24_c", "ui/list.bar_size20", "ui/list.bar_cfg_c", "ui/list.params_bar", "ui/list.bar_flag_b",
+        "ui/list.bar_copy_tail", "ui/list.hot_key_mask", "ui/list.hot_keys", "ui/list.global_focus", "ui/params.tail",
+        "ui/cfg.scrollbar_a", "ui/cfg.scrollbar_a_hi", "ui/cfg.scrollbar_b", "ui/cfg.scrollbar_b_hi", "ui/cfg.scrollbar_c"};
+    enum {
+        kParams, kBar, kFlagA, kCfgA, kCfgAHi, kCfgB, kCfgBHi, kSize24A, kSize24B, kSize24C, kSize20, kCfgC, kParamsBar,
+        kFlagB, kCopyTail, kHotKeyMask, kHotKeys, kGlobalFocus, kParamsTail, kSrcA, kSrcAHi, kSrcB, kSrcBHi, kSrcC, kCount
+    };
+    static_assert(sizeof(names) / sizeof(*names) == kCount);
+    int64_t v[kCount]{};
+    for (int i = 0; i < kCount; ++i)
+        if (!cst(names[i], &v[i])) return false;
+
+    const int64_t params_size = v[kParamsTail] + kScrollXmm;
+    const int64_t bar_size = v[kCopyTail] + kScrollXmm;
+    if (v[kParamsTail] < 0 || v[kCopyTail] < 0 || params_size > static_cast<int64_t>(kScrollParamsRoom) ||
+        bar_size > static_cast<int64_t>(kScrollBarRoom) || v[kHotKeys] <= 0 || v[kHotKeys] > 0xff ||
+        v[kSrcA] < 0 || v[kSrcB] < 0 || v[kSrcC] < 0)
+        return false;
+    if (v[kCfgAHi] != v[kCfgA] + kScrollXmm || v[kCfgBHi] != v[kCfgB] + kScrollXmm ||
+        v[kSrcAHi] != v[kSrcA] + kScrollXmm || v[kSrcBHi] != v[kSrcB] + kScrollXmm)
+        return false;
+
+    ScrollLayoutSpec L{};
+    L.frame_node = static_cast<size_t>(node);
+    L.params_size = static_cast<size_t>(params_size);
+    L.bar_size = static_cast<size_t>(bar_size);
+    L.hot_keys = static_cast<uint8_t>(v[kHotKeys]);
+    L.cfg_a = static_cast<size_t>(v[kSrcA]);
+    L.cfg_b = static_cast<size_t>(v[kSrcB]);
+    L.cfg_c = static_cast<size_t>(v[kSrcC]);
+    if (!scroll_block_field(v[kGlobalFocus], v[kParams], 1, params_size, &L.global_focus) ||
+        !scroll_block_field(v[kHotKeyMask], v[kParams], 1, params_size, &L.hot_key_mask) ||
+        !scroll_block_field(v[kParamsBar], v[kParams], bar_size, params_size, &L.scroll_bar) ||
+        !scroll_block_field(v[kCfgA], v[kBar], 2 * kScrollXmm, bar_size, &L.bar_cfg_a) ||
+        !scroll_block_field(v[kCfgB], v[kBar], 2 * kScrollXmm, bar_size, &L.bar_cfg_b) ||
+        !scroll_block_field(v[kCfgC], v[kBar], static_cast<int64_t>(sizeof(uint64_t)), bar_size, &L.bar_cfg_c) ||
+        !scroll_block_field(v[kFlagA], v[kBar], 1, bar_size, &L.bar_flag_a) ||
+        !scroll_block_field(v[kFlagB], v[kBar], 1, bar_size, &L.bar_flag_b) ||
+        !scroll_block_field(v[kSize24A], v[kBar], static_cast<int64_t>(sizeof(float)), bar_size, &L.bar_size24[0]) ||
+        !scroll_block_field(v[kSize24B], v[kBar], static_cast<int64_t>(sizeof(float)), bar_size, &L.bar_size24[1]) ||
+        !scroll_block_field(v[kSize24C], v[kBar], static_cast<int64_t>(sizeof(float)), bar_size, &L.bar_size24[2]) ||
+        !scroll_block_field(v[kSize20], v[kBar], static_cast<int64_t>(sizeof(float)), bar_size, &L.bar_size20))
+        return false;
+    g_l.scroll = L;
+    return true;
+}
+
+bool load_controller_layout(const KilnGateFunctionsApi* gf) {
+    if (!g_l.has_scroll || !feat(kCapController) || !gf::ui::scrollGamepadActive::is_resolved(gf) ||
+        !gf::ui::scrollNavigation::is_resolved(gf) || !gf::ui::registerNavigationNode::is_resolved(gf) ||
+        !gf::ui::frameFocused::is_resolved(gf) || !gf::ui::frameAction::is_resolved(gf)) return false;
+    auto& l = g_l.controller;
+    return cst("ui/customization_page.navigation_open", &l.open) && l.open > 0 && l.open < static_cast<int64_t>(kScrollLayoutRoom) &&
+           cst("ui/customization_page.clock", &l.clock) && l.clock > 0 &&
+           cst("ui/customization_page.time", &l.time) && l.time > 0 &&
+           cst("ui/customization_page.next_tag", &l.next_tag) && l.next_tag > 0 &&
+           cst("ui/customization_page.hint_stride", &l.hint_stride) && l.hint_stride > 0 &&
+           cst("ui/customization_page.hint_count", &l.hint_count) && l.hint_count == 16 * l.hint_stride &&
+           cst("ui/customization_page.hint_override", &l.hint_override) && l.hint_override > 0 && l.hint_override < l.hint_stride;
 }
 
 bool load_preview_layout(std::string* why) {
@@ -1496,6 +2233,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         }
         report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
@@ -1503,6 +2241,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     }
 
     kiln::retire::attach(api, owner, &on_owner_retiring);
+    g_core.set_logger([](std::string_view msg) { logf(KILN_LOG_WARN, "%.*s", static_cast<int>(msg.size()), msg.data()); });
     api->register_service(owner, KilnStr{KILN_CHARACTER_EDITOR_SERVICE, sizeof(KILN_CHARACTER_EDITOR_SERVICE) - 1}, &kTable);
 
     const KilnGateFunctionsApi* gf = gf_api();
@@ -1513,6 +2252,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         }
         report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
@@ -1528,6 +2268,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         native_why = "sigdb feature ui.character_editor.native did not resolve on this client build";
     } else if (load_native_layout(&native_why)) {
         g_l.has_fixed_height = gf::ui::nodeFixedHeight::is_resolved(gf);
+        g_l.has_scroll = load_scroll_layout(gf);
         g_subs.game_ui_frame_after = gf::ui::gameUiFrame::after(gf, owner, &hk_game_ui_frame_after, 0, 0, "chareditor.frame",
             [](KilnHandle) { disable_open("the game's UI frame observer faulted"); });
         g_subs.custom_page_before = gf::ui::customizationPage::before(gf, owner, &hk_custom_page_before, 0, 0, "chareditor.page.before");
@@ -1575,6 +2316,19 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, native_why.c_str());
         }
         if (tabs_ok) {
+            namespace Bar = gf::ui::customizationTabBar;
+            g_subs.tab_bar_size = Bar::tap_iconSize::observe(gf, owner, &hk_tab_bar_size, 0, 0, "chareditor.tabbar.size");
+            if (g_l.has_text_recipe && cst("ui/customization_page.heading_mode", &g_l.heading_mode) &&
+                g_l.heading_mode > 0 && g_l.heading_mode < g_l.text_bytes)
+                g_subs.tab_bar_heading = Bar::tap_heading::observe(gf, owner, &hk_tab_bar_heading, 0, 0, "chareditor.tabbar.heading");
+            const bool pager_only = !g_subs.tab_bar_size.ok() || !g_subs.tab_bar_heading.ok();
+            if (pager_only) g_core.use_pager_only();
+            if (pager_only || !g_subs.tab_bar_icon_tap.ok() || g_l.grid_resync <= 0) {
+                g_core.use_default_tab_order_only();
+                logf(KILN_LOG_WARN, pager_only
+                    ? "character_editor: Tab sizing or headings unavailable. Mod tabs share More at the end."
+                    : "character_editor: Tab icons or grid selection unavailable. Keeping mod tabs at the end.");
+            }
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, std::memory_order_relaxed);
             report_cap(kCapNative, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
             {
@@ -1597,6 +2351,17 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
         logf(KILN_LOG_INFO, "character_editor: native tabs unavailable (%s)", native_why.c_str());
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
+    } else {
+        const bool held = g_caps && kiln_caps_held(g_caps, ks(kCapController));
+        if (!held && load_controller_layout(gf)) {
+            g_controller_ready.store(true);
+            report_cap(kCapController, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        } else {
+            const char* why = held ? "held by client policy" : "scroll navigation, focus, actions or hints unavailable";
+            report_cap(kCapController, KILN_CAP_UNAVAILABLE, held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, why);
+            logf(KILN_LOG_INFO, "character_editor: controller unavailable on mod tabs, mouse still active (%s)", why);
+        }
     }
 
     // Opening the barber screen: needs the lifecycle hooks (they see it open and close). Nothing more is hooked here.

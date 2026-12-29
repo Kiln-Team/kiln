@@ -157,7 +157,7 @@ the whole.
   1.0 server passes over that HELLO and pulls the whole one; a 33.x server ignores the OFFER (a frame type it does not
   know, without a warning or a penalty) and answers the HELLO as ever. A server answers a 1.0 client's HELLO with an
   offered WELCOME when its WELCOME would have to be shortened, and lets the player in when the client has all of it. A 33.x
-  client gets one WELCOME.
+  client gets one WELCOME if it fits. Otherwise the server refuses the join and explains how to update Kiln.
 - **Later updates** (a channel opened or closed, the language) go the same way. A new channel is not used before the other
   side has the message that names it. What a client changes while its HELLO is on its way in parts goes in one more HELLO
   after it, however much changed; a channel a mod opens on its own thread is announced at the client's next step.
@@ -825,13 +825,21 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
   patches, and last of all the list of doors with an animation of their own (since 1.0). Only the last two can change a
   decision: the server then compares boot content with those patches counted, and refuses a player whose doors are not all the
-  same as its own, because it cannot tell which differ. A WELCOME over it goes without name lists, with fewer warnings and last
-  without the list of doors; a REJECT with fewer details.
-- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO of one frame holds
+  same as its own, because it cannot tell which differ. A WELCOME over it goes without the channels the player does not have,
+  without name lists, with fewer warnings and last without the list of doors; a REJECT with fewer details.
+- A HELLO never leaves out mods or channels. With Kiln's own channels (about 60) and properties, a HELLO of one frame holds
   about 80 mods with one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22
-  letters and a channel name of 31). Towards a 33.x side one over that cannot be sent: the player's kiln.log says so once
-  per connection, with the number of mods and channels, and Kiln stays off on that server. A server whose WELCOME is too big
-  for a 33.x client says it once per player. Between two 1.0 sides the same pack goes in parts.
+  letters and a channel name of 31). Towards a 33.x server one over that cannot be sent: the player's kiln.log says so once
+  per connection, with the number of mods and channels, and Kiln stays off on that server.
+- A server whose WELCOME or channel table is too big for one frame sends a player who takes no parts only the channels that
+  player has too (since 0.2.0-dev.33.43). The others are of no use to them, and one they open later comes with the answer to
+  their next HELLO. That leaves room for about 180 mods, more than a HELLO holds. If the WELCOME is still too big, that player
+  is no Kiln player here (before 0.2.0-dev.33.43 the server counted them as joined): "Clients without Kiln" decides whether
+  they may play, and a refusal tells them to update Kiln. The player who hosts the world is never refused for this. A player
+  already in the game keeps the channels they know until an update fits again.
+- Between two 1.0 sides the same pack goes in parts. A server before 0.2.0-dev.33.43 can drop an oversized WELCOME and still
+  ping the game. In that case 1.0 logs that it received Kiln traffic without a reply to the handshake and keeps Kiln off.
+  The server owner can shorten the list or update Kiln.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary

@@ -12,6 +12,7 @@ heights are older.
 | **Add** something to the body, and leave the game's pieces as they are | a `bodyPlaces` block, a `bodyParts` block with `place`, `BodyPlaces.Set` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) |
 | Take a piece of the game's body away (its ears, a finger) and keep the face, skin and settings | a `bodyRegions` block, `hidesRegions` in a look or `BodyRegions.Hide` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334), *Regions* |
 | Bones the player's skeleton doesn't have, that swing by themselves or that you animate | a `boneSets` block, `bones` in a look | [Bones of your own](character-bones.md) |
+| Long hair, a beard, a tail or ribbons that hang, swing and stay out of the body | a `boneSets` block with `strands`, `bones` in a look | [Hair that moves](strands.md) |
 | Another posture or movement over the game's own animation, on the player's bones or yours | a `boneClips` block (with `while`, no code at all), `CharacterBones.Play` | [Clips](character-bones.md#clips) |
 | One bone turned, moved or sized from code, every frame if you like | `CharacterBones.Set` | [Code](character-bones.md#code) |
 | Longer legs, thicker arms, a bigger head | `BodyShape.Proportions`, `CharacterBody.Set` | [Proportions](../services/appearance.md#proportions-since-020-dev3334) |

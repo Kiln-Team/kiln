@@ -6437,7 +6437,7 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     std::vector<std::pair<std::string, Value>> values;
     for (auto it = fields.begin(); it != fields.end(); ++it) {
         const auto* spec = rs->field(it.key());
-        if (!spec || spec->read_only || spec->applies == registry::Applies::Restart)
+        if (!spec || !takes_first_value(*spec))
             return *why = registry + "." + it.key() + " cannot initialize a content entry", false;
         std::string reason;
         if (g.in->regmap->mapping(registry, it.key(), &reason) != rmap::Mapping::Mapped)

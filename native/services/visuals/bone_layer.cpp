@@ -1224,4 +1224,51 @@ void layer_unload() {
     g_busy.store(false, std::memory_order_release);
 }
 
+bool entity_thickness(uint32_t entity, float out[102]) {
+    if (!entity || !out || g_size_phase.load(std::memory_order_acquire) != kOn ||
+        g_fault.load(std::memory_order_acquire))
+        return false;
+    Sizes sizes{};
+    {
+        std::lock_guard lock(g_mu);
+        const auto it = g_characters.find(entity);
+        if (it == g_characters.end() || !it->second.sized || !it->second.sizes.any_thickness()) return false;
+        sizes = it->second.sizes;
+    }
+    Thickness t{};
+    if (!thickness_of(sizes, kJoints, nullptr, t)) return false;
+    std::memcpy(out, t.factor, size_t{kJoints} * sizeof(float));
+    return true;
+}
+
+void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total_joints, const uint16_t* own_parents,
+                            std::shared_ptr<const void> set_file, uint64_t step) {
+    if (!entity || !locals_at || total_joints < kJoints || total_joints > kMaxJoints ||
+        g_size_phase.load(std::memory_order_acquire) != kOn || g_fault.load(std::memory_order_acquire))
+        return;
+    std::lock_guard lock(g_mu);
+    const auto it = g_characters.find(entity);
+    if (it == g_characters.end() || !it->second.sized || !it->second.sizes.any_thickness()) return;
+    auto& entry = g_meshes[entity];
+    if (entry.step < step) entry.step = step;
+    for (const Mesh& m : entry.poses) {
+        if (m.locals == locals_at && m.set_file == set_file && m.thickness && m.thickness->joints == total_joints) return;
+    }
+    auto t = std::make_shared<Thickness>();
+    if (!thickness_of(it->second.sizes, total_joints, own_parents, *t)) return;
+    entry.poses.push_back({locals_at, std::move(t), std::move(set_file)});
+    publish_meshes_locked();
+}
+
+void withdraw_pose_thickness(uint32_t entity, const void* set_file) {
+    if (!set_file) return;  // never remove the player's base pose
+    std::lock_guard lock(g_mu);
+    const auto it = g_meshes.find(entity);
+    if (it == g_meshes.end()) return;
+    auto& poses = it->second.poses;
+    if (!std::erase_if(poses, [&](const Mesh& m) { return m.set_file.get() == set_file; })) return;
+    if (poses.empty()) g_meshes.erase(it);
+    publish_meshes_locked();
+}
+
 }  // namespace kbl

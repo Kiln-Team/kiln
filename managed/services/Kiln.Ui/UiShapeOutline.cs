@@ -470,7 +470,7 @@ internal static unsafe class ShapeOutlines
         var t = RenderNative.T;
         var available = Ui.World.ShapeOutlinesAvailable && t != null;
         var off = available && RenderNative.ReadOutlineStatus() is { Setting: (byte)SettingOff };
-        var cam = available && Render.CameraAvailable ? Render.Camera : default;
+        var cam = !ui.HiddenFrame && available && Render.CameraAvailable ? Render.Camera : default;
         Span<Vector2> points = stackalloc Vector2[MaxPoints];
         Span<Vector2> hull = stackalloc Vector2[MaxPoints + 1];
         var now = Environment.TickCount64;

@@ -12,6 +12,12 @@
     "docs/re/build.md#20-the-heap-of-animated-bodies-10": [
       "## 20. The heap of animated"
     ],
+    "docs/re/build.md#21-the-30-minute-scenechunk-reset-of-terrain-and-building-blocks-since-020-dev3343": [
+      "## 21. The 30-minute"
+    ],
+    "docs/re/build.md#22-mod-removed-baked-world-props-across-30-minute-scenechunk-resets-since-020-dev3343": [
+      "## 22. Mod-removed baked"
+    ],
     "docs/re/world.md#a-players-water-display-memory-since-020-dev3317": [
       "### A player's water"
     ],
@@ -360,8 +366,20 @@
       "gf::Subscription save_sub",
       "gf::build::waterSaveRecord::before"
     ],
+    "native/services/build/regions.cpp#regions_kept_chunks_in_xz": [
+      "void regions_kept_chunks_in_xz"
+    ],
     "native/services/build/regions.cpp#sites_notice": [
       "SitesNotice sites_notice"
+    ],
+    "native/services/build/removed_props.cpp#on_scene_chunk_load_step": [
+      "void on_scene_chunk_load_step"
+    ],
+    "native/services/build/removed_props.cpp#removed_props_install": [
+      "void removed_props_install"
+    ],
+    "native/services/build/removed_props.h#kSpawnEntrySize": [
+      "inline constexpr size_t kSpawnEntrySize"
     ],
     "native/services/build/voxel.cpp#resolve": [
       "bool resolve(uintptr_t",
@@ -375,6 +393,15 @@
     "native/services/build/voxel.cpp#vox_write": [
       "KilnResult vox_write",
       "if (touches_base(lo,"
+    ],
+    "native/services/build/voxel_reset.cpp#on_voxel_world_reset_before": [
+      "void on_voxel_world_reset_before"
+    ],
+    "native/services/build/voxel_reset.cpp#voxel_reset_install": [
+      "void voxel_reset_install"
+    ],
+    "native/services/build/voxel_reset.h#kInsetMetres": [
+      "inline constexpr float"
     ],
     "native/services/build/voxel_save.cpp#Array::data": [
       "template<class T> struct"
@@ -440,6 +467,21 @@
     "native/services/build/voxel_tasks.cpp#Grid::grid_for_session": [
       "// The gate's view: the",
       "EcsGateScope scope(*"
+    ],
+    "native/services/build/water_reset.cpp#on_reload_chunk_before": [
+      "void on_reload_chunk_before"
+    ],
+    "native/services/build/water_reset.cpp#on_scene_reset_before": [
+      "void on_scene_reset_before"
+    ],
+    "native/services/build/water_reset.cpp#water_reset_install": [
+      "void water_reset_install"
+    ],
+    "native/services/build/water_reset.h#kInsetMetres": [
+      "inline constexpr float kInsetMetres"
+    ],
+    "native/services/build/water_reset.h#kMaxCellY": [
+      "inline constexpr int32_t kMaxCellY"
     ],
     "native/services/build/water_store_dynamic.cpp#display_install": [
       "void display_install",

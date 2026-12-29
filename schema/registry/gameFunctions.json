@@ -26090,6 +26090,38 @@
             }
           ],
           "notes": "After resolving a tab icon's UiTexture inside CustomizationTabBar: rax points to the stack u32 image id, rbp-0x50 is the UiChildFrame, [rsp+0x60] is the u8 tab index."
+        },
+        {
+          "name": "iconSize",
+          "symbol": "ui/CustomizationTabBarSizeTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "frame",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After both dimensions are initialized and before the packed load into xmm6 for the entire icon loop. The two floats are at rbp+0x4b0."
+        },
+        {
+          "name": "heading",
+          "symbol": "ui/CustomizationTabBarHeadingTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "text",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "The selected heading before NativeTextDraw. RCX holds the live text object after construction, so a mod heading can use the fitted line mode."
         }
       ]
     },
@@ -35665,6 +35697,558 @@
       ],
       "returns": "opaquePtr",
       "notes": "any: it reads two constants and writes to directionOut only."
+    },
+    {
+      "id": "build.waterSceneReset",
+      "displayName": "Reset Water Scene",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterSceneReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.water_reset_keep",
+      "doc": "Resets one 256 m SceneChunk's water inside the water simulation, deleting flows and 8 m water chunks outside the passed simulation-local box span and clipping overlapping chunks cell-by-cell to it (native/services/build/water_reset.cpp).",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sceneXZ",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "boxes",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Before passes the scene's kept water boxes in a per-call span. After releases the span on return or unwind."
+    },
+    {
+      "id": "build.waterReloadChunk",
+      "displayName": "Reload Static Water Chunk",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterReloadChunk",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.water_reset_keep",
+      "doc": "Reloads one 8 m water chunk from a scene's baked static WaterChunkResource after a SceneChunk reset or at world load, merging preserved water inside the simulation world's base-box list with baked water outside it (native/services/build/water_reset.cpp).",
+      "stackArgs": 2,
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "span1",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "span2",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "span3",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "span4",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "chunkId",
+          "type": "u32",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u8",
+      "notes": "After a live scene reset, Before supplies boxes for this chunk only. After restores the previous array on return or unwind."
+    },
+    {
+      "id": "build.voxelWorldReset",
+      "displayName": "Reset Voxel World Box",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelWorldReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.voxel_reset_keep",
+      "doc": "Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fog) except those overlapping the exclude-box span (native/services/build/voxel_reset.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "box",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "excludeBoxes",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Only the direct scene reset caller gets a per-call span with additional kept boxes. After releases the span on return or unwind."
+    },
+    {
+      "id": "build.sceneChunkLoadStep",
+      "displayName": "Load Scene Chunk Placements Step",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/SceneChunkLoadStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.prop_reset_keep",
+      "doc": "Loads up to *budget baked placements of a server SceneChunk from its SceneEntityChunkResource, skipping placements whose destroyed bit is set (native/services/build/removed_props.cpp).",
+      "params": [
+        {
+          "name": "worldCtx",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sceneChunk",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "sceneAsset",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "budget",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Before-hook runs only at cursor 0 when Kiln has removed-prop records for this chunk: verifies each record's template GUID and position against sceneAsset and sets its destroyed bit before any placement spawns (deferring by one step with a zero budget on first load after boot so the game allocates the bitset first)."
+    },
+    {
+      "id": "ui.drawNine",
+      "displayName": "Draw UI nine-slice",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DrawNine",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "texture",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "borders",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "tint",
+          "type": "u64",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.frameHovered",
+      "displayName": "UI frame pointer hover",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameHovered",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Test a native frame under the pointer in its input context with clipping, excluding controller mode.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "include",
+          "type": "u8",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.frameMousePos",
+      "displayName": "UI frame pointer position",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameMousePos",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "creatures.genericFeetRaycast",
+      "displayName": "Creature Foot Raycasts",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/GenericFeetRaycast",
+      "modes": [],
+      "doc": "Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.",
+      "params": [
+        {
+          "name": "entity",
+          "type": "entityId",
+          "reg": "ecx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "physics",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "solver",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "footResult",
+          "symbol": "anim/FootResult",
+          "mode": "observe",
+          "mutatesMemory": true,
+          "capability": "creatures.foot_lead",
+          "reads": [
+            {
+              "name": "frame",
+              "type": "opaquePtr",
+              "reg": "rbp"
+            },
+            {
+              "name": "instance",
+              "type": "constOpaquePtr",
+              "reg": "r14"
+            },
+            {
+              "name": "definition",
+              "type": "constOpaquePtr",
+              "reg": "r13"
+            },
+            {
+              "name": "index",
+              "type": "u64",
+              "reg": "rdi"
+            },
+            {
+              "name": "count",
+              "type": "u64",
+              "reg": "rsi"
+            }
+          ],
+          "notes": "After the generic solver's vertical ray or skip and before the next leg. Only the one temporary hit can change. The processor registers stay as they are."
+        }
+      ]
+    },
+    {
+      "id": "creatures.footRay",
+      "displayName": "Creature Foot Ray",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/FootRay",
+      "modes": [
+        "call"
+      ],
+      "doc": "Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.",
+      "params": [
+        {
+          "name": "hit",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "ray",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "radius",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "queries.clientRayFilter",
+      "displayName": "Client Ray Filter",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayFilter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Builds the World and Solid ray filter in caller storage.",
+      "params": [
+        {
+          "name": "filter",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "flags",
+          "type": "u8",
+          "reg": "rdx"
+        },
+        {
+          "name": "mask",
+          "type": "u32",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
+    },
+    {
+      "id": "queries.clientRayCast",
+      "displayName": "Client Ray Cast",
+      "side": "client",
+      "thread": "any",
+      "symbol": "queries/ClientRayCast",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "queries.client_ray",
+      "doc": "Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.",
+      "params": [
+        {
+          "name": "buffer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "segment",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "filter",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "exclude",
+          "type": "entityId",
+          "reg": "stack0"
+        },
+        {
+          "name": "second",
+          "type": "entityId",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u64",
+      "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
+    },
+    {
+      "id": "ui.scrollNavigation",
+      "displayName": "Scroll navigation",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ScrollNavigation",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.",
+      "params": [
+        {
+          "name": "layout",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.registerNavigationNode",
+      "displayName": "Register navigation node",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/RegisterNavigationNode",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Register one enabled node in the current UI navigation scope, including nodes outside the viewport.",
+      "params": [
+        {
+          "name": "uiApp",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "node",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.frameFocused",
+      "displayName": "UI frame focus",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameFocused",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Test current player focus on a native frame, optionally including descendants.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "includeChildren",
+          "type": "u8",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.frameAction",
+      "displayName": "UI frame action",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameAction",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "rdx"
+        },
+        {
+          "name": "consume",
+          "type": "u8",
+          "reg": "r8"
+        },
+        {
+          "name": "repeat",
+          "type": "u8",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8"
     }
   ]
 }

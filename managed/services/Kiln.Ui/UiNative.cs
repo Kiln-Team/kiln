@@ -1378,6 +1378,37 @@ internal static unsafe class UiNative
         return blocked != null && blocked() != 0;
     }
 
+    /// <summary>The tail after mod_keys_blocked (0.2.0-dev.33.43): hud_hidden at 1144 (the table is 1152 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableHudHidden
+    {
+        public TableModKeys Base;
+        public delegate* unmanaged[Cdecl]<byte> HudHiddenFn;
+    }
+
+    /// <summary>kiln.ui's hud_hidden slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.33.43).</summary>
+    internal static delegate* unmanaged[Cdecl]<byte> HudHiddenSlot
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableHudHidden)) return null;
+            return ((TableHudHidden*)t)->HudHiddenFn;
+        }
+    }
+
+    /// <summary>Tests: overrides <see cref="HudHidden"/> when set.</summary>
+    internal static Func<bool>? HudHiddenOverride;
+
+    /// <summary>Whether the game's own Esc-menu "Hide HUD" toggle is on as of the last completed UI frame. False on an
+    /// older kiln-ui.dll or a game build where the optional sigdb constants did not resolve.</summary>
+    internal static bool HudHidden()
+    {
+        if (HudHiddenOverride is { } f) return f();
+        var slot = HudHiddenSlot;
+        return slot != null && slot() != 0;
+    }
+
     /// <summary>kiln.ui's is_window_hovered slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.32.28).
     /// Tests: <see cref="WindowHoveredOverride"/>.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WindowHoveredSlot
@@ -1436,14 +1467,11 @@ internal static unsafe class UiNative
     /// <summary>KILN_UI_SORT_ASCENDING / _DESCENDING (kiln_ui.h table_sort_specs).</summary>
     public const uint SortAscending = 1, SortDescending = 2;
 
-    /// <summary>The tail after mod_keys_blocked: table_sort_specs at 1144 (the table is 1152 bytes). mod_keys_blocked is
-    /// Kiln.Ui's own (native mod shortcuts during chat, the Kiln menu and the wheel); it is pinned here so the offsets
-    /// cannot drift, and not called.</summary>
+    /// <summary>The tail after hud_hidden: table_sort_specs at 1152 (the table is 1160 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableSort
     {
-        public TableWindowHover Base;
-        public nint ModKeysBlocked;
+        public TableHudHidden Base;
         public delegate* unmanaged[Cdecl]<TableSortInfo*, byte> SortSpecsFn;
     }
 
@@ -1483,7 +1511,7 @@ internal static unsafe class UiNative
         public uint Count, ItemSize, HoldKey, Reserved;
     }
 
-    /// <summary>The tail after table_sort_specs: wheel_open_tree at 1152 (the table is 1160 bytes).</summary>
+    /// <summary>The tail after table_sort_specs: wheel_open_tree at 1160 (the table is 1168 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableWheelTree
     {
@@ -1507,7 +1535,7 @@ internal static unsafe class UiNative
     /// <summary>Tests: a wheel_open_tree slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeOverride;
 
-    /// <summary>The tail after wheel_open_tree: wheel_rings_shown at 1160 (the table is 1168 bytes).</summary>
+    /// <summary>The tail after wheel_open_tree: wheel_rings_shown at 1168 (the table is 1176 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableWheelRings
     {
@@ -1534,7 +1562,7 @@ internal static unsafe class UiNative
     /// <summary>Tests: a wheel_rings_shown slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WheelRingsShownOverride;
 
-    /// <summary>The tail after wheel_rings_shown: text_strike at 1168 (the table is 1176 bytes).</summary>
+    /// <summary>The tail after wheel_rings_shown: text_strike at 1176 (the table is 1184 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableTextStrike
     {
@@ -1558,7 +1586,7 @@ internal static unsafe class UiNative
     /// <summary>Tests: a text_strike slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeOverride;
 
-    /// <summary>The tail after text_strike: outer_window_rect at 1176 (the table is 1184 bytes).</summary>
+    /// <summary>The tail after text_strike: outer_window_rect at 1184 (the table is 1192 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableOuterRect
     {
@@ -1799,6 +1827,9 @@ internal static unsafe class UiNative
         TableSortSpecsOverride = null;
         TextStrikeOverride = null;
         OuterRectOverride = null;
+        HudHiddenOverride = null;
+        HudMouseKey.SetHidden(false);
+        UiHudNativePanels.HiddenFrame = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

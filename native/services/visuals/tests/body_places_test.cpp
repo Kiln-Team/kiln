@@ -389,6 +389,8 @@ static void rigid_item_in_a_place() {
     CHECK_CALLS(w.game, "create:9 hide:1 jump:1 show:1");
     CHECK(w.game.made.xyz[0] == (int64_t{1} << 32) && w.game.made.xyz[1] == (int64_t{2} << 32));
     CHECK(w.game.made.turn.z == 1 && w.game.made.scale.y == 0.5f && w.state(1) == kDrawn);
+    const auto* rigid = w.runner.drawn_of(1);
+    CHECK(rigid && rigid->size() == 1 && !rigid->front().skinned());
     bow.rigid.scale = 2;
     w.table.set_entity(kA, 1, {bow}, {});
     w.run({c});
@@ -422,6 +424,8 @@ static void places_and_changes() {
     w.run({c});
     w.game.take();
     CHECK(w.game.live.size() == 2);
+    const auto* parts = w.runner.drawn_of(1);
+    CHECK(parts && parts->size() == 2 && parts->front().skinned() && parts->back().skinned());
     // a place emptied: only its instance goes
     w.table.set_entity(kA, 1, {part(6, 102)}, {});
     w.run({c});

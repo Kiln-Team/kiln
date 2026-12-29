@@ -250,7 +250,7 @@ Kiln.Testing and every service, then reads their sources with Roslyn (`tools/Api
   thread), so it does not inherit its callees' requirement. 328 members.
 - **Services:** the folders under `managed/services/` (22).
 - **Capability guards** (KILN121): the public static bool properties that answer what `Capabilities.Is("row")`
-  answers, with their rows. See [KILN121](#kiln121), "Properties that ask the same question". 54 properties.
+  answers, with their rows. See [KILN121](#kiln121), "Properties that ask the same question". 234 properties.
 - **Boot** (KILN035): `BootWorks`, the public members with a boot path of their own (they return early while the
   boot phase is open: `Config.Register`), which KILN035 leaves alone; `BootRefused`, the public members that throw
   while the boot phase is open (directly or through calls inside the same assembly, not through a member with a boot
@@ -1093,6 +1093,16 @@ suppression is harmless and can go.
   <NoWarn>$(NoWarn);KILNX038</NoWarn>
 </PropertyGroup>
 ```
+
+---
+
+## KILNX039: planned creature legs (retired in 1.0.0)
+
+Mod API 0.2.83 introduced [planned steps](animations.md#legs-that-plan-their-steps) in Kiln.Blocks.
+The experimental mark covered `FeetBlock.Mode`, `FeetBlock.Plans`, `LegPlanBlock`, `LegHingeBlock`,
+`FootPlanState`, `FootLanding`, `CreatureFeet.Landing` and `CreatureFeet.Landings`.
+
+Since mod API 1.0.0 these are normal API. You can remove an existing `KILNX039` suppression or leave it in place.
 
 ---
 

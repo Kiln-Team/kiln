@@ -255,7 +255,8 @@
         "docs/kiln/services/places.md",
         "docs/kiln/services/routines.md",
         "docs/kiln/services/notices.md",
-        "docs/kiln/services/server-ui.md"
+        "docs/kiln/services/server-ui.md",
+        "docs/kiln/modding/strands.md"
       ],
       "capabilities": [
         {
@@ -321,6 +322,14 @@
         {
           "name": "crafting.sources",
           "members": 1
+        },
+        {
+          "name": "creatures.foot_lead",
+          "members": 1
+        },
+        {
+          "name": "creatures.leg_solver",
+          "members": 2
         },
         {
           "name": "items.inventory_kinds",
@@ -887,12 +896,16 @@
           "members": 5
         },
         {
+          "name": "creature_control",
+          "members": 1
+        },
+        {
           "name": "creatures.arsenals",
           "members": 3
         },
         {
           "name": "kiln.creatures",
-          "members": 80
+          "members": 85
         },
         {
           "name": "kiln.gamedata",
@@ -1607,6 +1620,10 @@
         {
           "name": "queries.cells",
           "members": 3
+        },
+        {
+          "name": "queries.client_ray",
+          "members": 2
         },
         {
           "name": "queries.collider_volume",
@@ -2432,7 +2449,8 @@
         "docs/kiln/services/character-editor.md",
         "docs/kiln/modding/cosmetics.md",
         "docs/kiln/modding/player-body.md",
-        "docs/kiln/modding/character-bones.md"
+        "docs/kiln/modding/character-bones.md",
+        "docs/kiln/modding/strands.md"
       ],
       "capabilities": [
         {
@@ -2445,7 +2463,7 @@
         },
         {
           "name": "ui.character_editor.native",
-          "members": 1
+          "members": 2
         },
         {
           "name": "ui.character_editor.preview",

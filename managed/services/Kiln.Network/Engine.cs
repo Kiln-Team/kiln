@@ -844,7 +844,7 @@ internal static partial class NetEngine
             // A peer that takes parts gets the confirmation whole, whatever its size.
             var confirmation = takesParts ? null : HandshakeNotes.Hold([], () => HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion,
                 hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(), (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(),
-                WelcomeWarnings(), welcomeProperties.Framed), MaxFrameBytes));
+                WelcomeWarnings(), welcomeProperties.Framed), MaxFrameBytes, p.Declared));
             if (confirmation is not null &&
                 (welcomeProperties.Framed.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes))
             {
@@ -1012,6 +1012,11 @@ internal static partial class NetEngine
     internal const string MissingModsPrefix = "This server requires mods you do not have: ";
     internal const string DefaultRefusalReason = "Refused by the server.";
 
+    /// <summary>What a player is told whose game this server cannot send its list to (<see cref="NetPeer.TooBigLogged"/>).</summary>
+    internal static string TooManyModsReason(NetPeer p) => p.Parts.TheyTake == true
+        ? "This server's mod and channel list is too large to send. Ask its owner to use fewer mods."
+        : "This server's mod and channel list is too large for your version of Kiln. Please update Kiln to 1.0 or later, or ask the server owner to use fewer mods.";
+
     private static string MissingModDetail(string id, string? version) =>
         version?.Trim() is { Length: > 0 } ver && ver != "?" ? $"{id} {ver} (missing)" : $"{id} (missing)";
 
@@ -1095,9 +1100,8 @@ internal static partial class NetEngine
         var before = p.Channels;
         var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
         var hostsOwnGame = IsHostsOwnGame(p);
-        // While a table is on its way to another player in parts, only what that player has already: nothing is sent on a channel
-        // before the table that names it.
-        var known = !hostsOwnGame && p.Parts.TableOpen ? p.Parts.Delivered : null;
+        // A new table may still be on its way in parts, or too big for an older client. Only use ids the peer was told.
+        var known = hostsOwnGame ? null : p.Parts.Delivered;
         var added = new List<NetChannel>();
         foreach (var ch in AllChannels())
             if ((hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version)) && known?.Contains((ch.Name, ch.ServerId)) != false)
@@ -1133,14 +1137,14 @@ internal static partial class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    /// <summary>The answer to <paramref name="p"/>'s HELLO. True when it went in one frame (or could go no way at all); false when it was
-    /// offered in parts, and <paramref name="delivered"/> runs once the client has all of it.</summary>
+    /// <summary>The answer to <paramref name="p"/>'s HELLO. True when sent in one frame (or not needed). False when it cannot be sent, or
+    /// when it is offered in parts (then <paramref name="delivered"/> runs once the client has all of it).</summary>
     private static bool SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, HandshakeForms? properties = null,
         IReadOnlyList<Wire.ModEntry>? serverMods = null, Action? delivered = null)
     {
         var notes = new List<Action>();
         var parts = p.Parts;
-        var (frame, whole, table) = HandshakeNotes.Hold(notes, () => WelcomeFrames(p, nonce, warnings, properties ?? PropertyForms(), serverMods));
+        var (frame, fitted, whole, channels) = HandshakeNotes.Hold(notes, () => WelcomeFrames(p, nonce, warnings, properties ?? PropertyForms(), serverMods));
         var differs = frame.Length > MaxFrameBytes || !frame.AsSpan().SequenceEqual(whole);
         parts.Out.Remove(Wire.Type.Channels);  // this WELCOME carries the table as it is now
         parts.TableQueued = false;
@@ -1148,7 +1152,7 @@ internal static partial class NetEngine
         {
             var o = Offer(p, Wire.Type.Welcome, whole);
             parts.NextAnswerAt = o.OfferedAt.AddSeconds(HandshakeParts.AnswerSeconds);
-            o.Table = table;
+            o.Table = TableOf(channels);
             o.Done = delivered;
             HoldForParts(p);
             return false;
@@ -1157,21 +1161,33 @@ internal static partial class NetEngine
         if (parts.TheyTake == true && differs)
             HandshakeFit.Warn("welcome over the limit", $"handshake: this server's WELCOME is {whole.Length} bytes, over the {HandshakeParts.MaxWhole}-byte limit " +
                 "of one in parts: it goes shortened to one frame");
-        if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
+        if (frame.Length > MaxFrameBytes)
         {
+            var joining = p.State != NetPeerState.Ready;
+            var local = NetAdmission.IsLocalMachine(p);
+            if (!p.TooBigLogged)
+                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+                    $"and cannot be sent ({fitted.Mods.Count} mods and {fitted.Channels.Count} channels are too many for it): " +
+                    (joining && !local ? "Kiln and its mods stay off for this player" : "this player keeps the channels they have"));
             p.TooBigLogged = true;
-            LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
-                $"and cannot be sent ({(serverMods ?? LocalMods(client: false)).Count} mods and {table.Count} channels are too many for it): Kiln and its mods stay off for this player");
+            if (!joining) return false;
+            if (local) return true;  // the host's own game needs no answer to reach its own server
+            // A joining game that never gets the answer does not learn even the channel ids. It is no Kiln client here: never let it join as
+            // one. The rule for players without Kiln decides, now if it refuses them (ServerTick after their time otherwise, and when a
+            // mod's handler has a say).
+            if (NetAdmission.RefusesWithoutKiln && !Events.HasSubscribers<NetVanillaClientEvent>())
+                NetAdmission.RefusePeer(p, TooManyModsReason(p), NetAdmission.Me);
+            return false;
         }
         parts.Out.Remove(Wire.Type.Welcome);
-        SendFrame(p.Id, frame, p);
-        parts.Delivered = table;
+        if (SendFrame(p.Id, frame, p) != NetNative.Ok) return false;
+        parts.Delivered = TableOf(fitted.Channels);
         return true;
     }
 
     /// <summary>One WELCOME in both forms: fitted to one frame, and whole (the same bytes when nothing had to be cut, or when the
-    /// peer takes no parts).</summary>
-    private static (byte[] Frame, byte[] Whole, HashSet<(string Name, ushort Id)> Table) WelcomeFrames(NetPeer p, uint nonce,
+    /// peer takes no parts), with the channels the whole names. The fitted one may name fewer.</summary>
+    private static (byte[] Frame, Wire.Welcome Fitted, byte[] Whole, List<Wire.ChannelEntry> Channels) WelcomeFrames(NetPeer p, uint nonce,
         IReadOnlyList<string> warnings, HandshakeForms properties, IReadOnlyList<Wire.ModEntry>? serverMods)
     {
         foreach (var say in properties.Notes) HandshakeNotes.Say(say);
@@ -1179,7 +1195,7 @@ internal static partial class NetEngine
         var channels = ChannelTable();
         var welcome = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
             (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), channels, warnings, properties.Framed);
-        var fitted = HandshakeFit.Fit(welcome, MaxFrameBytes);
+        var fitted = HandshakeFit.Fit(welcome, MaxFrameBytes, p.Declared);
         var frame = Wire.EncodeWelcome(fitted);
         if (_config.Advertise && Advertise(fitted.Properties, frame.Length, "welcome") is { } props)
         {
@@ -1197,11 +1213,10 @@ internal static partial class NetEngine
             var marked = Wire.EncodeWelcome(fitted with { Properties = WithMark(fitted.Properties) });
             if (marked.Length <= MaxFrameBytes) frame = marked;
         }
-        var table = channels.Select(c => (c.Name, c.Id)).ToHashSet();
-        if (p.Parts.TheyTake != true) return (frame, frame, table);
+        if (p.Parts.TheyTake != true) return (frame, fitted, frame, channels);
         IReadOnlyDictionary<string, string> all = properties.Whole;
         if (_config.Advertise && Advertise(all, 0, "welcome", whole: true) is { } advertised) all = advertised;
-        return (frame, Wire.EncodeWelcome(welcome with { Warnings = HandshakeFit.Lines(warnings), Properties = WithMark(all) }), table);
+        return (frame, fitted, Wire.EncodeWelcome(welcome with { Warnings = HandshakeFit.Lines(warnings), Properties = WithMark(all) }), channels);
     }
 
     private static int MaxFrameBytes => (int)Math.Max(NetNative.MaxFrame, 1200);
@@ -1333,8 +1348,9 @@ internal static partial class NetEngine
                 p.State = NetPeerState.Vanilla;
                 var kick = refuse;
                 if (Events.HasSubscribers<NetVanillaClientEvent>()) kick = Events.Post(new NetVanillaClientEvent(p, kick)).Kick;
-                LogPeer(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) has no Kiln (vanilla client){(kick ? ": refusing" : held ? ": letting it in" : "")}");
-                NetAdmission.DecideVanilla(p, kick, builtInRefuse || requirementReason is null ? VanillaGate.RefusalReason(kilnClientMods) : requirementReason, now);
+                LogPeer(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) {(p.TooBigLogged ? "plays without Kiln here (the mod list is too long to send)" : "has no Kiln (vanilla client)")}{(kick ? ": refusing" : held ? ": letting it in" : "")}");
+                NetAdmission.DecideVanilla(p, kick, p.TooBigLogged ? TooManyModsReason(p)
+                    : builtInRefuse || requirementReason is null ? VanillaGate.RefusalReason(kilnClientMods) : requirementReason, now);
             }
             if (p.KickAt is { } at && now >= at) RunKick(p);
             if (p.State == NetPeerState.Ready && p.Cleared && p.DefinitionsSince == null && p.ClearedTemplates != gate.KilnTemplates)
@@ -1546,7 +1562,9 @@ internal static partial class NetEngine
                     ? "the server has Kiln, but its handshake could not be read (the warning above): Kiln and its mods stay off here"
                     : link.TooBigLogged
                         ? "this game's Kiln handshake could not be sent (the warning above): Kiln and its mods stay off here"
-                        : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
+                        : link.FramesIn > 0
+                            ? "received Kiln traffic from the server but no WELCOME or REJECT. Kiln and its mods stay off here. Ask the server owner to check the handshake size in kiln.log."
+                            : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
             }
         }
         ExpirePartial(link, now);

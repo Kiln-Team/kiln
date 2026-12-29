@@ -78,6 +78,54 @@ public sealed record BuildHistoryDepth
     public string DisplayName => $"{Entries} edits, {Cells} cells";
 }
 
+internal sealed record BakedSource(PlacedProp Prop, bool Kept);
+
+// The queue outlives journal eviction. Only retire a copy once the game actually re-created its exact placement.
+internal sealed record RestoredCopy(EntityId Id, BakedSource Source)
+{
+    private static readonly Queue<RestoredCopy> Pending = new();
+    private readonly uint _stamp = RemovedPropsNative.Probe(Id)?.Stamp ?? 0;
+    public bool Canceled;
+    public bool Reused => _stamp != 0 && RemovedPropsNative.Probe(Id)?.Stamp != _stamp;
+
+    public void Watch()
+    {
+        if (_stamp == 0 || Id.IsNone || RemovedPropsNative.IsBakedSceneEntity(Id) || Source.Prop.Flags.HasFlag(PropFlags.Altar)) return;
+        Build.EnsurePump();
+        Journal.SameWorld();
+        Pending.Enqueue(this);
+    }
+
+    public static void Clear() => Pending.Clear();
+    public static void Tick()
+    {
+        if (Pending.Count == 0) return;
+        Journal.SameWorld();
+        int visits = Math.Min(64, Pending.Count);
+        while (visits-- > 0 && Pending.TryDequeue(out var copy))
+        {
+            if (copy.Canceled) continue;
+            var baked = copy.Source.Prop;
+            var found = RemovedPropsNative.Probe(copy.Id, baked.Entity);
+            if (found is { } probe && probe.Stamp != copy._stamp) continue;
+            if (found is null || found.Value.Live.IsNone) { Pending.Enqueue(copy); continue; }
+            bool Matches(PlacedProp p) => p.Template == baked.Template && p.Position == baked.Position;
+            try
+            {
+                if (Build.Prop(found.Value.Live) is not { } live || Build.Prop(copy.Id) is not { } placed)
+                { Pending.Enqueue(copy); continue; } // a birth alone does not prove the prop is readable yet
+                if (!Matches(live) || !Matches(placed) || Build.KeptFilled(placed) is not null) continue;
+                if (RemovedPropsNative.Probe(copy.Id) is not { } check) { Pending.Enqueue(copy); continue; }
+                if (check.Stamp == copy._stamp) Build.RemovePropCore(placed, null, BuildFlags.GameSave);
+            }
+            catch (Exception e) when (e is BuildException or InvalidOperationException or NotSupportedException)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, $"kiln.build: could not retire Undo copy {copy.Id}: {e.Message}");
+            }
+        }
+    }
+}
+
 internal sealed partial class JournalEntry(BuildEditKind kind, string owner, bool composeChangesOnly = false)
 {
     private readonly bool _composeChangesOnly = composeChangesOnly;
@@ -109,6 +157,9 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
     internal JournalReversal? Reversal;
+    // Keep the placement across repeated reversals. Only default removals change Kiln's saved list.
+    public readonly Dictionary<EntityId, BakedSource> RemovedBaked = new();
+    public readonly Dictionary<EntityId, RestoredCopy> RestoredFromBaked = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -225,19 +276,21 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         Removed.RemoveAt(Removed.Count - 1);
         RemovedItems.Remove(p.Entity);
         RemovedLoot?.Remove(p.Entity);
+        RemovedBaked.Remove(p.Entity);
         States.RemoveRange(states, States.Count - states);
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
-    // recorded with its removal.
+    // recorded with its removal, along with the source placement for a baked prop.
     public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null,
-        (PropLoot Loot, uint Node) loot = default)
+        (PropLoot Loot, uint Node) loot = default, BakedSource? baked = null)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
         if (loot.Loot != PropLoot.Template) (RemovedLoot ??= new())[p.Entity] = loot;
+        if (baked is not null) RemovedBaked[p.Entity] = baked;
         Removed.Add(p);
         BoundCell(Build.CellOf(p.Position));
     }
@@ -254,10 +307,12 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
             if (other._placedAt is not null && other._placedAt.TryGetValue(id, out var cell)) (_placedAt ??= new())[id] = cell;
             BoundPlaced(id);
             if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
+            if (other.RestoredFromBaked.TryGetValue(id, out var restored)) RestoredFromBaked[id] = restored;
         }
         States.AddRange(other.States);
         foreach (var p in other.Removed)
-            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.LootOfRemoved(p.Entity));
+            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.LootOfRemoved(p.Entity),
+                other.RemovedBaked.GetValueOrDefault(p.Entity));
     }
 }
 
@@ -280,6 +335,7 @@ internal static class Journal
         var session = Lifecycle.ServerSession;
         if (session == _session) return;
         if (_session != long.MinValue) Clear();
+        RestoredCopy.Clear();
         _session = session;
     }
     private static long _next = 1;
@@ -666,11 +722,12 @@ internal sealed partial class JournalReversal
             }
             var whys = new List<string>();
             var kept = new HashSet<EntityId>();
+            var restored = new Dictionary<EntityId, RestoredCopy>();
             var remove = Removals((id, why) =>
             {
                 whys.Add(why); kept.Add(id);
                 if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
-            });
+            }, restored);
             var back = PutBacks(whys.Add);
             if (asked is not null)
                 foreach (var p in remove.Concat(back).Where(p => !asked.Contains(p.Entity)).ToList())
@@ -684,10 +741,28 @@ internal sealed partial class JournalReversal
             Inverse.Removed.EnsureCapacity(Inverse.Removed.Count + remove.Count);
             Inverse.Placed.EnsureCapacity(Inverse.Placed.Count + back.Count);
             _done.EnsureCapacity(_done.Count + back.Count);
+            Inverse.RemovedBaked.EnsureCapacity(Inverse.RemovedBaked.Count + restored.Count);
+            Inverse.RestoredFromBaked.EnsureCapacity(Inverse.RestoredFromBaked.Count + back.Count);
             // Decide which props stay before reversing any state: a refused removal must keep its loot, lock and timers.
             states.Before(kept);
             foreach (var p in remove)
-                if (!Build.RemovePropCore(p, Inverse)) Incomplete("a placed prop could not be removed");
+            {
+                var recorded = Inverse.Removed.Count;
+                try
+                {
+                    if (!Build.RemovePropCore(p, Inverse)) Incomplete("a placed prop could not be removed");
+                }
+                finally
+                {
+                    if (Inverse.Removed.Count > recorded && restored.TryGetValue(p.Entity, out var copy))
+                    {
+                        copy.Canceled = true;
+                        Inverse.RemovedBaked[p.Entity] = copy.Source;
+                        var original = copy.Source.Prop;
+                        if (copy.Source.Kept) RemovedPropsNative.Remember(original.Entity, original.Template, original.Position);
+                    }
+                }
+            }
             foreach (var p in back)
             {
                 // A prop comes back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln set). A
@@ -702,7 +777,18 @@ internal sealed partial class JournalReversal
                 }
                 finally
                 {
-                    if (Inverse.Placed.Count > recorded) _done.Add(p.Entity);
+                    if (Inverse.Placed.Count > recorded)
+                    {
+                        _done.Add(p.Entity);
+                        if (entry.RemovedBaked.TryGetValue(p.Entity, out var source))
+                        {
+                            var restoredId = Inverse.Placed[recorded];
+                            var copy = Inverse.RestoredFromBaked[restoredId] = new RestoredCopy(restoredId, source);
+                            if (source.Kept) RemovedPropsNative.Forget(source.Prop.Entity);
+                            if (!entry.RemovedItems.ContainsKey(p.Entity) && p.Template == source.Prop.Template &&
+                                p.Position == source.Prop.Position) copy.Watch();
+                        }
+                    }
                 }
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 states.PutBack(p.Entity, id);
@@ -752,7 +838,7 @@ internal sealed partial class JournalReversal
     }
 
     // The placed props this reversal would remove now; keep hears of each it leaves, and why. Read only.
-    private List<PlacedProp> Removals(Action<EntityId, string>? keep)
+    private List<PlacedProp> Removals(Action<EntityId, string>? keep, Dictionary<EntityId, RestoredCopy>? restored = null)
     {
         var remove = new List<PlacedProp>();
         foreach (var id in entry.Placed)
@@ -761,6 +847,8 @@ internal sealed partial class JournalReversal
             var p = JournalStates.PlacedNow(id, entry.PlacedState.GetValueOrDefault(id), out var moved);
             if (moved is not null) { keep?.Invoke(id, moved); continue; }
             if (p is null) continue;
+            if (p.Entity == id && entry.RestoredFromBaked.TryGetValue(id, out var copy) && copy.Reused)
+            { keep?.Invoke(id, "a restored prop's identity changed or could not be verified"); continue; }
             // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
             // decides, as before 0.2.0-dev.32.16.
             if (p.Entity == id && entry.PlacedState.TryGetValue(id, out var expected) && p != expected)
@@ -774,6 +862,7 @@ internal sealed partial class JournalReversal
                 if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { keep?.Invoke(id, changed); continue; }
             }
             else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
+            if (restored is not null && entry.RestoredFromBaked.TryGetValue(id, out var baked)) restored[p.Entity] = baked;
             remove.Add(p);
         }
         return remove;
@@ -786,7 +875,10 @@ internal sealed partial class JournalReversal
         foreach (var p in entry.Removed)
         {
             if (_done.Contains(p.Entity)) continue;
-            if (Build.Prop(p.Entity) is not null) { leave?.Invoke("a removed prop's identity exists again and was left alone"); continue; }
+            var baked = entry.RemovedBaked.GetValueOrDefault(p.Entity)?.Prop;
+            if (RemovedPropsNative.Exists(p.Entity) ||
+                (baked is not null && baked.Entity != p.Entity && RemovedPropsNative.Exists(baked.Entity)))
+            { leave?.Invoke("a removed prop's identity exists again and was left alone"); continue; }
             back.Add(p);
         }
         return back;

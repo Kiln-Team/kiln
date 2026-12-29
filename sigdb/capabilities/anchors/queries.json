@@ -54,6 +54,9 @@
     "native/services/queries/cells.cpp#GameCells": [
       "class GameCells final"
     ],
+    "native/services/queries/cells.cpp#client_ray_tiles": [
+      "KilnStr client_ray_tiles"
+    ],
     "native/services/queries/cells.cpp#kVerticalCells": [
       "constexpr int32_t kVerticalCells"
     ],
@@ -65,6 +68,24 @@
     ],
     "native/services/queries/cells.cpp#static_assert": [
       "static_assert(sizeof(ReadRequest"
+    ],
+    "native/services/queries/client_ray.cpp#Contact": [
+      "struct Contact {"
+    ],
+    "native/services/queries/client_ray.cpp#Filter": [
+      "struct Filter { uint64_t"
+    ],
+    "native/services/queries/client_ray.cpp#acquire": [
+      "KilnStr acquire(uint32_t"
+    ],
+    "native/services/queries/client_ray.cpp#cast_one": [
+      "KilnStr cast_one(uintptr_t"
+    ],
+    "native/services/queries/client_ray.cpp#fixed_body": [
+      "KilnStr fixed_body(uintptr_t"
+    ],
+    "native/services/queries/client_ray.cpp#resolve": [
+      "bool resolve() {"
     ],
     "native/services/queries/ground.cpp#on_reset_bounds_after": [
       "void on_reset_bounds_after"
@@ -243,6 +264,9 @@
     ],
     "native/services/queries/water_core.h#water_fixed": [
       "inline int64_t water_fixed"
+    ],
+    "native/services/world/wraps.cpp#client_wrap_step": [
+      "uint64_t KILN_CALL client_wrap_step"
     ],
     "sigdb/symbols/server.d/placement-colliders.json#queries.collider_residency": [
       "\"queries.collider_residency"

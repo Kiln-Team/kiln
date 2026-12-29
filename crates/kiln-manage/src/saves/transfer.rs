@@ -16,7 +16,7 @@
 //! - Creates an automatic safety backup via `saves::backup_into` (`BackupReason::Restore`) before overwriting any file,
 //!   stages extraction privately, verifies SHA-256 + byte lengths, and commits atomically via `saves::restore_files`.
 
-use super::archive::{ArchiveKind, SlotFormat, classify_save_file, is_kiln_dir_label};
+use super::archive::{SlotFormat, classify_save_file, is_kiln_dir_label};
 use super::{
     CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, collect_world_files,
     normalize_world_id, restore_path, save_dirs_in, world_file_id, world_file_restore_folder,
@@ -112,24 +112,6 @@ fn installed_world_file(category: &str, rel: &str) -> Option<(&'static str, Stri
         return Some((WORLD_FILE_SPAWN, name.to_string()));
     }
     None
-}
-
-/// Parses the Windows-endian SV2C GUID at `+0x0C` from an in-memory header prefix.
-#[cfg(feature = "zip")]
-fn sv2c_guid_from_bytes(header: &[u8]) -> Option<String> {
-    if header.len() < 28 || &header[..4] != b"SV2C" {
-        return None;
-    }
-    let b = &header[12..28];
-    if b.iter().all(|&x| x == 0) {
-        return None;
-    }
-    Some(format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{}-{}",
-        b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6],
-        hash::hex(&b[8..10]),
-        hash::hex(&b[10..16])
-    ))
 }
 
 /// Where a file of an archive goes below its folder in the game (the way back of [`archived_character_rel`]).
@@ -439,6 +421,9 @@ fn classify_transfer_path(norm: &str, is_dir: bool) -> Result<TransferPathKind> 
     for &(category, root_rel, recursive) in &KILN_DATA_ROOTS {
         let prefix = format!("{root_rel}/");
         if let Some(rel) = norm.strip_prefix(&prefix) {
+            if category == super::props::LABEL && super::props::is_aside(rel) {
+                return Err(Error::new(ErrorCode::Refused, "a saved original cannot be a transfer target"));
+            }
             if !recursive && rel.contains('/') {
                 return Err(Error::new(
                     ErrorCode::Refused,
@@ -833,7 +818,8 @@ fn collect_export_candidates(
                     files = archived_characters(files);
                 } else if category == "kiln-build-regions" {
                     files.retain(|(rel, ..)| {
-                        !(installed_world_file(category, rel).is_some() && live_wf_names.contains(&fold_name(rel)))
+                        !super::props::is_aside(rel)
+                            && !(installed_world_file(category, rel).is_some() && live_wf_names.contains(&fold_name(rel)))
                     });
                 }
                 for (rel, abs_path, size) in files {
@@ -1384,7 +1370,7 @@ fn read_and_verify_zip(
     }
 
     let mut headers = std::fs::File::open(zip_path).map_err(crate::util::io_at(zip_path, "opening save transfer"))?;
-    let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Parse, format!("{}: {e}", zip_path.display()));
+    let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Parse, format!("{}: {}", zip_path.display(), crate::util::zip_says(&e)));
     let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zerr)?;
 
     if zip.is_empty() {
@@ -1879,7 +1865,9 @@ fn build_import_plan(
                 }
                 "kiln-worldtables" | "kiln-build-regions" => {
                     has_world_entry = true;
-                    if let Some(stem) = entry.rel.strip_suffix(".json").or_else(|| entry.rel.strip_suffix(".JSON"))
+                    if entry.category == super::props::LABEL && let Some(id) = super::props::world(&entry.rel) {
+                        transfer_worlds.insert(id);
+                    } else if let Some(stem) = entry.rel.strip_suffix(".json").or_else(|| entry.rel.strip_suffix(".JSON"))
                         && let Some(id) = normalize_world_id(stem)
                     {
                         transfer_worlds.insert(id);
@@ -1890,19 +1878,14 @@ fn build_import_plan(
             let rel = installed_rel(&entry.category, &entry.rel);
             restore_path(&install.path, &format!("{kiln_rel}/{rel}"))?
         } else if entry.category == "save" {
-            let basename = entry.rel.rsplit('/').next().unwrap_or(&entry.rel);
-            // an old copy is no world: it claims none of a world's files here
-            if super::old_copy_name(&entry.rel).is_none()
-                && let Some(ident) = classify_save_file(basename)
-                && ident.kind == ArchiveKind::World
-            {
+            if let Some(ident) = super::primary_world(&entry.rel) {
                 has_world_entry = true;
                 if ident.format == SlotFormat::LegacyHex
                     && let Some(id) = normalize_world_id(&ident.slot_key)
                 {
                     transfer_worlds.insert(id);
                 }
-                if let Some(guid) = sv2c_guid_from_bytes(&header_prefix)
+                if let Some(guid) = super::archive::sv2c_guid(&header_prefix)
                     && let Some(id) = normalize_world_id(&guid)
                 {
                     transfer_worlds.insert(id);
@@ -1973,10 +1956,10 @@ fn build_import_plan(
     let world_files_omitted = if verified.manifest.world_files.is_some() {
         if !transfer_worlds.is_empty() {
             for (wf_label, wf_name, live_path) in
-                collect_world_files(Some(&install.path), &[], Some(&transfer_worlds), true)?
+                super::restore_world_files(Some(&install.path), &[], &transfer_worlds)?
             {
                 if !targets.contains(&path_key(&live_path)) {
-                    let rel_root = world_file_restore_folder(&wf_label).unwrap_or("");
+                    let rel_root = world_file_restore_folder(&wf_label).or_else(|| kiln_restore_folder(&wf_label)).unwrap_or("");
                     overwrite_files.push(format!("{rel_root}/{wf_name}"));
                     asides.push(live_path);
                 }

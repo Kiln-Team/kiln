@@ -8,13 +8,13 @@ barber near.
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
-| Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png`; 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -25,24 +25,30 @@ barber near.
 
 | Capability | Property | What it gates |
 |---|---|---|
-| `ui.character_editor` | `CharacterEditor.Available` | Creator/barber open, finish and cancel lifecycle events and `SetDraft` |
+| `ui.character_editor` | `CharacterEditor.Available` | Creator and barber lifecycle events, including the barber's Reset, and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
 | `ui.character_editor.open` (1.0) | `CharacterEditor.CanOpen` | Opening the barber screen from a mod |
-| `ui.character_editor.presets` (0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles in the first tab of the game's creator and barber |
-| `visuals.body_preview` (0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
-| `visuals.preview_parts` (0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
+| `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles on the Body tab in the creator and barber |
+| `visuals.body_preview` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
+| `visuals.preview_parts` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
 ## Lifecycle events
 
-Subscribe to `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent` and `CharacterEditorTabChangedEvent` through
-`Events` or `[Subscribe]`:
+Use `Events` or `[Subscribe]` on the client. Subscribe to `CharacterEditorTabChangedEvent` to follow the selected tab.
 
 ```csharp
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
     Log.Info($"{e.Mode} opened for {e.Character}: {e.Look.DisplayName}");
+}
+
+[Subscribe]
+void OnDraftReset(CharacterEditorDraftResetEvent e)
+{
+    CharacterEditor.ClearPreview();
+    Log.Info($"Restored {e.Look.DisplayName}");
 }
 
 [Subscribe]
@@ -62,6 +68,22 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
 - **Who opened it** (1.0) — `OpenedBy` on `Opened`, `TabChanged` and `Finished` names the mod that opened the barber screen, even when
   that mod runs on the server. It is null when the player went to the barber. `CharacterEditor.CurrentOpener` says the same
   while the screen is open.
+
+### When the player presses Reset
+
+Since 0.2.0-dev.33.43 (mod API 0.2.83), `CharacterEditorDraftResetEvent` fires once when the player uses **Reset**
+at the open barber. Kiln has already removed the staged changes and refreshed the figure. `Mode` is
+`CharacterEditorMode.Barber`. `Look` is a snapshot of the restored draft, including the character's last known size
+as in `CurrentLook`. It stays the same if another handler edits the draft. `DisplayName` describes the reset.
+
+Restore your tab's switches and sliders to the values you kept when the barber opened. Call `SetTab` with the same
+ID to show those values. Your mod still owns its temporary preview. You can call `ClearPreview`, `SetPreview` or
+`SetDraft` directly in the handler.
+
+The event never fires on opening, a tab or preset change, `SetDraft`, `ClearPreview`, Apply or Cancel.
+On the supported builds the creator has no built-in Reset or Random button. Returning to the Body tab keeps the
+draft. Leaving the creator with Back raises `CharacterEditorFinishedEvent` with `Applied == false`. A Random button
+that a mod implements with `SetDraft` counts as an edit.
 
 ## Opening the barber screen
 
@@ -135,11 +157,11 @@ Things to know:
 
 ## Adding native tabs and controls
 
-Mods add tabs with `CharacterEditor.SetTab`. When no mod registers a tab, the game's creator and barber UI are
-untouched. When tabs are registered, they appear in the game's own tab bar (up to 6 direct custom tab buttons; any
-additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Every control is
-drawn with the game's own UI primitives and visual pickers (labels, colour swatches, visual tiles with optional custom
-RGBA8 images, stepped sliders, toggles and buttons — no free-text inputs):
+Add a tab with `CharacterEditor.SetTab`. To open on your tab, give it `Place = EditorTabPlace.First`
+([ordering tabs](#ordering-tabs-since-020-dev3343)). Up to six mod tabs have individual buttons. With more than
+six, the first five have buttons and the rest share **More**. Kiln uses the
+game's UI to draw labels, swatches, pictures, text tabs, sliders, switches, choices and buttons. A mod can supply
+its own RGBA8 images. Here is a tab with custom controls.
 
 ```csharp
 if (CharacterEditor.NativeTabsAvailable)
@@ -173,10 +195,93 @@ if (CharacterEditor.NativeTabsAvailable)
 - Disposing the returned `IDisposable` handle, calling `RemoveTab` / `ClearTabs`, or unloading the mod automatically
   removes the mod's tabs and releases its uploaded `EditorImage` assets.
 - `EditorTab.Camera` frames the 3D preview (`FullBody`, `Head`, or `Eyes`) while that tab is selected.
+- A switch fills the width of the tab. Click anywhere on the row to toggle it. Its value uses the game's words
+  for On and Off in the player's language, with English as a fallback. The row is 84 UI units high, or 56 with
+  `new EditorToggleRow("prop", "Proportions", true) { Small = true }` (native `KILN_CHAR_EDITOR_ROW_SMALL`).
+  Buttons use the same heights and `Small` option. Their text is centered, and `EditorButtonRow.Color` still
+  sets the background. The vertical gap between rows is 10 units.
+- Since 0.2.0-dev.33.43 (mod API 0.2.83), `EditorChoiceRow` shows one value in the same 84- or 56-unit panel.
+  For example, `new EditorChoiceRow("build", "Build", ["Light", "Medium", "Heavy"], selected, OnSelect: Pick)`.
+  Supply nonempty labels and an in-range zero-based index. A click calls `Pick` once with the next index, wrapping
+  from the last to zero. The displayed choice updates immediately. Save that index for your next `SetTab` call. A single value is read-only.
+  Native callers use `KILN_CHAR_EDITOR_ROW_CHOICE`, `items[].label`, `selected_index` and the returned `item_index`.
+- `EditorSliderRow` also uses 84 units, or 56 with `Small = true`. Click the line or drag the diamond. When pointer
+  coordinates are unavailable, 21 positions along the line still accept clicks. A positive `Step` snaps the result.
+  With `Step = 0`, dragging is continuous and the minus and plus buttons move by a tenth of the range.
+- To show text tabs like the game's Local and Steam selectors, set `TextTabs = true` on an `EditorTilesRow`
+  (native `KILN_CHAR_EDITOR_ROW_TEXT_TABS`, mod API 0.2.83). Use short nonempty labels, for example
+  `new EditorTilesRow("group", "", [new EditorTile("Face"), new EditorTile("Body")], 0, OnSelect: Pick) { TextTabs = true }`.
+  This draws one 40-unit line in the capitalization you supply. The selected word is white and bold. The tabs
+  divide the available width evenly and ignore images, colours, `Columns` and `TileAspect`.
+- The tab icons share the space of the game's original row. Long titles and labels clip inside the page.
+  On a game version without the layout hooks, all mod tabs share one "More" button.
+- The game draws the tab title once. A nonempty label above swatches, tiles or text tabs uses the game's regular
+  font in light grey. Leave the label empty to start immediately with the grid.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
-  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 px) to 0.4..2.5.
-- `EditorTile.Image` and `EditorTab.IconImage` upload RGBA8 pixels lazily through the native UI image pool; while an
-  image is uploading or unavailable, the game falls back cleanly to `EditorTile.Color` or `EditorTab.Icon`.
+  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
+  are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's
+  width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
+  in swatch and tile grids stay equal width even on partial rows or with long tile captions. Long captions
+  clip inside the tile, including fallback names on mod preset tiles in the Body type list.
+- On a controller, use the shoulders to change tabs, the D-pad or left stick to move between controls and down
+  to Next, A to select, left and right to adjust a choice or slider, and B to go back.
+- Tall tabs scroll above the bottom controls. In the creator, allow about 780 units at 1080p or 1440p at UI scale
+  1.0. The barber uses its own panel size. Larger UI scales leave less space before scrolling begins.
+- If the game version lacks a drawing function or texture, Kiln uses a plain control or border for that part. The
+  pictures, captions and clicks work independently of the decorative frame.
+- `EditorTile.Image`, `EditorTab.IconImage` and preset tile pictures upload RGBA8 pixels through the native UI image
+  pool at the main menu and at the barber. Deferred and evicted pictures retry with bounded backoff, and
+  refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
+  semi-transparent strip up to 30 units high along the lower edge. While an image is uploading or absent, the tile falls back to
+  `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
+
+### Ordering tabs (since 0.2.0-dev.33.43)
+
+To put **Race** first, set `Place` when you register it. To move the game's tabs too, call
+`CharacterEditor.SetTabOrder`. Both need mod API 0.2.83 or later and
+`"kiln": ">=0.2.0-dev.33.43"`. Register before the editor opens to choose the starting tab.
+
+```csharp
+if (CharacterEditor.NativeTabsAvailable)
+{
+    var race = CharacterEditor.SetTab(new EditorTab("race", "Race",
+        [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        CharacterEditorShow.Creation)
+    {
+        Place = EditorTabPlace.First,
+    });
+
+    // Optional. Put Voice just after Body. Replace my-race-mod with your manifest id.
+    var order = CharacterEditor.SetTabOrder(
+        [EditorTabRef.Mod("my-race-mod", "race"), EditorTabRef.Body, EditorTabRef.Voice,
+         EditorTabRef.Skin, EditorTabRef.Hair, EditorTabRef.HairColor, EditorTabRef.Beard,
+         EditorTabRef.BeardColor, EditorTabRef.Eyes, EditorTabRef.EyeBrows, EditorTabRef.Name],
+        CharacterEditorShow.Creation);
+}
+```
+
+- Use `EditorTabPlace.First`, `Last`, `Before(EditorTabRef.Name)` or
+  `After(EditorTabRef.Mod("my-race-mod", "race"))`. Mod ids ignore ASCII case. Tab ids are case-sensitive.
+- `SetTabOrder` accepts a full or partial list. For example, `[EditorTabRef.Hair, EditorTabRef.Skin]`
+  puts Hair before Skin and keeps other tabs near their neighbours. A list cannot hide a tab.
+  Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. The barber ignores Name.
+- Kiln starts with the game's tabs, then mod tabs by `Order`, mod id and numeric tab key. It applies
+  `Place` first, then the lists. **Later calls win conflicts.** The same calls in the same order give the
+  same result. If two mods submit conflicting lists in a different order on another PC, the winner can change.
+  Kiln logs a missing tab, duplicate or cycle once and skips the conflicting instruction.
+- Dispose the order handle to undo one list. `CharacterEditor.ClearTabOrder()` removes all your lists.
+  Neither removes your tabs. Unloading your mod removes its tabs and lists.
+- Read `CharacterEditor.TabOrder` while the editor is open. It is empty when closed. **More** stands where
+  its first tab would be. The getter lists all its tabs together there, in the order shown inside More.
+  Changes during a draw take effect on the next frame and keep the selected tab if it still exists.
+- **Next** follows the buttons. In the creator, **Name** always has the finish action, even in first place.
+  Use the mouse, Q/E or shoulders to visit tabs after Name. Next on the last non-Name button returns to Name
+  if Name is earlier. At the barber, Next wraps to the first button. Reset keeps the selected tab.
+- If the bar hooks needed for ordering are unavailable, mod tabs stay at the end. Without sizing or
+  heading support they share one More button.
+- Kiln accepts up to 256 registered mod tabs and 256 active lists across both editors. A list can name up to
+  266 tabs. Native `mod_id` and `tab_name` accept up to 64 UTF-8 bytes each. Kiln rejects longer native inputs.
+  Managed tab ids can be longer. Kiln matches the whole id and reads it back from the registration.
 
 ## 3D draft preview and live draft edits
 
@@ -286,6 +391,8 @@ void Hover(LookItemRef? chest)
 
 - The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
   picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
+- At the barber, `CurrentLook` can omit parts the character already wears. Use `WithPart` or `WithPlace` on that draft
+  to change just one slot or place. If you keep the opening body and stage no preset, the figure keeps the other worn parts.
 - **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
 - **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
   colours apply. Until a model is loaded, the game's own part shows. A model made for
@@ -324,6 +431,10 @@ if (!CharacterEditor.KeepsWholeDraft)
 - A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
 - **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
   If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.
+- Since 0.2.0-dev.33.43, if the client cannot tell the server to expect a draft, it tries again on the next draft edit
+  and once on Apply if mod changes remain. It sends the draft only after that notice succeeds. If either send still
+  fails, the client logs one warning saying which part of the look was lost and why. The game sends its own fields
+  independently.
 
 ### Choosing size limits in a server mod
 
@@ -345,9 +456,9 @@ Events.On<CharacterLookChangingEvent>(e =>
 
 [Tests only; not yet seen in the game]
 
-A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` is also a tile in the first tab of the game's
-character creator and barber, after the game's own. Nothing else is needed: no code, no tab of your own. An example with a head
-of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
+A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` adds a tile after the game's presets on the
+**Body** tab in both editors, wherever that tab appears. You need no code or tab of your own. See the
+[example with a custom head](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
 
 - **Picking it** does what one of the game's tiles does, with the values of the preset's `base`, and the block's own fields over
   them: body type, voice, hair, beard, colours, `parts` and `places`. The figure shows it at once. The tile is marked as chosen, also
@@ -415,5 +526,7 @@ tests; it has not yet run in a live client. Until it has:
   between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
 - Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
+- Reordered creator and barber tabs, opening on a custom first tab, `Next` across reordered tabs, and controller focus
+  after a reorder.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable`, `PreviewAvailable` and `CanOpen` stay `false`).

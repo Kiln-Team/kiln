@@ -53,6 +53,18 @@
     {
       "name": "build.body_store_display", "section": "features", "sides": ["client"], "level": "warn",
       "why": "kiln.build: the sizes of a player's own two stores of animated bodies; without them build.body_store_dynamic is off on the game client"
+    },
+    {
+      "name": "build.water_reset_keep", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the SceneChunk water reset repair, water inside Kiln's kept 16 m chunks outside Flame Altar bases is removed by the game's 30-minute SceneChunk reset (and overwritten back to baked static water on reload), and the next autosave stores the loss (docs/re/world.md \"The 30-minute SceneChunk reset\")"
+    },
+    {
+      "name": "build.voxel_reset_keep", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the SceneChunk voxel reset repair, sculpted terrain and building blocks inside Kiln's kept 16 m chunks outside Flame Altar bases are cleared back to generated world by the game's 30-minute SceneChunk reset, and the next autosave stores the loss (docs/re/build.md; docs/re/world.md \"The 30-minute SceneChunk reset\")"
+    },
+    {
+      "name": "build.prop_reset_keep", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the SceneChunk removed-prop repair, natural trees and baked world props a mod removed outside Flame Altar bases with default flags come back after the game's 30-minute SceneChunk reset (docs/re/build.md)"
     }
   ]
 }

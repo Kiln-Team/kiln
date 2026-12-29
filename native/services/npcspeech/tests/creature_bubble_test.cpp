@@ -10,6 +10,19 @@ namespace cb = npcspeech::creature_bubble;
 
 namespace {
 
+void test_bubbles_follow_hide_hud() {
+    KilnUiApi ui{};
+    ui.header.size = offsetof(KilnUiApi, hud_hidden);
+    ui.hud_hidden = [] { return true; };
+    assert(!cb::hud_hidden(ui));  // old table
+    ui.header.size += sizeof(ui.hud_hidden);
+    assert(cb::hud_hidden(ui));
+    ui.hud_hidden = [] { return false; };
+    assert(!cb::hud_hidden(ui));
+    ui.hud_hidden = nullptr;
+    assert(!cb::hud_hidden(ui));
+}
+
 void test_text_catalog_localization() {
     cb::TextCatalog cat;
     assert(cat.set(10u, R"({"en":"Charge!","de":"Angriff!","*":"Fallback"})"));
@@ -277,6 +290,7 @@ void test_many_creatures_sorting_cap_and_overlap_separation() {
 }  // namespace
 
 int main() {
+    test_bubbles_follow_hide_hud();
     test_text_catalog_localization();
     test_distance_and_head_height();
     test_layout_and_wrapping();

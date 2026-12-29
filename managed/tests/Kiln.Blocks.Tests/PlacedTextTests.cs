@@ -424,9 +424,9 @@ public sealed class PlacedTextTests : IDisposable
     {
         Assert.Equal(0.35f, TextStyleRow.Of(1, Board()).Drawn.Night);
         Assert.Equal(0, TextStyleRow.Of(1, Board() with { NightBrightness = 0 }).Drawn.Night);
-        Assert.Equal("texts[0].nightBrightness", Field(Prop(null, Board() with { NightBrightness = 1.5f })));
+        Assert.Equal("textPlaces[0].nightBrightness", Field(Prop(null, Board() with { NightBrightness = 1.5f })));
         Assert.False((TextStyleRow.Of(1, Board()) with { Night = float.NaN }).Sound);
-        Assert.Equal((true, 0.35f), ((bool)Lower(Prop(null, Board()))["texts"]![0]!["formatting"]!, (float)Lower(Prop(null, Board()))["texts"]![0]!["nightBrightness"]!));
+        Assert.Equal((true, 0.35f), ((bool)Lower(Prop(null, Board()))["textPlaces"]![0]!["formatting"]!, (float)Lower(Prop(null, Board()))["textPlaces"]![0]!["nightBrightness"]!));
     }
 
     [Fact]
@@ -505,7 +505,7 @@ public sealed class PlacedTextTests : IDisposable
     private static ModBlocks Blocks(string id) => new(id, 1) { ManifestClients = "kiln" };
     private static PropBlock Prop(InteractBlock? use, params TextPlace[] places) => new()
     {
-        Name = "Sign", Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium" }, OnInteract = use is null ? null : (PartRef<InteractBlock>)use, Texts = places,
+        Name = "Sign", Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium" }, OnInteract = use is null ? null : (PartRef<InteractBlock>)use, TextPlaces = places,
     };
     private static JsonObject Lower(PropBlock b) => Compiler.Lower(Blocks("m"), "sign", b).Low.Json;
     private static string Field(PropBlock b) => Assert.Throws<BlockError>(() => Lower(b)).Field ?? "";
@@ -515,7 +515,7 @@ public sealed class PlacedTextTests : IDisposable
     {
         var j = Lower(Prop(new InteractBlock { Prompt = "Write", Write = "text" }, Board()));
         Assert.Equal("text", (string?)j["interact"]!["write"]);
-        Assert.Equal("text", (string?)j["texts"]![0]!["name"]);
+        Assert.Equal("text", (string?)j["textPlaces"]![0]!["name"]);
         var t = Assert.Single(j["templates"]!.AsArray())!.AsObject();
         Assert.Equal(InteractPlay.Toggle.Id.ToString(), t["fields"]!["InteractionOfferRuntime.defaultSequence"]!.ToString());
         Assert.Contains("InteractionOfferRuntime", t["addComponents"]!.AsArray().Select(n => (string?)n));
@@ -527,13 +527,13 @@ public sealed class PlacedTextTests : IDisposable
         Assert.Equal("onInteract.write", Field(Prop(new InteractBlock { Write = "text" })));
         Assert.Equal("onInteract.write", Field(Prop(new InteractBlock { Write = "back" }, Board())));
         Assert.Equal("onInteract.write", Field(Prop(new InteractBlock { Write = "text", Toggle = new ToggleBlock() }, Board())));
-        Assert.Equal("texts[0].width", Field(Prop(null, Board() with { Width = 0 })));
-        Assert.Equal("texts[0].at", Field(Prop(null, Board() with { At = new(float.NaN, 0, 0) })));
-        Assert.Equal("texts[0].up", Field(Prop(null, Board() with { Up = Vector3.UnitZ })));
-        Assert.Equal("texts[0].color", Field(Prop(null, Board() with { Color = "brown" })));
-        Assert.Equal("texts[1].name", Field(Prop(null, Board(), Board())));
-        Assert.Equal("texts[0].name", Field(Prop(null, Board("Front Side"))));
-        Assert.Equal("texts[0].maxLetters", Field(Prop(null, Board(letters: 16001))));
+        Assert.Equal("textPlaces[0].width", Field(Prop(null, Board() with { Width = 0 })));
+        Assert.Equal("textPlaces[0].at", Field(Prop(null, Board() with { At = new(float.NaN, 0, 0) })));
+        Assert.Equal("textPlaces[0].up", Field(Prop(null, Board() with { Up = Vector3.UnitZ })));
+        Assert.Equal("textPlaces[0].color", Field(Prop(null, Board() with { Color = "brown" })));
+        Assert.Equal("textPlaces[1].name", Field(Prop(null, Board(), Board())));
+        Assert.Equal("textPlaces[0].name", Field(Prop(null, Board("Front Side"))));
+        Assert.Equal("textPlaces[0].maxLetters", Field(Prop(null, Board(letters: 16001))));
         Lower(Prop(null, Board(letters: 5000) with { SeenFrom = 300 }));  // more than was tried: a warning, no refusal
     }
 
@@ -542,14 +542,14 @@ public sealed class PlacedTextTests : IDisposable
     {
         var b = BlockJson.Parse<PropBlock>("""
             { "name": "Sign", "visual": { "model": "sign.gltf" }, "onInteract": { "prompt": "Write", "write": "front" },
-              "texts": [ { "name": "front", "at": [0, 1.2, 0.04], "width": 0.9, "height": 0.4, "font": "gameBold", "color": "#402010", "align": "left",
+              "textPlaces": [ { "name": "front", "at": [0, 1.2, 0.04], "width": 0.9, "height": 0.4, "font": "gameBold", "color": "#402010", "align": "left",
                            "lines": 2, "maxLetters": 40, "writers": "everyone" } ] }
             """);
-        var p = Assert.Single(b.Texts!);
+        var p = Assert.Single(b.TextPlaces!);
         Assert.Equal(("front", new Vector3(0, 1.2f, 0.04f), 0.9f, UiFont.GameBold, TextAlign.Left, 40, TextWriters.Everyone),
             (p.Name, p.At, p.Width, p.Font, p.Align, p.MaxLetters, p.Writers));
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => BlockJson.Parse<PropBlock>("""{ "name": "S", "texts": [ { "width": 1, "height": 1 } ] }"""));
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => BlockJson.Parse<PropBlock>("""{ "name": "S", "texts": [ { "at": [0,0,0], "width": 1, "height": 1, "text": "fixed" } ] }"""));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => BlockJson.Parse<PropBlock>("""{ "name": "S", "textPlaces": [ { "width": 1, "height": 1 } ] }"""));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => BlockJson.Parse<PropBlock>("""{ "name": "S", "textPlaces": [ { "at": [0,0,0], "width": 1, "height": 1, "text": "fixed" } ] }"""));
     }
 
     // ---- set, read, clear ----
@@ -1148,7 +1148,7 @@ public sealed class PlacedTextTests : IDisposable
         var b = BlockJson.Parse<PropBlock>("""
             { "name": "Hanging Sign", "visual": { "like": "Prop_Decoration_T4_Banner_Wall" }, "placement": { "on": "wall" },
               "recipe": { "needs": { "Material_T1_Twigs": 4 } },
-              "texts": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
+              "textPlaces": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
               "onInteract": { "prompt": "Write", "write": "text" } }
             """);
         var j = Lower(b);
@@ -1158,12 +1158,12 @@ public sealed class PlacedTextTests : IDisposable
             Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
             Placement = new PlacementBlock { On = Surface.Wall },
             Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
-            Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
+            TextPlaces = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
             OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
         });
         Assert.True(JsonNode.DeepEquals(code, j));
         Assert.Equal("text", (string?)j["interact"]!["write"]);
-        Assert.Equal("text", (string?)j["texts"]![0]!["name"]);
+        Assert.Equal("text", (string?)j["textPlaces"]![0]!["name"]);
     }
 
 

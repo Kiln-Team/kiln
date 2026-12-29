@@ -270,8 +270,8 @@ KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, c
               {{"entity", "e:" + std::to_string(e)}}, source);
     return rc;
 }
-KilnResult remove_for(KilnOwner owner, KilnEntity e, const char* source) {
-    const KilnResult rc = guarded("prop_remove", [&] { return prop_remove(e); });
+KilnResult remove_for(KilnOwner owner, KilnEntity e, uint32_t build_flags, const char* source) {
+    const KilnResult rc = guarded("prop_remove", [&] { return prop_remove(e, build_flags); });
     if (rc == KILN_OK) noted(owner, g_ws_destroy, {{"entity", "e:" + std::to_string(e)}}, nlohmann::json::object(), source);
     return rc;
 }
@@ -298,7 +298,7 @@ KilnResult KILN_CALL t_shape(const KilnBuildShape* s, KilnBuildResult* r) {
 KilnResult KILN_CALL t_prop_place(const KilnBuildProp* p, KilnEntity* out) {
     return place_for(0, p, out, "kiln.build prop_place (a caller without an owner)");
 }
-KilnResult KILN_CALL t_prop_remove(KilnEntity e) { return remove_for(0, e, "kiln.build prop_remove (a caller without an owner)"); }
+KilnResult KILN_CALL t_prop_remove(KilnEntity e) { return remove_for(0, e, 0u, "kiln.build prop_remove (a caller without an owner)"); }
 KilnResult KILN_CALL t_break_box(const KilnBuildBreak* q, KilnBuildBreakResult* r) {
     return break_for(0, q, r, "kiln.build break_box (a caller without an owner)");
 }
@@ -322,7 +322,7 @@ KilnResult KILN_CALL t_prop_place_by(KilnOwner owner, const KilnBuildProp* p, Ki
     return owner ? place_for(owner, p, out, "Build.PlaceProp") : KILN_ERR_INVALID_ARGUMENT;
 }
 KilnResult KILN_CALL t_prop_remove_by(KilnOwner owner, KilnEntity e) {
-    return owner ? remove_for(owner, e, "Build.RemoveProp") : KILN_ERR_INVALID_ARGUMENT;
+    return owner ? remove_for(owner, e, 0u, "Build.RemoveProp") : KILN_ERR_INVALID_ARGUMENT;
 }
 KilnResult KILN_CALL t_break_box_by(KilnOwner owner, const KilnBuildBreak* q, KilnBuildBreakResult* r) {
     return owner ? break_for(owner, q, r, "Build.BreakBox") : KILN_ERR_INVALID_ARGUMENT;
@@ -479,8 +479,21 @@ KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t
         if (released) *released = 0;
         if (!box_ok(o, d, &n)) return KILN_ERR_INVALID_ARGUMENT;
         if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
-        if (!F.persist || !regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
-        const size_t r = regions_release(o, d);
+        if (!regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
+        removed_props_pre();  // also for a release before this service's first Pre
+        const bool props = removed_props_active();
+        if (!F.persist && !props) return KILN_ERR_UNAVAILABLE;
+        const VoxelWorld* v = props ? vox() : nullptr;
+        if (props && !v) return KILN_ERR_UNAVAILABLE;  // never guess the grid origin
+        const size_t r = F.persist ? regions_release(o, d) : 0;
+        if (v) {
+            double lo[3], hi[3];
+            for (int a = 0; a < 3; ++a) {
+                lo[a] = v->origin[a] + static_cast<double>(o[a]) * v->cell;
+                hi[a] = v->origin[a] + static_cast<double>(static_cast<int64_t>(o[a]) + d[a]) * v->cell;
+            }
+            (void)removed_props_release(lo, hi);
+        }
         if (released) *released = r;
         return KILN_OK;
     });
@@ -652,6 +665,19 @@ const KilnBuildApi kTable = {
     &t_voxel_store_stats,
 };
 
+// The managed host's v1 fallback cannot tell a lasting removal from GameSave or an Undo. Only the
+// flag-aware internal call can record one. Native plugins continue to use kTable's default removals.
+const KilnBuildApi kManagedFallback = [] {
+    auto table = kTable;
+    table.prop_remove = [](KilnEntity e) -> KilnResult {
+        return remove_for(0, e, KILN_BUILD_F_GAME_SAVE, "Build.RemoveProp");
+    };
+    table.prop_remove_by = [](KilnOwner owner, KilnEntity e) -> KilnResult {
+        return owner ? remove_for(owner, e, KILN_BUILD_F_GAME_SAVE, "Build.RemoveProp") : KILN_ERR_INVALID_ARGUMENT;
+    };
+    return table;
+}();
+
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ++g_steps;
     if (!g_ws.load(std::memory_order_relaxed) && (g_steps & 63) == 0) attach_world_state();
@@ -667,8 +693,12 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!sw) return;
     g_terrain_budget.begin(tick ? tick->step : g_steps);
     try {
+        removed_props_pre();
         selftest_pre(tick ? tick->step : g_steps);
-        if (g_steps % 24 == 0) regions_flush();
+        if (g_steps % 24 == 0) {
+            regions_flush();
+            removed_props_flush(g_steps % 240 == 0);  // also checkpoint continuous edits
+        }
         transient_pre(tick ? tick->step : g_steps);
         tasks_pre();
     } catch (...) {
@@ -763,6 +793,11 @@ void KILN_CALL on_ready(void*) {
 }
 
 }  // namespace
+
+KilnResult prop_remove_owned(KilnOwner owner, KilnEntity e, uint32_t build_flags, const char* source) {
+    return remove_for(owner, e, build_flags, source);
+}
+
 }  // namespace kb
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -789,9 +824,18 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     water_store_dynamic_install();  // the water simulation's 190 MiB heap grows when it fills (0.2.0-dev.33.17)
     body_store_install();  // kiln.bodies: the heaps of animated bodies grow when a mod or a limits value needs it (1.0)
     water_wake_install();  // more than 100 sleeping water chunks whose wake failed are tried again (0.2.0-dev.33.23)
+    water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.43)
+    voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.43)
+    removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.43)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
-    return api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
+    const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
+    if (reg_rc == KILN_OK) {
+        if (api->register_service(owner, kstr("kiln.internal.build.legacy"), &kManagedFallback) != KILN_OK)
+            KB_W("removed props: legacy managed callers may lose GameSave and Transient behavior");
+        removed_props_publish();
+    }
+    return reg_rc;
 }
 
 #else

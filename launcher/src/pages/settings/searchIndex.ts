@@ -37,6 +37,7 @@ export function kilnLabels(): Record<string, string> {
     log_level: t("settings.kilnFile.labels.logLevel"),
     clr: t("settings.kilnFile.labels.clr"),
     plugins: t("settings.kilnFile.labels.plugins"),
+    "assets.blobs": t("settings.kilnFile.labels.blobs"),
     "native.policy": t("settings.kilnFile.labels.nativePolicy"),
     developer_debugging: t("settings.kilnFile.labels.developerDebugging"),
     "mods.fault_limit": t("settings.kilnFile.labels.faultLimit"),

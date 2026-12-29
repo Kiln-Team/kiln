@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_render_6
 {
-#line 346 "docs/kiln/render.md"
+#line 352 "docs/kiln/render.md"
 public sealed class HuntersEye : Mod
 {
     private static readonly Color Amber = Color.FromRgba(0xFFB020FF), Red = Color.FromRgba(0xFF2A1AFF);
@@ -48,7 +48,7 @@ namespace DocSnippets.docs_render_7
     {
         public async Task Run()
         {
-#line 400 "docs/kiln/render.md"
+#line 406 "docs/kiln/render.md"
 if (Ui.World.ShapeOutlinesAvailable)
 {
     var ghost = Ui.World.ShapeOutline(GameModelRef.Item(chest), place, new ShapeOutlineOptions
@@ -65,7 +65,7 @@ if (Ui.World.ShapeOutlinesAvailable)
 
 namespace DocSnippets.docs_render_8
 {
-#line 431 "docs/kiln/render.md"
+#line 437 "docs/kiln/render.md"
 public sealed class SeekMod : Mod
 {
     private static readonly Color[] Colors = [new(255, 176, 32), new(70, 255, 110), new(60, 140, 255), new(220, 90, 255)];
@@ -135,7 +135,7 @@ namespace DocSnippets.docs_render_10
     {
         public async Task Run()
         {
-#line 761 "docs/kiln/render.md"
+#line 767 "docs/kiln/render.md"
 // a view from `eye` along `look`, 1024 x 768, drawn in every third frame of the game
 RenderView view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, Every = 3 });
 pane.SetTexture(view.Texture);
@@ -150,7 +150,7 @@ namespace DocSnippets.docs_render_11
     {
         public async Task Run()
         {
-#line 861 "docs/kiln/render.md"
+#line 867 "docs/kiln/render.md"
 // once a second or in every frame, while you look at the numbers
 var cost = Render.ReadFrameCost();
 if (cost.Ready)

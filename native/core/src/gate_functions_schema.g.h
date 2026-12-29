@@ -4090,6 +4090,8 @@ inline constexpr KilnSigArg kParams_Ui_BuildCustomizationTabs[] = {
 
 inline constexpr TapDesc kTaps_Ui_CustomizationTabBar[] = {
     {"iconDraw", "ui/CustomizationTabBarIconTap", "ui.character_editor.native", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_RSP, 0ull},
+    {"iconSize", "ui/CustomizationTabBarSizeTap", "ui.character_editor.native", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP, 0ull},
+    {"heading", "ui/CustomizationTabBarHeadingTap", "ui.character_editor.native", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RCX, 0ull},
 };
 
 inline constexpr KilnSigArg kParams_Ui_CustomizationTabBar[] = {
@@ -5838,6 +5840,106 @@ inline constexpr KilnSigArg kParams_Visuals_BreezeDirection[] = {
     {{"directionOut", 12}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Build_WaterSceneReset[] = {
+    {{"simulation", 10}, KILN_SIG_PTR, 8u},
+    {{"sceneXZ", 7}, KILN_SIG_U64, 8u},
+    {{"boxes", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_WaterReloadChunk[] = {
+    {{"simulation", 10}, KILN_SIG_PTR, 8u},
+    {{"span1", 5}, KILN_SIG_PTR, 8u},
+    {{"span2", 5}, KILN_SIG_PTR, 8u},
+    {{"span3", 5}, KILN_SIG_PTR, 8u},
+    {{"span4", 5}, KILN_SIG_PTR, 8u},
+    {{"chunkId", 7}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Build_VoxelWorldReset[] = {
+    {{"voxelWorld", 10}, KILN_SIG_PTR, 8u},
+    {{"box", 3}, KILN_SIG_PTR, 8u},
+    {{"excludeBoxes", 12}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_SceneChunkLoadStep[] = {
+    {{"worldCtx", 8}, KILN_SIG_PTR, 8u},
+    {{"sceneChunk", 10}, KILN_SIG_PTR, 8u},
+    {{"sceneAsset", 10}, KILN_SIG_PTR, 8u},
+    {{"budget", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_DrawNine[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"rect", 4}, KILN_SIG_PTR, 8u},
+    {{"texture", 7}, KILN_SIG_PTR, 8u},
+    {{"borders", 7}, KILN_SIG_PTR, 8u},
+    {{"tint", 4}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameHovered[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"include", 7}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameMousePos[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"position", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Creatures_GenericFeetRaycast[] = {
+    {"footResult", "anim/FootResult", "creatures.foot_lead", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP | KILN_GF_REG_R14 | KILN_GF_REG_R13 | KILN_GF_REG_RDI | KILN_GF_REG_RSI, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Creatures_GenericFeetRaycast[] = {
+    {{"entity", 6}, KILN_SIG_U32, 4u},
+    {{"instance", 8}, KILN_SIG_PTR, 8u},
+    {{"physics", 7}, KILN_SIG_PTR, 8u},
+    {{"solver", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Creatures_FootRay[] = {
+    {{"hit", 3}, KILN_SIG_PTR, 8u},
+    {{"ray", 3}, KILN_SIG_PTR, 8u},
+    {{"radius", 6}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Queries_ClientRayFilter[] = {
+    {{"filter", 6}, KILN_SIG_PTR, 8u},
+    {{"flags", 5}, KILN_SIG_U8, 1u},
+    {{"mask", 4}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Queries_ClientRayCast[] = {
+    {{"buffer", 6}, KILN_SIG_PTR, 8u},
+    {{"scene", 5}, KILN_SIG_PTR, 8u},
+    {{"segment", 7}, KILN_SIG_PTR, 8u},
+    {{"filter", 6}, KILN_SIG_PTR, 8u},
+    {{"exclude", 7}, KILN_SIG_U32, 4u},
+    {{"second", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_ScrollNavigation[] = {
+    {{"layout", 6}, KILN_SIG_PTR, 8u},
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_RegisterNavigationNode[] = {
+    {{"uiApp", 5}, KILN_SIG_PTR, 8u},
+    {{"node", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameFocused[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"includeChildren", 15}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameAction[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"action", 6}, KILN_SIG_U8, 1u},
+    {{"consume", 7}, KILN_SIG_U8, 1u},
+    {{"repeat", 6}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -6505,7 +6607,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.gradientLookup", "Colour Gradient Lookup", "body/GradientLookup", "visuals.hair_colors", 0x00360276u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.customizationPage", "Character Customization Page", "ui/CustomizationPage", "ui.character_editor.native", 0x00360277u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.buildCustomizationTabs", "Build Customization Tabs", "ui/BuildCustomizationTabs", "ui.character_editor.native", 0x00360278u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"ui.customizationTabBar", "Customization Tab Bar", "ui/CustomizationTabBar", "ui.character_editor.native", 0x00360279u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_CustomizationTabBar, 1u},
+    {"ui.customizationTabBar", "Customization Tab Bar", "ui/CustomizationTabBar", "ui.character_editor.native", 0x00360279u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_CustomizationTabBar, 3u},
     {"ui.customizationOptionGrid", "Customization Option Grid", "ui/CustomizationOptionGrid", "ui.character_editor.native", 0x0036027au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, kTaps_Ui_CustomizationOptionGrid, 2u},
     {"ui.barberPage", "Ingame Barber Page", "ui/BarberPage", "ui.character_editor.native", 0x0036027bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_BarberPage, 1u},
     {"ui.pushCustomizationUpdate", "Push Customization Update", "ui/PushCustomizationUpdate", "ui.character_editor.native", 0x0036027cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6813,6 +6915,21 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.chainWindDirect", "Swinging Line Wind: Pool", "models/ChainWindDirect", "visuals.line_wind", 0x00360532u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.chainWindQueued", "Swinging Line Wind: Queue", "models/ChainWindQueued", "visuals.line_wind", 0x00360533u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.breezeDirection", "Breeze Direction", "models/BreezeDirection", "visuals.line_wind", 0x00360534u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.waterSceneReset", "Reset Water Scene", "build/WaterSceneReset", "build.water_reset_keep", 0x00360535u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"build.waterReloadChunk", "Reload Static Water Chunk", "build/WaterReloadChunk", "build.water_reset_keep", 0x00360536u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"build.voxelWorldReset", "Reset Voxel World Box", "build/VoxelWorldReset", "build.voxel_reset_keep", 0x00360537u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.sceneChunkLoadStep", "Load Scene Chunk Placements Step", "build/SceneChunkLoadStep", "build.prop_reset_keep", 0x00360538u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"ui.drawNine", "Draw UI nine-slice", "ui/DrawNine", "", 0x00360539u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.frameHovered", "UI frame pointer hover", "ui/FrameHovered", "", 0x0036053au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"ui.frameMousePos", "UI frame pointer position", "ui/FrameMousePos", "", 0x0036053bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"creatures.genericFeetRaycast", "Creature Foot Raycasts", "anim/GenericFeetRaycast", "creatures.foot_lead", 0x0036053cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 4u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Creatures_GenericFeetRaycast, 1u},
+    {"creatures.footRay", "Creature Foot Ray", "anim/FootRay", "creatures.foot_lead", 0x0036053du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"queries.clientRayFilter", "Client Ray Filter", "queries/ClientRayFilter", "queries.client_ray", 0x0036053eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"queries.clientRayCast", "Client Ray Cast", "queries/ClientRayCast", "queries.client_ray", 0x0036053fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 6u, 2u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"ui.scrollNavigation", "Scroll navigation", "ui/ScrollNavigation", "ui.character_editor.controller", 0x00360540u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.registerNavigationNode", "Register navigation node", "ui/RegisterNavigationNode", "ui.character_editor.controller", 0x00360541u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.frameFocused", "UI frame focus", "ui/FrameFocused", "ui.character_editor.controller", 0x00360542u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"ui.frameAction", "UI frame action", "ui/FrameAction", "ui.character_editor.controller", 0x00360543u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7792,6 +7909,21 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Visuals_ChainWindDirect, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Visuals_ChainWindQueued, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Visuals_BreezeDirection, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Build_WaterSceneReset, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 6u, kParams_Build_WaterReloadChunk, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Build_VoxelWorldReset, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Build_SceneChunkLoadStep, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 5u, kParams_Ui_DrawNine, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FrameHovered, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FrameMousePos, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Creatures_GenericFeetRaycast, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Creatures_FootRay, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Queries_ClientRayFilter, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 6u, kParams_Queries_ClientRayCast, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_ScrollNavigation, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_RegisterNavigationNode, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FrameFocused, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Ui_FrameAction, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "materials": {
+    "red": {
+      "kind": "cloth",
+      "tint": "#c42b2b"
+    },
+    "blue": {
+      "kind": "cloth",
+      "tint": "#2457c5"
+    }
+  },
+  "cosmetics": {
+    "red-hat": {
+      "name": "Red Hat",
+      "slot": "head",
+      "look": {
+        "model": "models/hat.gltf",
+        "attach": "Head",
+        "materials": {
+          "*": "red"
+        }
+      }
+    },
+    "blue-hat": {
+      "name": "Blue Hat",
+      "slot": "head",
+      "look": {
+        "model": "models/hat.gltf",
+        "attach": "Head",
+        "materials": {
+          "*": "blue"
+        }
+      }
+    },
+    "chest-hat": {
+      "name": "Chest Hat",
+      "slot": "upperBody",
+      "look": {
+        "model": "models/hat.gltf",
+        "attach": "Chest",
+        "materials": {
+          "*": "blue"
+        }
+      }
+    },
+    "omitted-hat": {
+      "name": "Omitted Hat",
+      "slot": "head",
+      "look": {
+        "model": "models/hat.gltf"
+      }
+    }
+  }
+}

@@ -15262,6 +15262,30 @@
           "version": "0.1.58"
         },
         {
+          "version": "0.1.59"
+        },
+        {
+          "version": "0.1.60"
+        },
+        {
+          "version": "0.1.61"
+        },
+        {
+          "version": "0.1.62"
+        },
+        {
+          "version": "0.1.63"
+        },
+        {
+          "version": "0.1.64"
+        },
+        {
+          "version": "0.1.65"
+        },
+        {
+          "version": "0.1.66"
+        },
+        {
           "version": "1.0.0",
           "freeze": true
         }
@@ -36932,7 +36956,9 @@
             "override"
           ],
           "taps": [
-            "iconDraw"
+            "iconDraw",
+            "iconSize",
+            "heading"
           ],
           "thread": "clientMain",
           "params": [
@@ -36953,10 +36979,30 @@
                 "stack:opaquePtr@rsp"
               ],
               "writes": []
+            },
+            {
+              "name": "iconSize",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frame:opaquePtr@rbp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "heading",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "text:opaquePtr@rcx"
+              ],
+              "writes": []
             }
           ],
           "capability": "ui.character_editor.native",
           "tapCapabilities": [
+            "ui.character_editor.native",
+            "ui.character_editor.native",
             "ui.character_editor.native"
           ],
           "callingConvention": "win64",
@@ -36964,6 +37010,16 @@
           "tapOptions": [
             {
               "symbol": "ui/CustomizationTabBarIconTap",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "ui/CustomizationTabBarSizeTap",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "ui/CustomizationTabBarHeadingTap",
               "mutatesMemory": true,
               "order": null
             }
@@ -46679,12 +46735,434 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "build.waterSceneReset": {
+          "id": 1333,
+          "since": "0.1.59",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterSceneReset",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx",
+            "sceneXZ:u64@rdx",
+            "boxes:constOpaquePtr@r8"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "build.water_reset_keep",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.waterReloadChunk": {
+          "id": 1334,
+          "since": "0.1.59",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterReloadChunk",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx",
+            "span1:constOpaquePtr@rdx",
+            "span2:constOpaquePtr@r8",
+            "span3:constOpaquePtr@r9",
+            "span4:constOpaquePtr@stack0",
+            "chunkId:u32@stack1"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": [],
+          "capability": "build.water_reset_keep",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.voxelWorldReset": {
+          "id": 1335,
+          "since": "0.1.60",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelWorldReset",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx",
+            "box:constOpaquePtr@rdx",
+            "excludeBoxes:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "build.voxel_reset_keep",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.sceneChunkLoadStep": {
+          "id": 1336,
+          "since": "0.1.61",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/SceneChunkLoadStep",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "worldCtx:opaquePtr@rcx",
+            "sceneChunk:opaquePtr@rdx",
+            "sceneAsset:constOpaquePtr@r8",
+            "budget:opaquePtr@r9"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "build.prop_reset_keep",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.drawNine": {
+          "id": 1337,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawNine",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "rect:constOpaquePtr@rdx",
+            "texture:constOpaquePtr@r8",
+            "borders:constOpaquePtr@r9",
+            "tint:u64@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameHovered": {
+          "id": 1338,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameHovered",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "include:u8@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameMousePos": {
+          "id": 1339,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameMousePos",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "position:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "creatures.genericFeetRaycast": {
+          "id": 1340,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/GenericFeetRaycast",
+          "modes": [],
+          "taps": [
+            "footResult"
+          ],
+          "thread": "jobWorker",
+          "params": [
+            "entity:entityId@ecx",
+            "instance:opaquePtr@rdx",
+            "physics:opaquePtr@r8",
+            "solver:u32@r9d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "footResult",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "frame:opaquePtr@rbp",
+                "instance:constOpaquePtr@r14",
+                "definition:constOpaquePtr@r13",
+                "index:u64@rdi",
+                "count:u64@rsi"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "creatures.foot_lead",
+          "tapCapabilities": [
+            "creatures.foot_lead"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "anim/FootResult",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
+        },
+        "creatures.footRay": {
+          "id": 1341,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/FootRay",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "hit:opaquePtr@rcx",
+            "ray:constOpaquePtr@rdx",
+            "radius:f32@xmm2"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "creatures.foot_lead",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "queries.clientRayFilter": {
+          "id": 1342,
+          "since": "0.1.64",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayFilter",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "filter:opaquePtr@rcx",
+            "flags:u8@rdx",
+            "mask:u32@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "queries.client_ray",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "queries.clientRayCast": {
+          "id": 1343,
+          "since": "0.1.64",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayCast",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "buffer:opaquePtr@rcx",
+            "scene:opaquePtr@rdx",
+            "segment:constOpaquePtr@r8",
+            "filter:constOpaquePtr@r9",
+            "exclude:entityId@stack0",
+            "second:entityId@stack1"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "queries.client_ray",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.scrollNavigation": {
+          "id": 1344,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ScrollNavigation",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layout:opaquePtr@rcx",
+            "params:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.character_editor.controller",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.registerNavigationNode": {
+          "id": 1345,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/RegisterNavigationNode",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiApp:opaquePtr@rcx",
+            "node:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.character_editor.controller",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameFocused": {
+          "id": 1346,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameFocused",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "includeChildren:u8@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.character_editor.controller",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameAction": {
+          "id": 1347,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameAction",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "action:u8@rdx",
+            "consume:u8@r8",
+            "repeat:u8@r9"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.character_editor.controller",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},
       "kind": "function",
       "stability": "stable",
-      "frozen": "0.1.58",
+      "frozen": "0.1.66",
       "contract": {
         "kind": "function",
         "typeName": "GameFunctions",

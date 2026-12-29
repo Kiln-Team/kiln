@@ -99,7 +99,7 @@ internal static unsafe class ShroudMapping
     private struct Table
     {
         [FieldOffset(0)] public ServiceHeader Header;
-        [FieldOffset(240)] public delegate* unmanaged[Cdecl]<uint, uint, uint*, byte*, uint, byte*, int> Patches;
+        [FieldOffset(248)] public delegate* unmanaged[Cdecl]<uint, uint, uint*, byte*, uint, byte*, int> Patches;
     }
 
     private static bool Ask(uint kind, uint session, uint* ids, byte* choices, int n, byte* game)

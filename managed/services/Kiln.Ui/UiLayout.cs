@@ -403,19 +403,20 @@ public sealed unsafe partial class UiDraw
     public void FocusKeyboardHere(int offset = 0)
     {
         var t = T3;
-        if (t != null) t->SetKeyboardFocusHere(offset);
+        if (!HiddenFrame && t != null) t->SetKeyboardFocusHere(offset);
     }
 
     /// <summary>The widget drawn last gets the gamepad / keyboard focus when its window appears.</summary>
     public void DefaultFocus()
     {
         var t = T3;
-        if (t != null) t->SetItemDefaultFocus();
+        if (!HiddenFrame && t != null) t->SetItemDefaultFocus();
     }
 
     /// <summary>A rectangle on <paramref name="layer"/> (screen pixels). Thickness 0 fills it, else its outline.</summary>
     public void DrawRect(UiLayer layer, float x0, float y0, float x1, float y1, Color color, float rounding = 0, float thickness = 0)
     {
+        if (HiddenFrame) return;
         var t = T3;
         if (t == null)
         {
@@ -429,6 +430,7 @@ public sealed unsafe partial class UiDraw
     /// wraps at that width. No shadow.</summary>
     public void DrawText(UiLayer layer, float x, float y, string text, Color color, float size = 0, float wrap = 0)
     {
+        if (HiddenFrame) return;
         var t = T3;
         if (t == null)
         {
@@ -505,7 +507,7 @@ public sealed unsafe partial class UiDraw
         if (key is >= UiKeyLetters.First and <= UiKeyLetters.Last && UiWidgets.Input.TextActive) return false;
         // Escape and B close an open letter board first (0.2.0-dev.32.24); the board reads them itself (BoardKeyPressed)
         if (key is UiKey.Escape or UiKey.GamepadB && UiLetterBoard.HoldsBack(FrameNumber)) return false;
-        return t->KeyPressed((uint)key, (repeat ? 1u : 0u) | (claim ? 2u : 0u)) != 0;
+        return t->KeyPressed((uint)key, (repeat ? 1u : 0u) | (claim && !HiddenFrame ? 2u : 0u)) != 0;
     }
 
     internal const UiKey KeyMouseBack = (UiKey)49;

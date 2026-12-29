@@ -457,6 +457,32 @@ internal static unsafe class FakeBuildTable
     private static readonly Dictionary<uint, byte[]> Props = new();
     private static uint _nextProp = 100000;
     public static void MoveProp(EntityId id) { fixed (byte* p = Props[id.Value]) *(double*)(p + 24) += 1; }
+    /// <summary>Seeds a synthetic baked world prop (typically bit 31 set) directly into the fake prop table.</summary>
+    public static EntityId SeedBakedProp(EntityId id, Guid template, WorldPosition position, string name = "Tree_Oak_01")
+    {
+        var bytes = new byte[216];
+        fixed (byte* q = bytes)
+        {
+            *(uint*)q = 216;
+            *(uint*)(q + 4) = id.Value;
+            template.TryWriteBytes(new Span<byte>(q + 8, 16));
+            *(double*)(q + 24) = position.X;
+            *(double*)(q + 32) = position.Y;
+            *(double*)(q + 40) = position.Z;
+            *(float*)(q + 60) = 1f;
+            *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = 1f;
+            *(uint*)(q + 76) = 0u;  // baked world prop: no UsedItem
+            *(uint*)(q + 80) = (uint)TemplateKind.Prop;
+            *(uint*)(q + 84) = (uint)PropFlags.Saved;
+            var nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            var n = Math.Min(nameBytes.Length, 127);
+            nameBytes.AsSpan(0, n).CopyTo(new Span<byte>(q + 88, n));
+        }
+        Props[id.Value] = bytes;
+        return id;
+    }
+    /// <summary>Removes a prop directly from the fake table (returns 0 = Ok, 2 = NotFound) for removed-props test seams.</summary>
+    public static int RemovePropDirect(uint id) => Props.Remove(id) ? Ok : 2;
     /// <summary>Gives a prop a uniform non-unit scale (KilnBuildPropInfo.scale at +64), as World.SetTransformScale would.</summary>
     public static void ScaleProp(EntityId id, float s) { fixed (byte* p = Props[id.Value]) *(float*)(p + 64) = *(float*)(p + 68) = *(float*)(p + 72) = s; }
     /// <summary>Gives a prop a non-uniform scale (KilnBuildPropInfo.scale at +64).</summary>

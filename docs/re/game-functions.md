@@ -680,7 +680,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
 | `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
-| `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
+| `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw, iconSize, heading |
 | `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | tilePicture, tileEnd |
 | `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | changed |
 | `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
@@ -988,6 +988,21 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
 | `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
 | `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
+| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterSceneReset` | - |
+| `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
+| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
+| `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
+| `ui.drawNine` | Draw UI nine-slice | client | clientMain | internal | call | `-` | `ui/DrawNine` | - |
+| `ui.frameHovered` | UI frame pointer hover | client | clientMain | internal | call | `-` | `ui/FrameHovered` | - |
+| `ui.frameMousePos` | UI frame pointer position | client | clientMain | internal | call | `-` | `ui/FrameMousePos` | - |
+| `creatures.genericFeetRaycast` | Creature Foot Raycasts | client | jobWorker | internal | taps only | `creatures.foot_lead` | `anim/GenericFeetRaycast` | footResult |
+| `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
+| `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
+| `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
+| `ui.scrollNavigation` | Scroll navigation | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/ScrollNavigation` | - |
+| `ui.registerNavigationNode` | Register navigation node | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/RegisterNavigationNode` | - |
+| `ui.frameFocused` | UI frame focus | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameFocused` | - |
+| `ui.frameAction` | UI frame action | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameAction` | - |
 
 ## Signatures and taps
 
@@ -8401,6 +8416,8 @@ Draws the customization icon tab bar; override appends Kiln mod tabs into a Kiln
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `iconDraw` | `ui/CustomizationTabBarIconTap` | observe (mutates memory) | yes | `ui.character_editor.native` | imageIdPtr:opaquePtr (rax), frame:opaquePtr (rbp), stack:opaquePtr (rsp) | - |
+| `iconSize` | `ui/CustomizationTabBarSizeTap` | observe (mutates memory) | yes | `ui.character_editor.native` | frame:opaquePtr (rbp) | - |
+| `heading` | `ui/CustomizationTabBarHeadingTap` | observe (mutates memory) | yes | `ui.character_editor.native` | text:opaquePtr (rcx) | - |
 
 ### `ui.customizationOptionGrid`
 
@@ -11853,4 +11870,158 @@ Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vecto
 - Stability: internal; capability: `visuals.line_wind`
 - Parameters: directionOut: opaquePtr (rcx)
 - Returns: `opaquePtr`
+
+### `build.waterSceneReset`
+
+Resets one 256 m SceneChunk's water inside the water simulation, deleting flows and 8 m water chunks outside the passed simulation-local box span and clipping overlapping chunks cell-by-cell to it (native/services/build/water_reset.cpp).
+
+- Stable id: `0x00360535`
+- Symbol: `build/WaterSceneReset` (both, any, win64)
+- Stability: internal; capability: `build.water_reset_keep`
+- Parameters: simulation: opaquePtr (rcx), sceneXZ: u64 (rdx), boxes: constOpaquePtr (r8)
+- Returns: `u8`
+
+### `build.waterReloadChunk`
+
+Reloads one 8 m water chunk from a scene's baked static WaterChunkResource after a SceneChunk reset or at world load, merging preserved water inside the simulation world's base-box list with baked water outside it (native/services/build/water_reset.cpp).
+
+- Stable id: `0x00360536`
+- Symbol: `build/WaterReloadChunk` (both, any, win64)
+- Stability: internal; capability: `build.water_reset_keep`
+- Parameters: simulation: opaquePtr (rcx), span1: constOpaquePtr (rdx), span2: constOpaquePtr (r8), span3: constOpaquePtr (r9), span4: constOpaquePtr (stack0), chunkId: u32 (stack1)
+- Returns: `u8`
+
+### `build.voxelWorldReset`
+
+Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fog) except those overlapping the exclude-box span (native/services/build/voxel_reset.cpp).
+
+- Stable id: `0x00360537`
+- Symbol: `build/VoxelWorldReset` (both, any, win64)
+- Stability: internal; capability: `build.voxel_reset_keep`
+- Parameters: voxelWorld: opaquePtr (rcx), box: constOpaquePtr (rdx), excludeBoxes: constOpaquePtr (r8)
+- Returns: `void`
+
+### `build.sceneChunkLoadStep`
+
+Loads up to *budget baked placements of a server SceneChunk from its SceneEntityChunkResource, skipping placements whose destroyed bit is set (native/services/build/removed_props.cpp).
+
+- Stable id: `0x00360538`
+- Symbol: `build/SceneChunkLoadStep` (both, any, win64)
+- Stability: internal; capability: `build.prop_reset_keep`
+- Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
+- Returns: `u8`
+
+### `ui.drawNine`
+
+Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.
+
+- Stable id: `0x00360539`
+- Symbol: `ui/DrawNine` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), rect: constOpaquePtr (rdx), texture: constOpaquePtr (r8), borders: constOpaquePtr (r9), tint: u64 (stack0)
+- Returns: `void`
+
+### `ui.frameHovered`
+
+Test a native frame under the pointer in its input context with clipping, excluding controller mode.
+
+- Stable id: `0x0036053a`
+- Symbol: `ui/FrameHovered` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), include: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameMousePos`
+
+Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.
+
+- Stable id: `0x0036053b`
+- Symbol: `ui/FrameMousePos` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), position: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `creatures.genericFeetRaycast`
+
+Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.
+
+- Stable id: `0x0036053c`
+- Symbol: `anim/GenericFeetRaycast` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: entity: entityId (ecx), instance: opaquePtr (rdx), physics: opaquePtr (r8), solver: u32 (r9d)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `footResult` | `anim/FootResult` | observe (mutates memory) | no | `creatures.foot_lead` | frame:opaquePtr (rbp), instance:constOpaquePtr (r14), definition:constOpaquePtr (r13), index:u64 (rdi), count:u64 (rsi) | - |
+
+### `creatures.footRay`
+
+Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.
+
+- Stable id: `0x0036053d`
+- Symbol: `anim/FootRay` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: hit: opaquePtr (rcx), ray: constOpaquePtr (rdx), radius: f32 (xmm2)
+- Returns: `void`
+
+### `queries.clientRayFilter`
+
+Builds the World and Solid ray filter in caller storage.
+
+- Stable id: `0x0036053e`
+- Symbol: `queries/ClientRayFilter` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: filter: opaquePtr (rcx), flags: u8 (rdx), mask: u32 (r8)
+- Returns: `void`
+
+### `queries.clientRayCast`
+
+Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.
+
+- Stable id: `0x0036053f`
+- Symbol: `queries/ClientRayCast` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
+- Returns: `u64`
+
+### `ui.scrollNavigation`
+
+Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.
+
+- Stable id: `0x00360540`
+- Symbol: `ui/ScrollNavigation` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: layout: opaquePtr (rcx), params: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.registerNavigationNode`
+
+Register one enabled node in the current UI navigation scope, including nodes outside the viewport.
+
+- Stable id: `0x00360541`
+- Symbol: `ui/RegisterNavigationNode` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: uiApp: opaquePtr (rcx), node: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.frameFocused`
+
+Test current player focus on a native frame, optionally including descendants.
+
+- Stable id: `0x00360542`
+- Symbol: `ui/FrameFocused` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), includeChildren: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameAction`
+
+Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.
+
+- Stable id: `0x00360543`
+- Symbol: `ui/FrameAction` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), action: u8 (rdx), consume: u8 (r8), repeat: u8 (r9)
+- Returns: `u8`
 

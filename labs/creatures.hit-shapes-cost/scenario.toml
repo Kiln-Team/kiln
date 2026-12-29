@@ -5,6 +5,8 @@ level   = "server"
 gate    = false
 touches = [
   "native/services/creatures/hit_shapes*",
+  "native/services/world/attachment*",
+  "native/services/world/ecs_reads*",
   "managed/services/Kiln.Blocks/Bodies/HitShapes*",
   "managed/services/Kiln.Blocks/Bodies/BodyHitShapes.cs",
   "native/services/content/template_flags*",
@@ -162,6 +164,10 @@ expect = "sends(walking, 'hs go walk many')"
 [[fact]]
 id     = "the server sends hardly more for a creature with 30 parts that flies"
 expect = "sends(flying, 'hs go fly many')"
+
+[[fact]]
+id     = "30 hung things add at most half a millisecond to the step and from step to step"
+expect = "hung_cost(hung_walking, hung_flying)"
 
 [[fact]]
 id     = "the server sends hardly more for hung things with the switch on a creature that walks"

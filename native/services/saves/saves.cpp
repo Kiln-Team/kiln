@@ -831,10 +831,10 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
             std::memcpy(ev.world_guid, h.guid, 16);
         }
         push_event(ev);
-        if (ev.flags & KILN_SAVE_EVENT_HAS_GUID) {
-            std::memcpy(g_st.world_guid, ev.world_guid, 16);
-            g_st.has_guid = 1;
-        }
+        // The newest dedicated save was only a startup hint. Do not bind the loaded world's sidecars
+        // to that GUID when the actual slot has no identity yet. ev.world_guid is then all zeroes.
+        std::memcpy(g_st.world_guid, ev.world_guid, 16);
+        g_st.has_guid = (ev.flags & KILN_SAVE_EVENT_HAS_GUID) != 0;
         g_st.slot = slot;
         g_st.revision = ev.revision;
         g_st.world_unix = ev.world_unix;

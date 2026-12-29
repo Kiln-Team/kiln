@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Client feet ray, docs/re/queries.md. The caller takes the physics reader lock before entering the narrow phase. Use its two inner calls with a non-growing collector and a single try at the same lock. The fallback backend and water path are not part of this profile.",
+  "symbols": {
+    "@queries/ClientRay.system": {
+      "find": [
+        { "pattern": "40 53 48 81 EC B0 00 00 00 48 8B D9 48 8B 8A {queries/ray.physics:d32} 48 85 C9 74 6C 48 8B 84 24 F8 00 00 00" }
+      ]
+    },
+    "@queries/ClientRay.reader": {
+      "find": [
+        { "pattern": "48 81 EC 20 01 00 00 48 8D 72 {queries/ray.lock:d8} 4C 8B F1 48 8B CE 41 8B F9 4D 8B E0 4C 8B EA E8 ?? ?? ?? ?? 84 C0 75 11" }
+      ]
+    },
+    "@queries/ClientRay.filter": {
+      "find": [
+        { "pattern": "0F B6 D3 44 8B C7 0F 11 44 24 30 0F 11 4C 24 40 0F 11 44 24 50 0F 11 4C 24 60 E8 {queries/ClientRayFilter:rel32} 41 0F 10 04 24 8B 45 78" }
+      ]
+    },
+    "@queries/ClientRay.cast": {
+      "find": [
+        { "pattern": "4C 8D 4D 80 41 0F 10 4C 24 10 49 8B 55 {queries/ray.scene:d8} 4C 8D 45 00 0F 29 45 00 49 8B CE 0F 28 44 24 30 0F 29 45 80 0F 28 44 24 50 0F 29 4D 10 0F 28 4C 24 40 89 44 24 28 8B 45 70 0F 29 45 A0 F2 0F 10 44 24 70 0F 29 4D 90 0F 28 4C 24 60 F2 0F 11 45 C0 0F 29 4D B0 89 44 24 20 E8 {queries/ClientRayCast:rel32}" }
+      ]
+    }
+  },
+  "constants": {
+    "queries/ray.physics": { "min_votes": 1 },
+    "queries/ray.lock": { "min_votes": 1 },
+    "queries/ray.scene": { "min_votes": 1 }
+  },
+  "features": {
+    "queries.client_ray": {
+      "symbols": ["queries/ClientRayFilter", "queries/ClientRayCast", "@queries/ClientRay.system", "@queries/ClientRay.reader", "@queries/ClientRay.filter", "@queries/ClientRay.cast"],
+      "constants": ["queries/ray.physics", "queries/ray.lock", "queries/ray.scene"]
+    }
+  }
+}

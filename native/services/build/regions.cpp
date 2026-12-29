@@ -508,13 +508,19 @@ void close_locked() {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
+    if (ev->kind != KILN_WORLD_SERVER) return;
+    // A changed server pointer can start another session even if the destroy hook missed STOPPING.
+    if (ev->event == KILN_WORLD_STARTED && ev->session > 1) removed_props_world_closed();
+    if (ev->event != KILN_WORLD_STOPPING) return;
     terrain_budget_reset();
     vox_world_closed();
     voxel_save_world_closed();
     transient_world_closed();
     block_world_closed();
     fog_jobs_world_closed();
+    water_reset_world_closed();
+    voxel_reset_world_closed();
+    removed_props_world_closed();
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }
@@ -1081,6 +1087,7 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
                 transient_before_save();
             } catch (...) {
             }
+            removed_props_flush();
         }
         // Snapshot only the game's active bases, before any Kiln boxes are appended.
         if (act.begin_voxel_save) voxel_save_begin(r && !status ? list : nullptr, ev.zones);
@@ -1329,6 +1336,20 @@ std::vector<KeptChunk> regions_kept_chunks() {
         out.push_back(k);
     }
     return out;
+}
+
+// The tick's regions_flush binds the world's file every 24 steps, long before its first area reset. Keep and
+// Release update this set immediately and STOPPING clears it. Never call saves, format a GUID or do file I/O here.
+void regions_kept_chunks_in_xz(int32_t min_kx, int32_t max_kx, int32_t min_kz, int32_t max_kz,
+                               std::vector<std::array<int32_t, 3>>& out) {
+    out.clear();
+    if (!F.persist || min_kx > max_kx || min_kz > max_kz) return;
+    std::lock_guard lock(g_mu);
+    if (g_chunks.empty()) return;
+    auto it = g_chunks.lower_bound({min_kx, INT32_MIN, INT32_MIN});
+    for (; it != g_chunks.end() && (*it)[0] <= max_kx; ++it) {
+        if ((*it)[2] >= min_kz && (*it)[2] <= max_kz) out.push_back(*it);
+    }
 }
 
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes) {

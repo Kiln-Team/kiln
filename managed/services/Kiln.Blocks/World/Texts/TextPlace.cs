@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Where players' text stands on a placed thing (PropBlock.Texts, since 1.0): the block's side. The server's side is
+// Where players' text stands on a placed thing (PropBlock.TextPlaces, since 1.0): the block's side. The server's side is
 // PlacedTexts (PlacedTextRules), the drawing is Kiln.Ui's SurfaceTexts. docs/kiln/modding/placed-texts.md.
 using System.Numerics;
 
@@ -22,7 +22,7 @@ public enum TextWriters
 /// Blocks.Define("hanging-sign", new PropBlock
 /// {
 ///     Name = "Hanging Sign", Visual = new VisualBlock { Model = "models/hanging-sign.glb" },
-///     Texts = [new TextPlace { At = new(0, 1.6f, 0.04f), Width = 0.9f, Height = 0.4f, Lines = 2 }],
+///     TextPlaces = [new TextPlace { At = new(0, 1.6f, 0.04f), Width = 0.9f, Height = 0.4f, Lines = 2 }],
 ///     OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
 /// });
 /// </code>

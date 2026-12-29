@@ -63,7 +63,7 @@ KL6xx licences. Findings can carry `fixes`.
 
 Experimental ids are errors until the project opts in with `NoWarn`. In 1.0.0 only `KILNX001` (lab and test members,
 never in a mod players install) is active; add `<NoWarn>$(NoWarn);KILNX001</NoWarn>` in a lab or test project.
-All other ids (`KILNX002`, `KILNX003`, `KILNX028`, `KILNX031` to `KILNX038`) are retired and need no opt-in (existing
+All other ids (`KILNX002`, `KILNX003`, `KILNX028`, `KILNX031` to `KILNX039`) are retired and need no opt-in (existing
 `NoWarn` entries for them are harmless). Experimental APIs are outside the additive promise.
 
 KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Game`); dev.27+ KILN030 a warning of the

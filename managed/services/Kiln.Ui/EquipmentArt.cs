@@ -9,7 +9,7 @@ public sealed partial class UiDraw
 {
     // ItemImageAsShown is a deferred item view, not a texture with a fixed UiImage.Handle.
     // Use the same resolver as ItemSlotTile. Drawing directly leaves the cursor and LastItem alone.
-    internal static bool PaintEquipmentImage(UiImage image, UiRect r, Color tint, UiNineSliceOptions options)
+    internal bool PaintEquipmentImage(UiImage image, UiRect r, Color tint, UiNineSliceOptions options)
     {
         ulong handle = ImagePixels(image, MathF.Max(r.Width, r.Height));
         return handle != 0 && handle != ItemIcons.Placeholder() &&
@@ -237,7 +237,7 @@ internal static class EquipmentArt
             return;
         }
         if (!icon.IsNone && UiGameLook.Available && Ui.ItemImageAsShown(icon) is { } image &&
-            UiDraw.PaintEquipmentImage(image, square, empty ? Silver.WithAlpha(135) : Color.White, Stretch)) return;
+            ui.PaintEquipmentImage(image, square, empty ? Silver.WithAlpha(135) : Color.White, Stretch)) return;
 
         // Original neutral clasp, including the first frame while the game's icon is loading.
         var metal = empty ? Silver.WithAlpha(185) : Gold;

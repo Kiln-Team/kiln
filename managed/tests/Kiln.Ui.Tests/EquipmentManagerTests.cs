@@ -32,6 +32,8 @@ public sealed unsafe class EquipmentManagerTests
     private static bool _popup, _wheel, _typing;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte ModKeys() => _typing ? (byte)1 : (byte)0;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte Hidden() => 1;
     private static uint _held;
     private static delegate* unmanaged[Cdecl]<uint*, void*, void> _windowInput;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -80,11 +82,12 @@ public sealed unsafe class EquipmentManagerTests
         var ready = UiEngine.HudReady;
         var oldPopups = UiNative.PopupsOverride;
         WidgetsNative.Table3 widgets = default;
-        UiNative.TableModKeys full = default;
+        UiNative.TableHudHidden full = default;
         UiNative.Table6 focus = default;
+        FakeUiTable.Install();
+        var originalTable = FakeUiTable.Table;
         try
         {
-            FakeUiTable.Install();
             Backend.Current = new HudReflectionBackend(new FakeUiTable.Backend(), FakeHudTypes.Default);
             UiNative.ResetForTests();
             WidgetsNative.ResetForTests();
@@ -98,11 +101,15 @@ public sealed unsafe class EquipmentManagerTests
             focus.Base = *FakeUiTable.Table;
             focus.Base.Base.Base.Base.Header = new ServiceHeader { Version = 6, Size = (uint)sizeof(UiNative.Table6) };
             focus.SubscribeWindowInput = (delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint*, void*, void>, void*, ulong*, int>)&Watch;
-            Assert.Equal(1144, sizeof(UiNative.TableModKeys));
-            focus.Base.Base.Base.Base.Header.Size = (uint)sizeof(UiNative.TableModKeys);
+            Assert.Equal(1152, sizeof(UiNative.TableHudHidden));
+            focus.Base.Base.Base.Base.Header.Size = (uint)sizeof(UiNative.TableHudHidden);
             *(UiNative.Table6*)&full = focus;
-            full.ModKeysBlocked = &ModKeys;
+            full.Base.ModKeysBlocked = &ModKeys;
+            full.HudHiddenFn = &Hidden;
+            // Both the base service lookup (HUD) and version 6 (window input) see the same table.
+            FakeUiTable.Table = (UiNative.Table4*)(&full);
             FakeUiTable.Other["kiln.ui"] = (nint)(&full);
+            UiNative.ForgetTables();
             widgets.V2.V1.Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(WidgetsNative.Table3) };
             widgets.V2.V1.GetInput = &Input;
             FakeUiTable.Other[WidgetsNative.Service] = (nint)(&widgets);
@@ -160,6 +167,7 @@ public sealed unsafe class EquipmentManagerTests
                 FakeUiTable.Pressed.Clear();
             }
 
+            Assert.True(UiNative.HudHidden());  // the full-screen manager is still usable
             manager.Install();
             manager.Install();
             Assert.True(_windowInput != null);
@@ -531,6 +539,7 @@ public sealed unsafe class EquipmentManagerTests
             Backend.Current = previous;
             UiNative.ResetForTests();
             WidgetsNative.ResetForTests();
+            FakeUiTable.Table = originalTable;
             FakeUiTable.Free();
         }
     }

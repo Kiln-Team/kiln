@@ -324,8 +324,13 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `leadFromBody` | boolean |  | Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `false`. |
+| `leadSeconds` | number |  | Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 0.6 |
+| `leadSecondsByFoot` | object |  | Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
+| `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
@@ -470,7 +475,8 @@ A bed: the game's sleep and rest. Starts from the game's wooden bed; visual.like
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `skipsNight` | boolean |  | When every player in the world sleeps at night in such beds, the morning comes. Kiln's, on the server. |
 | `spawnPoint` | boolean |  | A player who dies comes back at the last of these beds they slept in. Kiln's, on the server. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -648,10 +654,22 @@ Bones of a mod's own on the player's skeleton, read from one glTF file made from
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `female` | [boneSetFemale](#bonesetfemale) |  |  |
 | `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
 | `name` | string |  | The set's name as players read it. |
+| `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game. max items 76 |
 | `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
 | `was` | [name](#name) |  |  |
+
+## boneSetFemale
+
+What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `rest` | string |  | A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands for the female body (same own bones). Left out: the set's own strands. min items 1 max items 76 |
 
 ## buffTag
 
@@ -857,7 +875,8 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
 | `stockUpgrade` | object |  | What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Does not title the opened container's window (use windowTitle). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `upgrade` | object |  | Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button. |
@@ -1037,7 +1056,8 @@ A door. Starts from the game's wooden door; visual.like names another.
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sides` | `"both"` \| `"front"` \| `"back"` |  | Which side a player can use it from (default both). A player on the other side is declined, as Kiln's other checks decline. Kiln's, on the server. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1372,6 +1392,66 @@ A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), 
 
 Type: string
 
+## legHinge
+
+How far one joint of a planned leg may bend. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `axis` | array of number |  | [x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there. min items 3 max items 3 |
+| `foldWeight` | number |  | Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend. min -10 max 10 |
+| `maxDegrees` | number | yes | Largest bend, relative to the standing rig. Not below minDegrees. min -360 max 360 |
+| `minDegrees` | number | yes | Least bend, relative to the standing rig. min -360 max 360 |
+
+## legPlan
+
+How one leg may bend and step with "mode": "planned". See "Legs that plan their steps" in the animation docs. Omit nullable fields or use null for the current walker defaults. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `ankleIndex` | integer |  | Which joint of the leg the fold brings to its place, counted from 0. Left out: the last. min 1 max 15 |
+| `blendInSeconds` | number |  | Seconds to take over from the game's pose. Default `0.22`. min 0.04 max 5 |
+| `blendOutSeconds` | number |  | Seconds to go back to the game's pose. Default `0.14`. min 0.04 max 5 |
+| `clipFoldSpeedShare` | number \| null |  | Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed. min 0 max 1 |
+| `crestLiftTaper` | number \| null |  | Share of clip lift trimmed over a crest while preserving swing clearance. min 0 max 0.8 |
+| `footAlignPhase` | number \| null |  | Fraction at each end of swing for leaving and taking the ground slope. max 0.5 |
+| `footSlopeWeight` | number \| null |  | Strength of alignment to the ground normal. Zero keeps the clip. min 0 max 1 |
+| `footSmoothingPerSecond` | number \| null |  | Filter rate for the foot's vertical offset from the clip. min 0.001 max 1000 |
+| `hinges` | object |  | Every joint between the leg's first and last, by its exact name. The first is a ball joint. |
+| `landThresholdMetres` | number \| null |  | Height at which the foot returns to stance. Must be at most the lift threshold. min 0 max 15 |
+| `levelDeadZoneMetres` | number \| null |  | Vertical error ignored on level ground. min 0 max 2 |
+| `liftThresholdMetres` | number \| null |  | Height above the standing foot at which swing begins. min 0 max 15 |
+| `lockPhase` | number \| null |  | Fraction of swing after which the landing target stops moving. min 0 max 1 |
+| `maxAimDegreesPerSecond` | number |  | How fast that turn may change. Default `260`. min 0.001 max 3600 |
+| `maxFoldDegreesPerSecond` | number \| null |  | Speed limit on the coupled hinge fold. min 0.001 max 3600 |
+| `maxFoldDeltaDegrees` | number \| null |  | Limit on the fold added to the clip pose. min 0 max 180 |
+| `maxFootDegreesPerSecond` | number \| null |  | Speed limit on the foot orientation correction. min 0.001 max 3600 |
+| `maxFootPitchDegrees` | number |  | How far a foot tilts forward or back with a slope. Default `24`. min 0 max 90 |
+| `maxFootRollDegrees` | number |  | How far a foot tilts sideways with a slope. Default `14`. min 0 max 90 |
+| `maxGroundDeltaMetres` | number \| null |  | Largest accepted height difference between a ground hit and the body origin, up or down. min 0 max 30 |
+| `maxHipSwingDegrees` | number |  | How far the leg's first joint may turn away from the clip. Default `40`. min 0 max 180 |
+| `maxLiftMetres` | number \| null |  | Cap on the extra arc over an obstacle. min 0 max 15 |
+| `maxPlantPullMetres` | number \| null |  | Maximum horizontal pull of a planted foot from its clip position. min 0 max 15 |
+| `maxReachMetres` | number |  | Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. max 100 |
+| `maxStepDownMetres` | number \| null |  | Maximum downward target shift relative to the clip. min 0 max 15 |
+| `maxStepUpMetres` | number \| null |  | Maximum upward target shift relative to the clip. min 0 max 15 |
+| `minFoldDegreesPerSecond` | number \| null |  | Speed below which the clip's share cannot slow the fold further. min 0 max 3600 |
+| `minReachMetres` | number |  | Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. min 0 max 100 |
+| `pairGroup` | integer |  | Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig. min 0 max 3 |
+| `planAheadSeconds` | number |  | How long a step lasts before Kiln has measured one. Default `0.45`. min 0.15 max 1 |
+| `plantLock` | number \| null |  | Horizontal hold in stance on uneven ground, from free to fully anchored. min 0 max 1 |
+| `rayMaxDownMetres` | number \| null |  | Total distance the ray travels down from its start. min 0.001 max 60 |
+| `rayStartAboveMetres` | number \| null |  | Height above the reference point where a ground ray starts. min 0 max 30 |
+| `restFootHeightMetres` | number |  | The last joint's height in the standing rig. Left out: from the rig. min -100 max 100 |
+| `side` | integer |  | 0 left, 1 right. Left out: from the rig. min 0 max 1 |
+| `sprawling` | boolean |  | For a leg that reaches out to the side, as a crocodile's. Default `false`. |
+| `stanceDistalFoldScale` | number |  | Share of the second hinge's fold while the foot stands. Default `0.85`. min 0 max 1 |
+| `stanceGroundRatePerSecond` | number \| null |  | Refresh rate for ground height and normal under a standing foot. min 0.001 max 1000 |
+| `stanceReleasePhase` | number \| null |  | Fraction of swing used to release the planted horizontal offset after lift-off. max 0.5 |
+| `swingArcSmooth` | number \| null |  | Blend from linear to smoothstep interpolation of the vertical swing arc. min 0 max 1 |
+| `swingHeightMetres` | number |  | Extra room over the ground in a step. Default `0.06`. min 0 max 2 |
+| `targetSmoothingPerSecond` | number \| null |  | Rate of landing height adjustment. Higher values follow the surface faster. min 0.001 max 1000 |
+
 ## level
 
 The tooltip's level; a made item has exactly this. min 1 max 55
@@ -1487,17 +1567,26 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
+| `angleLimit` | number |  | Degrees two adjacent links may bend away from straight, the same at every bend. Use either angleLimit or angleLimits. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
+| `angleLimits` | array of number |  | Degrees each bend may turn away from straight, 1 to 7 values from the first bend (between the first two links) onward; the last stands for those after it (a seventh value changes nothing). Cannot be set together with angleLimit. Not given: angleLimit if set, else no limit. Since 0.2.0-dev.33.43 (mod API 0.2.83). min items 1 max items 7 |
+| `angularInertia` | number |  | How much of the body's turning the joints take over. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.2`. min 0 max 1 |
 | `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |
+| `bendStiffnessTipScale` | number |  | Share of bendStiffness toward the tip (stored as a byte, 0 to 255): smaller values make the bends near the tip larger while keeping the root stiffer. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `1`. min 0 max 1 |
+| `centrifugalInertia` | number |  | How much spinning the body flings the joints outward. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.2`. min 0 max 2 |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
+| `compressionLimit` | number |  | How short a link may compress relative to its rest length (0 allows any compression). The game's own chains use [0.2, 1]; values below 0.2 warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.7`. min 0 max 1 |
 | `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `friction` | number |  | How much rubbing against collider spheres slows the chain. The game's own chains use [0, 0.713]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.1`. min 0 max 1 |
 | `gravityScale` | number |  | How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game. Default `1`. min 0 max 2.55 |
 | `inertia` | number |  | How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game. Default `0.2`. min 0 max 2 |
+| `inertiaVertical` | number |  | How much of the body's up-and-down motion the joints take over; overrides the vertical half of inertia (also without inertia, leaving sideways at 0.2). The game's own chains use [0, 0.5]; higher values warn. Not given: same as inertia, else 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83). min 0 max 2 |
 | `particleMassKg` | number |  | One moving joint's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
 | `reach` | number or array of number |  | Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game. |
+| `restCurvatureScale` | number |  | How much of the bind pose's curve the chain tries to keep (0 straight, 1 full bind curve). Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 1 |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
+| `stretchLimit` | number |  | How far a link may stretch relative to its rest length. The game's own chains use [1, 1.3]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `1`. min 1 max 2 |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
 | `wind` | number |  | How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `0`. min 0 |
 
@@ -1802,7 +1891,8 @@ Something placed that stands there: furniture, a banner, a lamp.
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) | yes | Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves). |
@@ -2237,7 +2327,8 @@ A seat: the game's sitting. Starts from the game's wooden chair; visual.like nam
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sits` | [spot](#spot) |  | Where the player sits. Default: the starter's spot. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2327,7 +2418,8 @@ A station a player builds: a prop that makes things. With processing it works on
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `recipes` | array of [recipe](#recipe) |  | What it makes, each with output. |
-| `texts` | [textPlaces](#textplaces) |  |  |
+| `textPlaces` | [textPlaces](#textplaces) |  |  |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2393,6 +2485,56 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 ## statusRef
 
 Type: [ref](#ref) or [status](#status)
+
+## strand
+
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.43, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bendStiffness` | number or array of number |  | Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]. |
+| `cohesion` | number or array of number |  | Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]. |
+| `colliders` | `"body"` \| `"none"` or array of [strandCollider](#strandcollider) |  | Omitted: the preset's body-shape choice. "body": all body shapes. "none": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body). |
+| `damping` | number or array of number |  | Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]. |
+| `gravityScale` | number or array of number |  | Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]. |
+| `inertia` | number or array of number |  | Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]. |
+| `lag` | number or array of number |  | Response gain along the strand, [0, 3]. One number or [root, middle, tip]. |
+| `preset` | `"hair"` \| `"sideLock"` \| `"layeredHair"` \| `"crownFront"` \| `"crownBack"` \| `"bob"` \| `"frontCurl"` \| `"templeCurl"` \| `"curl"` \| `"looseCurl"` \| `"beard"` \| `"braid"` \| `"tail"` \| `"ribbon"` \| `"chain"` \| `"frontLock"` |  | Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it. Default `"hair"`. |
+| `radius` | number or array of number |  | Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]. |
+| `rootJoint` | string | yes | The first bone of the strand, as the glTF file names it. min length 1 |
+| `tipJoint` | string | yes | The last bone of the strand, below rootJoint along one branch (2 to 153 bones). min length 1 |
+| `wind` | number or array of number |  | Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]. |
+
+## strandCapsuleEnd
+
+One end of a strand capsule collider, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint this end follows: any bone of the player or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius). min 0.01 max 0.5 |
+| `x` | number | yes | End X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | End Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | End Z in glTF bind model space (metres). min -100 max 100 |
+
+## strandCollider
+
+A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).
+
+Type: [strandSphere](#strandsphere) or object
+
+## strandSphere
+
+A sphere collider for a strand, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5]. min 0.01 max 0.5 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes | Centre X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | Centre Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | Centre Z in glTF bind model space (metres). min -100 max 100 |
 
 ## strength
 

@@ -135,6 +135,33 @@ public sealed unsafe class LocomotionAuthorityTests
         }
     }
 
+    /// <summary>Native counts a world's start and its stop, the task backend only the starts: 1 and 1, then 3 and 2. A request of the
+    /// second world must last like one of the first.</summary>
+    [Fact]
+    public void A_request_lasts_in_the_second_world_of_a_process()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("second-world"));
+        kiln.Boot();
+        Native.Table table = default;
+        var animation = InstallNativeTable(kiln, &table);
+        try
+        {
+            _layout = _generation = 1;
+            (_idle, _move) = (1, 2);
+            _session += 1;  // apart, as from the second world on
+            var held = kiln.As(mod, () => ActorAnimations.OverrideLocomotionStates(new EntityId(2048), 10, 11));
+            Assert.True(held.Ok, held.Reason);
+            for (var i = 0; i < 3; i++) kiln.Step();
+            Assert.Equal((10u, 11u), (_idle, _move));
+            Assert.Equal(AnimationPlaybackStatus.Playing, held.Lease!.Status);
+        }
+        finally
+        {
+            animation.Dispose();
+        }
+    }
+
     // The harness loads a copy of this assembly for the mod, so the test and the mod share only process-wide data.
     public sealed class ReleaseOnUnloadMod : Mod
     {

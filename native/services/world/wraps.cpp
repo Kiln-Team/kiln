@@ -56,7 +56,6 @@ std::atomic<uint64_t> g_budget_ns{1000000};  // 1 ms per stage per slice
 std::atomic<uint64_t> g_wrap_revision{1};
 void wrap_changed() { g_wrap_revision.fetch_add(1, std::memory_order_release); }
 uint64_t KILN_CALL wrap_revision() { return g_wrap_revision.load(std::memory_order_acquire); }
-const KilnWorldWrapRevisionApi kRevision{{sizeof(KilnWorldWrapRevisionApi), 1}, &wrap_revision};
 
 thread_local bool t_in_slice = false;
 
@@ -298,6 +297,21 @@ struct Frame {
     Stage* active_stage = nullptr;
 };
 thread_local Frame* t_frame = nullptr;
+
+// The calling thread must still own the client slice. Prediction shares its program table, and a
+// Replace can enter the game's update with the stage still on the stack. Neither is a read window.
+uint64_t KILN_CALL client_wrap_step() {
+    const Frame* f = t_frame;
+    if (!f || !f->active_stage || (f->stage != KILN_WRAP_BEFORE && f->stage != KILN_WRAP_AFTER) ||
+        f->active_stage->kind != KILN_WORLD_CLIENT || f->active_stage->gone.load() ||
+        g_pools[f->active_stage->pool].stopping.load() || !f->ctx || !f->ctx->job || L.world_storage < 0)
+        return 0;
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    uintptr_t storage = 0;
+    std::memcpy(&storage, f->ctx->job, sizeof storage);
+    return world && storage == storage_of(world) ? game_programs_step(KILN_WORLD_CLIENT) : 0;
+}
+const KilnWorldWrapRevisionApi kRevision{{sizeof(KilnWorldWrapRevisionApi), 1}, &wrap_revision, &client_wrap_step};
 
 uint64_t now_ns() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(

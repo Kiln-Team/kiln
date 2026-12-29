@@ -18,7 +18,7 @@
 // it: a later run kept the game's own I/O ring and still drew them wrong (dev33 mel-textures diagnosis; cause open).
 // With "auto", if disk setup fails, decide_ioring hides the ring when Kiln needs to serve files from memory. The game
 // chooses its async IO queue once, after boot. Kiln knows each mod's boot-time files then and remembers later registrations
-// in kiln/state/ioring-mods.json. A server, Windows 10, Wine/Proton and --disable-ioring use the memory queue directly.
+// in kiln/state/ioring-mods.json. A server, Windows 10, Wine/Proton and --disable-ioring use the queue Kiln answers directly.
 //
 // "disk" (assets.disk_container, 0.2.0-dev.33.3; container_disk.h): the ring stays and Kiln's container is a real file the
 // game reads itself. The ring's open (client 27234833 0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ,
@@ -126,6 +126,30 @@ inline IoRingSetting ioring_setting(const char* env, const std::string& kiln_jso
         s.ignored = "kiln.json assets.ioRing " + r->dump();
     }
     return s;
+}
+
+// How the fallback queue gets manifest bytes. This is independent of whether Windows reads
+// Kiln's own content file. A folder mod is editable, so reopening it is never the default.
+enum class BlobMode { Auto, Disk, Memory };
+struct BlobSetting {
+    BlobMode mode = BlobMode::Auto;
+    std::string ignored;
+};
+inline BlobSetting blob_setting(const std::string& text) {
+    const auto doc = nlohmann::json::parse(text, nullptr, false, true);
+    if (!doc.is_object() || !doc.contains("assets") || !doc["assets"].contains("blobs")) return {};
+    const auto& value = doc["assets"]["blobs"];
+    if (value.is_string()) {
+        std::string s = value.get<std::string>();
+        for (char& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (s == "auto") return {};
+        if (s == "disk") return {BlobMode::Disk, {}};
+        if (s == "memory") return {BlobMode::Memory, {}};
+    }
+    return {BlobMode::Auto, value.is_structured() ? "(object or list)" : value.dump()};
+}
+inline bool keep_blob_file(BlobMode mode, bool folder, bool close_hook, bool content_file) {
+    return close_hook && !content_file && (mode == BlobMode::Disk || (mode == BlobMode::Auto && !folder));
 }
 
 // A mod of this start's load order: its manifest id, and "id@version" (version empty when it has none), which a later start

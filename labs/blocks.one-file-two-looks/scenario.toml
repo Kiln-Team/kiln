@@ -1,0 +1,90 @@
+schema  = 1
+id      = "blocks.one-file-two-looks"
+about   = "A prepared mod with several looks on one model file starts on both this Kiln and 33.42 without assets errors, logs client-only skipped entries, advertises the same mod identity, and lets players join in both directions"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/assets/**",
+  "managed/services/Kiln.Blocks/Items/OwnLooks.cs",
+  "managed/services/Kiln.Blocks/Items/CosmeticCompiler.cs",
+  "tools/modelcook/cook/worn.py",
+  "labs/blocks.one-file-two-looks/**",
+]
+limit_s = 420
+
+[server]
+new  = true
+kiln = "this"
+mods = ["lab-agent", "two-looks-lab"]
+rows = ["kiln.labbot", "labbot.join", "kiln.assets", "kiln.content", "content.new"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "spawned"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+ready = "spawned"
+
+# Start 1: this commit (33.43) server with the prepared two-looks mod.
+# Ada connects as a 33.42-style Kiln client; Bea connects as a 33.43-style Kiln client.
+[[step]]
+who    = "Ada"
+do     = "join_with_looks"
+client = "old"
+as     = "new_srv_old_cli"
+
+[[step]]
+who    = "Bea"
+do     = "join_with_looks"
+client = "new"
+as     = "new_srv_new_cli"
+
+[[step]]
+do = "settle"
+steps = 30
+
+# Start 2: 33.42 (last release) server with the exact same prepared mod.
+# Ada connects as a 33.43-style Kiln client; Bea connects as a 33.42-style Kiln client.
+[[step]]
+do   = "restart"
+kiln = "last"
+new  = true
+
+[[step]]
+who    = "Ada"
+do     = "join_with_looks"
+client = "new"
+as     = "old_srv_new_cli"
+
+[[step]]
+who    = "Bea"
+do     = "join_with_looks"
+client = "old"
+as     = "old_srv_old_cli"
+
+[[step]]
+do = "settle"
+steps = 30
+
+[[fact]]
+id     = "both this commit and 33.42 log the client-only skipped entries with zero assets errors"
+expect = 'said("two-looks-lab: icons 0 (2 entries for clients only, skipped on this server), textures 0, resources 0, blobs 0, errors 0", 1) == 1 and said("two-looks-lab: icons 0 (2 entries for clients only, skipped on this server), textures 0, resources 0, blobs 0, errors 0", 2) == 1'
+
+[[fact]]
+id     = "neither server logs any Kiln error lines"
+expect = "len(errors(1)) == 0 and len(errors(2)) == 0"
+
+[[fact]]
+id     = "players join cleanly in both directions (33.42 client to 33.43 server, 33.43 client to 33.42 server, and matching pairs)"
+expect = "new_srv_old_cli.joined and new_srv_new_cli.joined and old_srv_new_cli.joined and old_srv_old_cli.joined and new_srv_old_cli.acked and new_srv_new_cli.acked and old_srv_new_cli.acked and old_srv_old_cli.acked"
+
+[[fact]]
+id     = "both servers advertise the exact same mod identity hash for two-looks-lab (excluding assets/cooked/looks.v1.json) and expose all four vanity looks"
+expect = 'new_srv_old_cli.mod_hash != "" and new_srv_old_cli.mod_hash == old_srv_new_cli.mod_hash and new_srv_old_cli.items == ["Blue Hat", "Chest Hat", "Omitted Hat", "Red Hat"] and old_srv_new_cli.items == ["Blue Hat", "Chest Hat", "Omitted Hat", "Red Hat"]'
+
+[[control]]
+id     = "Start 1 ran this commit (with kiln.content.own-buffs) and Start 2 ran 33.42 (without it), both with looks.v1.json present"
+expect = "new_srv_new_cli.server_has_own_buffs and not old_srv_new_cli.server_has_own_buffs and new_srv_new_cli.looks_entries == 2 and old_srv_new_cli.looks_entries == 2"

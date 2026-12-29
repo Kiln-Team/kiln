@@ -1,5 +1,33 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
+## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
+- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.
+- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
+- `Gravity { get; init; } -> double` — m/s2 downwards (known to work in [0, 50]).
+- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around...
+- `Mesh { get; init; } -> int` — The glTF mesh, by its index in the file.
+- `ParticleIds { get; init; } -> IReadOnlyList<int>?` — One id (0 or more) per POSITION element of the primitive.
+- `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
+- `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
+- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).
+
+## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
+- `AI { get; init; } -> PartRef<AIBlock>?` — How he behaves, as `AIBlock` says it for a creature.
+- `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
+- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Decides for him.
+- `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
+- `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
+- `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
+- `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
+- `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.
+- `Place { get; init; } -> NpcPlace?` — Where it is put in the world.
+- `Roster { get; init; } -> RosterBlock?` — Its place in the game's roster of NPCs.
+- `Routine { get; init; } -> PartRef<RoutineBlock>?` `0.2.17` — Its day plan: a routine of this mod (a handle from `Blocks.Define`, or its name), or a plan written here, which...
+- `Talk { get; init; } -> DialogueDefinition?` — What it says: a dialogue (`Dialogues.Define`), or the handle of a `DialogueBlock`...
+- `TalkName { get; init; } -> string?` — A dialogue by name, in JSON `"talk"`: a `DialogueBlock` of this mod by its block name, or one of the mod's...
+- `Vendor { get; init; } -> VendorBlock?` — What it sells, at its workshop.
+- `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
+
 ## NpcBlocksApi — What creature blocks add to `Blocks` and `Act`.
 Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not on `NpcBlocksApi`.
 - `Blocks.Action(string name, Action<NpcView> run) -> void` — A rule action for data files: `{ "custom": "name" }`.

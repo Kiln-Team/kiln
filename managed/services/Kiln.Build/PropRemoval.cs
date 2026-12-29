@@ -76,7 +76,9 @@ public static partial class Build
     /// <see cref="BuildEditingEvent"/> handler canceled it, <see cref="BuildOptions.KeepFilledContainers"/> left a prop
     /// that holds items (or whose items could not be read), or (since 1.0) <see cref="BuildFlags.RespectZones"/> refused it.
     /// <see cref="RemoveProp"/> answers the same call with <see cref="PropRemoveResult.Ok"/>. Since
-    /// 0.2.0-dev.32.18.</summary>
+    /// 0.2.0-dev.32.18. Since 0.2.0-dev.33.43 Kiln records default removals
+    /// of baked props across area resets while the placement matches. <see cref="BuildFlags.GameSave"/> and
+    /// <see cref="BuildFlags.Transient"/> leave resets to the game.</summary>
     /// <remarks>With <see cref="BuildOptions.KeepFilledContainers"/> an inventory the game has not set up yet always stays
     /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>; fail closed, so no items are ever destroyed), although the journal
     /// records nothing for one.</remarks>
@@ -85,7 +87,8 @@ public static partial class Build
     /// <see cref="RemoveProp"/>.</param>
     /// <returns>What happened; never null.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
-    /// <exception cref="ArgumentException">The options name a transaction they cannot join, or the entity is a creature or a
+    /// <exception cref="ArgumentException">The options request <see cref="BuildFlags.DryRun"/> or name a transaction
+    /// they cannot join, or the entity is a creature or a
     /// villager, which kiln.build never removes (as for <see cref="RemoveProp"/>).</exception>
     /// <exception cref="BuildException">kiln.build could not remove it (the world is not running, or a zone or base refused
     /// it), as for <see cref="RemoveProp"/>.</exception>
@@ -101,6 +104,8 @@ public static partial class Build
     // journal entry, the removal. The items check (KeepFilledContainers) comes last, right before the game's destroy.
     internal static PropRemoveResult RemovePropChecked(EntityId entity, BuildOptions o)
     {
+        // No dry-run result exists for a single prop. Reject before invoking even the flagless fallback.
+        if ((o.Flags & BuildFlags.DryRun) != 0) throw new ArgumentException("Prop removal has no dry run", nameof(o));
         var info = Prop(entity);
         if (info is null) return new(entity, PropRemoveRefusal.NotFound, null, 0);
         var box = new CellBox(CellOf(info.Position).X, CellOf(info.Position).Y, CellOf(info.Position).Z, 1, 1, 1);
@@ -113,7 +118,7 @@ public static partial class Build
         if (o.KeepFilledContainers && KeptFilled(info) is { } kept) return kept;
         try
         {
-            if (!RemovePropCore(info, entry)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
+            if (!RemovePropCore(info, entry, o.Flags)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
         }
         catch (BuildException) when (Prop(entity) is null) { Removed(); throw; }  // gone although the answer was an error (since 1.0)
         Removed();

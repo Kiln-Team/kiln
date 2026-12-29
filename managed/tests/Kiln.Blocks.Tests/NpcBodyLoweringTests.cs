@@ -526,6 +526,17 @@ public sealed class NpcBodyLoweringTests : IDisposable
     private const string CookedFeet = """{"solver":"0x38728c71","count":4}""";
 
     [Fact]
+    public void A_bad_foot_lead_stops_lowering_before_the_creature_is_registered()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Vector["animation"]!["feet"] = JsonNode.Parse("""{"legs":[["a","toe"]],"leadSeconds":0.7}""");
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreatureJson("{}"));
+        Assert.Equal("animation.feet.leadSeconds", error.Field);
+    }
+
+    [Fact]
     public void A_creature_whose_graph_has_feet_gets_the_solvers_component_and_its_name()
     {
         using var fixture = new CookedBody();

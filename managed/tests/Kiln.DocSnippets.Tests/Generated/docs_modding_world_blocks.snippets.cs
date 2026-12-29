@@ -2,13 +2,36 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_modding_world_blocks_8
+namespace DocSnippets.docs_modding_world_blocks_5
 {
     public sealed partial class Snippet : Mod
     {
         public override void OnLoad()
         {
-#line 336 "docs/kiln/modding/world-blocks.md"
+#line 140 "docs/kiln/modding/world-blocks.md"
+Blocks.Define("oak-table", new PropBlock
+{
+    Name = "Oak Table",
+    Description = "A sturdy oak table.",
+    Texts = new Dictionary<string, ItemTexts>
+    {
+        ["fr"] = new() { Name = "Table en chêne", Description = "Une table en chêne solide." },
+        ["de"] = new() { Name = "Eichentisch" },
+    },
+    Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium" },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_world_blocks_9
+{
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnLoad()
+        {
+#line 365 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("bookshelf", new ContainerBlock
 {
     Name = "Bookshelf", Slots = 16, Visual = new VisualBlock { Model = "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
@@ -23,13 +46,13 @@ Blocks.Define("bookshelf", new ContainerBlock
     }
 }
 
-namespace DocSnippets.docs_modding_world_blocks_9
+namespace DocSnippets.docs_modding_world_blocks_10
 {
     public sealed partial class Snippet : Mod
     {
         public override void OnLoad()
         {
-#line 369 "docs/kiln/modding/world-blocks.md"
+#line 398 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("large-pantry", new ContainerBlock { Name = "Large Pantry", Slots = 48, Accepts = ItemSelector.Where("category", "food") });
 Blocks.Define("pantry", new ContainerBlock
 {
@@ -42,13 +65,13 @@ Blocks.Define("pantry", new ContainerBlock
     }
 }
 
-namespace DocSnippets.docs_modding_world_blocks_11
+namespace DocSnippets.docs_modding_world_blocks_12
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 477 "docs/kiln/modding/world-blocks.md"
+#line 506 "docs/kiln/modding/world-blocks.md"
 var mirrors = Blocks.Define("mirrors", new GameFurnitureBlock
 {
     Pieces = ["Prop_Decoration_T5_Mirror_*"],
@@ -76,9 +99,9 @@ Blocks.Define("pantries", new GameFurnitureBlock
     }
 }
 
-namespace DocSnippets.docs_modding_world_blocks_12
+namespace DocSnippets.docs_modding_world_blocks_13
 {
-    using static DocSnippets.docs_modding_world_blocks_12.Stubs;
+    using static DocSnippets.docs_modding_world_blocks_13.Stubs;
     internal static class Stubs
     {
         public static EntityId entity => default!;
@@ -87,7 +110,7 @@ namespace DocSnippets.docs_modding_world_blocks_12
     {
         public async Task Run()
         {
-#line 530 "docs/kiln/modding/world-blocks.md"
+#line 559 "docs/kiln/modding/world-blocks.md"
 if (GameFurniture.Of(entity) is { } piece)
     Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Why}");
 if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)

@@ -235,9 +235,13 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
 
 
 def _known(kw):
-    """Whether the compiled maker knows what the step asks for: cloth is Python's, and so is every step that steps.model refuses."""
+    """Whether the compiled maker knows what the step asks for: cloth and rest-pose baked strand REST models are Python's, and so is every step that steps.model refuses."""
     physics, attach, target = kw.get("physics"), kw.get("attach"), kw.get("target")
     if physics is not None and (physics.cloth or physics.chains and target is None):
+        return False
+    if target is not None and target.rest_bake:
+        return False
+    if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
         return False
     return target is not None if attach is not None or kw.get("shaped_in_pose") else True
 
@@ -545,12 +549,14 @@ class Request:
                         joint = self.target.joint_of(doc, node)
                         if joint is None:
                             raise ValueError
-                        rest.setdefault(joint, node)
+                        rk, rb = self.target.rest_check_of(doc, node, joint)
+                        rest.setdefault(rk, (node, rb))
                 elif count:
                     raise ValueError
                 elif "parent" in p:
                     j, node = p["parent"]
-                    rest.setdefault(j, node)
+                    rk, rb = self.target.rest_check_of(doc, node, j)
+                    rest.setdefault(rk, (node, rb))
                 n = p["n"]
                 start = at
                 p["vb"] = bytes(take(24 * n))

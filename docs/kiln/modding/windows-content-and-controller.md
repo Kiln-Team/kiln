@@ -213,7 +213,8 @@ kiln.Input.SetGameTrigger(GameTriggerEffect.BowFire);   // effects[^1].Effect
 Keep using `Assets.AddBlob`, `Assets.OverrideBlob` and assets.json. Since 0.2.0-dev.33.20 the Windows 11
 default `"assets": {"ioRing": "auto"}` requests the same file as `"disk"`. Kiln writes each blob to its own
 range and reads it back before listing it. If setup fails, Kiln uses memory when it expects mod files.
-If the game later refuses the queue or fails to open the file, restart with `"ioRing": "off"` to force memory.
+If the game later refuses the queue or fails to open the file, restart with
+`"assets": {"ioRing": "off", "blobs": "memory"}` to force memory.
 Once the file is in use, a failed write refuses that registration with `KilnUnavailableException`.
 Registrations before queue creation still depend on the game opening the file. `Capabilities.Is("assets.disk_container")` says whether this
 start uses the file.

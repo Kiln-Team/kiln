@@ -571,7 +571,49 @@ fn animation_feet_are_known() {
     let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"], "strength": "hooves",
         "settings": {"raycastSettings": {"startOffset": 0.5}, "computeSettings": {"heightDifferenceSettings": {"maxFootHeightDifferenceAllowedStand": 1}}}}"#;
     assert_eq!(said(good), Vec::<String>::new());
+    let planned = r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 0.6,
+        "hinges": {"shin": {"axis": [-1, 0, 0], "minDegrees": -110, "maxDegrees": 0}}}}}"#;
+    assert_eq!(said(planned), Vec::<String>::new());
+    let tuned = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {
+        "maxLiftMetres": 0.31, "liftThresholdMetres": 0.065, "landThresholdMetres": 0.027,
+        "targetSmoothingPerSecond": 14, "lockPhase": 0.8, "maxFoldDegreesPerSecond": 425,
+        "maxFootDegreesPerSecond": 390, "levelDeadZoneMetres": 0.012, "maxStepUpMetres": 0.72,
+        "maxStepDownMetres": 0.56, "rayStartAboveMetres": 1.8, "rayMaxDownMetres": 4.2, "plantLock": 0.4,
+        "maxPlantPullMetres": 0, "footSmoothingPerSecond": 18, "stanceGroundRatePerSecond": 7,
+        "maxGroundDeltaMetres": 2.4, "swingArcSmooth": 0.34, "crestLiftTaper": 0.64,
+        "stanceReleasePhase": 0.12, "footAlignPhase": 0.26, "footSlopeWeight": 0.9,
+        "clipFoldSpeedShare": 0.42, "minFoldDegreesPerSecond": 54, "maxFoldDeltaDegrees": 110
+    }}}"#;
+    assert_eq!(said(tuned), Vec::<String>::new());
+    let defaults = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": null}}}"#;
+    assert_eq!(said(defaults), Vec::<String>::new());
+    let eight_legs = format!(
+        r#"{{"legs": [{}], "mode": "planned", "off": ["jump", "fall", "stagger"], "plans": {{"l7_5": {{"ankleIndex": 3, "pairGroup": 3, "side": 1, "sprawling": true, "hinges": {{"l7_1": {{"minDegrees": -40, "maxDegrees": 40}}}}}}}}}}"#,
+        (0..8).map(|i| format!(r#"["l{i}_0","l{i}_1","l{i}_2","l{i}_3","l{i}_4","l{i}_5"]"#)).collect::<Vec<_>>().join(",")
+    );
+    assert_eq!(said(&eight_legs), Vec::<String>::new());
+    let nine_legs_game = format!(r#"{{"legs": [{}]}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&nine_legs_game), Vec::<String>::new());
+    let seventeen_joints_game = format!(r#"{{"legs": [[{}]]}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&seventeen_joints_game), Vec::<String>::new());
+    let nine_legs_planned = format!(r#"{{"legs": [{}], "mode": "planned"}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    let seventeen_joints_planned = format!(r#"{{"legs": [[{}]], "mode": "planned"}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    let ninety_seven_off_planned = format!(
+        r#"{{"legs": [["thigh", "toe"]], "mode": "planned", "off": [{}]}}"#,
+        (0..97).map(|i| format!(r#""s{i}""#)).collect::<Vec<_>>().join(",")
+    );
     for bad in [
+        nine_legs_planned.as_str(),
+        seventeen_joints_planned.as_str(),
+        ninety_seven_off_planned.as_str(),
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"plantLock": 1.01}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"rayMaxDownMetres": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"crestLiftTaper": 0.81}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhaze": 0.4}}}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "walk"}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"hinges": {"shin": {"minDegrees": -110}}}}}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 3}}}"#,
         r#"{"legs": [["thigh", "toe"]], "toes": 4}"#,
         r#"{"legs": [["thigh"]]}"#,
         r#"{"off": ["jump"]}"#,
@@ -1775,6 +1817,52 @@ fn texts_description_needs_the_english_one_inline_too() {
     assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
 }
 
+/// Texts per language on placed blocks (props, stations, containers, doors, beds, seats): valid texts pass with no KL103,
+/// other text keys and bad language keys are refused by the schema, and a translated description without an English one gets KL109.
+#[test]
+fn placed_block_texts_schema_and_english_rule() {
+    let dir = tmp("placed-texts");
+    let path = dir.join("blocks/placed.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let cases = [
+        ("props", "a prop"),
+        ("stations", "a station"),
+        ("containers", "a container"),
+        ("doors", "a door"),
+        ("beds", "a bed"),
+        ("seats", "a seat"),
+    ];
+    let make = |section: &str, description: Option<&str>, texts: Value| {
+        let mut b = serde_json::json!({"name": "Oak Piece", "texts": texts});
+        if section == "props" { b["visual"] = serde_json::json!({"like": "Prop_Decoration_Comfort1_T0_Table_Medium"}); }
+        if let Some(d) = description { b["description"] = d.into(); }
+        serde_json::json!({"format": 1, section: {"piece": b}})
+    };
+    for (section, what) in cases {
+        let valid = make(section, Some("Sturdy."), serde_json::json!({"fr": {"name": "Pièce", "description": "Solide."}, "de": {"name": "Stück"}, "pt-BR": {"name": "Peça"}, "*": {"name": "Piece"}}));
+        let r = lint::lint_text(&path, &valid.to_string(), &opts());
+        assert!(refuses(&r, &[]).is_empty(), "{section}: {}", r.to_text());
+        assert!(r.diagnostics.iter().all(|d| d.code != "KL103"), "{section}: {}", r.to_text());
+
+        let name_only = make(section, None, serde_json::json!({"fr": {"name": "Pièce"}}));
+        assert!(refuses(&lint::lint_text(&path, &name_only.to_string(), &opts()), &[]).is_empty(), "{section} name only");
+
+        let blank_desc = make(section, None, serde_json::json!({"fr": {"name": "Pièce", "description": "  "}}));
+        assert!(refuses(&lint::lint_text(&path, &blank_desc.to_string(), &opts()), &[]).is_empty(), "{section} blank desc");
+
+        let orphan = make(section, None, serde_json::json!({"fr": {"name": "Pièce", "description": "Solide."}}));
+        let errs = refuses(&lint::lint_text(&path, &orphan.to_string(), &opts()), &[]);
+        assert_eq!(errs.len(), 1, "{section}: {errs:?}");
+        assert!(errs[0].starts_with(&format!("KL109 texts.fr.description: give {what} a description too")), "{section}: {errs:?}");
+
+        let bad_key = make(section, Some("Sturdy."), serde_json::json!({"fr": {"caption": "Pièce"}}));
+        assert!(!refuses(&lint::lint_text(&path, &bad_key.to_string(), &opts()), &[]).is_empty(), "{section} caption");
+
+        let bad_lang = make(section, Some("Sturdy."), serde_json::json!({"f": {"name": "Pièce"}}));
+        assert!(!refuses(&lint::lint_text(&path, &bad_lang.to_string(), &opts()), &[]).is_empty(), "{section} bad lang");
+    }
+}
+
 /// A sequence clone's addEvents: the keys native/services/content reads are taken with no unknown-key warning, and a
 /// malformed entry is refused.
 #[test]
@@ -2259,5 +2347,123 @@ fn body_hit_shapes_match_the_authoring_contract() {
         let text = r#"{"format":1,"bodies":{"b":BODY}}"#.replace("BODY", body);
         let errors = refuses(&lint_as(&dir, "blocks/body.json", &text), &[]);
         assert_eq!(errors.is_empty(), expected, "{body} {errors:?}");
+    }
+}
+
+#[test]
+fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
+    let dir = tmp("bone-set-strands");
+    let root = repo();
+    let s16 = (0..16).map(|i| format!(r#"{{"type":"sphere","x":0,"y":{},"z":0,"radius":0.05,"joint":"j17_Head"}}"#, i as f64 * 0.1)).collect::<Vec<_>>().join(",");
+    let s17 = (0..17).map(|i| format!(r#"{{"type":"sphere","x":0,"y":{},"z":0,"radius":0.05,"joint":"j17_Head"}}"#, i as f64 * 0.1)).collect::<Vec<_>>().join(",");
+    let ok_16_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s16}]}}]"#);
+    let bad_17_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
+    let ok_17_no_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
+    // Preset names in schemas and docs come from tools/modelcook/cook/strand_presets.json.
+    let presets_val: Value = serde_json::from_str(&std::fs::read_to_string(root.join("tools/modelcook/cook/strand_presets.json")).unwrap()).unwrap();
+    let mut preset_names: Vec<String> = presets_val.as_object().unwrap().keys().cloned().collect();
+    preset_names.sort();
+    assert_eq!(preset_names.len(), 16, "expected 16 presets in strand_presets.json");
+    for schema_rel in ["schema/kiln-blocks.schema.json", "schema/cook.schema.json"] {
+        let sv: Value = serde_json::from_str(&std::fs::read_to_string(root.join(schema_rel)).unwrap()).unwrap();
+        let mut enum_names: Vec<String> = sv["$defs"]["strand"]["properties"]["preset"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        enum_names.sort();
+        assert_eq!(enum_names, preset_names, "{schema_rel} preset enum must match tools/modelcook/cook/strand_presets.json");
+    }
+    let strands_doc = std::fs::read_to_string(root.join("docs/kiln/modding/strands.md")).unwrap();
+    for p in &preset_names {
+        assert!(strands_doc.contains(&format!("`{p}`")), "strands.md must mention strand preset `{p}`");
+    }
+
+    let all_presets_strands = format!(
+        "[{}]",
+        preset_names
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| format!(r#"{{"rootJoint":"r{idx}","tipJoint":"t{idx}","preset":"{p}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let cases: [(&str, bool, bool); 21] = [
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"beard","bendStiffness":[14,8,3],"damping":[9,6,4],"gravityScale":1,"wind":0.5,"radius":0.008,"cohesion":0.2,"colliders":"body"}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"frontLock","cohesion":[0.3,0.2,0.1]}]"#, false, true),
+        (&all_presets_strands, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.08,"joint":"j17_Head"},{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, true),
+        (&ok_16_body, false, true),
+        (&ok_17_no_body, false, true),
+        (&bad_17_body, false, false),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2"}]"#, true, false), // swing + strands conflict
+        (r#"[{"rootJoint":"a0","tipJoint":"a0"}]"#, false, false), // root == tip
+        (r#"[{"rootJoint":"a0","tipJoint":"a2"},{"rootJoint":"a0","tipJoint":"a2"}]"#, false, false), // duplicate pair
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"velvet"}]"#, false, false), // unknown preset
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","delay":0.14}]"#, false, false), // internal field refused
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","support":0}]"#, false, false), // support not a public option
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","outward":[0,0,-1]}]"#, false, false), // outward not a public option
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","leaveOut":[5]}]"#, false, false), // leaveOut not a public option
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":[10,5]}]"#, false, false), // curve length 2
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":33}]"#, false, false), // bendStiffness > 32
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.6,"joint":"j17_Head"}]}]"#, false, false), // collider radius > 0.5
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.2,"joint":"j17_Head"}}]}]"#, false, false), // capsule radius mismatch
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"},"b":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, false), // degenerate capsule
+    ];
+    let mut cook_files = Vec::new();
+    for (i, (strands, with_swing, expected)) in cases.iter().enumerate() {
+        let swing_part = if *with_swing { r#""swing":[{"rootJoint":"s0","tipJoint":"s1"}],"# } else { "" };
+        let block_text = format!(r#"{{"format":1,"boneSets":{{"hair":{{{swing_part}"model":"models/hair.glb","strands":{strands}}}}}}}"#);
+        let block_errors = refuses(&lint_as(&dir, &format!("b{i}/blocks/bones.json"), &block_text), &[]);
+        assert_eq!(block_errors.is_empty(), *expected, "blocks case {i}: {block_text} -> {block_errors:?}");
+
+        let cook_text = format!(r#"{{"format":1,"tool":"modelcook","steps":[{{"op":"boneSet","name":"hair",{swing_part}"model":"models/hair.glb","strands":{strands}}}]}}"#);
+        let cook_path = dir.join(format!("c{i}/assets/cook.json"));
+        std::fs::create_dir_all(cook_path.parent().unwrap()).unwrap();
+        std::fs::write(&cook_path, &cook_text).unwrap();
+        let cook_errors = refuses(&lint::lint_text(&cook_path, &cook_text, &opts()), &[]);
+        assert_eq!(cook_errors.is_empty(), *expected, "cook case {i}: {cook_text} -> {cook_errors:?}");
+        cook_files.push((cook_path, *expected));
+    }
+    // Additional rest & female boneSet cases (valid + refusals) in both blocks/*.json and assets/cook.json.
+    let rest_cases: [(&str, bool); 9] = [
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}]"#, true),
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2","preset":"layeredHair"}]}"#, true),
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb"}"#, true),
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb""#, false), // rest without strands
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}]"#, false), // rest with swing
+        (r#""model":"models/hair.glb","female":{"rest":"models/hair_f_rest.glb"}"#, false), // female without strands
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[]}"#, false), // female empty strands
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[{"rootJoint":"a0","tipJoint":"a0"}]}"#, false), // female semantic rule
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"bogus":1}"#, false), // unknown key in female
+    ];
+    for (j, (body, expected)) in rest_cases.iter().enumerate() {
+        let block_text = format!(r#"{{"format":1,"boneSets":{{"hair":{{{body}}}}}}}"#);
+        let block_errors = refuses(&lint_as(&dir, &format!("rb{j}/blocks/bones.json"), &block_text), &[]);
+        assert_eq!(block_errors.is_empty(), *expected, "rest blocks case {j}: {block_text} -> {block_errors:?}");
+
+        let cook_text = format!(r#"{{"format":1,"tool":"modelcook","steps":[{{"op":"boneSet","name":"hair",{body}}}]}}"#);
+        let cook_path = dir.join(format!("rc{j}/assets/cook.json"));
+        std::fs::create_dir_all(cook_path.parent().unwrap()).unwrap();
+        std::fs::write(&cook_path, &cook_text).unwrap();
+        let cook_errors = refuses(&lint::lint_text(&cook_path, &cook_text, &opts()), &[]);
+        assert_eq!(cook_errors.is_empty(), *expected, "rest cook case {j}: {cook_text} -> {cook_errors:?}");
+        cook_files.push((cook_path, *expected));
+    }
+    // Cross-check every cook.json case against Python modelcook.load
+    let script = repo().join("crates/kiln-manage/tests/lint/py-check.py");
+    let mut cmd = std::process::Command::new("python3");
+    cmd.arg(&script).arg(&root);
+    for (p, _) in &cook_files {
+        cmd.arg(p);
+    }
+    let out = cmd.output().expect("py-check.py");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), cook_files.len());
+    for ((p, expected), row) in cook_files.iter().zip(lines) {
+        assert_eq!(row["ok"].as_bool(), Some(*expected), "Python modelcook.load disagreed on {}: {row}", p.display());
     }
 }

@@ -142,6 +142,8 @@ void report(uint32_t state, const std::string& text) { report_row("world.ecs_rea
 
 }  // namespace
 
+ecs::PreEntity::PreEntity() : PreEntity(backend()) {}
+
 bool ecs_prod_available() { return g_reads.load(std::memory_order_acquire); }
 
 // kiln_plugin_main: the boot reader answers the context until on_ready (ecs_prod_ready). The owner-retiring observer is

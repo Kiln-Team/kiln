@@ -3,6 +3,7 @@
 // answers the ready bits a test sets, the parts a test lays out, and every set_part_edits call recorded. No game.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Kiln;
 using Kiln.FakeUi;
 
@@ -26,13 +27,15 @@ internal static unsafe class FakeGameHud
     public static Action? DuringPrepare;
     public static int PlayHiddenCalls;
     public static (bool Game, bool Kiln) LastPlayHidden;
+    public static string[] LastHints = [];
     private static bool _prepared;
     private static bool _playHidePrepared;
     private static GameHudNative.PlayHideTable* _table;
 
-    public static void Install(bool withParts = true, bool withPlayHide = true)
+    public static void Install(bool withParts = true, bool withPlayHide = true, bool withHints = false)
     {
         Free();
+        if (withHints) Ready |= Hints;
         _table = (GameHudNative.PlayHideTable*)NativeMemory.AllocZeroed((nuint)sizeof(GameHudNative.PlayHideTable));
         _table->Base.Base.Header.Size = !withParts ? (uint)sizeof(GameHudNative.Table)
             : withPlayHide ? (uint)sizeof(GameHudNative.PlayHideTable)
@@ -45,6 +48,7 @@ internal static unsafe class FakeGameHud
         _table->SetPlayHidden = &SetPlayHiddenFn;
         _table->PlayHidden = &PlayHiddenFn;
         FakeUiTable.Other[GameHudNative.Service] = (nint)_table;
+        if (withHints) FakeUiTable.Features.Add(Ui.GameHints.Capability);
         FakeUiTable.Features.Add(Ui.GameHud.Capability);
         FakeUiTable.Features.Add(Ui.GameHud.ScaleCapability);
         if (withPlayHide) FakeUiTable.Features.Add(Ui.GameHud.PlayDisplayCapability);
@@ -68,6 +72,7 @@ internal static unsafe class FakeGameHud
         DuringPrepare = null;
         PlayHiddenCalls = 0;
         LastPlayHidden = default;
+        LastHints = [];
         _prepared = false;
         _playHidePrepared = false;
         FakeUiTable.Features.Clear();
@@ -123,7 +128,17 @@ internal static unsafe class FakeGameHud
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int SetHints(GameHudNative.Hint* hints, uint count) => 0;
+    private static int SetHints(GameHudNative.Hint* hints, uint count)
+    {
+        var list = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            var len = (int)Math.Min(hints[i].LabelLen, (uint)GameHudNative.LabelBytes);
+            list[i] = Encoding.UTF8.GetString(hints[i].Label, len);
+        }
+        LastHints = list;
+        return 0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int PartsFn(GameHudNative.Part* parts, uint cap, uint* count, float* w, float* h)

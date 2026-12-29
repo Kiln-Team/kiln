@@ -189,7 +189,12 @@ def _target_id(target):
     if target is None:
         return None
     bind = tuple(x for m in target.bind for row in m for x in row)
-    return target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name")
+    base = (target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name"))
+    if target.fold_to is None and not target.strand_companion and target.rest_bake is None:
+        return base
+    fold = tuple(sorted(target.fold_to.items())) if target.fold_to else None
+    rb = tuple((n, tuple(x for row in m for x in row)) for n, m in sorted(target.rest_bake.items())) if target.rest_bake else None
+    return (*base, fold, rb, target.strand_companion)
 
 
 def mesh_id(gltf_files, base=None, target=None, attach=None, pixel_sizes=None, bounds=None, global_scale=None, physics=None, features=frozenset(), mod=None,
@@ -498,6 +503,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         raise StepError(f"mode override: {out_guid} is not a game RenderModel")
     if mode == "new" and k.by_guid(out_guid):
         raise StepError(f"mode new: {out_guid} already names a game resource")
+    if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
+        raise StepError(f"attach: {attach!r}: this model uses strand bone set {target.bone_set['name']}, so it must be skinned to the set's bones rather than attached rigidly")
     mmap = dict(material_map or {})
     slots, materials = {}, []
 
@@ -608,7 +615,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if failed:  # physics the game would read wrong is not written: no file of this model leaves the step
         raise StepError(f"{(physics.where + ': ') if physics is not None else ''}the cooked model's cloth or chains did not read back as written "
                         f"({', '.join(failed)}): nothing of it is written. This is a bug of the cook: please report it with the model")
-    if report["faces_away"] is not None and report["faces_away"] >= AWAY:
+    base_away = (report.get("vanilla") or {}).get("ccw_agree_game_space")  # a card seen from its back is built so in the game's own model too
+    if report["faces_away"] is not None and report["faces_away"] >= AWAY and (base_away is None or report["faces_away"] - base_away >= AWAY):
         warnings = warnings + [f"{report['faces_away']:.0%} of the faces point away from their normals: cooked as it is. If the model looks inside out or has "
                                "holes in the game, turn those faces round or recalculate the normals"]
     report.update({"op": "model", "guid": out_guid, "mode": mode, "base": base_key.guid if base_key else None, "bin": fb, "blob": fo,
@@ -624,6 +632,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         report["chains"] = chains["report"]
     if bounds:
         report["bounds"] = desc["boundingBox"]  # the box that is stored: the exact one, widened
+    if target is not None and target.strand_companion:
+        report["strandCompanion"] = True
     entries = model_entries(out_guid, mode, fb, fo)
     files = {fb: data, fo: blob}
     if target is not None:
@@ -631,6 +641,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 "materials": [m["material"] for m in materials], "boundingBox": exact_box, "globalScale": desc["globalScale"], "morphs": morphs}
         if target.bone_set is not None:  # which set it was cooked for, which Kiln.Blocks checks a look against
             side["boneSet"] = target.bone_set
+        if target.strand_companion:
+            side["strandCompanion"] = True
         files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics)
     return files, entries, report
 

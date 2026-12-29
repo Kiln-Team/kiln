@@ -1592,6 +1592,7 @@ internal static unsafe partial class VisualsRuntime
 
     private static void OnServiceTick(in TickInfo _)
     {
+        BoneRuntime.FigureTick();
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
         {

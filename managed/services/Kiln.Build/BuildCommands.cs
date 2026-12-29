@@ -351,7 +351,7 @@ public static class BuildCommands
     {
         Require(c);
         var n = Build.Release(Sel(c));
-        c.Reply($"released {n} chunk(s): their terrain reverts at the next restart unless a base covers it");
+        c.Reply($"released {n} chunk(s). Edits can revert at a reset or restart. Released trees and props can return at an area reset outside bases");
     }
 }
 

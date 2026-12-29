@@ -488,6 +488,8 @@ void KILN_CALL on_frame(const KilnUiFrame* frame, void*) {
         !g_render->triangle || !g_render->text || !g_render->text_size)
         return;
 
+    if (cb::hud_hidden(*g_ui)) return;
+
     // Show only while playing (hide in main menu, pause menu, map, journal, dialogue screens).
     if (g_ui->screen) {
         KilnUiScreen sc{};

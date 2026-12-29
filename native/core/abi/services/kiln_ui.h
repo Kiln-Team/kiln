@@ -22,7 +22,9 @@
  * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat, then draw_scope_begin
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
  * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
- * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard, then table_sort_specs (1.0): the sort a
+ * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard,
+ * then hud_hidden (0.2.0-dev.33.43): whether the game's Esc-menu "Hide HUD" toggle is on,
+ * then table_sort_specs (1.0): the sort a
  * sortable table's headers carry, then wheel_open_tree (1.0): a wheel whose entries have entries of their own.
  *
  * How (docs/re/client-render.md):
@@ -1681,6 +1683,12 @@ typedef struct KilnUiApi {
      * has typing focus (even an empty field, independent of history and completion). Chat focus follows the last
      * game UI frame where supported. An ordinary mod window alone leaves this false. Reads no keys or text. */
     bool(KILN_CALL* mod_keys_blocked)(void);
+    /* Additive size-guarded tail (0.2.0-dev.33.43; check header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(void*)
+     * and the pointer): true while the game's own Esc-menu "Hide HUD" toggle (GameplaySettings.hideHUD) is on, as read
+     * from GameUiData after the last completed UI frame. False when the toggle is off, before the game's options snapshot
+     * is synced, or on a game build where the optional sigdb constants (ui/data.options_rev, ui/data.options,
+     * ui/options.hide_hud) did not resolve. Any thread; single atomic load. */
+    bool(KILN_CALL* hud_hidden)(void);
     /* Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and the
      * pointer): the sort a sortable table's headers carry now, read between its begin_table and end_table while it
      * draws (Dear ImGui's TableGetSortSpecs). A sortable table has a sort from its first frame: the player's last one from

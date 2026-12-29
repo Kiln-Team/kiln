@@ -40,7 +40,7 @@ bytes and the same sha256):
 | `name`, `version` | 1-128 characters; SemVer |
 | `created`, `authors`, `description`, `changes` | metadata; `changes` is the creator's words for this version |
 | `game.builds` | Steam build ids it was made for (a yellow note when the player's differs) |
-| `kiln`, `api` | version ranges of Kiln and of the Kiln API. A build asks only for what the pack needs (since 1.0): `>=0.2.0-dev` and the highest 0.2 API its mods name when all of them also run on 0.2 (`>=0.2.0-dev.33.43` when a mod has more than 512 MiB unpacked or all of them more than 2 GiB, which an older Kiln refuses), else this Kiln's release line (`>=1.0.0-beta`) and API. A mod needs 1.x by its `apiVersion`, its `kiln` range or a native mod's `hosts`; a pack with its own data layer always asks for the Kiln that made it. The range says who can use the pack, not which Kiln made it |
+| `kiln`, `api` | version ranges of Kiln and of the Kiln API. A build asks only for what the pack needs (since 1.0): `>=0.2.0-dev` and the highest 0.2 API its mods name when all of them also run on 0.2 (`>=0.2.0-dev.33.43` when the pack exceeds 33.42's size limits, below), else this Kiln's release line (`>=1.0.0-beta`) and API. A mod needs 1.x by its `apiVersion`, its `kiln` range or a native mod's `hosts`; a pack with its own data layer always asks for the Kiln that made it. The range says who can use the pack, not which Kiln made it |
 | `crucible` | `{pack, version, slug, code}`, filled in by Crucible's signed index; absent in a local build |
 | `mods[]` | `{kind, id, version, name?, path, hash, dep, default?, env?, file?, credit?}`: `path` `mods/<kind>/<id>` (plugin `mods/plugin/<file>.dll`), `hash` kdh1 (a Kiln mod's identity; sha256 for a plugin), `dep` `required` or `optional` with `default` on/off, `env` `{client, server}` each `required\|optional\|unsupported` (absent: required on both), `file` `{sha256, size, url}` where Crucible stores the archive, `credit` `{author, source (https), match}` |
 | `layer` | `{id: "pack.<id>", version: <pack version>, path: "layer", hash: kdh1, file?}` |
@@ -511,6 +511,17 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   signed headers, or multipart parts with their ETags), `POST /uploads/<id>/complete`. `<data>/crucible/shared.json`
   remembers the pack per profile (the "Pack changed" pill: mods added, updated or switched, removed); a share stopped
   midway is finished by the next press (`POST /uploads` for the same files).
+- **Share limits (33.43).** Before sending a file, the launcher reports a size refusal as `refused` with
+  `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`. A `shareLimit` of `signIn` offers sign-in to raise the
+  anonymous limit. A value of `link` means the link itself carries that limit. The service can also set limits on
+  the whole pack (`pack`) and on one file (`file`). A 422 `bad-index` response about size produces the same detail
+  and never starts another pack.
+- **Reader version (33.43).** A pack that exceeds any 33.42 limit (512 MiB per file, stored archive or packaged
+  entry, 2 GiB packed or 4 GiB unpacked) requires at least `>=0.2.0-dev.33.43`. A higher requirement from a mod or
+  layer stays in place.
+- **Multipart completion (33.43).** The service assembles and reads the whole file before `complete` answers.
+  The launcher retries on a timeout, 502, 504 or 409 `incomplete` and stops on any 2xx. If the ten minutes expire
+  without confirmation, it returns `busy` with `detail {uploadUnconfirmed: true}`.
 - **Updates**: `GET /packs/<id>/head` per Crucible instance (cached 5 minutes in the launcher). (0.2.0-dev.32.25) The
   update screen (`update_plan`) downloads the index, the layer and the overrides only (`fetch_update(.., mods: false)`:
   a thin `<vid>.<uuid>.plan.kilnpack`, removed after) and plans with `pack::plan_update_with` (mods may be absent); its

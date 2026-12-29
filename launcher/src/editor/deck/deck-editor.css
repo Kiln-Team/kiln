@@ -57,6 +57,7 @@
 .deck-editor .ke-tree .ke-tree-key, .deck-editor .ke-tree .ke-tree-key:focus { position: absolute; z-index: 1; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; }
 .deck-editor .ke-tree-tip { width: 24rem; }
 .deck-editor .ke-tree-tip-desc { font-size: 1.0625rem; }
+.deck-editor .ke-tree-mods-list li { font-size: 1rem; }
 .deck-editor .ke-tree-zoom button { min-width: 2.75rem; height: 2.75rem; }
 
 /* the catalog dialog, as large as the screen allows */

@@ -300,15 +300,53 @@
   "additionalProperties": false,
   "$defs": {
     "boneNames": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "boneSetFemale": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.",
+      "properties": {
+        "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose."},
+        "strands": {"type": "array", "minItems": 1, "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands for the female body (same own bones). Left out: the set's own strands."}
+      }
+    },
     "boneSetBlock": {
       "type": "object",
       "required": ["model"],
       "additionalProperties": false,
       "description": "Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.",
+      "allOf": [
+        {
+          "not": {
+            "properties": {
+              "swing": { "type": "array", "minItems": 1 },
+              "strands": { "type": "array", "minItems": 1 }
+            },
+            "required": ["swing", "strands"]
+          },
+          "x-kiln-message": "swing and strands cannot both be set on one bone set: keep one"
+        },
+        {
+          "if": { "required": ["rest"] },
+          "then": {
+            "required": ["strands"],
+            "properties": { "strands": { "type": "array", "minItems": 1 } }
+          }
+        },
+        {
+          "if": { "required": ["female"] },
+          "then": {
+            "required": ["strands"],
+            "properties": { "strands": { "type": "array", "minItems": 1 } }
+          }
+        }
+      ],
       "properties": {
         "name": {"type": "string", "description": "The set's name as players read it."},
         "model": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file whose armature has the player's bones and the mod's."},
         "swing": {"type": "array", "items": {"$ref": "#/$defs/modelChain"}, "description": "Lines of own bones the game swings by itself."},
+        "strands": {"type": "array", "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game."},
+        "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model."},
+        "female": {"$ref": "#/$defs/boneSetFemale"},
         "was": {"$ref": "#/$defs/name"}
       }
     },
@@ -336,12 +374,87 @@
         "was": {"$ref": "#/$defs/name"}
       }
     },
+    "legHinge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minDegrees", "maxDegrees"],
+      "description": "How far one joint of a planned leg may bend. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there." },
+        "minDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Least bend, relative to the standing rig." },
+        "maxDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Largest bend, relative to the standing rig. Not below minDegrees." },
+        "foldWeight": { "type": "number", "minimum": -10, "maximum": 10, "description": "Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend." }
+      }
+    },
+    "legPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How one leg may bend and step with \"mode\": \"planned\". See \"Legs that plan their steps\" in the animation docs. Omit nullable fields or use null for the current walker defaults. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "hinges": { "type": "object", "additionalProperties": { "$ref": "#/$defs/legHinge" }, "description": "Every joint between the leg's first and last, by its exact name. The first is a ball joint." },
+        "ankleIndex": { "type": "integer", "minimum": 1, "maximum": 15, "description": "Which joint of the leg the fold brings to its place, counted from 0. Left out: the last." },
+        "restFootHeightMetres": { "type": "number", "minimum": -100, "maximum": 100, "description": "The last joint's height in the standing rig. Left out: from the rig." },
+        "minReachMetres": { "type": "number", "minimum": 0, "maximum": 100, "description": "Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "maxReachMetres": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "swingHeightMetres": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.06, "description": "Extra room over the ground in a step." },
+        "maxLiftMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Cap on the extra arc over an obstacle." },
+        "liftThresholdMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Height above the standing foot at which swing begins." },
+        "landThresholdMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Height at which the foot returns to stance. Must be at most the lift threshold." },
+        "targetSmoothingPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Rate of landing height adjustment. Higher values follow the surface faster." },
+        "lockPhase": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Fraction of swing after which the landing target stops moving." },
+        "maxFoldDegreesPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 3600, "description": "Speed limit on the coupled hinge fold." },
+        "maxFootDegreesPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 3600, "description": "Speed limit on the foot orientation correction." },
+        "levelDeadZoneMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 2, "description": "Vertical error ignored on level ground." },
+        "maxStepUpMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum upward target shift relative to the clip." },
+        "maxStepDownMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum downward target shift relative to the clip." },
+        "rayStartAboveMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 30, "description": "Height above the reference point where a ground ray starts." },
+        "rayMaxDownMetres": { "type": ["number", "null"], "minimum": 0.001, "maximum": 60, "description": "Total distance the ray travels down from its start." },
+        "plantLock": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Horizontal hold in stance on uneven ground, from free to fully anchored." },
+        "maxPlantPullMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 15, "description": "Maximum horizontal pull of a planted foot from its clip position." },
+        "footSmoothingPerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Filter rate for the foot's vertical offset from the clip." },
+        "stanceGroundRatePerSecond": { "type": ["number", "null"], "minimum": 0.001, "maximum": 1000, "description": "Refresh rate for ground height and normal under a standing foot." },
+        "maxGroundDeltaMetres": { "type": ["number", "null"], "minimum": 0, "maximum": 30, "description": "Largest accepted height difference between a ground hit and the body origin, up or down." },
+        "swingArcSmooth": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Blend from linear to smoothstep interpolation of the vertical swing arc." },
+        "crestLiftTaper": { "type": ["number", "null"], "minimum": 0, "maximum": 0.8, "description": "Share of clip lift trimmed over a crest while preserving swing clearance." },
+        "stanceReleasePhase": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 0.5, "description": "Fraction of swing used to release the planted horizontal offset after lift-off." },
+        "footAlignPhase": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 0.5, "description": "Fraction at each end of swing for leaving and taking the ground slope." },
+        "footSlopeWeight": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Strength of alignment to the ground normal. Zero keeps the clip." },
+        "clipFoldSpeedShare": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed." },
+        "minFoldDegreesPerSecond": { "type": ["number", "null"], "minimum": 0, "maximum": 3600, "description": "Speed below which the clip's share cannot slow the fold further." },
+        "maxFoldDeltaDegrees": { "type": ["number", "null"], "minimum": 0, "maximum": 180, "description": "Limit on the fold added to the clip pose." },
+        "planAheadSeconds": { "type": "number", "minimum": 0.15, "maximum": 1, "default": 0.45, "description": "How long a step lasts before Kiln has measured one." },
+        "maxHipSwingDegrees": { "type": "number", "minimum": 0, "maximum": 180, "default": 40, "description": "How far the leg's first joint may turn away from the clip." },
+        "maxAimDegreesPerSecond": { "type": "number", "minimum": 0.001, "maximum": 3600, "default": 260, "description": "How fast that turn may change." },
+        "maxFootPitchDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 24, "description": "How far a foot tilts forward or back with a slope." },
+        "maxFootRollDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 14, "description": "How far a foot tilts sideways with a slope." },
+        "stanceDistalFoldScale": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.85, "description": "Share of the second hinge's fold while the foot stands." },
+        "blendInSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.22, "description": "Seconds to take over from the game's pose." },
+        "blendOutSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.14, "description": "Seconds to go back to the game's pose." },
+        "pairGroup": { "type": "integer", "minimum": 0, "maximum": 3, "description": "Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig." },
+        "side": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 left, 1 right. Left out: from the rig." },
+        "sprawling": { "type": "boolean", "default": false, "description": "For a leg that reaches out to the side, as a crocodile's." }
+      }
+    },
     "animationFeet": {
       "type": "object",
       "required": [
         "legs"
       ],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": ["mode"],
+            "properties": { "mode": { "const": "planned" } }
+          },
+          "then": {
+            "properties": {
+              "legs": { "maxItems": 8, "items": { "maxItems": 16 } },
+              "off": { "maxItems": 96 }
+            }
+          }
+        }
+      ],
       "description": "The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See \"Foot solvers\" in the animation docs. Since 0.2.0-dev.33.28.",
       "properties": {
         "legs": {
@@ -379,6 +492,38 @@
           "minLength": 1,
           "description": "A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0."
         },
+        "leadSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0,
+          "description": "Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "leadSecondsByFoot": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.6
+          },
+          "description": "Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "leadFromBody": {
+          "type": "boolean",
+          "default": false,
+          "description": "Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["game", "planned"],
+          "default": "game",
+          "description": "\"game\": the game's own foot solver. \"planned\": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "plans": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/legPlan" },
+          "description": "With mode \"planned\": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
         "settings": {
           "type": "object",
           "additionalProperties": false,
@@ -399,7 +544,7 @@
                 },
                 "blendPlaneVelocity": {
                   "type": "number",
-                  "description": "The share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, from 2 on the legs fly apart. Default 0.4."
+                  "description": "The share of the way to newly found ground a foot goes in each frame, independent of frame time. A value of 1 is immediate and less is softer. Above 1 it overshoots, from 2 on the legs fly apart. Default 0.4."
                 },
                 "pelvisVerticalVelocity": {
                   "type": "number",
@@ -442,11 +587,11 @@
                 },
                 "disableIKFootMinDistance": {
                   "type": "number",
-                  "description": "By its name the metres over the ground at which a foot begins to be let go. No effect measured. Default 0.15."
+                  "description": "Lower distance in metres for a weight the generic solver computes and ignores. Default 0.15."
                 },
                 "disableIKFootMaxDistance": {
                   "type": "number",
-                  "description": "By its name the metres at which it is let go. No effect measured. Default 0.35."
+                  "description": "Upper distance in metres for a weight the generic solver computes and ignores. Default 0.35."
                 },
                 "maxSpeedForPelvisMotionBlending": {
                   "type": "number",
@@ -1843,6 +1988,7 @@
         "tweakPlaced": { "$ref": "#/$defs/tweak", "description": "The same, set on the template it places (templates section paths)." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too." },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -1850,7 +1996,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -1892,6 +2038,7 @@
         "tweakPlaced": { "$ref": "#/$defs/tweak", "description": "The same, set on the template it places (templates section paths)." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too." },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves)."
@@ -1918,7 +2065,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -2370,6 +2517,9 @@
       "required": ["rootJoint", "tipJoint"],
       "additionalProperties": false,
       "description": "A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).",
+      "allOf": [
+        { "not": { "required": ["angleLimit", "angleLimits"] }, "x-kiln-message": "angleLimit and angleLimits cannot both be set on one chain: keep one" }
+      ],
       "properties": {
         "rootJoint": { "type": "string", "minLength": 1, "description": "The first joint that swings; its parent stays animated." },
         "tipJoint": { "type": "string", "minLength": 1, "description": "The last joint, below the root along one branch." },
@@ -2380,10 +2530,19 @@
         "particleRadius": { "type": "number", "minimum": 0, "maximum": 65.535, "default": 0, "description": "Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn)." },
         "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." },
         "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
-        "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees two adjacent links may bend away from straight, the same at every bend. Use either angleLimit or angleLimits. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." },
-        "wind": { "type": "number", "minimum": 0, "default": 0, "description": "How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82)." }
+        "wind": { "type": "number", "minimum": 0, "default": 0, "description": "How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82)." },
+        "bendStiffnessTipScale": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "Share of bendStiffness toward the tip (stored as a byte, 0 to 255): smaller values make the bends near the tip larger while keeping the root stiffer. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "angleLimits": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 180 }, "minItems": 1, "maxItems": 7, "description": "Degrees each bend may turn away from straight, 1 to 7 values from the first bend (between the first two links) onward; the last stands for those after it (a seventh value changes nothing). Cannot be set together with angleLimit. Not given: angleLimit if set, else no limit. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "inertiaVertical": { "type": "number", "minimum": 0, "maximum": 2, "description": "How much of the body's up-and-down motion the joints take over; overrides the vertical half of inertia (also without inertia, leaving sideways at 0.2). The game's own chains use [0, 0.5]; higher values warn. Not given: same as inertia, else 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "angularInertia": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.2, "description": "How much of the body's turning the joints take over. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "centrifugalInertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much spinning the body flings the joints outward. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "friction": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.1, "description": "How much rubbing against collider spheres slows the chain. The game's own chains use [0, 0.713]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "restCurvatureScale": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "How much of the bind pose's curve the chain tries to keep (0 straight, 1 full bind curve). Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "stretchLimit": { "type": "number", "minimum": 1, "maximum": 2, "default": 1, "description": "How far a link may stretch relative to its rest length. The game's own chains use [1, 1.3]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83)." },
+        "compressionLimit": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.7, "description": "How short a link may compress relative to its rest length (0 allows any compression). The game's own chains use [0.2, 1]; values below 0.2 warn. Since 0.2.0-dev.33.43 (mod API 0.2.83)." }
       }
     },
     "chainSphere": {
@@ -2395,6 +2554,69 @@
         "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
         "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Metres (known to work up to 8 m; larger radii warn)." },
         "joint": { "type": "string", "minLength": 1, "description": "The joint it follows (name or j<index>)." }
+      }
+    },
+    "strand": {
+      "type": "object",
+      "required": ["rootJoint", "tipJoint"],
+      "additionalProperties": false,
+      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.43, not yet seen in a real game.",
+      "properties": {
+        "rootJoint": { "type": "string", "minLength": 1, "description": "The first bone of the strand, as the glTF file names it." },
+        "tipJoint": { "type": "string", "minLength": 1, "description": "The last bone of the strand, below rootJoint along one branch (2 to 153 bones)." },
+        "preset": { "type": "string", "enum": ["hair", "sideLock", "layeredHair", "crownFront", "crownBack", "bob", "frontCurl", "templeCurl", "curl", "looseCurl", "beard", "braid", "tail", "ribbon", "chain", "frontLock"], "default": "hair", "description": "Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it." },
+        "bendStiffness": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 32 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 32 }, "minItems": 3, "maxItems": 3 }], "description": "Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]." },
+        "damping": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 30 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 30 }, "minItems": 3, "maxItems": 3 }], "description": "Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]." },
+        "lag": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 3 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3 }, "minItems": 3, "maxItems": 3 }], "description": "Response gain along the strand, [0, 3]. One number or [root, middle, tip]." },
+        "gravityScale": { "anyOf": [{ "type": "number", "minimum": -10, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": -10, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]." },
+        "inertia": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]." },
+        "wind": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]." },
+        "radius": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 0.5 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.5 }, "minItems": 3, "maxItems": 3 }], "description": "Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]." },
+        "cohesion": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 }], "description": "Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]." },
+        "colliders": { "oneOf": [{ "enum": ["body", "none"] }, { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/strandCollider" } }], "description": "Omitted: the preset's body-shape choice. \"body\": all body shapes. \"none\": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body)." }
+      }
+    },
+    "strandCollider": {
+      "description": "A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).",
+      "oneOf": [
+        { "$ref": "#/$defs/strandSphere" },
+        {
+          "type": "object",
+          "required": ["type", "a", "b"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "capsule" },
+            "a": { "$ref": "#/$defs/strandCapsuleEnd", "description": "First end of the capsule." },
+            "b": { "$ref": "#/$defs/strandCapsuleEnd", "description": "Second end of the capsule (may follow a different joint; must share the same radius)." }
+          }
+        }
+      ]
+    },
+    "strandSphere": {
+      "type": "object",
+      "required": ["type", "x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "description": "A sphere collider for a strand, in glTF bind model space (metres).",
+      "properties": {
+        "type": { "const": "sphere" },
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5]." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set." }
+      }
+    },
+    "strandCapsuleEnd": {
+      "type": "object",
+      "required": ["x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "description": "One end of a strand capsule collider, in glTF bind model space (metres).",
+      "properties": {
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "End X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius)." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint this end follows: any bone of the player or an earlier bone of this bone set." }
       }
     },
     "ai": {
@@ -3286,6 +3508,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Does not title the opened container's window (use windowTitle)."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3314,7 +3541,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3457,6 +3684,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3485,7 +3717,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3527,6 +3759,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3555,7 +3792,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3607,6 +3844,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3635,7 +3877,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."

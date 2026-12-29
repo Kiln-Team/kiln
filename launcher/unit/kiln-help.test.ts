@@ -131,3 +131,17 @@ test("a mod's own settings show every help line whole, in English and in other s
   for (const x of texts) expect(html).toContain(`>${x}</span>`);
   expect(html).not.toContain("k-sform-more");
 });
+
+test("the file loading setting offers the runtime modes and requires a restart", () => {
+  expect(kilnSchema(schema, "kilnjson").entries.find((e) => e.path === "assets.blobs")).toMatchObject({
+    type: "enum", default: "auto", options: ["auto", "disk", "memory"], requiresRestart: true,
+  });
+});
+
+test("every file loading tip names all three options and the Windows 11 exception", () => {
+  for (const [tag, file] of [["en", en] as [string, unknown], ...LOCALES]) {
+    const tip = flatten(file)[KILN_HELP["assets.blobs"]];
+    for (const term of ["auto", "disk", "memory", "windows 11"])
+      expect(tip.toLowerCase(), tag).toContain(term);
+  }
+});

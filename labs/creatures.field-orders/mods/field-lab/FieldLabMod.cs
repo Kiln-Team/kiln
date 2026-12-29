@@ -8,17 +8,31 @@ namespace FieldLab;
 
 public sealed class FieldLabMod : Mod
 {
-    // The step-clock meadow is at about 766 m. Cast from 30 m above the approach.
-    private static readonly WorldPosition Meadow = new(3845.25, 770, 1480.25);
+    // Leave room for the whole 40 m circle above the plateau.
+    private static readonly WorldPosition Plateau = new(3024.25, 903, 1548.25);
     private static readonly SpawnOptions Temporary = new() { Tag = "field-lab", Flags = SpawnFlags.Transient };
     private readonly List<EntityRef> _made = [];
 
-    public override void OnLoad() => Commands.Register("field", c =>
+    private uint _clock;
+    private EntityId _land;
+
+    public override void OnLoad()
     {
-        if (!c.Source.IsPlayer) return;
-        c.Reply("started");
-        _ = Run(c.Source.Player, c.Args.Count == 1 && c.Args[0] == "look");
-    });
+        Context.Tick.Post += (in TickInfo tick) => _clock = tick.Clock;
+        EcsPrograms.Bind("land", ctx =>
+        {
+            if (_land.IsNone || GameTypes.Find("StopFlyingEvent") is not { } type || type.Field("targetId")?.Offset is not { } at) return;
+            var data = new byte[type.Size];
+            BitConverter.TryWriteBytes(data.AsSpan(at, 4), _land.Value);
+            if (ctx.EmitEvent("StopFlyingEvent", data)) _land = default;
+        });
+        Commands.Register("field", c =>
+        {
+            if (!c.Source.IsPlayer) return;
+            c.Reply("started");
+            _ = Run(c.Source.Player, c.Args.Count == 1 && c.Args[0] == "look");
+        });
+    }
 
     private async Task Wait(int n)
     {
@@ -27,23 +41,42 @@ public sealed class FieldLabMod : Mod
 
     private void Note(string kind, object row) => Log.Info($"field-lab: {kind} {JsonSerializer.Serialize(row)}");
 
-    private static WorldPosition Ground(WorldPosition p)
+    // All rays of a step share a small amount of time, and there is no answer before a player is near: then it asks again.
+    private async Task<WorldPosition> Ground(WorldPosition p)
     {
-        var ray = Queries.GroundBelow(p with { Y = p.Y + 30 }, 70);
-        if (ray.Hit is not { Position: var hit }) throw new InvalidOperationException($"no ground at {p}");
-        return hit with { Y = hit.Y + 0.4 };
+        string? why = null;
+        for (var i = 0; i < 900; i++)
+        {
+            var ray = Queries.GroundBelow(p with { Y = p.Y + 30 }, 70);
+            if (ray.Hit is { Position: var hit }) return hit with { Y = hit.Y + 0.4 };
+            why = ray.Reason;
+            await Wait(1);
+        }
+        throw new InvalidOperationException($"no ground at {p}: {why ?? "nothing there"}");
+    }
+
+    // Nothing can be asked where the ground is before a player is near: the first height comes from the terrain's cells.
+    private async Task<WorldPosition> GoTo(EntityId player, WorldPosition at)
+    {
+        var box = Build.BoxAround(at, 0.1, 45, 0.1);
+        var top = Array.FindLastIndex(await Build.ReadAsync(box), c => !c.IsAir);
+        if (top < 0) throw new InvalidOperationException($"no terrain at {at}");
+        var y = Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y;
+        await Teleport.To(player, at with { Y = y + 1 }, new TeleportOptions { FindGround = true });
+        return await Ground(at);
     }
 
     private async Task Run(EntityId player, bool look)
     {
         try
         {
-            await Build.Load(Build.BoxAround(Meadow, 55, 45, 55));
+            foreach (var x in new[] { -27.5, 27.5 })  // in four parts: one call takes at most 4 million cells
+                foreach (var z in new[] { -27.5, 27.5 })
+                    await Build.Load(Build.BoxAround(Plateau with { X = Plateau.X + x, Z = Plateau.Z + z }, 27.5, 45, 27.5));
             // Add the base after the fight so it cannot change the enemy's behaviour.
             if (!look)
             {
-                var home = Ground(Meadow);
-                await Teleport.To(player, home, new TeleportOptions { FindGround = true });
+                var home = await GoTo(player, Plateau);
                 await Wait(90);
                 var p = World.Position(player) ?? throw new InvalidOperationException("bot left");
                 Note("HOME", new { distance = p.DistanceTo(home) });
@@ -153,10 +186,17 @@ public sealed class FieldLabMod : Mod
     {
         var item = Items.Lookup("Material_T1_Wood_Logs") ?? throw new InvalidOperationException("no logs");
         var drop = EntityId.None;
-        var collected = 0;
+        int requests = 0, collected = 0, quantity = 0;
         using var listen = Events.On<LootEvent>(e =>
         {
-            if (e.GameCollected && e.Guest == player && e.Host == drop) collected++;
+            if (e.GameCollected && e.Guest == player && e.Host == drop) requests++;
+        });
+        // The game may ask for the same drop on several steps. Count the receipt once it reaches the bag.
+        using var receipt = Events.On<ItemPickupEvent>(e =>
+        {
+            if (e.Receiver != player || e.Source != drop || e.ItemId != item.Id.Value) return;
+            collected++;
+            quantity += e.Count;
         });
         PlayerStates.SetAutoCollect(player, false);
         await Wait(3);
@@ -166,17 +206,20 @@ public sealed class FieldLabMod : Mod
         _made.Add(loose);
         await Wait(120);
         var stayed = loose.IsAlive;
-        var prior = collected;
+        var distance = World.Position(drop)?.DistanceTo(p);
         PlayerStates.ReleaseAutoCollect(player);
         await Wait(3);
         var released = PlayerStates.AutoCollectOf(player);
+        var premature = requests > 0 || collected > 0;
         // A bot has no settings menu. Turn the option on explicitly for the pickup.
         PlayerStates.SetAutoCollect(player, true);
         for (int i = 0; i < 300 && collected == 0; i++) await Wait(1);
+        var enabled = PlayerStates.AutoCollectOf(player);
         PlayerStates.ReleaseAutoCollect(player);
         await Wait(10);
-        Note("PICKUP", new { item = item.Id.Value, stayed, prior, blocked = blocked is { Held: true, On: false },
-            released = released is { Held: false }, collected, gone = !loose.IsAlive });
+        Note("PICKUP", new { item = item.Id.Value, stayed, premature, blocked = blocked is { Held: true, On: false },
+            released = released is { Held: false }, enabled = enabled is { Held: true, On: true },
+            distance, requests, quantity, collected, gone = !loose.IsAlive });
     }
 
     private async Task<EntityRef> Ready(EntityId e)
@@ -196,20 +239,31 @@ public sealed class FieldLabMod : Mod
 
     private async Task Hear(EntityId player, WorldPosition p)
     {
-        var point = Ground(p with { Z = p.Z + 33 });
-        var a = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X + 8 }), options: Temporary));
-        var b = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", Ground(point with { X = p.X - 40 }), options: Temporary));
+        var point = await Ground(p with { Z = p.Z + 33 });
+        var a = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", await Ground(point with { X = p.X + 8 }), options: Temporary));
+        var b = await Ready(await Spawn.Entity("Enemy_Vukah_Melee", await Ground(point with { X = p.X - 40 }), options: Temporary));
         var near = Creatures.Of(a.Id);
         var far = Creatures.Of(b.Id);
-        var clean = near.LastNoise is null && far.LastNoise is null;
         var states = new List<string>();
         using var listen = Events.On<CreatureStateEvent>(e =>
         {
             if (e.Entity == a.Id) states.Add($"{e.Condition}/{e.To}");
         });
+        // Let the state subscription take effect. Test the source exclusion with an empty noise record.
+        await Wait(30);
+        var clean = near.LastNoise is null && far.LastNoise is null;
+        Creatures.MakeNoise(point, 25, source: a.Id, awareness: 1);
+        await Wait(10);
+        var self = near.LastNoise is not null;
+        // The default noise can update the position without a reaction. Use a different point for each.
+        var quiet = point with { Z = point.Z + 1 };
+        Creatures.MakeNoise(quiet, 15, source: player);
+        await Wait(10);
+        var quietError = near.LastNoise?.Position.DistanceTo(quiet);
         var d1 = World.Position(a.Id)?.DistanceTo(point);
         var d2 = World.Position(b.Id)?.DistanceTo(point);
-        Creatures.MakeNoise(point, 15, source: player);
+        states.Clear();
+        Creatures.MakeNoise(point, 15, source: player, awareness: 1);
         CreatureNoiseInfo? heard = null;
         bool outside = false, farReacted = false;
         for (int i = 0; i < 120; i++)
@@ -220,11 +274,9 @@ public sealed class FieldLabMod : Mod
             outside |= far.LastNoise is not null;
             farReacted |= far.State is EnemyState.Investigate or EnemyState.ReactToNoise or EnemyState.Combat;
         }
-        Creatures.MakeNoise(point, 25, source: a.Id);
-        await Wait(5);
         Note("HEARD", new { clean, d1, d2, states, outside, farReacted, distance = heard?.Position.DistanceTo(point),
             source = heard?.Source == player, latest = heard?.IsLatestSuspicion,
-            self = near.LastNoise?.Source == a.Id, both = a.IsAlive && b.IsAlive });
+            self, quietError, both = a.IsAlive && b.IsAlive });
 
         var clock = Stopwatch.StartNew();
         var all = Queries.EntitiesInSphere(point, 50);
@@ -270,16 +322,23 @@ public sealed class FieldLabMod : Mod
     private async Task Circle(EntityId player, WorldPosition p)
     {
         var dragon = await Ready(await Spawn.Entity(new Guid("2a96cb70-4c58-42d9-82b1-2b3163ca0502"),
-            Ground(p with { X = p.X + 28 }), options: Temporary));
+            await Ground(p with { X = p.X + 28 }), options: Temporary));
         var creature = Creatures.Of(dragon.Id);
-        for (var t = 0; t < 120 && Creatures.FootingOf(dragon.Id) != BodyFooting.Standing; t++) await Wait(1);
-        Note("GROUND", new { standing = Creatures.FootingOf(dragon.Id) == BodyFooting.Standing });
+        // The dragon normally flies as soon as it spawns. Land it before asking Circle to take off.
+        bool Grounded() => creature.Footing == BodyFooting.Standing && creature.Circling is { Flying: false };
+        for (var t = 0; t < 600 && !Grounded(); t++)
+        {
+            if (t % 30 == 0 && creature.Circling?.Flying == true) _land = dragon.Id;
+            await Wait(1);
+        }
+        _land = default;
+        Note("GROUND", new { standing = Grounded() });
         var life = Combat.GetHealth(player)?.Current;
         int hits = 0;
-        // Keep this first-level probe alive through the release test. Count only applied damage.
+        // Other enemies can kill the bot before the first dragon hit. Limit all damage, count only the dragon's.
         using var limit = Events.On<EntityHurtEvent>(e =>
         {
-            if (e.Target == player && e.Amount > 1 && (e.Attacker == dragon.Id || e.Source == dragon.Id)) e.Amount = 1;
+            if (e.Target == player && e.Amount > 0) e.Amount = e.HealthBefore is >= 0 and <= 10 ? 0 : 1;
         });
         using var count = Events.On<EntityDamagedEvent>(e =>
         {
@@ -287,9 +346,11 @@ public sealed class FieldLabMod : Mod
         });
         var order = creature.Circle(CircleOrder.Of(p) with
             { Radius = 40, Height = 25, HoldFire = true, Direction = CircleDirection.Left });
+        // A dedicated server can advance two or three units of the 60 Hz clock in one step.
+        var start = _clock;
         for (int i = 0; i < 20; i++)
         {
-            await Wait(60);
+            while (_clock - start < (i + 1) * 60) await Wait(1);
             var s = creature.Circling;
             var at = World.Position(dragon.Id) ?? throw new InvalidOperationException("dragon gone");
             Note("TURN", new { i, ok = order.Ok, reason = order.Reason, phase = s?.Phase.ToString(),
@@ -297,9 +358,11 @@ public sealed class FieldLabMod : Mod
                 mine = s?.Mine, radius = (at with { Y = p.Y }).DistanceTo(p), height = at.Y - p.Y,
                 x = at.X - p.X, z = at.Z - p.Z, hits, hp = Combat.GetHealth(player)?.Current, life });
         }
+        // Around only moves the centre. Pick the bot for the initial attack, then let the dragon choose.
+        creature.PreferTarget(player, seconds: 60);
         var follow = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
         var before = World.Position(player);
-        await Teleport.To(player, Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
+        await Teleport.To(player, await Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
         await Wait(120);
         var now = creature.Circling;
         var target = World.Position(player)!.Value;
@@ -310,20 +373,30 @@ public sealed class FieldLabMod : Mod
             await Wait(1);
         }
         var damageHits = hits;
+        var fightTarget = creature.Target.Value;
+        creature.ReleaseTarget();
         var peace = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10, HoldFire = true });
-        await Wait(120);
-        var silent = creature.Circling;
+        // Waiting can mean an attack is still running. Require 120 consecutive steps out of combat.
+        int heldSteps = 0;
+        for (var t = 0; t < 900 && heldSteps < 120; t++)
+        {
+            await Wait(1);
+            heldSteps = creature.Circling is { HoldingFire: true, Mine: true, Phase: CirclePhase.Circling, State: EnemyState.Circling }
+                ? heldSteps + 1 : 0;
+        }
+        var holdTarget = creature.Target.Value;
         var stop = creature.StopCircling();
         int resumeTicks = 0;
-        while (resumeTicks < 120 && creature.Target != player)
+        bool resumed;
+        do
         {
             await Wait(1);
             resumeTicks++;
-        }
-        await Wait(1);
+            resumed = creature.State == EnemyState.Combat && creature.Target == player;
+        } while (!resumed && resumeTicks < 120);
         var released = creature.Circling;
-        Note("FIGHT", new { fought, damageHits, held = peace.Ok && silent is { HoldingFire: true, Mine: true }
-            && silent.Phase != CirclePhase.Fighting, resumeTicks, resumed = creature.Target == player });
+        Note("FIGHT", new { fought, damageHits, held = peace.Ok && heldSteps == 120, resumeTicks, resumed,
+            health = Combat.GetHealth(player)?.Current, fightTarget, holdTarget, after = creature.Target.Value, player = player.Value });
         var hover = creature.FlyTo(p with { Y = p.Y + 15 });
         await Wait(120);
         var hoverState = creature.Circling;

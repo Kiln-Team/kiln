@@ -389,6 +389,12 @@ python3 -I "$here/popups_sigdb_test.py"
 # the game's floating item tooltip (GitHub issue 360, feature ui.item_viewer_popup): its definitions resolve on every client
 # build whose exe copy is here, and the static anchors the tap relies on hold there (read only)
 python3 -I "$here/item_viewer_sigdb_test.py"
+# the game's Esc-menu "Hide HUD" toggle (0.2.0-dev.33.43): hide_hud.h reader over fake GameUiData + sigdb check
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
+    "$here/hud_hidden_host_test.cpp" -o "$out/hud_hidden_host_test"
+"$out/hud_hidden_host_test"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/hud_hidden_sigdb_test.py" \
+    ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"} ${KILN_CLIENT_NEW_EXE:+--exe "$KILN_CLIENT_NEW_EXE"}
 "$out/menu_page_host_test"
 # Kiln's line in the main menu's footer: its text, its mark's place, when Kiln's copy runs (menu_footer.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/menu_footer_test.cpp" -o "$out/menu_footer_test"

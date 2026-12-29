@@ -87,8 +87,11 @@ grep -qF 'patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_C
 echo "PASS container.install: install_content_hooks patches the game's CloseHandle import"
 t_container_handle() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$out" \
-  "$here/test_container_handle.cpp" -o "$out/test_container_handle"
+  "$here/test_container_handle.cpp" -o "$out/test_container_handle" -pthread
 "$out/test_container_handle"
+# the same under ThreadSanitizer: the game's threads, the read workers and the close of the container
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -I"$out" "$here/test_container_handle.cpp" -o "$out/test_container_handle_tsan" -pthread
+TSAN_OPTIONS=halt_on_error=1 "$out/test_container_handle_tsan" >/dev/null
 }
 par container_handle t_container_handle
 
@@ -268,7 +271,7 @@ par texture_rgba t_texture_rgba
 
 # A resource entry's "patch" list (assets.cpp patch_resource, cut out like dump above): any patch that cannot be made leaves the
 # resource out whole.
-sed -n '/^template <class Read, class MadeHere, class Fail, class AddBlob>/,/^}/p' "$here/../assets.cpp" > "$out/patch_resource.inc"
+sed -n '/^struct ManifestBlob {/,/^\/\/ The models of looks/p' "$here/../assets.cpp" > "$out/patch_resource.inc"
 [[ -s $out/patch_resource.inc ]] || { echo "patch_resource not found in assets.cpp" >&2; exit 1; }
 t_patch_resource() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

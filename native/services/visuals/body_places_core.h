@@ -390,6 +390,8 @@ public:
         uint32_t handle = 0;  // 0: no instance
         Guid model;           // of the instance
         uint32_t bone_set = 0, pose = 0;
+        // A rigid attachment can use the same model as a strand route. It follows its joint directly.
+        bool skinned() const { return handle && pose; }
         uint32_t color[3]{};
         uint32_t rigid_colors = 0;
         uint32_t gradient = 0;
@@ -516,6 +518,11 @@ public:
         std::lock_guard lock(seen_mu_);
         const auto i = hides_.find(entity);
         return i == hides_.end() ? 0 : i->second;
+    }
+    // Current drawn instances of one character (stage thread only, read-only for strand handoff).
+    const std::vector<Drawn>* drawn_of(uint32_t entity) const {
+        const auto i = entities_.find(entity);
+        return i == entities_.end() ? nullptr : &i->second.drawn;
     }
 
 private:

@@ -27,8 +27,8 @@ void image_draw(KilnHandle, float, float) {}
 bool image_button(const char*, KilnHandle, float, float) { return false; }
 }  // namespace kui
 
-static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144 &&
-              sizeof(KilnUiApi) == 1184);
+static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1152 &&
+              sizeof(KilnUiApi) == 1192);
 static_assert(sizeof(KilnUiTableSort) == 16 && offsetof(KilnUiTableSort, column) == 4 &&
               offsetof(KilnUiTableSort, direction) == 8 && offsetof(KilnUiTableSort, changed) == 12);
 static_assert(static_cast<int>(KILN_UI_SORT_ASCENDING) == ImGuiSortDirection_Ascending &&

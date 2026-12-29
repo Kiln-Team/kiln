@@ -386,6 +386,30 @@ class Cooks(Player):
         self.assertEqual((d["hierarchy"], d["hierarchyJointCount"], d["skinningMap"]), (PLAYER, 102, [17]))
         self.assertNotIn("boneSet", side)
 
+    def test_a_set_with_the_nine_new_swing_fields_cooks_them_into_its_model(self):
+        tuned = dict(CHAIN, bendStiffnessTipScale=0.5, angleLimits=[0, 90, 180], inertia=0.4, inertiaVertical=0.02,
+                     angularInertia=0.3, centrifugalInertia=0.25, friction=0.4, restCurvatureScale=0.5,
+                     stretchLimit=1.1, compressionLimit=0.9)
+        root = self.mod({"a.json": {"boneSets": {"hair": {"model": "models/set.gltf", "swing": [tuned]}},
+                                    "cosmetics": {"locks": look("models/locks.gltf", bones="hair")}}},
+                        {"models/set.gltf": {"own": LINE, "weigh": ()},
+                         "models/locks.gltf": {"own": LINE, "weigh": ("j17_Head", "a0", "a1", "a2")}})
+        report = self.cook(root)
+        self.assertTrue(report["ok"], report)
+        d, _ = self.cooked(root, "models_locks")
+        cfg = d["chain"]["chains2"][0]["config"]
+        self.assertEqual((cfg["bendStiffnessTipScale"], list(cfg["angleLimitCos"]),
+                          cfg["linearInertiaHorizontal"], cfg["linearInertiaVertical"]),
+                         (128, [65535, 32768, 0, 0, 0, 0, 0], 13107, 655))
+        self.assertEqual((cfg["angularInertia"], cfg["centrifugalInertia"], cfg["friction"],
+                          cfg["restCurvatureScale"], cfg["stretchLimit"], cfg["compressionLimit"]),
+                         tuple(CH.f32(x) for x in (0.3, 0.25, 0.4, 0.5, 1.1, 0.9)))
+        # bone sets also refuse angleLimit + angleLimits together and warn outside the game's range
+        self.refused(r"angleLimit and angleLimits.*keep one", swing=[dict(CHAIN, angleLimit=90, angleLimits=[90, 180])])
+        warned = self.read(swing=[dict(CHAIN, inertiaVertical=0.8, friction=0.9)])
+        self.assertTrue(any("swing[0].inertiaVertical" in w and "[0, 0.5]" in w for w in warned.warnings), warned.warnings)
+        self.assertTrue(any("swing[0].friction" in w and "[0, 0.713]" in w for w in warned.warnings), warned.warnings)
+
 
 if __name__ == "__main__":
     unittest.main()

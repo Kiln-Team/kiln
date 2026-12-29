@@ -232,6 +232,42 @@ What `GetTemplateComponent` answers, and when that is a template value at all.
   list's own value for t instead. Before 0.2.0-dev.33.33 a caller got whatever the slot held, and copying it ended the server.
   Lab: `mods/tests/template-read-test`.
 
+### Archetype lifetime and address reuse (0.2.0-dev.33.43; server 27410843, client 27410447)
+
+Why an archetype's address (`EntityStorage*`, `SliceInfo.Layout`) is not a stable key across a world session. Server
+`enshrouded_server.exe` (`8fbc801b…`) and client `enshrouded.exe` (`189a2b13…`) have the same code for every function
+below, with no `storage+8` (server / prediction / client) branch anywhere in the archetype lifecycle **[dis]**.
+
+| Role | Server 27410843 | Client 27410447 | Notes |
+|---|---|---|---|
+| `Ecs%c_EntityStorage` pool init | `0x623045`..`0x623104`, wired `0x62347d` | `0x98a245`..`0x98a304`, wired `0x98a67d` | `EcsBlockAllocator` at `World+0x400`, stored to `storage+0x30`: `0x514000` B = 1,300 slots × `0x1000` B, 64-byte aligned, flags `0` (heap fallback on overflow via S `0x599f00`/`0x59d130`, C `0x8c3a60`/`0x8c6b00`) |
+| `EcsBlockAllocator::{init,alloc,free}` | `0x61d0e0`, `0x602ab0`, `0x65ab30` | `0x9842e0`, `0x969f30`, `0x9c1d30` | LIFO freelist head (1-based slot index) at `pool+0x80`, next-link stored at `*(u32*)ptr` of freed block |
+| `getOrCreateArchetype(storage, bitset*)` | `0x653260` | `0x9ba460` | Looks up 80-byte bitset in `EntityStorageMap` (`storage+0xf0`); on miss allocates `0x1000` B, zeroes it, builds column layout (`layoutInit` S `0x607910` / C `0x96ed90`), registers in matching programs (`storage+0x3cc3b8`), inserts in map, increments live count `[storage+0x7dd428]` (peak `+0x7dd42c`) |
+| `removeFromChunk(storage, record)` | `0x65b720` (zero test `0x65b8d4`) | `0x9c2920` (zero test `0x9c2ad4`) | Called by `EntityRetire` (S `0x65ae20` @ `0x65b221`, C `0x9c2020` @ `0x9c2421`) and `changeEntityArchetype` (S `0x673ad0` @ `0x673e14`, C `0x9dac70` @ `0x9dafb4`); decrements `[arch+0x6c]` and immediately calls `destroyArchetype` when it hits 0 |
+| `destroyArchetype(storage, arch)` | `0x635570` | `0x99c770` | Removes `arch` from every matching program's list (`storage+0x3cc3b8`), erases it from `EntityStorageMap` (S `0x687900`, C `0x9ee9f0`), frees `arch` to `[storage+0x30]`, decrements `[storage+0x7dd428]`; also called on failed chunk alloc (S `0x628a84`/`0x63348e`/`0x673b5a`, C `0x98fc84`/`0x99a68e`/`0x9dacfa`) |
+| `chunkUpgrade` (small `0x2800` → big `0x10000`) | `0x6b2090` | `0xa180b0` | Updates the same `EntityStorage*` in place; live archetypes are never relocated |
+| `buildSlices` / `ProgramRunner` | `0x62d8e0` / `0x64ec30` | `0x994ae0` / `0x9b5e30` | Each 0x38-byte slice names one `EntityStorage*` (`+0x18`) and one `Chunk*` (`+0x20`); a slice never mixes archetypes |
+
+- **Immediate destruction and LIFO address reuse [dis].** As soon as an archetype's last entity is retired or changes
+  archetype, `removeFromChunk` sees `[arch+0x6c] == 0` and calls `destroyArchetype`, which frees the `0x1000`-byte
+  `EntityStorage` back to `[storage+0x30]`. `EcsBlockAllocator::free` pushes its slot index onto the LIFO freelist head
+  at `pool+0x80`. `EcsBlockAllocator::alloc` pops `pool+0x80` first, zeroes the block, and returns **that exact address**
+  to the very next new archetype (heap-fallback allocations above 1,300 live archetypes also reuse freed addresses).
+- **No id, version or generation on `EntityStorage` [dis].** Complete `0x1000`-byte layout: `+0x00..+0x4f` 640-bit
+  component bitset; `+0x50/+0x58/+0x60` first/last/count chunk pointers; `+0x68` u16 component count; `+0x6c` u32 entity
+  count; `+0x70` u16 entities per chunk; `+0x72` u8 isBigChunk; `+0x74` u16 upgrade threshold; `+0x76..+0x83` chunk
+  header offsets; `+0x84..+0x583` 640×u16 dynamic column offsets; `+0x584..+0xa83` 640×u16 template column offsets;
+  `+0xa84..+0xf83` 640×u16 dynamic column strides; `+0xf84..+0xfff` zero padding. On `Storage`, `+0x7dd428` is live
+  archetype count (increments and decrements, so values repeat) and `+0x7dd42c` is peak. `EcsBlockAllocator+0xd0` counts
+  pool allocations (S `0x602b60`, C `0x969fe0`) but skips heap-fallback allocations (S `0x602b7a`, C `0x969ffa`).
+- **What Kiln does.** Before 0.2.0-dev.33.43, `ProgramWrap.WhenArchetype` cached `(world session, layout address) -> bool`
+  for the whole session, so when an archetype emptied and a new one popped its address from the LIFO freelist, a cached
+  "yes" let an entity lacking the required component through (seen in Riders 12-29: entity 6969 with
+  `GenericFeetIKComponent` spawned and was destroyed 88 ms later, and 1 s later entity 6895 without it came through on
+  the cached "yes") and a cached "no" would silently skip a later matching archetype for the rest of the session.
+  `ProgramWrap.Accepts` now queries `game_archetype_has` against the live bitset on every slice, with no cache (no
+  allocation, no lock).
+
 ## Teleport
 
 | What | Value | Where | Tag |
@@ -1371,6 +1407,92 @@ pits taking water, and the 49 pits that were wet and took water without the fix 
 one pit 1.1 cells). The step, and so the write, ran on the server's tick thread. (Those runs used the fix before its
 once-a-second pacing, which emptied the set every step it was over 100; the paced fix has not been run in a lab yet.)
 
+**The 30-minute SceneChunk reset and static-water reload [read, server 27410843 and client 27410447].**
+Each running server step, `S:0x6cba40` (client `C:0xa32220`) scans 16 SceneChunks (256 m squares). If a scene
+visited this session has been unused for at least 1,800 seconds (`S:0x6cc052`, `C:0xa32832`),
+`S:0x68dd20` (`C:0x9f4c10`) resets four subsystems in one pass.
+1. Entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`) so creatures, loot
+   and props respawn.
+2. Player hammer snapping and placement overlays in `[world + 0x480]` via `S:0x68d090`, skipping boxes in `[scene_mgr + 0x3268]` (the
+   game's own base boxes).
+3. Modified 16 m (`LOD 6`) terrain/block voxel chunks in `VoxelWorld` `[world + 0x490]` via `build/VoxelWorldReset`
+   (`S:0x853820`, `C:0x10eca50`, return site `build/RetVoxelWorldResetScene` at `S:0x68e148`, `C:0x9f5038`) ->
+   `build/VoxelStoreReset` (`S:0x8532a0`, `C:0x10ec4d0`), skipping boxes in `[scene_mgr + 0x3268]` (spared for Kiln's
+   kept 16 m chunks by `build.voxel_reset_keep`; see [docs/re/build.md](build.md) §21).
+4. Water via `build/WaterSceneResetRequest` (`S:0x8f4800`, `C:0x118c5a0`) on `[world + 0x7ddb80]`, which checks mode
+   bytes `[sim + 0x3e5d5] == 0 && [sim + 0x3e5d0] != 0 && [sim + 0x3e5ec] == 2 && [sim + 0x3e5ed] == 3` and appends
+   `scene_xz = {u32 scene_x, u32 scene_z}` to `sim_world + 0x14f8`.
+
+*The simulation's base-box lists.* Inside `sim_world = [sim + 0x40]` sit two growable `Array<AABB32>` arrays (`{data +0,
+count +8, capacity +0x10, grow_cb +0x18, alloc +0x20}`):
+- `sim_world + 0x1330` (`+0x12f0` on `26430253`/`26430625`) holds active base boxes in **simulation-local metres**:
+  `sim_coord = world_metres + 0.5f * i32[sim + 0x84..0x8c]` (16-byte-aligned `AABB32 {f32 min[3], pad, f32 max[3], pad}`).
+  At world load, `initBaseBoxesFromSave` (`S:0x8fc290`, called at `S:0x7cb4ba`) fills it from all save records (so Kiln's
+  saved boxes enter briefly). On tick 1 and every server step thereafter, `S:0x7cdaa0` -> `0x91af30` -> `syncBaseBoxes`
+  (`S:0x917e20`, `C:0x11aee80`) syncs `+0x1330` against `PlayerBasesSystemServer` (which gets only real bases from
+  `build/SaveRegions` `Caller::BaseZones`) using a 32-bit seen bitmask and erases every box not in that ECS list —
+  purging Kiln's boxes immediately.
+- `sim_world + 0x1358` (`+0x1318` on `2643xxxx`) holds `base ∩ exclude` sub-boxes filled only by
+  `queries/WaterServerUpdate` (`S:0x7c3490`, `C:0xe7da30` via `0x8f46e0`/`0x86f3e0`). `WaterSceneReset` does not read it;
+  `WaterReloadChunk` reads it to restore baked water inside exclude sub-boxes.
+- Readers found for `+0x1330` in the step and at initialization include
+  `WaterSceneResetDispatch` (`0x8f5f70`), `WaterReloadChunk` (`0x8ccfc0`), lake keep-level suppression (`0x8c84e0`), 90%
+  trim distance (`0x8e2ea0`), world-load init (`0x8c86c0`, `0x8ed860`), `WaterServerUpdate` (`0x86f3e0`) and
+  `syncBaseBoxes` (`0x917e20`). Mutating `+0x1330` permanently would therefore affect lakes, trimming and base-box sync.
+
+*Two coupled reset steps.* During `build/WaterMaintenance` (`S:0x9144c0`, `C:0x11ab510`), a queued SceneChunk reset runs
+in two steps, both of which must see Kiln's kept regions:
+1. **`build/WaterSceneReset` (`S:0x8f48c0`, `C:0x118c660`)**, called only by `WaterSceneResetDispatch` (`S:0x8f5f70`,
+   `C:0x118dd10`): the dispatcher filters `+0x1330` into a 256-entry stack `SmallVector` and passes `const Span<AABB32>*`
+   in `r8` (`WaterSceneReset` never reads `+0x1330` directly and never retains `r8` or `r8->data`). It returns `0` if an
+   async worker batch (`[sim + 0x720]`) overlaps the scene (retried next step). Otherwise it deletes `WaterFlows`
+   (`S:0x8e94a0`) whose `cell * 0.5f` is outside every box (`min <= p < max`), allocates a temporary chunk when
+   `r8->count != 0` (`0x8f4c67`), queues `scene_xz` onto the static-water reload list `sim_world + 0x1090` (`0x8e1c10`),
+   and loops over the 32×32 8 m water chunks (`wx = scene_x*32..+31`, `wz = scene_z*32..+31`, `chunk_id = wx * [sim+0x78]
+   + wz`). Each 8 m chunk (`[wx*8, wx*8+8] × [0, 4096] × [wz*8, wz*8+8]`) tests boxes with a **closed** float interval
+   (`comiss; jb skip`), clamps and converts to `IntBox6` cells via `floorf(lo*2)` / `ceilf(hi*2)`, and pushes into a
+   stack `SmallVector<IntBox6, 255>` (inline cap `0xff = 255`, no allocator: >255 overlapping boxes in one 8 m chunk
+   triggers a fatal `int3` at `S:0x9031b0`). With 0 boxes the chunk is deleted (`0x8a3380`); with `>= 1` the chunk is
+   slept (`0x911b90`), clipped cell-by-cell (`0x8920f0`, exact half-metre preservation of partly overlapping chunks),
+   swapped in, and queued to wake (`0x86c260`). Because `0x8f5a9a` ignores `0x8920f0`'s return value, a box whose face
+   merely touches an adjacent 8 m chunk creates an empty `IntBox6` and still enters the preserve branch unless inset.
+2. **`build/WaterReloadChunk` (`S:0x8ccfc0`, `C:0x1164f80`)**, called only by `WaterReloadStaticScenes` (`S:0x8cfd80`,
+   `C:0x1167d40`) at the end of `WaterMaintenance` (`S:0x91530e`, `C:0x11ac35e`) and at initial world load (`0x8d1bd6`):
+   runs for every 8 m chunk in the scene's baked static `WaterChunkResource` (rivers/lakes/ponds). It reads
+   `sim_world + 0x1330` (3 read-only accesses at `0x8cd08d..0x8cd20f`, `movaps` 16-byte-aligned), converts each box via
+   `floorf(min*2)` / `ceilf(max*2)` to **unsigned `u32`** cell coordinates, tests strict unsigned overlap (`jbe`/`jae`)
+   against `[wx*16, wx*16+16) × [0, 8192) × [wz*16, wz*16+16)`, and pushes into a fixed 32-entry (`0x20`) stack array
+   (fatal `int3` at `S:0x8cdaac` past 32). With 0 overlapping boxes (`0x8cd2b2..0x8cd31c`) it **deletes** the preserved
+   chunk (`0x8a3db0`) and overwrites it with baked static water; with `>= 1` (`0x8cd50d..0x8cd854`) it calls `0x8cc1c0`
+   to merge preserved water inside the boxes with baked static water outside them.
+
+**Kiln's repair (since 0.2.0-dev.33.43, `build.water_reset_keep` and `build.voxel_reset_keep`).** Both repairs share
+the kept-box planner in `native/services/build/scene_reset_boxes.h` (Y->X->Z cuboid merge, native-box deduplication,
+and exact `0.0625 m` inset, parameterized by coordinate frame and clipping per caller) but live behind separate sigdb
+features so a build missing one keeps the other. For terrain and building blocks (`voxel_reset.{h,cpp}`,
+`build.voxel_reset_keep`), see [docs/re/build.md](build.md) §21. For water, `native/services/build/water_reset.{h,cpp}`
+hooks only the two water reset calls on the water simulation's own step thread (both dedicated server and hosting
+player's game; a joined client creates no `WaterSimulation` and does nothing):
+- `build/WaterSceneReset` (Before and After) snapshots Kiln's kept 16 m chunks overlapping `(scene_x, scene_z)` (`regions.cpp`
+  `regions_kept_chunks_in_xz`, releasing `g_mu` before returning), skips chunks already wholly covered by a native base
+  box, merges the rest into exact 3D cuboids in **Y -> X -> Z** order (collapsing vertical stacks into one box per
+  column), clamps to the scene and `[0, 8192)` Y with a `0.0625 m` (`2^-4` m, exact float) inset on both faces so
+  adjacent unkept 8 m chunks never overlap while `floorf`/`ceilf` recover every half-metre cell, and replaces `r8` with
+  a span of 16-byte-aligned boxes. Native boxes come first, then Kiln boxes up to `reset_box_limit` (255)
+  per 8 m chunk. Each call keeps its own storage until After.
+- `build/WaterReloadChunk` leaves initial loading alone. A live scene reset that supplied boxes enables the
+  reload hook for that simulation until server-world shutdown. For a kept chunk (`wx = chunk_id / [sim+0x78]`,
+  `wz = chunk_id % [sim+0x78]`), it substitutes overlapping bases plus clipped Kiln boxes up to
+  `reload_box_limit` (32) in `sim_world + base_boxes`. Nested calls plan from the original bases.
+  Each paired After restores the previous `{data, count}`, including on unwind. This assumes the game's
+  serialized access to the array. The pointer and count are not an atomic pair.
+- *5,000 kept chunks and overflow policy:* hooking `WaterSceneReset` directly bypasses `WaterSceneResetDispatch`'s
+  256-box-per-scene cap. Because Y is merged first, even 5,000 kept chunks packed in one scene typically collapse to 1–20
+  boxes per 8 m chunk with zero drops. If fragmented Y layers still exceed 255 (reset) or 32 (static-water reload) in
+  one 8 m chunk, all native base boxes stay and merged Kiln boxes are kept by largest chunk volume first (ties by lowest
+  `(x, y, z)`), dropping the rest with one warning per world. Missing sigdb feature `build.water_reset_keep` logs one
+  line at start and leaves everything else in `kiln.build` on.
+
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
 (6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs
 includes the ballast's last refused block twice): no Fallback heap use, no crash and no game log line. Per the code [read],
@@ -1413,19 +1535,19 @@ heap is not, so players need nothing to join; a vanilla or older Kiln player on 
 A grown server can send more water than a player's own 40 MiB display heap holds (above). A Kiln 0.2.0-dev.33.17 player's
 game grows that heap too (below); a player without it cannot get that from the server.
 
-| Build | WaterHeapCreate | WaterUsedBudget | WaterTrimCheck |
-|---|---|---|---|
-| server 26430253 | `0x894030` | `0x877950` | `0x8827e0` |
-| server 27054986 | `0x8a02b0` | `0x882bd0` | `0x88e1c0` |
-| server 27094742 | `0x8a0840` | `0x883160` | `0x88e750` |
-| server 27235125 | `0x8a06d0` | `0x882ff0` | `0x88e5e0` |
-| server 27410843 | `0x8a08b0` | `0x8831d0` | `0x88e7c0` |
-| client 26430625 | `0x110e840` | `0x10f2a00` | `0x10fd670` |
-| client 27054636 | `0x1138510` | `0x111b6d0` | `0x1126aa0` |
-| client 27063612 | `0x1138ff0` | `0x111c1b0` | `0x1127580` |
-| client 27093864 | `0x1138570` | `0x111b730` | `0x1126b00` |
-| client 27234833 | `0x1138aa0` | `0x111bc60` | `0x1127030` |
-| client 27410447 | `0x1138cf0` | `0x111beb0` | `0x1127280` |
+| Build | WaterHeapCreate | WaterUsedBudget | WaterTrimCheck | WaterSceneReset | WaterReloadChunk | base_boxes |
+|---|---|---|---|---|---|---|
+| server 26430253 | `0x894030` | `0x877950` | `0x8827e0` | `0x8e4750` | `0x8be4f0` | `+0x12f0` |
+| server 27054986 | `0x8a02b0` | `0x882bd0` | `0x88e1c0` | `0x8f42c0` | `0x8cc9c0` | `+0x1330` |
+| server 27094742 | `0x8a0840` | `0x883160` | `0x88e750` | `0x8f4850` | `0x8ccf50` | `+0x1330` |
+| server 27235125 | `0x8a06d0` | `0x882ff0` | `0x88e5e0` | `0x8f46e0` | `0x8ccde0` | `+0x1330` |
+| server 27410843 | `0x8a08b0` | `0x8831d0` | `0x88e7c0` | `0x8f48c0` | `0x8ccfc0` | `+0x1330` |
+| client 26430625 | `0x110e840` | `0x10f2a00` | `0x10fd670` | `0x115e8c0` | `0x1138880` | `+0x12f0` |
+| client 27054636 | `0x1138510` | `0x111b6d0` | `0x1126aa0` | `0x118be80` | `0x11647a0` | `+0x1330` |
+| client 27063612 | `0x1138ff0` | `0x111c1b0` | `0x1127580` | `0x118c960` | `0x1165280` | `+0x1330` |
+| client 27093864 | `0x1138570` | `0x111b730` | `0x1126b00` | `0x118bee0` | `0x1164800` | `+0x1330` |
+| client 27234833 | `0x1138aa0` | `0x111bc60` | `0x1127030` | `0x118c410` | `0x1164d30` | `+0x1330` |
+| client 27410447 | `0x1138cf0` | `0x111beb0` | `0x1127280` | `0x118c660` | `0x1164f80` | `+0x1330` |
 
 **Not seen:** a hosted game (the client exe's heap; the same code at the client addresses), a real client's panel with
 the growth on, the trim's effect on real water, a world whose real water needs more than 190 MiB, and that world on a

@@ -62,6 +62,7 @@ internal sealed class ToastItem
     public string Body { get; }
     /// <summary>Its stagger, set by kiln.ui.chrome the first frame it is drawn (render thread; -1: not yet).</summary>
     public float DelayMs { get; set; } = -1;
+    internal bool WasHidden { get; set; }
 }
 
 internal static unsafe class UiToastsLook

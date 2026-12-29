@@ -90,7 +90,22 @@ internal static class HudMouseKey
     internal static bool TakeFocus() => _share is { Active: true } share &&
         Interlocked.CompareExchange(ref _awaitingFocus, null, share) == share;
 
-    internal static bool CanPress() => UiEngine.Windows.Any(Participates) && InPlay() && UiNative.InputHasShares;
+    // The panels stay open while hidden. Release even a toggled share, and require a new press on return.
+    private static volatile bool _hidden;
+
+    internal static void SetHidden(bool hidden)
+    {
+        if (_hidden == hidden) return;
+        GameInputShare? close;
+        lock (Gate)
+        {
+            _hidden = hidden;
+            close = hidden ? _share : null;
+        }
+        close?.Dispose();
+    }
+
+    internal static bool CanPress() => !_hidden && UiEngine.Windows.Any(Participates) && InPlay() && UiNative.InputHasShares;
 
     // As for other bindings, a controller press runs on the next UI tick. Check the HUD again before taking it.
     internal static void PadPress()
@@ -110,7 +125,7 @@ internal static class HudMouseKey
             }
             else
             {
-                if (!UiEngine.Windows.Any(Participates)) return;  // the last panel closed during the key dispatch
+                if (_hidden || !UiEngine.Windows.Any(Participates)) return;  // the last panel closed during the key dispatch
                 var attempt = ++_attempt;
                 var share = GameInputShare.ForHud(pad, _ => Ended(attempt));
                 if (!share.Active) return;

@@ -38,6 +38,8 @@ TUNED = "7f7e0d38227865caa6a39a07dd65e6086d6d0b8fcb07410c9193024c1b247e06"
 WINDY = "869d53a7e4559ac9dc3cac89456fe220cf80edcd6a418baf36a9f7e7180a5f0e"
 TUNED_WINDY = "4ab8eb3af9fdd2c8b5b2a292fec3eb7b374b76ab52bfb68ae86ce22904e68ac6"
 TUNED_ONE_WITH_A_SPHERE = "ae42f3043bf4574a76b77db09ad8c3a90f49c199d9cfd3f29fa5ecf76a2a82e8"
+TUNED_NINE = "db2b2c356fb1d9b60919f311174080a54e2c17508908010dbad6b2a78e31cf35"
+TUNED_ALL = "6bcd00c9219d0c1f121ebadc04b9758561b3a4c6daabd2a625209f8a6fc59d64"
 # what tests/test_chains.py's recorded rig cooked to before the four chain fields of 0.2.0-dev.33.34
 RECORDED = {"cooked/recorded.bin": "c9bdfbcdaca754eec8ed2052305a87a8fa9619ca74ddb3748e34559a1cb4188d",
             "cooked/recorded.blob": "3c5b2eed6205004fd971c9bba485f2b348be8fb1dc4d81ffb795d668f0442ed2",
@@ -470,6 +472,149 @@ class Chains(Game, unittest.TestCase):
         self.assertIn(b"l9[", PH.spec_bytes(of(wind=1)))
         self.assertIn(b"l0[]l1[l2[s4:wind;", PH.spec_bytes(of(wind=1)))
         self.assertEqual((PH.spec_hash(of(wind=1)), PH.spec_hash(of(gravityScale=0.2, angleLimit=40, reach=[0.1, 0.25], inertia=0.5, wind=1.5))), (WINDY, TUNED_WINDY))
+
+    def test_the_nine_new_fields_are_stored_as_the_games_numbers(self):
+        path = self.dir / "tune9.gltf"
+        rig(path, links=7)
+
+        def ask(**kw):
+            return PH.parse_model("tune9.gltf", {"chains": [dict({"rootJoint": "p0", "tipJoint": "p6"}, **kw)]}, "x")
+
+        def cfg(**kw):
+            d, _, _, r, _ = self.cook(path, ask(**kw))
+            self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+            return d["chain"]["chains2"][0]["config"]
+
+        # bendStiffnessTipScale: 0, 0.5, 1 -> 0, 128, 255; omitted -> 255
+        self.assertEqual([cfg(bendStiffnessTipScale=v)["bendStiffnessTipScale"] for v in (0, 0.5, 1)], [0, 128, 255])
+        self.assertEqual(cfg()["bendStiffnessTipScale"], 255)
+        # angleLimits: [0, 90, 180] -> 65535, 32768, then 0 for the rest; single entry repeats; 7 entries fill all 7
+        self.assertEqual(list(cfg(angleLimits=[0, 90, 180])["angleLimitCos"]), [65535, 32768, 0, 0, 0, 0, 0])
+        self.assertEqual(list(cfg(angleLimits=[90])["angleLimitCos"]), [32768] * 7)
+        # Both spellings hold the same bend from straight even when the chain keeps its bind curve.
+        self.assertEqual(cfg(angleLimit=90, restCurvatureScale=1), cfg(angleLimits=[90], restCurvatureScale=1))
+        self.assertEqual(list(cfg(angleLimits=[0, 45, 90, 120, 150, 170, 180])["angleLimitCos"]),
+                         [CH._angle_cos(a) for a in (0, 45, 90, 120, 150, 170, 180)])
+        # inertiaVertical overrides vertical alone, also without inertia (sideways stays 0.2 = 6554)
+        c = cfg(inertiaVertical=0.02)
+        self.assertEqual((c["linearInertiaHorizontal"], c["linearInertiaVertical"]), (6554, 655))
+        c = cfg(inertia=0.5, inertiaVertical=0.02)
+        self.assertEqual((c["linearInertiaHorizontal"], c["linearInertiaVertical"]), (16384, 655))
+        self.assertEqual([cfg(inertiaVertical=v)["linearInertiaVertical"] for v in (0, 2)], [0, 65535])
+        # the six float fields
+        c = cfg(angularInertia=0.3, centrifugalInertia=0.25, friction=0.4, restCurvatureScale=0.5, stretchLimit=1.1, compressionLimit=0.9)
+        self.assertEqual((c["angularInertia"], c["centrifugalInertia"], c["friction"], c["restCurvatureScale"], c["stretchLimit"], c["compressionLimit"]),
+                         tuple(CH.f32(x) for x in (0.3, 0.25, 0.4, 0.5, 1.1, 0.9)))
+        c = cfg(angularInertia=0, centrifugalInertia=2, friction=1, restCurvatureScale=1, stretchLimit=2, compressionLimit=0)
+        self.assertEqual((c["angularInertia"], c["centrifugalInertia"], c["friction"], c["restCurvatureScale"], c["stretchLimit"], c["compressionLimit"]),
+                         (0.0, 2.0, 1.0, 1.0, 2.0, 0.0))
+        # refusals: below min, above max, empty list, 8 values, non-list, text, bool, NaN, angleLimit + angleLimits together
+        for kw, message in (
+            ({"bendStiffnessTipScale": -0.1}, r"bendStiffnessTipScale: -0.1 is outside \[0, 1\]"),
+            ({"bendStiffnessTipScale": 1.1}, r"bendStiffnessTipScale: 1.1 is outside \[0, 1\]"),
+            ({"bendStiffnessTipScale": "half"}, r"bendStiffnessTipScale: 'half' is not a number"),
+            ({"bendStiffnessTipScale": True}, r"bendStiffnessTipScale: True is not a number"),
+            ({"angleLimits": []}, r"angleLimits: 0 values"),
+            ({"angleLimits": [90] * 8}, r"angleLimits: 8 values"),
+            ({"angleLimits": [-1]}, r"angleLimits\[0\]: -1 is outside \[0, 180\]"),
+            ({"angleLimits": [90, 181]}, r"angleLimits\[1\]: 181 is outside \[0, 180\]"),
+            ({"angleLimits": 90}, r"angleLimits: expected a list"),
+            ({"angleLimits": "soft"}, r"angleLimits: expected a list"),
+            ({"angleLimits": ["90"]}, r"angleLimits\[0\]: '90' is not a number"),
+            ({"angleLimit": 90, "angleLimits": [90, 180]}, r"angleLimit and angleLimits.*keep one"),
+            ({"inertiaVertical": -0.1}, r"inertiaVertical: -0.1 is outside \[0, 2\]"),
+            ({"inertiaVertical": 2.1}, r"inertiaVertical: 2.1 is outside \[0, 2\]"),
+            ({"inertiaVertical": "low"}, r"inertiaVertical: 'low' is not a number"),
+            ({"angularInertia": -0.1}, r"angularInertia: -0.1 is outside \[0, 1\]"),
+            ({"angularInertia": 1.1}, r"angularInertia: 1.1 is outside \[0, 1\]"),
+            ({"angularInertia": float("nan")}, r"angularInertia: nan is outside \[0, 1\]"),
+            ({"centrifugalInertia": -0.1}, r"centrifugalInertia: -0.1 is outside \[0, 2\]"),
+            ({"centrifugalInertia": 2.1}, r"centrifugalInertia: 2.1 is outside \[0, 2\]"),
+            ({"friction": -0.1}, r"friction: -0.1 is outside \[0, 1\]"),
+            ({"friction": 1.1}, r"friction: 1.1 is outside \[0, 1\]"),
+            ({"restCurvatureScale": -0.1}, r"restCurvatureScale: -0.1 is outside \[0, 1\]"),
+            ({"restCurvatureScale": 1.1}, r"restCurvatureScale: 1.1 is outside \[0, 1\]"),
+            ({"stretchLimit": 0.9}, r"stretchLimit: 0.9 is outside \[1, 2\]"),
+            ({"stretchLimit": 2.1}, r"stretchLimit: 2.1 is outside \[1, 2\]"),
+            ({"compressionLimit": -0.1}, r"compressionLimit: -0.1 is outside \[0, 1\]"),
+            ({"compressionLimit": 1.1}, r"compressionLimit: 1.1 is outside \[0, 1\]"),
+        ):
+            with self.subTest(kw=kw), self.assertRaisesRegex(PH.PhysicsError, message):
+                ask(**kw)
+        # warnings: none inside the game's own ranges, one naming the field and game's range outside them
+        clean = ask(bendStiffnessTipScale=0, angleLimits=[90, 180], inertiaVertical=0.5, angularInertia=0.5,
+                    centrifugalInertia=0.5, friction=0.713, restCurvatureScale=1, stretchLimit=1.3, compressionLimit=0.2)
+        self.assertEqual(PH.warnings(clean), [])
+        for field_name, val, expected_range in (
+            ("inertiaVertical", 0.8, r"\[0, 0.5\]"),
+            ("angularInertia", 0.8, r"\[0, 0.5\]"),
+            ("centrifugalInertia", 0.8, r"\[0, 0.5\]"),
+            ("friction", 0.9, r"\[0, 0.713\]"),
+            ("stretchLimit", 1.5, r"\[1, 1.3\]"),
+            ("compressionLimit", 0.1, r"\[0.2, 1\]"),
+        ):
+            ws = PH.warnings(ask(**{field_name: val}))
+            self.assertEqual(len(ws), 1, (field_name, ws))
+            self.assertRegex(ws[0], rf"{field_name}:.*{expected_range}")
+
+    def test_the_nine_new_fields_are_part_of_the_request(self):
+        """tests/ModelPhysicsTests.cs of Kiln.Blocks hashes the same requests to the same values."""
+        def of(**kw):
+            return PH.parse_model("m.gltf", {"chains": [dict({"rootJoint": "a", "tipJoint": "b"}, **kw)]}, "x")
+
+        nine = of(bendStiffnessTipScale=0.5, angleLimits=[0, 90, 180], inertiaVertical=0.02, angularInertia=0.3,
+                  centrifugalInertia=0.25, friction=0.4, restCurvatureScale=0.5, stretchLimit=1.1, compressionLimit=0.9)
+        full = of(gravityScale=0.8, reach=[0.1, 0.25], inertia=0.4, wind=1.5, bendStiffnessTipScale=0.5, angleLimits=[90, 180],
+                  inertiaVertical=0.02, angularInertia=0.3, centrifugalInertia=0.25, friction=0.4, restCurvatureScale=0.5,
+                  stretchLimit=1.1, compressionLimit=0.9)
+        self.assertEqual((PH.spec_hash(nine), PH.spec_hash(full)), (TUNED_NINE, TUNED_ALL))
+        # round-trip through to_json keeps the exact same request bytes
+        self.assertEqual(PH.spec_bytes(PH.parse_model("m.gltf", full.to_json(), "x")), PH.spec_bytes(full))
+        # the nine appear in the fixed order after wind
+        raw = PH.spec_bytes(full)
+        order = [b"gravityScale;", b"reach;", b"inertia;", b"wind;", b"bendStiffnessTipScale;", b"angleLimits;",
+                 b"inertiaVertical;", b"angularInertia;", b"centrifugalInertia;", b"friction;",
+                 b"restCurvatureScale;", b"stretchLimit;", b"compressionLimit;"]
+        places = [raw.index(tok) for tok in order]
+        self.assertEqual(places, sorted(places))
+
+    def test_signed_zero_in_new_fields_has_one_request_and_one_config(self):
+        # JSON -0 is read as the integer 0 here, but as a negative double in Kiln.Blocks.
+        def of(zero):
+            fields = """{"bendStiffnessTipScale": ZERO, "angleLimits": [ZERO, 1e-7, 180], "inertiaVertical": ZERO,
+                         "angularInertia": ZERO, "centrifugalInertia": ZERO, "friction": ZERO,
+                         "restCurvatureScale": ZERO, "stretchLimit": 1, "compressionLimit": ZERO}"""
+            mp = physics("m.gltf", ("a", "b"), **json.loads(fields.replace("ZERO", zero)))
+            cfg = dict(CH.CONFIG)
+            CH._tune(cfg, mp.chains[0])
+            return PH.spec_hash(mp), json.dumps(cfg)
+
+        self.assertEqual(of("0")[0], "ae8705952e0301117432fa3d04521f95ef0abbd23f405f00ccc26ed3ef327ebf")
+        self.assertEqual(of("0"), of("-0"))
+        self.assertEqual(of("0"), of("-0.0"))
+        old = physics("m.gltf", ("a", "b"), gravityScale=-0.0, reach=[-0.0], inertia=-0.0)
+        self.assertEqual(PH.spec_hash(old), "48c36f0a3681c9982f93281ceed493f6dbdd1b6cc41d393dbcb8b4224f9ca8af")
+
+    def test_values_just_outside_a_chain_range_are_not_printed_as_the_limit(self):
+        for name, value in (("friction", 0.7130001), ("stretchLimit", 1.300001), ("compressionLimit", 0.19999999)):
+            warning, = PH.warnings(physics("m.gltf", ("a", "b"), **{name: value}))
+            self.assertIn(f"{name}: {value} is outside", warning)
+        with self.assertRaisesRegex(PH.PhysicsError, r"angularInertia: 1\.0000001 is outside"):
+            physics("m.gltf", ("a", "b"), angularInertia=1.0000001)
+
+    def test_the_docs_hair_example_cooks(self):
+        page = (TOOLS.parent / "docs" / "kiln" / "modding" / "models.md").read_text(encoding="utf-8")
+        example = page.split("### Hair that is stiff at the root and loose at the tip", 1)[1].split("```json", 1)[1].split("```", 1)[0]
+        chain = json.loads(example)
+        path = self.dir / "hair_doc.gltf"
+        rig(path, links=7)
+        chain["rootJoint"], chain["tipJoint"] = "p0", "p6"
+        phys = PH.parse({"format": 1, "models": {"models/hair_doc.gltf": {"chains": [chain]}}}).get("models/hair_doc.gltf")
+        d, _, _, r, _ = self.cook(path, phys)
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        cfg = d["chain"]["chains2"][0]["config"]
+        self.assertEqual((cfg["bendStiffnessTipScale"], list(cfg["angleLimitCos"]), cfg["linearInertiaVertical"]),
+                         (64, [32768, 0, 0, 0, 0, 0, 0], 655))
 
     def test_two_and_eight_joints_and_nine_refused(self):
         for links in (2, 8):

@@ -1,0 +1,110 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Optional preview in client_generic_feet_ik_raycast. One tap after a foot's original cast or skip. The caller also runs for a local server, so the instance kind must match the screen. See docs/re/foot-lead.md and native/services/creatures/tests/foot_lead_sigdb_test.py.",
+  "symbols": {
+    "anim/GenericFeetRaycast": {
+      "comment": "27410447 0x38f220. Pin the stack frame (rbp = rsp + 0x100) and instance in r14.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 55 56 57 41 56 41 57 48 8D AC 24 00 FF FF FF 48 81 EC 00 02 00 00 8B F1 41 8B F9 48 8D 4D 90 4D 8B F8 4C 8B F2"
+        }
+      ]
+    },
+    "@anim/GenericFeetRaycast.node": {
+      "comment": "The node lookup writes the definition and state at rbp-0x68 and rbp-0x58. r13 keeps the definition.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 256},
+          "pattern": "4C 8D 45 A8 44 8B CF 48 89 45 98 48 8D 55 98 48 89 45 A8 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? 00 00 49 8B CE 4C 89 AC 24 38 02 00 00 E8 ?? ?? ?? ?? 4C 8B 6D 98 48 8D 4D E0"
+        }
+      ]
+    },
+    "@anim/GenericFeetRaycast.transform": {
+      "comment": "Pin the ray's below and above at rbp+0xc and +0x10, count at definition+0xc, the transform's four columns at rbp+0x20..+0x5f.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 416},
+          "pattern": "F3 0F 11 45 0C 49 8B CE F3 41 0F 10 44 24 04 F3 0F 11 45 10 89 45 F0 E8 ?? ?? ?? ?? 0F 57 C0 4C 89 7C 24 38 4C 8D 44 24 28 48 8B C8 48 8D 55 60 F3 0F 7F 44 24 28 E8 ?? ?? ?? ?? 41 8B 75 0C 48 8D 3D ?? ?? ?? ?? 0F 28 45 60 48 8D 4C 24 78 0F 28 4D 70 0F 29 45 20 0F 28 85 80 00 00 00 0F 29 4D 30 0F 28 8D 90 00 00 00 0F 29 45 40 0F 29 4D 50"
+        }
+      ]
+    },
+    "@anim/GenericFeetRaycast.joint": {
+      "comment": "The hit vector at rsp+0x50, indexed by r12, then the animated joint's world position at rbp-0xc in the ray frame.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 960},
+          "pattern": "4C 8B 7C 24 50 48 8B C8 4D 03 FC E8 ?? ?? ?? ?? 48 8B D0 4C 8D 45 60 48 8D 8D A0 00 00 00 E8 ?? ?? ?? ?? F2 0F 10 05 ?? ?? ?? ?? 48 8D 4C 24 28 4C 8B C7 49 8B D6 0F 10 70 30 8B 58 38 8B 05 ?? ?? ?? ?? F2 0F 11 75 F4 89 5D FC"
+        }
+      ]
+    },
+    "anim/FootResult": {
+      "comment": "27410447 0x38f614. At inc rdi, before the stride adds 40. rdi = leg, rsi = count. Both paths have completed and no branch enters either instruction. Capture the exact same one-ray helper (0x38f6e0) as the stock cast.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 1104},
+          "pattern": "0F 28 D7 41 C6 47 25 01 48 8D 55 E0 49 8B CF E8 {anim/FootRay:rel32} EB 05 41 C6 47 25 00 45 33 FF 48 FF C7 49 83 C4 28 48 3B FE 0F 82 DC FE FF FF",
+          "offset": 30
+        }
+      ]
+    },
+    "@anim/FootRay.frame": {
+      "comment": "The helper reads the downward direction at +32, start offset at +48, and the animated joint at +20.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/FootRay", "size": 112},
+          "pattern": "48 8B C4 48 89 58 08 57 48 81 EC 60 01 00 00 F3 0F 10 62 30 48 8B FA F2 0F 10 5A 20 0F 28 C4 F3 0F 10 6A 1C 0F 28 CC F3 0F 59 62 28 48 8B D9"
+        }
+      ]
+    },
+    "@anim/FootRay.hit": {
+      "comment": "Pin the exclusion, mask, miss, animated point, contact, normal and two flags of the helper's private output.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/FootRay", "size": 640},
+          "pattern": "8B 47 10 4C 8D 44 24 60 44 8B 0F 33 C9 48 8B 57 08 48 89 4C 24 38 88 4C 24 30 89 44 24 28 89 4C 24 20 48 8D 8C 24 80 00 00 00 E8 ?? ?? ?? ?? 80 BC 24 80 00 00 00 00 74 08 66 C7 43 24 00 01 EB 45 F2 0F 10 47 14 F2 0F 11 03 8B 47 1C F2 0F 10 84 24 94 00 00 00 F2 0F 11 43 0C F2 0F 10 84 24 A0 00 00 00 89 43 08 8B 84 24 9C 00 00 00 89 43 14 8B 84 24 A8 00 00 00 F2 0F 11 43 18 89 43 20 66 C7 43 24 01 01"
+        }
+      ]
+    },
+    "@anim/FootLead.enabled": {
+      "comment": "The initialized and enabled flags of the generic solver. The call updates enabled from disableIK later in this frame.",
+      "find": [
+        {"pattern": "C6 ?? 55 01 EB 04 4D 8D 65 0C 4C 8B CA 4D 8B C5 48 8B ?? 48 8B ?? E8 ?? ?? ?? ?? 38 ?? {anim/foot.enabled:d8} 75 24 F3 0F 10 ?? 50"}
+      ]
+    },
+    "@anim/FootLead.angle": {
+      "find": [
+        {
+          "scope": {"symbol": "anim/PawFeet", "size": 896},
+          "pattern": "0F 2F 4E {anim/foot.cosine:d8} 0F 97 C0 42 88 44 01 50 48 81 C1 ?? 00 00 00 48 83 C7 1C"
+        }
+      ]
+    },
+    "@anim/FootLead.time": {
+      "comment": "The instance's simulation time copied to the last-evaluated time, before the post-process test.",
+      "find": [
+        {"pattern": "80 BF 08 05 00 00 00 48 8B 87 {anim/foot.time:d32} 48 89 87 18 04 00 00 74 12 80 BF C4 0F 00 00 03"}
+      ]
+    },
+    "@anim/FootLead.state": {
+      "comment": "The four id input places and the state parameter id, for the current frame's feet.off.",
+      "find": [
+        {"pattern": "0F B6 D0 81 BC D1 {anim/foot.ids:d32} {anim/foot.state:d32} 74 09 FE C0 3C 04 72 EA 32 C0 C3 83 BC D1 1C 03 00 00 00 0F 95 C0 C3"}
+      ]
+    }
+  },
+  "features": {
+    "creatures.foot_lead": {
+      "symbols": [
+        "anim/GenericFeetRaycast", "@anim/GenericFeetRaycast.node", "@anim/GenericFeetRaycast.transform", "@anim/GenericFeetRaycast.joint",
+        "anim/FootResult", "anim/FootRay", "@anim/FootRay.frame", "@anim/FootRay.hit",
+        "@anim/FootLead.enabled", "@anim/FootLead.angle", "@anim/FootLead.time", "@anim/FootLead.state"
+      ],
+      "constants": [
+        "anim/foot.enabled", "anim/foot.cosine", "anim/foot.time", "anim/foot.ids", "anim/foot.state",
+        "anim/instance.kind", "anim/instance.client_kind", "anim/map.bits", "anim/map.keys",
+        "creatures/map.cap", "creatures/map.values", "creatures/storage.entity_map", "spawn/record.template", "world.storage"
+      ]
+    }
+  }
+}

@@ -238,7 +238,8 @@ Each model is decoded again with tools/kfc and checked:
 - ranges and indices are valid;
 - the materials exist in the game, or are blocks of this mod;
 - the model has normals. When more than 5 % of the faces point away from theirs, the cook warns and goes on. A back face with a front twin
-  (the same three places, the other way round: a hair or a leaf lit alike on both sides) doesn't count;
+  (the same three places, the other way round: a hair or a leaf lit alike on both sides) doesn't count, and neither does what
+  the base model of the game does the same way;
 - the fields, vertex format and renderData category are the same as the base's;
 - positions come back within the quantization step (≈ 1 µm on a sword), normals within 0.5 %, UVs within f16
   precision.
@@ -624,16 +625,28 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients (float32); values outside warn |
 | `particleRadius` | 0, [0, 1] m | stored in u16 millimetres (up to 65.535 m); values above 1 m warn |
 | `gravityScale` (chain, since 0.2.0-dev.33.34) | 1, [0, 2.55] | how much of gravity pulls on the chain; 0 floats |
-| `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | the degrees each link may bend away from its rest |
+| `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | how far two neighbouring links may bend away from straight, in degrees. Use this for the same limit at every bend or `angleLimits` for different limits. Choose one |
 | `reach` (chain, since 0.2.0-dev.33.34) | 1, 2, 3, 3… m | how far each joint may get from where the pose has it: one number, or up to 7 from the root on, the last standing for the joints after it |
-| `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over |
+| `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over (both sideways and up-and-down unless `inertiaVertical` is also set) |
 | `wind` (chain, since 0.2.0-dev.33.42) | 0, [0, 10] | how much the game's breeze moves the chain: 0 not at all, 1 a little, for long hair ([Wind on a chain](#wind-on-a-chain)); values above 10 warn |
+| `bendStiffnessTipScale` (chain, since 0.2.0-dev.33.43) | 1 (byte 255), allowed [0, 1] | makes the bends near the tip larger while keeping the root stiffer (smaller values bend more near the tip; the exact course between root and tip is not known). The game's own hair uses mostly `0.5` (14 of 28 lines), also `0.68`, `1`, `0.33`, `0` |
+| `angleLimits` (chain, since 0.2.0-dev.33.43) | `angleLimit` if set, else no limit. Give 1 to 7 values in [0, 180] | degrees from straight, starting between the first two links. The last value applies to the remaining bends. Limits are soft under load. A seventh value changes nothing. Choose either `angleLimit` or `angleLimits`. The game's own hair uses no limit tighter than 90°. Seven of 28 lines use about 90° at the first bend and no limit after it, like `[90, 180]` |
+| `inertiaVertical` (chain, since 0.2.0-dev.33.43) | same as `inertia`, else 0.2; allowed [0, 2] (game uses [0, 0.5], higher warns) | how much of the body's up-and-down motion the joints take over; overrides the vertical half of `inertia` (also without `inertia`, leaving sideways at `0.2`). The game's own hair uses `0.02` on 22 of 28 lines, at most `0.4` |
+| `angularInertia` (chain, since 0.2.0-dev.33.43) | 0.2; allowed [0, 1] (game uses [0, 0.5], higher warns) | how much of the body's turning the joints take over (values above `1` are refused because they break the solver's rotation math on sharp turns). The game's own hair uses `0.1` to `0.4` |
+| `centrifugalInertia` (chain, since 0.2.0-dev.33.43) | 0.2; allowed [0, 2] (game uses [0, 0.5], higher warns) | how much spinning the body flings the joints outward. The game's own hair uses `0.09` to `0.4` |
+| `friction` (chain, since 0.2.0-dev.33.43) | 0.1; allowed [0, 1] (game uses [0, 0.713], higher warns) | how much rubbing against the chain's collider spheres slows it down. The game's own hair uses `0` to `0.6` |
+| `restCurvatureScale` (chain, since 0.2.0-dev.33.43) | 0; allowed [0, 1] | how much of the bind pose's curve the chain tries to keep (`0` pulls toward straight, `1` keeps the bind curve). The game's own hair uses `0` on 26 of 28 lines, and `0.3` or `0.5` on the other two |
+| `stretchLimit` (chain, since 0.2.0-dev.33.43) | 1; allowed [1, 2] (game uses [1, 1.3], higher warns) | how far a link may stretch relative to its rest length. The game's own hair uses `1` on 22 lines and `1.1` on 6 |
+| `compressionLimit` (chain, since 0.2.0-dev.33.43) | 0.7; allowed [0, 1] (game uses [0.2, 1], lower warns) | how short a link may compress relative to its rest length (`0` allows any compression). The game's own hair uses `0.7` to `1`, mostly `0.9` |
 | `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
+A mod that uses any of the nine chain fields added in 0.2.0-dev.33.43 (`bendStiffnessTipScale` through `compressionLimit`) depends on
+`"kiln": ">=0.2.0-dev.33.43"` (an older cook refuses unknown field names). A chain that leaves them out cooks to the same bytes and
+request hash as before.
+
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
-compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81 (times `gravityScale`), angular
-and centrifugal inertia 0.2, friction 0.1, drag 0 (but for `wind`), compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
-1, 2, 3, 3, 3, 3, 3 m and no angle limit.
+compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains base gravity 9.81 (times `gravityScale`),
+`propagateRotation` true, and drag 0 (but for `wind`). Any of the optional chain fields left out keeps the game's usual value shown in the table above.
 
 ### A mane and a tail
 A horse of the mod's own, with a mane of three joints hanging from the second neck joint and a tail of four hanging from the pelvis:
@@ -666,6 +679,18 @@ own joints.
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
 
+### Hair that is stiff at the root and loose at the tip
+Try a lower `bendStiffnessTipScale` for more bend near the ends. Here `[90, 180]` limits only the first bend. The hair takes less of the character's up-and-down motion (`0.02`) than of their sideways motion (`0.25`).
+
+```json
+{ "rootJoint": "hair_0", "tipJoint": "hair_6", "particleMassKg": 0.1, "damping": 0.3, "bendStiffness": 40,
+  "bendStiffnessTipScale": 0.25, "angleLimits": [90, 180], "inertia": 0.25, "inertiaVertical": 0.02,
+  "friction": 0.2, "compressionLimit": 0.9, "wind": 0.8 }
+```
+
+The same object works in a `boneSets` block's `swing` list, a body block's `chains`, or `assets/physics.json`. For long hair
+there is also Kiln's own solver, with presets: [strands.md](strands.md).
+
 ### Wind on a chain
 Since 0.2.0-dev.33.42 (mod API 0.2.82). Long hair, a tail or a ribbon hangs dead still while the character stands. A `wind` on its chain lets the game's breeze move it, the same
 one that moves the game's capes and banners: the chain leans a little and swings as gusts come and go over seconds.
@@ -687,7 +712,7 @@ so start at 0.5 to 1 and try. A higher `bendStiffness` and an `angleLimit` hold 
 the mass changes nothing.
 
 - **Neighbours don't move in step.** Each chain of a model meets a gust at a moment of its own, and so do two characters who stand apart.
-- **The limits hold:** `angleLimit`, `reach` and the chain's spheres hold it back as before. Past 10 a chain only follows the air more closely. No
+- **The limits hold:** `angleLimit`, `angleLimits`, `reach` and the chain's spheres hold it back as before. Past 10 a chain only follows the air more closely. No
   number throws it about.
 - **The direction is the game's**, the same for everybody and always. The weather doesn't change it, nor does a roof.
 - **Who sees it:** every player with the mod, on characters and creatures. It is only drawn, nothing is sent. In the game's code the character in the
@@ -744,7 +769,8 @@ Sample: `mods/samples/ModelPhysics` (a banner from `assets/physics.json` and a t
 Since 0.2.0-dev.33.34, not yet seen in a real game. A mod gives the player's character bones of its own: a **bone set** hangs them below any of the
 player's 102, models are skinned to them as to any bone, and they swing by themselves, are moved by [clips](#clips-for-bones) and code, or both.
 The game goes on playing its own animations on the player's bones. The blocks, the code (`CharacterBones`) and the limits:
-[character-bones.md](character-bones.md).
+[character-bones.md](character-bones.md). Since 0.2.0-dev.33.43, Kiln's own solver can move long lines of them as hair, beards,
+tails and ribbons: [strands.md](strands.md).
 
 ### The set's file
 1. Write the player's skeleton from your game: `kiln skeleton player player.glb --body none`. A body written with it is the game's: it never goes
@@ -778,10 +804,12 @@ copy of the file. A set is of the mod that declares it: another mod's models can
 | The set | Where |
 |---|---|
 | Every bone of yours swings | Anywhere a look goes, the game's own slots too (armor, cosmetics, hair and beards, body parts) |
+| The set has [`strands`](strands.md) | The same: anywhere a look goes |
 | Some bone doesn't swing (for a clip or code to move) | A part in a place of your own (`bodyParts` with `"place"`). In the game's own slots the game poses the model itself, so Kiln refuses the look there and names the bone |
 
 ### What the cook writes
-`assets/cooked/<set>.kbones` (your bones, their rest and what swings), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
+`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md) also their numbers, and
+every model of the set is cooked twice, at rest and moving), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
 player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
 its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
 ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.

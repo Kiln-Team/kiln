@@ -4,6 +4,9 @@
 use crate::*;
 pub type KilnQueryPathStatus = i32;
 pub type KilnQueryPathStage = i32;
+pub const KILN_CLIENT_RAY_BATCH: u32 = 16;
+pub const KILN_CLIENT_RAY_SOLID: u32 = 8;
+pub const KILN_CLIENT_RAY_WORLD: u32 = 1;
 pub const KILN_DOOR_CLOSED: i32 = 1;
 pub const KILN_DOOR_LOCKED: i32 = 16;
 pub const KILN_DOOR_LOGIC: i32 = 32;
@@ -415,6 +418,19 @@ pub struct KilnQueryRayUsage {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryClientRayResult {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub layer: u32,
+    pub entity: KilnEntity,
+    pub position: KilnVec3,
+    pub normal: KilnVec3,
+    pub distance: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -446,6 +462,7 @@ pub struct KilnQueriesApi {
     pub ray_usage: Option<unsafe extern "C" fn(*mut KilnQueryRayUsage, *mut KilnQueryRayUse, u32) -> KilnResult>,
     pub colliders_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub entities_with_by: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
+    pub client_rays: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryRayRequest, u32, u32, KilnEntity, u32, *mut KilnQueryClientRayResult) -> KilnResult>,
     pub shroud_patches: Option<unsafe extern "C" fn(u32, u32, *const u32, *const u8, u32, *mut u8) -> KilnResult>,
 }
 

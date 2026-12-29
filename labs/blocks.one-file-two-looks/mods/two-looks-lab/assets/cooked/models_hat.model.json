@@ -1,0 +1,11 @@
+{
+ "format": 1,
+ "tool": "modelcook",
+ "guid": "c5baa981-ead0-55d5-ad74-a13d3873738d",
+ "name": "models/hat",
+ "skeleton": "87b29df6-6518-43ef-9298-e3f85a6204b9",
+ "attach": "Head",
+ "materials": [
+  "db820477-d8e5-5574-93bc-f917c5f7e3a1"
+ ]
+}

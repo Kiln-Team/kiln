@@ -738,6 +738,7 @@ static void upscale_readout(const KilnUiGraphicsStatus& st) {
 
 void graphics_overlay() {
     if (!g_readout.load(std::memory_order_relaxed)) return;
+    if (game_hud_hidden_in_play() && !capturing()) return;
     KilnUiGraphicsStatus st{};
     st.size = sizeof st;  // the whole struct: the upscaler's fields too
     graphics_status(&st);

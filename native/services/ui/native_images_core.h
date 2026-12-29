@@ -156,7 +156,7 @@ public:
 
     // Events. None of them calls the game.
     void owner_retiring(KilnOwner owner);  // its pools go as pool_destroy does
-    void world(uint64_t session);          // the client world now (0: none); a change drops every key
+    void world(uint64_t session);          // the client world now (0: none / main menu); any change drops every key
     void registry_destroyed(uintptr_t registry);  // the game is destroying a UI image registry: forget its ids
 
     // The render thread, once per recorded frame.

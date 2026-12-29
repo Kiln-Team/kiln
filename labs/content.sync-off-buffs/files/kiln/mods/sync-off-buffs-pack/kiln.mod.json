@@ -1,0 +1,10 @@
+{
+  "id": "sync-off-buffs-pack",
+  "name": "Sync-Off Buffs Pack (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "server",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: two StatusBlocks (Rage buff and Hunted debuff, matching mods/tests/statusblock-join-test) for sync-off admission checks."
+}

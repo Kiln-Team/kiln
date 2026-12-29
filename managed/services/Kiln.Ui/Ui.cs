@@ -23,6 +23,8 @@ public sealed unsafe partial class UiDraw
     internal UiDraw() { }
 
     internal UiNative.Frame Frame;
+    // Only during Ui.Frame. The native scope handles widgets. Free drawing bypasses the window.
+    internal bool HiddenFrame;
 
     private static UiNative.Table* T => UiNative.T;
 
@@ -232,12 +234,16 @@ public sealed unsafe partial class UiDraw
 
     // ---- free drawing on top of everything (pixels) ----
     /// <summary>Text at (<paramref name="x"/>, <paramref name="y"/>) screen pixels, over everything. <paramref name="size"/> 0 = the current font size; the colour defaults to white.</summary>
-    public void DrawText(float x, float y, string text, Color? color = null, float size = 0) =>
-        T->DrawText(x, y, (color ?? Color.White).Rgba, size, Utf8.Of(text));
+    public void DrawText(float x, float y, string text, Color? color = null, float size = 0)
+    {
+        if (!HiddenFrame) T->DrawText(x, y, (color ?? Color.White).Rgba, size, Utf8.Of(text));
+    }
 
     /// <summary>A rectangle between two corners in screen pixels, over everything: filled, or only its outline. <paramref name="rounding"/> rounds the corners.</summary>
-    public void DrawRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0, bool filled = true) =>
-        T->DrawRect(x0, y0, x1, y1, color.Rgba, rounding, filled ? 1 : 0);
+    public void DrawRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0, bool filled = true)
+    {
+        if (!HiddenFrame) T->DrawRect(x0, y0, x1, y1, color.Rgba, rounding, filled ? 1 : 0);
+    }
 
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the current font size).</summary>
     public (float Width, float Height) MeasureText(string text, float size = 0)

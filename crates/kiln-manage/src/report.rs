@@ -6628,7 +6628,7 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         || (l.contains("assets: async IO queue ") && l.contains(" + Kiln's as #") && l.contains(", on disk)")))
     {
         return Some("The game reported a file read error while using the Windows 11 I/O ring. Kiln served mod content from a file. \
-            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\"} in kiln.json and restart the game. \
+            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\", \"blobs\": \"memory\"} in kiln.json and restart the game. \
             If you use KILN_IORING, set it to off too.".to_string());
     }
     // KR-TQU9: with no boot and the empty placeholder on the ring, explain that Kiln did not start.

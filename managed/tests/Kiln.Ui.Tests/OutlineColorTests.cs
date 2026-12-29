@@ -175,8 +175,8 @@ public sealed unsafe partial class WorldOutlineTests
     // ---- shapes of models that aren't drawn ----
     private static readonly Guid SomeModel = Guid.Parse("0f3f6f0a-6d1c-4b52-9a51-2f4f3a5f7a11");
 
-    private static void DrawShapes() => typeof(ShapeOutlines).GetMethod("Draw", BindingFlags.Static | BindingFlags.NonPublic)!
-        .Invoke(null, [new UiDraw { Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 1 } }]);
+    private static void DrawShapes(bool hidden = false) => typeof(ShapeOutlines).GetMethod("Draw", BindingFlags.Static | BindingFlags.NonPublic)!
+        .Invoke(null, [new UiDraw { HiddenFrame = hidden, Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 1 } }]);
 
     // The row's own rule needs kiln.assets; here the models come from the test, so the test reports it.
     private static void WithShapes(Action test)
@@ -214,6 +214,8 @@ public sealed unsafe partial class WorldOutlineTests
         Assert.Equal((ShapeOutlineState.Reading, true), (s.State, s.Active));
         DrawShapes();  // asks the worker
         WaitForModel();
+        DrawShapes(hidden: true);
+        Assert.Equal((ShapeOutlineState.NotInView, 0), (s.State, _silhouettePolylines));
         DrawShapes();
         Assert.Equal((ShapeOutlineState.Shown, 3), (s.State, _silhouettePolylines));
         Assert.True(s.MoveTo(new WorldPosition(0, 0, -10), scale: 2));

@@ -374,7 +374,7 @@
         }
       ],
       "api": [
-        "PropBlock.Texts",
+        "PropBlock.TextPlaces",
         "InteractBlock.Write",
         "PlacedTexts.Available",
         "PlacedTexts.Get",

@@ -78,7 +78,7 @@ internal static unsafe class ThroughWalls
             return;
         }
         var t = RenderNative.T;
-        var canDraw = Ui.World.ThroughWallsAvailable && Ui.World.OutlinesAvailable && t != null && Render.CameraAvailable;
+        var canDraw = !ui.HiddenFrame && Ui.World.ThroughWallsAvailable && Ui.World.OutlinesAvailable && t != null && Render.CameraAvailable;
         var cam = canDraw ? Render.Camera : default;
         Span<Vector2> corners = stackalloc Vector2[8];
         Span<Vector2> points = stackalloc Vector2[MaxPoints];

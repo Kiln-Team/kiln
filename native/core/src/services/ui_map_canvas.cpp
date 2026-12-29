@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "ui_hide_hud.h"
 #include "ui_map_canvas_core.h"
 #include "ui_values_internal.h"
 
@@ -58,6 +59,7 @@ struct CanvasSites {
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
     uintptr_t quad_turn = 0, edge_gate = 0;  // kTurnRow's mids
     int64_t turn_rect = 0, turn_angle = 0;   // MapTerrainQuad's locals, from its rsp
+    kui::hide_hud::Layout options;
 };
 CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read on the UI thread once the mid is in
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
@@ -288,6 +290,9 @@ CanvasFrame canvas_frame_now() {
         int64_t ingame = s_ingame.load(std::memory_order_relaxed);
         if (ingame < 0 && env().hud_value) s_ingame.store(ingame = env().hud_value("InGame"), std::memory_order_relaxed);
         f.plain_hud = ingame >= 0 && hud == ingame;
+        // The game's own Esc-menu "Hide HUD" toggle (GameplaySettings.hideHUD) hides the play HUD while menus stay visible.
+        const auto read = [](uintptr_t address, auto& value) { return game_read(address, &value); };
+        if (f.plain_hud && kui::hide_hud::read(g_cs.options, data, read, read)) f.plain_hud = false;
         // Only measured HUD menus. In particular never opt into hidden, photo or unknown full-screen states.
         f.menu = hud >= KILN_UI_HUD_SYSTEM_MENU && hud <= KILN_UI_HUD_SKILL_TREE;
     }
@@ -986,6 +991,8 @@ void map_canvas_plan() {
             why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";
+        // Optional Esc-menu Hide HUD constants (0.2.0-dev.33.43): without them map canvases behave as before.
+        if (why.empty()) kui::hide_hud::resolve(env().constant, s.options);
     }
     if (!why.empty()) {
         canvas_set_off(why);

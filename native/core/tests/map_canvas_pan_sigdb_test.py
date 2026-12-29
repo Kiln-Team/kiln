@@ -95,9 +95,15 @@ for fname, (fname_feature, measured, src) in mine.items():
     doc = parts[fname]
     features = [(fname_feature, measured)] + EXTRA.get(fname, [])
     code = (ROOT / src).read_text()
+    if fname == 'map-canvas.json':
+        code += (ROOT / src).with_name('ui_hide_hud.h').read_text()
     used = set(re.findall(r'"((?:map|ui|menu)/[A-Za-z0-9_.]+)"', code))
     gated = {n for f, _ in features for key in ('symbols', 'constants') for n in doc['features'][f][key]}
-    check(used and used <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
+    optional = {'ui/data.options_rev', 'ui/data.options', 'ui/options.hide_hud'} if fname == 'map-canvas.json' else set()
+    check(used and used - optional <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
+    if optional:
+        check(optional <= used and not (optional & gated),
+              f'{Path(src).name} reads {sorted(optional)} as optional Hide HUD constants, gated by no feature')
     declared = set(doc['symbols']) | set(doc.get('constants', {}))
     others = {n: d for n, d in parts.items() if n != fname}
     twice = sorted(n for n in declared for d in others.values() if n in d.get('symbols', {}) or n in d.get('constants', {}))

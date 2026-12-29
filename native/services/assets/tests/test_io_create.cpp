@@ -65,6 +65,10 @@ std::atomic<HANDLE> g_disk_open{nullptr};
 // hk_CreateFileW's count of the game's opens of Kiln's container (defined beside it in hooks.cpp, outside io_create.inc),
 // and reassert_content_imports (after patch_iat): counted, with what the test says it found.
 std::atomic<uint32_t> g_container_opens{0};
+bool close_live = true;
+int restored = 0;
+bool blob_close_hook_on() { return close_live; }
+void store_restore_blob_memory() { ++restored; }
 int g_reasserts = 0;
 ImportCheck g_reassert_found;
 ImportCheck reassert_content_imports() {
@@ -230,6 +234,7 @@ int main() {
         game.reasserts_seen.clear();
         ka::g_reasserts = 0;
         ka::g_container_index = 0xFFFF;
+        ka::close_live = false;
         ka::g_port.store(reinterpret_cast<HANDLE>(0x999));
         ka::IoPath p[1] = {{"enshrouded_000.dat", 18}};
         ka::IoCfg cfg{p, 1};
@@ -241,6 +246,8 @@ int main() {
         check(ka::g_reasserts == 1 && game.reasserts_seen == std::vector<int>{1},
               "io_create.reassert: the kfc queue checks Kiln's import slots once, before the game's function runs");
         check(!log_has('W', "never saw"), "io_create.kfc_ok: a joined container gets no warning");
+        check(ka::restored == 1, "io_create.close: losing the slot after registration restores files to memory");
+        ka::close_live = true;
     }
 
     // 3. KFC config happy path without IOCP port. The warning says what Kiln knows: (a) the game opened Kiln's container
@@ -428,6 +435,7 @@ int main() {
         // Independent starts for each lifecycle. A production generation is never reset.
         ka::disk::Container first_run(nullptr, "a"), missing(nullptr, "b"), failed(nullptr, "c"), overlap(nullptr, "d");
         ka::disk::active().store(&first_run);
+        ka::close_live = false;
         game.open_disk = true;
         ka::g_reasserts = 0;
         game.reasserts_seen.clear();
@@ -437,6 +445,8 @@ int main() {
         check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
                   game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
               "io_create.disk: the queue gets Kiln's disk file as #2, cfg restored");
+        check(ka::restored == 1, "io_create.close: the ring still reads its own content file with a foreign slot");
+        ka::close_live = true;
         check(ka::queue_state == 1 && !log_has('E', "published before open"), "io_create.disk: admission follows the open");
         check(ka::g_disk_on.load() && ka::g_disk_path == ka::widen(ka::g_disk_test_path),
               "io_create.disk: hk_CreateFileW is armed for the disk file's path");

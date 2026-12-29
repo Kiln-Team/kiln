@@ -302,7 +302,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
 
 ## services/kiln_own_bones.h — service `kiln.internal.own_bones`
-### KilnOwnBonesApi — 72 bytes
+### KilnOwnBonesApi — 80 bytes
 - kiln_own_bones.h `KilnOwnBonesApi.set_sets` @8 `0.2.79` — This owner's bone sets (count 0: none).
 - kiln_own_bones.h `KilnOwnBonesApi.set_clips` @16 `0.2.79` — This owner's clips, the same way.
 - kiln_own_bones.h `KilnOwnBonesApi.set_player_skeleton` @24 `0.2.79` — The parents of the player skeleton's 102 joints (0xffff: none), for where a bone is in the character.
@@ -311,6 +311,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_own_bones.h `KilnOwnBonesApi.drawn` @48 `0.2.79` — Where a bone of one character's set is.
 - kiln_own_bones.h `KilnOwnBonesApi.clear_owner` @56 `0.2.79` — Forgets everything 'owner' gave.
 - kiln_own_bones.h `KilnOwnBonesApi.status` @64 `0.2.79`
+- kiln_own_bones.h `KilnOwnBonesApi.set_player_rest` @72 `0.2.83` — The parent-local rest transforms of the player skeleton's 102 joints (orientation, position, scale)...
 
 ## services/kiln_pacing.h — service `kiln.pacing`
 ### KilnPacingApi — 48 bytes
@@ -473,7 +474,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`, `kiln.queries.cells`
-### KilnQueriesApi — 248 bytes
+### KilnQueriesApi — 256 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -503,7 +504,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.ray_usage` @216 `0.2.80` — ray_usage: tick thread.
 - kiln_queries.h `KilnQueriesApi.colliders_by` @224 `0.2.80` — colliders_by: tick thread.
 - kiln_queries.h `KilnQueriesApi.entities_with_by` @232 `0.2.80` — As entities_by, of the entities that also have the per-entity component 'component', a name as...
-- kiln_queries.h `KilnQueriesApi.shroud_patches` @240 `1.0.0` — Since 1.0, for Kiln.Quests.
+- kiln_queries.h `KilnQueriesApi.client_rays` @240 `0.2.83` — Since 0.2.0-dev.33.43 (mod API 0.2.83).
+- kiln_queries.h `KilnQueriesApi.shroud_patches` @248 `1.0.0` — Since 1.0, for Kiln.Quests.
 ### KilnQueriesCellsApi — 32 bytes
 - kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
 - kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`

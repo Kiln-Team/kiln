@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "entries": [
+  {
+   "kind": "resource",
+   "guid": "2579ab84-dd0b-52d5-9aed-317b20aa3876",
+   "type": "keen::RenderModel",
+   "part": 0,
+   "file": "cooked/models_hat-look-90f17e2b.bin",
+   "mode": "new",
+   "sha256": "aa3a18fcd75b127f915b49fc16b24e287b7e0fe0538f18f361498d19aebe0f64",
+   "patch": [
+    {
+     "offset": 272,
+     "blob": "cooked/models_hat.blob"
+    }
+   ]
+  },
+  {
+   "kind": "resource",
+   "guid": "915fa217-b86b-5886-9980-36825585b049",
+   "type": "keen::RenderModel",
+   "part": 0,
+   "file": "cooked/models_hat-look-1ef833e7.bin",
+   "mode": "new",
+   "sha256": "53e7d10b6fbef0b641e45db1787ca1bde9350dc26454df4c4cfe6f83a2f970bc",
+   "patch": [
+    {
+     "offset": 272,
+     "blob": "cooked/models_hat.blob"
+    }
+   ]
+  }
+ ]
+}

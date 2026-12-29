@@ -4,6 +4,7 @@
 #define KILN_QUERIES_INTERNAL_H
 #include <atomic>
 #include <cstddef>
+#include <shared_mutex>
 
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
@@ -65,6 +66,14 @@ KilnResult KILN_CALL t_shroud_sample(KilnOwner owner, const KilnQueryShroudReque
 
 void shroud_closed(uint32_t kind, uint32_t session);
 KilnResult KILN_CALL t_shroud_patches(uint32_t, uint32_t, const uint32_t*, const uint8_t*, uint32_t, uint8_t*);
+
+// Client Before/After only. cells.cpp checks the tiles and lends the singleton for this step.
+void client_ray_ready();
+bool client_cells_enabled();
+std::shared_mutex& client_ray_lifetime();
+KilnStr client_ray_tiles(uintptr_t world, uint32_t session, const KilnQueryRayRequest& ray, uintptr_t* system);
+KilnResult KILN_CALL t_client_rays(KilnOwner owner, const KilnQueryRayRequest* rays, uint32_t count, uint32_t mask,
+                                   KilnEntity exclude, uint32_t static_only, KilnQueryClientRayResult* results);
 
 // cells.cpp: kiln.queries.cells, the ground under a point and ball and box casts (since 0.2.0-dev.33.28)
 void cells_start();                   // kiln_plugin_main: the table, on servers and clients

@@ -18,8 +18,12 @@ namespace Kiln;
 /// methods ask for the tiles they need and wait until they are loaded (<see cref="BuildOptions.LoadTimeout"/>), the
 /// sync ones throw <see cref="BuildException"/> when a tile is missing (and ask for it, so a retry a few steps later
 /// works). Kiln's edits bypass <c>Gameplay.Protect</c> zones unless <see cref="BuildFlags.RespectZones"/> is set and
-/// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. The game itself saves terrain only inside
-/// bases; Kiln adds the chunks it edits to the game's save (unless <see cref="BuildFlags.Transient"/>).
+/// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. Outside bases, the game resets terrain,
+/// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
+/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.43) spares them during the 30-minute area reset
+/// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Natural trees and baked world
+/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.43).
+/// The game handles player actions as usual. A tree a player chopped can return at a reset even on kept ground.
 /// </remarks>
 [ServerOnly]
 public static partial class Build
@@ -824,11 +828,15 @@ public static partial class Build
         return (rc, id);
     }
 
-    /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
-    /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
-    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items, or (since 1.0, before it ignored the
-    /// flag) <see cref="BuildFlags.RespectZones"/> is set and a zone denies the actor breaking there;
+    /// <summary>Removes a prop (any static entity; never creatures, villagers or players). Natural trees and baked world
+    /// props normally stay gone over a restart. Since 0.2.0-dev.33.43 Kiln also records default removals across area
+    /// resets while the map placement still matches. Earlier removals, <see cref="BuildFlags.GameSave"/> and
+    /// <see cref="BuildFlags.Transient"/> follow the game's rules. Undo and <see cref="Release"/> let a recorded prop
+    /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
+    /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items, or (since 1.0)
+    /// <see cref="BuildFlags.RespectZones"/> is set and a zone denies the actor breaking there;
     /// <see cref="TryRemoveProp"/> says which.</summary>
+    /// <exception cref="ArgumentException">Prop removal does not support <see cref="BuildFlags.DryRun"/>.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
@@ -837,7 +845,7 @@ public static partial class Build
         return RemovePropChecked(entity, options ?? BuildOptions.Default).Ok;  // PropRemoval.cs
     }
 
-    internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
+    internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into, BuildFlags flags = BuildFlags.None)
     {
         var t = Require("Build.RemoveProp");
         // A journaled removal records what goes with the prop (a loot chest's policy, the items it holds; since
@@ -847,16 +855,20 @@ public static partial class Build
         var loot = into is null ? default : LootToKeep(info.Entity);  // since 1.0: so that no chest comes back full
         // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
         // (out of memory included) never loses it; taken back when the prop is still there.
+        var baked = into is not null && RemovedPropsNative.IsBakedSceneEntity(info.Entity)
+            ? new BakedSource(info, (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0) : null;
         var first = into is { Literal: true };
         var mark = first ? into!.States.Count : 0;
-        if (first) into!.AddRemoved(info, states, items, loot);
-        var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
+        if (first) into!.AddRemoved(info, states, items, loot, baked);
+        int rc;
+        if (!RemovedPropsNative.TryPropRemoveFlags(Services.CallerOwner, info.Entity.Value, (uint)flags, out rc))
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
         // A removal that answers an error can still have destroyed the prop: recorded then too (since 1.0).
-        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot);
+        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot, baked);
         Check(rc, "remove prop");
-        if (!first) into?.AddRemoved(info, states, items, loot);
+        if (!first) into?.AddRemoved(info, states, items, loot, baked);
         return true;
     }
 
@@ -952,8 +964,9 @@ public static partial class Build
         return t->ItemTemplate(itemId, &g) == BuildNative.Ok ? BuildNative.ReadGuid(&g) : null;
     }
 
-    /// <summary>Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging
-    /// included (as inside a base). Kiln's own edits are kept by default.</summary>
+    /// <summary>Keeps the 16 m chunks this box touches for saves and 30-minute area resets, including players'
+    /// digging. This is the default for Kiln edits. The list belongs to the world and survives mod removal.
+    /// Loot, creatures and what players chop or mine still return. Water can be lost if too many boxes overlap.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe void Keep(CellBox box)
@@ -965,8 +978,9 @@ public static partial class Build
         Check(t->Keep(o, d), "keep");
     }
 
-    /// <summary>Forgets the save regions inside a box: their terrain reverts at the next restart unless a base covers
-    /// it. Returns the 16 m chunks released.</summary>
+    /// <summary>Releases every 16 m chunk this box touches and forgets removed world props whose positions are
+    /// inside the box (high edge excluded). Returns the chunk count only. Edits can revert at the next area reset
+    /// or restart. Nearby edits can still protect terrain. Released props can return at a reset outside bases.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe long Release(CellBox box)

@@ -414,9 +414,17 @@ void measured() {
     fake::constants["map/view.pivot"] = 0x188;
 }
 
+uint64_t g_options_rev = 0;
+uint8_t g_options_hide_hud = 0;
+constexpr int64_t kTestOptionsRev = 0x280;
+constexpr int64_t kTestOptions = 0x200;
+constexpr int64_t kTestHideHud = 0x20;
+
 void reset() {
     live_world = submit_terrain = true;
     end_world_after = 0;
+    g_options_rev = 0;
+    g_options_hide_hud = 0;
     lay::reset();  // the control's and the layers' measured clients, map_reset_for_tests
     measured();
     ctl::unqualified.clear();
@@ -469,8 +477,11 @@ void frame(FakeGame& g) {
     g_ui.rectangles = g_ui.game_rects;  // the game empties its lists each frame and draws its own UI first
     g_ui.list[4] = 0;                   // ... and the draw commands with them
     alignas(8) uint8_t state[16] = {};
-    const uintptr_t data = reinterpret_cast<uintptr_t>(state);
-    FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(&data));  // sys10 + ui/sys.data
+    alignas(8) uint8_t game_data[0x300] = {};
+    FakeGame::put(game_data, 0, reinterpret_cast<uintptr_t>(state));
+    FakeGame::put(game_data, kTestOptionsRev, g_options_rev);
+    FakeGame::put(game_data, kTestOptions + kTestHideHud, g_options_hide_hud);
+    FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(game_data));  // sys10 + ui/sys.data
     state[0] = static_cast<uint8_t>(fake::screen.ui_state);
     FakeGame::put(state, 8, reinterpret_cast<uintptr_t>(g_mc.upd));
     g_mc.upd[0] = g_hud;
@@ -2443,6 +2454,74 @@ void clip_failures() {
     CHECK(info(h).state == KILN_MAP_CANVAS_OFF && count("close") == 1, "failed rectangle restore cannot publish DRAWN");
 }
 
+// Esc-menu "Hide HUD" toggle (0.2.0-dev.33.43): hides play-HUD canvases while keeping ALL_SCREENS menu canvases,
+// respects options_rev == 0, restores when toggled off, and degrades cleanly when the three constants are absent.
+void hide_hud_toggle() {
+    // 1. Optional constants absent: behaves as today even if game memory has hide_hud set.
+    reset();
+    FakeGame g;
+    KilnHandle h = 0;
+    auto d = desc("Mini", {0, 0, 100, 100}, 20, 20, 50, 50);
+    CHECK(map_table()->canvas_create(9, &d, &h) == KILN_OK, "hide_hud absent: canvas created");
+    fake::tick();
+    g_hud = ctl::kInGame;
+    g_options_rev = 1;
+    g_options_hide_hud = 1;
+    frame(g);
+    CHECK(drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_DRAWN,
+          "hide_hud absent: canvas still draws as before");
+
+    // 2. Optional constants present.
+    reset();
+    fake::constants["ui/data.options_rev"] = kTestOptionsRev;
+    fake::constants["ui/data.options"] = kTestOptions;
+    fake::constants["ui/options.hide_hud"] = kTestHideHud;
+    h = 0;
+    KilnHandle h_all = 0;
+    auto d_all = desc("MenuMini", {0, 0, 100, 100}, 90, 20, 50, 50, KILN_MAP_CANVAS_ALL_SCREENS);
+    CHECK(map_table()->canvas_create(9, &d, &h) == KILN_OK &&
+              map_table()->canvas_create(9, &d_all, &h_all) == KILN_OK,
+          "hide_hud present: canvases created");
+    fake::tick();
+
+    // options_rev == 0 guard: draws even if byte is 1.
+    drawn.clear();
+    g_hud = ctl::kInGame;
+    g_options_rev = 0;
+    g_options_hide_hud = 1;
+    frame(g);
+    CHECK(drawn.size() == 2 && info(h).state == KILN_MAP_CANVAS_DRAWN,
+          "hide_hud: options_rev == 0 does not suppress canvases");
+
+    // options_rev > 0, hide_hud == 1 on InGame: neither play-HUD nor ALL_SCREENS draws on plain play HUD.
+    drawn.clear();
+    g_options_rev = 1;
+    g_options_hide_hud = 1;
+    frame(g);
+    CHECK(drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING && info(h).why == KILN_MAP_CANVAS_WHY_SCREEN &&
+              info(h_all).state == KILN_MAP_CANVAS_WAITING && info(h_all).why == KILN_MAP_CANVAS_WHY_SCREEN,
+          "hide_hud: hidden on InGame suppresses play-HUD canvases");
+
+    // On a game menu (Map) while hide_hud == 1: ALL_SCREENS still draws on the menu, plain-HUD canvas stays waiting.
+    drawn.clear();
+    g_hud = ctl::kMap;
+    frame(g);
+    CHECK(drawn.size() == 1 && info(h).state == KILN_MAP_CANVAS_WAITING && info(h_all).state == KILN_MAP_CANVAS_DRAWN,
+          "hide_hud: ALL_SCREENS canvas still draws on a game menu while Hide HUD is on");
+
+    // Shown again on InGame (hide_hud == 0): both draw again cleanly.
+    drawn.clear();
+    g_hud = ctl::kInGame;
+    g_options_hide_hud = 0xff;
+    frame(g);
+    CHECK(drawn.size() == 2, "hide_hud: invalid boolean fails open");
+    drawn.clear();
+    g_options_hide_hud = 0;  // same revision, before the next settings sync
+    frame(g);
+    CHECK(drawn.size() == 2 && info(h).state == KILN_MAP_CANVAS_DRAWN && info(h_all).state == KILN_MAP_CANVAS_DRAWN,
+          "hide_hud: toggling off restores canvases cleanly");
+}
+
 void run() {
     install();
     arithmetic();
@@ -2450,6 +2529,7 @@ void run() {
     draws();
     round_canvas();
     when_not_drawn();
+    hide_hud_toggle();
     readiness_and_passes();
     faults_and_owners();
     pan();

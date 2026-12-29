@@ -26,7 +26,7 @@ namespace DocSnippets.docs_modding_materials_3
     {
         public async Task Run()
         {
-#line 149 "docs/kiln/modding/materials.md"
+#line 166 "docs/kiln/modding/materials.md"
 Blocks.Define("strands", new MaterialBlock
 {
     Kind = MaterialKind.Dithered, Albedo = "textures/strands.png", Normal = "textures/strands_n.png", Roughness = 0.45f,

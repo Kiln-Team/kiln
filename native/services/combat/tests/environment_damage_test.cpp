@@ -139,6 +139,8 @@ int main() {
     uint32_t older = 99;
     CHECK(status(&older) == KILN_ERR_UNAVAILABLE && !older);
     core.size = sizeof core;
+    // The original revision prefix still supplies read() without the client ray's client_step().
+    fake_revisions.header.size = offsetof(KilnWorldWrapRevisionApi, client_step);
     ready(&core, 9, &read_health, true);
     // Programs can become visible after many Pres without a change to systems.wraps.
     for (int i = 0; i < 12; ++i) tick();

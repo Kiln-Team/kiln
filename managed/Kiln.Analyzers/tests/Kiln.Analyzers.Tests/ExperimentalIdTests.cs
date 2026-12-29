@@ -55,7 +55,7 @@ public sealed class ExperimentalIdTests
         var comp = CSharpCompilation.Create("TestMod",
             [CSharpSyntaxTree.ParseText("global using System; global using System.Threading.Tasks; global using Kiln;", parse),
              CSharpSyntaxTree.ParseText(source, parse, "Mod.cs")],
-            Harness.References, options);
+            Harness.References.Add(MetadataReference.CreateFromFile(typeof(EditorTabPlace).Assembly.Location)), options);
         return comp.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToList();
     }
 
@@ -96,11 +96,13 @@ public sealed class ExperimentalIdTests
                 public static LookRef Look() => new("test");
                 public static FlightBlock Flight() => new() { StartsFlying = true };
                 public static FlightLooks Looks() => FlightLooks.Mod;
+                public static LegPlanBlock Leg() => new();
+                public static EditorTabPlace Order() => EditorTabPlace.First;
             }
             """;
         Assert.Empty(Build(source));
-        Assert.Empty(Build(source, "KILNX002", "KILNX037", "KILNX038"));
-        Assert.Empty(Build("#pragma warning disable KILNX038\n" + source + "\n#pragma warning restore KILNX038"));
+        Assert.Empty(Build(source, "KILNX002", "KILNX037", "KILNX038", "KILNX039"));
+        Assert.Empty(Build("#pragma warning disable KILNX038, KILNX039\n" + source + "\n#pragma warning restore KILNX038, KILNX039"));
     }
 
     private static string? Id(MemberInfo m) => m.GetCustomAttribute<ExperimentalAttribute>(inherit: false)?.DiagnosticId;

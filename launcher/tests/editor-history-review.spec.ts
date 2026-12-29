@@ -65,7 +65,7 @@ test("restore invalidates old history even when the subsequent read fails", asyn
     const state = s.useSession.getState();
     return { restored, undo: s.undo(), redo: s.redo(), dirty: state.dirty, model: state.model?.name ?? null, status: state.status?.text };
   });
-  expect(result).toEqual({ restored: false, undo: false, redo: false, dirty: false, model: null, status: "Read failed after restore" });
+  expect(result).toEqual({ restored: true, undo: false, redo: false, dirty: false, model: null, status: "Read failed after restore" });
 });
 
 test("a failed restore preserves the current edit and its history", async ({ page }) => {

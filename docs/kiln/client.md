@@ -290,10 +290,14 @@ kiln.assets itself, with the same side sections.
 Since 0.2.0-dev.33.20 the default `"auto"` and `"disk"` both ask the game to read mod icons, textures and models
 from [one file](services/windows-content-and-controller.md#the-disk-container-assetsdisk_container) using its I/O ring.
 If Kiln cannot prepare the file, it loads from memory when it expects a mod to need it. If content is missing,
-set `"ioRing": "off"` and restart to force loading from memory. With `"on"` the game keeps its ring without Kiln's
+set `"ioRing": "off"` and restart to have Kiln answer reads. With `"on"` the game keeps its ring without Kiln's
 file and mod content can be missing. Dedicated servers, Windows 10, Wine/Proton and games started with
-`--disable-ioring` use memory regardless. Kiln reads this top-level setting once, at the first ring lookup or
-when the game sets up its content queue. A valid `KILN_IORING` value (`auto`, `off`, `on` or `disk`) takes precedence.
+`--disable-ioring` always use Kiln's answers. A valid `KILN_IORING` value (`auto`, `off`, `on` or `disk`) takes precedence.
+
+`"assets": {"blobs": "auto"}` tells Kiln to read [package blobs](services/assets.md#where-a-mods-blobs-are-10)
+from their files when it answers the game. `"disk"` includes folder mods too. `"memory"` restores the previous
+behavior. To force memory on Windows 11 too, use `"assets": {"ioRing": "off", "blobs": "memory"}`.
+Kiln reads both settings at the top level before loading mods. Restart after changing them.
 
 Since 0.2.0-dev.33.21, [player riding](services/ride-seats.md) is on by default. To turn it off, add
 `"riding": {"playerCarry": false}` to `kiln/kiln.json` on the machine running the world and restart.

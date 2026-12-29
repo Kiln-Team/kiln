@@ -245,7 +245,8 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
            "tools/typegen/**", "sigdb/**",
            # what the DLLs carry from elsewhere: Kiln.Api, Kiln.Saves, Kiln.Ui
            "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
-           "launcher/src/assets/mod-icons/default-*.png", "launcher/src-tauri/icons/128x128.png"]
+           "launcher/src/assets/mod-icons/default-*.png", "launcher/src-tauri/icons/128x128.png",
+           "tools/modelcook/cook/strand_presets.json"]
 deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
 kind    = "build"
 out     = ["host/**", "mods/**", "notices/nuget/**"]
@@ -1122,7 +1123,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
            "agent/skills/kiln-modding/references/versions.md", "managed/**", "!managed/tests/**", "mods/**", "!mods/tests/**", "sigdb/**", "schema/**", "templates/**",
            "tools/release/**", "tools/typegen/**", "tools/package/**", "tools/impact/**", "native/core/abi/**", "runtime/locales/en.json",
            "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*.png",
-           "launcher/src-tauri/icons/128x128.png"]
+           "launcher/src-tauri/icons/128x128.png", "tools/modelcook/cook/strand_presets.json"]
 deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]

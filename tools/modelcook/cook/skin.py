@@ -94,6 +94,11 @@ class Target:
         # with; and what <stem>.model.json says of the set
         self.game_joints = self.game_guid = self.bone_set = None
         self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
+        # strand sets: REST model folds own bone weights onto nearest player ancestor while checking each bone's real bind
+        # (and when rest_bake is set, first moves vertices/normals/tangents/morphs from bind to resting pose using real weights);
+        # COMPANION model keeps all 102+N joints.
+        self.fold_to = self.fold_bind = self.fold_real = self.rest_bake = None
+        self.strand_companion = False
 
     def with_own(self, names, bind, parents, guid, joint_count, source):
         """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""
@@ -107,6 +112,8 @@ class Target:
     def joint_of(self, doc, node):
         """The skeleton joint a glTF node stands for: by name, or by the joint index tools/kfc's export keeps in the node's extras."""
         name = doc["node_names"][node]
+        if self.fold_to is not None and name in self.fold_to:
+            return self.fold_to[name]
         j = self.index.get(name)
         if j is not None:
             return j
@@ -119,6 +126,14 @@ class Target:
         if j is None and (m := re.match(r"j(\d+)_", name)):  # `kiln skeleton player` names the joints it knows: j17_Head
             j = int(m[1])
         return j if isinstance(j, int) and 0 <= j < limit else None
+
+    def rest_check_of(self, doc, node, joint):
+        """(key, expected game-space bind matrix) for _check_rest: folded own bones are checked against their own bind pose in the set."""
+        if self.fold_bind is not None:
+            name = doc["node_names"][node]
+            if name in self.fold_bind:
+                return ("own", name), self.fold_bind[name]
+        return joint, self.bind[joint]
 
     @classmethod
     def from_skeleton(cls, sk, guid):
@@ -234,6 +249,95 @@ def _nearest_joint(doc, prim, target):
         if j is not None:
             return j, node
     return None, None
+
+
+def _bake_rest_pose(doc, p, real_joints, target):
+    """Move a REST model's positions, normals, tangents and morph deltas from bind pose into the resting pose using
+    each vertex's real (unfolded) bone weights (player bones stay fixed at identity). Matches the companion model's
+    quantized 4-influence LBS at rest to well under 0.1 mm."""
+    bake_by_joint = {target.fold_real[name]: m for name, m in target.rest_bake.items()}
+    ident = _identity()
+    pos = p["positions"]
+    nrm = p["normals"]
+    tan = p["tangents"]
+    morphs = p.get("morphs") or {}
+    new_pos = list(pos)
+    new_nrm = list(nrm) if nrm else None
+    new_tan = list(tan) if tan else None
+    new_morphs = {k: list(deltas) for k, deltas in morphs.items()} if morphs else None
+
+    if real_joints is None:
+        # Non-skinned primitive parented rigidly to a single own bone.
+        return
+    if isinstance(real_joints, int):
+        m = bake_by_joint.get(real_joints)
+        if m is None:
+            return
+        pos2, nrm2, tan2, _ = gltf.transform_attributes(m, pos, nrm, tan)
+        p["positions"], p["normals"], p["tangents"] = pos2, nrm2, tan2
+        if morphs:
+            p["morphs"] = {k: [gltf._xf_dir(m, v) for v in deltas] for k, deltas in morphs.items()}
+        return
+
+    seen_real = {}
+    seen_mat = {}
+    for v, raw_inf in enumerate(p["influences"]):
+        rkey = tuple((real_joints[s], w) for s, w in raw_inf)
+        rq = seen_real.get(rkey)
+        if rq is None:
+            reduced, _ = reduce_influences(rkey)
+            rq = seen_real[rkey] = None if reduced is None else tuple(quantize(reduced))
+        if not rq or not any(j in bake_by_joint for j, _ in rq):
+            continue
+        cached = seen_mat.get(rq)
+        if cached is None:
+            if len(rq) == 1:
+                m = bake_by_joint[rq[0][0]]
+                cached = (m, m, m, 1.0)
+            else:
+                b = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+                for j, w8 in rq:
+                    wf = w8 / WEIGHT_SUM
+                    mj = bake_by_joint.get(j, ident)
+                    for r in range(3):
+                        br, mjr = b[r], mj[r]
+                        br[0] += wf * mjr[0]
+                        br[1] += wf * mjr[1]
+                        br[2] += wf * mjr[2]
+                        br[3] += wf * mjr[3]
+                lead = bake_by_joint.get(rq[0][0], ident)
+                try:
+                    nm, det = gltf._normal_matrix(b)
+                    if abs(det) <= 1e-6:
+                        nm, dir_m, det = lead, lead, 1.0
+                    else:
+                        dir_m = b
+                except gltf.GltfError:
+                    nm, dir_m, det = lead, lead, 1.0
+                cached = (b, nm, dir_m, det)
+            seen_mat[rq] = cached
+        bm, nm, dir_m, det = cached
+        new_pos[v] = gltf._xf_point(bm, pos[v])
+        if new_nrm is not None:
+            new_nrm[v] = gltf._norm(gltf._xf_dir(nm, nrm[v]))
+        if new_tan is not None:
+            tv = tan[v]
+            td = gltf._xf_dir(dir_m, tv)
+            if td[0] * td[0] + td[1] * td[1] + td[2] * td[2] <= 1e-18:
+                lead = bake_by_joint.get(rq[0][0], ident)
+                td = gltf._xf_dir(lead, tv)
+            new_tan[v] = gltf._norm(td) + (tv[3] if det > 0 else -tv[3],)
+        if new_morphs is not None:
+            for k, deltas in morphs.items():
+                new_morphs[k][v] = gltf._xf_dir(dir_m, deltas[v])
+
+    p["positions"] = new_pos
+    if new_nrm is not None:
+        p["normals"] = new_nrm
+    if new_tan is not None:
+        p["tangents"] = new_tan
+    if new_morphs is not None:
+        p["morphs"] = new_morphs
 
 
 def _size(m):
@@ -458,26 +562,38 @@ def bind(doc, target, shaped_in_pose=False):
             elif p["normals"]:
                 p["normals"] = [gltf._norm(n) for n in p["normals"]]
             joints = {}
+            real_joints = {} if target.rest_bake else None
             for s in _used_slots(p):
                 node = skin["joints"][s]
                 j = target.joint_of(doc, node)
                 if j is None and target.game_joints is not None:
-                    own = target.names[target.game_joints:]
+                    own = list(target.fold_to) if target.fold_to else target.names[target.game_joints:]
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is neither a bone of the player's nor one of the set's "
                                     f"({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}): add the bone to the set's file, or take its weight off this mesh")
                 if j is None:
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is not in the skeleton ({target.source}, {len(target)} joints: "
                                     f"{', '.join(target.names[:6])}{' ...' if len(target) > 6 else ''})")
                 joints[s] = j
-                rest.setdefault(j, node)
                 nodes.setdefault(j, (node, s))
+                if real_joints is not None:
+                    name = doc["node_names"][node]
+                    real_joints[s] = target.fold_real[name] if name in target.fold_real else j
+                rk, rb = target.rest_check_of(doc, node, j)
+                rest.setdefault(rk, (node, rb))
+            if real_joints is not None:
+                _bake_rest_pose(doc, p, real_joints, target)
             weights = [[(joints[s], w) for s, w in inf] for inf in p["influences"]]
         else:
             j, node = _nearest_joint(doc, p, target)
             if j is None:
                 raise SkinError(f"{where}: this mesh has no skin and no joint above it, so nothing would move it. Weight it, parent it to a bone, or say \"attach\" in its step")
-            rest.setdefault(j, node)
             nodes[j] = node, None
+            rk, rb = target.rest_check_of(doc, node, j)
+            rest.setdefault(rk, (node, rb))
+            if target.rest_bake:
+                name = doc["node_names"][node]
+                if name in target.fold_real:
+                    _bake_rest_pose(doc, p, target.fold_real[name], target)
             weights = [[(j, 1.0)]] * len(p["positions"])
         bad = None
         over, worst = 0, 0.0
@@ -557,13 +673,14 @@ def morph_names(lods):
 def _check_rest(doc, target, rest):
     """The game poses a skinned mesh from the skeleton's bind pose, so a difference moves every vertex by it: warn, do not refuse."""
     off = []
-    for j, node in rest.items():
-        d = _diff(_mirror(doc["world"][node]), target.bind[j])
+    for k, entry in rest.items():
+        node, expected = entry if isinstance(entry, tuple) else (entry, target.bind[k])
+        d = _diff(_mirror(doc["world"][node]), expected)
         if d > BIND_TOLERANCE:
-            off.append((d, j, node))
+            off.append((d, k, node))
     if not off:
         return []
-    off.sort(reverse=True)
+    off.sort(key=lambda x: x[0], reverse=True)
     names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
     if target.game_joints is not None:
         return [f"{doc['file']}: {len(off)} bones are not where {target.source} has them (largest difference first: {names}): cooked as given, but the game "

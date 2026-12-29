@@ -56,6 +56,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [character-overlay.md](character-overlay.md) | A mod's own image over a whole character, body, armour and everything worn: blood, mud, ash, snow, coming in by strength (since 1.0); `mods/samples/OverlaySample` |
 | [player-body.md](player-body.md) | The player's body, one page to start from (since 0.2.0-dev.33.34): what you want to do (add a part, hide a region, bones of your own, clips, proportions) and what to use for it; who sees it, what is saved, what a mod needs |
 | [character-bones.md](character-bones.md) | Bones of a mod's own on the player, swinging or animated; clips and code turns over the player's own bones (`boneSets`, `boneClips`, `CharacterBones`) |
+| [strands.md](strands.md) | Hair, beards, tails and ribbons that hang and swing: bone sets with `strands`, presets, colliders, and how to change one of the game's own hairstyles |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
 | [model-presentation.md](model-presentation.md) | Model particles (since 0.2.0-dev.33.3): a game model as a VFX particle that spins, drifts and circles |
 | [impact.md](impact.md) | Impact programs: tools/impact (dis/asm/lint/clone/cook), Kiln natives, packaging into kiln.assets |

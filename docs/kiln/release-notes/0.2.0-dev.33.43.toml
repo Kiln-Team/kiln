@@ -1,0 +1,37 @@
+schema   = 1
+version  = "0.2.0-dev.33.43"
+api      = "0.2.83"
+channels = ["dev", "beta"]
+headline = "Hair, beards and tails of mods should hang and swing, what mods change in the world should stay, and modpacks can hold very large mods."
+summary  = "Kiln, the framework for Enshrouded mods: hair, beards and tails of mods should hang and swing, what mods change outside a Flame Altar's area should stay, modpacks can hold very large mods, a server should prepare its mods by itself, and Hide HUD should hide mods' displays too."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.43: hair, beards and tails of mods should hang and swing, what mods change in the world should stay, and modpacks can hold very large mods."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 5f9dfa321f10 of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "The word there is the hair solver's own list of styles in memory, nothing that is still to come."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit b4d1256ba328 of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "The word there is the hair solver's own list of styles in memory, nothing that is still to come."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 4e27e45405e3 of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "The word there is the hair solver's own list of styles in memory, nothing that is still to come."

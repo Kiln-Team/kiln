@@ -520,6 +520,8 @@ bool game_menu_on(uint32_t menu);
 bool game_in_menu();   // no world steps (boot, main menu, loading)
 KilnResult game_screen(KilnUiScreen* out);
 uint32_t game_screen_target();  // a chest's or factory's entity (play.target) of the last UI frame, else 0
+bool game_hud_hidden();         // the game's Esc-menu "Hide HUD" toggle (GameplaySettings.hideHUD) of the last UI frame
+bool game_hud_hidden_in_play(); // game_hud_hidden() while playing on the plain play HUD (not over a game menu)
 KilnResult game_subscribe_screen(KilnOwner owner, KilnUiScreenFn fn, void* user, KilnHandle* out);
 KilnResult game_subscribe_tick(KilnOwner owner, KilnUiTickFn fn, void* user, KilnHandle* out);
 KilnResult game_subscribe_frame_tick(KilnOwner owner, KilnUiFrameTickFn fn, void* user, KilnHandle* out);

@@ -294,6 +294,109 @@
       ],
       "confidence": "checked"
     },
+    "creatures.leg_solver": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "kiln.internal.foot_lead",
+          "creatures.reflection",
+          "creatures.foot_lead",
+          "visuals.bone_layer"
+        ],
+        "enums": [
+          "keen::anim_graph::runtime_graph::AnimationNodeType.GenericFeetIKSolver"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/FootResult",
+          "mode": "observe",
+          "at": "native/services/creatures/leg_solver.cpp#arm"
+        },
+        {
+          "symbol": "anim/GraphPoseReady",
+          "mode": "steer",
+          "at": "native/services/creatures/leg_solver.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only parent-local rotations in the final top pose frame of a registered creature, for the declared leg joints.",
+          "via": [
+            "anim/GraphPoseReady",
+            "anim/FootResult",
+            "anim/FootRay",
+            "anim/LegChains"
+          ],
+          "constants": [
+            "anim/legs.body",
+            "anim/legs.chains",
+            "anim/legs.hash",
+            "anim/legs.stride",
+            "anim/legs.weight",
+            "anim/legs.numbers",
+            "anim/legs.graph",
+            "anim/legs.rig",
+            "anim/legs.mixed",
+            "anim/foot.enabled",
+            "anim/foot.time",
+            "anim/foot.ids",
+            "anim/foot.state",
+            "anim/instance.kind",
+            "anim/instance.client_kind",
+            "anim/instance.entity",
+            "anim/instance.pose",
+            "anim/instance.two_pass",
+            "anim/instance.updates",
+            "anim/instance.states",
+            "anim/instance.nodes",
+            "anim/node.stamp",
+            "anim/node.type",
+            "anim/nodeval.state",
+            "anim/nodeval.def",
+            "anim/graph.nodes",
+            "anim/graph.node_count",
+            "anim/map.bits",
+            "anim/map.cap",
+            "anim/map.keys",
+            "anim/map.values",
+            "anim/map.count",
+            "anim/stack.depth",
+            "anim/stack.joints",
+            "anim/stack.frame",
+            "anim/stack.buffer",
+            "anim/hierarchy.count",
+            "anim/hierarchy.parents",
+            "creatures/map.cap",
+            "creatures/map.values",
+            "creatures/storage.entity_map",
+            "spawn/record.template",
+            "world.storage"
+          ],
+          "at": "native/services/creatures/leg_frame.h#write_turns"
+        }
+      ],
+      "api": [
+        "FeetBlock.Mode",
+        "FeetBlock.Plans",
+        "CreatureFeet.Landing",
+        "CreatureFeet.Landings"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/leg-solver.json#creatures.leg_solver",
+        "native/services/creatures/leg_solver.cpp#sample",
+        "native/services/creatures/leg_solver.cpp#on_pose",
+        "native/services/creatures/leg_plan.h#finish"
+      ],
+      "confidence": "checked",
+      "note": "Client only. A private copy of the mixed pose feeds the planner. Only the matched second pass can consume its result. See docs/re/leg-solver.md."
+    },
     "creatures.ready": {
       "kind": "sigdb-feature",
       "sides": [
@@ -310,6 +413,67 @@
       ],
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
+    },
+    "creatures.foot_lead": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/FootResult",
+          "mode": "steer",
+          "at": "native/services/creatures/foot_lead.cpp#set"
+        }
+      ],
+      "writes": [
+        {
+          "what": "one temporary screen foot contact before the generic solver consumes it, for an opted-in creature template",
+          "via": [
+            "anim/GenericFeetRaycast",
+            "anim/FootResult",
+            "anim/FootRay"
+          ],
+          "constants": [
+            "anim/foot.enabled",
+            "anim/foot.cosine",
+            "anim/foot.time",
+            "anim/foot.ids",
+            "anim/foot.state",
+            "anim/instance.kind",
+            "anim/instance.client_kind",
+            "anim/map.bits",
+            "anim/map.keys",
+            "creatures/map.cap",
+            "creatures/map.values",
+            "creatures/storage.entity_map",
+            "spawn/record.template",
+            "world.storage"
+          ],
+          "at": "native/services/creatures/foot_lead.cpp#apply_sample"
+        }
+      ],
+      "api": [
+        "FeetBlock.LeadSeconds",
+        "FeetBlock.LeadSecondsByFoot",
+        "FeetBlock.LeadFromBody",
+        "CreatureFeet.TargetHeight"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/foot-lead.json#creatures.foot_lead",
+        "native/services/creatures/foot_lead.cpp#apply_sample",
+        "native/services/creatures/foot_lead.cpp#on_result",
+        "native/services/creatures/foot_lead.h#sample"
+      ],
+      "confidence": "checked",
+      "note": "The typed tap preserves registers. It can replace one contact in the per-job array, never graph assets or the server pose. See docs/re/foot-lead.md."
     },
     "creatures.hit_shapes": {
       "kind": "sigdb-feature",
@@ -506,6 +670,27 @@
       ],
       "confidence": "checked",
       "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
+    },
+    "kiln.internal.foot_lead": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "api": [],
+      "evidence": [
+        "native/services/creatures/foot_lead.cpp#foot_lead_publish",
+        "native/services/creatures/foot_lead.cpp#resolve",
+        "native/core/src/api.cpp#kFootLeadService"
+      ],
+      "confidence": "checked",
+      "note": "Private managed host table for settings, cached targets and cleanup. The optional planned-leg tail has a separate registration. The class 4 writes belong to creatures.foot_lead and creatures.leg_solver respectively."
     },
     "kiln.creatures": {
       "kind": "service",

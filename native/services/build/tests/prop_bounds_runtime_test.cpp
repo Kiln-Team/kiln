@@ -110,10 +110,45 @@ static void composed_shapes() {
     assert(!kpb::shape_box(bad, part, &box));
 }
 
+static void undo_copy_identity() {
+    uint32_t serial = 99, live = 99;
+    constexpr KilnEntity baked = 0x8164002du;
+    assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_ERR_UNAVAILABLE);
+    assert(!serial && !live);
+    ledger.header = {sizeof ledger, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    ledger.ready = [](char*, size_t) -> KilnResult { return KILN_OK; };
+    ledger.same = [](KilnEntity, uint32_t) -> int32_t { assert(false); return 0; };
+    static KilnEntity returned;
+    ledger.current = [](KilnEntity id, uint32_t* value) -> KilnResult {
+        if (id == 5000) *value = stamp[0];
+        else if (id == returned) *value = 43;
+        else return KILN_ERR_NOT_FOUND;
+        return KILN_OK;
+    };
+    ledger_on = true;
+    assert(kb::prop_probe_copy(5000, 0, &serial, &live) == KILN_OK && serial == 7 && !live);
+    assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_OK && serial == 7 && !live);
+    for (unsigned i = 0; i < 4; ++i) {
+        returned = baked ^ (i << 18);
+        assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_OK && serial == 7 && live == returned);
+    }
+    assert(kb::prop_probe_copy(5001, baked, &serial, &live) == KILN_ERR_NOT_FOUND && !serial && !live);
+    ++stamp[0];
+    assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_OK && serial == 8);
+    --stamp[0];
+    ++returned;  // another slot in the same cell
+    assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_OK && !live);
+    ledger.current = [](KilnEntity, uint32_t*) -> KilnResult { return KILN_ECS_ERR_BUSY; };
+    assert(kb::prop_probe_copy(5000, baked, &serial, &live) == KILN_ECS_ERR_BUSY && !serial && !live);
+    ledger_on = false;
+    ledger = {};
+}
+
 int main() {
     composed_shapes();
     api.size = sizeof api;
     api.service = &service;
+    undo_copy_identity();
     api.side = [] { return side; };
     api.feature = [](KilnStr k) { return kb::sv(k) == "world.entities" ? entities : qualified; };
     world.server_world = [] { return storage_world; };

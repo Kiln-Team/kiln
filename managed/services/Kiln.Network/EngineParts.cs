@@ -223,30 +223,34 @@ internal static partial class NetEngine
     /// <summary>A joining peer whose handshake is on its way is not called a client without Kiln.</summary>
     private static bool HandshakeArriving(NetPeer p) => p.State == NetPeerState.Connecting && p.Parts.Open && PartsNow < p.Parts.JoinDeadline;
 
-    private static (List<Wire.ChannelEntry> Table, byte[] Frame) TableFrame()
+    private static (List<Wire.ChannelEntry> Table, byte[] Frame) TableFrame() => TableFrame(ChannelTable());
+
+    private static (List<Wire.ChannelEntry> Table, byte[] Frame) TableFrame(List<Wire.ChannelEntry> table)
     {
-        var table = ChannelTable();
         var w = Wire.Begin(Wire.Type.Channels, 256);
         Wire.WriteChannels(w, table);
         return (table, w.ToArray());
     }
 
-    /// <summary>The channel table to one peer: in one frame, or offered in parts when it is over it and the peer takes them.</summary>
+    private static HashSet<(string Name, ushort Id)> TableOf(IReadOnlyList<Wire.ChannelEntry> channels) => channels.Select(c => (c.Name, c.Id)).ToHashSet();
+
+    /// <summary>The channel table to one peer: in one frame, or offered in parts when it is over it and the peer takes them, else with only
+    /// the channels the peer has too.</summary>
     private static void SendTable(NetPeer p, List<Wire.ChannelEntry> table, byte[] frame)
     {
-        var channels = table.Select(c => (c.Name, c.Id)).ToHashSet();
         if (frame.Length > MaxFrameBytes && p.Parts.TheyTake == true && frame.Length <= HandshakeParts.MaxWhole)
         {
             var o = Offer(p, Wire.Type.Channels, frame);
-            o.Table = channels;
+            o.Table = TableOf(table);
             o.Done = () => Reach(p);
             return;
         }
+        if (frame.Length > MaxFrameBytes) (table, frame) = TableFrame(HandshakeFit.Shared(table, p.Declared));
         if (frame.Length > MaxFrameBytes)
-            HandshakeFit.Warn("channel table", $"the table of this server's {table.Count} channels is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+            HandshakeFit.Warn("channel table", $"the table of the {table.Count} channels this server shares with a player is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
                 "and cannot be sent: players in the game do not learn of a channel opened now");
-        SendFrame(p.Id, frame, p);
-        p.Parts.Delivered = channels;
+        else if (SendFrame(p.Id, frame, p) == NetNative.Ok)
+            p.Parts.Delivered = TableOf(table);
     }
 
     /// <summary>The peer has a table that went in parts: the routes to the channels new in it.</summary>

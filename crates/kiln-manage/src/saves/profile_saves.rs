@@ -12,7 +12,7 @@ use super::archive::{ArchiveKind, SlotFormat, classify_save_file, is_managed_sav
 use super::{
     BackupReason, CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, backup_into,
     backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of, kiln_restore_folder,
-    new_build_lock, normalize_world_id, preserve_original, prune_in, restore_path, rfc3339, verify_transient_pairs,
+    new_build_lock, normalize_world_id, props, prune_in, restore_path, rfc3339, verify_transient_pairs,
     with_kiln_world_dirs, world_file_id, world_file_restore_folder,
 };
 use crate::engine_mods::refuse_symlink_path;
@@ -783,7 +783,9 @@ fn worlds_in_set(stash: &Path, entries: &[SaveSetEntry]) -> (BTreeSet<String>, b
                 }
             }
             "kiln-worldtables" | "kiln-build-regions" => {
-                if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
+                if e.dir == props::LABEL && let Some(id) = props::world(&e.rel) {
+                    ids.insert(id);
+                } else if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
                     && let Some(id) = normalize_world_id(stem)
                 {
                     ids.insert(id);
@@ -853,12 +855,15 @@ struct RemovedLiveFile {
 /// `rollback_failed` is set when not everything could be put back: the caller keeps the journal then.
 /// `before_first_change` runs once everything is staged, right before the first live file is touched: an error from it
 /// changes nothing.
+/// `from_worlds` names the outgoing owner's worlds, and only when that owner's set holds the per-world files of them
+/// (or of having none): what no set holds stays live. `from_listed` says the same for a switch to an owner without a set.
 fn apply_set_to_live(
     install: &GameInstall,
     saves: &[SaveDir],
     to_stash_dir: Option<&Path>,
     to_manifest: Option<&SaveSetManifest>,
     from_worlds: Option<&BTreeSet<String>>,
+    from_listed: bool,
     rollback_failed: &mut bool,
     before_first_change: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
@@ -867,6 +872,7 @@ fn apply_set_to_live(
 
     if let (Some(stash), Some(m)) = (to_stash_dir, to_manifest) {
         for e in &m.entries {
+            if e.dir == props::LABEL && props::is_aside(&e.rel) { continue; }
             let src = restore_path(stash, &format!("{}/{}", e.dir, e.rel))?;
             refuse_symlink_path(stash, &src)?;
             let target = if let Some(kiln_rel) = kiln_restore_folder(&e.dir) {
@@ -920,7 +926,7 @@ fn apply_set_to_live(
     // profiles can have old copies of one name (the game names them by slot), and the one written over here is whole in
     // the set of the profile that is left.
     let has_items = to_manifest.is_some_and(|m| m.character_items);
-    let has_world_files = to_manifest.is_none() || to_manifest.is_some_and(|m| m.world_files.is_some());
+    let has_world_files = to_manifest.map_or(from_listed, |m| m.world_files.is_some());
     let live = collect_managed_files(install, saves)?;
     let old_copy = |label: &str, rel: &str| saves.iter().any(|d| d.label == label && super::is_old_copy(d, rel));
     let mut to_remove: Vec<PathBuf> = live
@@ -1010,12 +1016,13 @@ fn apply_set_to_live(
             #[cfg(test)]
             super::tests::check_fault(super::tests::RestoreStep::AsideMove(i))?;
             let parent = target.parent().ok_or_else(|| Error::invalid("live file has no parent"))?;
-            let backup = parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp"));
+            let backup = props::aside(target, None)?.unwrap_or_else(|| parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp")));
             removed_files.push(RemovedLiveFile { target: target.clone(), backup: backup.clone(), moved: false });
             if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file()) {
                 crate::util::rename_no_replace_new(target, &backup)?;
                 removed_files.last_mut().unwrap().moved = true;
                 touched_parents.insert(parent.to_path_buf());
+                if !props::temporary(&backup) { crate::durable::flush_dir(parent)?; }
             }
         }
 
@@ -1026,19 +1033,19 @@ fn apply_set_to_live(
         }
 
         // 3. Rename incoming staged files into place with zero missing-file window.
-        for (_i, f) in staged_files.iter_mut().enumerate() {
+        for (i, f) in staged_files.iter_mut().enumerate() {
             #[cfg(test)]
-            if super::tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(_i)) {
+            if super::tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(i)) {
                 return Err(Error::new(ErrorCode::Io, "injected swap replacement failure"));
             }
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(i))?;
             if let Some(p) = f.target.parent() {
                 touched_parents.insert(p.to_path_buf());
             }
             match std::fs::symlink_metadata(&f.target) {
                 Ok(m) if m.is_file() => {
-                    preserve_original(&f.target, &f.original)?;
+                    props::preserve(&f.target, &mut f.original, &plan[i].2)?;
                     f.moved = true;
                     #[cfg(windows)]
                     if m.permissions().readonly() {
@@ -1051,11 +1058,11 @@ fn apply_set_to_live(
                 Err(e) => return Err(e.into()),
             }
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryInstall(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryInstall(i))?;
             crate::util::rename_replace_new(&f.staged, &f.target)?;
             f.installed = true;
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryInstalled(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryInstalled(i))?;
         }
         Ok(())
     })();
@@ -1116,7 +1123,7 @@ fn apply_set_to_live(
     for f in &staged_files {
         let _ = crate::util::make_writable(&f.staged);
         let _ = std::fs::remove_file(&f.staged);
-        if !f.original_needed_for_recovery && flushed {
+        if !f.original_needed_for_recovery && flushed && (run.is_err() || props::temporary(&f.original)) {
             let _ = crate::util::make_writable(&f.original);
             let _ = std::fs::remove_file(&f.original);
             #[cfg(windows)]
@@ -1128,7 +1135,7 @@ fn apply_set_to_live(
     if run.is_ok() {
         if flushed {
             for r in &removed_files {
-                if r.moved {
+                if r.moved && props::temporary(&r.backup) {
                     let _ = crate::util::make_writable(&r.backup);
                     let _ = std::fs::remove_file(&r.backup);
                 }
@@ -1294,6 +1301,9 @@ pub(super) fn recover_pending_locked_protect(
         .into_iter()
         .filter(|item| !set_held.contains(item))
         .collect();
+    // A switch begun by Kiln 33.x and cut short left the outgoing owner's temporary blocks and spawn lists where they
+    // were, in no set and in no backup: they stay live, and the next switch takes them along.
+    let from_listed = from_set.as_ref().map_or(true, |m| m.world_files.is_some());
     let played = if missing_live.is_empty() {
         find_verified_played_backup(&store, &[], journal.played_backup_id.as_deref(), &journal.started)
     } else if let Some(reused) =
@@ -1331,7 +1341,7 @@ pub(super) fn recover_pending_locked_protect(
             true
         }
         _ => {
-            let from_worlds_opt = if forward {
+            let from_worlds_opt = if forward && from_listed {
                 from_set.as_ref().ok().and_then(|fm| {
                     let (ids, unknown) = worlds_in_set(&from_path, &fm.entries);
                     (!unknown).then_some(ids)
@@ -1350,6 +1360,7 @@ pub(super) fn recover_pending_locked_protect(
                 dir.filter(|_| set.is_some()),
                 set,
                 from_worlds_opt.as_ref(),
+                from_listed,
                 &mut false,
                 &still_stopped,
             )?;
@@ -1647,6 +1658,7 @@ fn execute_swap_locked(
         to_manifest.as_ref().map(|_| to_stash.as_path()),
         to_manifest.as_ref(),
         from_worlds_opt.as_ref(),
+        true,
         &mut rollback_failed,
         &first_change,
     );
@@ -2757,6 +2769,33 @@ mod tests {
 
     fn count_backups(env: &TempEnv) -> usize {
         crate::saves::backups(&env.dirs, &env.install).unwrap().len()
+    }
+
+    #[test]
+    fn removed_props_survive_an_interrupted_switch_and_its_retry() {
+        let (env, own) = two_worlds("props-cut");
+        let regions = env.install.path.join("kiln/data/kiln.build/regions");
+        let list = regions.join("aaaa1111-2222-3333-4444-555555555555.removed-props.bin");
+        std::fs::create_dir_all(&regions).unwrap();
+        std::fs::write(&list, b"shared").unwrap();
+        CRASH_MID_SWAP.with(|c| c.set(true));
+        assert_eq!(switch(&env, &own).unwrap_err().message, "SIMULATED_MID_SWAP_CRASH");
+        assert!(!list.exists());
+        assert!(recover(&env).unwrap().is_some());
+        assert_eq!(std::fs::read(&list).unwrap(), b"shared");
+        switch(&env, &own).unwrap();
+        assert!(!list.exists());
+        assert_eq!(std::fs::read_dir(&regions).unwrap().count(), 1);
+        assert!(found_in(&regions, b"shared"));
+        std::fs::write(&list, b"own").unwrap();
+        // Regions sort before Steam, so the incoming list is installed before this cut.
+        cut_after(RestoreStep::EntryInstalled(0));
+        assert!(is_power_cut(&switch(&env, &SaveOwner::Shared).unwrap_err()));
+        assert!(recover(&env).unwrap().is_some());
+        assert_eq!(std::fs::read(&list).unwrap(), b"shared");
+        switch(&env, &own).unwrap();
+        assert_eq!(std::fs::read(&list).unwrap(), b"own");
+        assert_eq!(std::fs::read_dir(&regions).unwrap().count(), 3);
     }
 
     #[test]

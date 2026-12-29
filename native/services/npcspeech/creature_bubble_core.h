@@ -19,8 +19,13 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
+#include "services/kiln_ui.h"
 
 namespace npcspeech::creature_bubble {
+
+inline bool hud_hidden(const KilnUiApi& ui) {
+    return ui.header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(ui.hud_hidden) && ui.hud_hidden && ui.hud_hidden();
+}
 
 // Kiln overlay bubble metrics matching NPC bubble distance & fade behaviour (kiln#426).
 inline constexpr float kMaxDistanceMeters = 10.0f;

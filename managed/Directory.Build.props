@@ -69,6 +69,7 @@
                    character editor (Kiln.Visuals, Kiln.Blocks) are normal API (docs/kiln/modding/analyzers.md)
          KILNX038  retired in 1.0.0 (mod API 1.0.0): flying on a creature and the follow camera (Kiln.CreatureControl,
                    Kiln.Gameplay, Kiln.Blocks, Kiln.Content, Kiln.Camera) are normal API (docs/kiln/modding/analyzers.md)
+         KILNX039  retired in 1.0.0 (mod API 1.0.0): planned creature legs in Kiln.Blocks are normal API
        In use today: KILNX001 on lab and test members only. A mod that calls a KILNX001 member has to opt in with
        NoWarn for the id. -->
   <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/PublicAPI.Shipped.txt')">

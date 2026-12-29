@@ -29,8 +29,8 @@ DIVISOR = 511000.0  # a packed component is code * extentRestPosition / 511000 (
 MAX_PALETTE = 256  # the render skin's indices and ChainData.joints are u8
 RIGID_TOLERANCE = 1e-4  # a bind matrix's rotation part is orthonormal to this, its determinant +1
 MAX_REACH = 32.7675  # metres: ceil(2000 L) has to fit the u16 extentMaxAllowedDist
-# Fixed v1 tuning (docs/kiln/modding/models.md#physics, from the game's own chains); stiffness, bend, damping, mass and radius come from the request,
-# and so do gravityScale, angleLimitCos, motionRadius, linearInertia* and dragCoefficient when the request gives them (_tune).
+# Default v1 tuning (docs/kiln/modding/models.md#physics, from the game's own chains); stiffness, bend, damping, mass and radius come from the request,
+# and any optional tuning field the request gives overrides its entry in CONFIG (_tune).
 CONFIG = {"stretchLimit": 1.0, "friction": 0.1, "linearInertiaHorizontal": round(0.2 * 65535 / 2), "linearInertiaVertical": round(0.2 * 65535 / 2),
           "angularInertia": 0.2, "centrifugalInertia": 0.2, "dragCoefficient": 0.0, "restCurvatureScale": 0.0, "compressionLimit": 0.7,
           "motionRadius": [1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0], "bendStiffnessTipScale": 255, "gravityScale": 100, "angleLimitCos": [0] * 7}
@@ -268,18 +268,42 @@ def _matrix43(m):
             "pos": {a: float(m[ai][3]) for ai, a in enumerate("xyz")}}
 
 
+def _angle_cos(deg):
+    """Angle limit in degrees (0..180) as the game's u16: cosine -1..1 mapped to 0..65535 (180 = 0 = no limit)."""
+    return round_away((math.cos(math.radians(deg)) + 1) * 65535 / 2)
+
+
 def _tune(cfg, c):
     """The optional fields a chain may give, over CONFIG's values."""
     if c.gravity_scale is not None:
         cfg["gravityScale"] = round_away(100 * c.gravity_scale)
     if c.angle_limit is not None:  # the cosine of the angle, -1..1 as 0..65535: the same at every link
-        cfg["angleLimitCos"] = [round_away((math.cos(math.radians(c.angle_limit)) + 1) * 65535 / 2)] * len(cfg["angleLimitCos"])
+        cfg["angleLimitCos"] = [_angle_cos(c.angle_limit)] * len(cfg["angleLimitCos"])
+    if c.angle_limits is not None:
+        vals = [_angle_cos(a) for a in c.angle_limits]
+        cfg["angleLimitCos"] = vals + [vals[-1]] * (len(cfg["angleLimitCos"]) - len(vals))
     if c.reach is not None:
         cfg["motionRadius"] = list(c.reach) + [c.reach[-1]] * (len(cfg["motionRadius"]) - len(c.reach))
     if c.inertia is not None:
         cfg["linearInertiaHorizontal"] = cfg["linearInertiaVertical"] = round_away(c.inertia * 65535 / 2)
+    if c.inertia_vertical is not None:
+        cfg["linearInertiaVertical"] = round_away(c.inertia_vertical * 65535 / 2)
     if c.wind is not None:
         cfg["dragCoefficient"] = min(min(c.wind * WIND_PER_SECOND, WIND_MOST) * c.particle_mass_kg, FLT_MAX)
+    if c.bend_stiffness_tip_scale is not None:
+        cfg["bendStiffnessTipScale"] = round_away(255 * c.bend_stiffness_tip_scale)
+    if c.angular_inertia is not None:
+        cfg["angularInertia"] = float(c.angular_inertia)
+    if c.centrifugal_inertia is not None:
+        cfg["centrifugalInertia"] = float(c.centrifugal_inertia)
+    if c.friction is not None:
+        cfg["friction"] = float(c.friction)
+    if c.rest_curvature_scale is not None:
+        cfg["restCurvatureScale"] = float(c.rest_curvature_scale)
+    if c.stretch_limit is not None:
+        cfg["stretchLimit"] = float(c.stretch_limit)
+    if c.compression_limit is not None:
+        cfg["compressionLimit"] = float(c.compression_limit)
 
 
 def _chain2_offsets(data):

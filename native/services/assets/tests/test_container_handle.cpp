@@ -7,10 +7,16 @@
 // handle the game closes is forgotten, so a later file that gets the same value reads its own bytes.
 // 0.2.0-dev.33.13: Ultimate ASI Loader writing Windows' own CreateFileW back over Kiln's hook (the game then opens Kiln's
 // container past Kiln), and Kiln's hook put back by the slot check (iat_reassert.h, as reassert_content_imports does).
+// Blobs read from a mod's cooked files: the game's read pends, a worker (read_queue.h) fills its buffer and queues the
+// completion; a slow, short or failing file, the mod unloaded and the container closed while reads run.
+#include "../blob_file.h"
 #include "../container_disk.h"
 #include "../iat_reassert.h"
+#include "../read_queue.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -18,7 +24,9 @@
 #include <cwchar>
 #include <cwctype>
 #include <deque>
+#include <functional>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <map>
 #include <string>
@@ -50,14 +58,17 @@ using LPOVERLAPPED = OVERLAPPED*;
 #define __except(x) else
 #define EXCEPTION_EXECUTE_HANDLER 1
 static HANDLE const INVALID_HANDLE_VALUE = reinterpret_cast<HANDLE>(~uintptr_t{0});
-constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784;
+constexpr DWORD ERROR_INVALID_USER_BUFFER = 1784, ERROR_IO_PENDING = 997;
 constexpr DWORD GENERIC_READ = 0x80000000, FILE_FLAG_OVERLAPPED = 0x40000000, OPEN_EXISTING = 3;
 constexpr DWORD FILE_SHARE_WRITE = 0x2, FILE_FLAG_NO_BUFFERING = 0x20000000;
 
 namespace {
 HANDLE H(uintptr_t v) { return reinterpret_cast<HANDLE>(v); }
-DWORD last_error = 0;
+thread_local DWORD last_error = 0;  // as Windows keeps it: one per thread
 std::vector<std::string> logged;
+std::mutex logged_mu;
+std::atomic<bool> inspect_gate{false}, gate_busy{false};
+void check_gate();
 std::deque<HANDLE> next_handles;            // the values the fake CreateFileW / CreateIoCompletionPort hand out, in order
 std::vector<HANDLE> real_reads, real_closes;  // what reached the fake imports
 std::vector<DWORD> real_shares;               // the share mode each open reached the fake import with
@@ -68,6 +79,8 @@ struct Packet {
     OVERLAPPED* ov;
 };
 std::vector<Packet> posted;
+std::mutex posted_mu;  // workers post too
+std::atomic<int> closes_done{0};
 HANDLE next() {
     HANDLE h = next_handles.front();
     next_handles.pop_front();
@@ -77,6 +90,7 @@ HANDLE next() {
 
 void SetLastError(DWORD e) { last_error = e; }
 BOOL PostQueuedCompletionStatus(HANDLE port, DWORD n, ULONG_PTR key, OVERLAPPED* ov) {
+    std::lock_guard lock(posted_mu);
     posted.push_back({port, n, key, ov});
     return TRUE;
 }
@@ -84,29 +98,46 @@ BOOL SetEvent(HANDLE) { return TRUE; }
 
 namespace ka {
 void log_line(const char* fmt, ...) {
+    if (inspect_gate) check_gate();
     char b[512];
     va_list a;
     va_start(a, fmt);
     std::vsnprintf(b, sizeof b, fmt, a);
     va_end(a);
+    std::lock_guard lock(logged_mu);
     logged.emplace_back(b);
 }
 #define LOGI(...) ::ka::log_line(__VA_ARGS__)
+#define LOGD(...) ::ka::log_line(__VA_ARGS__)
+#define LOGW(...) ::ka::log_line(__VA_ARGS__)
+std::mutex unreadable_mu;
+std::vector<std::string> unreadable;
+void report_unreadable(const BlobFile& file, const std::string& why) {
+    std::lock_guard lock(unreadable_mu);
+    unreadable.push_back(file.name + ": " + why);
+}
 
 struct ReadGuard {
-    static inline unsigned readers = 0, visits = 0;
+    static inline std::atomic<unsigned> readers{0}, visits{0};  // the game's threads enter at once
     ReadGuard() { ++readers; ++visits; }
     ~ReadGuard() { --readers; }
 };
 struct SoundNote {  // assets.h's, as far as the read path goes
+    bool throws = false;
     std::vector<uint64_t> answered;
 };
-void sound_note_read(SoundNote& note, uint64_t bytes) { note.answered.push_back(bytes); }
+std::mutex note_mu;
+void sound_note_read(SoundNote& note, uint64_t bytes) {
+    std::lock_guard lock(note_mu);
+    if (note.throws) throw std::bad_alloc();
+    note.answered.push_back(bytes);
+}
 struct Extent {
     uint64_t offset;
     uint64_t size;
     const uint8_t* data;
     SoundNote* note = nullptr;
+    std::shared_ptr<const BlobFile> file{};
 };
 struct ContentSnap {
     std::vector<Extent> extents;
@@ -123,6 +154,7 @@ HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTE
     return next();
 }
 HANDLE WINAPI fake_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR, DWORD) {
+    if (inspect_gate) check_gate();
     return file == INVALID_HANDLE_VALUE ? next() : port;
 }
 BOOL WINAPI fake_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD, LPOVERLAPPED) {
@@ -131,7 +163,10 @@ BOOL WINAPI fake_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD, LPOVERLAPPED) 
     return TRUE;
 }
 BOOL WINAPI fake_CloseHandle(HANDLE h) {
+    static std::mutex mu;
+    std::lock_guard lock(mu);
     real_closes.push_back(h);
+    closes_done.fetch_add(1);
     return TRUE;
 }
 HANDLE(WINAPI* g_CreateFileW)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) = &fake_CreateFileW;
@@ -143,8 +178,21 @@ std::atomic<HANDLE> g_port{nullptr};
 std::atomic<ULONG_PTR> g_port_key{0};
 std::atomic<uint64_t> g_reads{0}, g_read_bytes{0}, g_read_misses{0};
 
+std::atomic<bool> g_close_hook{true};
+bool blob_close_hook_on() { return g_close_hook.load(); }
 #include "container_handle.inc"
 }  // namespace ka
+
+namespace {
+void check_gate() {
+    std::thread probe([] {
+        auto& gate = ka::answers().gate;
+        if (gate.try_lock()) gate.unlock();
+        else gate_busy = true;
+    });
+    probe.join();
+}
+}  // namespace
 
 // Ultimate ASI Loader's own CreateFileW hook (it calls on to Windows' own function): in the game's slot before Kiln's at
 // boot, so Kiln's hook called on through it. And a DLL that hooked after Kiln: it calls on to Kiln's hook.
@@ -160,7 +208,7 @@ static HANDLE WINAPI late_CreateFileW(LPCWSTR n, DWORD a, DWORD s, LPSECURITY_AT
 
 static int failures = 0;
 static void check(bool ok, const std::string& what) {
-    std::cout << (ok ? "PASS " : "FAIL ") << what << "\n";
+    std::cout << (ok ? "PASS " : "FAIL ") << what << std::endl;  // flushed: a case that hangs still shows the ones before
     if (!ok) ++failures;
 }
 
@@ -176,7 +224,308 @@ static bool read(HANDLE h, uint64_t off, uint8_t* buf, DWORD n, OVERLAPPED* ov) 
     return ka::hk_ReadFile(h, buf, n, nullptr, ov) == TRUE;
 }
 
+// A mod's cooked file in memory, which a case can hold back (a slow drive), cut short or make fail.
+struct GateFile final : ka::BlobFile {
+    static inline std::atomic<int> open{0};
+    std::vector<uint8_t> bytes;
+    mutable std::mutex mu;
+    mutable std::condition_variable cv;
+    bool shut = false, throws = false;
+    mutable int failures_left = 0;
+    mutable std::atomic<int> waiting{0};
+    GateFile(std::string what, size_t n, uint8_t seed) : BlobFile(std::move(what)), bytes(n) {
+        for (size_t i = 0; i < n; ++i) bytes[i] = static_cast<uint8_t>(seed + i * 7 + (i >> 8));
+        ++open;
+    }
+    ~GateFile() override { --open; }
+    void shutter(bool on) {
+        {
+            std::lock_guard lock(mu);
+            shut = on;
+        }
+        cv.notify_all();
+    }
+    bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
+        std::unique_lock lock(mu);
+        if (throws) throw std::bad_alloc();
+        if (failures_left) {
+            --failures_left;
+            std::memset(dst, 0xAB, n / 2);
+            return *why = "transient read error", false;
+        }
+        if (shut) {
+            ++waiting;
+            cv.wait_for(lock, std::chrono::seconds(10), [this] { return !shut; });  // bounded: a read on the game thread fails, not hangs
+        }
+        if (off + n > bytes.size()) return *why = "it is shorter than when the mod loaded", false;
+        std::memcpy(dst, bytes.data() + off, n);
+        return true;
+    }
+};
+
+static bool eventually(const std::function<bool()>& done) {
+    for (int i = 0; i < 10000; ++i) {
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return done();
+}
+static bool completed(const OVERLAPPED* ov, DWORD n) {
+    std::lock_guard lock(posted_mu);
+    for (const Packet& p : posted)
+        if (p.ov == ov) return p.n == n;
+    return false;
+}
+
+// The game reads Kiln's container (joined before these) where the blobs are in mods' files.
+static void file_reads(HANDLE kiln, HANDLE port) {
+    static const uint8_t ram[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    auto a = std::make_shared<GateFile>("mod: a", 5000, 11);
+    auto b = std::make_shared<GateFile>("mod: b", 70000, 57);
+    auto* snap = new ka::ContentSnap{{{4096, sizeof ram, ram},
+                                      {16384, a->bytes.size(), nullptr, nullptr, a},
+                                      {32768, b->bytes.size(), nullptr, nullptr, b}}};
+    ka::g_content.store(snap);
+    const auto equal = [](const uint8_t* got, const GateFile& f, size_t from, size_t n) {
+        return std::memcmp(got, f.bytes.data() + from, n) == 0;
+    };
+    // the hook the way the game calls it: FALSE with ERROR_IO_PENDING, then one packet on the port
+    const auto pends = [](HANDLE h, uint64_t off, uint8_t* buf, DWORD n, OVERLAPPED* ov) {
+        std::memset(ov, 0, sizeof *ov);
+        ov->Offset = static_cast<DWORD>(off);
+        DWORD got = 77;
+        last_error = 0;
+        return ka::hk_ReadFile(h, buf, n, &got, ov) == FALSE && last_error == ERROR_IO_PENDING && got == 0;
+    };
+    {
+        posted.clear();
+        std::vector<uint8_t> buf(1000, 0xEE);
+        OVERLAPPED ov{};
+        inspect_gate = true;
+        check(pends(kiln, 16384 + 300, buf.data(), 1000, &ov), "file.pends: a read of a blob in a file pends");
+        check(eventually([&] { return completed(&ov, 1000); }) && posted.size() == 1 && posted[0].port == port &&
+                  ov.Internal == 0 && ov.InternalHigh == 1000 && equal(buf.data(), *a, 300, 1000),
+              "file.completed: a worker fills the game's buffer and queues one completion on the queue's port");
+        check(ka::answers().ordinary.finished(ka::g_read_generation, std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+              !gate_busy.exchange(false), "file.log: the worker logs outside the delivery gate");
+        inspect_gate = false;
+        uint8_t small[8];
+        OVERLAPPED sync_ov{};
+        check(read(kiln, 4096, small, sizeof small, &sync_ov) && small[7] == 8, "file.ram: a read of blobs in memory is answered at once, as before");
+        std::vector<uint8_t> wide(16384 + 200 - 4096, 0xEE);
+        OVERLAPPED wide_ov{};
+        check(pends(kiln, 4096, wide.data(), static_cast<DWORD>(wide.size()), &wide_ov) &&
+                  eventually([&] { return completed(&wide_ov, static_cast<DWORD>(wide.size())); }) &&
+                  std::memcmp(wide.data(), ram, 8) == 0 && wide[8] == 0 && equal(wide.data() + 16384 - 4096, *a, 0, 200),
+              "file.mixed: one read over a blob in memory and one in a file gets both, zeros between");
+        std::vector<uint8_t> both(32768 + 20 - 16384);
+        OVERLAPPED both_ov{};
+        check(pends(kiln, 16384, both.data(), static_cast<DWORD>(both.size()), &both_ov) &&
+                  eventually([&] { return completed(&both_ov, static_cast<DWORD>(both.size())); }) &&
+                  ka::answers().ordinary.finished(ka::g_read_generation, std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+                  logged.back().find("mod: b (20 bytes)") != std::string::npos,
+              "file.parts: the second file is also reported, for its own range");
+    }
+    {
+        posted.clear();
+        constexpr int kGameThreads = 8, kEach = 150;
+        std::atomic<int> wrong{0};
+        std::vector<std::thread> game;
+        for (int t = 0; t < kGameThreads; ++t)
+            game.emplace_back([&, t] {
+                std::vector<uint8_t> buf(4096);
+                OVERLAPPED ov{};
+                for (int i = 0; i < kEach; ++i) {
+                    const GateFile& f = (t + i) % 2 ? *a : *b;
+                    const uint64_t at = (t + i) % 2 ? 16384 : 32768;
+                    const size_t from = static_cast<size_t>(t * 131 + i * 17) % (f.bytes.size() - buf.size());
+                    std::memset(&ov, 0, sizeof ov);
+                    ov.Offset = static_cast<DWORD>(at + from);
+                    ka::hk_ReadFile(kiln, buf.data(), static_cast<DWORD>(buf.size()), nullptr, &ov);
+                    if (!eventually([&] { return completed(&ov, static_cast<DWORD>(buf.size())); }) || !equal(buf.data(), f, from, buf.size())) ++wrong;
+                    std::lock_guard lock(posted_mu);  // this OVERLAPPED is used again
+                    std::erase_if(posted, [&](const Packet& p) { return p.ov == &ov; });
+                }
+            });
+        for (auto& g : game) g.join();
+        check(wrong == 0, "file.parallel: " + std::to_string(kGameThreads * kEach) + " reads from " + std::to_string(kGameThreads) +
+                              " threads each got their own bytes and one completion");
+    }
+    {
+        posted.clear();
+        a->shutter(true);
+        std::vector<uint8_t> slow(500), fast(500);
+        OVERLAPPED slow_ov{}, fast_ov{};
+        check(pends(kiln, 16384, slow.data(), 500, &slow_ov) && eventually([&] { return a->waiting.load() > 0; }),
+              "file.slow: the game's thread is back while the drive is still reading");
+        check(pends(kiln, 32768, fast.data(), 500, &fast_ov) && eventually([&] { return completed(&fast_ov, 500); }) &&
+                  !completed(&slow_ov, 500),
+              "file.slow-others: other reads are answered meanwhile");
+        a->shutter(false);
+        check(eventually([&] { return completed(&slow_ov, 500); }) && equal(slow.data(), *a, 0, 500), "file.slow-done: and the slow one ends");
+    }
+    {
+        posted.clear();
+        ka::unreadable.clear();
+        std::vector<uint8_t> buf(600, 0xEE);
+        OVERLAPPED ov{};
+        a->failures_left = 1;
+        check(pends(kiln, 16384 + 111, buf.data(), 600, &ov) && eventually([&] { return completed(&ov, 600); }) &&
+              equal(buf.data(), *a, 111, 600) && posted.size() == 1 && ka::unreadable.empty(),
+              "file.retry: recover the entire range after a partial failure with one completion");
+        posted.clear();
+        const std::vector<uint8_t> whole = a->bytes;
+        a->bytes.resize(100);
+        check(pends(kiln, 16384, buf.data(), 600, &ov) && eventually([&] { return completed(&ov, 600); }) && ov.Internal == 0 &&
+                  std::all_of(buf.begin(), buf.end(), [](uint8_t c) { return c == 0; }),
+              "file.short: a file cut short gives zeros, never a part of the blob, and the read still completes");
+        std::lock_guard lock(ka::unreadable_mu);
+        check(ka::unreadable.size() == 1 && ka::unreadable[0].find("mod: a: it is shorter") == 0, "file.short-said: the file and why are reported");
+        a->bytes = whole;
+    }
+    {
+        posted.clear();
+        std::vector<uint8_t> buf(256, 0xEE);
+        OVERLAPPED ov{};
+        ka::g_close_hook = false;
+        check(!pends(kiln, 16384, buf.data(), 256, &ov) && ov.Internal == 0 && posted.empty(),
+              "file.hook: an unguarded queue cannot submit file reads");
+        ka::g_close_hook = true;
+        const int before = a->waiting.load();
+        a->shutter(true);
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return a->waiting.load() > before; }),
+              "file.hook: a read started while the close hook was installed");
+        ka::g_close_hook = false;
+        a->shutter(false);
+        check(ka::answers().ordinary.finished(ka::g_read_generation.load(), std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+                  buf[0] == 0xEE && ov.Internal == 0x103 && posted.empty(),
+              "file.hook: no delivery after another DLL removes the close hook");
+        check(logged.back().find("close hook changed") != std::string::npos,
+              "file.hook-lost: a pending read without a safe completion leaves a warning");
+        ka::g_close_hook = true;
+        a->throws = true;
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&
+              std::all_of(buf.begin(), buf.end(), [](auto x) { return x == 0; }), "file.exception: still completes");
+        a->throws = false;
+        posted.clear();
+        ka::SoundNote note{true, {}};
+        snap->extents[1].note = &note;
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&
+              equal(buf.data(), *a, 0, 256), "file.note: a failed diagnostic does not lose bytes");
+        check(ka::answers().ordinary.finished(ka::g_read_generation.load(), std::chrono::steady_clock::now() + std::chrono::seconds(2)),
+              "file.note: worker retired");
+        snap->extents[1].note = nullptr;
+    }
+    {
+        // the mod is unloaded (its snapshot replaced and deleted) while a worker reads its file
+        posted.clear();
+        b->shutter(true);
+        std::vector<uint8_t> buf(800);
+        OVERLAPPED ov{};
+        check(pends(kiln, 32768 + 40, buf.data(), 800, &ov) && eventually([&] { return b->waiting.load() > 0; }), "file.unload: reading");
+        const std::vector<uint8_t> expect(b->bytes.begin() + 40, b->bytes.begin() + 840);
+        static const ka::ContentSnap none{};
+        ka::g_content.store(&none);
+        delete snap;
+        std::weak_ptr<GateFile> held = b;
+        a.reset();
+        b.reset();
+        check(eventually([] { return GateFile::open == 1; }), "file.unload-held: the file being read stays open; the others are closed");
+        if (auto live = held.lock()) live->shutter(false);  // the worker may drop its last reference during notify_all
+        check(eventually([&] { return completed(&ov, 800); }) && std::memcmp(buf.data(), expect.data(), 800) == 0 &&
+                  eventually([] { return GateFile::open == 0; }),
+              "file.unload-done: the read gets the bytes, and then the file is closed");
+    }
+    {
+        // Close with one running and one queued on the same handle. The second close must not wait again.
+        using namespace std::chrono_literals;
+        posted.clear();
+        auto c = std::make_shared<GateFile>("mod: c", 900, 3);
+        ka::ContentSnap held_snap{{{16384, c->bytes.size(), nullptr, nullptr, c}}};
+        ka::g_content.store(&held_snap);
+        c->shutter(true);
+        std::vector<uint8_t> buf(900, 0xEE), queued(900, 0xEE);
+        OVERLAPPED ov{}, waiting{};
+        auto& a = ka::answers();
+        a.limit = 200ms;
+        const auto generation = ka::g_read_generation.load();
+        check(pends(kiln, 16384, buf.data(), 900, &ov) && eventually([&] { return c->waiting.load() > 0; }) &&
+              pends(kiln, 16384, queued.data(), 900, &waiting), "file.close: reading and queued");
+        const int closes = closes_done.load();
+        std::thread closing([&] { ka::hk_CloseHandle(port); });
+        check(eventually([&] { return !ka::g_file.load() && !ka::g_port.load(); }) && closes_done.load() == closes,
+              "file.close-waits: retire the pair before waiting for a running read");
+        ka::hk_CloseHandle(kiln);
+        check(closes_done.load() == closes + 1 && c->waiting == 1, "file.timeout: concurrent close does not wait, queued read never starts");
+        closing.join();
+        check(ka::g_read_generation == generation + 1 && closes_done == closes + 2, "file.once: second close only reaches Windows");
+        // Both handles reused, even the same addresses now belong to someone else.
+        next_handles = {kiln};
+        ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        ka::hk_CreateIoCompletionPort(kiln, port, 9, 0);
+        ov.Internal = waiting.Internal = 44;
+        DWORD done = 73;
+        check(ka::serve_read(kiln, generation, buf.data(), 900, &done, &ov) == ka::Answer::Failed && done == 73,
+              "file.stale: a reader delayed before admission cannot enter the new queue");
+        c->shutter(false);
+        check(a.ordinary.finished(generation, std::chrono::steady_clock::now() + 2s) && posted.empty() &&
+              ov.Internal == 44 && waiting.Internal == 44 && buf[0] == 0xEE && queued[0] == 0xEE,
+              "file.late: neither buffer, OVERLAPPED nor port touched after timeout");
+        check(pends(kiln, 16384, buf.data(), 900, &ov) && eventually([&] { return completed(&ov, 900); }) &&
+              buf == c->bytes, "file.reopen: a new request works");
+        ka::hk_CloseHandle(kiln);
+        ka::g_content.store(nullptr);
+    }
+}
+
+static void scheduling() {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    static auto* q = new ka::ReadQueue(true, 150ms);
+    check(q->start(), "queue.start: workers available");
+    std::mutex mu;
+    std::condition_variable cv;
+    bool hold = true;
+    auto delayed = [&] {
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return !hold; });
+    };
+    auto release = [&] {
+        std::lock_guard lock(mu);
+        hold = false;
+        cv.notify_one();
+    };
+    auto accept = [] { return true; };
+    std::atomic<bool> started{false}, rescued{false};
+    std::vector<int> order;
+    q->post(1, 1, 10, [&] { started = true; delayed(); }, accept);
+    check(eventually([&] { return started.load(); }), "queue.sorted: first file started");
+    auto add = [&](int id, uintptr_t file, int offset) { q->post(1, file, offset, [&, id] { order.push_back(id); }, accept); };
+    add(4, 2, 30);
+    add(5, 3, 1);
+    add(3, 2, 20);
+    add(2, 1, 90);
+    add(6, 1, 5);
+    add(1, 1, 20);
+    release();
+    check(q->finished(1, Clock::now() + 3s) && order == std::vector<int>{1,2,3,4,5,6},
+          "queue.sorted: forward then the oldest file, offsets in order");
+    hold = false;
+    check(!q->post(2, 1, 0, [&] { order.clear(); }, [] { return false; }) &&
+          q->post(2, 1, 0, [] { throw 123; }, accept) && q->finished(2, Clock::now() + 2s) && order.size() == 6,
+          "queue.failure: failed admission never runs and a throw retires the running job");
+    hold = true;
+    started = false;
+    q->post(3, 1, 0, [&] { started = true; delayed(); }, accept);
+    check(eventually([&] { return started.load(); }), "queue.stall: hard disk blocked");
+    q->post(3, 2, 0, [&] { rescued = true; }, accept);
+    check(eventually([&] { return rescued.load(); }), "queue.stall: another file progresses despite the hung drive");
+    release();
+    check(q->finished(3, Clock::now() + 2s), "queue.stall: normal service resumes");
+}
+
 int main() {
+    scheduling();
     static const uint8_t blob[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     static const ka::ContentSnap snap{{{4096, sizeof blob, blob}}};
     ka::g_content.store(&snap);
@@ -205,6 +554,19 @@ int main() {
     HANDLE game = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     ka::hk_CreateIoCompletionPort(game, port, 0, 0);
     check(ka::g_file.load() == nullptr && ka::g_port.load() == nullptr, "container.join: a game container that joins is not Kiln's");
+
+    next_handles = {H(0x164B)};
+    HANDLE racing = ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+    ka::g_CreateIoCompletionPort = [](HANDLE, HANDLE p, ULONG_PTR, DWORD) -> HANDLE {
+        check_gate();
+        if (!gate_busy.load()) ka::hk_CloseHandle(p);
+        return p;
+    };
+    ka::hk_CreateIoCompletionPort(racing, H(0x160A), 5, 0);
+    check(!gate_busy.exchange(false) && !ka::g_port.load() && !ka::g_file.load(),
+          "container.join: an import that closes the port cannot publish a dead pair");
+    ka::g_CreateIoCompletionPort = &ka::fake_CreateIoCompletionPort;
+    ka::hk_CloseHandle(racing);
 
     // 4. Kiln's container (#56 after 56 game containers) opens overlapped and joins: from now on it is answered.
     next_handles = {H(0x164C)};
@@ -320,7 +682,7 @@ int main() {
     HANDLE g2 = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     check(g2 == H(0x4200) && real_shares.back() == 1u, "disk.share: a game container still opens sharing reading only");
     real_reads.clear();
-    const auto visits = ka::ReadGuard::visits;
+    const unsigned visits = ka::ReadGuard::visits;
     check(read(disk, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == disk && buf[0] == 0xAB,
           "disk.read: a read of the disk file is the file's own (Kiln never answers it)");
     check(ka::ReadGuard::visits == visits, "disk.read: the file read bypassed the in-memory snapshot");
@@ -413,6 +775,22 @@ int main() {
               "ual.foreign: a DLL that chains to Kiln's hook is never overwritten, and Kiln still sees the open through it");
         ka::hk_CloseHandle(via);
         ka::hk_CloseHandle(kiln2);
+    }
+
+    // 10. blobs in mods' files
+    {
+        ka::g_disk_on.store(false);
+        next_handles = {H(0x6100)};
+        HANDLE port3 = ka::hk_CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0);
+        ka::g_CreateFileW = &ka::fake_CreateFileW;
+        next_handles = {H(0x6000)};
+        HANDLE kiln3 = ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        inspect_gate = true;
+        ka::hk_CreateIoCompletionPort(kiln3, port3, 9, 0);
+        inspect_gate = false;
+        check(!gate_busy.exchange(false), "file.join: neither the next import nor the logger runs under the gate");
+        check(ka::g_file.load() == kiln3, "file.container: joined");
+        file_reads(kiln3, port3);
     }
     return failures ? 1 : 0;
 }

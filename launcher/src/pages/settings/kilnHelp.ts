@@ -34,6 +34,7 @@ export const KILN_HELP: Record<string, string> = {
   "log_level": "settings.kilnFile.help.logLevel",
   "clr": "settings.kilnFile.help.clr",
   "plugins": "settings.kilnFile.help.plugins",
+  "assets.blobs": "settings.kilnFile.help.blobs",
   "native.policy": "settings.kilnFile.help.nativePolicy",
   "developer_debugging": "settings.kilnFile.help.developerDebugging",
   "mods.fault_limit": "settings.kilnFile.help.faultLimit",

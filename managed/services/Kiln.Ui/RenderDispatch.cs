@@ -76,6 +76,9 @@ internal static class RenderDispatch
         UiEngine.Log(LogLevel.Info, $"render: frame events on; camera {(Render.CameraAvailable ? "on" : "off (feature render.camera)")}");
     }
 
+    /// <summary>Tests: toggle _started without spawning the background AcquireFrames timer.</summary>
+    internal static int SetStartedForTests(int value) => Interlocked.Exchange(ref _started, value);
+
     /// <summary>The handlers of RenderFrameEvent itself (a handler of a base class, such as a KilnEvent catch-all, does not
     /// get render frames).</summary>
     internal static EventSubscription[] Handlers()
@@ -110,7 +113,7 @@ internal static class RenderDispatch
     }
 
     /// <summary>Render thread, inside the overlay frame (UiEngine.Frame).</summary>
-    public static void Frame(UiDraw ui, GameScreen screen)
+    public static void Frame(UiDraw ui, GameScreen screen, bool gameHudHidden = false, bool hideOverlay = false)
     {
         if (_started == 0) return;
         var subs = Handlers();
@@ -131,8 +134,10 @@ internal static class RenderDispatch
         ev.MenuOpen = f.MenuOpen != 0;
         ev.Capturing = f.Capturing != 0;
         ev.Camera = new RenderCamera(RenderNative.ReadCamera());
-        // The same sample that determined PlayHudOnly. Keep GameScreen.None when the screen was unknown.
+        // The same sample that determined PlayHudOnly and Hide HUD. Keep GameScreen.None when the screen was unknown.
         ev.ScreenSnapshot = screen;
+        ev.HudHidden = gameHudHidden && screen.State == GameUiState.Play;
+        ev.Draw.Suppressed = hideOverlay;
         Dispatch(ev, subs);
     }
 

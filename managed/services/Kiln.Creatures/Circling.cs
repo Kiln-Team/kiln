@@ -20,7 +20,7 @@ public enum CirclePhase
 {
     /// <summary>No order on the creature.</summary>
     None = 0,
-    /// <summary>Its AI is on the ordered circle.</summary>
+    /// <summary>The AI is following the order. Terrain can still block movement. Check successive positions for progress.</summary>
     Circling = 1,
     /// <summary>It fights (the order doesn't hold fire). The circle counts where its fight uses it
     /// (<see cref="CircleState.FightUsesCircle"/>).</summary>
@@ -36,7 +36,7 @@ public sealed record CircleOrder
     /// <summary>The place to circle. Unused when <see cref="Around"/> is set.</summary>
     public WorldPosition Center { get; init; }
 
-    /// <summary>A living entity to circle (a player, a creature): the centre follows it. None: <see cref="Center"/>.</summary>
+    /// <summary>The centre follows this entity. The AI chooses its combat target separately. None uses <see cref="Center"/>.</summary>
     public EntityId Around { get; init; }
 
     /// <summary>Metres from the centre, 0 or more. Null: the creature's own.</summary>
@@ -171,8 +171,8 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon
     /// and other flyers have in their AI. It keeps its AI, its animations and, unless
     /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. A flyer on the ground takes
-    /// off first. The newest order on a creature wins, and the mod whose order it replaced reads it from
-    /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
+    /// off first. The newest circle wins. The previous mod can check
+    /// <see cref="CircleState.Mine"/>. A circle also replaces this mod's move. Another mod's move blocks it. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
     /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
     /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
     /// world, tick thread. Since 0.2.0-dev.33.42.</summary>
@@ -193,6 +193,9 @@ public readonly unsafe partial struct CreatureRef
             return new CircleResult(false, "the mod has unloaded");  // a late call: nothing
         var t = CircleNative.Require("CreatureRef.Circle");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.Circle");
+        if (MovingGame.Moves.Changing(Entity)) return new CircleResult(false, "its waypoint is changing");
+        var move = MovingGame.Moves.Of(Entity);
+        if (move is not null && move.Owner != o) return new CircleResult(false, "another mod is moving it");
         var n = new CircleNative.Order
         {
             Size = (uint)sizeof(CircleNative.Order),
@@ -211,6 +214,7 @@ public readonly unsafe partial struct CreatureRef
         var why = reason.ToString();
         if (rc == CreaturesNative.Unavailable) return new CircleResult(false, why.Length > 0 ? why : "it cannot circle");
         Creatures.Check(rc, why.Length > 0 ? $"entity {Entity}: circle: {why}" : $"entity {Entity}: circle");
+        if (move is not null) MovingGame.Moves.Cancel(move);
         Creatures.Changed(Entity, "Circle");
         return new CircleResult(true, null);
     }

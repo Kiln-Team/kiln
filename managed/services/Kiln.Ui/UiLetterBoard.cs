@@ -194,10 +194,19 @@ public sealed class UiLetterBoard
         bool typed = false, deleted = false, toggled = false;
         var frame = ui.FrameNumber;
         IsOpen = true;
-        _liveFrame = frame;
-        Volatile.Write(ref _live, this);
-        Volatile.Write(ref _liveTick, Math.Max(1, Environment.TickCount64));
-        UiWidgets.Note(frame, WidgetsNative.Active);  // the Kiln menu's Back waits while the board is up (UiWidgets.HeldBack)
+        if (ui.HiddenFrame)
+        {
+            // Keep measuring the board without reserving Back or replaying a queued Escape on its return.
+            if (ReferenceEquals(_live, this)) Volatile.Write(ref _liveTick, 0);
+            Interlocked.CompareExchange(ref _escapeFor, null, this);
+        }
+        else
+        {
+            _liveFrame = frame;
+            Volatile.Write(ref _live, this);
+            Volatile.Write(ref _liveTick, Math.Max(1, Environment.TickCount64));
+            UiWidgets.Note(frame, WidgetsNative.Active);
+        }
         using var scope = ui.Id("kiln.letterboard");
 
         // the text: a keyboard types straight into it, and Enter there submits
@@ -217,7 +226,7 @@ public sealed class UiLetterBoard
         for (var i = 0; i < Keys.Length; i++)
         {
             if (i % Columns != 0) ui.SameLine(0, gap);
-            if (_focusFirst && i == 0)
+            if (_focusFirst && i == 0 && !ui.HiddenFrame)
             {
                 ui.FocusKeyboardHere();
                 _focusFirst = false;
@@ -240,6 +249,8 @@ public sealed class UiLetterBoard
         if (ui.Button(KilnText.T("letterboard.clear") + "##kiln.letterboard.clear") && Clear()) deleted = true;
         ui.SameLine(0, gap);
         if (ui.Button((submitLabel ?? "") + "##kiln.letterboard.submit")) submitted = true;
+
+        if (ui.HiddenFrame) return UiLetterBoardResult.None;
 
         // the controller's shortcuts, taken from ImGui's own navigation while the board is drawn
         if (ui.KeyPressed(UiKey.GamepadX, repeat: true, claim: true) && Backspace()) deleted = true;

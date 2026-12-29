@@ -21,6 +21,16 @@ public sealed class RulesNetTests
         return p;
     }
 
+    // A declaration alone is not enough. A client can use these ids once it has the whole server table.
+    internal static void DeliverTable(NetPeer peer)
+    {
+        var parts = typeof(NetPeer).GetField("Parts", InstancePrivate)!.GetValue(peer)!;
+        var channels = Engine.GetMethod("ChannelTable", StaticPrivate)!.Invoke(null, null);
+        var delivered = Engine.GetMethod("TableOf", StaticPrivate)!.Invoke(null, [channels]);
+        parts.GetType().GetField("Delivered")!.SetValue(parts, delivered);
+        Remap("RemapServerChannels", peer);
+    }
+
     private static void Remap(string method, NetPeer peer) => Engine.GetMethod(method, StaticPrivate)!.Invoke(null, [peer]);
 
     [Fact]
@@ -72,6 +82,8 @@ public sealed class RulesNetTests
 
         declared[ChannelName] = RulesNet.ChannelVersion;
         Remap("RemapServerChannels", peer);
+        Assert.False(peer.HasChannel(ChannelName));
+        DeliverTable(peer);
         Assert.True(peer.HasChannel(ChannelName));
 
         declared[ChannelName] = legacy;

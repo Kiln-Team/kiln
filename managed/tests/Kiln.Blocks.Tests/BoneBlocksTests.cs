@@ -133,11 +133,14 @@ public sealed class BoneBlocksTests : IDisposable
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(4), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(6), 102);
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(8), (ushort)bones.Length);
+        file[12] = 1;  // nonzero skeleton GUID
         BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(44), BoneCatalog.Number(full));
         var at = 0;
         for (var i = 0; i < bones.Length; i++)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(48 + i * 48 + 2), (ushort)(bones[i].Swings ? 1 : 0));
+            foreach (var offset in new[] { 16, 32, 36, 40 }) // identity rotation and scale
+                BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(48 + i * 48 + offset), 1);
             BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(48 + i * 48 + 44), (uint)(start + at));
             names[i].CopyTo(file, start + at);
             at += names[i].Length;
@@ -206,6 +209,30 @@ public sealed class BoneBlocksTests : IDisposable
         Add("none", Frill(swing: false));
         Assert.Empty(CharacterBones.Sets.Single(s => s.Name == "bone-tests:none").Lines);
         Assert.Equal("swing[0].wind", Assert.Throws<BlockError>(() => Compiler.Lower(_mod, "back", Frill() with { Swing = [Line("frill_2", "frill_3") with { Wind = -1 }] })).Field);
+    }
+
+    [Fact]
+    public void A_set_checks_and_warns_on_the_new_swing_fields()
+    {
+        Gltf("frill.gltf");
+        var parsed = BlockJson.Parse<BoneSetBlock>("""
+            { "model": "frill.gltf", "swing": [ { "rootJoint": "frill_1", "tipJoint": "frill_3",
+              "bendStiffnessTipScale": 0.5, "angleLimits": [90, 180], "inertia": 0.25, "inertiaVertical": 0.02,
+              "angularInertia": 0.3, "centrifugalInertia": 0.2, "friction": 0.2, "restCurvatureScale": 0.3,
+              "stretchLimit": 1.1, "compressionLimit": 0.9 } ] }
+            """);
+        Add("hair", parsed);
+        Assert.Empty(_mod.Warnings);
+
+        var bothErr = Refused(Frill() with { Swing = [Line("frill_2", "frill_3") with { AngleLimit = 90, AngleLimits = [90, 180] }] }, "swing[0].angleLimits");
+        Assert.Contains("angleLimit", bothErr, StringComparison.Ordinal);
+        Assert.Contains("angleLimits", bothErr, StringComparison.Ordinal);
+        Refused(Frill() with { Swing = [Line("frill_2", "frill_3") with { AngularInertia = 1.2 }] }, "swing[0].angularInertia");
+        Refused(Frill() with { Swing = [Line("frill_2", "frill_3") with { StretchLimit = 0.9 }] }, "swing[0].stretchLimit");
+
+        var (_, warned, _) = Compiler.Lower(_mod, "loose", Frill() with { Swing = [Line("frill_2", "frill_3") with { InertiaVertical = 0.8 }] });
+        warned.RunAfterCommitForTests();
+        Assert.Contains(_mod.Warnings, w => w.Contains("swing[0].inertiaVertical", StringComparison.Ordinal) && w.Contains("[0, 0.5]", StringComparison.Ordinal));
     }
 
     [Fact]

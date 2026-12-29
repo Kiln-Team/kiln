@@ -647,7 +647,7 @@ mod imp {
     use super::*;
 
     fn zip_err(zip: &Path) -> impl Fn(zip::result::ZipError) -> Error + '_ {
-        move |e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display()))
+        move |e| Error::new(ErrorCode::Parse, format!("{}: {}", zip.display(), crate::util::zip_says(&e)))
     }
 
     /// [`zip_err`] while a zip is written: the system's error keeps its kind.

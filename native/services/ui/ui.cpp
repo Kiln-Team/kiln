@@ -33,6 +33,7 @@
 #include "work_time.h"
 #include "overlay_text.h"
 #include "hud_panels.h"
+#include "hidden_frame.h"
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
@@ -784,6 +785,23 @@ KilnResult KILN_CALL t_claim_back() {
     g_back.claim(now_ms());
     return KILN_OK;
 }
+// Private Kiln.Ui handshake. Keep the v1 prefix for older managed hosts.
+struct HudHost {
+    panels::Host base;
+    void(KILN_CALL* hidden_frame)(bool);
+};
+void KILN_CALL t_hidden_frame(bool begin) {
+    if (!in_frame()) return;
+    if (begin) {
+        hidden_frame::begin();
+        widgets_window_begun();
+    } else {
+        widgets_window_ending();
+        hidden_frame::end();
+    }
+}
+constexpr HudHost kHudHost{{{sizeof(HudHost), 1}, &panels::attach}, &t_hidden_frame};
+bool KILN_CALL t_hud_hidden() { return game_hud_hidden(); }
 KilnHandle KILN_CALL t_font_load(KilnOwner o, const void* data, size_t len) {
     if (!overlay_drawing_on()) return 0;
     return font_load(o, data, len);
@@ -880,9 +898,9 @@ static_assert(offsetof(KilnUiApi, draw_scope_begin) == 1112 && offsetof(KilnUiAp
               "kiln.ui appends draw_scope_begin and draw_scope_end after chat_lines (0.2.0-dev.32.17; UiNativeDrawScope.Table)");
 static_assert(offsetof(KilnUiApi, is_window_hovered) == 1128,
               "kiln.ui appends is_window_hovered after draw_scope_end (0.2.0-dev.32.28; UiNative.TableWindowHover)");
-static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144,
-              "kiln.ui appends mod_keys_blocked after is_window_hovered, then table_sort_specs (sortable tables; "
-              "UiNative.TableSort)");
+static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, hud_hidden) == 1144 &&
+                  offsetof(KilnUiApi, table_sort_specs) == 1152,
+              "kiln.ui appends mod_keys_blocked after is_window_hovered then hud_hidden (0.2.0-dev.33.43), then table_sort_specs (1.0)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
@@ -916,8 +934,8 @@ static_assert(sizeof(KilnUiMenuPage) == 104 && offsetof(KilnUiMenuPage, ui_frame
               "KilnUiMenuPage layout (UiNative.MenuPage)");
 static_assert(sizeof(KilnUiCursor) == 60 && sizeof(KilnUiItem) == 28, "KilnUiCursor / KilnUiItem layout (UiNative.Cursor / Item)");
 static_assert(sizeof(KilnUiWheel) == 40 && offsetof(KilnUiWheel, hold_key) == 36, "KilnUiWheel layout");
-static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1152 && offsetof(KilnUiApi, wheel_rings_shown) == 1160 &&
-                  offsetof(KilnUiApi, text_strike) == 1168 && offsetof(KilnUiApi, outer_window_rect) == 1176 && sizeof(KilnUiApi) == 1184,
+static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1160 && offsetof(KilnUiApi, wheel_rings_shown) == 1168 &&
+                  offsetof(KilnUiApi, text_strike) == 1176 && offsetof(KilnUiApi, outer_window_rect) == 1184 && sizeof(KilnUiApi) == 1192,
               "kiln.ui appends wheel_open_tree, wheel_rings_shown, text_strike and outer_window_rect after table_sort_specs (1.0; UiNative.TableOuterRect)");
 static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 48 &&
                   offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, item_size) == 36 &&
@@ -977,6 +995,7 @@ const KilnUiApi kTable = {
     &t_draw_scope_begin, &t_draw_scope_end,  // Dear ImGui errors name the mod and end what it left open (0.2.0-dev.32.17)
     &t_is_window_hovered,  // the scroll rail's press counts only in the hovered window (0.2.0-dev.32.28)
     &mod_keys_blocked,  // native mod shortcuts during chat, the Kiln menu and the wheel
+    &t_hud_hidden,      // the game's Esc-menu "Hide HUD" toggle (0.2.0-dev.33.43)
     &t_table_sort_specs,  // a sortable table's current sort (ImGui's TableGetSortSpecs)
     &t_wheel_open_tree,   // a wheel whose entries have entries of their own (1.0)
     &t_wheel_rings_shown, // the player's switch for a wheel's outer rings (1.0)
@@ -1231,9 +1250,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.
-    if (result == KILN_OK && owner_cleanup && overlay_draws() &&
+    // The private layout scope also serves Ui.Frame without any registered panels.
+    // Only expose the public panel service when owner retirement is available.
+    if (result == KILN_OK && overlay_draws() &&
         api->register_service(owner, KilnStr{"kiln.internal.ui.hudpanels", sizeof("kiln.internal.ui.hudpanels") - 1},
-                              &panels::host) == KILN_OK)
+                              &kHudHost) == KILN_OK && owner_cleanup)
         api->register_service(owner, KilnStr{KILN_UI_HUDPANELS_SERVICE, sizeof(KILN_UI_HUDPANELS_SERVICE) - 1}, &panels::api);
     if (!overlay_drawing_on()) report_drawing_off(g_overlay_reason);
     return result;

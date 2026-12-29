@@ -1813,6 +1813,19 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
     archives(dirs, &built, progress)
 }
 
+/// Raises `ix.kiln` to `>=0.2.0-dev.33.43` when any stored archive exceeds 33.42's 512 MiB per-archive cap or all
+/// stored files plus overrides exceed 33.42's 2 GiB pack cap (leaving an already-raised floor untouched).
+fn apply_archive_kiln(ix: &mut PackIndex, total: u64) {
+    // Only the basic floor written by pack::build can need raising. Preserve every stricter requirement.
+    if ix.kiln.as_deref().and_then(|r| r.strip_prefix(">=")) != Some(pack::SMALL_PACK_KILN) { return; }
+    let oversized = ix.mods.iter().filter_map(|m| m.file.as_ref())
+        .chain(ix.layer.iter().filter_map(|l| l.file.as_ref()))
+        .any(|f| f.size > pack::OLD_MAX_FILE);
+    if oversized || total > pack::OLD_MAX_PACK {
+        ix.kiln = Some(format!(">={}", pack::LARGE_PACK_KILN));
+    }
+}
+
 /// The archives Crucible stores for a built pack (one per mod, the layer, each override), cached by sha256, and the
 /// upload index naming them.
 pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut dyn Progress) -> Result<ShareFiles> {
@@ -1867,6 +1880,7 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             total += bytes.len() as u64;
             paths.insert(format!("blob:{}", o.sha256), dest);
         }
+        apply_archive_kiln(&mut ix, total);
         if total > crate::mod_size::SITE_UPLOAD {
             return Err(over_limit("pack", total, crate::mod_size::SITE_UPLOAD));
         }

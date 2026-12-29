@@ -21,7 +21,7 @@ public sealed class SignMod : Mod
         Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
         Placement = new PlacementBlock { On = Surface.Wall },
         Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
-        Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
+        TextPlaces = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
         OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
     });
 }
@@ -37,7 +37,7 @@ The same without code, `blocks/sign.json`:
       "visual": { "like": "Prop_Decoration_T4_Banner_Wall" },
       "placement": { "on": "wall" },
       "recipe": { "needs": { "Material_T1_Twigs": 4 } },
-      "texts": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
+      "textPlaces": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
       "onInteract": { "prompt": "Write", "write": "text" }
     } } }
 ```
@@ -45,8 +45,11 @@ The same without code, `blocks/sign.json`:
 For a wooden sign, replace `Like` with `Model = "models/sign.glb"`, cook the model and adjust the rectangle to its face.
 Kiln finds the file in JSON. For C# add a model step in `assets/cook.json`. Each player needs the cooked model.
 
-Props, stations, containers, doors, beds and seats can all have texts. `Write` replaces the usual E action unless you supply
+Props, stations, containers, doors, beds and seats can all have text places. `Write` replaces the usual E action unless you supply
 `Plays`. Checks and effects still run. To keep E for a door or chest, omit `Write` and call `PlacedTexts.Ask` from a command or tool.
+
+`Texts` on the same blocks is something else: the item's name and description
+[in other languages](blocks.md#texts-in-other-languages).
 
 ## The text place
 
@@ -82,7 +85,7 @@ TextPlace[] sides =
     new TextPlace { Name = "front", At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f, Lines = 2 },
     new TextPlace { Name = "back", At = new Vector3(0, 0.3f, -0.04f), Width = 0.8f, Height = 0.35f, Lines = 2, Facing = new Vector3(0, 0, -1) },
 ];
-// Texts = sides, in the PropBlock
+// TextPlaces = sides, in the PropBlock
 ```
 
 **Dark or light paint?** Without a `Color` Kiln picks the one that can be read on `SurfaceBrightness`, so give a dark board its

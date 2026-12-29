@@ -82,7 +82,8 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   adds `<NoWarn>$(NoWarn);KILNX001</NoWarn>`, outside the additive-API promise) is active in 1.0.0. Every other id is
   retired and never reused: `KILNX002` (SteamGuard, `NativeTaming.PlaceBait`, map pins and marker rules), `KILNX031`
   (registries), `KILNX032` (the Gate), `KILNX033` (game-look UI), `KILNX034` (spell preview numbers), `KILNX037`
-  (character looks, body and editor) and `KILNX038` (flying on a creature and follow camera) are normal API since 1.0.0;
+  (character looks, body and editor), `KILNX038` (flying on a creature and follow camera) and `KILNX039`
+  (planned creature legs) are normal API since 1.0.0.
   `KILNX035` and `KILNX036` retired in 0.2.64 (33.8), `KILNX003` in 0.2.16 (dev.30.7), and `KILNX028` in dev.29.
   Existing `NoWarn` entries for retired ids are harmless and can go.
 

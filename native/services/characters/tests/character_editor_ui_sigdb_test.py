@@ -5,14 +5,15 @@
     python3 -I native/services/characters/tests/character_editor_ui_sigdb_test.py [--client <exe> ...]
 
 Offline (always): verifies fragment parsing, feature qualification builds, constant agreements, and pin coverage.
-With archived client exes (default: /mnt/Dongus/kiln-wave/sfi/out/binaries; never launched, read-only): verifies every
+With archived client exes (KILN_GAME_EXES or --client, read-only): verifies every
 symbol resolves uniquely at its pinned RVA on clients 27054636..27410447 (and features are off on 26430625), checks
-Capstone instruction boundaries at both mid-hook taps (preview/HairGradientTap and ui/CustomizationTabBarIconTap), and
+instruction boundaries and layout constants around the mid-hook taps, and
 verifies byte mutations disable ui.character_editor.native and ui.character_editor.preview. For ui.character_editor.open:
 the barber's dialogue picks the screen Kiln asks for, the HUD menu draws the barber page for that screen only, and Kiln's
 place in the UI frame lies where the UiApp pointer is set.
 """
 import argparse
+import os
 import copy
 import hashlib
 import json
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 
 FRAGMENT = "character-editor-ui.json"
-BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
+BIN = Path(os.environ.get("KILN_GAME_EXES") or Path.home() / "kiln-runner/game-exes/sfi-binaries")
 SHA = {
     26430625: "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
     27054636: "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
@@ -38,6 +39,7 @@ SHA = {
 }
 NEW_CLIENTS = [27054636, 27063612, 27093864, 27234833, 27410447]
 FEATURES = {
+    "ui.character_editor.controller": NEW_CLIENTS,
     "ui.character_editor.native": NEW_CLIENTS,
     "ui.character_editor.preview": NEW_CLIENTS,
     "ui.character_editor.open": NEW_CLIENTS,
@@ -46,6 +48,12 @@ FEATURES = {
 
 PINNED = {
     26430625: {
+        "ui/ScrollNavigation": 0xa498b0,
+        "ui/RegisterNavigationNode": 0xa41fb0,
+        "ui/FrameFocused": 0xa4d2d0,
+        "ui/FrameMousePos": 0x11b2f70,
+        "ui/FrameHovered": 0xa4dca0,
+        "ui/DrawNine": 0xa487e0,
         "ui/GridLayout": 0xa3cc80,
         "ui/FillRect": 0xa47740,
         "ui/DrawImage": 0xa475b0,
@@ -54,6 +62,13 @@ PINNED = {
         "preview/HairGradientTap": 0x244d14,
     },
     27054636: {
+        "ui/ScrollNavigation": 0xa4ff70,
+        "ui/RegisterNavigationNode": 0xa48600,
+        "ui/FrameFocused": 0xa53990,
+        "ui/FrameAction": 0xdbfb60,
+        "ui/FrameMousePos": 0x11e1910,
+        "ui/FrameHovered": 0xa54360,
+        "ui/DrawNine": 0xa4eea0,
         "ui/GridLayout": 0xa432d0,
         "ui/FillRect": 0xa4de00,
         "ui/DrawImage": 0xa4dc70,
@@ -64,11 +79,20 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e77a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926f9,
+        "ui/CustomizationTabBarSizeTap": 0xb92649,
+        "ui/CustomizationTabBarHeadingTap": 0xb92a06,
         "ui/CustomizationTilePictureTap": 0xb91dfd,
         "ui/CustomizationTileEndTap": 0xb92177,
         "ui/BarberChangedTap": 0xbfb2df,
     },
     27063612: {
+        "ui/ScrollNavigation": 0xa4fee0,
+        "ui/RegisterNavigationNode": 0xa48570,
+        "ui/FrameFocused": 0xa53900,
+        "ui/FrameAction": 0xdbfa50,
+        "ui/FrameMousePos": 0x11e23f0,
+        "ui/FrameHovered": 0xa542d0,
+        "ui/DrawNine": 0xa4ee10,
         "ui/GridLayout": 0xa43240,
         "ui/FillRect": 0xa4dd70,
         "ui/DrawImage": 0xa4dbe0,
@@ -79,11 +103,20 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e72a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926a9,
+        "ui/CustomizationTabBarSizeTap": 0xb925f9,
+        "ui/CustomizationTabBarHeadingTap": 0xb929b6,
         "ui/CustomizationTilePictureTap": 0xb91dad,
         "ui/CustomizationTileEndTap": 0xb92127,
         "ui/BarberChangedTap": 0xbfb27f,
     },
     27093864: {
+        "ui/ScrollNavigation": 0xa50430,
+        "ui/RegisterNavigationNode": 0xa48ac0,
+        "ui/FrameFocused": 0xa53e50,
+        "ui/FrameAction": 0xdc00e0,
+        "ui/FrameMousePos": 0x11e1970,
+        "ui/FrameHovered": 0xa54820,
+        "ui/DrawNine": 0xa4f360,
         "ui/GridLayout": 0xa43790,
         "ui/FillRect": 0xa4e2c0,
         "ui/DrawImage": 0xa4e130,
@@ -94,11 +127,20 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e83a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92c09,
+        "ui/CustomizationTabBarSizeTap": 0xb92b59,
+        "ui/CustomizationTabBarHeadingTap": 0xb92f16,
         "ui/CustomizationTilePictureTap": 0xb9230d,
         "ui/CustomizationTileEndTap": 0xb92687,
         "ui/BarberChangedTap": 0xbfb7ef,
     },
     27234833: {
+        "ui/ScrollNavigation": 0xa506a0,
+        "ui/RegisterNavigationNode": 0xa48d30,
+        "ui/FrameFocused": 0xa540c0,
+        "ui/FrameAction": 0xdc0360,
+        "ui/FrameMousePos": 0x11e1ea0,
+        "ui/FrameHovered": 0xa54a90,
+        "ui/DrawNine": 0xa4f5d0,
         "ui/GridLayout": 0xa43a00,
         "ui/FillRect": 0xa4e530,
         "ui/DrawImage": 0xa4e3a0,
@@ -109,11 +151,20 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef0a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92e79,
+        "ui/CustomizationTabBarSizeTap": 0xb92dc9,
+        "ui/CustomizationTabBarHeadingTap": 0xb93186,
         "ui/CustomizationTilePictureTap": 0xb9257d,
         "ui/CustomizationTileEndTap": 0xb928f7,
         "ui/BarberChangedTap": 0xbfba6f,
     },
     27410447: {
+        "ui/ScrollNavigation": 0xa50770,
+        "ui/RegisterNavigationNode": 0xa48e00,
+        "ui/FrameFocused": 0xa54190,
+        "ui/FrameAction": 0xdc0430,
+        "ui/FrameMousePos": 0x11e20f0,
+        "ui/FrameHovered": 0xa54b60,
+        "ui/DrawNine": 0xa4f6a0,
         "ui/GridLayout": 0xa43ad0,
         "ui/FillRect": 0xa4e600,
         "ui/DrawImage": 0xa4e470,
@@ -124,6 +175,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef7a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92f49,
+        "ui/CustomizationTabBarSizeTap": 0xb92e99,
+        "ui/CustomizationTabBarHeadingTap": 0xb93256,
         "ui/CustomizationTilePictureTap": 0xb9264d,
         "ui/CustomizationTileEndTap": 0xb929c7,
         "ui/BarberChangedTap": 0xbfbb3f,
@@ -131,6 +184,14 @@ PINNED = {
 }
 
 EXPECTED_CONSTS = {
+    "ui/customization_page.navigation_open": 0x84,
+    "ui/customization_page.hint_count": 0x500,
+    "ui/customization_page.hint_stride": 0x50,
+    "ui/customization_page.next_tag": 0x2980,
+    "ui/customization_page.hint_override": 0x38,
+    "ui/customization_page.clock": 0x10,
+    "ui/customization_page.time": 0x8,
+    "ui/customization_page.heading_mode": 0xe8,
     "save/char_record.name": 0x10,
     "save/char_record.guid": 0x130,
     "save/char_record.setup": 0x168,
@@ -151,6 +212,13 @@ EXPECTED_CONSTS = {
 }
 
 PROBES = {
+    "@ui/ScrollNavigation.copy",
+    "@ui/ScrollNavigation.spatial",
+    "@ui/ScrollNavigation.end",
+    "@ui/CustomizationPage.next",
+    "@ui/CustomizationPage.nextLabel",
+    "@ui/CustomizationOptionGrid.clock",
+    "@ui/CustomizationTabBar.headingMode",
     "@save/BeginNewCharacter.resolve",
     "@save/CharacterRecord.fields",
     "@ui/CharSelPreviews.slot",
@@ -271,6 +339,174 @@ def exe_cases(build, path):
                     self.assertEqual(c["value"], cval, cname)
             print(f"RESOLVED client {build}: native={self.features.get('ui.character_editor.native')} "
                   f"preview={self.features.get('ui.character_editor.preview')}", flush=True)
+
+        def test_optional_drawing_and_pointer(self):
+            # All three are useful without the other two. None is required to open or interact with a tab.
+            pins = PINNED[build]
+            nine = pins["ui/DrawNine"]
+            self.assertEqual(self.image.img[nine + 0x31:nine + 0x3a], bytes.fromhex("4c8b442460 4c8d4b10"))
+            pointer = pins["ui/FrameMousePos"]
+            self.assertEqual(self.image.img[pointer + 49:pointer + 59], bytes.fromhex("f30f1102 f30f114a04 c3"))
+            edits = [(nine + 0x39, b"\x14"), (pointer, b"\x90"), (pins["ui/FrameHovered"], b"\x90")]
+            syms, _, features = self.Resolver(changed(self.image, edits), self.doc).run()
+            for name in ("ui/DrawNine", "ui/FrameMousePos", "ui/FrameHovered"):
+                self.assertFalse(syms.get(name, {}).get("ok"), name)
+            self.assertEqual(bool(features.get("ui.character_editor.native")), build in NEW_CLIENTS)
+
+        def test_scroll_navigation(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no creator grid or frame action")
+            raw = self.image.img
+
+            def rva(name):
+                if name.startswith("@"):
+                    pattern = self.doc["symbols"][name]["find"][0]["pattern"]
+                    for key in EXPECTED_CONSTS:
+                        pattern = pattern.replace("{" + key + ":d32}", "?? ?? ?? ??").replace("{" + key + ":d8}", "??")
+                    at, = self.image.find(pattern)
+                    return at
+                return self.symbols[name]["rva"]
+
+            def target(disp):
+                return disp + 4 + struct.unpack_from("<i", raw, disp)[0]
+
+            def code(at, pattern):
+                expected = bytes.fromhex(pattern)
+                self.assertEqual(raw[at:at+len(expected)], expected, hex(at))
+
+            # The stock grid starts navigation after ScrollLayoutBegin. It registers the node, not
+            # the frame, before checking the rectangle against the viewport. The shoulder bar does too.
+            grid = rva("ui/CustomizationOptionGrid")
+            nav = rva("ui/ScrollNavigation")
+            add = rva("ui/RegisterNavigationNode")
+            code(rva("ui/ScrollGamepadActive"), "48 8b 41 10 0f b6 40 01 c3")
+            # Default useNavigation is off. Do not stack a second navigator on an automatic one.
+            code(rva("ui/ScrollParamsInit") + 0xb5, "c7 43 2a 00 01 00 01")
+            code(grid + 0x178, "66 c7 85 a8 00 00 00 01 01")
+            code(grid + 0x187, "c6 85 b4 00 00 00 1b 66 c7 85 c8 00 00 00 01 00")
+            code(grid + 0x2d7, "c7 85 b0 00 00 00 02 00 00 00 0f 10 48 10 c7 85 ac 00 00 00 01 00 00 00")
+            code(grid + 0x2f2, "c6 85 b5 00 00 00 01")
+            self.assertEqual(target(grid + 0x95b), rva("ui/ScrollLayoutBegin"))
+            self.assertEqual(target(grid + 0x9a6), nav)
+            self.assertEqual(target(nav + 17) + 0x27, rva("@ui/ScrollNavigation.copy"))
+            code(grid + 0xb13, "48 8b 54 24 48 48 8b 0d")
+            self.assertEqual(target(grid + 0xb1b), rva("ui/UiApp"))
+            self.assertEqual(target(grid + 0xb20), add)
+            self.assertEqual(target(grid + 0xb2a), rva("ui/UiNodeRect"))
+            self.assertEqual(target(rva("ui/CustomizationTabBar") + 0x43a), add)
+            code(target(add + 9) + 0x5e, "48 8b 4b 08 48 8b 03 48 89 3c c8 48 ff 43 08")
+            self.assertEqual(target(grid + 0xfc1), rva("ui/FrameFocused"))
+            self.assertEqual(target(grid + 0xfd9), rva("@ui/CustomizationOptionGrid.clock"))
+            code(grid + 0xfdd, "ba 00 8c 86 47")  # 1.2 s
+
+            # A single scope over mixed-width rows. Type 6 shares the grid's direction handlers
+            # for buttons and stick, then searches by rectangle. Scroll end receives that rectangle.
+            finish = target(rva("@ui/ScrollNavigation.end") + 28)
+            code(finish + 0x350, "48 8b 8b 88 00 00 00 48 8b 0c f9 e8")
+            self.assertEqual(target(finish + 0x35c), rva("ui/UiNodeRect"))
+            move = target(finish + 0x2ae)
+            code(move + 0x4c6, "45 8b 55 24")  # navigator kind
+            self.assertEqual(move + 0x57c, rva("@ui/ScrollNavigation.spatial"))
+            directions = target(move + 0x381)
+            for at in (directions + 0x6d4, directions + 0xa04):
+                handlers = struct.unpack_from("<7I", raw, at)
+                self.assertEqual(handlers[4], handlers[6])
+                self.assertNotEqual(handlers[4], handlers[3])
+            code(move + 0x5c1, "4d 2b 7d 40")  # last group excluded from the left/right rectangle search
+            code(move + 0x16c7, "49 f7 75 40")  # nonzero group width
+
+            # Action 0 on the page increments current_tab. The frame helper uses the same dispatcher,
+            # passing its third argument through to the event-consumption bit.
+            action = rva("ui/FrameAction")
+            code(action + 0xac, "44 88 75 bf 41 b8 10 00 00 00 40 88 75 c0")
+            dispatch = target(action + 0xc6)
+            code(dispatch + 0x33f, "41 80 7f 17 00 74 04 66 83 cb 02")
+            # The game's Proportions selector binds actions 6/7 with repeat, plus optional accept.
+            selector = target(grid + 0x908)
+            code(selector + 0x206, "66 c7 44 24 40 06 01")
+            code(selector + 0x2b6, "66 c7 44 24 40 07 01")
+            for at in (0x224, 0x2dc):
+                code(selector + at, "c6 44 24 58 01")
+            for at in (0x324, 0x35b, 0x460):
+                self.assertEqual(target(selector + at), dispatch)
+            next_hint = rva("@ui/CustomizationPage.next")
+            self.assertEqual(target(next_hint - 4), grid)
+            self.assertEqual(target(next_hint + 0x100), dispatch)
+            code(next_hint + 0x11a, "48 ff 87 c0 00 00 00")
+            _, _, feats = self.Resolver(changed(self.image, [(action, b"\x90")]), self.doc).run()
+            self.assertFalse(feats["ui.character_editor.controller"])
+            self.assertTrue(feats["ui.character_editor.native"])
+            self.assertTrue(feats["ui.character_editor.presets"])
+
+        def test_tab_navigation(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no custom tab bar")
+            raw = self.image.img
+            page = self.symbols["ui/CustomizationPage"]["rva"]
+
+            def code(offset, pattern):
+                expected = bytes.fromhex(pattern)
+                self.assertEqual(raw[page+offset:page+offset+len(expected)], expected)
+
+            def calls(offset, symbol):
+                code(offset, "e8")
+                target = page + offset + 5 + struct.unpack_from("<i", raw, page+offset+1)[0]
+                self.assertEqual(target, self.symbols[symbol]["rva"])
+
+            # The first preset and reset finish before the bar. The page reads the
+            # restored record, tests Name, then calls the grid on all other pages.
+            calls(0x9d, "ui/BuildCustomizationTabs")
+            code(0x1a9, "48 89 b7 c0 00 00 00")
+            code(0x318, "41 b7 01 80 bd d0 ee 00 00 00 74 40")
+            code(0x35d, "c6 87 b9 00 00 00 01")
+            calls(0x3b3, "ui/CustomizationTabBar")
+            code(0x3d8, "4c 8b af c0 00 00 00 49 83 fd 09 0f 84 c9 01 00 00")
+            calls(0x400, "ui/CustomizationOptionGrid")
+            # Only the affirmative Next branch increments current_tab and sets
+            # grid_resync. Name signals completion to its caller instead.
+            code(0x509, "84 c0 74 44")
+            code(0x51f, "48 ff 87 c0 00 00 00")
+            code(0x532, "c6 87 b9 00 00 00 01")
+            code(0xa4b, "c6 06 01")
+            code(0xb27, "41 0f 11 28 66 0f 7e d8 f2 41 0f 11 60 10")
+            calls(0xfe2, "ui/CommitSelections")
+
+        def test_bar_layout(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no custom tab bar")
+            raw = self.image.img
+            size = PINNED[build]["ui/CustomizationTabBarSizeTap"]
+            heading = PINNED[build]["ui/CustomizationTabBarHeadingTap"]
+
+            def target(disp):
+                return disp + 4 + struct.unpack_from("<i", raw, disp)[0]
+
+            # Both record arrays contain Name (9). Only the creator shows that button.
+            page = self.symbols["ui/CustomizationPage"]["rva"]
+            tabs = self.symbols["ui/BuildCustomizationTabs"]["rva"]
+            self.assertIn(bytes.fromhex("c6 85 08 39 00 00 09 c6 85 50 47 00 00 01 e8"), raw[tabs:tabs+0xb00])
+            call = raw.index(bytes.fromhex("41 0f b6 d6 48 89 85 58 04 00 00 48 c7 85 50 04 00 00 0a 00 00 00 e8"),
+                             page, page + 0x400)
+            bar_list = target(call + 23)
+            self.assertEqual(raw[bar_list+0x2d:bar_list+0x37], bytes.fromhex("0f b6 f2 48 8b d9 48 83 c6 09"))
+            self.assertEqual(raw[bar_list+0x331:bar_list+0x339], bytes.fromhex("48 ff c7 48 3b fe 0f 82"))
+
+            # The inner horizontal stack gets 10 from xmm9. The icon loop reuses xmm6 for both dimensions.
+            gap = size - 0x191
+            self.assertEqual(raw[gap:gap+5], bytes.fromhex("f3 44 0f 10 0d"))
+            self.assertEqual(struct.unpack_from("<f", raw, target(gap + 5))[0], 10.0)
+            self.assertEqual(raw[size-0x39:size-0x35], bytes.fromhex("41 0f 28 c9"))
+            self.assertEqual(raw[size:size+8], bytes.fromhex("f2 0f 10 b5 b0 04 00 00"))
+            self.assertEqual(raw[size+0x36:size+0x3c], bytes.fromhex("66 48 0f 7e f2 e8"))
+            fixed = target(size + 0x3c)
+            self.assertEqual(raw[fixed+30:fixed+40], bytes.fromhex("f30f115178 f30f11497c"))
+            # Both tapped instructions are eight bytes long, with the heading object already in rcx.
+            self.assertEqual(raw[heading:heading+8], bytes.fromhex("f3 0f 11 85 cc 01 00 00"))
+            self.assertEqual(target(heading + 16), self.symbols["ui/NativeTextDraw"]["rva"])
+            syms, _, feats = self.Resolver(changed(self.image, [(size-1, b"\x00"), (heading-4, b"\x51")]), self.doc).run()
+            self.assertFalse(syms["ui/CustomizationTabBarSizeTap"]["ok"])
+            self.assertFalse(syms["ui/CustomizationTabBarHeadingTap"]["ok"])
+            self.assertTrue(feats["ui.character_editor.native"])
 
         def test_tap_instruction_boundaries(self):
             if build not in NEW_CLIENTS:

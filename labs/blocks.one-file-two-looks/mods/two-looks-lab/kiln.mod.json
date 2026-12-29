@@ -1,0 +1,10 @@
+{
+  "id": "two-looks-lab",
+  "name": "One File Two Looks (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: four vanity cosmetics sharing one glTF file (red, blue, different attach, omitted) with cooked looks.v1.json for testing 33.43 and 33.42 servers together."
+}

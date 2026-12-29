@@ -74,7 +74,8 @@ reflection, **[data]** the game's UI data, **[sf]** ShroudForge's shipped implem
   menus: `0xbba4b0`, `0xc65ae0`, the system menu, `0xcefa30`); `text` = 24 bytes `{ptr, len, fnv64}`; returns true on
   activation (and plays the click sound `cfg+0x124e0`). **[dis]**
 - Entries: Resume `+0x6e60` (→ toggleHudScreen 1), **Settings** `+0x4c70` (→ sub-state 1), `+0x73b0` (4),
-  `+0x7600` (2), `+0x9fa0` (3, conditional), a toggle `+0x8470`/`+0x8480`, `+0x5f20` (5, conditional), `+0xaf90`
+  `+0x7600` (2), `+0x9fa0` (3, conditional), a toggle `+0x8470`/`+0x8480` (confirmed as `hideHUD` / `showHUD` on
+  27410447 at `+0x8720`/`+0x8730`, see "The Esc-menu Hide HUD toggle" below), `+0x5f20` (5, conditional), `+0xaf90`
   (→ screen 40 RedeemCommerceProducts), `+0xaf70` (→ 39 TwitchDrops), spacing, `+0x6e70` (→ `0xd6d480`, leave to the
   main menu), `+0x6e90` (→ `0xd71220`, quit), then the build number ("%s %u"). **[dis]**
 
@@ -1852,3 +1853,56 @@ For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read
   therefore dock beside the page's outer edges (-616 and +889) on this tab **[hyp: from the code, not seen]**.
 - The canvas' UI-scale factor (system `+0xf48`): the only direct stores found write 1.0 (`0xa4b236`, `0xa5c8b0`); no
   setting that changes it was found. Kiln computes from the live canvas anyway.
+
+## The Esc-menu Hide HUD toggle (client 27410447; 26430625..27410447; static only) **[dis]**
+
+Investigated for Kiln's Hide HUD support (player BLESS report on 0.2.0-dev.33.42). Addresses below are VAs for client 27410447
+(`enshrouded.exe` sha256 `189a2b13…`); offsets verified across all six pinned client builds (`26430625`, `27054636`,
+`27063612`, `27093864`, `27234833`, `27410447`). Read from the exe files only; nothing run.
+
+- **Not `HudScreen.NoUi` (`0x33`).** Clicking "Hide HUD" in the Esc menu (`SystemMenu`, HUD screen 2) does not change
+  `keen::HudScreenType`: it stays 2 while the Esc menu is open and returns to 1 (`InGame`) on Resume.
+- **What the switch is.** `keen::g38_options::common::user::GameplaySettings.hideHUD` (`bool`, `+0x28` in
+  `GameplaySettings`, `+0x1e8` in `UserSettings`), mirrored into the combined options snapshot stored in `GameUiData`:
+  - The sync at `0x14087f220` copies options from app `+0x34420`, including the user block at `+0x34508`
+    (`0x14087f335`), then increments the revision at `+0x34818` (`0x14087f341`). The user block starts
+    `0xe8` bytes into this snapshot. Gameplay starts at user `+0x1c0` (copy at `0x140e61a38`).
+    Thus `0xe8 + 0x1c0 + 0x28 = 0xe8 + 0x1e8 = 0x2d0`.
+  - `GameUiData + ui/data.options_rev` (`u64`) is zero until a snapshot is ready. Both readers use
+    `cmp` and unsigned `cmovbe` against zero. A click writes the byte at `0x140cef669` before the call
+    at `0x140cef66f` queues the save. Read the byte on every valid frame, even at the same revision.
+  - `GameUiData + ui/data.options`: combined options snapshot (`0x3f8` bytes).
+  - `snapshot + ui/options.hide_hud` (`u8`): `0` = HUD shown, non-zero (`1`) = HUD hidden.
+- **Toggle in `SystemMenu` (`0x140cef5aa..0x140cef674`).** Opening the Esc menu requests a fresh options snapshot (UI
+  command `0x1d`). The row shows loca tag `FbUiBundle + 0x8730` (`showHUD`) when the byte is non-zero, else `+0x8720`
+  (`hideHUD`). Activating it negates `[snapshot + 0x2d0]` in place and queues UI command `0x1e` (`0x140857345`), which
+  commits and serializes `UserSettings` (`0x140e630e0` -> `0x140e689b0`) and re-syncs the snapshot.
+- **Persistence and reset.** `0x14085735e` passes the user block at app `+0x34508` to the settings writer.
+  The saved setting should survive menus, world changes and a restart with the same profile. "Show HUD" clears it.
+  Check restart and reset to defaults (command `0x1f`) in game. A static read cannot confirm a successful save.
+- **`PlayStateUi` (`0x140c70ec0`) opacity scope (`0x140c71abd..0x140c71c9e`).** Right before drawing play-HUD widgets,
+  `PlayStateUi` loads `[UiApp] + ui/ui.data` (`GameUiData`), checks `[GameUiData + ui/data.options_rev] > 0`, reads
+  `BYTE [GameUiData + ui/data.options + ui/options.hide_hud]`, and pushes an opacity scope (`0x140a43280(&[rbp+0x220],
+  xmm1)`) with `0.0f` when non-zero else `1.0f`:
+  - **Inside the `0.0f` scope (hidden by the game):** `SpatialElementsWindow` (`0x140bf8660`: overhead health bars,
+    entity markers, damage numbers), `entityTooltipsLayer` (`0x140c28d70`), `doHudScreenSpace` (`0x140bf7ff0`: vitals,
+    buffs, hotbar, compass, shroud, quest tracker, oxygen, stamina ring, boss bar, crosshair, HUD chat, HUD
+    notifications, multitool, play-HUD action hints), HUD sub-screens (`0x140c71c25..0x140c71c8d`: chest/factory
+    transfers `0x140ba8500`, item tinting `0x140c16a60`, loot menu `0x140bf1b80`) and `LootLog` (`0x140c315e0`, which also
+    carries `NoticePlace.GameLine`). Scope popped at `0x140c71c9e` (`0x140a468d0`).
+  - **Outside the `0.0f` scope (kept by the game):** `HudMenu` (`0x140bf37c0`: Map, Inventory, Journal, Character,
+    Crafting, Skill Tree, Social), `UserFeedback` (`0x140d07300`), `SystemMenu` (`0x140cee560`: Esc menu),
+    `NewCommerceItemMenu` (`0x140c4f640`), `fullInventoryMessageFrame` (`0x140c03f80`), `doCenterMessage`
+    (`0x140b77090`), low-health and freezing vignettes (`0x140c37300`, `0x140bd9c10`), `doInfoPopup` (`0x140bfa460`),
+    and `ui/PlayHudClose` (`0x140c71d09`, where `kiln.map` draws map canvases before the outer `[rbp+0x228]` scope
+    closes at `0x140c71d10`).
+- **Sigdb (`sigdb/symbols/client.d/ui.json`).** Probe `@ui/PlayStateUi.hide_hud` (scoped to `ui/PlayStateUi`, size
+  4096) and `@ui/SystemMenu.hide_hud` (scoped to `ui/SystemMenuColumnOpened`, size 2048) must agree on
+  all three offsets. A missing probe or an invalid layout leaves the HUD visible and logs once at startup.
+  The shared reader in `native/core/src/services/ui_hide_hud.h` accepts only a byte of 1 as hidden.
+
+| Constant | `26430625` | `27054636` | `27063612` | `27093864` | `27234833` | `27410447` |
+|---|---|---|---|---|---|---|
+| `ui/data.options_rev` | `0x33aa8` | `0x340e8` | `0x340e8` | `0x340e8` | `0x340e8` | `0x340e8` |
+| `ui/data.options` | `0x336b0` | `0x33cf0` | `0x33cf0` | `0x33cf0` | `0x33cf0` | `0x33cf0` |
+| `ui/options.hide_hud` | `0x2d0` | `0x2d0` | `0x2d0` | `0x2d0` | `0x2d0` | `0x2d0` |

@@ -84,7 +84,7 @@ permission check. Kiln never writes a voxel itself.
 | 1 | Kiln's protection zones are asked about the whole sphere (`Gameplay.IsDeniedInSphere(actor, center, radius, Terraform, ...)`; the actor is `Owner` when it is a player, else `Gameplay.Unowned`). `RespectKilnZones = false` skips this and lets the impact through kiln.gameplay's own check until the game's answer is seen (at most 300 steps). | `KilnZone` (`ZoneId`) |
 | 2 | The ground under the sphere is loaded (`Build.Load`, `LoadTimeout`, 10 s by default); without kiln.build nothing waits. | `NotLoaded` |
 | 3 | The impact runs. With a player `Owner` the game checks that player: the right to terraform, and to build in a base the sphere touches. An unowned blast (no owner, or one that is no player) skips that check, as the game's barrels and mines do: it digs through bases. | `GamePermission` |
-| 4 | `Keep`: `Build.Keep` over the sphere's box, so the crater survives a restart outside a base. | |
+| 4 | `Keep`: `Build.Keep` over the sphere's box, so the crater survives 30-minute area resets (since 0.2.0-dev.33.43) and restarts outside a base. | |
 | 5 | The task ends with the game's answer to the call (`Confirmed`), a step or two later. Without the answer (observing natives is off) `Ran` is true and `Confirmed` false. | `Failed` (another error) |
 
 - **Strength** (`TerrainStrength`): the damage per hardness category a cell takes, as the game's own blasts carry it.
@@ -115,8 +115,7 @@ permission check. Kiln never writes a voxel itself.
 
 ## What it cannot do
 - **Take ground away again.** `Forget` and removing the mod do not undo the cells; indefinite retention through vanilla saves outside bases has not been established. A plan that should be reversible keeps
-  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (gone after the next restart,
-  see below).
+  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (see below).
 - **A mod's own materials.** A palette names the game's materials only (1 to 116, 128 to 212). Materials a mod adds
   with Kiln.Blocks get their cell number per world (117 to 127 for terrain, 213 and up for building blocks) and a
   player without the mod has no look for them, so an overlay refuses those numbers with `ArgumentException`. Such
@@ -170,11 +169,11 @@ public sealed record TerrainPatch(string Id, int Version, CellBox Region, Terrai
     `Replace`: below the height the column becomes matter, above it air, up to the region's top.
     `AddOnTop`: only cells that hold less matter than the patch wants are written; nothing is dug.
   - A signed-distance source is not declared in this version.
-- `Persistence`: `Kept` (saved with the world, recorded in the ledger) or `Transient` (no ledger record and no
-  save region of its own; it may be applied again whenever the mod asks). A transient overlay is gone after the next
-  restart: where the game's save writes its cells anyway (inside a player base, or in a 32-cell chunk another, kept
-  edit keeps), kiln.build puts back what was there before at the next start (`BuildFlags.Transient` in
-  [build.md](build.md)). A cell someone changed since keeps that change.
+- `Persistence` defaults to `Kept`. Kiln records the patch in the ledger, saves it with the world and, since
+  0.2.0-dev.33.43, protects it during 30-minute area resets outside bases.
+  `Transient` adds no ledger entry or save region. The mod can apply it again. An area reset can clear it early.
+  At the next start Kiln restores the previous cells where a saved overlay still matches the transient write.
+  See [BuildFlags.Transient and gaps between edits](build.md).
 
 The same shape in JSON (`TerrainPatch.FromJson`, `ToJson`); a byte array is base64:
 

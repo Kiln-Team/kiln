@@ -2,6 +2,7 @@
 // GameVillagerCombat.Values and Clear over a fake kiln.creatures table:
 // verifies the exact native calls for same-level HealthFactor changes, HealthFactor reset to 1.0,
 // and Stand -> Fight with the same level and a new factor (no double-scaling, clean reset).
+// Also the AI values a move order holds (MovingGame.Stroll).
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -203,6 +204,25 @@ public sealed unsafe class VillagerHealthFactorTests
                 restore[i].Field.SetValue(null, restore[i].Was);
             NativeMemory.Free(table);
         }
+    }
+
+    // seen in the game (kiln#513): at rest nearer than startDistance (10 m) to its point, a creature never set off
+    [Fact]
+    public void A_move_lets_the_creature_set_off_from_any_distance_and_takes_only_its_own_values_back()
+    {
+        WithFakeCreatures((_, _, s, v) =>
+        {
+            const string start = "guardSetup.startDistance";
+            var mod = Creatures.OwnerKey.Named("a-mod");
+            new CreatureRef(v, mod).Ai.Set(start, 6);
+            var game = new MovingGame();
+            var m = new CreatureMove(new Moves(game), v, [new WorldPosition(105, 50, 100)], MoveAlongOptions.Default, mod);
+            game.Stroll(m, false);
+            Assert.Equal(["guardSetup.startDistance=0", "roamingSetup.maxRadius=0", "roamingSetup.minRadius=0"],
+                s.AiLayers.Where(l => l.Key.Owner != mod.Native).Select(l => $"{l.Key.Path}={l.Value}").Order(StringComparer.Ordinal));
+            game.Stroll(m, true);
+            Assert.Equal(["guardSetup.startDistance=6"], s.AiLayers.Select(l => $"{l.Key.Path}={l.Value}"));
+        });
     }
 
     [Fact]

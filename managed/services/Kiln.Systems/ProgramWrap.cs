@@ -78,7 +78,6 @@ public sealed unsafe class ProgramWrap : IDisposable
     {
         internal readonly uint[] Has = has, Lacks = lacks;
         internal readonly string[] HasNames = hasNames, LacksNames = lacksNames;
-        internal readonly System.Collections.Concurrent.ConcurrentDictionary<(ulong Session, nint Layout), bool> Cache = new();
     }
     private ArchetypeFilter? _archetype;
     private bool _disposed;
@@ -212,7 +211,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     }
 
     /// <summary>Runs the stages only on slices whose archetype has every component of <paramref name="has"/> and none of
-    /// <paramref name="lacks"/>; decided once per archetype and world.</summary>
+    /// <paramref name="lacks"/>.</summary>
     /// <exception cref="ArgumentException">A name is null or empty.</exception>
     public ProgramWrap WhenArchetype(IEnumerable<string> has, IEnumerable<string>? lacks = null)
     {
@@ -333,10 +332,12 @@ public sealed unsafe class ProgramWrap : IDisposable
         return [.. list];
     }
 
-    // The filters, per slice: When on every call, WhenArchetype cached per archetype. `off`: WhenArchetype cannot decide
-    // on this build or world (no archetype key at all, a name the world has no component of): the stage must go off
-    // rather than skip every slice without a word. `changed`: kiln.world could not obtain a current archetype
-    // (KILN_WORLD_ERR_CHANGED) on all of ArchetypeReads reads: transient, so only this slice is left to the game.
+    // The filters, per slice: WhenArchetype reads the live component bits of the slice's archetype on every call (the
+    // engine frees an EntityStorage as soon as its last entity leaves and hands the same address back from its LIFO
+    // freelist, with no id or generation on the struct; docs/re/world.md), and When runs on every matching slice. `off`:
+    // WhenArchetype cannot decide on this build or world (no archetype key at all, a name the world has no component of):
+    // the stage must go off rather than skip every slice without a word. `changed`: kiln.world could not obtain a current
+    // archetype (KILN_WORLD_ERR_CHANGED) on all of ArchetypeReads reads: transient, so only this slice is left to the game.
     internal const int ArchetypeReads = 3;
     internal bool Accepts(SystemsNative.Slice* s, out string? off, out bool changed)
     {
@@ -369,45 +370,22 @@ public sealed unsafe class ProgramWrap : IDisposable
                 off = $"WhenArchetype cannot read a slice's archetype on this build (kiln.world answered {rc})";
                 return false;
             }
-            // the session of the storage the layout belongs to: a prediction wrap's is the prediction storage's own, which
-            // kiln.world bumps at each of its STARTED (also a new prediction storage under the same client world) and stop
-            var key = (t->GameWorldSession((uint)World), layout);
-            if (!archetype.Cache.TryGetValue(key, out var ok))
+            var ok = true;
+            for (var i = 0; i < archetype.Has.Length + archetype.Lacks.Length; i++)
             {
-                ok = true;
-                for (var i = 0; i < archetype.Has.Length + archetype.Lacks.Length; i++)
+                var has = i < archetype.Has.Length;
+                var r = t->GameArchetypeHas((uint)World, (nuint)layout, has ? archetype.Has[i] : archetype.Lacks[i - archetype.Has.Length]);
+                if (r < 0)
                 {
-                    var has = i < archetype.Has.Length;
-                    var r = t->GameArchetypeHas((uint)World, (nuint)layout, has ? archetype.Has[i] : archetype.Lacks[i - archetype.Has.Length]);
-                    if (r < 0)
-                    {
-                        off = $"WhenArchetype: {(has ? archetype.HasNames[i] : archetype.LacksNames[i - archetype.Has.Length])} " +
-                            $"is not a component of this world";
-                        return false;
-                    }
-                    ok &= has ? r == 1 : r == 0;
+                    off = $"WhenArchetype: {(has ? archetype.HasNames[i] : archetype.LacksNames[i - archetype.Has.Length])} " +
+                        $"is not a component of this world";
+                    return false;
                 }
-                archetype.Cache.TryAdd(key, ok);
+                ok &= has ? r == 1 : r == 0;
             }
             if (!ok) return false;
         }
         return when is null || when(new SliceInfo(Program, World, (int)s->Count, s->Step, s->ThreadIsWorld != 0, layout));
-    }
-
-    // WhenArchetype's cache, on a filter no wrap has (FirstSlice).
-    internal static void RehearseFilter()
-    {
-        var cache = new ArchetypeFilter([], [], [], []).Cache;
-        cache.TryGetValue((0, 0), out _);
-        cache.TryAdd((0, 0), true);
-        cache.TryGetValue((0, 0), out _);
-    }
-
-    internal void ForgetArchetypes()
-    {
-        var filter = Volatile.Read(ref _archetype);
-        if (filter is not null)
-            Interlocked.CompareExchange(ref _archetype, new ArchetypeFilter(filter.Has, filter.Lacks, filter.HasNames, filter.LacksNames), filter);
     }
 
     internal void OnDisabled(WrapDisabledEvent e)
@@ -641,7 +619,6 @@ internal sealed unsafe class ManagedStage
             SystemsNative.Refused => WrapState.Refused,
             _ => WrapState.Pending,
         };
-        if (_state == WrapState.Active && state == WrapState.Pending) Wrap.ForgetArchetypes();  // a new world
         _state = state;
         if (!_raised && (i.Disabled != 0 || (state == WrapState.Removed && i.Reason == SystemsNative.ReasonNativeSet)))
         {
@@ -908,7 +885,6 @@ internal static class FirstSlice
             Compile(typeof(Slice));
             Compile(typeof(SliceInfo));
             Compile(typeof(EntityId));
-            ProgramWrap.RehearseFilter();
             _slices = true;
         }
         if (!views || _views) return;

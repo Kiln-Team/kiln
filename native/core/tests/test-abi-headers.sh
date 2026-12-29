@@ -124,6 +124,15 @@ done
 # kiln.build: grid_for_session appended at 152 (160 bytes) and KilnBuildGridSpec's layout, as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c++ /dev/null; n=$((n + 1))
+# kiln.internal.own_bones v1: base 72-byte table plus appended set_player_rest at 72 (80 bytes) and 40-byte KilnOwnBonesRestJoint
+"$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
+"$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))
+fi
 # kiln.ui.native_image v1 (Kiln-internal, not in the SDK's headers: kiln.map's layers read kiln-ui's native images, kiln#184):
 # its static_asserts (24-byte use, 216-byte status with tiles appended at 208, 72-byte table) as C11 and C++20, and the
 # same layout from a probe
@@ -165,7 +174,7 @@ RENDER_ASSERT(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(Kil
 RENDER_ASSERT(KILN_RENDER_OUTLINE_COPY == 8 && offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_color) == 576 && offsetof(KilnRenderApi, outline_colors) == 584 && offsetof(KilnRenderApi, outline_copy) == 592, "outline colours and copies are appended at 568 (1.0)");
 RENDER_ASSERT(offsetof(KilnRenderApi, view_room) == 600 && sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, detail) == 56 && offsetof(KilnRenderViews, terrain_bytes) == 256, "the room for a second view is appended at 600 (1.0)");
 RENDER_ASSERT(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 && offsetof(KilnRenderMeshTexture, detail) == 176 && sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderWork, gpu_ns) == 16 && offsetof(KilnRenderWork, view_frame) == 56 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderApi, mesh_texture) == 608 && offsetof(KilnRenderApi, mesh_texture_read) == 616 && offsetof(KilnRenderApi, work_read) == 624 && offsetof(KilnRenderApi, work_read) + sizeof(void*) == 632, "pictures on meshes and the cost of a frame are appended at 608 (1.0): 632 bytes");
-RENDER_ASSERT(sizeof(KilnRenderView) == 232 && sizeof(KilnRenderViewState) == 360 && offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648, "second views are appended at 632 (1.0): 648 bytes");
+RENDER_ASSERT(sizeof(KilnRenderView) == 256 && offsetof(KilnRenderView, content) == 232 && sizeof(KilnRenderViewState) == 464 && offsetof(KilnRenderViewState, content) == 360 && offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648, "second views are appended at 632 (1.0): 648 bytes");
 RENDER_ASSERT(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176 && KILN_RENDER_COPY_OFF == 6, "outline colour and copy records");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))

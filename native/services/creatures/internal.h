@@ -408,6 +408,12 @@ void anim_time_reset_for_test();
 // This screen's own creature graphs: one Before stage on client_update_animation_graph_2 (a game client only).
 void anim_screen_init(const KilnApi* api);
 void anim_screen_release_owner(KilnOwner owner);
+const void* leg_solver_table();
+void leg_solver_release_owner(KilnOwner owner);
+void leg_solver_unload();
+void foot_lead_publish(const void* planned = nullptr);
+void foot_lead_release_owner(KilnOwner owner);
+void foot_lead_unload();
 KilnResult KILN_CALL graph_input_show_api(KilnOwner owner, KilnEntity e, uint32_t input, float value, KilnStr* out_reason);
 KilnResult KILN_CALL graph_input_hide_api(KilnOwner owner, KilnEntity e, uint32_t input);
 KilnResult KILN_CALL graph_screen_get_api(KilnEntity e, uint32_t input, KilnCreatureScreenGraph* out);

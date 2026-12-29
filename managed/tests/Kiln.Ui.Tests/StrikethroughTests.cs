@@ -60,7 +60,7 @@ public sealed unsafe class StrikethroughTests : IDisposable
     [Fact]
     public void The_slot_is_read_only_from_a_table_that_has_it()
     {
-        Assert.Equal(1176, sizeof(UiNative.TableTextStrike));  // text_strike at 1168
+        Assert.Equal(1184, sizeof(UiNative.TableTextStrike));  // text_strike at 1176
         UiNative.TextStrikeOverride = null;
         var table = (UiNative.TableTextStrike*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableTextStrike));
         var was = UiWheelTests.FakeKilnUi.Table;
@@ -71,7 +71,7 @@ public sealed unsafe class StrikethroughTests : IDisposable
             UiWheelTests.FakeKilnUi.Table = (UiNative.Table2*)table;
             UiWheelTests.FakeKilnUi.Table->Base.Header.Version = 7;
             Backend.Current = new UiWheelTests.FakeKilnUi.Backend();
-            foreach (var (size, there) in new[] { (1168u, false), (1175u, false), (1176u, true), (1184u, true) })
+            foreach (var (size, there) in new[] { (1176u, false), (1183u, false), (1184u, true), (1192u, true) })
             {
                 UiWheelTests.FakeKilnUi.Table->Base.Header.Size = size;
                 UiNative.ResetForTests();

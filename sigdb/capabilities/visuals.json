@@ -2275,6 +2275,254 @@
       ],
       "confidence": "checked",
       "note": "Kiln-internal table of the bone layer. Its other members check their own row (visuals.bone_layer or visuals.body_proportions) and refuse while it is off; on a server they always do."
+    },
+    "visuals.strands": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.world",
+          "kiln.types",
+          "visuals.own_bones",
+          "visuals.body_places",
+          "visuals.creature_model_loading",
+          "systems.wraps.client",
+          "world.lifecycle"
+        ],
+        "constants": [
+          "body/instance.pose",
+          "body/instance.views",
+          "body/instance.blend_count",
+          "body/instance.blend_entries",
+          "body/render.instances",
+          "body/slot.hair",
+          "body/slot.beard",
+          "visuals/scene.models",
+          "visuals/model.ready",
+          "visuals/model.mesh",
+          "visuals/models.meshes",
+          "visuals/meshes.stride",
+          "visuals/meshes.entries",
+          "visuals/meshes.generation",
+          "visuals/meshes.loads",
+          "visuals/meshes.waiting",
+          "visuals/meshes.error",
+          "anim/render_scene.poses",
+          "anim/scene.shard_shift",
+          "anim/scene.slot_mask",
+          "anim/scene.shard_count",
+          "anim/scene.shards",
+          "anim/scene.shard_size_shift",
+          "anim/scene.shard_slots",
+          "anim/scene.shard_entries",
+          "anim/scene.entry_stride",
+          "anim/scene.entry_pose",
+          "anim/pose.count",
+          "anim/pose.start",
+          "anim/scene.locals"
+        ],
+        "layouts": [
+          "keen::ecs::RenderEquipment.modelHandles",
+          "keen::ecs::RenderEquipment.lastModels",
+          "keen::ecs::RenderEquipment.colors",
+          "keen::ecs::RenderEquipment.blendShapeMask",
+          "keen::ecs::RenderEquipment.renderPoseHandle",
+          "keen::ecs::RenderTransform.transform",
+          "keen::ecs::RenderTeleportCount.wasTeleported",
+          "keen::ecs::CharacterSetup.hairColorId",
+          "keen::ecs::CharacterSetup.beardColorId"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's own companion render instances and strand poses in the client's RenderScene, shown in place of the game's resting-model instances (by toggling visibility in the same visit) once the companion model, its extended pose, and a first solved step are ready; no game slot array or ECS component is written",
+          "via": [
+            "ownpose/Create",
+            "ownpose/Submit",
+            "ownpose/Release",
+            "visuals/CreateInstance",
+            "visuals/RemoveInstances",
+            "visuals/AcquireModel",
+            "visuals/ReleaseModel",
+            "body/InstanceBindPose",
+            "body/InstanceSetTransforms",
+            "body/InstanceTeleport",
+            "body/InstanceSetColor",
+            "body/InstanceSetGradient",
+            "body/InstanceSetBlendShapes",
+            "body/InstanceSetVisibility",
+            "body/InstanceLookup"
+          ],
+          "constants": [
+            "body/instance.pose",
+            "body/instance.views",
+            "body/render.instances"
+          ],
+          "at": "native/services/visuals/strand_slots.cpp#hook_equip_finish"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/strands.json",
+        "native/services/visuals/strand_slots.cpp#strands_ready",
+        "native/services/visuals/strand_slots.cpp#on_client_pre",
+        "native/services/visuals/strand_slots_core.h#Runtime::finish_slice"
+      ],
+      "confidence": "checked",
+      "note": "World strand-solved companion models (Option C): two stages after update_animation_graph_pose_2 (prepare/create pose without Submit) and render_equipment_models_ag2 (solve once per character and set, submit once, verify, copy appearance, switch visibility in the same visit), plus an independent Client Pre watchdog that restores resting models and removes companions if a stage faults or stops. Zero cost when no bone set with strands is loaded. Qualified (static) on clients 26430625..27410447 (strand_slots_sigdb_test.py) and tested against a strict fake game (strand_slots_test.cpp, ASan/UBSan and TSan); not seen in a real client."
+    },
+    "visuals.strands_figure": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "visuals.creature_model_loading"
+        ],
+        "constants": [
+          "preview/figure.scene",
+          "preview/figure.graph",
+          "preview/figure.locals",
+          "preview/figure.count",
+          "preview/figure.pose",
+          "preview/figure.slots",
+          "preview/figure.slot_guid",
+          "preview/figure.slot_handle",
+          "preview/figure.slot_stride",
+          "preview/update.gradients",
+          "preview/options.valid",
+          "preview/update.options",
+          "preview/update.hide",
+          "preview/update.blend",
+          "preview/update.hair_color",
+          "preview/update.beard_color",
+          "preview/update.turn",
+          "preview/prefix.stride",
+          "preview/prefix.base",
+          "preview/prefix.guid_disp",
+          "preview/prefix.color0_disp",
+          "preview/prefix.color1_disp",
+          "preview/prefix.flag_disp",
+          "preview/play.prefix_bytes",
+          "preview/selection.count",
+          "ui/selection_preview.slot",
+          "ui/selection_preview.records",
+          "body/slot.hair",
+          "body/slot.beard",
+          "body/instance.pose",
+          "body/instance.views",
+          "body/instance.blend_count",
+          "body/instance.blend_entries",
+          "body/render.instances",
+          "visuals/scene.models",
+          "visuals/model.ready",
+          "visuals/model.mesh",
+          "visuals/models.meshes",
+          "visuals/meshes.stride",
+          "visuals/meshes.entries",
+          "visuals/meshes.generation",
+          "visuals/meshes.loads",
+          "visuals/meshes.waiting",
+          "visuals/meshes.error",
+          "anim/render_scene.poses",
+          "anim/scene.shard_shift",
+          "anim/scene.slot_mask",
+          "anim/scene.shard_count",
+          "anim/scene.shards",
+          "anim/scene.shard_size_shift",
+          "anim/scene.shard_slots",
+          "anim/scene.shard_entries",
+          "anim/scene.entry_stride",
+          "anim/scene.entry_pose",
+          "anim/pose.count",
+          "anim/pose.start",
+          "anim/scene.locals"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "preview/AppearancePrefix",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_subject.cpp#use"
+        },
+        {
+          "symbol": "preview/Update",
+          "mode": "observe",
+          "at": "native/services/visuals/strand_figure.cpp#sync_hooks"
+        },
+        {
+          "symbol": "preview/HairGradientTap",
+          "mode": "observe",
+          "at": "native/services/visuals/strand_figure.cpp#sync_hooks"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a transient subject marker in the padding of six appearance records to distinguish the same outfit on another figure",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/prefix.stride",
+            "preview/prefix.base",
+            "preview/prefix.flag_disp",
+            "preview/play.prefix_bytes"
+          ],
+          "at": "native/services/visuals/preview_subject.cpp#on_prefix"
+        },
+        {
+          "what": "Kiln's own companion render instances and per-preview scene-local strand poses in the preview's RenderScene, shown in place of the game's resting-model instances (and mods' placed-part resting instances) once ready; no preview slot array or options buffer is written",
+          "via": [
+            "preview/Update",
+            "ownpose/Create",
+            "ownpose/Submit",
+            "ownpose/Release",
+            "visuals/CreateInstance",
+            "visuals/RemoveInstances",
+            "visuals/AcquireModel",
+            "visuals/ReleaseModel",
+            "body/InstanceBindPose",
+            "body/InstanceSetTransforms",
+            "body/InstanceTeleport",
+            "body/InstanceSetColor",
+            "body/InstanceSetGradient",
+            "body/InstanceSetBlendShapes",
+            "body/InstanceSetVisibility",
+            "body/InstanceLookup"
+          ],
+          "constants": [
+            "preview/figure.scene",
+            "preview/figure.graph",
+            "preview/figure.locals",
+            "preview/figure.count",
+            "preview/figure.pose",
+            "body/instance.pose",
+            "body/instance.views",
+            "body/render.instances"
+          ],
+          "at": "native/services/visuals/strand_figure.cpp#on_update_after"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/strands-figure.json",
+        "native/services/visuals/strand_figure.cpp#figure_ready",
+        "native/services/visuals/strand_figure.cpp#on_update_before",
+        "native/services/visuals/strand_figure.cpp#on_update_after",
+        "native/services/visuals/strand_figure_core.h#FigureManager::on_before",
+        "native/services/visuals/strand_figure_core.h#FigureManager::on_after"
+      ],
+      "confidence": "checked",
+      "note": "Character preview strand-solved companion models on inventory, tinting, barber and character creator figures (since 0.2.0-dev.33.43): per-preview scene-local pose table shared by the figure's 24 slots and mods' placed parts, subject-marked via preview_subject.cpp (unmarked/journal/external previews keep rest models), clean teardown in preview/Update BEFORE while the matching scene is alive, zero wind indoors, actual Y turn fed to the solver, and preview thickness published via preview_shape.cpp before first visible use. Zero cost when no bone set with strands is loaded. Stays off on client 26430625 because its barber and creator producers differ (missing ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet). Qualified (static) on clients 27054636..27410447 (strand_figure_sigdb_test.py) and tested against a strict fake preview (strand_figure_test.cpp, strand_figure_service_test.cpp, ASan/UBSan and TSan); not seen in a real client."
     }
   }
 }

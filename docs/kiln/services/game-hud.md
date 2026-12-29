@@ -261,8 +261,9 @@ world, unloading the mod or a fault in its tick, scheduled work, event, network,
 also releases its holds. Check `Ui.GameHud.PlayDisplay.Holders` for each owner, reason and expiry.
 
 Kiln keeps its own overlay visible by default so that subtitles and skip hints can stay up.
-`HideKilnOverlay = true` also hides overlay drawing callbacks, HUD panels and lines, non-interactive
-windows, everyday toasts, markers and speech bubbles during play. Interactive windows, confirmations,
+`HideKilnOverlay = true` also hides HUD panels and lines, non-interactive windows, everyday toasts,
+markers and speech bubbles during play. `Ui.Frame` and `RenderFrameEvent` handlers keep running. Kiln hides their
+drawing, including `Draw` and `WorldOverMenus`. Interactive windows, confirmations,
 safety notices and the Kiln menu remain available. A mod drawing directly inside the game's play
 display shares that display's opacity.
 

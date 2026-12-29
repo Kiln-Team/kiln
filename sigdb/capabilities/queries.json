@@ -653,6 +653,39 @@
       "confidence": "checked",
       "note": "A read: the game's FogSample on the server world's FogQuery singleton, called on the tick thread between steps (as the voxel ray), after the query's fog world and voxel mapping were checked at the offsets FogSample itself reads; the answer's 18 weights and not-loaded byte as the game wrote them, with the progress level from kiln.types. A fault, or a FogQuery whose mapping is not the world's FogVoxelMapping, turns the row off for the process. The sites are EMF's (matenm and the EMF contributors, MIT; kiln#142 G2). Static research only (docs/re/map.md section 15); no game run yet."
     },
+    "queries.client_ray": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "kiln.queries",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.queries", "kiln.client", "queries.cells", "systems.wraps.client"],
+        "features": ["client.local_player", "world.lifecycle", "singletons"],
+        "symbols": ["GetComponent"],
+        "literals": [
+          "native/services/queries/client_ray.cpp#Contact 120-byte hit with point, normal, fraction and entity",
+          "native/services/queries/client_ray.cpp#Filter 72-byte World and Solid filter",
+          "native/services/queries/client_ray.cpp#fixed_body player IDs 1 through 1023"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Try to take and release the client physics reader count once per batch.",
+          "constants": ["queries/ray.physics", "queries/ray.lock"],
+          "literals": ["native/services/queries/client_ray.cpp#acquire count below UINT16_MAX, writer in high word"],
+          "at": "native/services/queries/client_ray.cpp#acquire"
+        }
+      ],
+      "api": ["Queries.RaycastClient", "Queries.RaycastClientBatch", "Queries.ClientRayAvailable", "KilnQueriesApi.client_rays"],
+      "evidence": [
+        "native/services/queries/client_ray.cpp#cast_one",
+        "native/services/queries/client_ray.cpp#resolve",
+        "native/services/queries/cells.cpp#client_ray_tiles",
+        "native/services/world/wraps.cpp#client_wrap_step"
+      ],
+      "confidence": "checked",
+      "note": "Qualified client builds only. Live client Before or After with the current step, session and streamed tiles. No fallback backend. Live play pending."
+    },
     "queries.cells": {
       "kind": "service-row",
       "sides": [

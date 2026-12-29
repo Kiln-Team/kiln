@@ -135,7 +135,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static JobsAvailable { get; } -> bool` `0.2.44` — Whether sliced managed jobs can run.
 - `static JobSettings { get; } -> BuildJobSettings` `0.2.44` — The shared server job budget.
 - `static JournalOwner(BuildOptions? options = null) -> string` — The owner of edits with these options.
-- `static Keep(CellBox box) -> void` — Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging included (as...
+- `static Keep(CellBox box) -> void` — Keeps the 16 m chunks this box touches for saves and 30-minute area resets, including players' digging.
 - `static KeptChunks() -> IReadOnlyList<KeptChunk>` `0.2.60` — A snapshot of the 16 m chunks Kiln keeps in its save regions: the chunks its own edits touched (unless...
 - `static Load(CellBox box, TimeSpan? timeout = null) -> Task<bool>` — Waits (on the tick thread) until the tiles under the box are loaded.
 - `static LootOf(EntityId entity) -> PropLootState?` `1.0.0` — The random loot of a container (a loot chest, a barrel, a creature's remains): the node it rolls from and whether it...
@@ -167,7 +167,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Redo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `0.2.44` — Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
 - `static RedoHistory(string? owner = null) -> IReadOnlyList<JournalInfo>` `0.2.44` — Redo history in application order, next first.
 - `static RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.Redo` as `options` say; see `Build.UndoWith`.
-- `static Release(CellBox box) -> long` — Forgets the save regions inside a box: their terrain reverts at the next restart unless a base covers it.
+- `static Release(CellBox box) -> long` — Releases every 16 m chunk this box touches and forgets removed world props whose positions are inside the box (high...
 - `static ReleaseWith(CellBox box, BuildOptions options) -> BuildReleaseResult` `1.0.0` — `Build.Release` that can ask protected zones first: with `BuildFlags.RespectZones` set, a zone that denies...
 - `static RemoveProp(EntityId entity, BuildOptions? options = null) -> bool` — Removes a prop (any static entity; never creatures, villagers or players).
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.
