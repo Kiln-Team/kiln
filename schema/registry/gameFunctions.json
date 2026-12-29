@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26677,6 +26677,110 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "creatures.genericFeetRaycast",
+      "displayName": "Creature Foot Raycasts",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/GenericFeetRaycast",
+      "modes": [],
+      "doc": "Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.",
+      "params": [
+        {
+          "name": "entity",
+          "type": "entityId",
+          "reg": "ecx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "physics",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "solver",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "footResult",
+          "symbol": "anim/FootResult",
+          "mode": "observe",
+          "mutatesMemory": true,
+          "capability": "creatures.foot_lead",
+          "reads": [
+            {
+              "name": "frame",
+              "type": "opaquePtr",
+              "reg": "rbp"
+            },
+            {
+              "name": "instance",
+              "type": "constOpaquePtr",
+              "reg": "r14"
+            },
+            {
+              "name": "definition",
+              "type": "constOpaquePtr",
+              "reg": "r13"
+            },
+            {
+              "name": "index",
+              "type": "u64",
+              "reg": "rdi"
+            },
+            {
+              "name": "count",
+              "type": "u64",
+              "reg": "rsi"
+            }
+          ],
+          "notes": "After the generic solver's vertical ray or skip and before the next leg. Only the one temporary hit can change. The processor registers stay as they are."
+        }
+      ]
+    },
+    {
+      "id": "creatures.footRay",
+      "displayName": "Creature Foot Ray",
+      "side": "client",
+      "thread": "jobWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.foot_lead",
+      "symbol": "anim/FootRay",
+      "modes": [
+        "call"
+      ],
+      "doc": "Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.",
+      "params": [
+        {
+          "name": "hit",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "ray",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "radius",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void"
     }
   ]
 }

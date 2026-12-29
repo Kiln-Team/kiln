@@ -194,6 +194,7 @@ internal static class NpcCompiler
             return;
         }
         CheckFile(ctx, a.Clips!, Join(path, "clips"));
+        if (a.Feet != null) FootLeadRuntime.Check(ctx, a.Feet, Join(path, "feet"));
         Retargets.Check(ctx, a, path);
         if (a.Idle == null) throw new BlockError(ctx.Block, Join(path, "idle"), "every graph needs the engine's Idle: the clip it stands in");
         foreach (var (state, clip) in a.States)
@@ -736,6 +737,8 @@ internal static class NpcCompiler
         if (own)
         {
             templateGuid = BlockIds.Derive(mod, "template", key);
+            if (anim.Feet != null && FootLeadRuntime.Prepare(ctx, anim.Feet, graph) is { } lead)
+                low.AfterCommit(() => FootLeadRuntime.Add(ctx.Mod, templateGuid, lead));
             template = $"{mod}.{name}";
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
             var flightBody = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);

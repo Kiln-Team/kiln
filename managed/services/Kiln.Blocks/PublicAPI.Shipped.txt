@@ -1581,6 +1581,7 @@ Kiln.CreatureBlock.VisibilityRange.get -> double?
 Kiln.CreatureBlock.VisibilityRange.init -> void
 Kiln.CreatureBlock.Was.get -> string?
 Kiln.CreatureBlock.Was.init -> void
+Kiln.CreatureFeet
 Kiln.CreatureFlightStates
 Kiln.CreatureFlightStates.CreatureFlightStates() -> void
 Kiln.CreatureFlightStates.CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown) -> void
@@ -2104,6 +2105,12 @@ Kiln.FeetBlock.Along.get -> System.Collections.Generic.IReadOnlyDictionary<strin
 Kiln.FeetBlock.Along.init -> void
 Kiln.FeetBlock.Equals(Kiln.FeetBlock? other) -> bool
 Kiln.FeetBlock.FeetBlock() -> void
+Kiln.FeetBlock.LeadFromBody.get -> bool
+Kiln.FeetBlock.LeadFromBody.init -> void
+Kiln.FeetBlock.LeadSeconds.get -> double
+Kiln.FeetBlock.LeadSeconds.init -> void
+Kiln.FeetBlock.LeadSecondsByFoot.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>?
+Kiln.FeetBlock.LeadSecondsByFoot.init -> void
 Kiln.FeetBlock.Legs.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
 Kiln.FeetBlock.Legs.init -> void
 Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?
@@ -9092,6 +9099,7 @@ static Kiln.CraftGoal.operator ==(Kiln.CraftGoal? left, Kiln.CraftGoal? right) -
 static Kiln.Crafting.AddSource(Kiln.EntityId player, Kiln.EntityId container, Kiln.CraftSourceOptions? options = null) -> Kiln.CraftSourceHandle!
 static Kiln.CreatureBlock.operator !=(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool
 static Kiln.CreatureBlock.operator ==(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool
+static Kiln.CreatureFeet.TargetHeight(Kiln.EntityId creature, int leg) -> float?
 static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
 static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
 static Kiln.CreatureHitShapes.Get(Kiln.EntityId creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!

@@ -50,6 +50,9 @@
     "native/core/abi/services/kiln_creatures.h#KILN_CREATURES_SERVICE": [
       "#define KILN_CREATURES_SERVICE"
     ],
+    "native/core/src/api.cpp#kFootLeadService": [
+      "constexpr std::string_view kFootLeadService"
+    ],
     "native/services/creatures/ai.cpp#ai_install": [
       "void ai_install() {",
       "gf::creatures::handleCondition::tap_entry::observe"
@@ -93,6 +96,24 @@
       "if (feat(\"creatures.arsenals",
       "if (feat(\"creatures.reflection"
     ],
+    "native/services/creatures/foot_lead.cpp#apply_sample": [
+      "template <class Cast"
+    ],
+    "native/services/creatures/foot_lead.cpp#foot_lead_publish": [
+      "void foot_lead_publish"
+    ],
+    "native/services/creatures/foot_lead.cpp#on_result": [
+      "void on_result(const"
+    ],
+    "native/services/creatures/foot_lead.cpp#resolve": [
+      "bool resolve() { // admin"
+    ],
+    "native/services/creatures/foot_lead.cpp#set": [
+      "KilnResult KILN_CALL set"
+    ],
+    "native/services/creatures/foot_lead.h#sample": [
+      "template <class Cast"
+    ],
     "native/services/creatures/hit_shapes.cpp#ensure_export_hook": [
       "void ensure_export_hook"
     ],
@@ -122,6 +143,9 @@
     ],
     "native/services/creatures/stats_values.h#read_stats_values": [
       "// sym(const char* name"
+    ],
+    "sigdb/symbols/client.d/foot-lead.json#creatures.foot_lead": [
+      "\"creatures.foot_lead"
     ],
     "sigdb/symbols/server.d/anim-time.json#creatures.animation_time": [
       "\"creatures.animation_time"

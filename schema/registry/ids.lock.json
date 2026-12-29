@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.62",
+      "version": "0.1.63",
       "since": "0.1.0",
       "history": [
         {
@@ -9143,6 +9143,9 @@
         },
         {
           "version": "0.1.62"
+        },
+        {
+          "version": "0.1.63"
         }
       ],
       "fields": {
@@ -27589,6 +27592,65 @@
             "position:opaquePtr@rdx"
           ],
           "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "creatures.genericFeetRaycast": {
+          "id": 1340,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/GenericFeetRaycast",
+          "modes": [],
+          "taps": [
+            "footResult"
+          ],
+          "thread": "jobWorker",
+          "params": [
+            "entity:entityId@ecx",
+            "instance:opaquePtr@rdx",
+            "physics:opaquePtr@r8",
+            "solver:u32@r9d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "footResult",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "frame:opaquePtr@rbp",
+                "instance:constOpaquePtr@r14",
+                "definition:constOpaquePtr@r13",
+                "index:u64@rdi",
+                "count:u64@rsi"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "creatures.footRay": {
+          "id": 1341,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/FootRay",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "hit:opaquePtr@rcx",
+            "ray:constOpaquePtr@rdx",
+            "radius:f32@xmm2"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

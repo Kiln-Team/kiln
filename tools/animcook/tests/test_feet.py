@@ -513,6 +513,24 @@ class Refusals(Base):
         self.assertIn("horse-moves", said)
 
 
+class LeadSettings(unittest.TestCase):
+    def test_lead_is_runtime_only(self):
+        def step(**options):
+            return B._feet(dict(legs=LEGS, off=["jump", "fall"], **options), "horse-moves", {"jump": {}}, "horse")
+
+        expected = step()
+        self.assertEqual(expected, step(leadSeconds=0, leadFromBody=False))
+        self.assertEqual(expected, step(leadSeconds=0.6, leadFromBody=True, leadSecondsByFoot={"fl_d": 0, "hr_d": 0.1}))
+        for bad in (True, -1, 0.601, math.inf, math.nan, "0.1", None):
+            with self.assertRaisesRegex(B.BlocksError, "leadSeconds"):
+                step(leadSeconds=bad)
+            with self.assertRaisesRegex(B.BlocksError, "leadSecondsByFoot"):
+                step(leadSecondsByFoot={"fl_d": bad})
+        for bad in ({"leadFromBody": 1}, {"leadSecondsByFoot": []}, {"leadSecondsByFoot": {"fl_c": 0.2}}):
+            with self.assertRaisesRegex(B.BlocksError, "lead"):
+                step(**bad)
+
+
 class FromBlocks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

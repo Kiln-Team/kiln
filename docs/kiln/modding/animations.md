@@ -525,7 +525,7 @@ still cooks. A `raw` graph is never refused for it, and one with a node the coun
 
 Since 0.2.0-dev.33.28. `"feet"` on a graph puts the game's own foot solver behind it, so that a creature's feet stand on
 the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#animation) beside `states`, or on a recipe's
-`graph` step, with the same keys. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
+`graph` step. The three look-ahead keys below belong only to the animation block. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
 [`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release).
 
 ```json
@@ -543,6 +543,9 @@ the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#an
 | `off` | states in which the solver rests, by your names or the engine's |
 | `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
 | `settings` | the game's `FeetIKSettings`, field by field, each optional |
+| `leadSeconds` | how far ahead a swinging foot looks, in seconds from 0 to 0.6, default 0 (off) |
+| `leadSecondsByFoot` | overrides in seconds keyed by each leg's last joint, default empty. Zero disables that foot |
+| `leadFromBody` | `true` uses the body's measured horizontal velocity. The default `false` uses the swinging foot's |
 
 **What it does.** Each leg bends until its foot is as high over the ground there as the clip has it over level ground, and
 the foot tilts with the ground. The body stays at its height. So a foot goes down only as far as its leg still
@@ -582,6 +585,61 @@ it on each creature: `ActorAnimations.HoldGraphInput(creature, ActorAnimations.G
 ([A creature's numbers from C#](#a-creatures-numbers-from-c)). It is one of the graph's 4 numbers of its own. The game's
 code does this outside the game; in the game it has not been tried.
 
+**Looking ahead.** Since 0.2.0-dev.33.43 (mod API 0.2.83). Require `"kiln": ">=0.2.0-dev.33.43"` to use these
+keys. For the four legs above, try these additions inside `feet` to let the front pair of a horse look 0.1 seconds ahead
+and the hind pair half as far along the body's path.
+
+```json
+"leadSeconds": 0.10,
+"leadFromBody": true,
+"leadSecondsByFoot": { "hindhoof_L": 0.05, "hindhoof_R": 0.05 }
+```
+
+In C#, start with the `FeetBlock` that matches the cooked legs. This example applies the same lead and reads
+the first leg's target when the feature is available.
+
+```csharp
+public static FeetBlock ForHorse(FeetBlock feet) => feet with
+{
+    LeadSeconds = 0.10,
+    LeadFromBody = true,
+    LeadSecondsByFoot = new Dictionary<string, double>
+    {
+        ["hindhoof_L"] = 0.05,
+        ["hindhoof_R"] = 0.05,
+    },
+};
+
+[ClientOnly]
+public static float? FirstTarget(EntityId creature)
+{
+    if (!Capabilities.Is("creatures.foot_lead")) return null;
+    return CreatureFeet.TargetHeight(creature, 0);
+}
+```
+
+These values load with the block. They use no graph input. Changing just the lead needs no new cook if the cooked
+graph already has `feet`, `joints` and `jointRest`. Keep the chains in their cooked order. If the joint data is missing,
+Kiln logs a warning and leaves the regular solver running until you cook again.
+
+On each client, after the ordinary downward ray and before the plane blend, Kiln can cast one more ray down from
+the foot projected forward in world X and Z. At 2.4 m/s a lead of 0.1 s follows the body by 0.24 m, at 8 m/s by 0.8 m.
+For a low animal start at 0.05 s and check how far its legs can reach. A long lead can see past a narrow stone.
+The extra ray uses the same world and solid surfaces, self exclusion, `startOffset`, standing height limit and angle
+test. A higher valid surface raises the target smoothly. Losing that surface eases the preview back down. The ordinary
+ray wins as soon as the foot reaches the stone, so descending the far edge gets no extra hold.
+
+A swing is estimated from the animated foot. It must move over the ground faster than 0.1 m/s and rise more than
+5 mm above its standing joint height in the rig. A sliding foot at rest height stays down. A stopped foot, the first
+sample, a skipped cast or a state in `off` gets no preview. Keep `updateRate` at 1 and `distanceThreshold` small enough
+for successive moving samples. A clip that never lifts the joint above its rest height gets no preview either.
+
+On the client, `CreatureFeet.TargetHeight` takes an `EntityId` and a zero-based index in
+`legs`. It reads the last completed client step's raised target in world metres Y, before the game's plane blend
+and leg solve. It returns `null` with no active lift or if `creatures.foot_lead` is unavailable. A missing ray answer
+leaves the ordinary result alone. The server's pose and gameplay are unchanged. With all leads at zero Kiln installs
+no foot hook. These starting values still need a try on your rig in the game.
+
 **The creature.** A creature with a body of your own and such a graph gets the game's `GenericFeetIKComponent`, with the
 solver's name and the number of legs, and `hasPostProcessGraph`, by itself. What you set yourself in `ai.tune`,
 `addComponents` or `tweak` stays. An NPC has the game's template, which lacks the component: its feet stay as the clips
@@ -598,11 +656,11 @@ stood, walked and fell on level ground, slopes and steps.
 
 | `computeSettings` | Default | What it does |
 |---|---|---|
-| `blendPlaneVelocity` | 0.4 | the share of the way to newly found ground a foot goes in each frame: 1 is at once, less is softer. Above 1 it overshoots, and **from 2 on the legs fly apart** |
+| `blendPlaneVelocity` | 0.4 | the share of the distance to the new plane applied each frame, with no frame-time factor. At 1 it arrives immediately. Smaller values soften the change. Above 1 it overshoots, and **from 2 on the legs fly apart** |
 | `blendOutTime` | 0 s | the time the solver goes out over when a state of `off` begins |
 | `reachTolerance` | 0.01 m | how far from its place a foot may end: a larger value leaves it that much off |
 | `angleValidityThreshold` | 45 degrees | steeper ground is not followed |
-| `heightDifferenceSettings`: `maxFootHeightDifferenceAllowedStand` | 1 m | how far the ground may lie below the feet and still be followed, counted from the foot's joint. Higher ground is always followed |
+| `heightDifferenceSettings`: `maxFootHeightDifferenceAllowedStand` | 1 m | how far the ground may lie below the feet and still be followed, counted from the foot's joint. Higher ground is limited by `startOffset` |
 
 | `raycastSettings` | Default | What it does |
 |---|---|---|
@@ -610,10 +668,13 @@ stood, walked and fell on level ground, slopes and steps.
 | `startOffset` | 0.7 m | how far above a foot it looks down from: ground higher than that is not found |
 | `distanceThreshold` | 0.01 m | how far a foot has to move before it looks again |
 
-The others changed nothing there, which does not say that they never do: `blendInTime` 0.3, `pelvisVerticalVelocity` 10,
+On client 27410447 the generic solver computes a per-foot weight from `disableIKFootMinDistance` (0.15 m) and
+`disableIKFootMaxDistance` (0.35 m), then uses a fixed weight of 1 for the leg. Changing the two distances has no effect.
+
+The following settings also showed no change in those tests. Their defaults are `blendInTime` 0.3, `pelvisVerticalVelocity` 10,
 `floatGroundBlendingVelocity` 5, `poleDistance` 0.4, `flatGroundMaxAngle` 10,
-`heightDifferenceSettings.maxFootHeightDifferenceAllowedCrouch` 1, `disableIKFootMinDistance` 0.15,
-`disableIKFootMaxDistance` 0.35 and `maxSpeedForPelvisMotionBlending` 5, and all of `advancedFootPositionSettings`:
+`heightDifferenceSettings.maxFootHeightDifferenceAllowedCrouch` 1 and `maxSpeedForPelvisMotionBlending` 5.
+The same goes for `advancedFootPositionSettings`, whose defaults are
 `minFootAnkleAngle` 115, `maxFootAnkleAngle` 125, `horizontalHeelMaxOffset` 11, `verticalHeelMaxOffset` 10,
 `blendInVelocity` 10, `blendOutVelocity` 25.
 
