@@ -139,6 +139,7 @@ internal static partial class Compiler
         low.Clone("templates", p.Guid, p.Template, p.Starter, p.Fields, addComponents: p.Add.Count > 0 ? p.Add : null, removeComponents: p.Remove.Count > 0 ? p.Remove : null, texts: p.Texts.Count > 0 ? p.Texts : null,
             growArrays: p.Grow.Count > 0 ? p.Grow : null, copyComponents: p.Copy.Count > 0 ? p.Copy : null);
         p.Item.Refs["equipment.placedEntity"] = p.Guid.ToString();
+        p.Item.Texts = BlockTexts.ForItem(b.Texts);
         p.Item.Commit(b.Name, b.Description);
         if (b.TweakPlaced.Count > 0) low.Tweak(ctx.Block, "templates", p.Template, b.TweakPlaced);
         OfferDistance(ctx, low, p, b);
@@ -503,6 +504,7 @@ internal static partial class Compiler
     private static BlockHandle DefineProp(BlockContext ctx, Lowered low, string name, PropBlock b)
     {
         RequireName(ctx, b.Name, "a prop");
+        BlockTexts.Check(ctx, b.Texts, b.Description, "a prop");
         var look = b.Visual != null ? ctx.Part(b.Visual, "visual") : null;
         if (look?.Like == null && look?.Model == null)
             throw new BlockError(ctx.Block, "visual", "a prop needs a look: like (a game item that places something), or model");
@@ -553,6 +555,7 @@ internal static partial class Compiler
     private static BlockHandle DefineStation(BlockContext ctx, Lowered low, string name, StationBlock s)
     {
         RequireName(ctx, s.Name, "a station");
+        BlockTexts.Check(ctx, s.Texts, s.Description, "a station");
         var mod = ctx.Mod.Id;
         var key = s.Was ?? name;
         var processing = s.Processing != null ? ctx.Part(s.Processing, "processing") : null;

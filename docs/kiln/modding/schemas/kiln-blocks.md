@@ -465,6 +465,7 @@ A bed: the game's sleep and rest. Starts from the game's wooden bed; visual.like
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `skipsNight` | boolean |  | When every player in the world sleeps at night in such beds, the morning comes. Kiln's, on the server. |
 | `spawnPoint` | boolean |  | A player who dies comes back at the last of these beds they slept in. Kiln's, on the server. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -848,6 +849,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Does not title the opened container's window (use windowTitle). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1014,6 +1016,7 @@ A door. Starts from the game's wooden door; visual.like names another.
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sides` | `"both"` \| `"front"` \| `"back"` |  | Which side a player can use it from (default both). A player on the other side is declined, as Kiln's other checks decline. Kiln's, on the server. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1718,6 +1721,7 @@ Something placed that stands there: furniture, a banner, a lamp.
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) | yes | Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves). |
@@ -2147,6 +2151,7 @@ A seat: the game's sitting. Starts from the game's wooden chair; visual.like nam
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sits` | [spot](#spot) |  | Where the player sits. Default: the starter's spot. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2236,6 +2241,7 @@ A station a player builds: a prop that makes things. With processing it works on
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `recipes` | array of [recipe](#recipe) |  | What it makes, each with output. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |

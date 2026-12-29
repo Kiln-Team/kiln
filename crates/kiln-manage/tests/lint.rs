@@ -1676,6 +1676,52 @@ fn texts_description_needs_the_english_one_inline_too() {
     assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
 }
 
+/// Texts per language on placed blocks (props, stations, containers, doors, beds, seats): valid texts pass with no KL103,
+/// other text keys and bad language keys are refused by the schema, and a translated description without an English one gets KL109.
+#[test]
+fn placed_block_texts_schema_and_english_rule() {
+    let dir = tmp("placed-texts");
+    let path = dir.join("blocks/placed.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let cases = [
+        ("props", "a prop"),
+        ("stations", "a station"),
+        ("containers", "a container"),
+        ("doors", "a door"),
+        ("beds", "a bed"),
+        ("seats", "a seat"),
+    ];
+    let make = |section: &str, description: Option<&str>, texts: Value| {
+        let mut b = serde_json::json!({"name": "Oak Piece", "texts": texts});
+        if section == "props" { b["visual"] = serde_json::json!({"like": "Prop_Decoration_Comfort1_T0_Table_Medium"}); }
+        if let Some(d) = description { b["description"] = d.into(); }
+        serde_json::json!({"format": 1, section: {"piece": b}})
+    };
+    for (section, what) in cases {
+        let valid = make(section, Some("Sturdy."), serde_json::json!({"fr": {"name": "Pièce", "description": "Solide."}, "de": {"name": "Stück"}, "pt-BR": {"name": "Peça"}, "*": {"name": "Piece"}}));
+        let r = lint::lint_text(&path, &valid.to_string(), &opts());
+        assert!(refuses(&r, &[]).is_empty(), "{section}: {}", r.to_text());
+        assert!(r.diagnostics.iter().all(|d| d.code != "KL103"), "{section}: {}", r.to_text());
+
+        let name_only = make(section, None, serde_json::json!({"fr": {"name": "Pièce"}}));
+        assert!(refuses(&lint::lint_text(&path, &name_only.to_string(), &opts()), &[]).is_empty(), "{section} name only");
+
+        let blank_desc = make(section, None, serde_json::json!({"fr": {"name": "Pièce", "description": "  "}}));
+        assert!(refuses(&lint::lint_text(&path, &blank_desc.to_string(), &opts()), &[]).is_empty(), "{section} blank desc");
+
+        let orphan = make(section, None, serde_json::json!({"fr": {"name": "Pièce", "description": "Solide."}}));
+        let errs = refuses(&lint::lint_text(&path, &orphan.to_string(), &opts()), &[]);
+        assert_eq!(errs.len(), 1, "{section}: {errs:?}");
+        assert!(errs[0].starts_with(&format!("KL109 texts.fr.description: give {what} a description too")), "{section}: {errs:?}");
+
+        let bad_key = make(section, Some("Sturdy."), serde_json::json!({"fr": {"caption": "Pièce"}}));
+        assert!(!refuses(&lint::lint_text(&path, &bad_key.to_string(), &opts()), &[]).is_empty(), "{section} caption");
+
+        let bad_lang = make(section, Some("Sturdy."), serde_json::json!({"f": {"name": "Pièce"}}));
+        assert!(!refuses(&lint::lint_text(&path, &bad_lang.to_string(), &opts()), &[]).is_empty(), "{section} bad lang");
+    }
+}
+
 /// A sequence clone's addEvents: the keys native/services/content reads are taken with no unknown-key warning, and a
 /// malformed entry is refused.
 #[test]

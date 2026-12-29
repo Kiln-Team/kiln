@@ -126,6 +126,10 @@ public record PropBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>The description of the item that places it.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts of the item that places it, per language: <c>["fr"] = new ItemTexts { Name = "…", Description = "…" }</c>, <c>["de"] = …</c>.
+    /// Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a language
+    /// leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>What it looks like, as a block or the name of one defined once.</summary>
     public PartRef<VisualBlock>? Visual { get; init; }
     /// <summary>Where and how a player can place it, as a block or the name of one defined once.</summary>
