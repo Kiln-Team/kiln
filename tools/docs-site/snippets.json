@@ -14,7 +14,8 @@
         "3": {"wrap": "method"},
         "5": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
         "6": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]},
-        "8": {"wrap": "method", "stubs": ["WorldPosition center"]}
+        "8": {"wrap": "method", "stubs": ["WorldPosition center"]},
+        "9": {"wrap": "method", "stubs": ["WorldPosition above", "EntityId mount", "void Plant(double y, bool solid) { }"]}
       }
     },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {

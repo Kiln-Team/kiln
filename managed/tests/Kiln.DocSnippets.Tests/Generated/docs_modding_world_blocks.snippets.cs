@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_world_blocks_5
     {
         public async Task Run()
         {
-#line 139 "docs/kiln/modding/world-blocks.md"
+#line 140 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("oak-table", new PropBlock
 {
     Name = "Oak Table",
