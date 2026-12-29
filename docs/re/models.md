@@ -601,8 +601,24 @@ animated pose, the line's joints are slots of the model's palette. So a mod's ow
 | `0xee3d3` | a chain with more than 4 collider spheres gets none of them |
 | `0xefa95` | the queued chain front end takes at most 1,024 (`0x400`) models a frame |
 
-The chain's `gravityScale`, `angleLimitCos`, `motionRadius` and linear inertia of a mod's chain may differ from the table above
-(models.md#assetsphysicsjson); the cook writes them into the same Config2 fields.
+The chain's `gravityScale`, `angleLimitCos` (all equal from `angleLimit`, or per bend from `angleLimits`), `motionRadius`,
+`linearInertiaHorizontal`, `linearInertiaVertical`, `bendStiffnessTipScale`, `angularInertia`, `centrifugalInertia`, `friction`,
+`restCurvatureScale`, `stretchLimit` and `compressionLimit` of a mod's chain may differ from the defaults
+(models.md#assetsphysicsjson); the cook writes them into the same Config2 fields (since 0.2.0-dev.33.43 for the last nine).
+
+Solver bounds checked in client 27410447 (`PoolAdd` `0x1211810`, AVX2 step `0x197e0`):
+- `angularInertia` (`0x19b8e`..`0x19bf0`): scales `q_delta.xyz` and sets `qw = sqrt(max(1 - |q.xyz|^2, 0))` without renormalizing;
+  values above `1` cease to be unit quaternions on turns wider than `2 * arcsin(1 / s)` and scale/flip particle offsets by up to
+  `1 - 2 * s^2`, so Kiln caps `angularInertia` at `[0, 1]`.
+- `stretchLimit` (`0x1a541`..`0x1a576`) and `compressionLimit`: the hard-stretch threshold is fixed at `2 * restLen`, so `[1, 2]`
+  keeps `dist > 2 * restLen` pulling inward; `compressionLimit = 0` disables compression without division by zero (`rsqrt` floors at `1e-7`).
+- `friction` (`0x1abbc`..`0x1abd6`): `min(penetration * friction * h * 180, 1)`, safe across `[0, 1]`.
+- `centrifugalInertia` (`0x1a0d5`..`0x1a345`): angular velocity is capped at `4` rad/s and post-Coriolis motion at `1.5` m per substep,
+  safe across `[0, 2]`. `linearInertiaHorizontal`/`Vertical` (`0x198ac`..`0x19a92`) clamp frame delta length to `1` m, safe across `[0, 2]`.
+- `bendStiffnessTipScale` (`0x12119ed`, `0x1a87f`..`0x1a8ba`): decoded as `u8 / 255`, blended across the 6 bend slots `0..5` with
+  compliance floor `1e-7`, safe across `[0, 1]`. `angleLimitCos` (`0x1211afb`): decoded as `u16 * (2 / 65535) - 1`; slots `0..5` act on
+  bends `0..5`, slot `6` is never read in the 6-bend loop. `restCurvatureScale` (`0x12121e0`..`0x1212580`): `0` writes `1.0` (straight),
+  `(0, 1)` clamps scaled rest angle to `60°`, `1` keeps exact rest cosine, safe across `[0, 1]`.
 
 ### Wind (client 27410447) [dis]
 

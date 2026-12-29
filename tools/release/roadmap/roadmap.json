@@ -10465,6 +10465,13 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "More settings for swinging lines",
+          "text": "Mods should be able to tune tip stiffness, per-bend angle limits, vertical inertia, friction and stretch on swinging hair, tails and ribbons.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     }

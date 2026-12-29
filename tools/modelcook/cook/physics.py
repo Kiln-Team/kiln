@@ -31,6 +31,10 @@ reads a single vertex, and a model that both name is refused rather than one of 
 - A chain's `gravityScale`, `angleLimit`, `reach` and `inertia` (since 0.2.0-dev.33.34) set what the cook otherwise
   leaves at the values of CONFIG (cook/chains.py). A chain that gives none of them is written and hashed as before.
 - A chain's `wind` (since 0.2.0-dev.33.42): how much of the game's breeze moves it. 0 is the same as none given.
+- A chain's `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`,
+  `friction`, `restCurvatureScale`, `stretchLimit` and `compressionLimit` (since 0.2.0-dev.33.43) set the rest of
+  CONFIG. A chain that gives none of them is written and hashed as before; `angleLimit` and `angleLimits` cannot both
+  be given on one chain.
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -59,6 +63,12 @@ CHAIN_STIFFNESS = (1.0, 1_000_000.0)
 CHAIN_BEND = (0.0, 1_000_000.0)
 CHAIN_RADIUS = (0.0, 1.0)
 CHAIN_WIND = (0.0, 10.0)
+CHAIN_INERTIA_VERTICAL = (0.0, 0.5)  # game's 139 chains: 0 to 0.5 (hair: 0.02 to 0.4)
+CHAIN_ANGULAR_INERTIA = (0.0, 0.5)  # game's 139 chains: 0 to 0.5
+CHAIN_CENTRIFUGAL_INERTIA = (0.0, 0.5)  # game's 139 chains: 0 to 0.5
+CHAIN_FRICTION = (0.0, 0.713)  # game's 139 chains: 0 to 0.713
+CHAIN_STRETCH_LIMIT = (1.0, 1.3)  # game's 139 chains: 1.0 to 1.3
+CHAIN_COMPRESSION_LIMIT = (0.2, 1.0)  # game's 139 chains: 0.2 to 1.0
 
 FLT_MAX = 3.4028234663852886e38  # keen::float32 field width
 MAX_PARTICLE_RADIUS_M = 65.535  # ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
@@ -78,7 +88,14 @@ CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more o
 MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3): said, not refused. Capsules are never uploaded
 MAX_GRAVITY_SCALE = 2.55  # ChainConfig2.gravityScale is a u8 of hundredths
 MAX_INERTIA = 2.0  # ChainConfig2.linearInertia* is a u16 reading 0 to 2
-REACH_LINKS = 7  # ChainConfig2.motionRadius has one place per joint after the root
+MAX_TIP_SCALE = 1.0  # ChainConfig2.bendStiffnessTipScale is a u8 reading 0 to 1
+MAX_ANGULAR_INERTIA = 1.0  # client 0x19b8e builds (s*q.xyz, sqrt(max(1-|s*q.xyz|^2, 0))) without normalizing; >1 breaks unit-quaternion rotation on sharp turns
+MAX_CENTRIFUGAL_INERTIA = 2.0
+MAX_FRICTION = 1.0
+MAX_REST_CURVATURE_SCALE = 1.0
+STRETCH_LIMIT_RANGE = (1.0, 2.0)  # client 0x1a541 hard-clamps past 2 * restLen; >2 would snap outward
+MAX_COMPRESSION_LIMIT = 1.0
+REACH_LINKS = 7  # ChainConfig2.motionRadius and angleLimitCos have one place per joint after the root
 WELD_M = 1e-6  # welded seam copies agree in bind position within this
 MIN_AREA = 1e-12  # m^2: a triangle at or below it is degenerate (the fabric's rule)
 
@@ -149,17 +166,32 @@ class Chain:
     particle_radius: float = CHAIN_DEFAULTS["particleRadius"]
     colliders: tuple = ()
     where: str = field(default="", compare=False)
-    gravity_scale: float | None = None  # these four: None = not given, the game's usual value (cook/chains.py CONFIG)
+    gravity_scale: float | None = None  # optional fields: None = not given, the game's usual value (cook/chains.py CONFIG)
     angle_limit: float | None = None
     reach: tuple | None = None
     inertia: float | None = None
     wind: float | None = None  # None: no wind (a given 0 is read as None)
+    bend_stiffness_tip_scale: float | None = None
+    angle_limits: tuple | None = None
+    inertia_vertical: float | None = None
+    angular_inertia: float | None = None
+    centrifugal_inertia: float | None = None
+    friction: float | None = None
+    rest_curvature_scale: float | None = None
+    stretch_limit: float | None = None
+    compression_limit: float | None = None
     from_set: bool = field(default=False, compare=False)  # a bone set's swing line: written only into models with weight on it
 
     def tuning(self):
         """[(field, value)] of the optional fields that are given, in the order the spec hash writes them."""
         given = (("gravityScale", self.gravity_scale), ("angleLimit", self.angle_limit),
-                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia), ("wind", self.wind))
+                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia), ("wind", self.wind),
+                 ("bendStiffnessTipScale", self.bend_stiffness_tip_scale),
+                 ("angleLimits", None if self.angle_limits is None else list(self.angle_limits)),
+                 ("inertiaVertical", self.inertia_vertical), ("angularInertia", self.angular_inertia),
+                 ("centrifugalInertia", self.centrifugal_inertia), ("friction", self.friction),
+                 ("restCurvatureScale", self.rest_curvature_scale), ("stretchLimit", self.stretch_limit),
+                 ("compressionLimit", self.compression_limit))
         return [(k, v) for k, v in given if v is not None]
 
     def to_json(self):
@@ -400,11 +432,11 @@ def parse_chain_colliders(v, where):
     return tuple(out)
 
 
-def _held(v, where, hi, why):
-    """A value of 0 to `hi`, which is all its field holds."""
+def _held(v, where, hi, why, lo=0.0):
+    """A value of `lo` to `hi`, which is all its field holds or the solver takes safely."""
     v = _float(v, where)
-    if not math.isfinite(v) or not 0 <= v <= hi:
-        raise PhysicsError(f"{where}: {v:g} is outside [0, {hi:g}]: {why}")
+    if not math.isfinite(v) or not lo <= v <= hi:
+        raise PhysicsError(f"{where}: {v:g} is outside [{lo:g}, {hi:g}]: {why}")
     return v
 
 
@@ -416,12 +448,25 @@ def _reach(v, where):
     return tuple(_f32(x, f"{where}[{i}]" if isinstance(v, list) else where, nonneg=True) for i, x in enumerate(values))
 
 
+def _angle_limits(v, where):
+    """One angle per bend from the root (1 to 7 values, 0 to 180 degrees); the last stands for the bends after it."""
+    if not isinstance(v, list):
+        raise PhysicsError(f"{where}: expected a list of 1 to {REACH_LINKS} angles in [0, 180] (use angleLimit for one angle)")
+    if not 1 <= len(v) <= REACH_LINKS:
+        raise PhysicsError(f"{where}: {len(v)} values: a list of 1 to {REACH_LINKS} angles (one per bend from the root)")
+    return tuple(_held(x, f"{where}[{i}]", 180.0, "degrees a bend may deviate from straight") for i, x in enumerate(v))
+
+
 def parse_chain(v, where):
     _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders",
-                     "gravityScale", "angleLimit", "reach", "inertia", "wind"), ("rootJoint", "tipJoint"))
+                     "gravityScale", "angleLimit", "reach", "inertia", "wind",
+                     "bendStiffnessTipScale", "angleLimits", "inertiaVertical", "angularInertia", "centrifugalInertia",
+                     "friction", "restCurvatureScale", "stretchLimit", "compressionLimit"), ("rootJoint", "tipJoint"))
     root, tip = _name(v["rootJoint"], _at(where, "rootJoint")), _name(v["tipJoint"], _at(where, "tipJoint"))
     if root == tip:
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
+    if v.get("angleLimit") is not None and v.get("angleLimits") is not None:
+        raise PhysicsError(f"{_at(where, 'angleLimits')}: angleLimit and angleLimits cannot both be set on one chain: keep one")
     return Chain(root, tip,
                  particle_mass_kg=_f32(v.get("particleMassKg", CHAIN_DEFAULTS["particleMassKg"]), _at(where, "particleMassKg"), positive=True, reciprocal=True),
                  damping=_f32(v.get("damping", CHAIN_DEFAULTS["damping"]), _at(where, "damping")),
@@ -438,7 +483,25 @@ def parse_chain(v, where):
                  reach=None if v.get("reach") is None else _reach(v["reach"], _at(where, "reach")),
                  inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
                                                                      "how much of the body's own motion the joints take over"),
-                 wind=None if v.get("wind") is None else _f32(v["wind"], _at(where, "wind"), nonneg=True) or None)
+                 wind=None if v.get("wind") is None else _f32(v["wind"], _at(where, "wind"), nonneg=True) or None,
+                 bend_stiffness_tip_scale=None if v.get("bendStiffnessTipScale") is None else _held(v["bendStiffnessTipScale"], _at(where, "bendStiffnessTipScale"), MAX_TIP_SCALE,
+                                                                                                    "share of bendStiffness at the tip (stored as a byte)"),
+                 angle_limits=None if v.get("angleLimits") is None else _angle_limits(v["angleLimits"], _at(where, "angleLimits")),
+                 inertia_vertical=None if v.get("inertiaVertical") is None else _held(v["inertiaVertical"], _at(where, "inertiaVertical"), MAX_INERTIA,
+                                                                                      "how much of the body's up-and-down motion the joints take over"),
+                 angular_inertia=None if v.get("angularInertia") is None else _held(v["angularInertia"], _at(where, "angularInertia"), MAX_ANGULAR_INERTIA,
+                                                                                    "values above 1 break the solver's rotation quaternion on sharp turns"),
+                 centrifugal_inertia=None if v.get("centrifugalInertia") is None else _held(v["centrifugalInertia"], _at(where, "centrifugalInertia"), MAX_CENTRIFUGAL_INERTIA,
+                                                                                            "how much spinning the body flings the joints outward"),
+                 friction=None if v.get("friction") is None else _held(v["friction"], _at(where, "friction"), MAX_FRICTION,
+                                                                       "collider surface friction"),
+                 rest_curvature_scale=None if v.get("restCurvatureScale") is None else _held(v["restCurvatureScale"], _at(where, "restCurvatureScale"), MAX_REST_CURVATURE_SCALE,
+                                                                                             "share of the bind pose's curve kept at rest"),
+                 stretch_limit=None if v.get("stretchLimit") is None else _held(v["stretchLimit"], _at(where, "stretchLimit"), STRETCH_LIMIT_RANGE[1],
+                                                                                "ratio of rest length a link may stretch to (the solver clamps hard past 2)",
+                                                                                lo=STRETCH_LIMIT_RANGE[0]),
+                 compression_limit=None if v.get("compressionLimit") is None else _held(v["compressionLimit"], _at(where, "compressionLimit"), MAX_COMPRESSION_LIMIT,
+                                                                                        "ratio of rest length a link may compress to"))
 
 
 def parse_model(key, v, source, where=None):
@@ -515,6 +578,18 @@ def range_warnings(mp):
         _check_range(said, _at(c.where, "particleRadius"), c.particle_radius, CHAIN_RADIUS, "known to work in [0, 1] m; larger radii up to 65.535 m (u16 mm) are untested")
         if c.wind is not None:
             _check_range(said, _at(c.where, "wind"), c.wind, CHAIN_WIND, "tried in numbers from 0 to 10; a stronger one only holds the chain closer to the moving air")
+        if c.inertia_vertical is not None:
+            _check_range(said, _at(c.where, "inertiaVertical"), c.inertia_vertical, CHAIN_INERTIA_VERTICAL, "the game's own chains use [0, 0.5]; values above 0.5 are untested")
+        if c.angular_inertia is not None:
+            _check_range(said, _at(c.where, "angularInertia"), c.angular_inertia, CHAIN_ANGULAR_INERTIA, "the game's own chains use [0, 0.5]; values above 0.5 are untested")
+        if c.centrifugal_inertia is not None:
+            _check_range(said, _at(c.where, "centrifugalInertia"), c.centrifugal_inertia, CHAIN_CENTRIFUGAL_INERTIA, "the game's own chains use [0, 0.5]; values above 0.5 are untested")
+        if c.friction is not None:
+            _check_range(said, _at(c.where, "friction"), c.friction, CHAIN_FRICTION, "the game's own chains use [0, 0.713]; values above 0.713 are untested")
+        if c.stretch_limit is not None:
+            _check_range(said, _at(c.where, "stretchLimit"), c.stretch_limit, CHAIN_STRETCH_LIMIT, "the game's own chains use [1, 1.3]; values above 1.3 are untested")
+        if c.compression_limit is not None:
+            _check_range(said, _at(c.where, "compressionLimit"), c.compression_limit, CHAIN_COMPRESSION_LIMIT, "the game's own chains use [0.2, 1]; values below 0.2 are untested")
         for i, col in enumerate(c.colliders):
             _check_range(said, f"{_at(c.where, 'colliders')}[{i}].radius", col.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
     return said
@@ -558,8 +633,10 @@ def merge(*parts):
 # count>:<bytes>; n; null, l<count>[<items>]. A model is l2[cloth, chains]; a cloth entry l9[mesh, primitive, particleIds|n, pin, massKg,
 # gravity, damping, stiffness, colliders]; a sphere l6[s"sphere", x, y, z, radius, joint|n]; a capsule l3[s"capsule", end a, end b], an end
 # l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius], and l8
-# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives gravityScale, angleLimit, reach, inertia or wind is
-# l9: the seven, the list of its spheres (l0 when none) and a list of l2[name, value] of the given ones in that order (reach: a list).
+# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives any optional tuning field (gravityScale,
+# angleLimit, reach, inertia, wind, bendStiffnessTipScale, angleLimits, inertiaVertical, angularInertia, centrifugalInertia, friction,
+# restCurvatureScale, stretchLimit, compressionLimit) is l9: the seven, the list of its spheres (l0 when none) and a list of l2[name, value]
+# of the given ones in that order (reach and angleLimits: a list).
 
 SPEC = "kiln-physics-1;"
 

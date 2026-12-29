@@ -1,1 +1,19 @@
 #nullable enable
+Kiln.ModelChainBlock.AngleLimits.get -> System.Collections.Generic.IReadOnlyList<double>?
+Kiln.ModelChainBlock.AngleLimits.init -> void
+Kiln.ModelChainBlock.AngularInertia.get -> double?
+Kiln.ModelChainBlock.AngularInertia.init -> void
+Kiln.ModelChainBlock.BendStiffnessTipScale.get -> double?
+Kiln.ModelChainBlock.BendStiffnessTipScale.init -> void
+Kiln.ModelChainBlock.CentrifugalInertia.get -> double?
+Kiln.ModelChainBlock.CentrifugalInertia.init -> void
+Kiln.ModelChainBlock.CompressionLimit.get -> double?
+Kiln.ModelChainBlock.CompressionLimit.init -> void
+Kiln.ModelChainBlock.Friction.get -> double?
+Kiln.ModelChainBlock.Friction.init -> void
+Kiln.ModelChainBlock.InertiaVertical.get -> double?
+Kiln.ModelChainBlock.InertiaVertical.init -> void
+Kiln.ModelChainBlock.RestCurvatureScale.get -> double?
+Kiln.ModelChainBlock.RestCurvatureScale.init -> void
+Kiln.ModelChainBlock.StretchLimit.get -> double?
+Kiln.ModelChainBlock.StretchLimit.init -> void

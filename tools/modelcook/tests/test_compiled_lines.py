@@ -78,7 +78,7 @@ def part(rnd, world, among, count, shapes=()):
 
 
 class Models(CM.Both):
-    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=(), wind=None):
+    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=(), wind=None, tune=None):
         """A step for a made-up model. own: whether its lines are its own (or a bone set's); on: the names of the joints it has weight on."""
         nodes, ends = tree(rnd, plain, lines)
         world = G.world_matrices(nodes)
@@ -95,7 +95,7 @@ class Models(CM.Both):
                 C.write_gltf(path, [[dict(positions=p, indices=idx, uvs=uv)]], [*nodes, dict(name="mesh", mesh=0)])
             files.append(str(path))
         ball = {"type": "sphere", "x": 0., "y": 1., "z": .1, "radius": .1, "joint": "p0"}
-        phys = TC.physics("m.gltf", *ends, colliders=[ball])
+        phys = TC.physics("m.gltf", *ends, colliders=[ball], **(tune or {}))
         phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own), wind=wind) for c in phys.chains))
         above = {c: i for i, node in enumerate(nodes) for c in node["children"]}
         target = TC.S.Target(TC.SKELETON, [node["name"] for node in nodes], world, "test", [above.get(i) for i in range(n)])
@@ -139,8 +139,16 @@ class Lines(Models, M.Base):
     @needs_kiln
     def test_random_models(self):
         rnd = random.Random(77)
+        tunings = (
+            None,
+            {"bendStiffnessTipScale": 0.5, "angleLimits": [90, 180], "inertiaVertical": 0.02},
+            {"bendStiffnessTipScale": 0.25, "angleLimits": [0, 90, 180], "inertia": 0.4, "inertiaVertical": 0.02,
+             "angularInertia": 0.3, "centrifugalInertia": 0.25, "friction": 0.4, "restCurvatureScale": 0.5,
+             "stretchLimit": 1.1, "compressionLimit": 0.9},
+            {"bendStiffnessTipScale": 0.0, "inertiaVertical": 0.1, "friction": 0.6, "compressionLimit": 0.85},
+        )
         jobs = [self.model(f"r{i}", rnd, rnd.randint(1, 30), [rnd.randint(2, 8) for _ in range(rnd.randint(1, 9))], lods=1 + i % 3, parts=1 + i % 4,
-                           wind=(None, .5)[i % 2]) for i in range(24)]
+                           wind=(None, .5)[i % 2], tune=tunings[i % len(tunings)]) for i in range(24)]
         for i, (files, _, report) in enumerate(self.compare(jobs)):
             self.assertTrue(json.loads(report)["ok"])
             model = next(data for path, data in files.items() if str(path).endswith(".bin"))
@@ -214,7 +222,7 @@ class Lines(Models, M.Base):
         with CM.python_only():
             self.assertEqual(self.make([(files, kw, "one")], cache=cache), first)
         chain, = kw["physics"].chains
-        for change in (dict(damping=.5), dict(tip_joint="l0_2"), dict(from_set=False, where="physics.json: chains[0]")):
+        for change in (dict(damping=.5), dict(tip_joint="l0_2"), dict(bend_stiffness_tip_scale=.5), dict(angle_limits=(90.0, 180.0)), dict(from_set=False, where="physics.json: chains[0]")):
             hits, got = made(dict(kw, physics=replace(kw["physics"], chains=(replace(chain, **change),))))
             self.assertEqual(hits, 0, change)
             if "from_set" not in change:  # with weight on the line, whose it is changes nothing

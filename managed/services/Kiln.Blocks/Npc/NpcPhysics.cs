@@ -110,6 +110,35 @@ public sealed record ModelChainBlock
     /// look beside it, more for lighter hair and ribbons (tried in numbers up to 10). The breeze is every player's own picture; the server
     /// knows nothing of it. <see cref="Visuals.LineWindCapability"/> says whether this game can show it. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     public double? Wind { get; init; }
+    /// <summary>Share of <see cref="BendStiffness"/> toward the tip, 0 to 1 (stored as a byte, 0 to 255): smaller values make the bends near
+    /// the tip larger while keeping the root stiffer. Null: 1 (255). Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? BendStiffnessTipScale { get; init; }
+    /// <summary>How far each bend along the line may turn away from straight, in degrees from 0 to 180: a list of 1 to 7 values from the first
+    /// bend (between the first two links) onward, the last standing for those after it (a seventh value changes nothing). Cannot be set
+    /// together with <see cref="AngleLimit"/>. Null: <see cref="AngleLimit"/> if set, else no limit. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public IReadOnlyList<double>? AngleLimits { get; init; }
+    /// <summary>How much of the body's up-and-down motion the joints take over, 0 to 2 (the game's own chains use 0 to 0.5; higher values warn).
+    /// Overrides the vertical half of <see cref="Inertia"/>, also when <see cref="Inertia"/> is null (then sideways stays 0.2). Null: same as
+    /// <see cref="Inertia"/>, else 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? InertiaVertical { get; init; }
+    /// <summary>How much of the body's turning the joints take over, 0 to 1 (the game's own chains use 0 to 0.5; values above 0.5 warn).
+    /// Null: 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? AngularInertia { get; init; }
+    /// <summary>How much spinning the body flings the joints outward, 0 to 2 (the game's own chains use 0 to 0.5; values above 0.5 warn).
+    /// Null: 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? CentrifugalInertia { get; init; }
+    /// <summary>How much rubbing against the chain's collider spheres slows it, 0 to 1 (the game's own chains use 0 to 0.713; higher values warn).
+    /// Null: 0.1. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? Friction { get; init; }
+    /// <summary>How much of the bind pose's curve the line tries to keep, 0 (straight) to 1 (full bind curve). Null: 0. Since 0.2.0-dev.33.43
+    /// (mod API 0.2.83).</summary>
+    public double? RestCurvatureScale { get; init; }
+    /// <summary>How far a link may stretch relative to its rest length, 1 to 2 (the game's own chains use 1 to 1.3; higher values warn).
+    /// Null: 1. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? StretchLimit { get; init; }
+    /// <summary>How short a link may compress relative to its rest length, 0 (no compression limit) to 1 (the game's own chains use 0.2 to 1;
+    /// values below 0.2 warn). Null: 0.7. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double? CompressionLimit { get; init; }
 }
 
 /// <summary>A list of numbers that blocks/*.json may also write as one number.</summary>
@@ -133,8 +162,9 @@ internal static class NpcPhysics
     private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliders = 255;  // field widths: what the game only ignores is written, and the cook says so
     private const double MaxParticleRadiusM = 65.535;  // ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
     private const double Weld = 1e-6;
-    // what ChainConfig2's fields hold (tools/modelcook/cook/physics.py)
-    private const double MaxGravityScale = 2.55, MaxInertia = 2;
+    // what ChainConfig2's fields hold and what the solver takes safely (tools/modelcook/cook/physics.py)
+    private const double MaxGravityScale = 2.55, MaxInertia = 2, MaxAngularInertia = 1, MaxCentrifugalInertia = 2, MaxFriction = 1, MaxStretchLimit = 2;
+    private const double MaxGameInertia = 0.5, MaxGameFriction = 0.713, MaxGameStretchLimit = 1.3, MinGameCompressionLimit = 0.2;
     private const int ReachLinks = 7;
     private const double MaxTriedWind = 10;
     private const string Spec = "kiln-physics-1;";
@@ -276,7 +306,7 @@ internal static class NpcPhysics
         }
     }
 
-    /// <summary>The optional fields of a chain: what its cooked fields can't hold is refused.</summary>
+    /// <summary>The optional fields of a chain: what its cooked fields can't hold or the solver doesn't take safely is refused.</summary>
     internal static void CheckTuning(BlockContext ctx, ModelChainBlock c, string at)
     {
         Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
@@ -287,15 +317,57 @@ internal static class NpcPhysics
             Float32(ctx, wind, $"{at}.wind", nonneg: true);
             WarnRange(ctx, wind, 0, MaxTriedWind, $"{at}.wind", "tried in numbers from 0 to 10; a stronger one only holds the chain closer to the moving air");
         }
-        if (c.Reach is not { } reach) return;
-        if (reach.Count is < 1 or > ReachLinks)
-            throw new BlockError(ctx.Block, $"{at}.reach", $"{reach.Count} values: one number, or a list of 1 to {ReachLinks} (one per joint after the root)");
-        for (var i = 0; i < reach.Count; i++) Float32(ctx, reach[i], $"{at}.reach[{i}]", nonneg: true);
+        if (c.Reach is { } reach)
+        {
+            if (reach.Count is < 1 or > ReachLinks)
+                throw new BlockError(ctx.Block, $"{at}.reach", $"{reach.Count} values: one number, or a list of 1 to {ReachLinks} (one per joint after the root)");
+            for (var i = 0; i < reach.Count; i++) Float32(ctx, reach[i], $"{at}.reach[{i}]", nonneg: true);
+        }
+        Held(ctx, c.BendStiffnessTipScale, 1, $"{at}.bendStiffnessTipScale", "share of bendStiffness at the tip (stored as a byte)");
+        if (c.AngleLimit is not null && c.AngleLimits is not null)
+            throw new BlockError(ctx.Block, $"{at}.angleLimits", "angleLimit and angleLimits cannot both be set on one chain: keep one");
+        if (c.AngleLimits is { } limits)
+        {
+            if (limits.Count is < 1 or > ReachLinks)
+                throw new BlockError(ctx.Block, $"{at}.angleLimits", $"{limits.Count} values: a list of 1 to {ReachLinks} angles (one per bend from the root)");
+            for (var i = 0; i < limits.Count; i++) Held(ctx, limits[i], 180, $"{at}.angleLimits[{i}]", "degrees a bend may deviate from straight");
+        }
+        if (c.InertiaVertical is { } iv)
+        {
+            Held(ctx, iv, MaxInertia, $"{at}.inertiaVertical", "how much of the body's up-and-down motion the joints take over");
+            WarnRange(ctx, iv, 0, MaxGameInertia, $"{at}.inertiaVertical", "the game's own chains use [0, 0.5]; values above 0.5 are untested");
+        }
+        if (c.AngularInertia is { } ai)
+        {
+            Held(ctx, ai, MaxAngularInertia, $"{at}.angularInertia", "values above 1 break the solver's rotation quaternion on sharp turns");
+            WarnRange(ctx, ai, 0, MaxGameInertia, $"{at}.angularInertia", "the game's own chains use [0, 0.5]; values above 0.5 are untested");
+        }
+        if (c.CentrifugalInertia is { } ci)
+        {
+            Held(ctx, ci, MaxCentrifugalInertia, $"{at}.centrifugalInertia", "how much spinning the body flings the joints outward");
+            WarnRange(ctx, ci, 0, MaxGameInertia, $"{at}.centrifugalInertia", "the game's own chains use [0, 0.5]; values above 0.5 are untested");
+        }
+        if (c.Friction is { } fr)
+        {
+            Held(ctx, fr, MaxFriction, $"{at}.friction", "collider surface friction");
+            WarnRange(ctx, fr, 0, MaxGameFriction, $"{at}.friction", "the game's own chains use [0, 0.713]; values above 0.713 are untested");
+        }
+        Held(ctx, c.RestCurvatureScale, 1, $"{at}.restCurvatureScale", "share of the bind pose's curve kept at rest");
+        if (c.StretchLimit is { } sl)
+        {
+            Held(ctx, sl, MaxStretchLimit, $"{at}.stretchLimit", "ratio of rest length a link may stretch to (the solver clamps hard past 2)", lo: 1);
+            WarnRange(ctx, sl, 1, MaxGameStretchLimit, $"{at}.stretchLimit", "the game's own chains use [1, 1.3]; values above 1.3 are untested");
+        }
+        if (c.CompressionLimit is { } cl)
+        {
+            Held(ctx, cl, 1, $"{at}.compressionLimit", "ratio of rest length a link may compress to");
+            WarnRange(ctx, cl, MinGameCompressionLimit, 1, $"{at}.compressionLimit", "the game's own chains use [0.2, 1]; values below 0.2 are untested");
+        }
     }
 
-    private static void Held(BlockContext ctx, double? v, double hi, string field, string why)
+    private static void Held(BlockContext ctx, double? v, double hi, string field, string why, double lo = 0)
     {
-        if (v is { } x && !(x >= 0 && x <= hi)) throw new BlockError(ctx.Block, field, $"{N(x)} is outside [0, {N(hi)}]: {why}");
+        if (v is { } x && !(x >= lo && x <= hi)) throw new BlockError(ctx.Block, field, $"{N(x)} is outside [{N(lo)}, {N(hi)}]: {why}");
     }
 
     private static void CheckSphere(BlockContext ctx, ClothSphereBlock s, string at)
@@ -396,6 +468,15 @@ internal static class NpcPhysics
         {
             ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
             ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false), ("wind", c.Wind is { } wind and not 0 ? [wind] : null, false),
+            ("bendStiffnessTipScale", c.BendStiffnessTipScale is { } tip ? [tip] : null, false),
+            ("angleLimits", c.AngleLimits, true),
+            ("inertiaVertical", c.InertiaVertical is { } iv ? [iv] : null, false),
+            ("angularInertia", c.AngularInertia is { } ai ? [ai] : null, false),
+            ("centrifugalInertia", c.CentrifugalInertia is { } ci ? [ci] : null, false),
+            ("friction", c.Friction is { } fr ? [fr] : null, false),
+            ("restCurvatureScale", c.RestCurvatureScale is { } rc ? [rc] : null, false),
+            ("stretchLimit", c.StretchLimit is { } sl ? [sl] : null, false),
+            ("compressionLimit", c.CompressionLimit is { } cl ? [cl] : null, false),
         }.Where(t => t.Values != null).ToArray();
         // a chain without any of them, spheres or the optional fields, is written as before there were any
         w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);

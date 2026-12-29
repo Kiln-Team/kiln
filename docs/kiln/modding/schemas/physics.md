@@ -20,16 +20,25 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
+| `angleLimits` | array of number |  | Degrees each bend may turn away from straight, 1 to 7 values from the first bend (between the first two links) onward; the last stands for those after it (a seventh value changes nothing). Cannot be set together with angleLimit. Not given: angleLimit if set, else no limit. Since 0.2.0-dev.33.43 (mod API 0.2.83). min items 1 max items 7 |
+| `angularInertia` | number |  | How much of the body's turning the joints take over. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.2`. min 0 max 1 |
 | `bendStiffness` | number |  | The game's own coefficient (no unit claimed). Known to work in [0, 1000000]; values outside warn. Default `5`. |
+| `bendStiffnessTipScale` | number |  | Share of bendStiffness toward the tip (stored as a byte, 0 to 255): smaller values make the bends near the tip larger while keeping the root stiffer. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `1`. min 0 max 1 |
+| `centrifugalInertia` | number |  | How much spinning the body flings the joints outward. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.2`. min 0 max 2 |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. Up to 4 per chain work: the game uses none of them when a chain has more (the cook warns), and reads no capsule for a chain. Since 0.2.0-dev.33.28. |
+| `compressionLimit` | number |  | How short a link may compress relative to its rest length (0 allows any compression). The game's own chains use [0.2, 1]; values below 0.2 warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.7`. min 0 max 1 |
 | `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `friction` | number |  | How much rubbing against collider spheres slows the chain. The game's own chains use [0, 0.713]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.1`. min 0 max 1 |
 | `gravityScale` | number |  | How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game. Default `1`. min 0 max 2.55 |
 | `inertia` | number |  | How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game. Default `0.2`. min 0 max 2 |
+| `inertiaVertical` | number |  | How much of the body's up-and-down motion the joints take over; overrides the vertical half of inertia (also without inertia, leaving sideways at 0.2). The game's own chains use [0, 0.5]; higher values warn. Not given: same as inertia, else 0.2. Since 0.2.0-dev.33.43 (mod API 0.2.83). min 0 max 2 |
 | `particleMassKg` | number |  | The mass of one moving joint, not of the chain. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
 | `reach` | number or array of number |  | Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game. |
+| `restCurvatureScale` | number |  | How much of the bind pose's curve the chain tries to keep (0 straight, 1 full bind curve). Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 1 |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. A name of the glTF's skeleton. min length 1 |
 | `stiffness` | number |  | The game's own coefficient (no unit claimed). Known to work in [1, 1000000]; values outside warn. Default `10000`. |
+| `stretchLimit` | number |  | How far a link may stretch relative to its rest length. The game's own chains use [1, 1.3]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `1`. min 1 max 2 |
 | `tipJoint` | string | yes | The last joint, below the root along one branch: 2 to 8 joints from root to tip. min length 1 |
 | `wind` | number |  | How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `0`. min 0 |
 

@@ -143,6 +143,96 @@ public sealed class ModelPhysicsTests : IDisposable
         foreach (var bad in new[] { -0.1, double.NaN, double.PositiveInfinity, 1e39 })
             Assert.Equal("body.chains[0].wind", Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(plain with { Wind = bad }), "body")).Field);
     }
+
+    // tools/modelcook/tests/test_chains.py hashes the same two requests to the same values
+    [Fact]
+    public void The_nine_new_fields_are_part_of_the_request_checked_and_round_tripped()
+    {
+        static BodyBlock Body(ModelChainBlock chain) => new() { Model = "m.gltf", Chains = [chain] };
+        var plain = new ModelChainBlock { RootJoint = "a", TipJoint = "b" };
+        var nine = plain with
+        {
+            BendStiffnessTipScale = 0.5, AngleLimits = [0, 90, 180], InertiaVertical = 0.02,
+            AngularInertia = 0.3, CentrifugalInertia = 0.25, Friction = 0.4,
+            RestCurvatureScale = 0.5, StretchLimit = 1.1, CompressionLimit = 0.9,
+        };
+        var full = nine with { GravityScale = 0.8, Reach = [0.1, 0.25], Inertia = 0.4, Wind = 1.5, AngleLimits = [90, 180] };
+        Assert.Equal("db2b2c356fb1d9b60919f311174080a54e2c17508908010dbad6b2a78e31cf35", NpcPhysics.SpecHash(Body(nine)));
+        Assert.Equal("6bcd00c9219d0c1f121ebadc04b9758561b3a4c6daabd2a625209f8a6fc59d64", NpcPhysics.SpecHash(Body(full)));
+
+        const string json = """
+            { "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b",
+              "bendStiffnessTipScale": 0.5, "angleLimits": [0, 90, 180], "inertiaVertical": 0.02,
+              "angularInertia": 0.3, "centrifugalInertia": 0.25, "friction": 0.4,
+              "restCurvatureScale": 0.5, "stretchLimit": 1.1, "compressionLimit": 0.9 } ] }
+            """;
+        Assert.Equal(NpcPhysics.SpecBytes(Body(nine)), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(json)));
+        var roundTrip = JsonSerializer.Serialize(Body(full), BlockJson.SharedOptions);
+        Assert.Equal(NpcPhysics.SpecBytes(Body(full)), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(roundTrip)));
+
+        // inside the game's ranges: accepted with no warning
+        var clean = new BlockContext(Mod("m"), "hair");
+        NpcPhysics.Check(clean, Body(full), "body");
+        NpcPhysics.Check(clean, Body(plain with
+        {
+            BendStiffnessTipScale = 0, AngleLimits = [0, 30, 60, 90, 120, 150, 180], InertiaVertical = 0.5,
+            AngularInertia = 0.5, CentrifugalInertia = 0.5, Friction = 0.713,
+            RestCurvatureScale = 1, StretchLimit = 1.3, CompressionLimit = 0.2,
+        }), "body");
+        Assert.Empty(clean.Warnings);
+
+        // outside the game's ranges but inside allowed: accepted with a warning naming field and game range
+        foreach (var (chain, field, range) in new (ModelChainBlock, string, string)[]
+        {
+            (plain with { InertiaVertical = 0.8 }, "body.chains[0].inertiaVertical", "[0, 0.5]"),
+            (plain with { AngularInertia = 0.8 }, "body.chains[0].angularInertia", "[0, 0.5]"),
+            (plain with { CentrifugalInertia = 0.8 }, "body.chains[0].centrifugalInertia", "[0, 0.5]"),
+            (plain with { Friction = 0.9 }, "body.chains[0].friction", "[0, 0.713]"),
+            (plain with { StretchLimit = 1.5 }, "body.chains[0].stretchLimit", "[1, 1.3]"),
+            (plain with { CompressionLimit = 0.1 }, "body.chains[0].compressionLimit", "[0.2, 1]"),
+        })
+        {
+            var wctx = new BlockContext(Mod("m"), "hair");
+            NpcPhysics.Check(wctx, Body(chain), "body");
+            var w = Assert.Single(wctx.Warnings);
+            Assert.Equal(field, w.Field);
+            Assert.Contains(range, w.Note, StringComparison.Ordinal);
+        }
+
+        // angleLimit + angleLimits together: refused naming both and saying to keep one
+        var bothErr = Assert.Throws<BlockError>(() => NpcPhysics.Check(clean, Body(plain with { AngleLimit = 90, AngleLimits = [90, 180] }), "body"));
+        Assert.Equal("body.chains[0].angleLimits", bothErr.Field);
+        Assert.Contains("angleLimit", bothErr.Problem, StringComparison.Ordinal);
+        Assert.Contains("angleLimits", bothErr.Problem, StringComparison.Ordinal);
+        Assert.Contains("keep one", bothErr.Problem, StringComparison.Ordinal);
+
+        // outside allowed ranges or bad list shapes: refused naming the field
+        foreach (var (bad, field) in new (ModelChainBlock, string)[]
+        {
+            (plain with { BendStiffnessTipScale = -0.1 }, "body.chains[0].bendStiffnessTipScale"),
+            (plain with { BendStiffnessTipScale = 1.1 }, "body.chains[0].bendStiffnessTipScale"),
+            (plain with { BendStiffnessTipScale = double.NaN }, "body.chains[0].bendStiffnessTipScale"),
+            (plain with { AngleLimits = [] }, "body.chains[0].angleLimits"),
+            (plain with { AngleLimits = [90, 90, 90, 90, 90, 90, 90, 90] }, "body.chains[0].angleLimits"),
+            (plain with { AngleLimits = [90, -1] }, "body.chains[0].angleLimits[1]"),
+            (plain with { AngleLimits = [90, 181] }, "body.chains[0].angleLimits[1]"),
+            (plain with { InertiaVertical = -0.1 }, "body.chains[0].inertiaVertical"),
+            (plain with { InertiaVertical = 2.1 }, "body.chains[0].inertiaVertical"),
+            (plain with { AngularInertia = -0.1 }, "body.chains[0].angularInertia"),
+            (plain with { AngularInertia = 1.1 }, "body.chains[0].angularInertia"),
+            (plain with { CentrifugalInertia = -0.1 }, "body.chains[0].centrifugalInertia"),
+            (plain with { CentrifugalInertia = 2.1 }, "body.chains[0].centrifugalInertia"),
+            (plain with { Friction = -0.1 }, "body.chains[0].friction"),
+            (plain with { Friction = 1.1 }, "body.chains[0].friction"),
+            (plain with { RestCurvatureScale = -0.1 }, "body.chains[0].restCurvatureScale"),
+            (plain with { RestCurvatureScale = 1.1 }, "body.chains[0].restCurvatureScale"),
+            (plain with { StretchLimit = 0.9 }, "body.chains[0].stretchLimit"),
+            (plain with { StretchLimit = 2.1 }, "body.chains[0].stretchLimit"),
+            (plain with { CompressionLimit = -0.1 }, "body.chains[0].compressionLimit"),
+            (plain with { CompressionLimit = 1.1 }, "body.chains[0].compressionLimit"),
+        })
+            Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(clean, Body(bad), "body")).Field);
+    }
 #pragma warning restore KILNX037
 
     [Fact]

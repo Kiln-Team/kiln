@@ -99,7 +99,7 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 |---|---|
 | `name` | The set's name as players read it. Default: the block's name |
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
-| `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, and since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain)) |
+| `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
@@ -272,7 +272,7 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 | Own bones in one set | 153 (the player has 102, and the game counts to 255) |
 | Bones one mesh is weighted to | 256 |
 | Clips one character plays at once | 32 on the player's bones, 64 on sets' own; past that the highest `order`s are kept |
-| A swinging line | 2 to 8 bones, at most 4 balls; nothing in the world stops it (`angleLimit` and `reach` hold it back) |
+| A swinging line | 2 to 8 bones, at most 4 balls; nothing in the world stops it (`angleLimit`, `angleLimits` and `reach` hold it back) |
 | Simulated models the game swings at once | 1,024 per frame |
 | Sets of characters with a pose of their own | 1,024 at once (the game's scene holds 4,096 poses) |
 | One clip file | 32 MiB, 36 minutes |
