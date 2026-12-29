@@ -1727,6 +1727,19 @@ class StrandCookTests(unittest.TestCase):
         # Male REST and female REST models genuinely differ by > 100 mm!
         self.assertGreater(max(math.dist(a, b) for a, b in zip(vm_rest, vf_rest)), 0.10)
 
+        # An explicit recipe for the female file still produces the same resting vertices.
+        female_blob = mod2 / "assets/cooked/models_hair_f.blob"
+        before = female_blob.read_bytes()
+        original = cp2.read_text()
+        explicit = json.loads(original)
+        explicit["steps"] = [{"op": "worn", "model": "models/hair_f.glb", "bones": "dual2",
+                              "materials": {"*": fakegame.MATERIAL}}]
+        cp2.write_text(json.dumps(explicit))
+        self.assertTrue(recipe.run(cp2, self.k_client, self.types, update_manifest=True, cache=False)["ok"])
+        self.assertEqual(before, female_blob.read_bytes())
+        cp2.write_text(original)
+        self.assertTrue(recipe.run(cp2, self.k_client, self.types, update_manifest=True, cache=False)["ok"])
+
         # Female omitting `rest` (only `female.strands`) inherits body 0's resting pose
         s_fstrands = BS.read(mod2 / "models/hair_m.glb", self.player, MOD, "fstr",
                              strands=[{"rootJoint": "h0", "tipJoint": "h2", "preset": "hair"}],
@@ -1749,6 +1762,18 @@ class StrandCookTests(unittest.TestCase):
         self.assertFalse(recipe.needs_cook(cp2))
         _rest_pose_gltf(mod2 / "models/f_rest.glb", world_pos_own=own_world, extra_rot={"h0": TB.quat((1, 0, 0), 20.0)})
         self.assertTrue(recipe.needs_cook(cp2))
+
+    def test_float32_rotation_does_not_hide_a_forgotten_pose(self):
+        mod = self.make_mod("same")
+        q = [CH.f32(v) for v in TB.quat((1, 0, 0), 90)]
+        own = [("a", "j17_Head", {"rotation": q}), ("b", "a", (0, -0.07, 0))]
+        model = _rest_pose_gltf(mod / "models/a.gltf", own)
+        spec = [{"rootJoint": "a", "tipJoint": "b"}]
+        for angle, same in ((0, True), (0.009, True), (0.011, False)):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", own, extra_rot={"b": TB.quat((1, 0, 0), angle)})
+            s = BS.read(model, self.player, MOD, "a", strands=spec, rest=rest, where="boneSets.a")
+            with self.subTest(angle=angle):
+                self.assertEqual(any("same pose" in w for w in s.warnings), same)
 
     def test_female_pose_follows_the_cooked_guid(self):
         mod = self.make_mod("roles")

@@ -938,6 +938,17 @@ void test_limits_and_refusals() {
         check_refused(f, f.set, player);
     }
     {
+        // Identical joint counts and parents do not imply the same set after a reload.
+        SyntheticFile sf;
+        sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
+        kop::Set s = sf.file.set;
+        s.number++;
+        check_refused(sf.file, s, player);
+        s = sf.file.set;
+        s.skeleton[0] ^= 1;
+        check_refused(sf.file, s, player);
+    }
+    {
         SyntheticFile sf;
         sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
         kop::Set s = sf.file.set;

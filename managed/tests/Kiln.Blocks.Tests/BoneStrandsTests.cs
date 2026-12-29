@@ -89,6 +89,22 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Skip_unnamed_transform_nodes_in_strand_and_carrier_paths()
+    {
+        WriteStrandGltf("hair.gltf");
+        var path = Path.Combine(_dir, "hair.gltf");
+        var doc = JsonNode.Parse(File.ReadAllText(path))!;
+        var nodes = doc["nodes"]!.AsArray();
+        nodes[6]!["children"] = new JsonArray(nodes.Count);
+        nodes.Add(new JsonObject { ["children"] = new JsonArray(7, 8) });
+        File.WriteAllText(path, doc.ToJsonString());
+        var carrier = new StrandBlock { RootJoint = "c0", TipJoint = "c2" };
+        var child = new StrandBlock { RootJoint = "d0", TipJoint = "d1" };
+        Add("good", new BoneSetBlock { Model = "hair.gltf", Strands = [carrier, child] });
+        Assert.Contains("carrying strand first", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [child, carrier] }, "strands[0]"));
+    }
+
+    [Fact]
     public void Damaged_set_is_left_out_with_one_warning_naming_the_file()
     {
         WriteStrandGltf("hair.gltf");
