@@ -388,15 +388,17 @@ void removed_props_flush() noexcept {
 
 void removed_props_world_closed() noexcept {
     try {
-        std::lock_guard lock(g_mu);
+        std::unique_lock lock(g_mu);
         g_target.store(0, std::memory_order_release);
         g_bound.store(false, std::memory_order_release);
         g_dirty.store(false, std::memory_order_release);
-        g_store.close();
+        const bool saved = g_store.close();
         g_defer.reset();
         g_defer_warned.store(false, std::memory_order_relaxed);
         g_flush_warned.store(false, std::memory_order_relaxed);
         g_mismatch_logged.store(false, std::memory_order_relaxed);
+        lock.unlock();
+        if (!saved) KB_W("removed props: the world closed with unsaved changes to its removed props");
     } catch (...) {
     }
 }

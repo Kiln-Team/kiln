@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Exhaustive host tests for native/services/build/removed_props.h (ASan+UBSan, no Windows or game dependency).
-// Covers: baked scene entity bit helpers, fixed-point conversion and exact matches, KRP1 v1 binary serialization and
+// Covers: baked scene entity bit helpers, fixed-point conversion and exact matches, KRP1 v2 binary serialization and
 // CRC-32 validation, damaged/truncated/oversized files, per-world cap and warning latch, 50k forest-clearing stress
 // test, world switching and unknown-world discard on close, Build.Release box filtering, Undo/Redo forget+remember,
 // and SceneChunkLoadStep verification/bit-setting logic (multi-word bitsets, idempotency, shifted index / wrong
@@ -204,13 +204,14 @@ void test_entity_bits_and_fixed_point() {
 }
 
 void test_serialization_and_damaged_files() {
+    constexpr auto world = "11111111-2222-3333-4444-555555555555";
     // Empty round-trip.
     std::vector<uint8_t> raw;
     std::vector<rp::Entry> parsed;
     std::string err;
-    rp::serialize({}, raw);
+    assert(rp::serialize({}, world, raw));
     assert(raw.size() == rp::kHeaderSize + rp::kTrailerSize);
-    assert(rp::deserialize(raw.data(), raw.size(), parsed, &err));
+    assert(rp::deserialize(raw.data(), raw.size(), world, parsed, &err));
     assert(parsed.empty());
 
     // Multi-entry round-trip.
@@ -219,22 +220,24 @@ void test_serialization_and_damaged_files() {
         make_test_entry(42, 65, 2, 1234.5678, 88.25, -456.75),
         make_test_entry(2047, 262143, 3, 20000.0, 500.0, 19999.5),
     };
-    rp::serialize(items, raw);
+    assert(rp::serialize(items, world, raw));
     assert(raw.size() == rp::kHeaderSize + items.size() * rp::kDiskEntrySize + rp::kTrailerSize);
-    assert(rp::deserialize(raw.data(), raw.size(), parsed, &err));
+    assert(rp::deserialize(raw.data(), raw.size(), world, parsed, &err));
     assert(parsed == items);
 
     // Every corruption mode must be cleanly rejected with a non-empty error and empty output.
     auto expect_bad = [&](std::vector<uint8_t> bad, const char* label) {
         std::vector<rp::Entry> out;
         std::string why;
-        const bool ok = rp::deserialize(bad.empty() ? nullptr : bad.data(), bad.size(), out, &why);
+        const bool ok = rp::deserialize(bad.empty() ? nullptr : bad.data(), bad.size(), world, out, &why);
         if (ok || !out.empty() || why.empty()) {
             std::fprintf(stderr, "FAIL damaged case %s: ok=%d out=%zu why='%s'\n", label, ok, out.size(), why.c_str());
             assert(false);
         }
     };
 
+    assert(!rp::deserialize(raw.data(), raw.size(), "22222222-2222-3333-4444-555555555555", parsed, &err));
+    assert(err == "wrong world" && parsed.empty());
     expect_bad({}, "empty");
     expect_bad(std::vector<uint8_t>(raw.begin(), raw.begin() + 20), "short header");
     {
@@ -244,7 +247,7 @@ void test_serialization_and_damaged_files() {
     }
     {
         auto b = raw;
-        rp::put_u32(b.data() + 4, 2u);
+        rp::put_u32(b.data() + 4, rp::kFormatVersion + 1u);
         rp::put_u32(b.data() + b.size() - 4, rp::crc32(b.data(), b.size() - 4));
         expect_bad(b, "future version");
     }
@@ -304,7 +307,7 @@ void test_serialization_and_damaged_files() {
     {
         // Count exceeds custom max_entries.
         std::string why;
-        assert(!rp::deserialize(raw.data(), raw.size(), parsed, &why, 2u));
+        assert(!rp::deserialize(raw.data(), raw.size(), world, parsed, &why, 2u));
         assert(parsed.empty() && !why.empty());
     }
     ++g_passed;
@@ -407,7 +410,7 @@ void test_world_lifecycle_and_damaged_disk_file() {
     assert(s.total_count() == 0);
     s.close();
 
-    // 5. Damaged file on disk: warns cleanly, loads 0, does not overwrite unless dirty.
+    // 5. Damaged file on disk: even an edit and a close must preserve the original.
     const auto bad_path = tmp.path / "dddd0000-0000-0000-0000-000000000004.removed-props.bin";
     {
         std::ofstream f(bad_path, std::ios::binary);
@@ -417,9 +420,41 @@ void test_world_lifecycle_and_damaged_disk_file() {
     s.bind_world("dddd0000-0000-0000-0000-000000000004", &warn, &info);
     assert(!warn.empty());
     assert(s.total_count() == 0 && !s.dirty());
+    s.record(e_pending);
+    assert(!s.flush(&warn) && !warn.empty());
     s.close();
-    // Damaged file was left intact because nothing dirty was written.
     assert(std::filesystem::file_size(bad_path) == 21u);
+
+    // 6. A copy renamed to match another world must never suppress that world's identical map placements.
+    const auto a_file = tmp.path / "aaaa0000-0000-0000-0000-000000000001.removed-props.bin";
+    const auto c_file = tmp.path / "cccc0000-0000-0000-0000-000000000003.removed-props.bin";
+    std::filesystem::copy_file(a_file, c_file);
+    s.bind_world("cccc0000-0000-0000-0000-000000000003", &warn);
+    assert(s.total_count() == 0 && warn.find("wrong world") != std::string::npos);
+    s.close();
+
+    // 7. Two writers, including an equal-sized edit, and a file deleted while the world is open.
+    rp::Store other;
+    other.set_dir(tmp.path);
+    const auto world = "aaaa0000-0000-0000-0000-000000000001";
+    s.bind_world(world);
+    other.bind_world(world);
+    s.record(make_test_entry(5, 10, 1, 101, 50, 200));
+    {
+        rp::WriterLock busy(a_file);
+        assert(busy.held() && !s.flush(&warn) && s.dirty());
+    }
+    assert(s.flush());
+    other.forget(5, 11);
+    assert(!other.flush(&warn) && other.dirty());
+    assert(!other.close());
+    other.bind_world(world);
+    assert(other.total_count() == 2);
+    std::filesystem::remove(a_file);
+    s.forget(5, 11);
+    assert(!s.flush());
+    s.close();
+    assert(!std::filesystem::exists(a_file));
     ++g_passed;
 }
 

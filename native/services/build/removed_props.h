@@ -41,6 +41,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #endif
 
 namespace kb::removed_props {
@@ -66,12 +70,13 @@ inline constexpr int64_t kAssetTemplatesOffset = 0;
 // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields (BlobArray<TemplateReference> count at +0x04, matching entities +0x18/+0x1c)
 inline constexpr int64_t kAssetTemplatesCountOffset = 4;
 
-// ---- Kiln file format and limits ("KRP1" v1) ----
+// ---- Kiln file format and limits ("KRP1" v2) ----
 // kiln-game-value: not a game value: Kiln's own versioned binary file format KRP1
 inline constexpr uint8_t kMagic[4] = {'K', 'R', 'P', '1'};
-inline constexpr uint32_t kFormatVersion = 1u;
-// kiln-game-value: not a game value: KRP1 fixed header size (magic+version+flags+count+entry_size+reserved)
-inline constexpr size_t kHeaderSize = 24u;
+inline constexpr uint32_t kFormatVersion = 2u;
+// KRP1 header includes the canonical GUID text, covered by the same checksum as the records.
+inline constexpr size_t kWorldSize = 36u;
+inline constexpr size_t kHeaderSize = 24u + kWorldSize;
 // kiln-game-value: not a game value: KRP1 fixed on-disk record size (u16 cell + u16 pad + u32 index + 16B guid + 3*i32 pos)
 inline constexpr size_t kDiskEntrySize = 36u;
 // kiln-game-value: not a game value: KRP1 trailing CRC-32 checksum size
@@ -166,7 +171,8 @@ inline uint32_t get_u32(const uint8_t* p) noexcept {
 }
 inline int32_t get_i32(const uint8_t* p) noexcept { return static_cast<int32_t>(get_u32(p)); }
 
-inline void serialize(const std::vector<Entry>& entries, std::vector<uint8_t>& out) {
+inline bool serialize(const std::vector<Entry>& entries, std::string_view world, std::vector<uint8_t>& out) {
+    if (world.size() != kWorldSize || entries.size() > kMaxRemovedProps) return false;
     const uint32_t count = static_cast<uint32_t>(entries.size());
     const size_t body = kHeaderSize + static_cast<size_t>(count) * kDiskEntrySize;
     out.assign(body + kTrailerSize, 0u);
@@ -176,6 +182,7 @@ inline void serialize(const std::vector<Entry>& entries, std::vector<uint8_t>& o
     put_u32(out.data() + 12, count);
     put_u32(out.data() + 16, static_cast<uint32_t>(kDiskEntrySize));
     put_u32(out.data() + 20, 0u);
+    std::memcpy(out.data() + 24, world.data(), kWorldSize);
     uint8_t* p = out.data() + kHeaderSize;
     for (const Entry& e : entries) {
         put_u16(p + 0, static_cast<uint16_t>(e.cell));
@@ -188,9 +195,11 @@ inline void serialize(const std::vector<Entry>& entries, std::vector<uint8_t>& o
         p += kDiskEntrySize;
     }
     put_u32(out.data() + body, crc32(out.data(), body));
+    return true;
 }
 
-inline bool deserialize(const uint8_t* data, size_t size, std::vector<Entry>& out, std::string* err = nullptr,
+inline bool deserialize(const uint8_t* data, size_t size, std::string_view world, std::vector<Entry>& out,
+                        std::string* err = nullptr,
                         uint32_t max_entries = kMaxRemovedProps) {
     out.clear();
     auto fail = [&](const char* msg) {
@@ -214,6 +223,8 @@ inline bool deserialize(const uint8_t* data, size_t size, std::vector<Entry>& ou
     if (static_cast<uint64_t>(size) != expected) return fail("file size mismatch");
     const size_t body = size - kTrailerSize;
     if (crc32(data, body) != get_u32(data + body)) return fail("checksum mismatch");
+    if (world.size() != kWorldSize || std::memcmp(data + 24, world.data(), kWorldSize) != 0)
+        return fail("wrong world");
     out.reserve(count);
     const uint8_t* p = data + kHeaderSize;
     for (uint32_t i = 0; i < count; ++i, p += kDiskEntrySize) {
@@ -226,6 +237,8 @@ inline bool deserialize(const uint8_t* data, size_t size, std::vector<Entry>& ou
         e.pos_fixed[0] = get_i32(p + 24);
         e.pos_fixed[1] = get_i32(p + 28);
         e.pos_fixed[2] = get_i32(p + 32);
+        if (!out.empty() && std::tie(e.cell, e.index) <= std::tie(out.back().cell, out.back().index))
+            return fail("duplicate or unsorted placement");
         out.push_back(e);
     }
     return true;
@@ -233,6 +246,37 @@ inline bool deserialize(const uint8_t* data, size_t size, std::vector<Entry>& ou
 
 // ---- Per-world store (mirrors regions.cpp's bind/close/flush lifecycle) ----
 enum class RecordResult { Added, Updated, Invalid, LimitReached };
+
+// Serialize compare-and-replace across servers. This sibling is excluded from backups. Never wait for a writer.
+class WriterLock {
+public:
+    explicit WriterLock(std::filesystem::path file) {
+        file += ".kiln-editor-lock";
+#ifdef _WIN32
+        handle_ = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+#else
+        fd_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (fd_ >= 0 && ::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+            ::close(fd_);
+            fd_ = -1;
+        }
+#endif
+    }
+    WriterLock(const WriterLock&) = delete;
+    WriterLock& operator=(const WriterLock&) = delete;
+#ifdef _WIN32
+    ~WriterLock() { if (held()) CloseHandle(handle_); }
+    bool held() const { return handle_ != INVALID_HANDLE_VALUE; }
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    ~WriterLock() { if (held()) ::close(fd_); }
+    bool held() const { return fd_ >= 0; }
+private:
+    int fd_ = -1;
+#endif
+};
 
 class Store {
 public:
@@ -276,7 +320,14 @@ public:
 
         size_t loaded = 0;
         std::error_code ec;
-        if (!file_.empty() && std::filesystem::exists(file_, ec) && !ec) {
+        writable_ = false;
+        disk_size_ = 0;
+        const bool exists = !file_.empty() && std::filesystem::exists(file_, ec);
+        if (ec) {
+            if (warn_out) *warn_out = "could not inspect " + path_utf8(file_);
+        } else if (!exists) {
+            writable_ = true;
+        } else {
             std::ifstream f(file_, std::ios::binary | std::ios::ate);
             if (!f) {
                 if (warn_out) *warn_out = "could not open " + path_utf8(file_);
@@ -294,11 +345,14 @@ public:
                     } else {
                         std::vector<Entry> parsed;
                         std::string why;
-                        if (!deserialize(raw.data(), raw.size(), parsed, &why, max_entries_)) {
+                        if (!deserialize(raw.data(), raw.size(), world_, parsed, &why, max_entries_)) {
                             if (warn_out) *warn_out = why + " (" + path_utf8(file_) + ")";
                         } else {
                             for (const Entry& e : parsed) record(e);
                             loaded = total_count_;
+                            disk_size_ = raw.size();
+                            disk_crc_ = get_u32(raw.data() + disk_size_ - kTrailerSize);
+                            writable_ = true;
                         }
                     }
                 }
@@ -321,10 +375,11 @@ public:
     }
 
     // End a world session (best-effort flush of a known world; discard unknown-world pending entries).
-    void close() {
+    bool close() {
         // Even if serialization fails (e.g. allocation failure), retire the old world unconditionally.
-        if (!world_.empty() && dirty_) {
-            try { (void)flush(); } catch (...) {}
+        bool saved = !dirty_;
+        if (!world_.empty() && !file_.empty() && dirty_) {
+            try { saved = flush(); } catch (...) {}
         }
         by_x_.clear();
         by_cell_.clear();
@@ -333,6 +388,7 @@ public:
         file_.clear();
         dirty_ = false;
         limit_warned_ = false;
+        return saved;
     }
 
     RecordResult record(const Entry& e, bool* first_limit_warning = nullptr) {
@@ -413,13 +469,20 @@ public:
 
     bool flush(std::string* err_out = nullptr) {
         if (!dirty_ || file_.empty()) return true;
+        auto fail = [&](const char* msg) {
+            if (err_out) *err_out = std::string(msg) + path_utf8(file_);
+            return false;
+        };
+        if (!writable_) return fail("preserving unreadable or incompatible file ");
+        std::error_code ec;
+        std::filesystem::create_directories(file_.parent_path(), ec);
+        WriterLock lock(file_);
+        if (!lock.held()) return fail("could not lock ");
+        if (!unchanged()) return fail("file changed since load, refusing to overwrite ");
         std::vector<Entry> sorted;
         collect_sorted(sorted);
         std::vector<uint8_t> bytes;
-        serialize(sorted, bytes);
-
-        std::error_code ec;
-        std::filesystem::create_directories(file_.parent_path(), ec);
+        if (!serialize(sorted, world_, bytes)) return fail("invalid world or entry count for ");
         std::filesystem::path tmp = file_;
         tmp += ".kiln-tmp";  // skipped by kiln-manage backup/copy and save_backup.cpp
         {
@@ -429,7 +492,7 @@ public:
                 return false;
             }
             f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            f.flush();
+            f.close();
             if (!f) {
                 if (err_out) *err_out = "could not write temp file " + path_utf8(tmp);
                 std::filesystem::remove(tmp, ec);
@@ -450,11 +513,25 @@ public:
             return false;
         }
 #endif
+        disk_size_ = bytes.size();
+        disk_crc_ = get_u32(bytes.data() + disk_size_ - kTrailerSize);
         dirty_ = false;
         return true;
     }
 
 private:
+    // Another server may have finished writing between our load and our first lock. Each successful writer
+    // replaces the whole file including its CRC. Deletion also counts as a change.
+    bool unchanged() const {
+        std::error_code ec;
+        if (!disk_size_) return !std::filesystem::exists(file_, ec) && !ec;
+        if (std::filesystem::file_size(file_, ec) != disk_size_ || ec) return false;
+        std::ifstream f(file_, std::ios::binary);
+        uint8_t trailer[kTrailerSize];
+        f.seekg(-static_cast<std::streamoff>(kTrailerSize), std::ios::end);
+        return f.read(reinterpret_cast<char*>(trailer), sizeof(trailer)) && get_u32(trailer) == disk_crc_;
+    }
+
     static std::string path_utf8(const std::filesystem::path& p) {
         const auto u8 = p.u8string();
         return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
@@ -471,6 +548,9 @@ private:
     std::filesystem::path dir_;
     std::string world_;
     std::filesystem::path file_;
+    bool writable_ = false;
+    size_t disk_size_ = 0;
+    uint32_t disk_crc_ = 0;
     using PositionKey = std::tuple<double, uint32_t, uint32_t>;
     static PositionKey key(const Entry& e) noexcept { return {fixed_to_m(e.pos_fixed[0]), e.cell, e.index}; }
     std::set<PositionKey> by_x_;
