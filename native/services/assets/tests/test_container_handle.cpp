@@ -405,11 +405,11 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         static const ka::ContentSnap none{};
         ka::g_content.store(&none);
         delete snap;
-        GateFile* held = b.get();
+        std::weak_ptr<GateFile> held = b;
         a.reset();
         b.reset();
         check(eventually([] { return GateFile::open == 1; }), "file.unload-held: the file being read stays open; the others are closed");
-        held->shutter(false);
+        if (auto live = held.lock()) live->shutter(false);  // the worker may drop its last reference during notify_all
         check(eventually([&] { return completed(&ov, 800); }) && std::memcmp(buf.data(), expect.data(), 800) == 0 &&
                   eventually([] { return GateFile::open == 0; }),
               "file.unload-done: the read gets the bytes, and then the file is closed");
