@@ -10,6 +10,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="visuals/**/*.cs" />
+    <ProjectReference Include="visuals/Look.csproj" />
     <Reference Include="$(HostDir)/Kiln.*.dll" />
   </ItemGroup>
 </Project>

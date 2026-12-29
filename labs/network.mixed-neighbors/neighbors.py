@@ -43,9 +43,10 @@ def run(tmp):
             text = path.read_text()
             d.check(name + " joined and stayed", rc == 0 and d.ready(text) and "BOT 1 " in text)
             d.check(name + " decoded both effects", re.search(r"RECEIVED vfx=[1-9]\d* audio=[1-9]\d* errors=0", text))
-            d.check(name + " received the look", "READ kiln:visuals4 " in text)
+            d.check(name + " decoded the actor's look", f"HIDE HEAD {bots[1].entity}" in text.splitlines())
             d.check(name + " received a UI hint", "TOAST Mixed releases" in text)
-            d.check(name + " has no unsupported holds", not re.search(r"RX Data \d+ kiln:player-holds ", text))
+            d.check(name + " has no unsupported holds", re.search(r"WELCOME .*kiln:player-holds", text)
+                    and not re.search(r"RX Data \d+ kiln:player-holds ", text))
         old, new = [p.read_text().splitlines()[0] for _, _, p in peers]
         d.check("clients on different releases", old.startswith("CLIENT ") and new.startswith("CLIENT ") and old != new)
 

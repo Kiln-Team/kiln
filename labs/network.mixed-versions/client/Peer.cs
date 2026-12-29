@@ -33,6 +33,8 @@ sealed class Peer(int port) : INetTransport
             var channel = Network.Server?.Channels.SingleOrDefault(p => p.Value == id).Key;
             var msg = r.UInt16();
             extra = $" {channel ?? id.ToString()} {msg}";
+            if (direction == "RX" && channel == "kiln:visuals4")
+                Look.Read(msg, r.Rest(), Network.Channels.Single(c => c.Name == channel).MaxMessageBytes);
             if (direction == "TX" && channel == ContentSync.ChannelName)
             {
                 if (msg == 1) extra += " " + ContentSync.AckMsg.Decode(ref r);
@@ -68,6 +70,13 @@ sealed class Peer(int port) : INetTransport
             control = Network.Channel("labbot:control", "1", required: false)
                 .OnRaw((ctx, id, body) => Console.WriteLine($"BOT {id} {new NetReader(body).String()}"));
             ServerUiClient.Shared.Toast = text => Console.WriteLine("TOAST " + text);
+            // No native input link in the harness. Advertise the shared subset so that
+            // a hold sent by accident to a lab player is visible in the trace.
+            if (!Network.Channels.Any(c => c.Name == "kiln:player-holds"))
+            {
+                Network.Channel("kiln:player-holds", "2", required: false, maxMessageBytes: 60);
+                Network.SetHandshakeProperty("playerHolds", static () => "15");
+            }
         }
         Network.ServerReady += p =>
         {
