@@ -1516,6 +1516,7 @@ static void test_removed_props_and_backup_reuse() {
     CHECK_MSG(idle().outcome == Outcome::Done, log.all());
     put(regions / name, "two");  // same size, different bytes
     CHECK_MSG(idle().outcome == Outcome::Made, log.all());
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());
 
     WorldCopy wc;
     wc.world = kWorldA;

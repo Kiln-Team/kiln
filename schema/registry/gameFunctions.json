@@ -26090,6 +26090,38 @@
             }
           ],
           "notes": "After resolving a tab icon's UiTexture inside CustomizationTabBar: rax points to the stack u32 image id, rbp-0x50 is the UiChildFrame, [rsp+0x60] is the u8 tab index."
+        },
+        {
+          "name": "iconSize",
+          "symbol": "ui/CustomizationTabBarSizeTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "frame",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After both dimensions are initialized and before the packed load into xmm6 for the entire icon loop. The two floats are at rbp+0x4b0."
+        },
+        {
+          "name": "heading",
+          "symbol": "ui/CustomizationTabBarHeadingTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "text",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "The selected heading before NativeTextDraw. RCX holds the live text object after construction, so a mod heading can use the fitted line mode."
         }
       ]
     },
@@ -36099,6 +36131,124 @@
       ],
       "returns": "u64",
       "notes": "Client program slices only, including workers. See docs/re/queries.md and native/services/queries/client_ray.cpp."
+    },
+    {
+      "id": "ui.scrollNavigation",
+      "displayName": "Scroll navigation",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ScrollNavigation",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.",
+      "params": [
+        {
+          "name": "layout",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.registerNavigationNode",
+      "displayName": "Register navigation node",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/RegisterNavigationNode",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Register one enabled node in the current UI navigation scope, including nodes outside the viewport.",
+      "params": [
+        {
+          "name": "uiApp",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "node",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.frameFocused",
+      "displayName": "UI frame focus",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameFocused",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Test current player focus on a native frame, optionally including descendants.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "includeChildren",
+          "type": "u8",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.frameAction",
+      "displayName": "UI frame action",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameAction",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.controller",
+      "doc": "Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "rdx"
+        },
+        {
+          "name": "consume",
+          "type": "u8",
+          "reg": "r8"
+        },
+        {
+          "name": "repeat",
+          "type": "u8",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8"
     }
   ]
 }
