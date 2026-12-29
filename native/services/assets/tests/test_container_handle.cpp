@@ -318,6 +318,13 @@ static void file_reads(HANDLE kiln, HANDLE port) {
                   eventually([&] { return completed(&wide_ov, static_cast<DWORD>(wide.size())); }) &&
                   std::memcmp(wide.data(), ram, 8) == 0 && wide[8] == 0 && equal(wide.data() + 16384 - 4096, *a, 0, 200),
               "file.mixed: one read over a blob in memory and one in a file gets both, zeros between");
+        std::vector<uint8_t> both(32768 + 20 - 16384);
+        OVERLAPPED both_ov{};
+        check(pends(kiln, 16384, both.data(), static_cast<DWORD>(both.size()), &both_ov) &&
+                  eventually([&] { return completed(&both_ov, static_cast<DWORD>(both.size())); }) &&
+                  ka::answers().ordinary.finished(ka::g_read_generation, std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+                  logged.back().find("mod: b (20 bytes)") != std::string::npos,
+              "file.parts: the second file is also reported, for its own range");
     }
     {
         posted.clear();

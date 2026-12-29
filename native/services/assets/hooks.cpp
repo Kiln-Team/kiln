@@ -1070,14 +1070,14 @@ __declspec(noinline) bool deliver(const FileRead& r, const uint8_t* staged, DWOR
     }
 }
 
-void note_read(const FileRead& r, const BlobFile* file) {
+void note_read(const FileRead& r) {
     try {
         for (const auto& p : r.parts) if (p.note) sound_note_read(*p.note, p.n);
-        if (file && !file->reported.exchange(true)) {
+        for (const auto& p : r.parts) if (p.file && !p.file->reported.exchange(true)) {
             if (!answers().delivered++)
-                LOGI("assets: answered a game read from a mod file: %s (%lu bytes)", file->name.c_str(), static_cast<unsigned long>(r.n));
+                LOGI("assets: answered a game read from a mod file: %s (%lu bytes)", p.file->name.c_str(), static_cast<unsigned long>(p.n));
             else
-                LOGD("assets: answered a game read from a mod file: %s (%lu bytes)", file->name.c_str(), static_cast<unsigned long>(r.n));
+                LOGD("assets: answered a game read from a mod file: %s (%lu bytes)", p.file->name.c_str(), static_cast<unsigned long>(p.n));
         }
     } catch (const std::exception&) {
     }
@@ -1092,7 +1092,7 @@ __declspec(noinline) bool stage_read(const FileRead& r, uint8_t* dst, bool* good
     }
 }
 
-void answer_file_read(const FileRead& r, const BlobFile* file) {
+void answer_file_read(const FileRead& r) {
     auto& a = answers();
     if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
@@ -1103,7 +1103,7 @@ void answer_file_read(const FileRead& r, const BlobFile* file) {
         if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
         if (!deliver(r, bytes.get(), n, nullptr)) return;
     }
-    if (good) note_read(r, file);
+    if (good) note_read(r);
 }
 
 enum class Answer { Failed, Immediate, Pending };
@@ -1128,7 +1128,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
         lock.unlock();
         queued = std::make_shared<const FileRead>(std::move(r));
         if (!q.start()) return Answer::Failed;
-        const auto job = [queued, file] { answer_file_read(*queued, file); };
+        const auto job = [queued] { answer_file_read(*queued); };
         lock.lock();
         if (generation != g_read_generation.load() || !blob_close_hook_on()) return Answer::Failed;
         return q.post(generation, reinterpret_cast<uintptr_t>(file), from, job, [ov] { return pending(ov); })
@@ -1147,7 +1147,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
     }
     if (!deliver(r, bytes.get(), n, done)) return Answer::Failed;
     lock.unlock();
-    if (good) note_read(r, file);
+    if (good) note_read(r);
     return Answer::Immediate;
 }
 
