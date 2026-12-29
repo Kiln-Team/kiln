@@ -203,7 +203,7 @@ internal static class BoneStrands
 {
     internal const string SpecPrefix = "kiln-strands-1;";
     internal const double WeldM = 1e-6;
-    internal const ushort StrandFlagBodyCapsules = 1;
+    internal const ushort AllBodyShapes = 0xFFFF;
     internal const byte SupportNone = 0, SupportOwnCollider = 1, SupportBodyShape = 2;
 
     internal sealed record SettingSpec(string Name, string Kind, bool IsPublic, bool ScalarInput, double Min, double Max, double? WarnMin, double? WarnMax)
@@ -319,7 +319,21 @@ internal static class BoneStrands
 
     internal readonly record struct NormalizedCollider(string Kind, string JointA, string JointB, double Ax, double Ay, double Az, double Bx, double By, double Bz, double Radius);
 
-    internal static (double[] Settings, (double X, double Y, double Z) Outward, bool UsesBody, IReadOnlyList<NormalizedCollider> Colliders) Resolve(
+    internal static ushort PresetBodyShapesMask(IReadOnlyDictionary<string, double[]> baseVals)
+    {
+        if (!baseVals.TryGetValue("bodyShapesLeftOut", out var leftOut)) return AllBodyShapes;
+        ushort mask = AllBodyShapes;
+        foreach (var raw in leftOut)
+        {
+            var n = (int)raw;
+            if (raw != n || n < 0 || n >= Table.BodyColliderSlots)
+                throw new InvalidOperationException($"preset bodyShapesLeftOut entry {raw} is outside [0, {Table.BodyColliderSlots - 1}]");
+            mask = (ushort)(mask & ~(1 << n));
+        }
+        return mask;
+    }
+
+    internal static (double[] Settings, (double X, double Y, double Z) Outward, ushort BodyShapes, IReadOnlyList<NormalizedCollider> Colliders) Resolve(
         StrandBlock s, string block, string path, Action<string, string>? warn = null)
     {
         var t = Table;
@@ -372,8 +386,11 @@ internal static class BoneStrands
                CheckNum(ow[2], block, $"{path}.outward[2]", -t.MaxColliderCoord, t.MaxColliderCoord))
             : (0.0, 0.0, 0.0);
 
-        var cols = s.Colliders ?? StrandColliders.Body;
-        if (cols.UsesBodyCapsules) return (flat, outward, true, []);
+        if (s.Colliders is null)
+            return (flat, outward, PresetBodyShapesMask(baseVals), []);
+        if (s.Colliders.UsesBodyCapsules)
+            return (flat, outward, AllBodyShapes, []);
+        var cols = s.Colliders;
         var normalized = new List<NormalizedCollider>(cols.Custom.Count);
         for (var i = 0; i < cols.Custom.Count; i++)
         {
@@ -425,7 +442,7 @@ internal static class BoneStrands
                     throw new BlockError(block, cw, "a collider is \"sphere\" or \"capsule\"");
             }
         }
-        return (flat, outward, false, normalized);
+        return (flat, outward, 0, normalized);
     }
 
     internal static string ColliderLimitMessage(int count, bool anyBody)
@@ -456,8 +473,8 @@ internal static class BoneStrands
         {
             var path = $"strands[{i}]";
             var st = s.Strands[i] ?? throw new BlockError(ctx.Block, path, "expected a strand object");
-            var (_, _, usesBody, cols) = Resolve(st, ctx.Block, path, ctx.Warn);
-            if (usesBody) anyBody = true;
+            var (_, _, bodyShapes, cols) = Resolve(st, ctx.Block, path, ctx.Warn);
+            if (bodyShapes != 0) anyBody = true;
             if (!pairs.TryAdd((st.RootJoint, st.TipJoint), path))
                 throw new BlockError(ctx.Block, path, $"the strand \"{st.RootJoint}\" to \"{st.TipJoint}\" is already declared in {pairs[(st.RootJoint, st.TipJoint)]}");
             foreach (var c in cols) distinct.Add(c);
@@ -568,7 +585,7 @@ internal static class BoneStrands
         for (var i = 0; i < strands.Count; i++)
         {
             var s = strands[i];
-            var (settings, outward, usesBody, cols) = Resolve(s, "strands", $"strands[{i}]");
+            var (settings, outward, bodyShapes, cols) = Resolve(s, "strands", $"strands[{i}]");
             sb.Append("l5[");
             WriteString(sb, s.RootJoint);
             WriteString(sb, s.TipJoint);
@@ -580,7 +597,7 @@ internal static class BoneStrands
             WriteDouble(sb, outward.Y);
             WriteDouble(sb, outward.Z);
             sb.Append(']');
-            sb.Append("l2[i").Append(usesBody ? '1' : '0').Append(';');
+            sb.Append("l2[i").Append(bodyShapes.ToString(CultureInfo.InvariantCulture)).Append(';');
             sb.Append('l').Append(cols.Count).Append('[');
             foreach (var c in cols)
             {
@@ -638,11 +655,11 @@ internal static class BoneStrands
     // ---- KBN1 + KST1 binary writer (matches tools/modelcook/cook/boneset.py + strands.py byte-for-byte) ----
 
     internal static byte[] EncodeKst1(
-        IReadOnlyList<(ushort Root, ushort Tip, uint ColliderMask, ushort Flags, byte SupportKind, byte SupportIndex, (float X, float Y, float Z) OutwardGame, float[] Settings)> strands,
+        IReadOnlyList<(ushort Root, ushort Tip, uint ColliderMask, ushort BodyShapes, byte SupportKind, byte SupportIndex, (float X, float Y, float Z) OutwardGame, float[] Settings)> strands,
         IReadOnlyList<(ushort JointA, ushort JointB, (float X, float Y, float Z) AGame, (float X, float Y, float Z) BGame, float Radius)> colliders,
         IReadOnlyList<(Guid Source, Guid Companion)> routes)
     {
-        var anyBody = strands.Any(st => (st.Flags & StrandFlagBodyCapsules) != 0);
+        var anyBody = strands.Any(st => st.BodyShapes != 0);
         var colLimit = anyBody ? Table.MaxOwnCollidersWithBody : Table.MaxColliders;
         if (colliders.Count > colLimit)
             throw new InvalidOperationException(ColliderLimitMessage(colliders.Count, anyBody));
@@ -663,7 +680,7 @@ internal static class BoneStrands
             WriteU16(payload, st.Root);
             WriteU16(payload, st.Tip);
             WriteU32(payload, st.ColliderMask);
-            WriteU16(payload, st.Flags);
+            WriteU16(payload, st.BodyShapes);
             WriteU16(payload, (ushort)st.Settings.Length);
             payload.WriteByte(st.SupportKind);
             payload.WriteByte(st.SupportIndex);
@@ -759,7 +776,7 @@ internal static class BoneStrands
             for (var i = 0; i < strands.Count; i++)
             {
                 var st = strands[i];
-                var (settings, outward, usesBody, cols) = Resolve(st, "encode", $"strands[{i}]");
+                var (settings, outward, bodyShapes, cols) = Resolve(st, "encode", $"strands[{i}]");
                 uint mask = 0;
                 foreach (var c in cols)
                 {
@@ -780,8 +797,7 @@ internal static class BoneStrands
                 }
                 var outGame = ((float)Canon(-outward.X), (float)Canon(outward.Y), (float)Canon(outward.Z));
                 encodedStrands.Add((ResolveJoint(st.RootJoint), ResolveJoint(st.TipJoint), mask,
-                    usesBody ? StrandFlagBodyCapsules : (ushort)0,
-                    SupportNone, 0, outGame, [.. settings.Select(v => (float)v)]));
+                    bodyShapes, SupportNone, 0, outGame, [.. settings.Select(v => (float)v)]));
             }
             ms.Write(EncodeKst1(encodedStrands, encodedColliders, routes));
         }

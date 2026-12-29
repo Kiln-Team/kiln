@@ -60,13 +60,13 @@ def _decode_kst1(kbones):
     pos += 12
     strands = []
     for _ in range(sc):
-        rj, tj, cmask, stf, nfloats, skind, sidx, srsv, ox, oy, oz = struct.unpack_from("<HHIHHBBH3f", kbones, pos)
+        rj, tj, cmask, bshapes, nfloats, skind, sidx, srsv, ox, oy, oz = struct.unpack_from("<HHIHHBBH3f", kbones, pos)
         assert srsv == 0
         pos += 28
         vals = struct.unpack_from(f"<{nfloats}f", kbones, pos)
         pos += 4 * nfloats
         strands.append({
-            "root": rj, "tip": tj, "mask": cmask, "flags": stf,
+            "root": rj, "tip": tj, "mask": cmask, "body_shapes": bshapes,
             "support_kind": skind, "support_index": sidx, "outward": (ox, oy, oz),
             "settings": vals,
         })
@@ -177,9 +177,42 @@ class StrandParserTests(unittest.TestCase):
             parsed = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": name}], "strands")
             self.assertEqual(len(parsed), 1)
             self.assertEqual(len(parsed[0].settings), 32)
-            self.assertTrue(parsed[0].uses_body_capsules)
+            self.assertEqual(parsed[0].body_shapes, ST.ALL_BODY_SHAPES)
+            self.assertTrue(parsed[0].uses_body)
+            self.assertEqual(parsed[0].body_shapes_left_out, ())
             self.assertEqual(parsed[0].outward, (0.0, 0.0, -1.0) if name == "hair" else (0.0, 0.0, 0.0))
             self.assertEqual(ST.warnings(parsed), [])
+
+    def test_body_shapes_mask_from_colliders_and_preset_left_out(self):
+        from unittest import mock
+
+        # Explicit "body" -> 0xFFFF, omitted without bodyShapesLeftOut -> 0xFFFF, "none" -> 0, own list -> 0
+        s_body = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": "body"}], "s")[0]
+        s_omit = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}], "s")[0]
+        s_none = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": "none"}], "s")[0]
+        s_own = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": [
+            {"type": "sphere", "x": 0, "y": 0.1, "z": 0, "radius": 0.05, "joint": "j17"}
+        ]}], "s")[0]
+        self.assertEqual((s_body.body_shapes, s_body.body_shapes_left_out), (0xFFFF, ()))
+        self.assertEqual((s_omit.body_shapes, s_omit.body_shapes_left_out), (0xFFFF, ()))
+        self.assertEqual((s_none.body_shapes, s_none.body_shapes_left_out), (0, ()))
+        self.assertEqual((s_own.body_shapes, s_own.body_shapes_left_out), (0, ()))
+
+        # Preset with bodyShapesLeftOut: omitted colliders clears those bits; explicit "body" still writes 0xFFFF!
+        patched = {**ST.PRESETS, "hair": {**ST.PRESETS["hair"], "bodyShapesLeftOut": [7, 2, 15]}}
+        with mock.patch.dict(ST.PRESETS, patched, clear=True):
+            omitted = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair"}], "s")[0]
+            explicit = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair", "colliders": "body"}], "s")[0]
+            self.assertEqual(omitted.body_shapes, 0xFFFF ^ (1 << 2) ^ (1 << 7) ^ (1 << 15))
+            self.assertEqual(omitted.body_shapes_left_out, (2, 7, 15))
+            self.assertEqual((explicit.body_shapes, explicit.body_shapes_left_out), (0xFFFF, ()))
+            self.assertNotEqual(ST.spec_bytes([omitted]), ST.spec_bytes([explicit]))
+            # 16 own colliders with partial preset body_shapes passes; 17 refused with 16 & 32
+            spheres16 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(16)]
+            spheres17 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(17)]
+            self.assertEqual(len(ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}, {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres16}], "s")), 2)
+            with self.assertRaisesRegex(ST.StrandError, r"32.*16"):
+                ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}, {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres17}], "s")
 
     def test_scalar_and_curve_expansion_and_spec_bytes_canonicalization(self):
         a = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 14, "cohesion": -0.0, "colliders": "body"}], "s")
@@ -221,6 +254,7 @@ class StrandParserTests(unittest.TestCase):
             ("internal field axisResponse", [{"rootJoint": "a0", "tipJoint": "a1", "axisResponse": [1, 1, 1]}], "axisResponse: not a field here"),
             ("internal field support", [{"rootJoint": "a0", "tipJoint": "a1", "support": 0}], "support: not a field here"),
             ("internal field outward", [{"rootJoint": "a0", "tipJoint": "a1", "outward": [0, 0, 1]}], "outward: not a field here"),
+            ("internal field bodyShapesLeftOut", [{"rootJoint": "a0", "tipJoint": "a1", "bodyShapesLeftOut": [0]}], "bodyShapesLeftOut: not a field here"),
             ("curve wrong length", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": [1, 2]}], "list of 3 numbers"),
             ("curve below min", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": -1}], "outside"),
             ("curve above max", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 1001}], "outside"),
@@ -340,16 +374,27 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(kb["bone_flags"], [0, 0])
         self.assertEqual(len(kb["strands"]), 1)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 103))
-        self.assertEqual(kb["strands"][0]["flags"], 1)  # body capsules default
+        self.assertEqual(kb["strands"][0]["body_shapes"], 0xFFFF)  # body shapes default
         self.assertEqual((kb["strands"][0]["support_kind"], kb["strands"][0]["support_index"]), (0, 0))
         self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, -1.0))  # hair preset outward
         self.assertAlmostEqual(kb["strands"][0]["settings"][0], 20.0, places=5)
         self.assertAlmostEqual(kb["strands"][0]["settings"][21], 0.25, places=5)
         self.assertEqual(kb["routes"], [(source_guid, comp_guid)])
 
-        # Cook report includes a support entry ("none") per strand
+        # Cook report includes support ("none") and bodyShapesLeftOut per strand
         bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet" and st.get("name") == f"{MOD}:two_hair")
-        self.assertEqual(bs_rep["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none"}])
+        self.assertEqual(bs_rep["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none", "bodyShapesLeftOut": []}])
+
+        # With a preset that leaves out body shapes [3, 11], omitted colliders writes 0xFFFF & ~bits into .kbones and cook report
+        from unittest import mock
+        patched = {**ST.PRESETS, "hair": {**ST.PRESETS["hair"], "bodyShapesLeftOut": [11, 3]}}
+        with mock.patch.dict(ST.PRESETS, patched, clear=True):
+            rep_lo = recipe.run(cook_path, self.k_client, self.types, update_manifest=True)
+            self.assertTrue(rep_lo["ok"], rep_lo)
+            kb_lo = _decode_kst1((mod / "assets/cooked/two_hair.kbones").read_bytes())
+            self.assertEqual(kb_lo["strands"][0]["body_shapes"], 0xFFFF ^ (1 << 3) ^ (1 << 11))
+            bs_lo = next(st for st in rep_lo["steps"] if st.get("op") == "boneSet" and st.get("name") == f"{MOD}:two_hair")
+            self.assertEqual(bs_lo["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none", "bodyShapesLeftOut": [3, 11]}])
 
         # Verify REST and COMPANION sidecars
         rest_side = json.loads((mod / "assets/cooked/models_hair.model.json").read_text())
@@ -619,8 +664,8 @@ class StrandCookTests(unittest.TestCase):
         with self.assertRaisesRegex(steps.StepError, "skinned to the set's bones rather than attached rigidly"):
             recipe.run(cook_path, self.k_client, self.types)
 
-        # recipe trying to set internal support or outward is refused as an unknown field
-        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1])):
+        # recipe trying to set internal support, outward or bodyShapesLeftOut is refused as an unknown field
+        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("bodyShapesLeftOut", [0])):
             cook_path.write_text(json.dumps({
                 "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
                 "steps": [

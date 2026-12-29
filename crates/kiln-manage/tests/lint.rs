@@ -2143,7 +2143,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
     let ok_16_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s16}]}}]"#);
     let bad_17_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
     let ok_17_no_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
-    let cases: [(&str, bool, bool); 17] = [
+    let cases: [(&str, bool, bool); 18] = [
         (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"beard","bendStiffness":[14,8,3],"damping":[9,6,4],"gravityScale":1,"wind":0.5,"radius":0.008,"cohesion":0.2,"colliders":"body"}]"#, false, true),
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}]"#, false, true),
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.08,"joint":"j17_Head"},{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, true),
@@ -2157,6 +2157,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#"[{"rootJoint":"a0","tipJoint":"a2","delay":0.14}]"#, false, false), // internal field refused
         (r#"[{"rootJoint":"a0","tipJoint":"a2","support":0}]"#, false, false), // support not a public option
         (r#"[{"rootJoint":"a0","tipJoint":"a2","outward":[0,0,-1]}]"#, false, false), // outward not a public option
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","bodyShapesLeftOut":[0]}]"#, false, false), // bodyShapesLeftOut not a public option
         (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":[10,5]}]"#, false, false), // curve length 2
         (r#"[{"rootJoint":"a0","tipJoint":"a2","cohesion":[0.1,0.2,0.3]}]"#, false, false), // cohesion scalar only
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.2,"joint":"j17_Head"}}]}]"#, false, false), // capsule radius mismatch

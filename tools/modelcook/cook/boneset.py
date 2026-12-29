@@ -459,7 +459,7 @@ def _apply_strands(out, parsed_strands, bones, player):
 
     # Deduplicate custom colliders across the set and compute 32-bit masks.
     # Sets where any strand uses "body" reserve 16 of the solver's 32 slots for Kiln's body shapes.
-    any_body = any(s.uses_body_capsules for s in parsed_strands)
+    any_body = any(s.uses_body for s in parsed_strands)
     col_limit = ST.MAX_OWN_COLLIDERS_WITH_BODY if any_body else ST.MAX_COLLIDERS
     colliders = []
     col_index = {}

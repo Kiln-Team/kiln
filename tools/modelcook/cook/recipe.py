@@ -1127,7 +1127,12 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             said = {"op": "boneSet", "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
             if s.has_strands:
                 said["strands"] = [
-                    {"rootJoint": st_s.root_joint, "tipJoint": st_s.tip_joint, "support": sup.report_value}
+                    {
+                        "rootJoint": st_s.root_joint,
+                        "tipJoint": st_s.tip_joint,
+                        "support": sup.report_value,
+                        "bodyShapesLeftOut": list(st_s.body_shapes_left_out),
+                    }
                     for st_s, sup in zip(s.strands, s.strand_supports)
                 ]
                 said["routes"] = len(s.routes)

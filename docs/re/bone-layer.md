@@ -105,8 +105,9 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
     `u16 reserved` (0), `u32 flags` (0).
   - **Strands (`strand_count` entries):** `u16 root_joint`, `u16 tip_joint` (both own joints `102..102+own-1`, 2..153 bones along
     one branch, disjoint; any strand anchored on a bone of another strand comes after its carrier), `u32 collider_mask` (bit `i`
-    enables collider `i`, bits `>= collider_count` zero), `u16 strand_flags` (bit 0: uses Kiln body shapes), `u16 settings_count`
-    (`>= 32`, `<= 256`), `u8 support_kind` (`0` none, `1` own collider `< collider_count`, `2` body shape `< 16` requiring bit 0),
+    enables collider `i`, bits `>= collider_count` zero), `u16 body_shapes` (16-bit mask: bit `n` enables Kiln body shape `n`;
+    strand uses the body when `body_shapes != 0`; every mask value is accepted), `u16 settings_count`
+    (`>= 32`, `<= 256`), `u8 support_kind` (`0` none, `1` own collider `< collider_count`, `2` body shape `< 16` requiring `body_shapes != 0`, bit need not be set),
     `u8 support_index` (`0` when kind `0`), `u16 reserved` (`0`), `f32 outward[3]` (upright game bind model space, `|c| <= 1000`,
     zero = solver derives it), followed at byte 28 by `f32[settings_count]` in exact `kiln::strands::v1::Settings` order: 8 curves of 3 floats
     (`bendStiffness`, `damping`, `lag`, `gravityScale`, `inertia`, `wind`, `radius`, `cohesion`), 5 scalars (`delay`, `drag`,

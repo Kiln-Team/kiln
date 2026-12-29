@@ -45,7 +45,7 @@ constexpr uint32_t kMaxRoutes = 4096;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMaxSettingsFloats = 256;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
-constexpr uint16_t kStrandFlagBodyCapsules = 1u;
+constexpr uint16_t kAllBodyShapes = 0xffffu;
 // kiln-game-value: not a game value: KST1 strand support kind tags
 constexpr uint8_t kSupportNone = 0u, kSupportOwnCollider = 1u, kSupportBodyShape = 2u;
 // kiln-game-value: not a game value: KST1 block header, set header, strand header (28 bytes before floats), collider and route sizes
@@ -108,14 +108,17 @@ struct Strand {
     uint16_t root_joint = 0;
     uint16_t tip_joint = 0;
     uint32_t collider_mask = 0;
-    uint16_t flags = 0;
+    uint16_t body_shapes = 0;
     uint16_t settings_count = static_cast<uint16_t>(kSettingsFloats);
     uint8_t support_kind = kSupportNone;
     uint8_t support_index = 0;
     Vec3 outward{};
     Settings settings{};
 
-    bool uses_body_capsules() const noexcept { return (flags & kStrandFlagBodyCapsules) != 0; }
+    bool uses_body() const noexcept { return body_shapes != 0; }
+    bool uses_body_shape(uint8_t index) const noexcept {
+        return index < kBodyColliderSlots && (body_shapes & static_cast<uint16_t>(1u << index)) != 0;
+    }
 };
 
 struct Collider {
@@ -381,7 +384,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         cur.take_u16(st.root_joint);
         cur.take_u16(st.tip_joint);
         cur.take_u32(st.collider_mask);
-        cur.take_u16(st.flags);
+        cur.take_u16(st.body_shapes);
         cur.take_u16(st.settings_count);
         cur.take_u8(st.support_kind);
         cur.take_u8(st.support_index);
@@ -397,8 +400,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         if (st.root_joint == st.tip_joint) return refuse("KST1 strand root and tip joint cannot be the same bone");
         if (st.collider_mask & ~valid_mask)
             return refuse("KST1 strand collider mask references a collider past collider_count");
-        if (st.flags & ~kStrandFlagBodyCapsules) return refuse("KST1 strand has flags this Kiln doesn't know");
-        if (st.uses_body_capsules()) any_body = true;
+        if (st.uses_body()) any_body = true;
         if (st.settings_count < kSettingsFloats || st.settings_count > kMaxSettingsFloats)
             return refuse("KST1 strand settings count is out of range");
         if (strand_reserved != 0) return refuse("KST1 strand reserved field must be 0");
@@ -408,7 +410,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         if (st.support_kind == kSupportOwnCollider && st.support_index >= collider_count)
             return refuse("KST1 strand support index references a collider past collider_count");
         if (st.support_kind == kSupportBodyShape) {
-            if (!st.uses_body_capsules()) return refuse("KST1 strand body support requires body capsules flag");
+            if (!st.uses_body()) return refuse("KST1 strand body support requires body_shapes != 0");
             if (st.support_index >= kBodyColliderSlots)
                 return refuse("KST1 strand body support index must be below 16");
         }

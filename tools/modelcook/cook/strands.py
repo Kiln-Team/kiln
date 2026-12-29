@@ -41,7 +41,7 @@ PUBLIC_FIELDS = tuple(entry["name"] for entry in SETTINGS_ORDER if entry["public
 DEFAULT_PRESET = str(_TABLE["defaultPreset"])
 PRESETS = _TABLE["presets"]
 
-STRAND_FLAG_BODY_CAPSULES = 1
+ALL_BODY_SHAPES = 0xFFFF
 SUPPORT_NONE = 0
 SUPPORT_OWN_COLLIDER = 1
 SUPPORT_BODY_SHAPE = 2
@@ -73,10 +73,15 @@ class StrandSpec:
     tip_joint: str
     preset: str
     settings: tuple[float, ...]  # length SETTINGS_FLOATS (32), canonical doubles in kiln::strands::v1::Settings order
-    uses_body_capsules: bool
+    body_shapes: int  # 16-bit mask of Kiln body shape indices (0 = no body shapes, 0xFFFF = all)
     colliders: tuple[StrandCollider, ...]
     outward: tuple[float, float, float] = (0.0, 0.0, 0.0)  # glTF axes, from preset table only
+    body_shapes_left_out: tuple[int, ...] = ()  # sorted shape indices omitted from 0xFFFF by preset choice
     where: str = field(default="", compare=False)
+
+    @property
+    def uses_body(self):
+        return self.body_shapes != 0
 
 
 @dataclass(frozen=True)
@@ -182,13 +187,33 @@ def _parse_collider(v, where):
     raise StrandError(f'{_at(where, "type")}: {kind!r}: a collider is "sphere" or "capsule"')
 
 
-def _parse_colliders(v, where):
-    if v is None or v == "body":
-        return True, ()
+def _preset_body_shapes(base, preset):
+    raw = base.get("bodyShapesLeftOut")
+    if raw is None:
+        return ALL_BODY_SHAPES, ()
+    if not isinstance(raw, (list, tuple)):
+        raise AssertionError(f"preset {preset!r}: bodyShapesLeftOut must be a list of integers in [0, {BODY_COLLIDER_SLOTS - 1}]")
+    left_out = []
+    for i, x in enumerate(raw):
+        if isinstance(x, bool) or not isinstance(x, int) or not (0 <= x < BODY_COLLIDER_SLOTS):
+            raise AssertionError(f"preset {preset!r}.bodyShapesLeftOut[{i}]: {x!r} is outside [0, {BODY_COLLIDER_SLOTS - 1}]")
+        left_out.append(x)
+    left_out = tuple(sorted(set(left_out)))
+    mask = ALL_BODY_SHAPES
+    for n in left_out:
+        mask &= ~(1 << n)
+    return mask, left_out
+
+
+def _parse_colliders(v, where, preset_mask, preset_left_out):
+    if v is None:
+        return preset_mask, preset_left_out, ()
+    if v == "body":
+        return ALL_BODY_SHAPES, (), ()
     if v == "none":
-        return False, ()
+        return 0, (), ()
     if isinstance(v, list):
-        return False, tuple(_parse_collider(item, f"{where}[{i}]") for i, item in enumerate(v))
+        return 0, (), tuple(_parse_collider(item, f"{where}[{i}]") for i, item in enumerate(v))
     raise StrandError(f'{where}: expected "body", "none", or a list of spheres and capsules')
 
 
@@ -246,9 +271,11 @@ def parse_strand(v, where):
             raise AssertionError(f"preset {preset!r}: outward must be a list of 3 numbers")
         outward = tuple(_num(x, f"preset {preset!r}.outward[{i}]", -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD) for i, x in enumerate(raw_out))
 
-    uses_body, cols = _parse_colliders(v.get("colliders"), _at(where, "colliders"))
+    preset_mask, preset_left_out = _preset_body_shapes(base, preset)
+    body_shapes, left_out, cols = _parse_colliders(v.get("colliders"), _at(where, "colliders"), preset_mask, preset_left_out)
     return StrandSpec(root_joint=root, tip_joint=tip, preset=preset, settings=tuple(flat),
-                      uses_body_capsules=uses_body, colliders=cols, outward=outward, where=where)
+                      body_shapes=body_shapes, colliders=cols, outward=outward,
+                      body_shapes_left_out=left_out, where=where)
 
 
 def parse_strands(raw, where):
@@ -271,7 +298,7 @@ def parse_strands(raw, where):
         for c in s.colliders:
             if c not in distinct:
                 distinct.append(c)
-    any_body = any(s.uses_body_capsules for s in out)
+    any_body = any(s.uses_body for s in out)
     col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
     if len(distinct) > col_limit:
         raise StrandError(collider_limit_message(where, len(distinct), any_body))
@@ -337,7 +364,7 @@ def _collider_spec(c):
 def spec_bytes(strands):
     """Canonical request bytes of a bone set's strands list, matching Kiln.Blocks BoneStrands.SpecBytes byte-for-byte."""
     rows = [[s.root_joint, s.tip_joint, list(s.settings), list(s.outward),
-             [1 if s.uses_body_capsules else 0, [_collider_spec(c) for c in s.colliders]]]
+             [s.body_shapes, [_collider_spec(c) for c in s.colliders]]]
             for s in strands]
     out = bytearray(SPEC.encode("ascii"))
     _spec(rows, out)
@@ -376,7 +403,7 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
     """
     if not 1 <= len(strands) <= MAX_STRANDS:
         raise StrandError(f"KST1 strand count {len(strands)} outside [1, {MAX_STRANDS}]")
-    any_body = any(s.uses_body_capsules for s in strands)
+    any_body = any(s.uses_body for s in strands)
     col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
     if len(colliders) > col_limit:
         raise StrandError(collider_limit_message("KST1", len(colliders), any_body))
@@ -391,7 +418,9 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
 
     payload = bytearray(struct.pack("<HHHHI", len(strands), len(colliders), len(ordered_routes), 0, 0))
     for s, (root_j, tip_j), mask, sup in zip(strands, strand_joints, collider_masks, strand_supports, strict=True):
-        flags = STRAND_FLAG_BODY_CAPSULES if s.uses_body_capsules else 0
+        body_shapes = int(s.body_shapes)
+        if not (0 <= body_shapes <= ALL_BODY_SHAPES):
+            raise StrandError(f"KST1 strand body_shapes mask {body_shapes:#x} outside [0, 0xffff]")
         if sup.kind not in (SUPPORT_NONE, SUPPORT_OWN_COLLIDER, SUPPORT_BODY_SHAPE):
             raise StrandError(f"KST1 strand support kind {sup.kind!r} must be 0, 1 or 2")
         if sup.kind == SUPPORT_NONE and sup.index != 0:
@@ -399,8 +428,8 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
         if sup.kind == SUPPORT_OWN_COLLIDER and not (0 <= sup.index < len(colliders)):
             raise StrandError("KST1 strand support index references a collider past collider_count")
         if sup.kind == SUPPORT_BODY_SHAPE:
-            if not s.uses_body_capsules:
-                raise StrandError("KST1 strand body support requires body capsules flag")
+            if body_shapes == 0:
+                raise StrandError("KST1 strand body support requires body_shapes != 0")
             if not (0 <= sup.index < BODY_COLLIDER_SLOTS):
                 raise StrandError(f"KST1 strand body support index {sup.index} must be below {BODY_COLLIDER_SLOTS}")
         gout = FB.to_game(sup.outward)
@@ -408,7 +437,7 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
             raise StrandError("KST1 strand outward vector is out of range")
         payload += struct.pack(
             "<HHIHHBBH3f",
-            root_j, tip_j, mask, flags, len(s.settings),
+            root_j, tip_j, mask, body_shapes, len(s.settings),
             sup.kind, sup.index, 0,
             _canon(gout[0]), _canon(gout[1]), _canon(gout[2]),
         )

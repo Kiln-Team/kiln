@@ -319,9 +319,10 @@ public sealed class BoneStrandsTests : IDisposable
             ],
         });
 
-        // support and outward are not public JSON options
+        // support, outward and bodyShapesLeftOut are not public JSON options
         Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","support":0}]}"""));
         Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","outward":[0,0,-1]}]}"""));
+        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","bodyShapesLeftOut":[0]}]}"""));
     }
 
     [Fact]
@@ -360,12 +361,16 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.Equal(["lock_0", "lock_1", "lock_2", "side_0", "side_1"], parsed.Bones);
         Assert.Empty(parsed.Swinging);
         Assert.Equal(2, parsed.Strands.Count);
-        Assert.Equal((102, 104, 0u, true), (parsed.Strands[0].RootJoint, parsed.Strands[0].TipJoint, parsed.Strands[0].ColliderMask, parsed.Strands[0].UsesBodyCapsules));
+        Assert.Equal((102, 104, 0u, BoneStrands.AllBodyShapes, true), (parsed.Strands[0].RootJoint, parsed.Strands[0].TipJoint, parsed.Strands[0].ColliderMask, parsed.Strands[0].BodyShapes, parsed.Strands[0].UsesBody));
+        Assert.True(parsed.Strands[0].UsesBodyShape(0));
+        Assert.True(parsed.Strands[0].UsesBodyShape(15));
+        Assert.False(parsed.Strands[0].UsesBodyShape(16));
         Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[0].SupportKind, parsed.Strands[0].SupportIndex));
         Assert.Equal((0f, 0f, -1f), (parsed.Strands[0].OutwardX, parsed.Strands[0].OutwardY, parsed.Strands[0].OutwardZ)); // hair preset outward
         Assert.Equal(25f, parsed.Strands[0].Settings[0], 5);
         Assert.Equal(0.3f, parsed.Strands[0].Settings[21], 5);
-        Assert.Equal((105, 106, 3u, false), (parsed.Strands[1].RootJoint, parsed.Strands[1].TipJoint, parsed.Strands[1].ColliderMask, parsed.Strands[1].UsesBodyCapsules));
+        Assert.Equal((105, 106, 3u, (ushort)0, false), (parsed.Strands[1].RootJoint, parsed.Strands[1].TipJoint, parsed.Strands[1].ColliderMask, parsed.Strands[1].BodyShapes, parsed.Strands[1].UsesBody));
+        Assert.False(parsed.Strands[1].UsesBodyShape(0));
         Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[1].SupportKind, parsed.Strands[1].SupportIndex));
         Assert.Equal((0f, 0f, 0f), (parsed.Strands[1].OutwardX, parsed.Strands[1].OutwardY, parsed.Strands[1].OutwardZ)); // ribbon preset: no outward override
         Assert.Equal(2, parsed.Colliders.Count);
@@ -418,12 +423,21 @@ public sealed class BoneStrandsTests : IDisposable
         badOwnIdx[st0At + 13] = 2; // collider_count == 2
         Assert.Contains("support index", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badOwnIdx)).Message);
 
-        // High unknown body shape number (< 16) is accepted and preserved when strand uses body
+        // Partial body_shapes mask + high unknown body shape number (< 16) whose own bit is OFF in body_shapes -> accepted and preserved
         var okHighBody = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(okHighBody.AsSpan(st0At + 8), 0x0002);
         okHighBody[st0At + 12] = BoneStrands.SupportBodyShape;
         okHighBody[st0At + 13] = 15;
         var parsedHighBody = BoneCooked.ReadSet(okHighBody);
+        Assert.Equal((ushort)0x0002, parsedHighBody.Strands[0].BodyShapes);
+        Assert.True(parsedHighBody.Strands[0].UsesBody);
+        Assert.True(parsedHighBody.Strands[0].UsesBodyShape(1));
+        Assert.False(parsedHighBody.Strands[0].UsesBodyShape(15));
         Assert.Equal((BoneStrands.SupportBodyShape, (byte)15), (parsedHighBody.Strands[0].SupportKind, parsedHighBody.Strands[0].SupportIndex));
+
+        // PresetBodyShapesMask helper clears listed shape numbers
+        Assert.Equal((ushort)0x7F7B, BoneStrands.PresetBodyShapesMask(new Dictionary<string, double[]> { ["bodyShapesLeftOut"] = [2, 7, 15] }));
+        Assert.Equal(BoneStrands.AllBodyShapes, BoneStrands.PresetBodyShapesMask(new Dictionary<string, double[]>()));
 
         // Body support index 16 refused
         var badBodyIdx = (byte[])bytes.Clone();
@@ -459,9 +473,9 @@ public sealed class BoneStrandsTests : IDisposable
         // Valid without body flag
         var ok17NoBody = BoneCooked.ReadSet([.. kbnPrefix, .. kst17]);
         Assert.Equal(17, ok17NoBody.Colliders.Count);
-        // Patch strand 0 to set body flag -> refused (16 and 32)
+        // Patch strand 0 to set a single body_shapes bit (0x8000) -> refused (16 and 32)
         var bad17Body = (byte[])[.. kbnPrefix, .. kst17];
-        BinaryPrimitives.WriteUInt16LittleEndian(bad17Body.AsSpan(st0At + 8), BoneStrands.StrandFlagBodyCapsules);
+        BinaryPrimitives.WriteUInt16LittleEndian(bad17Body.AsSpan(st0At + 8), 0x8000);
         var ex17 = Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(bad17Body));
         Assert.Contains("16", ex17.Message);
         Assert.Contains("32", ex17.Message);
