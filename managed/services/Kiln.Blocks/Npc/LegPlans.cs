@@ -114,7 +114,15 @@ public sealed record LegPlanBlock
 
 /// <summary>How the client placed a leg in the last completed step. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 [Experimental("KILNX039")]
-public enum FootPlanState { Fallback, Stance, Swing }
+public enum FootPlanState
+{
+    /// <summary>No plan holds this leg: the game's own pose shows, or Kiln is easing back to it.</summary>
+    Fallback,
+    /// <summary>The foot stands on the ground.</summary>
+    Stance,
+    /// <summary>The foot is in the air, on its way to the next landing.</summary>
+    Swing,
+}
 
 /// <summary>A fresh per-leg observation. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 [Experimental("KILNX039")]
@@ -123,6 +131,7 @@ public readonly struct FootLanding
     internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight,
         float swingPhase, LegPlanBlock? settings)
         => (State, Point, Normal, BlendWeight, SwingPhase, Settings) = (state, point, normal, blendWeight, swingPhase, settings);
+    /// <summary>Whether the foot stands, swings or follows the game's own pose.</summary>
     public FootPlanState State { get; }
     /// <summary>World metres. Null while falling back, including a fade to the game.</summary>
     public WorldPosition? Point { get; }
@@ -180,6 +189,16 @@ internal static unsafe class LegPlans
     internal sealed record Setup(uint Solver, uint Strength, LegRow[] Rows, Link[] Links, Quaternion[] Rest, uint[] Off,
         LegPlanBlock[] Settings);
 
+    private static uint ResolveStrength(string name, string mod)
+    {
+        // Match graphgen.float_input. A simple user name belongs to the animation's mod, including cross-mod references.
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("expected a graph number name");
+        bool engine = name is "moveDirection" or "hitDirection" or "leanYaw" or "leanPitch" or "lookYaw" or "lookPitch"
+            or "targetLookYaw" or "targetLookPitch" or "headYaw" or "headPitch" or "groundSpeed";
+        string scope = string.IsNullOrWhiteSpace(mod) ? "mod" : mod;
+        return ActorAnimations.GraphInputId(engine || name.Contains(':') || name.StartsWith("0x", StringComparison.Ordinal) ? name : $"{scope}:{name}");
+    }
+
     internal static void Check(BlockContext ctx, FeetBlock feet, string path)
     {
         if (feet.Mode is null or "game") return;
@@ -187,6 +206,13 @@ internal static unsafe class LegPlans
         if (feet.Legs is not { Count: >= 1 and <= 8 })
             throw new BlockError(ctx.Block, $"{path}.legs", "planned feet need 1 to 8 legs");
         if (feet.Off is { Count: > 96 }) throw new BlockError(ctx.Block, $"{path}.off", "at most 96 off states");
+        if (feet.Off != null)
+            for (int i = 0; i < feet.Off.Count; ++i)
+                if (string.IsNullOrWhiteSpace(feet.Off[i]))
+                    throw new BlockError(ctx.Block, $"{path}.off[{i}]", "expected a state name");
+        if (feet.Strength is { } strengthName)
+            try { _ = ResolveStrength(strengthName, ctx.Mod.Id); }
+            catch (ArgumentException e) { throw new BlockError(ctx.Block, $"{path}.strength", e.Message); }
         var used = new HashSet<string>(StringComparer.Ordinal);
         var ends = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < feet.Legs.Count; ++i)
@@ -197,14 +223,23 @@ internal static unsafe class LegPlans
             foreach (var joint in leg)
                 if (string.IsNullOrWhiteSpace(joint) || !used.Add(joint))
                     throw new BlockError(ctx.Block, $"{path}.legs[{i}]", $"'{joint}' must name one private joint of this leg");
+            ends.Add(leg[^1]);
+        }
+        if (feet.Plans != null)
+            foreach (var (name, plan) in feet.Plans)
+                if (!ends.Contains(name) || plan == null)
+                    throw new BlockError(ctx.Block, $"{path}.plans[{name}]", "give a plan keyed by the last joint of a leg");
+        for (int i = 0; i < feet.Legs.Count; ++i)
+        {
+            var leg = feet.Legs[i];
             var end = leg[^1];
-            ends.Add(end);
             string field = $"{path}.plans[{end}]";
             var p = feet.Plans?.GetValueOrDefault(end) ?? new LegPlanBlock();
             void Range(string key, double value, double min, double max)
             {
                 if (!(value >= min && value <= max))
-                    throw new BlockError(ctx.Block, $"{field}.{key}", $"expected a finite value from {min} to {max}");
+                    throw new BlockError(ctx.Block, $"{field}.{key}",
+                        FormattableString.Invariant($"expected a finite value from {min} to {max}"));
             }
             void Optional(string key, double? value, double min, double max)
             {
@@ -265,12 +300,16 @@ internal static unsafe class LegPlans
                 {
                     if (p.LiftThresholdMetres is { } lift && (float)lift < table->DefaultLand)
                         throw new BlockError(ctx.Block, $"{field}.liftThresholdMetres",
-                            $"must be at least the default landThresholdMetres ({table->DefaultLand} m)");
+                            FormattableString.Invariant($"must be at least the default landThresholdMetres ({table->DefaultLand} m)"));
                     if (p.LandThresholdMetres is { } land && (float)land > table->DefaultLift)
                         throw new BlockError(ctx.Block, $"{field}.landThresholdMetres",
-                            $"must not exceed the default liftThresholdMetres ({table->DefaultLift} m)");
+                            FormattableString.Invariant($"must not exceed the default liftThresholdMetres ({table->DefaultLift} m)"));
                 }
             }
+            if (p.Hinges != null)
+                foreach (var name in p.Hinges.Keys)
+                    if (!leg.Skip(1).Take(leg.Count - 2).Contains(name, StringComparer.Ordinal))
+                        throw new BlockError(ctx.Block, $"{field}.hinges[{name}]", "use an interior joint of this leg");
             for (int k = 1; k < leg.Count - 1; ++k)
             {
                 string hinge = $"hinges[{leg[k]}]";
@@ -282,15 +321,7 @@ internal static unsafe class LegPlans
                 Range($"{hinge}.maxDegrees", h.MaxDegrees ?? double.NaN, h.MinDegrees!.Value, 360);
                 Range($"{hinge}.foldWeight", h.FoldWeight ?? 0, -10, 10);
             }
-            if (p.Hinges != null)
-                foreach (var name in p.Hinges.Keys)
-                    if (!leg.Skip(1).Take(leg.Count - 2).Contains(name, StringComparer.Ordinal))
-                        throw new BlockError(ctx.Block, $"{field}.hinges[{name}]", "use an interior joint of this leg");
         }
-        if (feet.Plans != null)
-            foreach (var (name, p) in feet.Plans)
-                if (!ends.Contains(name) || p == null)
-                    throw new BlockError(ctx.Block, $"{path}.plans[{name}]", "give a plan keyed by the last joint of a leg");
     }
 
     internal static Setup Prepare(BlockContext ctx, FeetBlock feet, NpcCompiler.Graph graph, string mod)
@@ -347,7 +378,8 @@ internal static unsafe class LegPlans
                     double bend = Math.Atan2(Vector3.Dot(axis, Vector3.Cross(a, b)), Vector3.Dot(a, b)) * (180 / Math.PI);
                     double minimum = bend + h.MinDegrees!.Value, maximum = bend + h.MaxDegrees!.Value;
                     if (minimum < -180 || maximum > 180)
-                        throw Error($"{key}.{(minimum < -180 ? "minDegrees" : "maxDegrees")}", $"rest bend {bend:F3} plus the limit must be within -180 to 180 degrees");
+                        throw Error($"{key}.{(minimum < -180 ? "minDegrees" : "maxDegrees")}",
+                            FormattableString.Invariant($"rest bend {bend:F3} plus the limit must be within -180 to 180 degrees"));
                     double fold = h.FoldWeight ?? (Math.Abs(bend) > 0.001 ? Math.Sign(bend) : Math.Abs(minimum) > Math.Abs(maximum) ? -1 : 1);
                     hinges.Add(leg[k], h with { Axis = axis, FoldWeight = fold });
                     link.Axis = axis;
@@ -361,7 +393,11 @@ internal static unsafe class LegPlans
             double min = p.MinReachMetres ?? Math.Max(0, 2 * longest - total);
             double max = p.MaxReachMetres ?? total;
             if (min > max || max > 100 || min > total + 0.001 || max < 2 * longest - total - 0.001)
-                throw Error($"{field}.maxReachMetres", "minReachMetres and maxReachMetres must overlap the rig's possible reach");
+            {
+                string reachField = min > total + 0.001 || (min > max && p.MinReachMetres.HasValue && !p.MaxReachMetres.HasValue)
+                    ? "minReachMetres" : "maxReachMetres";
+                throw Error($"{field}.{reachField}", "minReachMetres and maxReachMetres must overlap the rig's possible reach");
+            }
             double height = p.RestFootHeightMetres ?? foot.Y;
             if (!(Math.Abs(height) <= 100)) throw Error($"{field}.restFootHeightMetres", "expected -100 to 100 metres");
             int group = p.PairGroup ?? (foot.Z < 0 ? 1 : 0), side = p.Side ?? (foot.X > 0 ? 1 : 0);
@@ -404,23 +440,20 @@ internal static unsafe class LegPlans
         uint strength = 0;
         if (feet.Strength is { } name)
         {
-            // Match graphgen.float_input. A simple user name belongs to the animation's mod, including cross-mod references.
-            if (string.IsNullOrWhiteSpace(name)) throw Error("strength", "expected a graph number name");
-            bool engine = name is "moveDirection" or "hitDirection" or "leanYaw" or "leanPitch" or "lookYaw" or "lookPitch"
-                or "targetLookYaw" or "targetLookPitch" or "headYaw" or "headPitch" or "groundSpeed";
-            try { strength = ActorAnimations.GraphInputId(engine || name.Contains(':') || name.StartsWith("0x", StringComparison.Ordinal) ? name : $"{mod}:{name}"); }
+            try { strength = ResolveStrength(name, mod); }
             catch (ArgumentException e) { throw Error("strength", e.Message); }
         }
         var off = new List<uint>();
         foreach (string state in feet.Off ?? [])
         {
             if (string.IsNullOrWhiteSpace(state)) throw Error("off", "expected a state name");
-            if (!graph.States.TryGetValue(state, out var value))
+            if (!graph.States.TryGetValue(state, out var value) &&
+                !(string.Equals(state, "stagger", StringComparison.OrdinalIgnoreCase) && graph.States.TryGetValue("Stagger", out value)))
             {
                 value = graph.States.Values.FirstOrDefault(x => string.Equals(x.Engine, state, StringComparison.OrdinalIgnoreCase));
                 if (value.Engine == null) throw Error("off", $"state {state} is missing");
             }
-            off.Add(value.Hash);
+            if (!off.Contains(value.Hash)) off.Add(value.Hash);
         }
         if (feet.LeadSeconds != 0 || feet.LeadSecondsByFoot?.Values.Any(x => x != 0) == true)
             ctx.Warn("animation.feet.leadSeconds", "Planned legs already look ahead. Kiln ignores leadSeconds and leadSecondsByFoot.");
@@ -482,7 +515,13 @@ internal static unsafe class LegPlans
         {
             int result = t->Set(mod.Owner, &template, s.Solver, s.Strength, rows, (uint)s.Rows.Length,
                 links, (uint)s.Links.Length, rest, (uint)s.Rest.Length, off, (uint)s.Off.Length);
-            if (result != 0) return; // the native service reports an unavailable place once
+            if (result != 0)
+            {
+                // Native logs KILN_ERR_UNAVAILABLE (3) once; KILN_ERR_REVOKED (6) is an expected unload race.
+                if (result is not (3 or 6))
+                    BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: planned legs for template {template} were refused by the client ({result}).");
+                return;
+            }
         }
         lock (Active) Active[template] = (mod.Owner, s.Settings);
         mod.HasLegPlans = true;
@@ -537,7 +576,7 @@ internal static unsafe class LegPlans
                 Active.Remove(key);
         var t = Native;
         if (t == null) return;
-        t->Forget(mod.Owner);
-        if (mod.DataOwner is { } owner && owner != mod.Owner) t->Forget(owner);
+        if (mod.Owner != 0) t->Forget(mod.Owner);
+        if (mod.DataOwner is > 0 and var owner && owner != mod.Owner) t->Forget(owner);
     }
 }

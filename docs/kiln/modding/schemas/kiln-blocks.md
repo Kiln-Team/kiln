@@ -322,8 +322,13 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `leadFromBody` | boolean |  | Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `false`. |
+| `leadSeconds` | number |  | Seconds to look ahead along a swinging foot's horizontal velocity on the client. Zero is off. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0`. min 0 max 0.6 |
+| `leadSecondsByFoot` | object |  | Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
+| `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
@@ -1299,6 +1304,66 @@ The game's tracking of one of the mod's items or recipes. One of of and identity
 A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), their primary language (pt for pt-BR), or * for every language.
 
 Type: string
+
+## legHinge
+
+How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `axis` | array of number |  | [x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there. min items 3 max items 3 |
+| `foldWeight` | number |  | Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend. min -10 max 10 |
+| `maxDegrees` | number | yes | Largest bend, relative to the standing rig. Not below minDegrees. min -360 max 360 |
+| `minDegrees` | number | yes | Least bend, relative to the standing rig. min -360 max 360 |
+
+## legPlan
+
+How one leg may bend and step with "mode": "planned". See "Legs that plan their steps" in the animation docs. Omit nullable fields or use null for the current walker defaults. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `ankleIndex` | integer |  | Which joint of the leg the fold brings to its place, counted from 0. Left out: the last. min 1 max 15 |
+| `blendInSeconds` | number |  | Seconds to take over from the game's pose. Default `0.22`. min 0.04 max 5 |
+| `blendOutSeconds` | number |  | Seconds to go back to the game's pose. Default `0.14`. min 0.04 max 5 |
+| `clipFoldSpeedShare` | number \| null |  | Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed. min 0 max 1 |
+| `crestLiftTaper` | number \| null |  | Share of clip lift trimmed over a crest while preserving swing clearance. min 0 max 0.8 |
+| `footAlignPhase` | number \| null |  | Fraction at each end of swing for leaving and taking the ground slope. max 0.5 |
+| `footSlopeWeight` | number \| null |  | Strength of alignment to the ground normal. Zero keeps the clip. min 0 max 1 |
+| `footSmoothingPerSecond` | number \| null |  | Filter rate for the foot's vertical offset from the clip. min 0.001 max 1000 |
+| `hinges` | object |  | Every joint between the leg's first and last, by its exact name. The first is a ball joint. |
+| `landThresholdMetres` | number \| null |  | Height at which the foot returns to stance. Must be at most the lift threshold. min 0 max 15 |
+| `levelDeadZoneMetres` | number \| null |  | Vertical error ignored on level ground. min 0 max 2 |
+| `liftThresholdMetres` | number \| null |  | Height above the standing foot at which swing begins. min 0 max 15 |
+| `lockPhase` | number \| null |  | Fraction of swing after which the landing target stops moving. min 0 max 1 |
+| `maxAimDegreesPerSecond` | number |  | How fast that turn may change. Default `260`. min 0.001 max 3600 |
+| `maxFoldDegreesPerSecond` | number \| null |  | Speed limit on the coupled hinge fold. min 0.001 max 3600 |
+| `maxFoldDeltaDegrees` | number \| null |  | Limit on the fold added to the clip pose. min 0 max 180 |
+| `maxFootDegreesPerSecond` | number \| null |  | Speed limit on the foot orientation correction. min 0.001 max 3600 |
+| `maxFootPitchDegrees` | number |  | How far a foot tilts forward or back with a slope. Default `24`. min 0 max 90 |
+| `maxFootRollDegrees` | number |  | How far a foot tilts sideways with a slope. Default `14`. min 0 max 90 |
+| `maxGroundDeltaMetres` | number \| null |  | Largest accepted height difference between a ground hit and the body origin, up or down. min 0 max 30 |
+| `maxHipSwingDegrees` | number |  | How far the leg's first joint may turn away from the clip. Default `40`. min 0 max 180 |
+| `maxLiftMetres` | number \| null |  | Cap on the extra arc over an obstacle. min 0 max 15 |
+| `maxPlantPullMetres` | number \| null |  | Maximum horizontal pull of a planted foot from its clip position. min 0 max 15 |
+| `maxReachMetres` | number |  | Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. max 100 |
+| `maxStepDownMetres` | number \| null |  | Maximum downward target shift relative to the clip. min 0 max 15 |
+| `maxStepUpMetres` | number \| null |  | Maximum upward target shift relative to the clip. min 0 max 15 |
+| `minFoldDegreesPerSecond` | number \| null |  | Speed below which the clip's share cannot slow the fold further. min 0 max 3600 |
+| `minReachMetres` | number |  | Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig. min 0 max 100 |
+| `pairGroup` | integer |  | Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig. min 0 max 3 |
+| `planAheadSeconds` | number |  | How long a step lasts before Kiln has measured one. Default `0.45`. min 0.15 max 1 |
+| `plantLock` | number \| null |  | Horizontal hold in stance on uneven ground, from free to fully anchored. min 0 max 1 |
+| `rayMaxDownMetres` | number \| null |  | Total distance the ray travels down from its start. min 0.001 max 60 |
+| `rayStartAboveMetres` | number \| null |  | Height above the reference point where a ground ray starts. min 0 max 30 |
+| `restFootHeightMetres` | number |  | The last joint's height in the standing rig. Left out: from the rig. min -100 max 100 |
+| `side` | integer |  | 0 left, 1 right. Left out: from the rig. min 0 max 1 |
+| `sprawling` | boolean |  | For a leg that reaches out to the side, as a crocodile's. Default `false`. |
+| `stanceDistalFoldScale` | number |  | Share of the second hinge's fold while the foot stands. Default `0.85`. min 0 max 1 |
+| `stanceGroundRatePerSecond` | number \| null |  | Refresh rate for ground height and normal under a standing foot. min 0.001 max 1000 |
+| `stanceReleasePhase` | number \| null |  | Fraction of swing used to release the planted horizontal offset after lift-off. max 0.5 |
+| `swingArcSmooth` | number \| null |  | Blend from linear to smoothstep interpolation of the vertical swing arc. min 0 max 1 |
+| `swingHeightMetres` | number |  | Extra room over the ground in a step. Default `0.06`. min 0 max 2 |
+| `targetSmoothingPerSecond` | number \| null |  | Rate of landing height adjustment. Higher values follow the surface faster. min 0.001 max 1000 |
 
 ## level
 

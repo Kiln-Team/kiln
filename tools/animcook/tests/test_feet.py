@@ -516,13 +516,17 @@ class Refusals(Base):
 class LeadSettings(unittest.TestCase):
     def test_lead_is_runtime_only(self):
         def step(**options):
-            return B._feet(dict(legs=LEGS, off=["jump", "fall"], **options), "horse-moves", {"jump": {}}, "horse")
+            return B._feet(dict(legs=LEGS, off=["jump", "fall", "stagger"], **options), "horse-moves", {"jump": {}, "Stagger": {}}, "horse")
 
         expected = step()
+        self.assertEqual(expected["off"], ["jump", "Fall", "Stagger"])
         self.assertEqual(expected, step(mode="game"))
         self.assertEqual(expected, step(mode="planned", plans={"fl_d": {"planAheadSeconds": 0.4}}, leadSeconds=0.4))
         with self.assertRaisesRegex(B.BlocksError, "feet.mode"):
             step(mode="typo")
+        for bad_plans in ([], 5, "tip"):
+            with self.assertRaisesRegex(B.BlocksError, "feet.plans"):
+                step(mode="planned", plans=bad_plans)
         self.assertEqual(expected, step(leadSeconds=0, leadFromBody=False))
         self.assertEqual(expected, step(leadSeconds=0.6, leadFromBody=True, leadSecondsByFoot={"fl_d": 0, "hr_d": 0.1}))
         for bad in (True, -1, 0.601, math.inf, math.nan, "0.1", None):
@@ -602,6 +606,22 @@ class FromBlocks(unittest.TestCase):
         with self.assertRaises(R.RecipeError) as caught:
             R.load(self.mod / "assets" / "cook.json")
         self.assertIn("feet", str(caught.exception))
+
+    def test_planned_mode_and_plans_keep_cooked_outputs_byte_identical(self):
+        anim = dict(self.animation, feet={"legs": LEGS, "along": ALONG, "off": ["jump", "fall", "stagger"]})
+        self.write(anim)
+        self.assertTrue(R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)["ok"])
+        cooked = self.mod / "assets" / "cooked"
+        files = ("horse.skeleton.bin", "feet_horse-moves.bin", "graph_horse-moves.bin", "horse-moves.graph.json",
+                 "graph_horse-moves.horse-body.bin", "horse-moves.horse-body.graph.json")
+        plain = {name: (cooked / name).read_bytes() for name in files}
+        plans = {leg[-1]: {"planAheadSeconds": 0.6, "liftThresholdMetres": 0.018, "landThresholdMetres": 0.01,
+                           "hinges": {j: {"axis": [-1, 0, 0], "minDegrees": -90, "maxDegrees": 15} for j in leg[1:-1]}}
+                 for leg in LEGS}
+        self.write(dict(self.animation, feet=dict(anim["feet"], mode="planned", plans=plans)))
+        self.assertTrue(R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)["ok"])
+        for name in files:
+            self.assertEqual((cooked / name).read_bytes(), plain[name], name)
 
 
 if __name__ == "__main__":

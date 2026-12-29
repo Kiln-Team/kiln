@@ -430,6 +430,20 @@
         "legs"
       ],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": ["mode"],
+            "properties": { "mode": { "const": "planned" } }
+          },
+          "then": {
+            "properties": {
+              "legs": { "maxItems": 8, "items": { "maxItems": 16 } },
+              "off": { "maxItems": 96 }
+            }
+          }
+        }
+      ],
       "description": "The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See \"Foot solvers\" in the animation docs. Since 0.2.0-dev.33.28.",
       "properties": {
         "legs": {
