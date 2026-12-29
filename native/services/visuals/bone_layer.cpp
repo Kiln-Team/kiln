@@ -1218,4 +1218,15 @@ void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total
     publish_meshes_locked();
 }
 
+void withdraw_pose_thickness(uint32_t entity, const void* set_file) {
+    if (!set_file) return;  // never remove the player's base pose
+    std::lock_guard lock(g_mu);
+    const auto it = g_meshes.find(entity);
+    if (it == g_meshes.end()) return;
+    auto& poses = it->second.poses;
+    if (!std::erase_if(poses, [&](const Mesh& m) { return m.set_file.get() == set_file; })) return;
+    if (poses.empty()) g_meshes.erase(it);
+    publish_meshes_locked();
+}
+
 }  // namespace kbl

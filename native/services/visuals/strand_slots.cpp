@@ -426,6 +426,10 @@ struct LiveEquipGame {
                                     std::move(set_file), step);
     }
 
+    void withdraw_pose_thickness(uint32_t entity, const void* file) {
+        kbl::withdraw_pose_thickness(entity, file);
+    }
+
     void build_own_rest(uint32_t entity, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest,
                         int64_t now_ms, std::vector<kop::Joint>& out) {
         kop::build_for_entity(entity, set, game_102, own_rest, now_ms, out);

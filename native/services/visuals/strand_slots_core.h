@@ -1568,6 +1568,10 @@ private:
     void retire_pose_entry(Game& game, PoseEntry& pe) {
         erase_published(pe.entity, pe.set_number);
         if (pe.pose_handle != 0) {
+            // Matrix thickening indexes locals by address. A release can return that
+            // address to a different model before the next bone-layer pass.
+            if constexpr (requires { game.withdraw_pose_thickness(pe.entity, pe.file.get()); })
+                game.withdraw_pose_thickness(pe.entity, pe.file.get());
             if (pe.dep_handles.empty() && !game.faulted()) {
                 game.release_pose(pe.pose_handle);
                 ++stats_.pose_releases;
