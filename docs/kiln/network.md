@@ -737,7 +737,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   channels, and Kiln stays off on that server.
 - A server whose WELCOME or channel table is too big sends each player only the channels that player has too (since
   0.2.0-dev.33.44). The others are of no use to them, and one they open later comes with the answer to their next HELLO. That
-  leaves room for about 200 mods, more than a HELLO holds. If the WELCOME is still too big, Kiln stays off for that player, as
+  leaves room for about 180 mods, more than a HELLO holds. If the WELCOME is still too big, Kiln stays off for that player, as
   the player's kiln.log cannot know (their game takes the server for a vanilla one). Since 0.2.0-dev.33.44 the server knows it
   too: "Clients without Kiln" decides whether they may play, and a refusal says that the server has too many mods. Before,
   it counted them as joined. The player who hosts the world is never refused for this. A player already in the game keeps the

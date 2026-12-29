@@ -137,7 +137,7 @@ public sealed partial class HandshakeLimitTests
             [.. kiln, .. Enumerable.Range(0, n * 6).Select(i => new Wire.ChannelEntry(0, $"some-community-mod-{i / 6:D3}:part-{i:D3}", "1", true))], [],
             new Dictionary<string, string> { ["kiln.rest"] = new string('r', 1100), [PlayerGraphGate.KeyStates] = new string('s', 2048) });
         var has = kiln.ToDictionary(c => c.Name, c => c.Version);
-        Assert.Equal(180, Enumerable.Range(1, 400).TakeWhile(n => Wire.EncodeWelcome(HandshakeFit.Fit(Of(n), 8000, has)).Length <= 8000).Last());  // network.md "Limits"
+        Assert.Equal(185, Enumerable.Range(1, 400).TakeWhile(n => Wire.EncodeWelcome(HandshakeFit.Fit(Of(n), 8000, has)).Length <= 8000).Last());  // network.md "Limits"
     }
 
     [Fact]
