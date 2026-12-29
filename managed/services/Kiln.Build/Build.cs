@@ -766,17 +766,22 @@ public static partial class Build
         return RemovePropChecked(entity, options ?? BuildOptions.Default).Ok;  // PropRemoval.cs
     }
 
-    internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
+    internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into, BuildFlags flags = BuildFlags.None)
     {
         var t = Require("Build.RemoveProp");
         // A journaled removal records what goes with the prop (a loot chest's policy, the items it holds; since
         // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
         var states = into is null ? null : JournalStates.Removing(info.Entity);
         var items = into is null ? null : JournalItems.Snapshot(info);
-        var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
+        int rc;
+        if (!RemovedPropsNative.TryPropRemoveFlags(Services.CallerOwner, info.Entity.Value, (uint)flags, out rc))
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        into?.AddRemoved(info, states, items);
+        var keptBaked = RemovedPropsNative.IsBakedSceneEntity(info.Entity)
+            && (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0
+            ? info : null;
+        into?.AddRemoved(info, states, items, keptBaked);
         return true;
     }
 

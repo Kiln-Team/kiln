@@ -57,6 +57,7 @@ internal sealed partial class JournalEntry
         if (!Placed.Remove(id)) return false;
         PlacedState.Remove(id);
         PlacedItems.Remove(id);
+        RestoredFromBaked.Remove(id);
         States.RemoveAll(s => s.Entity == id);
         return true;
     }

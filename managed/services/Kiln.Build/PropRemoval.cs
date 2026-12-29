@@ -97,7 +97,7 @@ public static partial class Build
         if (!Editing(BuildEditKind.RemoveProp, box, o)) return new(entity, PropRemoveRefusal.Canceled, info, 0);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
         if (o.KeepFilledContainers && KeptFilled(info) is { } kept) return kept;
-        if (!RemovePropCore(info, entry)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
+        if (!RemovePropCore(info, entry, o.Flags)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
         Finish(BuildEditKind.RemoveProp, box, o, null, entry);
         JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
         return new(entity, PropRemoveRefusal.None, info, 0);
