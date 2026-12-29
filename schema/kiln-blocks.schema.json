@@ -1850,7 +1850,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -1918,7 +1918,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -3326,7 +3326,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3497,7 +3497,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3567,7 +3567,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3647,7 +3647,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
-        "texts": { "$ref": "#/$defs/textPlaces" },
+        "textPlaces": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."

@@ -40,7 +40,7 @@ public sealed record InteractBlock : IBlock
     public UpgradeAction? Upgrade { get; init; }
 
     /// <summary>The use opens the text window for the player, with the text of this place (a name in the block's
-    /// <see cref="PropBlock.Texts"/>; a place without a name is <c>"text"</c>), and what they confirm stands on the thing.
+    /// <see cref="PropBlock.TextPlaces"/>; a place without a name is <c>"text"</c>), and what they confirm stands on the thing.
     /// The place says who may (<see cref="TextPlace.Writers"/>). Without <see cref="Plays"/> the player plays the hand on it.
     /// From code: <see cref="PlacedTexts.Ask"/>. Since 1.0.</summary>
     public string? Write { get; init; }

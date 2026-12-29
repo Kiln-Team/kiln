@@ -148,7 +148,7 @@ public record PropBlock : IBlock, ITweakable
     /// sign's board, a chest's label, a grave's lines (<see cref="TextPlace"/>). Kiln keeps the texts with the world and shows
     /// them to every player with Kiln 1.0. <see cref="InteractBlock.Write"/> lets players type; <see cref="PlacedTexts"/> is
     /// the same from code. Since 1.0.</summary>
-    public IReadOnlyList<TextPlace>? Texts { get; init; }
+    public IReadOnlyList<TextPlace>? TextPlaces { get; init; }
     /// <summary>A client-side effect on the placed object. On a timed station the light ignores the crafting
     /// toggle. Use a lamp or torch for a steady glow. For an effect that plays only while crafting, set
     /// <see cref="RunningBlock.Vfx"/> instead. A station has one effect slot shared by <see cref="Light"/>,

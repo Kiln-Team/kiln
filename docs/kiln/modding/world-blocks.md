@@ -600,7 +600,7 @@ The save-boundary test stages the real WorldData bundle from the first of two it
 Another fixture queues a grant from the request-time save event: the initial stage sees an empty inventory, and the final Post stage must journal the subsequent simulation's commit before its callback. The committed manifest and a restart must preserve exactly one grant.
 
 ### Text players write on it
-Since 1.0. `Texts` gives a placed thing places where text stands, and `Write` in its interaction lets players type it: signs, graves, labels. A page of its own: [signs players can write on](placed-texts.md).
+Since 1.0. `TextPlaces` gives a placed thing places where text stands, and `Write` in its interaction lets players type it: signs, graves, labels. A page of its own: [signs players can write on](placed-texts.md).
 
 ## Upgrade stations
 Since 0.2.0-dev.30. A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one

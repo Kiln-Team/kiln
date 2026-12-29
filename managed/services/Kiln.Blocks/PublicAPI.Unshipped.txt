@@ -773,8 +773,8 @@ Kiln.PlacedTextStats.Sheets.get -> int
 Kiln.PlacedTextStats.Sheets.init -> void
 Kiln.PlacedText.Text.get -> string!
 Kiln.PlacedText.Text.init -> void
-Kiln.PropBlock.Texts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>?
-Kiln.PropBlock.Texts.init -> void
+Kiln.PropBlock.TextPlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>?
+Kiln.PropBlock.TextPlaces.init -> void
 Kiln.TextPlace.Align.get -> Kiln.TextAlign
 Kiln.TextPlace.Align.init -> void
 Kiln.TextPlace.At.get -> System.Numerics.Vector3
