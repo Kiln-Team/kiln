@@ -161,17 +161,73 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(0, Logged("vanilla server"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_timeout_only_says_the_server_has_no_Kiln_if_it_sent_nothing(bool ping)
+    {
+        NetEngine.TestHosting = false;
+        Lifecycle.ModsLoaded = true;
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        ClientTry();
+        if (ping)
+            NetEngine.OnFrame(NetNative.PeerServer, Wire.Begin(Wire.Type.Ping, 16).UInt32(1).UInt64(2).WrittenSpan);
+        for (var i = 0; i < 3; i++) ClientTry();
+        Assert.Equal(NetPeerState.Vanilla, NetEngine.ServerLink!.State);
+        Assert.Equal(ping ? 0 : 1, Logged("no Kiln there (vanilla server)"));
+        Assert.Equal(ping ? 1 : 0, Logged("received Kiln traffic"));
+    }
+
     [Fact]
-    public void A_welcome_that_cannot_be_sent_is_said_once_per_player_on_the_server()
+    public void A_client_that_cannot_take_the_welcome_is_refused_once_before_it_joins()
     {
         ModsBackend.Current = Loaded(30);
         for (var i = 0; i < 300; i++) Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}");
         var hello = Wire.EncodeHello(HelloWith(mods: ModList(30)));
         Join(P, hello);
         NetEngine.OnFrame(P, hello);
-        Join(Q, hello);
+        // The server's vanilla timeout may have elapsed before the first HELLO arrived.
+        NetEngine.OnPeer(Q, true);
+        NetEngine.ServerPeers().Single(p => p.Id == Q).State = NetPeerState.Vanilla;
+        NetEngine.OnFrame(Q, hello);
+        foreach (var peer in new[] { P, Q })
+        {
+            var rejected = NetEngine.ServerPeers().Single(p => p.Id == peer);
+            Assert.Equal(NetPeerState.Rejected, rejected.State);
+            Assert.NotNull(rejected.KickAt);
+            Assert.Null(Last(peer, Wire.Type.Welcome));
+            Assert.Equal(1, Count(peer, Wire.Type.Reject));
+            var reject = Last(peer, Wire.Type.Reject)!;
+            Assert.InRange(reject.Length, 1, 8000);
+            Assert.Contains("update Kiln", Wire.DecodeRejectV1(reject).Item1);
+        }
         Assert.Equal(1, Logged($"(0x{P:x}): this server's answer to the Kiln handshake is "));
         Assert.Equal(1, Logged($"(0x{Q:x}): this server's answer to the Kiln handshake is "));
+    }
+
+    [Fact]
+    public void A_joined_client_only_gets_routes_from_a_table_it_can_receive()
+    {
+        var first = Opened("limit-test:first");
+        const string late = "limit-test:late";
+        var hello = Wire.EncodeHello(HelloWith(channels: [
+            new Wire.ChannelEntry(0, first.Name, "1", false), new Wire.ChannelEntry(0, late, "1", false)]));
+        Join(P, hello);
+        var peer = NetEngine.ServerPeers().Single(p => p.Id == P);
+        Assert.True(peer.HasChannel(first.Name));
+
+        var extras = Enumerable.Range(0, 80).Select(i => Opened($"limit-test:{i}-{new string('x', 100)}")).ToList();
+        Opened(late);
+        ServerStep();
+        Assert.False(peer.HasChannel(late));
+        NetEngine.OnFrame(P, hello);  // the new WELCOME cannot fit either
+        Assert.False(peer.HasChannel(late));
+        Assert.True(peer.HasChannel(first.Name));
+        Assert.Equal(NetPeerState.Ready, peer.State);
+
+        foreach (var ch in extras) NetEngine.Close(ch);
+        ServerStep();
+        Assert.True(peer.HasChannel(late));
     }
 
     // ------------------------------------------------------------------------------------------------ a channel nobody can be told of
