@@ -905,10 +905,31 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
     auto& ei = g_slice_entities.emplace_back();
     ei.entity = raw.entity;
     ei.teleport = raw.teleport;
+    // Retain the runner's current visibility decision even if a later game read fails.
+    if (drawn) {
+        for (const auto& d : *drawn) {
+            if (!d.handle || (!raw.tracked && (!snap || !snap->find(d.model)))) continue;
+            SlotInput si{};
+            si.key = {SlotKind::PlacedPart, d.place};
+            si.source_model = d.model;
+            si.orig_handle = d.handle;
+            si.colors[0] = d.color[0];
+            si.colors[1] = d.color[1];
+            si.colors[2] = d.color[2];
+            si.gradient = d.gradient;
+            if (d.visible >= 0) {
+                si.intended_views = d.visible ? kAllViewsMask : 0u;
+                si.views_valid = true;
+            }
+            ei.slots.push_back(si);
+        }
+    }
     if (!raw.transform || !read_mem(raw.equipment + raw.pose_off, &ei.base_pose) ||
         !read_mem(raw.equipment + raw.blend_off, &ei.blend_mask) ||
-        !kvis::seh::copy_in(reinterpret_cast<uintptr_t>(raw.transform), &ei.transform, sizeof ei.transform))
+        !kvis::seh::copy_in(reinterpret_cast<uintptr_t>(raw.transform), &ei.transform, sizeof ei.transform)) {
+        ei.base_pose = 0;
         return;
+    }
 
     uint32_t handles[kGameSlots]{}, colors[kGameSlots][3]{};
     if (raw.matched_slots && (!kvis::seh::copy_in(raw.equipment + raw.handles_off, handles, sizeof handles) ||
@@ -949,25 +970,6 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
         ei.slots.push_back(si);
     }
 
-    if (drawn) {
-        for (const auto& d : *drawn) {
-            if (!d.handle || (!raw.tracked && (!snap || !snap->find(d.model)))) continue;
-            const kpl::Guid model = d.model;
-            SlotInput si{};
-            si.key = {SlotKind::PlacedPart, d.place};
-            si.source_model = model;
-            si.orig_handle = d.handle;
-            si.colors[0] = d.color[0];
-            si.colors[1] = d.color[1];
-            si.colors[2] = d.color[2];
-            si.gradient = d.gradient;
-            if (d.visible >= 0) {
-                si.intended_views = d.visible ? kAllViewsMask : 0u;
-                si.views_valid = true;
-            }
-            ei.slots.push_back(si);
-        }
-    }
 }
 
 void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* models, int* makes_budget, int max_makes) {

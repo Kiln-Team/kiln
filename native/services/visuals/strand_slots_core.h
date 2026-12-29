@@ -818,6 +818,10 @@ public:
                     if (cur != input_by_key.end() && cur->second->orig_handle == sr.orig_handle && cur->second->views_valid) {
                         const uint32_t restore = sr.suppressed_views & cur->second->intended_views;
                         if (restore) game.set_visibility(sr.orig_handle, restore, true);
+                    } else if (cur == input_by_key.end()) {
+                        // A failed row read can leave the same placed instance live, with
+                        // the runner still caching it as shown. There is no game rewrite.
+                        restore_suppressed(game, ei.entity, it->first, sr);
                     }
                 }
                 if (game.faulted()) return;
