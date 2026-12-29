@@ -83,7 +83,9 @@ my-beard/
 - `beards` adds a beard. Its look names the model and, with `bones`, the set.
 
 **4. Check it.** Run `kiln cook` in the `my-beard` folder. It makes the files the game reads, with your own copy of the game,
-and it prints what is wrong. (The report is `assets/cooked/cook-report.looks.json`.)
+and it prints what is wrong. It worked when the last line starts with `ok:`. The report,
+`assets/cooked/cook-report.looks.json`, then has your model **twice**, and that is right: first standing still (`"joints": 1`,
+it follows the player only), then moving (`"joints": 51`, it follows your 50 bones too).
 
 **5. Add it to the game.** Drop the `my-beard` folder on the Kiln launcher window: the launcher adds the mod and switches it on.
 (Or copy the folder into `kiln/mods/` in the game's folder.) Start the game.
@@ -102,22 +104,33 @@ you keep the player's bones as they are. The example `.blend` files show all of 
 **Place the bones**
 
 - 1 unit is 1 metre. Z is up, the character faces -Y. Apply rotation and scale before you bind the mesh.
-- A strand is one line of bones, each the child of the one before. Put the **head** of the first bone where the lock leaves the
-  skin or the knot: this point stays fixed while the rest swings. Don't start all neighbouring strands at the same height (shift
-  them 5 to 12 mm), or they fold in a straight line.
+- A strand is one line of bones, each the child of the one before. Give a whole lock one strand.
+- The first bone of a strand is a child of what carries the lock: `j17_Head` for hair, `j35` (the jaw) for a beard. A chain at
+  the end of a braid is a child of the braid's last bone. The strand starts at **your** first bone, never at a player bone.
+- Put the **head** of the first bone where the lock leaves the skin or the knot: this point stays fixed while the rest swings.
+  Don't start all neighbouring strands at the same height (shift them 5 to 12 mm), or they fold in a straight line.
 - Follow the curve of the hanging lock. Try 20 mm for the first bone, then 25 to 40 mm. That is about 4 or 5 bones for 10 cm,
   8 to 12 for 30 cm, 13 to 17 for 50 cm. The **head** of the last bone is the tip of the strand, so end with a small bone there.
 - A bone's local +Y follows the bone. Keep its local Z on the same side all the way, so the lock doesn't twist (**Shift N** in
   Edit Mode sets the roll again).
 
-**Paint the weights**
+**Paint the weights**, most important first:
 
-1. Sink the root of the lock 5 to 10 mm into the skin. Give the hidden edge to the head or jaw bone, go to half and half where
-   it comes out, and give the first row you can see fully to the strand.
-2. Blend neighbouring bones. Give both edges of a hair card the same weights. At most 4 bones on a vertex, adding up to 1.
-   Every bone beside visible hair needs weight. Bones inside the head or past the tips may have none.
-3. Test: in Pose Mode, turn the first bone of one strand by 20°. If the first 40 mm stays stiff, the head has too much weight
-   there. Clear the pose after the test.
+1. What must not move stays on the head (or jaw) bone: the closed cap under the hair, the root you sink into the skin, hair
+   that is combed back and tied.
+2. A hanging lock: sink its root 5 to 10 mm into the skin, go to half and half where it comes out, give the first row that
+   hangs free fully to the first bone of its strand, and blend from bone to bone down the **same** strand. Give hanging hair no
+   chest or shoulder weight: it then sticks to the body, although the bones move.
+3. What lies at the same height of a lock gets the same weights: both edges of a hair card, every point around a ring of a
+   braid, and an inner side that can be seen.
+4. At most 4 bones on a vertex, adding up to 1 (**Weights > Limit Total**, then **Normalize All**). The cook stores weights in
+   steps of 1/255, so a very small one can disappear. Every bone beside visible hair needs weight; bones inside the head or past
+   the tips may have none. A strand with little weight looks stiff, and the cook only warns when it has none at all.
+5. Don't let neighbouring locks change from head to strand all at the same height, or you see a straight ridge.
+6. Lift the locks in Pose Mode and look at the scalp from behind. The cap must lie just above the skin everywhere, also in the
+   middle of its faces, on both bodies and with the head tilted. Check every detail level and every hat and hood model.
+7. Test: turn the first bone of one strand by 20°. If the first 40 mm stays stiff, the head has too much weight there. Clear
+   the pose after the test.
 
 **Export** the mesh and the armature as `.glb`: **+Y Up**, with skinning, UVs and normals. Turn animation and leaf bones off.
 For hair cards with two sides, turn **Backface Culling** off in the material, and don't bend custom normals more than 90° away
@@ -146,8 +159,7 @@ A preset sets all the numbers of a strand. Start with one and change single fiel
 | `ribbon` | Ribbons and cloth strips | A soft tip that trails behind, most wind |
 | `chain` | Chains, earrings | Heavy, little wind, the tip stays close to the links above |
 
-With `hair`, `sideLock`, `layeredHair`, `bob`, the curls and `braid`, a long strand can also rest on a wider shape, behind the head on the upper back,
-at the side on the shoulder or in front on the chest. You don't set that: the preset and the places of the bones decide it.
+Some presets can also give a strand a wider shape to rest on: see [colliders](#colliders).
 
 The numbers of the presets. Three numbers are the values at the root, the middle and the tip:
 
@@ -176,16 +188,20 @@ A strand has these fields. Only `rootJoint` and `tipJoint` are required.
 | `bendStiffness` | 0 to 32 (rad/s) | Pulls back to the resting shape harder: stiffer, with smaller and quicker swings. Below 2 it may never come to rest |
 | `damping` | 0 to 30 (1/s) | Swinging dies down sooner. Below 1 it may never come to rest |
 | `lag` | 0 to 3 | The strand answers more to everything that moves it: bigger swings. At 0 it hardly moves |
-| `gravityScale` | -10 to 10 | Gravity pulls harder when the head or body tilts. 0 floats, below 0 it rises. The cook warns outside -3 to 3 |
+| `gravityScale` | -10 to 10 | Gravity pulls it harder when the head or body tilts away from the resting pose. 0: no such pull, below 0: the other way. It never makes hair stand up by itself. The cook warns outside -3 to 3 |
 | `inertia` | 0 to 10 | Starts, stops and jumps throw it further |
 | `wind` | 0 to 10 | The wind moves it more. 0: not at all |
 | `radius` | 0 to 0.5 (metres) | A thicker lock: it stays farther from the body. The cook warns above 0.1 |
 | `cohesion` | 0 to 1 | It moves more together with the strands next to it |
 | `colliders` | [below](#colliders) | What it stays out of |
 
-`bendStiffness` to `cohesion` take one number, or three numbers `[root, middle, tip]`. A field you write replaces the preset's
-value completely. If you leave `bendStiffness` out, the cook makes each strand a little different (up to 8 %), so that the locks
-don't all move in step.
+`bendStiffness` to `cohesion` take one number, or three numbers `[root, middle, tip]`. The three go by a link's place in the
+strand, not by centimetres (a link is the stretch from one bone to the next): the first link takes `root`, the one halfway
+`middle`, the last `tip`. A strand of two bones has one link and uses only the first number.
+
+A field you write replaces the preset's value completely, also when you write one number. Every preset is stiffer at the root
+than at the tip; keep it so, and let the first bend move. If you leave `bendStiffness` out, the cook makes each strand a little
+different (up to 8 %), so that the locks don't all move in step.
 
 ```json
 { "rootJoint": "beard_0", "tipJoint": "beard_2", "preset": "beard", "bendStiffness": [14, 10, 6], "wind": 0.4 }
@@ -237,21 +253,26 @@ may leave some bones without weight, for example a braid that is tucked under th
 
 ## Colliders
 
-A strand stays out of shapes. When you leave `colliders` out, the preset decides which of Kiln's body shapes it uses: head,
-neck, back, chest, shoulders and upper arms. **The body shapes stop at the chest.**
+A strand stays out of shapes. Kiln brings two kinds:
 
-| `colliders` | The strand stays out of |
-|---|---|
-| left out | The body shapes the preset uses (`beard`, `frontLock`, `frontCurl`: no shoulders and no upper arms) |
-| `"body"` | All body shapes |
-| `"none"` | Nothing |
-| a list | Only what you list: your list **replaces** the body shapes |
+- **Body shapes:** head, neck, back, chest, shoulders and upper arms. They stop at the chest.
+- **A wider shape to rest on:** behind the head on the upper back, at the side on the shoulder or in front on the chest. Only
+  `hair`, `sideLock`, `bob`, `layeredHair`, the curls and `braid` use one, at most one per strand. The preset and the places of
+  the bones in the resting pose decide which. The cook report shows the choice for each strand: `body:9 (rear)`, `(side)`,
+  `(front)`, `(curls)` (behind, for curls) or `none`.
+
+| `colliders` | Body shapes | Wider shape |
+|---|---|---|
+| left out | The preset's choice (`beard`, `frontLock`, `frontCurl`: no shoulders and no upper arms) | As above |
+| `"body"` | All of them | As above |
+| `"none"` | None | None |
+| a list | None: your list **replaces** them, and the strand stays out of your shapes only | None |
 
 A list holds spheres (`"type": "sphere"`, with `joint`, `x`, `y`, `z`, `radius`) and capsules (`"type": "capsule"`, with two
 ends `a` and `b`, each with `joint`, `x`, `y`, `z`, `radius`; both ends have the same `radius`).
 
-- Places are metres in the file as you exported it, in the bind pose: x to the character's left, y up, z forward (in Blender,
-  `x, y, z` here is `x, -z, y`). `radius` is 0.01 to 0.5.
+- Places are metres in the file as you exported it, in the bind pose: x to the character's left, y up, z forward. A point
+  `(x, y, z)` in Blender is `(x, z, -y)` here; a point `(x, y, z)` here is `(x, -z, y)` in Blender. `radius` is 0.01 to 0.5.
 - A shape follows its `joint`: a bone of the player (`j1_Pelvis`, `j2`, `j3_KneeL`, `j17_Head`) or an earlier bone of the set.
   Each end of a capsule can follow another bone. The cook refuses a name it doesn't know and lists the nearest ones.
 
@@ -346,11 +367,14 @@ Blocks.Define("long_beard", new BoneSetBlock
     Strands =
     [
         new StrandBlock { RootJoint = "outer_L_00", TipJoint = "outer_L_09", Preset = "beard" },
-        new StrandBlock
+        new StrandBlock { RootJoint = "inner_L_00", TipJoint = "inner_L_09", Preset = "beard" },
+        new StrandBlock // this one shows how to change fields
         {
             RootJoint = "centre_00", TipJoint = "centre_09", Preset = "beard",
             BendStiffness = new StrandCurve(14, 10, 6), Wind = 0.4, Colliders = StrandColliders.Body,
         },
+        new StrandBlock { RootJoint = "inner_R_00", TipJoint = "inner_R_09", Preset = "beard" },
+        new StrandBlock { RootJoint = "outer_R_00", TipJoint = "outer_R_09", Preset = "beard" },
     ],
 });
 Blocks.Define("long_locks", new BeardBlock
@@ -386,15 +410,18 @@ Nothing changes for the sets you have with `swing`.
 `kiln cook` puts the field's path in front of its sentence (for example `boneSets.long_beard.strands[0].tipJoint:`). In the
 game, look in Kiln's log for lines that start with `strands:`.
 
+**Hair inside the body:** first give the strand room in the resting pose, `rest` and `female.rest` (turn its bones, don't
+stretch them). Raise `radius` only after that.
+
 | What you see | Why | What to do |
 |---|---|---|
 | The first centimetres of a strand stay stiff | The head or jaw bone has too much weight near the root | Give the first row you can see fully to the strand |
 | One wisp stretches into a long thread | Its vertices follow a strand that is far from them | Weight them to a nearer strand, or add a strand for that lock |
-| Hair goes into the back or the shoulders | The strand doesn't use those body shapes, or it is too thin | Use `"colliders": "body"`, or raise `radius` |
-| A braid's tassel dips into the back at a sudden start or when gliding | A known weak point | Raise `radius` at the tip, for example `[0.012, 0.016, 0.03]` |
+| Hair goes into the back or the shoulders | The resting pose is too close to the body, the strand doesn't use those shapes, or it is too thin | Move it out in `rest` and `female.rest`. See that it uses the shapes (`"colliders": "body"`: all body shapes). Then raise `radius` |
+| A braid's tassel dips into the back at a sudden start or when gliding | A known weak point | Bend the braid farther from the back in `rest` and `female.rest`. Look at it standing still (the body breathes) and after a hard stop before you raise the tip's `radius`: tested without the game, a larger radius alone made one tassel sink in further |
 | A ribbon on a belt goes into the legs | The body shapes stop at the chest | Give it the three [belt capsules](#colliders) |
 | The hair stands still in its resting shape | Kiln can't move it here: a new game version, an older Kiln, or a problem that the log names | Update Kiln, cook again, read the `strands:` lines |
-| Part of the hair never moves | Those vertices aren't weighted to strand bones | Weight them. The cook warns: `strand 'a' to 'b' has no weight on any model that uses this bone set: nothing visible hangs on it` |
+| Part of the hair never moves | Those vertices aren't weighted to strand bones, or head, chest or shoulder weights hold them | Weight them to the strand. The cook warns: `strand 'a' to 'b' has no weight on any model that uses this bone set: nothing visible hangs on it` |
 | Cook: `swing and strands cannot both be set on one bone set: keep one` | The set has both | Keep one |
 | Cook: `'j17_Head' is a bone of the player's, which the game's animations move, so it cannot be on a strand: ...` | A strand starts or ends on a player bone | Start at your own first bone. It hangs on the player's bone by itself |
 | Cook: `'x' is no bone of your own in ... (nearest: ...), so use a name from that armature` | A name is wrong. Capitals count | Copy the name from Blender |
