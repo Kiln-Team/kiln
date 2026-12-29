@@ -392,7 +392,13 @@ void pump_image_uploads() {
                 *why = 4u;  // not ready
                 return KILN_OK;
             }
-            return nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8.data(), a.width * 4u, status, why);
+            const auto rc = nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8->data(), a.width * 4u, status, why);
+            // A mod can replace or release a picture while the unlocked batch is in flight. Its old key
+            // must not be resurrected by an upload which finished after the release.
+            if (rc == KILN_OK && *status == kNativeImageSupplyAccepted && nimg->release &&
+                g_core.lookup_image_pool_key(a.owner, a.key) != a.pool_key)
+                nimg->release(pool, a.pool_key);
+            return rc;
         },
         [](const ImageAsset& a, uint32_t why) {
             logf(KILN_LOG_WARN, "character_editor: picture key %llu (%ux%u) could not be uploaded: %s",
@@ -425,6 +431,9 @@ uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, co
     if (moved) {
         g_core.note_image_epoch_moved(use.epoch);
         pump_image_uploads();
+    } else if (use.state == KILN_NIMG_MISSING) {
+        // A single eviction or failed GPU upload does not change the pool epoch. Retry just this key.
+        g_core.defer_image_uploads(&pool_key, 1, g_ui_frame.load(std::memory_order_relaxed), false, use.epoch);
     }
     return use.state == KILN_NIMG_READY ? use.ui_id : 0u;
 }

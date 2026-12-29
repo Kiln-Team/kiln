@@ -877,6 +877,31 @@ void test_image_upload_retry_and_refusal() {
     assert(core.has_pending_image_uploads(2, f + 11));
 }
 
+void test_evicted_image_retry() {
+    Core core;
+    uint8_t px[16]{1, 2, 3, 4};
+    uint64_t key = 0;
+    assert(core.supply_image(10, 1, 2, 2, px, 8, &key) == KILN_OK);
+    assert(core.supply_image(10, 2, 2, 2, px, 8) == KILN_OK);
+    const auto batch = core.take_pending_image_uploads(5, 1);
+    assert(batch.size() == 2);
+    for (uint64_t frame = 2; frame <= 2 + kImageDeferMinFrames; ++frame)
+        core.defer_image_uploads(&key, 1, frame, false, 5);
+    assert(!core.has_pending_image_uploads(5, 1 + kImageDeferMinFrames));
+    const auto retry = core.take_pending_image_uploads(5, 2 + kImageDeferMinFrames);
+    assert(retry.size() == 1 && retry[0].pool_key == key && retry[0].rgba8 == batch[0].rgba8);
+    px[0] = 2;
+    assert(core.supply_image(10, 1, 2, 2, px, 8) == KILN_OK);
+    assert(core.lookup_image_pool_key(10, 1) != key && (*retry[0].rgba8)[0] == 1);
+    core.defer_image_uploads(&key, 1, 20, false, 5);
+    const auto replacement = core.take_pending_image_uploads(5, 20);
+    assert(replacement.size() == 1 && (*replacement[0].rgba8)[0] == 2);
+    const uint64_t newer = replacement[0].pool_key;
+    assert(core.refuse_image_upload(newer));
+    core.defer_image_uploads(&newer, 1, 21, false, 5);
+    assert(!core.has_pending_image_uploads(5, 1000));
+}
+
 void test_grid_columns_strip_title_scroll_and_height() {
     Core core;
 
@@ -1152,6 +1177,7 @@ int main() {
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
     test_image_upload_retry_and_refusal();
+    test_evicted_image_retry();
     test_grid_columns_strip_title_scroll_and_height();
     test_preset_tile_caption_and_main_menu_picture();
     test_concurrent_stress();

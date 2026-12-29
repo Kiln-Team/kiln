@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -180,7 +181,8 @@ struct ImageAsset {
     uint64_t pool_key = 0;
     uint32_t width = 0;
     uint32_t height = 0;
-    std::vector<uint8_t> rgba8;
+    // A UI-frame retry takes a snapshot without copying every pixel under the store lock.
+    std::shared_ptr<const std::vector<uint8_t>> rgba8;
     bool needs_supply = true;
     bool refused = false;
     uint32_t defer_count = 0;

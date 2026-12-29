@@ -308,14 +308,14 @@ KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uin
     for (auto& a : images_) {
         if (a.owner == owner) {
             if (a.key == key) existing = &a;
-            else owner_bytes += a.rgba8.size();
+            else owner_bytes += a.rgba8->size();
         }
     }
     if (owner_bytes + total > kMaxImageBytesPerOwner) return KILN_ERR_BUFFER_TOO_SMALL;
 
-    std::vector<uint8_t> pixels(total);
+    auto pixels = std::make_shared<std::vector<uint8_t>>(total);
     for (uint32_t y = 0; y < height; ++y) {
-        std::memcpy(pixels.data() + static_cast<size_t>(y) * row_bytes, rgba8 + static_cast<size_t>(y) * src_stride, row_bytes);
+        std::memcpy(pixels->data() + static_cast<size_t>(y) * row_bytes, rgba8 + static_cast<size_t>(y) * src_stride, row_bytes);
     }
 
     if (existing) {
@@ -385,8 +385,8 @@ std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch,
     if (out_epoch) *out_epoch = image_epoch_;
     for (auto& a : images_) {
         if (a.needs_supply && !a.refused && ui_frame >= a.retry_after_frame) {
-            a.needs_supply = false;
             out.push_back(a);
+            a.needs_supply = false;
         }
     }
     return out;
@@ -401,7 +401,8 @@ void Core::defer_image_uploads(const uint64_t* pool_keys, size_t count, uint64_t
         const uint64_t pk = pool_keys[i];
         if (!pk) continue;
         for (auto& a : images_) {
-            if (a.pool_key != pk || a.refused) continue;
+            // Repeated MISSING answers for a visible picture must not push its deadline forward every frame.
+            if (a.pool_key != pk || a.refused || a.needs_supply) continue;
             a.needs_supply = true;
             if (made_progress) {
                 a.defer_count = 1u;
