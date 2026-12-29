@@ -163,4 +163,6 @@ bool shows(const void* records, KilnCharEditorState* state, bool* faulted) {
     return is && !*faulted;
 }
 
+uint32_t current_round() { return g_round.load(std::memory_order_acquire); }
+
 }  // namespace kpw
