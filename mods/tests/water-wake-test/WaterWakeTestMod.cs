@@ -62,7 +62,7 @@ public sealed partial class WaterWakeTestMod : Mod
     private string SitesPath => Path.Combine(Context.DataDirectory, "reset-sites.json");
 
     public override void OnLoad() =>
-        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear", description: "water-wake-test (lab)");
+        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear | safe", description: "water-wake-test (lab)");
 
     public override void OnUnload() => _cmd?.Dispose();
 
@@ -87,7 +87,8 @@ public sealed partial class WaterWakeTestMod : Mod
             "site" => Site(c.Args[1], N(2), N(3), c.Args[4]),
             "sites-read" => SitesRead(c.Args[1]),
             "sites-clear" => Task.FromResult(SitesClear()),
-            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear"),
+            "safe" => Task.FromResult(Safe(c.Source.Player)),
+            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear | safe"),
         };
         _busy = true;
         _ = Finish(what, work);
@@ -102,6 +103,14 @@ public sealed partial class WaterWakeTestMod : Mod
     }
 
     private static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    // Creatures at the driver's far point kill a naked lab bot in seconds, and a dead bot cannot be teleported back.
+    private static string Safe(EntityId player)
+    {
+        if (player == EntityId.None) throw new InvalidOperationException("no calling player");
+        Combat.SetInvulnerable(player);
+        return $"entity={player.Value} invulnerable={Combat.IsInvulnerable(player)}";
+    }
 
     private static async Task<(double Y, byte Material)?> GroundSample(double x, double z)
     {
@@ -493,9 +502,19 @@ public sealed partial class WaterWakeTestMod : Mod
         var wDug = await Build.Dig(BuildShape.Box(new WorldPosition(wx, (wFloor + wTop) / 2, wz), PitHalf, (wTop - wFloor) / 2, PitHalf), editOpts);
         if (!wDug.Ok) throw new InvalidOperationException($"water basin dig failed: {wDug.Refusal}");
         var wFillBox = Build.BoxBetween(new WorldPosition(wx - PitHalf + 0.3, wFloor + 0.3, wz - PitHalf + 0.3), new WorldPosition(wx + PitHalf - 0.3, wLevel, wz + PitHalf - 0.3));
+        var airAtFirst = CountAir(await Build.ReadAsync(wFillBox, TimeSpan.FromSeconds(20)));
         var wet = await Water.Fill(wFillBox, wetOpts);
+        // A Fill right after the dig can add nothing and still say ok, with the cells already reading as air: ask again.
+        var fills = 1;
+        while (wet.Ok && wet.CellsAdded <= 0 && fills < 50)
+        {
+            for (var t = 0; t < 4; t++) await Context.Scheduler.NextTick();
+            wet = await Water.Fill(wFillBox, wetOpts);
+            fills++;
+        }
+        var basin = $"dig cells={wDug.CellsChanged} verified={wDug.Verified} kept={wDug.Kept}, air at first fill {airAtFirst}/{wFillBox.Count}, fills {fills}";
         if (!wet.Ok || wet.CellsAdded <= 0)
-            throw new InvalidOperationException($"water fill failed: ok={wet.Ok} added={F(wet.CellsAdded)} reason={wet.Reason}");
+            throw new InvalidOperationException($"water fill failed: ok={wet.Ok} added={F(wet.CellsAdded)} reason={wet.Reason}; {basin}, air now {CountAir(await Build.ReadAsync(wFillBox, TimeSpan.FromSeconds(20)))}");
 
         // 2. Dry terrain pit
         var pDug = await Build.Dig(BuildShape.Box(new WorldPosition(px, (pFloor + pTop) / 2, pz), PitHalf, (pTop - pFloor) / 2, PitHalf), editOpts);
@@ -530,7 +549,7 @@ public sealed partial class WaterWakeTestMod : Mod
             CellBoxSpec.From(moundBox), mMat,
             CellBoxSpec.From(blockBox), RoughWoodBlock);
         SaveSites();
-        return $"{name} mode={mode} at {F(x)} {F(z)} water+={F(wet.CellsAdded)} pit={pitAir}/{postPit.Length} mound={moundSolid}/{postMound.Length}(m{mMat}) block={blockCount}/{postBlock.Length}(m{RoughWoodBlock})";
+        return $"{name} mode={mode} at {F(x)} {F(z)} water+={F(wet.CellsAdded)} pit={pitAir}/{postPit.Length} mound={moundSolid}/{postMound.Length}(m{mMat}) block={blockCount}/{postBlock.Length}(m{RoughWoodBlock}); basin {basin}";
     }
 
     private async Task<string> SitesRead(string tag)
