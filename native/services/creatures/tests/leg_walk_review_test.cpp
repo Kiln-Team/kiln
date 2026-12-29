@@ -25,7 +25,7 @@ struct Scene {
     int fps = 60, number = 0, casts = 0, rear_casts = 0, misses = 0;
     float level = 0, grade = 0, right_step = 0;
     bool left_missing = false, all_missing = false, bridge = false, roof = false, step = false;
-    bool obstacle = false;
+    bool obstacle = false, left_unknown = false;
     int obstacle_hits = 0;
     bool lanes[4]{};
     double first_top = 0, first_bottom = 0, first_z = 0;
@@ -76,6 +76,7 @@ struct Scene {
         if (block) y = 0.30f;
         if (s.step && z >= 0) y = 0.30f;
         if (s.roof && top >= 1.30) y = 1.30f;
+        if (s.left_unknown && x < 0) return {};
         if (s.all_missing || (s.left_missing && x < 0) || y > top || y < top-span) {
             ++s.misses;
             return {GroundStatus::Miss};
@@ -148,6 +149,8 @@ bool missing(bool locked, bool narrow) {
         s.flex(0, -60);
         for (int k = 0; k < 4; ++k) if (!s.tick()) return false;
     }
+    const auto before = s.last.output.legs[0];
+    if (!before.land_valid) return false;
     s.left_missing = true;
     if (!s.tick() || !s.last.output.legs[1].land_valid) return false;
     const auto lost = s.last.output.legs[0];
@@ -163,7 +166,30 @@ bool missing(bool locked, bool narrow) {
     std::printf("missing %s valid %d y %.3f, restored %.3f active %d/20 recovered %d/20\n",
                 locked ? "locked" : narrow ? "narrow" : "low", lost.land_valid, lost.land_world.y,
                 s.level, active, recovered);
-    return !lost.land_valid && active == 20 && recovered > 0;
+    // A short interruption may keep the measured point or use fallback.
+    // A synthetic point at the other foot's height is never a measurement.
+    const bool held = !lost.land_valid || std::abs(lost.land_world.y-before.land_world.y) < 0.001;
+    return held && active == 20 && recovered > 0 && s.last.output.legs[0].land_valid;
+}
+
+bool prolonged_loss(bool unknown) {
+    Scene s(2);
+    s.right_step = 0.20f;
+    if (!s.warm()) return false;
+    s.left_unknown = unknown;
+    s.left_missing = !unknown;
+    int supported = 0, fallback = 0, invented = 0;
+    for (int k = 0; k < 30; ++k) {
+        if (!s.tick()) continue;
+        const auto& left = s.last.output.legs[0];
+        const auto& right = s.last.output.legs[1];
+        if (right.land_valid) ++supported;
+        if (left.land_valid && std::abs(left.land_world.y) > 0.001) ++invented;
+        if (k >= 15 && !left.land_valid) ++fallback;
+    }
+    std::printf("long %s, right supported %d/30, left fallback after grace %d/15, invented %d\n",
+                unknown ? "Unknown" : "Miss",supported,fallback,invented);
+    return supported == 30 && fallback == 15 && invented == 0;
 }
 
 bool all_missing() {
@@ -177,11 +203,9 @@ bool all_missing() {
     for (int k = 0; k < 60; ++k) {
         if (!s.tick()) continue;
         ++active;
-        // Whether a wholly unsupported plan is released or exposes eight
-        // fallbacks, it cannot keep reporting landings after the grace period.
-        if (k >= 15) for (const auto& a : s.last.output.legs) stale += a.land_valid;
+        if (k >= 15) ++stale;
     }
-    std::printf("no ground, active %d/60, Miss %d, rear queries %d, stale contacts %d\n",
+    std::printf("no ground, active %d/60, Miss %d, rear queries %d, active past grace %d\n",
                 active,s.misses,s.rear_casts,stale);
     return s.misses > 0 && stale == 0;
 }
@@ -319,6 +343,8 @@ int main() {
     check(missing(false,false),"low floor reacquisition");
     check(missing(false,true),"narrow ground tolerance");
     check(missing(true,false),"locked target recovery");
+    check(prolonged_loss(false),"one leg over a gap");
+    check(prolonged_loss(true),"one leg with an unavailable query");
     check(all_missing(),"all ground removed");
     check(clearance(),"eight supported legs");
     for (auto mode : {Terrain::bridge,Terrain::back,Terrain::side,Terrain::step,Terrain::roof})
