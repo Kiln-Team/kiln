@@ -502,6 +502,7 @@ struct FakePreviewGame {
     int64_t clock_step_per_call_ns = 0;
 
     std::string fault_on;
+    bool refuse_remove = false;
     bool did_fault = false;
     int calls_after_fault = 0;
 
@@ -627,13 +628,14 @@ struct FakePreviewGame {
     }
 
     void remove_instance(uint32_t h) {
-        if (!check_call("remove_instance") || !scene) return;
+        if (!check_call("remove_instance") || !scene || refuse_remove) return;
         scene->remove_instance(h, models);
     }
 
     void bind_pose(uint32_t h, uint32_t pose) {
         if (!check_call("bind_pose") || !scene) return;
         scene->bind_pose(h, pose);
+        if (pose && fault_on == "after_bind") did_fault = true;
     }
 
     bool read_instance_pose(uint32_t h, uint32_t* out_pose) {
@@ -1901,7 +1903,7 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         "acquire_model",   "model_ready",     "release_model", "create_pose",   "read_pose_locals",
         "submit_pose",     "create_instance", "set_visibility", "bind_pose",    "read_instance_pose",
         "place_instance",  "set_color",       "set_gradient",  "set_blends",    "remove_instance",
-        "release_pose",
+        "release_pose", "after_bind", "instance_has_views", "refused_remove",
     };
     for (const char* site : fault_sites) {
         FakeModelManager fm;
@@ -1922,7 +1924,9 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         fopt.regions = {be};
 
         const bool is_warmup_fault = (std::strcmp(site, "acquire_model") == 0 || std::strcmp(site, "model_ready") == 0);
-        const bool is_teardown_fault = (std::strcmp(site, "remove_instance") == 0 || std::strcmp(site, "release_pose") == 0);
+        const bool refused = std::strcmp(site, "refused_remove") == 0;
+        const bool is_teardown_fault = refused || std::strcmp(site, "remove_instance") == 0 ||
+                                       std::strcmp(site, "release_pose") == 0;
         int64_t ft = 1'000'000'000LL;
         if (is_warmup_fault) {
             fg.fault_on = site;
@@ -1932,6 +1936,7 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
             ft += dt;
             fp.update(fmgr, fg, snap_v2.get(), fopt, ft, dt);
             fg.fault_on = site;
+            fg.refuse_remove = refused;
             fopt.valid = false;
             fp.update(fmgr, fg, snap_v2.get(), fopt, 0, 0);
         } else {
@@ -1940,9 +1945,20 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
             ft += dt;
             fp.update(fmgr, fg, snap_v2.get(), fopt, ft, dt);
         }
-        CHECK(fg.faulted());
+        CHECK(fg.faulted() == !refused);
         CHECK(fg.calls_after_fault == 0);
+        if (refused || fg.fault_on == "after_bind") CHECK(fmgr.has_live_resources());
+        fg.did_fault = fg.refuse_remove = false;
+        fg.fault_on.clear();
+        fopt.valid = false;
+        fp.update(fmgr, fg, snap_v2.get(), fopt, 0, 0);
         CHECK(!fmgr.has_live_resources());
+        CHECK(fp.scene.live_instance_count() == 0);
+        CHECK(fp.scene.release_with_links_errors == 0);
+        CHECK(fg.published_thickness.empty());
+        // A release itself may already have taken effect when it faults. Never replay it.
+        if (std::strcmp(site, "release_pose") != 0) CHECK(fp.scene.live_pose_count() == 0);
+        if (std::strcmp(site, "release_model") != 0) CHECK(fm.total_refs() == 0);
     }
 
     // Clean up world_rt.

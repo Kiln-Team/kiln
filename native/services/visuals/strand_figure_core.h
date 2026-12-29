@@ -203,51 +203,22 @@ public:
                 const void* old_models = e.models_mgr;
                 // Old scene is gone (or device swapped): NEVER call into it.
                 e.runtime.world_gone();
-                if (!device_swapped && in.models_mgr && old_models == in.models_mgr) {
+                if (!device_swapped && in.models_mgr && old_models == in.models_mgr)
                     e.runtime.release_leftover_models(game, in.models_mgr);
-                    if (game.faulted()) {
-                        unpublish_all(game);
-                        entries_.erase(it);
-                        return {};
-                    }
-                }
                 unpublish_all(game);
-                e.clock.reset();
-                e.seen_base_pose = 0;
-                e.has_subject = false;
-                e.scene = in.scene;
-                e.renderer = in.renderer;
-                e.pose_store = in.pose_store;
-                e.models_mgr = in.models_mgr;
-                e.session_id = ++next_session_;
-                if (!in.valid || !in.enabled || !in.marked_subject) {
-                    if (!in.valid || !in.enabled) entries_.erase(it);
-                    return {};
-                }
+                // Leftover references of a replaced device must never follow a reused address.
+                entries_.erase(it);
+                if (game.faulted()) return {};
             } else {
                 const bool subject_replaced = e.has_subject && e.subject != subj;
-                if (!in.valid || !in.enabled || !in.marked_subject || subject_replaced) {
-                    if (e.runtime.has_live_resources()) {
-                        if (in.scene && in.renderer) {
-                            e.runtime.emergency_recover(game, e.session_id, in.scene);
-                            if (game.faulted()) {
-                                unpublish_all(game);
-                                entries_.erase(it);
-                                return {};
-                            }
-                        } else {
-                            e.runtime.world_gone();
-                        }
-                    }
+                if (!in.valid || !in.enabled || !in.marked_subject || subject_replaced || e.runtime.cleanup_pending()) {
+                    e.runtime.emergency_recover(game, e.session_id, in.scene);
                     unpublish_all(game);
+                    if (game.faulted() || e.runtime.cleanup_pending()) return {};
                     e.clock.reset();
                     e.has_subject = false;
                     if (!in.valid || !in.enabled || !in.marked_subject) {
-                        e.seen_base_pose = 0;
-                        if (!in.valid || !in.enabled) {
-                            entries_.erase(it);
-                            return {};
-                        }
+                        entries_.erase(it);
                         return {};
                     }
                     // Replaced subject on the same live scene: keep seen_base_pose if the game retains the live pose,
@@ -305,11 +276,7 @@ public:
             if (e.runtime.has_live_resources()) {
                 e.runtime.emergency_recover(game, e.session_id, e.scene);
                 unpublish_all(game);
-                if (game.faulted()) {
-                    e.runtime.world_gone();
-                    entries_.erase(it);
-                    return;
-                }
+                if (game.faulted() || e.runtime.cleanup_pending()) return;
             }
             e.seen_base_pose = 0;
             e.clock.reset();
@@ -348,10 +315,9 @@ public:
 
         e.runtime.finish_slice(game, routes, e.session_id, e.scene, e.models_mgr, ++e.update_seq, 0, false, 0, nullptr, one,
                                logs, opts);
-        if (game.faulted()) {
+        if (game.faulted() || e.runtime.cleanup_pending()) {
             unpublish_all(game);
-            e.runtime.world_gone();
-            entries_.erase(it);
+            e.runtime.request_cleanup();
             return;
         }
         e.subject = in.token.subject.normalized();

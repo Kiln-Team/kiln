@@ -1485,6 +1485,10 @@ public:
 
     void clear_style_cache() { styles_.clear(); }
 
+    // Preview updates have no world Pre watchdog. Retry on the next matched live BEFORE.
+    void request_cleanup() { cleanup_pending_ = true; }
+    bool cleanup_pending() const { return cleanup_pending_; }
+
     // Inspection helpers for tests.
     SlotState slot_state(uint32_t entity, SlotKey key) const {
         const auto ei = entities_.find(entity);
