@@ -831,17 +831,21 @@ is Kiln's share of the fade, from 0 (game) to 1 (planner), separate from the gra
 during release. For a body tilt, weight the support of each standing leg by that share. Ease the previous
 tilt away when support disappears.
 
-A brief unknown ray keeps the last landing for up to 0.25 s. Losing ground for longer, a stale sample or an
-invalid joint solution fades all the legs back from their last visible turns. A fresh solution eases back in.
+A leg without ground, for example over a ledge, keeps its last landing for up to 0.25 s and then eases back to the
+game's pose alone. When no leg has ground, or after a stale sample or an invalid joint solution, all the legs fade
+back from their last visible turns. A fresh solution eases back in.
 A moving destination may lengthen a fade. The game's own end of a fade can be outside your bend range.
 A warp, a changed world or rig, an unloaded owner or an unsafe pose layout leaves the game pose untouched.
 
 **Limits and cost.** Use 1 to 8 disjoint chains of 2 to 16 joints, with at most 32 joints from the root through
 each leg and up to 96 `off` states. Use uniform scale and give each link length. The client tracks up to 128
 creatures. For a creature it evaluates, allow up to eight extra ground rays, two reads of the mixed joints, a
-read of the final pose and up to one rotation write per named joint. The reference planner uses one ray per leg,
-aims the base and folds the first hinge, keeping the remaining bends within range. Slope alignment, coordinated
-folding and gait groups are settings for the full walking planner. These settings still need a try in the game.
+read of the final pose and up to one rotation write per named joint. The planner casts one main ray per leg and spends
+the rest on second looks, for example under a roof. It predicts where a swinging foot lands, keeps a standing foot in
+place, lifts over steps and folds each leg within its ranges. All of it still needs a try in the game.
+
+**Does it run?** The game client's `kiln.log` says once per template `planned legs run on <template>` when the first
+planned pose was written. If 600 frames go by without one, a line says why, and the game's own pose shows.
 
 ### What it writes
 

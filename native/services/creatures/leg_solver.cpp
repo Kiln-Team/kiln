@@ -179,6 +179,22 @@ struct Query {
         return {GroundStatus::Hit, hit.point.y, n};
     }
 };
+// One line in the log per registration when its legs first run. After 600 frames without a single plan one line says why.
+enum class Why : uint8_t { Runs, Layout, Query, Off, NoPlan, NotWritten };
+void note(const Setup& s, Why why) {
+    if (why == Why::Runs) {
+        if (s.told.load(std::memory_order_relaxed) != 2 && s.told.exchange(2) != 2)
+            KC_I("planned legs run on %s (%d legs)", guid_text(s.guid.data()).c_str(), s.rig.config.leg_count);
+        return;
+    }
+    uint8_t silent = 0;
+    if (why == Why::Off || s.told.load(std::memory_order_relaxed) || s.tries.fetch_add(1, std::memory_order_relaxed) < 600 ||
+        !s.told.compare_exchange_strong(silent, 1)) return;
+    KC_W("planned legs on %s: no plan in 600 frames (%s), the game's own pose shows", guid_text(s.guid.data()).c_str(),
+         why == Why::Layout ? "the creature's bones, pose or scale do not fit the plan"
+         : why == Why::Query ? "no physics to look for ground, or the creature jumps about"
+         : why == Why::NoPlan ? "no ground below, or the turns were outside the limits" : "the pose did not take it");
+}
 void sample(const Sample::Event& ev, Cast cast, void* context) {
     const auto mask = solvers.load();
     if (!mask || failed.load() || !ev.frame || !ev.definition || !ev.instance || !ev.count || ev.index != ev.count-1)
@@ -204,10 +220,12 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
                         stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
                         same_rig(t.hierarchy_key, job.key) && mixed_pose(build, s.rig, inst, w, mixed) &&
                         valid_input(s.rig, frame, w.mixed);
-    const bool ok = guards && q.ray.physics && t.hierarchy_key == job.key &&
-                    (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos)) &&
-                    enabled(build, s, inst, node, frame, false, job.key.counter) &&
-                    propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::down, &q, &kiln::leg_walk::step);
+    const bool ready = guards && q.ray.physics && t.hierarchy_key == job.key &&
+                       (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos));
+    const bool on = ready && enabled(build, s, inst, node, frame, false, job.key.counter);
+    const bool ok = on && propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::down, &q,
+                                  &kiln::leg_walk::step);
+    note(s, ok ? Why::NotWritten : on ? Why::NoPlan : ready ? Why::Off : guards ? Why::Query : Why::Layout);
     std::lock_guard lock(mu);
     if (job.current()) {
         if (!guards) t.previous.committed = false;
@@ -281,7 +299,7 @@ void on_pose(const Commit::Event& ev) {
         !(templates.load() & guid_bit(guid)) || !job.take(guid, entity, Phase::Final)) return;
     uintptr_t top = 0;
     const bool ready = prepare_commit(job, inst, stack, reinterpret_cast<uintptr_t>(ev.graph), top);
-    bool broken = false;
+    bool broken = false, runs = false;
     {
         std::lock_guard lock(mu);
         auto& t = *job.track;
@@ -291,11 +309,13 @@ void on_pose(const Commit::Event& ev) {
                 // The lock serializes only the guarded copies with retirement, never a game call.
                 broken = !write_turns(job.setup->rig, top, t.work, t.candidate);
                 if (!broken) t.previous = t.candidate;
+                runs = !broken && t.previous.output.active;
             }
         }
         t.busy = false;
     }
     if (broken) fault("could not write the client pose stack");
+    else if (runs) note(*job.setup, Why::Runs);
 }
 
 void disarm() {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (client generic-foot worker and pass-one pose stack, docs/re/leg-solver.md)
 #pragma once
+#include <atomic>
 #include "anim_time.h"
 #include "foot_job.h"
 #include "leg_plan.h"
@@ -74,6 +75,8 @@ struct Setup {
     uint64_t generation{};
     uint32_t solver{}, strength{};
     Rig rig{};
+    mutable std::atomic<uint32_t> tries{};  // sampled frames before the first plan
+    mutable std::atomic<uint8_t> told{};    // 1 the log said why there is no plan, 2 it said that the legs run
 };
 struct Span { uintptr_t data; uint64_t count; };
 struct Row { Quat rot; Vec3 pos; float pw; Vec3 scale; float sw; };

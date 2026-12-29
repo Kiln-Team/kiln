@@ -7,7 +7,13 @@
 namespace kcr {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 1;
-void logf(int, const char*, ...) {}
+std::atomic<int> said_runs{}, said_why{};
+void logf(int, const char* format, ...) {
+    const std::string_view text = format;
+    if (text.starts_with("planned legs run on")) ++said_runs;
+    if (text.starts_with("planned legs on")) ++said_why;
+}
+std::string guid_text(const uint8_t*) { return "guid"; }
 bool seh_type_by_hash(uint32_t hash, uintptr_t* out) {
     *out = 1;
     return hash == fnv1a("keen::anim_graph::runtime_graph::AnimationNodeType");
@@ -549,4 +555,21 @@ void adapter() {
     assert(!sample_hook && !commit_hook);
 }
 }  // namespace
-int main() { adapter(); }
+// The log says once why no plan came, and once when the legs run after all. A state with the solver off counts for nothing.
+void log_lines() {
+    Setup s;
+    const int runs = kcr::said_runs, why = kcr::said_why;
+    for (int i = 0; i < 5000; ++i) note(s, Why::Off);
+    for (int i = 0; i < 600; ++i) note(s, Why::NoPlan);
+    assert(kcr::said_why == why);
+    for (int i = 0; i < 50; ++i) note(s, Why::NoPlan);
+    assert(kcr::said_why == why+1 && kcr::said_runs == runs);
+    for (int i = 0; i < 50; ++i) note(s, Why::Runs);
+    for (int i = 0; i < 700; ++i) note(s, Why::Layout);
+    assert(kcr::said_why == why+1 && kcr::said_runs == runs+1);
+}
+int main() {
+    adapter();
+    assert(kcr::said_runs > 0);
+    log_lines();
+}
