@@ -183,7 +183,7 @@ void voxel_reset_debug();                  // the lab debug channel's voxelreset
 // ---- mod-removed baked world props across 30-minute SceneChunk resets (removed_props.cpp, docs/re/build.md §21) ----
 void removed_props_install() noexcept;       // kiln_plugin_main: hook SceneChunkLoadStep
 void removed_props_publish() noexcept;       // kiln_plugin_main: publish internal service once tick subscription succeeds
-void removed_props_ready() noexcept;         // on_ready: bind to current world if already known
+void removed_props_pre() noexcept;           // bind on the first server Pre with a confirmed world
 bool removed_props_active() noexcept;        // true when build.prop_reset_keep is active
 void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept;
 void removed_props_forget(KilnEntity entity) noexcept;

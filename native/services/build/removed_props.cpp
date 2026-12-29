@@ -4,8 +4,8 @@
 // recorded per world in kiln/data/kiln.build/regions/<world GUID>.removed-props.bin (versioned, CRC-checked, capped at
 // 131,072 entries).
 //
-// Hook: Before build/SceneChunkLoadStep (single caller S:0x6cc582 / C:0xa32d62, zero per-tick cost).
-// Runs on the server simulation thread / job worker only when cursor == 0 and the chunk has recorded removed props:
+// Hook: Before build/SceneChunkLoadStep (single caller S:0x6cc582 / C:0xa32d62, server storage).
+// A single atomic publishes the server storage while this world has removals. No save lookup in the hook.
 //   - Snapshots the cell's entries under g_mu and releases g_mu before touching any game memory.
 //   - On first load after boot when the game has not allocated destroyed_bits yet (bits_count != entities_count),
 //     swaps *budget to a zero thread-local uint32_t for one step so SceneChunkLoadStep allocates the bitset and returns
@@ -43,6 +43,10 @@ rp::DeferTracker g_defer;
 rp::ChunkLayout g_layout;
 
 std::atomic<bool> g_on{false};
+int64_t g_storage_offset = 0;
+std::atomic<uintptr_t> g_target{0};  // server storage, or zero for an empty store or stopped world
+std::atomic<bool> g_bound{false};
+std::atomic<bool> g_dirty{false};
 std::atomic<bool> g_defer_warned{false};
 std::atomic<bool> g_flush_warned{false};
 std::atomic<bool> g_mismatch_logged{false};
@@ -56,6 +60,7 @@ thread_local std::vector<rp::Entry> t_entries;
 thread_local uint32_t t_zero_budget = 0;
 
 void disable_with_warning(const char* why) noexcept {
+    g_target.store(0, std::memory_order_release);
     if (g_on.exchange(false, std::memory_order_acq_rel))
         KB_W("removed props: keeping mod-removed world props across 30-minute area resets is off until restart (%s); "
              "removed world props outside bases may come back at the next area reset",
@@ -63,9 +68,19 @@ void disable_with_warning(const char* why) noexcept {
 }
 
 void bind_world_locked(std::string& warn, std::string& info) {
-    if (!regions_lifecycle_safe()) return;
-    const std::string w = regions_world();
-    g_store.bind_world(w, &warn, &info);
+    // Dedicated servers can report a provisional GUID from the newest header before the load succeeds.
+    if (!g_store.world().empty() || !regions_save_running()) return;
+    g_store.bind_world(regions_world(), &warn, &info);
+    // A new world may still have no GUID. Its first edit or dirty flush retries the bind.
+    g_bound.store(true, std::memory_order_release);
+}
+
+void publish_locked() {
+    const uintptr_t world = server_world();
+    const uintptr_t target = world && g_store.total_count() && g_on.load(std::memory_order_relaxed)
+                                 ? world + static_cast<uintptr_t>(g_storage_offset) : 0;
+    g_target.store(target, std::memory_order_release);
+    g_dirty.store(g_store.dirty(), std::memory_order_release);
 }
 
 void log_bind_messages(const std::string& warn, const std::string& info) noexcept {
@@ -77,8 +92,9 @@ void log_bind_messages(const std::string& warn, const std::string& info) noexcep
 }
 
 void on_scene_chunk_load_step(gf::build::sceneChunkLoadStep::BeforeEvent& ev) noexcept {
-    if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.sceneChunk || !ev.sceneAsset || !ev.budget)
-        return;
+    const uintptr_t target = g_target.load(std::memory_order_acquire);
+    if (!target || target != reinterpret_cast<uintptr_t>(ev.worldCtx)) return;
+    if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.sceneChunk || !ev.sceneAsset || !ev.budget) return;
     try {
         const auto chunk_addr = reinterpret_cast<uintptr_t>(ev.sceneChunk);
         const auto asset_addr = reinterpret_cast<uintptr_t>(ev.sceneAsset);
@@ -100,13 +116,11 @@ void on_scene_chunk_load_step(gf::build::sceneChunkLoadStep::BeforeEvent& ev) no
         }
         if (cell >= rp::kMaxCells) return;
 
-        std::string bind_warn, bind_info;
         {
             std::lock_guard lock(g_mu);
-            bind_world_locked(bind_warn, bind_info);
+            if (target != g_target.load(std::memory_order_relaxed)) return;
             g_store.snapshot_cell(cell, t_entries);
         }
-        log_bind_messages(bind_warn, bind_info);
         if (t_entries.empty()) return;
 
         auto read_mem = [](void* dst, uintptr_t src, size_t n) noexcept {
@@ -233,7 +247,8 @@ void removed_props_install() noexcept {
     try {
         rp::ChunkLayout layout{};
         if (!g_api || !g_api->feature || !g_api->constant || !g_api->feature(kstr("build.prop_reset_keep")) ||
-            !gf::build::sceneChunkLoadStep::is_resolved() || !resolve_layout(layout)) {
+            !gf::build::sceneChunkLoadStep::is_resolved() || !resolve_layout(layout) ||
+            g_api->constant(kstr("world.storage"), &g_storage_offset) != KILN_OK || g_storage_offset <= 0) {
             KB_I("removed props: keeping mod-removed world props across 30-minute area resets is off on this game "
                  "build (sigdb feature build.prop_reset_keep unavailable); removed world props outside bases come "
                  "back at the area reset as before");
@@ -272,13 +287,17 @@ void removed_props_install() noexcept {
     }
 }
 
-void removed_props_ready() noexcept {
-    if (!g_on.load(std::memory_order_acquire)) return;
+// The first server Pre after a successful load binds the file before the scene update, including on a host.
+// A new world has no identity until its first save. STOPPING discards its pending entries if it never saves.
+void removed_props_pre() noexcept {
+    if (g_bound.load(std::memory_order_acquire) || !g_on.load(std::memory_order_acquire) ||
+        !regions_lifecycle_safe() || !regions_save_running()) return;
     try {
         std::string warn, info;
         {
             std::lock_guard lock(g_mu);
             bind_world_locked(warn, info);
+            publish_locked();
         }
         log_bind_messages(warn, info);
     } catch (...) {
@@ -288,7 +307,7 @@ void removed_props_ready() noexcept {
 bool removed_props_active() noexcept { return g_on.load(std::memory_order_acquire); }
 
 void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept {
-    if (!g_on.load(std::memory_order_acquire) || !regions_lifecycle_safe()) return;
+    if (!rp::is_scene_entity(entity) || !g_on.load(std::memory_order_acquire) || !regions_lifecycle_safe()) return;
     try {
         const double pos[3] = {position.x, position.y, position.z};
         rp::Entry e{};
@@ -301,6 +320,7 @@ void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], Ki
             bind_world_locked(bind_warn, bind_info);
             (void)g_store.record(e, &limit_warn);
             cap = g_store.max_entries();
+            publish_locked();
         }
         log_bind_messages(bind_warn, bind_info);
         if (limit_warn) {
@@ -320,6 +340,7 @@ void removed_props_forget(KilnEntity entity) noexcept {
             std::lock_guard lock(g_mu);
             bind_world_locked(bind_warn, bind_info);
             (void)g_store.forget(rp::scene_cell(entity), rp::scene_index(entity));
+            publish_locked();
         }
         log_bind_messages(bind_warn, bind_info);
     } catch (...) {
@@ -335,6 +356,7 @@ size_t removed_props_release(const double lo[3], const double hi[3]) noexcept {
             std::lock_guard lock(g_mu);
             bind_world_locked(bind_warn, bind_info);
             n = g_store.release_box(lo, hi);
+            publish_locked();
         }
         log_bind_messages(bind_warn, bind_info);
         return n;
@@ -344,6 +366,7 @@ size_t removed_props_release(const double lo[3], const double hi[3]) noexcept {
 }
 
 void removed_props_flush() noexcept {
+    if (!g_dirty.load(std::memory_order_acquire)) return;
     if (!g_on.load(std::memory_order_acquire) || !regions_lifecycle_safe()) return;
     try {
         std::string bind_warn, bind_info, err;
@@ -352,6 +375,7 @@ void removed_props_flush() noexcept {
             std::lock_guard lock(g_mu);
             bind_world_locked(bind_warn, bind_info);
             ok = g_store.flush(&err);
+            publish_locked();
         }
         log_bind_messages(bind_warn, bind_info);
         if (ok) {
@@ -366,6 +390,9 @@ void removed_props_flush() noexcept {
 void removed_props_world_closed() noexcept {
     try {
         std::lock_guard lock(g_mu);
+        g_target.store(0, std::memory_order_release);
+        g_bound.store(false, std::memory_order_release);
+        g_dirty.store(false, std::memory_order_release);
         g_store.close();
         g_defer.reset();
         g_defer_warned.store(false, std::memory_order_relaxed);

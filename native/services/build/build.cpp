@@ -683,6 +683,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!sw) return;
     g_terrain_budget.begin(tick ? tick->step : g_steps);
     try {
+        removed_props_pre();
         selftest_pre(tick ? tick->step : g_steps);
         if (g_steps % 24 == 0) {
             regions_flush();
@@ -769,7 +770,6 @@ void KILN_CALL on_ready(void*) {
         g_zone_box = nullptr;
     props_resolve();
     regions_ready();
-    removed_props_ready();
     tasks_ready();
     block_ready();
     attach_world_state();

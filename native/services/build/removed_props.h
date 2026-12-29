@@ -327,7 +327,10 @@ public:
 
     // End a world session (best-effort flush of a known world; discard unknown-world pending entries).
     void close() {
-        if (!world_.empty() && dirty_) (void)flush();
+        // Even if serialization fails (e.g. allocation failure), retire the old world unconditionally.
+        if (!world_.empty() && dirty_) {
+            try { (void)flush(); } catch (...) {}
+        }
         by_cell_.clear();
         total_count_ = 0;
         world_.clear();

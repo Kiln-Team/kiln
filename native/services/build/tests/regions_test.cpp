@@ -125,6 +125,10 @@ int main() {
     check(kb::g_chunks.count({4,0,0}) == 0, "an unidentified world's close discards only its pending chunks");
     KilnWorldEvent stop{KILN_WORLD_SERVER, KILN_WORLD_STOPPING};
     kb::on_world(&stop, nullptr);
+    check(kb::removed_props_closes == 1, "world stop retires removed props");
+    KilnWorldEvent start{KILN_WORLD_SERVER, KILN_WORLD_STARTED, 2};
+    kb::on_world(&start, nullptr);
+    check(kb::removed_props_closes == 2, "another server session retires any stale removed props even after a missed stop");
     check(kb::voxel_closes == 1, "world stop invalidates cached voxel pointers even if the next world reuses its address");
     check(kb::voxel_save_closes == 1, "world stop clears the voxel-save compaction cache");
     check(kb::transient_closes == 1, "world stop unbinds the journal even when no menu server tick occurs");

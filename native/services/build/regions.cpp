@@ -508,7 +508,10 @@ void close_locked() {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
+    if (ev->kind != KILN_WORLD_SERVER) return;
+    // A changed server pointer can start another session even if the destroy hook missed STOPPING.
+    if (ev->event == KILN_WORLD_STARTED && ev->session > 1) removed_props_world_closed();
+    if (ev->event != KILN_WORLD_STOPPING) return;
     terrain_budget_reset();
     vox_world_closed();
     voxel_save_world_closed();
