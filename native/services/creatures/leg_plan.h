@@ -79,7 +79,7 @@ struct Plan {
     Stamp key{};
     FrameInput frame{};
     CreatureState state{};
-    Quat turns[max_turns]{}, targets[max_turns]{};
+    Quat turns[max_turns]{}, targets[max_turns]{}, posts[max_turns]{};
     bool committed = false;
     float elapsed[kMaxLegs]{}, blend_weight[kMaxLegs]{};
     bool complete[kMaxLegs]{};
@@ -234,17 +234,25 @@ inline Quat slerp(Quat from, Quat to, float t) {
     return normalized({a*from.x+b*to.x, a*from.y+b*to.y, a*from.z+b*to.z, a*from.w+b*to.w});
 }
 
+inline bool same_turn(Quat a, Quat b) {
+    const float s = dot(a, b) < 0 ? -1.f : 1.f;
+    const float x = a.x - s*b.x, y = a.y - s*b.y, z = a.z - s*b.z, w = a.w - s*b.w;
+    return x*x + y*y + z*z + w*w <= 1.e-10f;
+}
+
 // Shortest arc to the current target. A moving destination can extend a fade:
 // never catch it by jumping farther than 180 degrees * dt / duration.
 inline Quat approach(Quat from, Quat to, float fraction, float max_deg, float& progress) {
     if (!unit(from) || !unit(to)) return {0, 0, 0, 0};
+    const Quat exact = to;
     from = normalized(from);
     to = normalized(to);
+    if (same_turn(from, to)) return exact;
     const float cosine = std::abs(dot(from, to));
     const float angle = std::acos(std::min(1.f, cosine));
-    if (angle < 1.e-6f) return to;
+    if (angle < 1.e-6f) return exact;
     const float t = std::min(fraction, max_deg * (kDegToRad/2) / angle);
-    if (t >= 1) return to;
+    if (t >= 1) return exact;
     progress = std::min(progress, t);
     return slerp(from, to, t);
 }
@@ -305,25 +313,35 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
             const Quat target = accepted ? p.turns[at] : game;
             const Quat start = previous ? last.turns[at] : game;
             p.targets[at] = target;
+            p.posts[at] = game;
             Quat q;
             if (done) {
                 q = target;
             } else {
+                const Quat ref_prev = same ? last.targets[at] : last.posts[at];
+                const Quat ref_now = same ? target : game;
                 Quat desired = target;
+                float cap = max_deg;
                 bool carried_motion = false;
                 // Follow a moving animation target instead of freezing on its frame-0 pose
-                // whenever the previous offset stays smaller than the raw gap.
-                if (same && fraction < 1 && unit(start) && unit(target) && unit(last.targets[at])) {
+                // whenever the previous offset stays smaller than the raw gap. Allow the
+                // target's own frame-to-frame motion up to 2400 deg/s so fast gaits do not
+                // lag while sudden mid-fade jumps remain bounded.
+                if (previous && unit(start) && unit(target) && unit(ref_prev) && unit(ref_now)) {
                     const Quat s = normalized(start), dst = normalized(target);
-                    const Quat carried = normalized(product(product(s, inverse(normalized(last.targets[at]))), dst));
-                    if (std::abs(dot(carried, dst)) > std::abs(dot(s, dst))) {
-                        desired = slerp(carried, dst, fraction);
+                    const Quat rp = normalized(ref_prev), rn = normalized(ref_now);
+                    const Quat carried = same_turn(s, rp) ? rn : normalized(product(product(s, inverse(rp)), rn));
+                    const bool zero_gap = same_turn(carried, dst);
+                    if (zero_gap || std::abs(dot(carried, dst)) >= std::abs(dot(s, dst))) {
+                        desired = zero_gap ? target : slerp(carried, dst, fraction);
+                        const float step = 2 * kRadToDeg * std::acos(std::min(1.f, std::abs(dot(rp, rn))));
+                        cap = max_deg + std::min(step, 2400.f * dt);
                         carried_motion = true;
                     }
                 }
                 if (carried_motion) {
                     float step_progress = 1.f;
-                    q = approach(start, desired, 1.f, max_deg, step_progress);
+                    q = approach(start, desired, 1.f, cap, step_progress);
                     if (step_progress < 1.f) progress = std::min(progress, fraction * step_progress);
                 } else {
                     q = approach(start, target, fraction, max_deg, progress);
