@@ -154,6 +154,9 @@ on any model that uses the set.
 
 A braid tassel may dip into the back during a sudden start or glide. Raise the tip `radius` or add a custom collider if it disappears.
 
+In C#, `StrandColliders.UsesBody` is true for `StrandColliders.Body` and false for `None` or a custom list.
+Leave `StrandBlock.Colliders` null to use the preset's choice.
+
 Body shapes stop at the chest, so add custom capsules around the pelvis and thighs for a belt ribbon or chain.
 
 #### Resting pose and per-body `female`

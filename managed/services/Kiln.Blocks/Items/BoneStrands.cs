@@ -72,16 +72,16 @@ internal sealed class StrandCurveConverter : JsonConverter<StrandCurve>
 [JsonConverter(typeof(StrandCollidersConverter))]
 public sealed record StrandColliders
 {
-    private StrandColliders(bool usesBodyCapsules, IReadOnlyList<ClothColliderBlock> custom)
+    private StrandColliders(bool usesBody, IReadOnlyList<ClothColliderBlock> custom)
     {
-        UsesBodyCapsules = usesBodyCapsules;
+        UsesBody = usesBody;
         Custom = custom;
     }
 
     /// <summary>True when the strand explicitly requests all of Kiln's built-in body shapes.</summary>
-    public bool UsesBodyCapsules { get; }
+    public bool UsesBody { get; }
 
-    /// <summary>Custom spheres and capsules on any bone of the player or the bone set. Empty when <see cref="UsesBodyCapsules"/> is true or <see cref="None"/>.</summary>
+    /// <summary>Custom spheres and capsules on any bone of the player or the bone set. Empty when <see cref="UsesBody"/> is true or <see cref="None"/>.</summary>
     public IReadOnlyList<ClothColliderBlock> Custom { get; }
 
     /// <summary>All of Kiln's built-in body shapes (restores any shapes a preset leaves out).</summary>
@@ -104,13 +104,13 @@ public sealed record StrandColliders
 
     /// <inheritdoc/>
     public bool Equals(StrandColliders? other) =>
-        other is not null && UsesBodyCapsules == other.UsesBodyCapsules && Custom.SequenceEqual(other.Custom);
+        other is not null && UsesBody == other.UsesBody && Custom.SequenceEqual(other.Custom);
 
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         var hc = new HashCode();
-        hc.Add(UsesBodyCapsules);
+        hc.Add(UsesBody);
         foreach (var c in Custom) hc.Add(c);
         return hc.ToHashCode();
     }
@@ -143,7 +143,7 @@ internal sealed class StrandCollidersConverter : JsonConverter<StrandColliders>
 
     public override void Write(Utf8JsonWriter w, StrandColliders v, JsonSerializerOptions o)
     {
-        if (v.UsesBodyCapsules) w.WriteStringValue("body");
+        if (v.UsesBody) w.WriteStringValue("body");
         else if (v.Custom.Count == 0) w.WriteStringValue("none");
         else
         {
@@ -466,7 +466,7 @@ internal static class BoneStrands
 
         if (s.Colliders is null)
             return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, PresetBodyShapesMask(preset.LeaveOut), []);
-        if (s.Colliders.UsesBodyCapsules)
+        if (s.Colliders.UsesBody)
             return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, AllBodyShapes, []);
         var cols = s.Colliders;
         var normalized = new List<NormalizedCollider>(cols.Custom.Count);

@@ -109,6 +109,9 @@ public sealed class BoneStrandsTests : IDisposable
             }
             """);
         Add("wizard_beard", block);
+        Assert.True(block.Strands[0].Colliders!.UsesBody);
+        Assert.False(block.Strands[1].Colliders!.UsesBody);
+        Assert.False(block.Strands[2].Colliders!.UsesBody);
         var info = Assert.Single(CharacterBones.Sets);
         Assert.Equal("strand-tests:wizard_beard", info.Name);
         Assert.Equal(3, info.Strands.Count);
