@@ -578,7 +578,6 @@ struct ArtOffsets {
           use_size(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.size", "keen::bool", 1)),
           size(bundle_offset(t, "namedStyles.defaultStyle.fontSize", "keen::float32", sizeof(float))),
           small(bundle_offset(t, "fontSizes.small", "keen::float32", sizeof(float))) {}
-
 };
 
 const ArtOffsets* art_offsets() {
@@ -827,12 +826,10 @@ public:
         return draw_text_at(text, abgr, small_text, align, true);
     }
 
-    // align: across in the low byte, down in the high one; 1 start, 2 middle, 3 end.
-    // clip_fit: mode 3 (single-line, pref_w = 0, clipped inside container) vs mode 1 (wrapped).
     bool row_text(std::string_view text, uint32_t abgr, bool small, uint16_t align, bool bold) override {
         const auto style = row_style(bold, small);
         if (!style) plain("default text style unavailable");
-        return draw_text_at(text, abgr, !style && small, align, true, style);
+        return draw_text_at(text, abgr, false, align, true, style);
     }
 
     std::string toggle_text(bool on) override {
@@ -860,9 +857,17 @@ public:
             plain("switch sound unavailable");
     }
 
+    // Low byte horizontal, high byte vertical. Mode 3 clips without adding preferred width to a grid.
     bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align, bool clip_fit = false,
                       uintptr_t style = 0) {
         if (faulted_ || text.empty()) return false;
+        if (!g_l.has_text_recipe) {
+            plain("text layout unavailable");
+            return false;
+        }
+        // The bare size-override bit picks the text object's constructor value (12), not fontSizes.small.
+        // Use the reflected style for captions too, falling back to the normal description style.
+        if (!style && small_text) style = row_style(false, true);
         if (!style) style = text_style_ptr();
         if (!style) return false;
         alignas(16) uint8_t obj[kTextBufCap]{};
@@ -890,9 +895,6 @@ public:
             std::memcpy(obj + g_l.color_value, &tint, sizeof(tint));
             const uint16_t zero = 0;
             std::memcpy(obj + g_l.color_flags2, &zero, 2);
-        }
-        if (small_text) {
-            flags |= 8;
         }
         std::memcpy(obj + g_l.color_flags, &flags, 2);
         if (!gf::ui::nativeTextDraw::call(api_, g_owner, obj).ok()) return mark_fault(), false;
