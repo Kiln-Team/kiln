@@ -27,9 +27,9 @@ OFFSETS = {"anim/foot.time": 0x1b8, "anim/foot.ids": 0x318, "anim/foot.state": 0
            "creatures/map.cap": 16, "creatures/map.values": 64, "spawn/record.template": 40}
 
 
-def subset(doc):
+def subset(doc, feature=FEATURE):
     # Include the other services' captures and scopes, without scanning unrelated parts of the image.
-    f = doc["features"][FEATURE]
+    f = doc["features"][feature]
     names = set(f["symbols"] + f["constants"])
     while True:
         before = len(names)
@@ -41,7 +41,7 @@ def subset(doc):
                         names.add(find["scope"]["symbol"])
         if len(names) == before:
             break
-    return {"features": {FEATURE: f}, **{s: {k: v for k, v in doc[s].items() if k in names} for s in ("symbols", "constants")}}
+    return {"features": {feature: f}, **{s: {k: v for k, v in doc[s].items() if k in names} for s in ("symbols", "constants")}}
 
 
 def verify(path, record, doc):
