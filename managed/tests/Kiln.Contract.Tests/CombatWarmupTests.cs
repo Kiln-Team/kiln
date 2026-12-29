@@ -95,7 +95,7 @@ public sealed class CombatWarmupTests : FakeTableTest
     }
 
     [Fact]
-    public async Task First_interest_prepares_only_Kiln_once_even_when_handlers_retire()
+    public void First_interest_prepares_only_Kiln_once_even_when_handlers_retire()
     {
         var targets = CombatListenerWarmup.Targets().ToArray();
         var generic = new GenericSubscriber<int>();
@@ -120,7 +120,7 @@ public sealed class CombatWarmupTests : FakeTableTest
 
         var task = CombatListenerWarmup.Started;
         Assert.NotNull(task);
-        Assert.Equal((targets.Length, 0), await task);
+        Assert.Equal((targets.Length, 0), task.GetAwaiter().GetResult());  // waited for here: see FakeTableTestRule
         Assert.Equal(0, inherited);
         Assert.Equal(0, generic.Calls);
         var pushed = _filterPushes;
