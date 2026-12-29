@@ -47,6 +47,11 @@ inline bool claim(const Guid& guid, Mode mode) {
     std::lock_guard lock(claims_mu);
     return claims.emplace(guid, mode).first->second == mode;
 }
+inline bool claimed_by_other(const Guid& guid, Mode mode) {
+    std::lock_guard lock(claims_mu);
+    const auto it = claims.find(guid);
+    return it != claims.end() && it->second != mode;
+}
 inline void drop(const Guid& guid) {
     std::lock_guard lock(claims_mu);
     claims.erase(guid);

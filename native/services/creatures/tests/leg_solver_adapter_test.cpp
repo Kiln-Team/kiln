@@ -156,7 +156,8 @@ struct Creature {
     Row locals[4]{}, before[4]{};
     std::array<float, 52> pose{}, untouched{};
     uint32_t entity;
-    int calls = 0;
+    int calls = 0, before_sample = 0;
+    Vec3 normal{0, 1, 0};
     bool retiring = false, unknown = false, replacing = false;
     explicit Creature(uint32_t e) : entity(e) {
         put(inst + 0xfb0, e);
@@ -220,6 +221,7 @@ struct Creature {
         put(stack + 0x38, uint64_t{4});
     }
     void begin() {
+        before_sample = calls;
         pose = untouched;
         put(inst + 0x1b8, int64_t{1000000000} + counter*int64_t{16666667});
         put(inst + 0x420, counter);
@@ -236,12 +238,16 @@ struct Creature {
             assert(ray.entity == c.entity && ray.mask == 9 && ray.physics == 0x1234);
             assert(ray.down.x == 0 && ray.down.y == -1 && ray.down.z == 0);
             constexpr LiveTuning defaults{};
-            const float expected_y = defaults.ray_start_above_m + (1 + c.locals[3].pos.y) * 1.25f * std::cos(10 * kDegToRad);
-            assert(ray.above == 0 && ray.below == defaults.ray_max_down_m && std::abs(ray.foot.y - expected_y) < 0.001f);
-            if (c.retiring) kcr::leg_solver_release_owner(owner);
-            if (c.replacing) assert(install() == KILN_OK);
+            // The body is at Y=0 and all hits are at 0.25 m. Swing obstacle probes
+            // can start above the chord between those heights.
+            assert(ray.above == 0 && ray.below == defaults.ray_max_down_m);
+            assert(ray.foot.y >= defaults.ray_start_above_m - 0.001f &&
+                   ray.foot.y <= defaults.ray_start_above_m + 0.251f);
+            assert(c.calls - c.before_sample <= kMaxRaysPerFrame);
+            if (c.retiring) { c.retiring = false; kcr::leg_solver_release_owner(owner); }
+            if (c.replacing) { c.replacing = false; assert(install() == KILN_OK); }
             if (c.unknown) return false;
-            hit = {ray.foot, {ray.foot.x, 0.25f, ray.foot.z}, {0, 1, 0}, 1, 1, 0};
+            hit = {ray.foot, {ray.foot.x, 0.25f, ray.foot.z}, {c.normal.x, c.normal.y, c.normal.z}, 1, 1, 0};
             return true;
         }, this);
     }
@@ -278,8 +284,75 @@ void adapter() {
     // Game mode, no registration. Neither tap changes any byte or asks for a cast.
     a.begin(); a.observe();
     assert(!a.finish_pose() && !a.calls && !pool);
+    // Reflection missing on a client build must refuse field resolution instead of reading unverified defaults.
+    {
+        auto old_feature = kcr::g_api->feature;
+        const_cast<KilnApi*>(kcr::g_api)->feature = [](KilnStr name) {
+            return kcr::sv(name) != "creatures.reflection";
+        };
+        Build missing{};
+        assert(!resolve_fields(missing));
+        const_cast<KilnApi*>(kcr::g_api)->feature = old_feature;
+    }
+    // Rejected registrations (mode conflict or revoked owner) must never arm taps or fault the feature.
+    {
+        sample_hook = {};
+        commit_hook = {};
+        assert(kcr::foot_job::claim(other, kcr::foot_job::Mode::Lead));
+        LegRow l{3, 2, 0, 0, 0, 0, 0, 2, 40, 0.06f, 0.45f, 260, 0.12f, 0.10f, 24, 14, 0.85f};
+        Link links[3]{{1, {}}, {2, {{-1,0,0}, -125, 0, -1}}, {3, {}}};
+        Quat rest[4]{};
+        assert(set(owner, &other, solver, 123, &l, 1, links, 3, rest, 4, &off, 1) == KILN_ERR_INVALID_ARGUMENT);
+        assert(!sample_hook && !commit_hook && !failed.load() && !templates.load());
+        kcr::foot_job::drop(other);
+        constexpr uint64_t revoked = 99;
+        kiln::retire::mark(revoked);
+        assert(set(revoked, &guid, solver, 123, &l, 1, links, 3, rest, 4, &off, 1) == KILN_ERR_REVOKED);
+        assert(!sample_hook && !commit_hook && !failed.load() && !templates.load());
+        sample_hook = gf::Subscription{nullptr, 1};
+        commit_hook = gf::Subscription{nullptr, 2};
+    }
+    // Direct check of Query::down forwarding, Miss/Unknown handling and small normal-drift renormalization.
+    {
+        Ray src{};
+        src.entity = 77;
+        src.physics = 0x5678;
+        src.mask = 9;
+        src.down = {0, -0.5f, -0.86f};
+        src.above = 0.7f;
+        src.below = 1.0f;
+        src.transform[12] = 13.5f;
+        struct Probe {
+            Hit reply{};
+            bool ok = true;
+            Ray seen{};
+        } probe;
+        Query q{src, [](void* ctx, const Ray& r, Hit& h) {
+            auto& p = *static_cast<Probe*>(ctx);
+            p.seen = r;
+            h = p.reply;
+            return p.ok;
+        }, &probe};
+        probe.reply = {{10.5f, 4.25f, -6.5f}, {10.5f, 2.5f, -6.5f}, {0.f, 0.995f, 0.f}, 1, 1, 0};
+        const auto s = Query::down(&q, 10.5, 4.25, -6.5, 3.5f);
+        assert(s.status == GroundStatus::Hit && s.y == 2.5f && unit(s.normal));
+        assert(probe.seen.entity == 77 && probe.seen.physics == 0x5678 && probe.seen.mask == 9 &&
+               probe.seen.transform[12] == 13.5f && probe.seen.down.x == 0 && probe.seen.down.y == -1 &&
+               probe.seen.down.z == 0 && probe.seen.above == 0 && probe.seen.below == 3.5f);
+        assert(q.ray.above == 0.7f && q.ray.below == 1.0f);
+        probe.reply = {{10.5f, 4.25f, -6.5f}, {10.5f, 2.5f, -6.5f}, {0.f, 2.f, 0.f}, 1, 1, 0};
+        const auto bad_n = Query::down(&q, 10.5, 4.25, -6.5, 3.5f);
+        assert(bad_n.status == GroundStatus::Hit && !unit(bad_n.normal));
+        probe.reply = {{10.5f, 4.25f, -6.5f}, {10.6f, 2.5f, -6.5f}, {0, 1, 0}, 1, 1, 0};
+        assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Unknown);
+        probe.reply = {{}, {}, {}, 0, 1, 0};
+        assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Miss);
+        probe.reply = {{}, {}, {}, 0, 0, 0};
+        assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Unknown);
+    }
     tuning_rows();
     assert(install() == KILN_OK && install(52) == KILN_ERR_INVALID_ARGUMENT);
+    assert(templates.load() & guid_bit(guid));
     assert(!kcr::foot_job::claim(guid, kcr::foot_job::Mode::Lead));
     auto unchanged = [&] {
         const int old = a.calls;
@@ -296,7 +369,10 @@ void adapter() {
     put(a.inst+0x31c, off); unchanged(); put(a.inst+0x31c, 2u);
     put(a.inst+0x1c4, 0.f); unchanged(); put(a.inst+0x1c4, 1.f);
     a.begin(); a.observe(0, 2); assert(!a.calls);
-    a.observe(); a.observe(); assert(a.calls == 1);
+    a.observe();
+    const int sampled = a.calls;
+    assert(sampled > 0);
+    a.observe(); assert(a.calls == sampled);
     put(a.inst+0x1b8, int64_t{42});
     assert(!a.finish_pose()); post(nullptr, nullptr);
     a.begin(); a.observe();
@@ -363,7 +439,95 @@ void adapter() {
     a.untouched[29] = -0.9f;
     a.begin(); a.observe();
     assert(a.finish_pose()); post(nullptr, nullptr);
-    assert(read_foot(42) == KILN_OK && target.state == 2 && target.swing_phase > 0 && target.swing_phase <= 1);
+    assert(read_foot(42) == KILN_OK && target.state == 2 && target.swing_phase >= 0 && target.swing_phase < 1);
+    const float lift_phase = target.swing_phase;
+    a.run(); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && target.state == 2 && target.swing_phase > lift_phase && target.swing_phase <= 1);
+    a.locals[3].pos.y = a.before[3].pos.y = a.untouched[29] = -1.f;
+
+    // Pass 1 ramps GenericFeetIKSolver's internal enable/weight after the ray worker (default blendInTime = 0.3 s).
+    // Leaving an off state while node.enabled/weight are still 0 during sampling must still accept every ramp frame.
+    put(a.inst + 0x31c, off);
+    a.node[0x54] = 0;
+    put(a.node + 0x50, 0.f);
+    for (int i = 0; i < 12; ++i) { a.begin(); a.observe(); a.finish_pose(); post(nullptr, nullptr); }
+    assert(read_foot(42) == KILN_OK && !target.state && target.blend == 0.f);
+    put(a.inst + 0x31c, 2u);
+    float ramped_blend = 0.f;
+    for (const float w : {0.06f, 0.12f, 0.18f, 0.24f}) {
+        a.begin();
+        a.observe();
+        a.node[0x54] = 1;
+        put(a.node + 0x50, w);
+        assert(a.finish_pose());
+        post(nullptr, nullptr);
+        assert(read_foot(42) == KILN_OK && target.state == 1 && target.blend > ramped_blend);
+        ramped_blend = target.blend;
+    }
+    // Pass 1 still rejects a solver that turned off or missed evaluation on pass 1.
+    a.begin(); a.observe();
+    a.node[0x54] = 0;
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && !target.state && target.blend < ramped_blend);
+    a.node[0x54] = 1;
+    put(a.node + 0x50, 1.f);
+    a.run(); post(nullptr, nullptr);
+    a.begin(); a.observe();
+    put(a.node + 4, a.counter - 2);
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && !target.state);
+
+    // Extra unrelated IK chains (> kMaxLegs) and a non-zero chain index must resolve by hash just like the game.
+    {
+        uint8_t many[10 * 0xd0]{};
+        for (uint32_t i = 0; i < 9; ++i) put(many + i * 0xd0 + 0xcc, 100u + i);
+        put(many + 9 * 0xd0, Span{address(a.joints), 3});
+        put(many + 9 * 0xd0 + 0xcc, 44u);
+        put(a.inst + 0x440, Span{address(many), 10});
+        a.run(); post(nullptr, nullptr);
+        assert(read_foot(42) == KILN_OK && target.state == 1);
+        a.joints[1] = 3;
+        a.begin(); a.observe();
+        assert(!a.finish_pose()); post(nullptr, nullptr);
+        a.joints[1] = 2;
+        put(a.inst + 0x440, Span{address(a.chain), 1});
+    }
+
+    // Small voxel/float normal drift is renormalized; a genuinely malformed normal still rejects the candidate.
+    a.normal = {0.f, 0.995f, 0.f};
+    a.run(); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && target.state == 1 && unit(target.normal));
+    a.normal = {0.f, 2.f, 0.f};
+    a.begin(); a.observe();
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && !target.state);
+    a.normal = {0.f, 1.f, 0.f};
+
+    // Real compressed clips carry per-axis scale jitter up to ~0.001; mid-frame body_scale.y changes still reject.
+    {
+        const Vec3 jitter[4]{{1.0003f, 0.9997f, 1.0001f}, {0.9994f, 1.0005f, 0.9999f},
+                             {1.0002f, 0.9996f, 1.0004f}, {0.9998f, 1.0002f, 0.9995f}};
+        for (int j = 0; j < 4; ++j) {
+            a.locals[j].scale = a.before[j].scale = jitter[j];
+            a.untouched[32 + 4*j] = jitter[j].x;
+            a.untouched[33 + 4*j] = jitter[j].y;
+            a.untouched[34 + 4*j] = jitter[j].z;
+        }
+        put(a.inst + 0x3d8, Body{0, 0, int64_t{a.entity} << 32, turn({1, 0, 0}, 10), {1.25f, 1.251f, 1.249f}});
+        a.run(); post(nullptr, nullptr);
+        assert(read_foot(42) == KILN_OK && target.state == 1);
+        a.begin(); a.observe();
+        put(a.inst + 0x3d8, Body{0, 0, int64_t{a.entity} << 32, turn({1, 0, 0}, 10), {1.25f, 1.252f, 1.249f}});
+        assert(a.finish_pose()); post(nullptr, nullptr);
+        assert(read_foot(42) == KILN_OK && !target.state);
+        for (int j = 0; j < 4; ++j) {
+            a.locals[j].scale = a.before[j].scale = {1, 1, 1};
+            a.untouched[32 + 4*j] = a.untouched[33 + 4*j] = a.untouched[34 + 4*j] = 1;
+        }
+        put(a.inst + 0x3d8, Body{0, 0, int64_t{a.entity} << 32, turn({1, 0, 0}, 10), {1.25f, 1.25f, 1.25f}});
+        a.run(); post(nullptr, nullptr);
+    }
+
     a.begin(); a.observe();
     put(a.inst+0x588, 4u);
     assert(!a.finish_pose()); post(nullptr, nullptr);
@@ -375,10 +539,10 @@ void adapter() {
     a.replacing = true;
     a.begin(); a.observe();
     assert(!a.finish_pose()); post(nullptr, nullptr);
-    a.replacing = false;
+    assert(!a.replacing);
     a.retiring = true;
     a.begin(); a.observe();
-    assert(!a.finish_pose() && !solvers.load());
+    assert(!a.retiring && !a.finish_pose() && !solvers.load() && !templates.load());
     kiln::retire::mark(owner);
     assert(install() == KILN_ERR_REVOKED);
     post(nullptr, nullptr);
