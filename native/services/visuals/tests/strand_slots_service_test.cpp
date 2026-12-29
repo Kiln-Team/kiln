@@ -91,6 +91,7 @@ void parts_fault(const char*) {}
 static int g_thickness_published = 0;
 static const void* g_thickness_file = nullptr;
 namespace kbl {
+bool joint_matrix(const void*, uint32_t, uint32_t, float*) { return false; }
 bool entity_thickness(uint32_t, float[102]) { return false; }
 void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void> file, uint64_t) {
     g_thickness_file = file.get();
