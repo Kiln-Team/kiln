@@ -5,7 +5,7 @@
 // Plain KBN1 bone sets end right after their NUL-terminated bone names (`has_strands == false`). Sets authored with
 // `strands` append one tagged `KST1` block immediately after the last bone name's NUL byte. Existing `kop::Set::parse`
 // stops after the bone table and ignores the extension; `kst::parse` validates the full KBN1 file, the names blob, and
-// the KST1 block when present.
+// the KST1 block when present (including the own bones' bind pose and 1 or 2 body configurations).
 #pragma once
 #include <algorithm>
 #include <array>
@@ -31,6 +31,8 @@ constexpr uint16_t kExtVersion = 1;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint16_t kSolverVersion = 1;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
+constexpr uint16_t kMinBodies = 1, kMaxBodies = 2;
+// kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMinStrandBones = 2, kMaxStrandBones = kMaxOwn;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMaxStrands = kMaxOwn / 2;
@@ -48,10 +50,12 @@ constexpr uint32_t kMaxSettingsFloats = 256;
 constexpr uint16_t kAllBodyShapes = 0xffffu;
 // kiln-game-value: not a game value: KST1 strand support kind tags
 constexpr uint8_t kSupportNone = 0u, kSupportOwnCollider = 1u, kSupportBodyShape = 2u;
-// kiln-game-value: not a game value: KST1 block header, set header, strand header (28 bytes before floats), collider and route sizes
-constexpr size_t kExtHeaderBytes = 12, kSetBodyHeaderBytes = 12, kStrandHeaderBytes = 28, kColliderBytes = 32, kRouteBytes = 32;
-// kiln-game-value: not a game value: KST1 collider coordinate, radius and outward bounds in metres (matching core/strand_pose.h)
-constexpr float kMaxColliderCoord = 100.0f, kMinColliderRadius = 0.01f, kMaxColliderRadius = 0.50f, kMaxOutwardCoord = 1000.0f;
+// kiln-game-value: not a game value: KST1 block header, set header, pose joint (turn[4]+place[3]), body header, strand header, collider and route sizes
+constexpr size_t kExtHeaderBytes = 12, kSetBodyHeaderBytes = 12, kPoseJointBytes = 28, kBodyHeaderBytes = 8,
+                 kStrandHeaderBytes = 28, kColliderBytes = 32, kRouteBytes = 32;
+// kiln-game-value: not a game value: KST1 collider coordinate, radius, pose and outward bounds in metres (matching core/strand_pose.h)
+constexpr float kMaxColliderCoord = 100.0f, kMinColliderRadius = 0.01f, kMaxColliderRadius = 0.50f,
+                kMaxOutwardCoord = 1000.0f, kMaxPoseCoord = 1000.0f;
 
 // Single source of truth for flat Settings layout (kiln::strands::v1::Settings order, core/strand_types.h + PRESETS.md).
 // Adding, removing or reordering a setting is a change in this table alone.
@@ -138,17 +142,29 @@ struct Route {
     kop::Uuid companion{};
 };
 
+struct Body {
+    std::vector<kop::Joint> rest;  // own bones, relative to parent, game space
+    std::vector<Strand> strands;
+    std::vector<Collider> colliders;
+};
+
 struct File {
     kop::Set set{};
     std::vector<std::string> names;
     bool has_strands = false;
     uint16_t ext_version = 0;
     uint16_t solver_version = 0;
-    std::vector<Strand> strands;
-    std::vector<Collider> colliders;
+    std::vector<kop::Joint> bind;  // own bones, relative to parent, game space (empty when !has_strands)
+    std::vector<Body> bodies;      // 1 or 2 entries when has_strands: [0] default/male, [1] optional female
     std::vector<Route> routes;
 
     uint32_t own() const noexcept { return set.own(); }
+
+    const Body& body(bool female) const noexcept {
+        static const Body empty{};
+        if (bodies.empty()) return empty;
+        return (female && bodies.size() > 1) ? bodies[1] : bodies[0];
+    }
 
     const Route* find_route(const kop::Uuid& source) const noexcept {
         for (const Route& r : routes)
@@ -156,10 +172,10 @@ struct File {
         return nullptr;
     }
 
-    // Joint indices [root, ..., tip] in root-to-tip order for strand `index`.
-    std::vector<uint16_t> strand_bones(size_t index) const {
-        if (index >= strands.size()) return {};
-        const Strand& s = strands[index];
+    // Joint indices [root, ..., tip] in root-to-tip order for strand `index` of body `b`.
+    std::vector<uint16_t> strand_bones(const Body& b, size_t index) const {
+        if (index >= b.strands.size()) return {};
+        const Strand& s = b.strands[index];
         std::vector<uint16_t> chain;
         uint16_t cur = s.tip_joint;
         while (true) {
@@ -170,6 +186,11 @@ struct File {
         }
         std::reverse(chain.begin(), chain.end());
         return chain;
+    }
+
+    std::vector<uint16_t> strand_bones(size_t index, bool female = false) const {
+        if (bodies.empty()) return {};
+        return strand_bones(body(female), index);
     }
 };
 
@@ -190,9 +211,7 @@ public:
         return true;
     }
 
-    bool take_u8(uint8_t& out) noexcept {
-        return take_bytes(&out, 1);
-    }
+    bool take_u8(uint8_t& out) noexcept { return take_bytes(&out, 1); }
 
     bool take_u16(uint16_t& out) noexcept {
         uint8_t b[2];
@@ -229,6 +248,30 @@ private:
 };
 
 inline bool in_range(float v, float lo, float hi) noexcept { return std::isfinite(v) && v >= lo && v <= hi; }
+
+inline bool read_pose_joints(Cursor& cur, uint32_t own, std::vector<kop::Joint>& out, const char* what,
+                             const char** why) {
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const size_t bytes = static_cast<size_t>(own) * kPoseJointBytes;
+    if (!cur.has(bytes)) return refuse(what);
+    out.clear();
+    out.reserve(own);
+    for (uint32_t i = 0; i < own; ++i) {
+        float v[7];
+        for (float& f : v) {
+            cur.take_f32(f);
+            if (!(std::fabs(f) <= kMaxPoseCoord)) return refuse("KST1 pose joint value is not a usable number");
+        }
+        if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3] < 0.25f)
+            return refuse("KST1 pose joint turn has no direction");
+        const kbc::Quat q = kbc::normalized({v[0], v[1], v[2], v[3]});
+        out.push_back({{q.x, q.y, q.z, q.w}, {v[4], v[5], v[6], 0.0f}, {1.0f, 1.0f, 1.0f, 0.0f}});
+    }
+    return true;
+}
 
 inline bool decode_settings(const float* src, Settings& out, const char** why) noexcept {
     size_t idx = 0;
@@ -349,162 +392,186 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
     if (static_cast<uint64_t>(payload_len) != cur.remaining())
         return refuse("KST1 payload length does not match the end of the file");
 
+    // Set header (12 bytes): u16 body_count (1 or 2), u16 route_count, u32 flags (0), u32 reserved (0).
     if (!cur.has(kSetBodyHeaderBytes)) return refuse("KST1 set header is truncated");
-    uint16_t strand_count = 0, collider_count = 0, route_count = 0, reserved = 0;
-    uint32_t set_flags = 0;
-    cur.take_u16(strand_count);
-    cur.take_u16(collider_count);
+    uint16_t body_count = 0, route_count = 0;
+    uint32_t set_flags = 0, set_reserved = 0;
+    cur.take_u16(body_count);
     cur.take_u16(route_count);
-    cur.take_u16(reserved);
     cur.take_u32(set_flags);
+    cur.take_u32(set_reserved);
 
-    if (strand_count < 1 || strand_count > kMaxStrands) return refuse("KST1 strand count must be between 1 and 76");
-    if (collider_count > kMaxColliders) return refuse("KST1 collider count exceeds 32");
+    if (body_count < kMinBodies || body_count > kMaxBodies) return refuse("KST1 body count must be 1 or 2");
     if (route_count > kMaxRoutes) return refuse("KST1 route count exceeds 4096");
-    if (reserved != 0) return refuse("KST1 reserved field must be 0");
     if (set_flags != 0) return refuse("KST1 set has flags this Kiln doesn't know");
+    if (set_reserved != 0) return refuse("KST1 reserved field must be 0");
 
-    const uint32_t valid_mask =
-        collider_count == 32 ? 0xffffffffu : (collider_count == 0 ? 0u : ((1u << collider_count) - 1u));
+    // Own bones' bind pose (always present in KST1): own x { f32 turn[4], f32 place[3] }.
+    if (!detail::read_pose_joints(cur, own, parsed.bind, "KST1 bind pose is truncated", why)) return false;
 
     parsed.has_strands = true;
     parsed.ext_version = ext_ver;
     parsed.solver_version = solver_ver;
-    parsed.strands.reserve(strand_count);
+    parsed.bodies.reserve(body_count);
 
-    // Maps own bone index (0 .. own-1) -> owning strand index, or -1 if unowned.
-    std::vector<int> bone_owner(own, -1);
     std::vector<float> raw_settings;
-    bool any_body = false;
+    for (uint16_t bi = 0; bi < body_count; ++bi) {
+        if (!cur.has(kBodyHeaderBytes)) return refuse("KST1 body header is truncated");
+        uint16_t strand_count = 0, collider_count = 0;
+        uint32_t body_reserved = 0;
+        cur.take_u16(strand_count);
+        cur.take_u16(collider_count);
+        cur.take_u32(body_reserved);
 
-    for (uint16_t si = 0; si < strand_count; ++si) {
-        if (!cur.has(kStrandHeaderBytes)) return refuse("KST1 strand record header is truncated");
-        Strand st{};
-        uint16_t strand_reserved = 0;
-        cur.take_u16(st.root_joint);
-        cur.take_u16(st.tip_joint);
-        cur.take_u32(st.collider_mask);
-        cur.take_u16(st.body_shapes);
-        cur.take_u16(st.settings_count);
-        cur.take_u8(st.support_kind);
-        cur.take_u8(st.support_index);
-        cur.take_u16(strand_reserved);
-        cur.take_f32(st.outward.x);
-        cur.take_f32(st.outward.y);
-        cur.take_f32(st.outward.z);
+        if (strand_count < 1 || strand_count > kMaxStrands) return refuse("KST1 strand count must be between 1 and 76");
+        if (collider_count > kMaxColliders) return refuse("KST1 collider count exceeds 32");
+        if (body_reserved != 0) return refuse("KST1 body reserved field must be 0");
 
-        if (st.root_joint < kGameJoints || st.root_joint >= total_joints)
-            return refuse("KST1 strand root joint is not an own bone of this set");
-        if (st.tip_joint < kGameJoints || st.tip_joint >= total_joints)
-            return refuse("KST1 strand tip joint is not an own bone of this set");
-        if (st.root_joint == st.tip_joint) return refuse("KST1 strand root and tip joint cannot be the same bone");
-        if (st.collider_mask & ~valid_mask)
-            return refuse("KST1 strand collider mask references a collider past collider_count");
-        if (st.uses_body()) any_body = true;
-        if (st.settings_count < kSettingsFloats || st.settings_count > kMaxSettingsFloats)
-            return refuse("KST1 strand settings count is out of range");
-        if (strand_reserved != 0) return refuse("KST1 strand reserved field must be 0");
-        if (st.support_kind > kSupportBodyShape) return refuse("KST1 strand support kind must be 0, 1 or 2");
-        if (st.support_kind == kSupportNone && st.support_index != 0)
-            return refuse("KST1 strand support index must be 0 when support kind is none");
-        if (st.support_kind == kSupportOwnCollider && st.support_index >= collider_count)
-            return refuse("KST1 strand support index references a collider past collider_count");
-        if (st.support_kind == kSupportBodyShape) {
-            if (!st.uses_body()) return refuse("KST1 strand body support requires body_shapes != 0");
-            if (st.support_index >= kBodyColliderSlots)
-                return refuse("KST1 strand body support index must be below 16");
+        Body body{};
+        if (bi == 0) {
+            body.rest = parsed.set.rest;
+        } else {
+            if (!detail::read_pose_joints(cur, own, body.rest, "KST1 female rest pose is truncated", why)) return false;
         }
-        for (float v : {st.outward.x, st.outward.y, st.outward.z})
-            if (!detail::in_range(v, -kMaxOutwardCoord, kMaxOutwardCoord))
-                return refuse("KST1 strand outward vector is out of range");
 
-        // Walk from tip back to root along parent links (parents are strictly decreasing, so this always terminates).
-        std::vector<uint16_t> chain;
-        uint16_t j = st.tip_joint;
-        bool reached_root = false;
-        while (j >= kGameJoints) {
-            chain.push_back(j);
-            if (j == st.root_joint) {
-                reached_root = true;
-                break;
+        const uint32_t valid_mask =
+            collider_count == 32 ? 0xffffffffu : (collider_count == 0 ? 0u : ((1u << collider_count) - 1u));
+
+        body.strands.reserve(strand_count);
+        std::vector<int> bone_owner(own, -1);
+        bool any_body = false;
+
+        for (uint16_t si = 0; si < strand_count; ++si) {
+            if (!cur.has(kStrandHeaderBytes)) return refuse("KST1 strand record header is truncated");
+            Strand st{};
+            uint16_t strand_reserved = 0;
+            cur.take_u16(st.root_joint);
+            cur.take_u16(st.tip_joint);
+            cur.take_u32(st.collider_mask);
+            cur.take_u16(st.body_shapes);
+            cur.take_u16(st.settings_count);
+            cur.take_u8(st.support_kind);
+            cur.take_u8(st.support_index);
+            cur.take_u16(strand_reserved);
+            cur.take_f32(st.outward.x);
+            cur.take_f32(st.outward.y);
+            cur.take_f32(st.outward.z);
+
+            if (st.root_joint < kGameJoints || st.root_joint >= total_joints)
+                return refuse("KST1 strand root joint is not an own bone of this set");
+            if (st.tip_joint < kGameJoints || st.tip_joint >= total_joints)
+                return refuse("KST1 strand tip joint is not an own bone of this set");
+            if (st.root_joint == st.tip_joint) return refuse("KST1 strand root and tip joint cannot be the same bone");
+            if (st.collider_mask & ~valid_mask)
+                return refuse("KST1 strand collider mask references a collider past collider_count");
+            if (st.uses_body()) any_body = true;
+            if (st.settings_count < kSettingsFloats || st.settings_count > kMaxSettingsFloats)
+                return refuse("KST1 strand settings count is out of range");
+            if (strand_reserved != 0) return refuse("KST1 strand reserved field must be 0");
+            if (st.support_kind > kSupportBodyShape) return refuse("KST1 strand support kind must be 0, 1 or 2");
+            if (st.support_kind == kSupportNone && st.support_index != 0)
+                return refuse("KST1 strand support index must be 0 when support kind is none");
+            if (st.support_kind == kSupportOwnCollider && st.support_index >= collider_count)
+                return refuse("KST1 strand support index references a collider past collider_count");
+            if (st.support_kind == kSupportBodyShape) {
+                if (!st.uses_body()) return refuse("KST1 strand body support requires body_shapes != 0");
+                if (st.support_index >= kBodyColliderSlots)
+                    return refuse("KST1 strand body support index must be below 16");
             }
-            j = parsed.set.parents[j - kGameJoints];
+            for (float v : {st.outward.x, st.outward.y, st.outward.z})
+                if (!detail::in_range(v, -kMaxOutwardCoord, kMaxOutwardCoord))
+                    return refuse("KST1 strand outward vector is out of range");
+
+            // Walk from tip back to root along parent links (parents are strictly decreasing, so this always terminates).
+            std::vector<uint16_t> chain;
+            uint16_t j = st.tip_joint;
+            bool reached_root = false;
+            while (j >= kGameJoints) {
+                chain.push_back(j);
+                if (j == st.root_joint) {
+                    reached_root = true;
+                    break;
+                }
+                j = parsed.set.parents[j - kGameJoints];
+            }
+            if (!reached_root) return refuse("KST1 strand tip is not a descendant of its root along one branch");
+            if (chain.size() < kMinStrandBones || chain.size() > kMaxStrandBones)
+                return refuse("KST1 strand length must be between 2 and 153 bones");
+
+            for (uint16_t b : chain) {
+                const uint32_t own_idx = b - kGameJoints;
+                if (bone_owner[own_idx] != -1) return refuse("KST1 two strands share a bone");
+                bone_owner[own_idx] = static_cast<int>(si);
+            }
+
+            const size_t settings_bytes = static_cast<size_t>(st.settings_count) * sizeof(float);
+            if (!cur.has(settings_bytes)) return refuse("KST1 strand settings are truncated");
+            raw_settings.resize(st.settings_count);
+            for (uint16_t fi = 0; fi < st.settings_count; ++fi) cur.take_f32(raw_settings[fi]);
+            if (!detail::decode_settings(raw_settings.data(), st.settings, why)) return false;
+            for (uint16_t fi = static_cast<uint16_t>(kSettingsFloats); fi < st.settings_count; ++fi)
+                if (!std::isfinite(raw_settings[fi])) return refuse("KST1 extra strand setting is not a finite number");
+
+            body.strands.push_back(st);
         }
-        if (!reached_root) return refuse("KST1 strand tip is not a descendant of its root along one branch");
-        if (chain.size() < kMinStrandBones || chain.size() > kMaxStrandBones)
-            return refuse("KST1 strand length must be between 2 and 153 bones");
 
-        for (uint16_t b : chain) {
-            const uint32_t own_idx = b - kGameJoints;
-            if (bone_owner[own_idx] != -1) return refuse("KST1 two strands share a bone");
-            bone_owner[own_idx] = static_cast<int>(si);
+        if (any_body && collider_count > kMaxOwnCollidersWithBody)
+            return refuse("KST1 set uses body shapes and has more than 16 own colliders (the solver's 32 slots leave 16 for body shapes)");
+
+        // Carrying strands must precede any strand that hangs (directly or via own bones) on one of their bones.
+        for (size_t si = 0; si < body.strands.size(); ++si) {
+            uint16_t anc = parsed.set.parents[body.strands[si].root_joint - kGameJoints];
+            while (anc >= kGameJoints) {
+                const int carrier = bone_owner[anc - kGameJoints];
+                if (carrier >= static_cast<int>(si))
+                    return refuse("KST1 strand hangs on a bone of a carrying strand that comes later in the file");
+                anc = parsed.set.parents[anc - kGameJoints];
+            }
         }
 
-        const size_t settings_bytes = static_cast<size_t>(st.settings_count) * sizeof(float);
-        if (!cur.has(settings_bytes)) return refuse("KST1 strand settings are truncated");
-        raw_settings.resize(st.settings_count);
-        for (uint16_t fi = 0; fi < st.settings_count; ++fi) cur.take_f32(raw_settings[fi]);
-        if (!detail::decode_settings(raw_settings.data(), st.settings, why)) return false;
-        for (uint16_t fi = static_cast<uint16_t>(kSettingsFloats); fi < st.settings_count; ++fi)
-            if (!std::isfinite(raw_settings[fi])) return refuse("KST1 extra strand setting is not a finite number");
+        // Colliders for this body.
+        if (!cur.has(static_cast<size_t>(collider_count) * kColliderBytes)) return refuse("KST1 colliders are truncated");
+        body.colliders.reserve(collider_count);
+        for (uint16_t ci = 0; ci < collider_count; ++ci) {
+            Collider col{};
+            cur.take_u16(col.joint_a);
+            cur.take_u16(col.joint_b);
+            cur.take_f32(col.a.x);
+            cur.take_f32(col.a.y);
+            cur.take_f32(col.a.z);
+            cur.take_f32(col.b.x);
+            cur.take_f32(col.b.y);
+            cur.take_f32(col.b.z);
+            cur.take_f32(col.radius);
 
-        parsed.strands.push_back(st);
-    }
-
-    if (any_body && collider_count > kMaxOwnCollidersWithBody)
-        return refuse("KST1 set uses body shapes and has more than 16 own colliders (the solver's 32 slots leave 16 for body shapes)");
-
-    // Carrying strands must precede any strand that hangs (directly or via own bones) on one of their bones.
-    for (size_t si = 0; si < parsed.strands.size(); ++si) {
-        uint16_t anc = parsed.set.parents[parsed.strands[si].root_joint - kGameJoints];
-        while (anc >= kGameJoints) {
-            const int carrier = bone_owner[anc - kGameJoints];
-            if (carrier >= static_cast<int>(si))
-                return refuse("KST1 strand hangs on a bone of a carrying strand that comes later in the file");
-            anc = parsed.set.parents[anc - kGameJoints];
+            if (col.joint_a >= total_joints || col.joint_b >= total_joints)
+                return refuse("KST1 collider joint is out of range");
+            for (float v : {col.a.x, col.a.y, col.a.z, col.b.x, col.b.y, col.b.z})
+                if (!detail::in_range(v, -kMaxColliderCoord, kMaxColliderCoord))
+                    return refuse("KST1 collider endpoint is out of range");
+            if (!detail::in_range(col.radius, kMinColliderRadius, kMaxColliderRadius))
+                return refuse("KST1 collider radius is out of range");
+            body.colliders.push_back(col);
         }
-    }
 
-    // Colliders.
-    if (!cur.has(static_cast<size_t>(collider_count) * kColliderBytes)) return refuse("KST1 colliders are truncated");
-    parsed.colliders.reserve(collider_count);
-    for (uint16_t ci = 0; ci < collider_count; ++ci) {
-        Collider col{};
-        cur.take_u16(col.joint_a);
-        cur.take_u16(col.joint_b);
-        cur.take_f32(col.a.x);
-        cur.take_f32(col.a.y);
-        cur.take_f32(col.a.z);
-        cur.take_f32(col.b.x);
-        cur.take_f32(col.b.y);
-        cur.take_f32(col.b.z);
-        cur.take_f32(col.radius);
-
-        if (col.joint_a >= total_joints || col.joint_b >= total_joints)
-            return refuse("KST1 collider joint is out of range");
-        for (float v : {col.a.x, col.a.y, col.a.z, col.b.x, col.b.y, col.b.z})
-            if (!detail::in_range(v, -kMaxColliderCoord, kMaxColliderCoord))
-                return refuse("KST1 collider endpoint is out of range");
-        if (!detail::in_range(col.radius, kMinColliderRadius, kMaxColliderRadius))
-            return refuse("KST1 collider radius is out of range");
-        parsed.colliders.push_back(col);
-    }
-
-    // Active custom colliders used by strand `si` must not attach to a bone owned by (or below) strand `si` or any later strand.
-    for (size_t si = 0; si < parsed.strands.size(); ++si) {
-        const uint32_t mask = parsed.strands[si].collider_mask;
-        for (size_t ci = 0; ci < parsed.colliders.size(); ++ci) {
-            if ((mask & (1u << ci)) == 0) continue;
-            for (uint16_t j : {parsed.colliders[ci].joint_a, parsed.colliders[ci].joint_b}) {
-                uint16_t anc = j;
-                while (anc >= kGameJoints) {
-                    const int carrier = bone_owner[anc - kGameJoints];
-                    if (carrier >= static_cast<int>(si))
-                        return refuse("KST1 strand collider attaches to a bone of the same or a later strand");
-                    anc = parsed.set.parents[anc - kGameJoints];
+        // Active custom colliders used by strand `si` must not attach to a bone owned by (or below) strand `si` or any later strand.
+        for (size_t si = 0; si < body.strands.size(); ++si) {
+            const uint32_t mask = body.strands[si].collider_mask;
+            for (size_t ci = 0; ci < body.colliders.size(); ++ci) {
+                if ((mask & (1u << ci)) == 0) continue;
+                for (uint16_t j : {body.colliders[ci].joint_a, body.colliders[ci].joint_b}) {
+                    uint16_t anc = j;
+                    while (anc >= kGameJoints) {
+                        const int carrier = bone_owner[anc - kGameJoints];
+                        if (carrier >= static_cast<int>(si))
+                            return refuse("KST1 strand collider attaches to a bone of the same or a later strand");
+                        anc = parsed.set.parents[anc - kGameJoints];
+                    }
                 }
             }
         }
+
+        parsed.bodies.push_back(std::move(body));
     }
 
     // Routes.
