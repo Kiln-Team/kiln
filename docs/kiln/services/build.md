@@ -251,6 +251,15 @@ The game saves each box's water with its terrain; kiln.build hands the game's wa
 bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
 not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
 
+**Area resets outside bases (since 0.2.0-dev.33.44).** The game removes water outside Flame Altar bases about 30 minutes
+after everybody has left the area (its 256 m SceneChunk reset, plus the static-water reload that follows it), and the
+next autosave stores the loss. Since 0.2.0-dev.33.44, water inside Kiln's kept 16 m regions (`Build.Keep`, including
+default water edits) is spared on dedicated servers and hosted games (`build.water_reset_keep`), without turning those
+regions into base zones; water elsewhere in the same area, terrain and creatures still reset as usual. Water placed with
+`GameSave` or `Transient` adds no kept region and is still removed by the reset. On a build where `build.water_reset_keep`
+does not resolve, kiln.log says so once at start and kept water outside bases resets as without Kiln; nothing else in
+`kiln.build` turns off.
+
 **Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
 half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge
 lies on a half cell (a Flame Altar's zone centre sits a quarter metre off the grid) comes back half a metre further
