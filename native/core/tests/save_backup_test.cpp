@@ -955,6 +955,8 @@ static void test_removed_props_and_backup_reuse() {
     const std::string name = std::string(kWorldA) + ".removed-props.bin";
     const std::string aside = name + ".before-restore-old";
     const std::string other = std::string(kWorldB) + ".removed-props.bin";
+    fs::create_directories(regions);  // a client lists only the folders that are there
+    m.env.folders = client_folders(m.c.game, {m.c.steam1, m.c.steam2}, "1203620", m.c.saved);
     const auto idle = [&]() {
         g_now += 60;
         return run_idle(m.env, "unverified", "test");
