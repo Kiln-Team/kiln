@@ -1936,7 +1936,7 @@ menu, Kiln follows it while playing (outside game menus and HUD arrangement). Hi
 (including Kiln's Creative badge and EMF HUD lines), all `Hud.Panel` panels (`panel.IsVisible` is false, managed and
 native), `RenderFrameEvent.PlayHud` and `RenderFrameEvent.World`, drawing in `Ui.Frame`, non-interactive `UiWindow`s
 (`Interactive = false`), EMF canvases, map canvases on the play HUD, play-HUD key hints (`Ui.GameHints`), native
-markers, Kiln's graphics readout and all Kiln/mod toasts (toast timers keep running so expired toasts do not pile up
+markers, creature speech bubbles, projected silhouettes and shapes, Kiln's graphics readout and all Kiln/mod toasts (expired toasts do not pile up
 when the HUD comes back). Still drawn: interactive windows and screens the player opened (`Interactive = true`,
 `Ui.Screen`, Kiln's Mods menu, chat), anything shown over a game menu as today (including toasts raised while a game
 menu or player-opened window/screen/chat is on screen), and raw full-screen drawing (`RenderFrameEvent.Draw` and
@@ -2449,7 +2449,7 @@ foreach (var panel in Hud.MousePanels) Log.Info($"{panel.ModId} · {panel.Displa
 
 - `HudMouse` defaults to false. It only applies to a window with `Interactive = false`.
   Use `Hide()` or `Dispose()` when the panel has nothing to show. An empty drawing callback still
-  leaves an open window. The last participating panel to close gives the input back.
+  leaves an open window. Closing the last panel or hiding the HUD releases the mouse. Press the key again after showing the HUD.
 - `Hud.MousePanels` lists open participants in registration order, even between presses.
   `Hud.MouseActive` includes toggle mode. `Hud.MouseChanged` reports each start and end
   on the thread handling the change. Keep handlers short and draw in the window callback.
