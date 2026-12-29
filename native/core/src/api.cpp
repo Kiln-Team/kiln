@@ -478,6 +478,12 @@ constexpr std::string_view kSpellEquipmentService = "kiln.internal.spell_equipme
 // services/build/include/kiln_build_removed_props_internal.h, since 0.2.0-dev.33.44).
 constexpr std::string_view kBuildRemovedPropsService = "kiln.internal.build.removed_props";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
+    // Older Kiln.Build wrappers only know the flagless table. Their removals must keep the old reset
+    // behavior, including GameSave, Transient and Undo. Native plugins still see the regular public table.
+    if (sv(name) == "kiln.build") {
+        constexpr char legacy[] = "kiln.internal.build.legacy";
+        if (const void* t = lookup_service({legacy, sizeof legacy - 1}, min_version, true)) return t;
+    }
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
     if (sv(name) == kGameFunctionsHostService)

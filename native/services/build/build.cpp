@@ -665,6 +665,19 @@ const KilnBuildApi kTable = {
     &t_voxel_store_stats,
 };
 
+// The managed host's v1 fallback cannot tell a lasting removal from GameSave or an Undo. Only the
+// flag-aware internal call can record one. Native plugins continue to use kTable's default removals.
+const KilnBuildApi kManagedFallback = [] {
+    auto table = kTable;
+    table.prop_remove = [](KilnEntity e) -> KilnResult {
+        return remove_for(0, e, KILN_BUILD_F_GAME_SAVE, "Build.RemoveProp");
+    };
+    table.prop_remove_by = [](KilnOwner owner, KilnEntity e) -> KilnResult {
+        return owner ? remove_for(owner, e, KILN_BUILD_F_GAME_SAVE, "Build.RemoveProp") : KILN_ERR_INVALID_ARGUMENT;
+    };
+    return table;
+}();
+
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ++g_steps;
     if (!g_ws.load(std::memory_order_relaxed) && (g_steps & 63) == 0) attach_world_state();
@@ -816,7 +829,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
-    if (reg_rc == KILN_OK) removed_props_publish();
+    if (reg_rc == KILN_OK) {
+        if (api->register_service(owner, kstr("kiln.internal.build.legacy"), &kManagedFallback) != KILN_OK)
+            KB_W("removed props: legacy managed callers may lose GameSave and Transient behavior");
+        removed_props_publish();
+    }
     return reg_rc;
 }
 
