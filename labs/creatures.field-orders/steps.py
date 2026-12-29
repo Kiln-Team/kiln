@@ -24,6 +24,8 @@ def heard(record, noise):
     j = seen.Facts()
     for field in ("latest", "source", "self", "outside", "farReacted"):
         j.same(field, noise.get(field, seen.MISSING), field in ("latest", "source"))
+    quiet = noise.get("quietError")
+    j.fact(f"quiet noise position error {quiet}", quiet is not None and quiet <= 0.5)
     distance = noise.get("distance")
     j.fact(f"noise position error {distance}", distance is not None and distance <= 0.5)
     states = noise.get("states", [])

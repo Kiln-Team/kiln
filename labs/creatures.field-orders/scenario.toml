@@ -62,7 +62,7 @@ id = "each group put one small chest into an empty spot"
 expect = "field.RESTORE.prior == 0 and field.KEEP.prior == 0 and field.RESTORE.present and field.KEEP.present"
 
 [[control]]
-id = "Ona reached the meadow and changed two cells in each group"
+id = "Ona reached the plateau and changed two cells in each group"
 expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2 and field.RESTORE.placed and field.KEEP.placed"
 
 [[control]]
@@ -83,7 +83,7 @@ expect = "rollback(field.RESTORE, field.KEEP, again.RESTORE, again.KEEP)"
 
 [[fact]]
 id = "the drop stayed while disabled and then reached the right bag exactly once"
-expect = "field.PICKUP.blocked and field.PICKUP.stayed and field.PICKUP.prior == 0 and field.PICKUP.released and field.PICKUP.collected == 1 and field.PICKUP.gone and item_count(after, field.PICKUP.item) == item_count(bag, field.PICKUP.item) + 2"
+expect = "field.PICKUP.blocked and field.PICKUP.stayed and not field.PICKUP.premature and field.PICKUP.released and field.PICKUP.enabled and field.PICKUP.requests > 0 and field.PICKUP.collected == 1 and field.PICKUP.quantity == 2 and field.PICKUP.gone and item_count(after, field.PICKUP.item) == item_count(bag, field.PICKUP.item) + 2"
 
 [[fact]]
 id = "the near enemy reacted to the player's noise and ignored itself, the far enemy heard nothing"
@@ -114,8 +114,8 @@ id = "direct control reports either the attempt to fly or a reason for refusal o
 expect = 'field.CONTROL.alive and field.CONTROL.result != ""'
 
 [[fact]]
-id = "the dragon fought and landed a blow, stopped fighting on hold, then retargeted the bot after release"
-expect = "field.FIGHT.fought and field.FIGHT.damageHits > 0 and field.FIGHT.held and field.FIGHT.resumed and field.FIGHT.resumeTicks < 120"
+id = "the dragon fought and landed a blow, stopped fighting on hold, then resumed combat with the bot after release"
+expect = "field.FIGHT.fought and field.FIGHT.damageHits > 0 and field.FIGHT.held and field.FIGHT.resumed and field.FIGHT.resumeTicks < 120 and field.FIGHT.health > 0"
 
 [[fact]]
 id = "removing a dragon under orders clears its circle"
