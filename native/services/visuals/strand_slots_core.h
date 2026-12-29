@@ -1308,11 +1308,8 @@ public:
         for (auto& [entity, es] : entities_) {
             for (auto& [key, sr] : es.slots) {
                 if (game.faulted()) break;
-                if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                    game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                }
+                restore_suppressed(game, entity, key, sr);
                 if (game.faulted()) return;
-                sr.suppressed_views = 0;
             }
         }
         // Step 2: unbind every companion from its pose, then remove it; release held model refs.
@@ -1565,6 +1562,17 @@ private:
     }
 
     template <class Game>
+    void restore_suppressed(Game& game, uint32_t entity, SlotKey key, SlotRecord& sr) {
+        if (sr.suppressed_views && sr.orig_handle && game.instance_alive(sr.orig_handle)) {
+            bool restore = true;
+            if constexpr (requires { game.may_restore(session_, entity, key, sr.orig_handle); })
+                restore = game.may_restore(session_, entity, key, sr.orig_handle);
+            if (restore) game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
+        }
+        if (!game.faulted()) sr.suppressed_views = 0;
+    }
+
+    template <class Game>
     void restore_placed_if_needed(Game& game, const SlotInput& si, SlotRecord& sr) {
         if (si.key.kind == SlotKind::PlacedPart && sr.suppressed_views != 0 && sr.orig_handle != 0 &&
             sr.orig_handle == si.orig_handle && si.views_valid) {
@@ -1681,11 +1689,8 @@ private:
                     // If the original handle is still alive (e.g. entity temporarily culled/skipped, or a placed part
                     // whose cached visibility stayed true), restore our suppressed view bits before removing the
                     // companion so neither version is left invisible. Dead despawned handles fail instance_alive.
-                    if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                        game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                        if (game.faulted()) return;
-                    }
-                    sr.suppressed_views = 0;
+                    restore_suppressed(game, entity, key, sr);
+                    if (game.faulted()) return;
                     if (!detach_and_remove_slot(game, sr)) return;
                 }
                 entities_.erase(eit);

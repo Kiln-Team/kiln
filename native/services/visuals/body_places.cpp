@@ -1261,4 +1261,23 @@ bool layout_resolved() { return g_layout_done.load(std::memory_order_acquire); }
 
 bool has_last_models() { return g_layout_ok.load(std::memory_order_acquire) && g_lay.last_models != 0; }
 
+// Recovery only. The game can keep rewriting visibility after our equipment stage stops.
+// Without a current ECS copy the caller still checks the full renderer handle generation.
+bool may_restore_slot(uint64_t session, uint32_t entity, uint32_t slot, uint32_t handle) {
+    if (slot >= kSlots || !has_last_models()) return false;
+    if (!g_world || !g_world->entity_open || !g_world->ecs_snapshot) return true;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, session, entity, &ref) != KILN_OK) return true;
+    std::vector<uint8_t> eq(g_lay.equipment_end);
+    uint32_t n = 0, current = 0, hidden = 0;
+    if (g_world->ecs_snapshot(g_owner, &ref, ecs_hash("RenderEquipment"), eq.data(), g_lay.equipment_end, &n) != KILN_OK ||
+        n != eq.size()) return true;
+    const size_t pos = g_lay.handles + slot * sizeof current;
+    if (pos + sizeof current > n || g_lay.hide + sizeof hidden > n) return false;
+    std::memcpy(&current, eq.data() + pos, sizeof current);
+    std::memcpy(&hidden, eq.data() + g_lay.hide, sizeof hidden);
+    return current == handle && !(hidden & (1u << slot));
+}
+
 }  // namespace kpl

@@ -103,5 +103,6 @@ void wake_stage();
 bool stage_healthy();
 bool layout_resolved();
 bool has_last_models();
+bool may_restore_slot(uint64_t session, uint32_t entity, uint32_t slot, uint32_t handle);
 
 }  // namespace kpl

@@ -519,6 +519,10 @@ struct LiveEquipGame {
         return reinterpret_cast<uintptr_t>(raw) >= kMinUser;
     }
 
+    bool may_restore(uint64_t session, uint32_t entity, SlotKey key, uint32_t handle) const {
+        return key.kind != SlotKind::GameSlot || kpl::may_restore_slot(session, entity, key.id, handle);
+    }
+
     void place_instance(uint32_t h, const void* tf, bool teleport) {
         if (!renderer || !h || !tf) return;
         const Span one{&h, 1}, at{tf, 1};
