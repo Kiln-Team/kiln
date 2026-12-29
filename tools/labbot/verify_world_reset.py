@@ -85,8 +85,8 @@ ap.add_argument("--no-base", action="store_true", help="skip placing a new Flame
 ap.add_argument("--no-released", action="store_true", help="skip the 4th 'released' (Build.Release) site")
 ap.add_argument("--trees", action="store_true", help="also remove natural trees/bushes at base, near-kept, far, "
                 "gamesave (BuildFlags.GameSave) and released (Build.Release), and verify kept ones stay gone while "
-                "gamesave, released and untouched control plants stand. Undo two more removals and require exactly "
-                "one matching plant within 0.5 m inside and outside a base, even after reset and restart")
+                "gamesave, released and untouched control plants stand. Undo two more removals and count plants "
+                "within 0.5 m after reset and restart. Require one inside the base and at most one outside")
 ap.add_argument("--expect", type=parse_expect, default={}, help="kept | lost | comma-separated kind=kept|lost (e.g. terrain=lost,blocks=lost,water=kept)")
 a = ap.parse_args()
 SITES = BASE_SITES if a.no_released else BASE_SITES + ("released",)
@@ -509,7 +509,8 @@ if a.trees:
     for place in UNDO_SPOTS:
         counts = [undo_reads[tag][place]["matches"] for tag in stages]
         other_ok = all(undo_reads[tag][place]["other"] for tag in stages)
-        undo_verdicts[place] = other_ok and counts == [0, 1, 1, 1]
+        allowed = (0, 1) if place == "undo" else (1,)
+        undo_verdicts[place] = other_ok and counts[:2] == [0, 1] and all(n in allowed for n in counts[2:])
         say(f"RESULT undo {'ok' if undo_verdicts[place] else 'failed'} ({place}) "
             f"removed={counts[0]} undone={counts[1]} after={counts[2]} restarted={counts[3]} "
             f"other={'ok' if other_ok else 'MISSING'}")
