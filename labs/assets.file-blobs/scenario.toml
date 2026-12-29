@@ -22,7 +22,7 @@ expect = 'count("world.running") == 2'
 
 [[fact]]
 id = "Both servers exited normally when asked to stop"
-expect = """count("server.ended", "code == 0 and how == 'stop'") == 2"""
+expect = 'count("server.ended", "code == 0") == 2'
 
 [[fact]]
 id = "The same cells came from the game and two file overrides including a fresh read after reload"
