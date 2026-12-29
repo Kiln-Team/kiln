@@ -635,7 +635,8 @@ Try a lower `bendStiffnessTipScale` for more bend near the ends. Here `[90, 180]
   "friction": 0.2, "compressionLimit": 0.9, "wind": 0.8 }
 ```
 
-The same object works in a `boneSets` block's `swing` list, a body block's `chains`, or `assets/physics.json`.
+The same object works in a `boneSets` block's `swing` list, a body block's `chains`, or `assets/physics.json`. For long hair
+there is also Kiln's own solver, with presets: [strands.md](strands.md).
 
 ### Wind on a chain
 Since 0.2.0-dev.33.42 (mod API 0.2.82). Long hair, a tail or a ribbon hangs dead still while the character stands. A `wind` on its chain lets the game's breeze move it, the same
@@ -715,7 +716,8 @@ Sample: `mods/samples/ModelPhysics` (a banner from `assets/physics.json` and a t
 Since 0.2.0-dev.33.34, not yet seen in a real game. A mod gives the player's character bones of its own: a **bone set** hangs them below any of the
 player's 102, models are skinned to them as to any bone, and they swing by themselves, are moved by [clips](#clips-for-bones) and code, or both.
 The game goes on playing its own animations on the player's bones. The blocks, the code (`CharacterBones`) and the limits:
-[character-bones.md](character-bones.md).
+[character-bones.md](character-bones.md). Since 0.2.0-dev.33.44, Kiln's own solver can move long lines of them as hair, beards,
+tails and ribbons: [strands.md](strands.md).
 
 ### The set's file
 1. Write the player's skeleton from your game: `kiln skeleton player player.glb --body none`. A body written with it is the game's: it never goes
@@ -749,10 +751,12 @@ copy of the file. A set is of the mod that declares it: another mod's models can
 | The set | Where |
 |---|---|
 | Every bone of yours swings | Anywhere a look goes, the game's own slots too (armor, cosmetics, hair and beards, body parts) |
+| The set has [`strands`](strands.md) | The same: anywhere a look goes |
 | Some bone doesn't swing (for a clip or code to move) | A part in a place of your own (`bodyParts` with `"place"`). In the game's own slots the game poses the model itself, so Kiln refuses the look there and names the bone |
 
 ### What the cook writes
-`assets/cooked/<set>.kbones` (your bones, their rest and what swings), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
+`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md) also their numbers, and
+every model of the set is cooked twice, at rest and moving), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
 player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
 its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
 ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.

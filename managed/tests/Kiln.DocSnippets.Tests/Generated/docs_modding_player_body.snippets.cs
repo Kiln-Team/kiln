@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_player_body_1
     {
         public async Task Run()
         {
-#line 48 "docs/kiln/modding/player-body.md"
+#line 49 "docs/kiln/modding/player-body.md"
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:fin");             // worn from now on, saved with the character
 foreach (var (place, part) in BodyPlaces.Of(player.Entity))
     Log.Info($"{place.DisplayName}: {part.DisplayName}");
@@ -42,7 +42,7 @@ namespace DocSnippets.docs_modding_player_body_2
     {
         public async Task Run()
         {
-#line 99 "docs/kiln/modding/player-body.md"
+#line 100 "docs/kiln/modding/player-body.md"
 var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
 var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
 var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own
