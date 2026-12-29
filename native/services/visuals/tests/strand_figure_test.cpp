@@ -377,7 +377,7 @@ struct FakeScene {
         return pack(idx, inst.generation);
     }
 
-    void unlink_from_live_pose(uint32_t h, FakeInstance& inst) {
+    void unlink_from_live_pose(FakeInstance& inst) {
         if (!inst.pose) return;
         FakePose* oldp = live_pose(inst.pose);
         if (!oldp) return;  // stale pose does not clear prev/next (LOOK.md 0x114390)
@@ -403,7 +403,7 @@ struct FakeScene {
         ++inst_binds;
         FakeInstance* inst = live_inst(h);
         if (!inst || inst->pose == dst_pose) return;
-        if (inst->pose) unlink_from_live_pose(h, *inst);
+        if (inst->pose) unlink_from_live_pose(*inst);
         if (!dst_pose) {
             inst->pose = 0;
             inst->prev = inst->next = 0;
@@ -431,7 +431,7 @@ struct FakeScene {
         ++inst_removes;
         FakeInstance* inst = live_inst(h);
         if (!inst) return;
-        if (inst->pose) unlink_from_live_pose(h, *inst);
+        if (inst->pose) unlink_from_live_pose(*inst);
         if (mgr) --mgr->get(inst->model).refs;
         inst->alive = false;
         inst->generation = static_cast<uint32_t>((inst->generation + 1u) & 0x7fffu);
@@ -1265,7 +1265,7 @@ void test_two_previews_same_handles_and_identical_outfits() {
     CHECK(mgr.companion_handle(creator.preview_id(), {kss::SlotKind::GameSlot, kHairSlot}) == cr_comp);
 
     // Identical outfit in creator slot 3 (same preview, same models, different slot): resets solver state cleanly!
-    const uint64_t cr_releases_before = creator.scene.pose_releases;
+    const int cr_releases_before = creator.scene.pose_releases;
     cr_opt.subject = {ksf::SubjectMode::Creator, 3, 1, 11, 51};
     t += dt;
     creator.update(mgr, game, routes.get(), cr_opt, t, dt);

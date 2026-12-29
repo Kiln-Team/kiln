@@ -26,6 +26,9 @@
 
 namespace ksf {
 
+// Synthetic entity id used inside each per-preview kss::Runtime (matches kpl::kPreviewCharacter).
+inline constexpr uint32_t kFigureEntity = 1;
+
 // Which figure the preview shows (matches KilnCharEditorState.mode and active creator slot).
 enum class SubjectMode : uint8_t {
     None = 0,     // KILN_CHAR_EDITOR_MODE_NONE (inventory / tinting: local player's own equipment)
@@ -298,7 +301,7 @@ public:
         const TimeDecision td = e.clock.peek(in.now_ns, in.elapsed_ns);
 
         kss::EntityInput ei{};
-        ei.entity = kpl::kPreviewCharacter;
+        ei.entity = kFigureEntity;
         ei.base_pose = effective_base_pose;
         ei.blend_mask = in.blend_mask;
         ei.transform = figure_transform(in.turn_rad);
@@ -362,17 +365,17 @@ public:
     // Inspection helpers for tests.
     kss::SlotState slot_state(uintptr_t preview, kss::SlotKey key) const {
         const auto it = entries_.find(preview);
-        return it == entries_.end() ? kss::SlotState::Rest : it->second.runtime.slot_state(kpl::kPreviewCharacter, key);
+        return it == entries_.end() ? kss::SlotState::Rest : it->second.runtime.slot_state(kFigureEntity, key);
     }
 
     uint32_t companion_handle(uintptr_t preview, kss::SlotKey key) const {
         const auto it = entries_.find(preview);
-        return it == entries_.end() ? 0u : it->second.runtime.companion_handle(kpl::kPreviewCharacter, key);
+        return it == entries_.end() ? 0u : it->second.runtime.companion_handle(kFigureEntity, key);
     }
 
     uint32_t pose_handle(uintptr_t preview, uint32_t set_number) const {
         const auto it = entries_.find(preview);
-        return it == entries_.end() ? 0u : it->second.runtime.pose_handle(kpl::kPreviewCharacter, set_number);
+        return it == entries_.end() ? 0u : it->second.runtime.pose_handle(kFigureEntity, set_number);
     }
 
     uint32_t pose_dep_count(uintptr_t preview, uint32_t pose) const {
