@@ -181,11 +181,8 @@ internal static class BoneCooked
 
         var bones = new List<string>(own);
         var parents = new ushort[own];
-        var kbnRest = new List<CookedPoseJoint>(own);
         var swinging = new HashSet<string>(StringComparer.Ordinal);
         var namesEnd = namesStart;
-        var table = BoneStrands.Table;
-        var maxPose = (float)table.MaxPoseCoord;
         for (var i = 0; i < own; i++)
         {
             var rowAt = SetHeader + i * SetBone;
@@ -194,15 +191,6 @@ internal static class BoneCooked
             if (parent >= BodyBoneNames.Joints + i) throw new InvalidDataException("a bone's parent does not come before it");
             if ((boneFlags & ~1) != 0) throw new InvalidDataException("unknown bone flags");
             parents[i] = parent;
-            var posePos = rowAt + 4;
-            var rx = TakeF32(b, ref posePos);
-            var ry = TakeF32(b, ref posePos);
-            var rz = TakeF32(b, ref posePos);
-            var rw = TakeF32(b, ref posePos);
-            var px = TakeF32(b, ref posePos);
-            var py = TakeF32(b, ref posePos);
-            var pz = TakeF32(b, ref posePos);
-            kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
             // kiln-game-value: not a game value: KBN1 bone record's final 4 bytes hold name_offset
             var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(rowAt + SetBone - 4));
             var end = at >= namesStart && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
@@ -220,6 +208,22 @@ internal static class BoneCooked
         // Optional KST1 strand block starts immediately at namesEnd.
         if ((setFlags & 1) != 0 || swinging.Count > 0)
             throw new InvalidDataException("a bone set cannot use both swing and strands");
+
+        var table = BoneStrands.Table;
+        var maxPose = (float)table.MaxPoseCoord;
+        var kbnRest = new List<CookedPoseJoint>(own);
+        for (var i = 0; i < own; i++)
+        {
+            var posePos = SetHeader + i * SetBone + 4;
+            var rx = TakeF32(b, ref posePos);
+            var ry = TakeF32(b, ref posePos);
+            var rz = TakeF32(b, ref posePos);
+            var rw = TakeF32(b, ref posePos);
+            var px = TakeF32(b, ref posePos);
+            var py = TakeF32(b, ref posePos);
+            var pz = TakeF32(b, ref posePos);
+            kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
+        }
 
         var pos = namesEnd;
         if (b.Length - pos < ExtHeader) throw new InvalidDataException("KST1 strand block header is truncated");

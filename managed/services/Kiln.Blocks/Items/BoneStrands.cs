@@ -830,12 +830,12 @@ internal static class BoneStrands
     // ---- KBN1 + KST1 binary writer (matches tools/modelcook/cook/boneset.py + strands.py byte-for-byte) ----
 
     internal sealed record Kst1BodyInput(
-        IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)>? Rest,
+        IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)>? Rest,
         IReadOnlyList<(ushort Root, ushort Tip, uint ColliderMask, ushort BodyShapes, byte SupportKind, byte SupportIndex, (float X, float Y, float Z) OutwardGame, float[] Settings)> Strands,
         IReadOnlyList<(ushort JointA, ushort JointB, (float X, float Y, float Z) AGame, (float X, float Y, float Z) BGame, float Radius)> Colliders);
 
     internal static byte[] EncodeKst1(
-        IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> bindPose,
+        IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> bindPose,
         IReadOnlyList<Kst1BodyInput> bodies,
         IReadOnlyList<(Guid Source, Guid Companion)> routes)
     {
@@ -847,7 +847,7 @@ internal static class BoneStrands
             .OrderBy(r => r.Src, ByteArrayComparer.Instance)
             .ToArray();
 
-        static void WritePose(Stream dst, IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> pose)
+        static void WritePose(Stream dst, IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> pose)
         {
             foreach (var (pos, rot) in pose)
             {
@@ -932,12 +932,12 @@ internal static class BoneStrands
     internal static byte[] EncodeKbones(
         Guid skeleton,
         uint number,
-        IReadOnlyList<(string Name, ushort Parent, (float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> bones,
+        IReadOnlyList<(string Name, ushort Parent, (double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> bones,
         IReadOnlyList<StrandBlock> strands,
         IReadOnlyList<(Guid Source, Guid Companion)> routes,
         IReadOnlyList<(byte Kind, byte Index)>? supports = null,
-        IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)>? bindPose = null,
-        (IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> RestPose,
+        IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)>? bindPose = null,
+        (IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> RestPose,
             IReadOnlyList<StrandBlock> Strands,
             IReadOnlyList<(byte Kind, byte Index)>? Supports)? female = null)
     {
@@ -959,13 +959,13 @@ internal static class BoneStrands
             var b = bones[i];
             WriteU16(ms, b.Parent);
             WriteU16(ms, 0);
-            WriteF32(ms, b.Rot.X);
-            WriteF32(ms, b.Rot.Y);
-            WriteF32(ms, b.Rot.Z);
-            WriteF32(ms, b.Rot.W);
-            WriteF32(ms, b.Pos.X);
-            WriteF32(ms, b.Pos.Y);
-            WriteF32(ms, b.Pos.Z);
+            WriteF32(ms, (float)Canon(b.Rot.X));
+            WriteF32(ms, (float)Canon(b.Rot.Y));
+            WriteF32(ms, (float)Canon(b.Rot.Z));
+            WriteF32(ms, (float)Canon(b.Rot.W));
+            WriteF32(ms, (float)Canon(b.Pos.X));
+            WriteF32(ms, (float)Canon(b.Pos.Y));
+            WriteF32(ms, (float)Canon(b.Pos.Z));
             WriteF32(ms, 1f);
             WriteF32(ms, 1f);
             WriteF32(ms, 1f);
@@ -986,7 +986,7 @@ internal static class BoneStrands
             }
 
             Kst1BodyInput BuildBody(
-                IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> pose,
+                IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> pose,
                 IReadOnlyList<StrandBlock> bodyStrands,
                 IReadOnlyList<(byte Kind, byte Index)>? bodySupports)
             {
@@ -1005,7 +1005,7 @@ internal static class BoneStrands
                     for (var cur = tj; cur != rj; cur = bones[cur - BodyBoneNames.Joints].Parent)
                     {
                         var p = pose[cur - BodyBoneNames.Joints].Pos;
-                        length += Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z);
+                        length += Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
                     }
                     var baked = BakeSettings(res, i, length);
 
