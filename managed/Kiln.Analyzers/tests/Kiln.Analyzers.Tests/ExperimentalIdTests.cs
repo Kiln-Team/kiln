@@ -55,7 +55,7 @@ public sealed class ExperimentalIdTests
         var comp = CSharpCompilation.Create("TestMod",
             [CSharpSyntaxTree.ParseText("global using System; global using System.Threading.Tasks; global using Kiln;", parse),
              CSharpSyntaxTree.ParseText(source, parse, "Mod.cs")],
-            Harness.References, options);
+            Harness.References.Add(MetadataReference.CreateFromFile(typeof(EditorTabPlace).Assembly.Location)), options);
         return comp.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToList();
     }
 
