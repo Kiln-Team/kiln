@@ -3219,7 +3219,7 @@ void store_blob_report(const char* setting) {
         }
     }
     const bool ordinary = solid || unknown || wine;
-    LOGI("assets: blobs (%s): %zu mod files (%.1f MB), %zu in memory (%.1f MB), %zu in Kiln's content file (%.1f MB), %s%s%s",
+    LOGI("assets: blobs (%s): mod files %zu (%.1f MB), in memory %zu (%.1f MB), in Kiln's content file %zu (%.1f MB), %s%s%s",
          setting, kept.size(), files / 1e6, copies.size(), memory / 1e6, extents.size(), published / 1e6,
          rotating ? "1 sorted worker (hard disk)" : ordinary ? "" : "0 workers (no mod file reads)",
          rotating && ordinary ? " and " : "",
