@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.64",
+      "version": "0.1.66",
       "since": "0.1.0",
       "history": [
         {
@@ -9149,6 +9149,12 @@
         },
         {
           "version": "0.1.64"
+        },
+        {
+          "version": "0.1.65"
+        },
+        {
+          "version": "0.1.66"
         }
       ],
       "fields": {
@@ -26108,7 +26114,9 @@
             "override"
           ],
           "taps": [
-            "iconDraw"
+            "iconDraw",
+            "iconSize",
+            "heading"
           ],
           "thread": "clientMain",
           "params": [
@@ -26127,6 +26135,24 @@
                 "imageIdPtr:opaquePtr@rax",
                 "frame:opaquePtr@rbp",
                 "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "iconSize",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frame:opaquePtr@rbp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "heading",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "text:opaquePtr@rcx"
               ],
               "writes": []
             }
@@ -27701,6 +27727,92 @@
             "second:entityId@stack1"
           ],
           "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.scrollNavigation": {
+          "id": 1344,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ScrollNavigation",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "layout:opaquePtr@rcx",
+            "params:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.registerNavigationNode": {
+          "id": 1345,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/RegisterNavigationNode",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiApp:opaquePtr@rcx",
+            "node:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.frameFocused": {
+          "id": 1346,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameFocused",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "includeChildren:u8@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.frameAction": {
+          "id": 1347,
+          "since": "0.1.66",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameAction",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "action:u8@rdx",
+            "consume:u8@r8",
+            "repeat:u8@r9"
+          ],
+          "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

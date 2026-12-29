@@ -90,6 +90,30 @@ struct FakeUi final : UiOps {
     int scroll_begins = 0;
     int scroll_ends = 0;
 
+    // Emulate only the game's side of the contract. The test chooses the focused node, and
+    // end_scroll follows it in a viewport with room for three targets. No focus index in Core.
+    bool pad = false;
+    size_t focus = 0, first_visible = 0;
+    int action = -1;
+    std::vector<uintptr_t> registered;
+    std::vector<uint8_t> requested;
+    bool gamepad_active() const override { return pad && scroll_open; }
+    float register_node(uintptr_t h) override {
+        assert(gamepad_active() && open_frames.back() == h);
+        registered.push_back(h);
+        return registered.size() == focus + 1 ? focus_strength(300000000) : 0;
+    }
+    bool take_action(uintptr_t h, uint8_t key) override {
+        assert(open_frames.back() == h);
+        if (focus < registered.size()) assert(registered[focus] == h);
+        else assert(open_frames.size() == 1 && key == 0);
+        requested.push_back(key);
+        if (key != action) return false;
+        action = -1;
+        return true;
+    }
+    std::string next_text() override { return "Weiter"; }
+
     KilnOwner scroll_owner = 0;
     uint64_t scroll_tab = 0;
     uintptr_t begin_scroll(KilnOwner owner, uint64_t tab) override {
@@ -103,6 +127,10 @@ struct FakeUi final : UiOps {
     }
     void end_scroll(uintptr_t handle) override {
         assert(handle == 1u && scroll_open && open_frames.empty());
+        if (gamepad_active() && focus < registered.size()) {
+            if (focus < first_visible) first_visible = focus;
+            if (focus >= first_visible + 3) first_visible = focus - 2;
+        }
         scroll_open = false;
         ++scroll_ends;
     }
@@ -220,7 +248,7 @@ void test_tab_bar_and_overflow_paging() {
     // No mod tabs -> build_tab_bar returns false (vanilla untouched).
     std::vector<TabBarEntryRaw> out;
     std::vector<std::string> labels;
-    assert(!core.build_tab_bar(KILN_CHAR_EDITOR_MODE_CREATOR, vanilla, 10, &out, &labels));
+    assert(!Core::build_tab_bar(core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR), vanilla, 10, &out, &labels));
 
     // Register 8 tabs (more than 6 inline slots): first 5 go to 10..14, slot 15 is overflow pager holding 5..7.
     for (int i = 0; i < 8; ++i) {
@@ -236,7 +264,7 @@ void test_tab_bar_and_overflow_paging() {
         assert(core.set_tab(101, &t) == KILN_OK);
     }
 
-    assert(core.build_tab_bar(KILN_CHAR_EDITOR_MODE_CREATOR, vanilla, 10, &out, &labels));
+    assert(Core::build_tab_bar(core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR), vanilla, 10, &out, &labels));
     assert(out.size() == 16);  // 10 vanilla + 6 mod slots (never overflows 16)
     assert(out[10].tab_index == 10 && out[10].icon[0] == 0xa0);
     assert(out[14].tab_index == 14 && out[14].icon[0] == 0xa4);
@@ -260,6 +288,78 @@ void test_tab_bar_and_overflow_paging() {
     for (const auto& txt : ui2.texts)
         if (txt == "Tab6") saw_tab6 = true;
     assert(saw_tab6);
+
+    // A removed last tab must not leave the pager icon or camera pointing one past the shorter list.
+    FakeUi last;
+    last.click_on_test_num = {3};
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, last));
+    assert(core.remove_tab(101, 8) == KILN_OK);
+    assert(core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR).back().tab_id == 6);
+    FakeUi shorter;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, shorter) && shorter.scroll_tab == 6);
+}
+
+void test_bar_width_and_indices() {
+    struct Window { int w, h; };
+    constexpr Window windows[] = {{1920, 1080}, {1920, 1200}, {2520, 1080}, {3840, 1080}, {1440, 1080}, {3440, 1369}};
+    TabBarEntryRaw vanilla[10]{};
+    for (uint8_t i = 0; i < 10; ++i) vanilla[i].tab_index = i;
+    Core core;
+    const std::string word(240, 'W');
+    for (unsigned mods = 0; mods <= 8; ++mods) {
+        if (mods) {
+            KilnCharEditorTab t{};
+            t.size = sizeof(t);
+            t.tab_id = mods;
+            t.title = ks(word.c_str());
+            assert(core.set_tab(7, &t) == KILN_OK);
+        }
+        for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+            const bool creator = mode == KILN_CHAR_EDITOR_MODE_CREATOR;
+            const size_t base = creator ? 10 : 9;
+            const auto slots = core.compute_slots(mode);
+            std::vector<TabBarEntryRaw> out;
+            std::vector<std::string> labels;
+            assert(Core::build_tab_bar(slots, vanilla, base, &out, &labels) == (mods != 0));
+            const TabBarLayout layout{base, mods ? out.size() : base};
+            assert(layout.count == base + (mods > 6 ? 6 : mods));
+            if (mods) {
+                assert(std::memcmp(out.data(), vanilla, base * sizeof(*vanilla)) == 0);
+                assert(slots.back().is_overflow_pager == (mods > 6));
+                for (size_t i = 0; i < layout.count; ++i) {
+                    assert(out[i].tab_index == i);
+                    const auto page = layout.page_index(i);
+                    assert(page == (i < base ? i : slots[i - base].slot_index));
+                    assert(layout.button_index(page) == i);
+                }
+                assert(labels.back() == (mods > 6 ? "More" : word));
+            } else {
+                assert(out.empty() && labels.empty() && layout.icon_side() == 50);
+            }
+            const float panel = creator ? 770 : 900;
+            const float stock = static_cast<float>(60 * base - 10);
+            assert(layout.icon_side() >= 26 && layout.icon_side() <= 50);
+            for (auto window : windows) {
+                for (float scale : {0.75f, 1.0f, 1.25f, 1.5f}) {
+                    const float px = scale * window.h / 1080.0f;
+                    // Leave ALL the stock remainder to the outer padding, button hints and their gaps.
+                    const float left = window.w - panel * px;
+                    const float right = left + stock * px;
+                    const float used = layout.count * layout.icon_side() + (layout.count - 1) * 10.0f;
+                    assert(left + used * px <= right + 0.001f);
+                }
+            }
+        }
+    }
+    core.use_pager_only();
+    const auto slots = core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER);
+    assert(slots.size() == 1 && slots[0].title == "More" && slots[0].slot_index == 10);
+    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_BARBER, 11) == kVanillaTabBody);
+    FakeUi pager;
+    pager.click_on_test_num = {8};
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, pager));
+    assert(pager.unfitted_texts.empty() && pager.fitted_texts.size() == 8);
+    assert(core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER)[0].tab_id == 8);
 }
 
 void test_all_row_widgets_and_actions() {
@@ -296,9 +396,10 @@ void test_all_row_widgets_and_actions() {
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, ui));
     assert(ui.open_frames.empty());
     assert(ui.images_drawn.size() == 1 && ui.images_drawn[0] == 777u);
-    assert(ui.fitted_texts.front().text == "Skin" && ui.fitted_texts.front().align == 0x0201u);
-    assert(ui.fitted_texts.front().abgr == 0xffd5cdc0u && !ui.bold[0] && !ui.bold[1]);
-    assert(ui.fitted_texts[1].text == "Presets" && !ui.fitted_texts[1].small_text);
+    assert(ui.unfitted_texts.empty() && ui.fitted_texts.front().text == "Header");
+    assert(ui.fitted_texts[1].text == "Skin" && ui.fitted_texts[1].align == 0x0201u);
+    assert(ui.fitted_texts[1].abgr == 0xffd5cdc0u && !ui.bold[0] && !ui.bold[1]);
+    assert(ui.fitted_texts[2].text == "Presets" && !ui.fitted_texts[2].small_text);
 
     KilnCharEditorEvent evs[16]{};
     uint32_t n = 0;
@@ -309,6 +410,148 @@ void test_all_row_widgets_and_actions() {
     assert(evs[2].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[2].row_id == 13 && std::fabs(evs[2].slider_value - 6.0f) < 1e-4f);
     assert(evs[3].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[3].row_id == 14 && evs[3].toggle_value == 0u);
     assert(evs[4].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[4].row_id == 15);
+}
+
+void test_controller_rows() {
+    assert(std::fabs(focus_strength(0) - 1.4f) < 1e-5f);
+    assert(std::fabs(focus_strength(300000000) - 2.0f) < 1e-5f);
+    assert(std::fabs(focus_strength(900000000) - 0.8f) < 1e-5f);
+    assert(focus_strength(1200000000) == focus_strength(0));
+
+    Core core;
+    KilnCharEditorItem items[4]{};
+    for (auto& item : items) item = {sizeof(item), 0x00ff00ffu, 0, ks("Item")};
+    KilnCharEditorRow rows[12]{};
+    for (uint32_t i = 0; i < 12; ++i) {
+        rows[i].size = sizeof(rows[i]);
+        rows[i].row_id = i + 1;
+        rows[i].label = ks("Row");
+    }
+    const auto list = [&](int i, uint32_t kind, uint32_t count) {
+        rows[i].kind = kind;
+        rows[i].columns = 3;
+        rows[i].items = items;
+        rows[i].item_count = count;
+    };
+    rows[0].kind = KILN_CHAR_EDITOR_ROW_LABEL;
+    list(1, KILN_CHAR_EDITOR_ROW_TILES, 4);       // a second row with one real cell
+    list(2, KILN_CHAR_EDITOR_ROW_SWATCHES, 2);    // a placeholder in the third column
+    list(3, KILN_CHAR_EDITOR_ROW_TILES, 3);
+    rows[3].flags = KILN_CHAR_EDITOR_ROW_DISABLED;
+    list(4, KILN_CHAR_EDITOR_ROW_TILES, 2);
+    rows[4].flags = KILN_CHAR_EDITOR_ROW_TEXT_TABS;
+    rows[5].kind = KILN_CHAR_EDITOR_ROW_TOGGLE;
+    list(6, KILN_CHAR_EDITOR_ROW_CHOICE, 1);
+    list(7, KILN_CHAR_EDITOR_ROW_CHOICE, 3);
+    rows[8].kind = KILN_CHAR_EDITOR_ROW_SLIDER;
+    rows[8].max_value = 10;
+    rows[8].value = 5;
+    rows[8].step = 0.5f;
+    rows[9].kind = KILN_CHAR_EDITOR_ROW_SLIDER;   // constant
+    rows[10].kind = KILN_CHAR_EDITOR_ROW_BUTTON;
+    rows[10].flags = KILN_CHAR_EDITOR_ROW_DISABLED;
+    rows[11].kind = KILN_CHAR_EDITOR_ROW_BUTTON;
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 1;
+    tab.rows = rows;
+    tab.row_count = 12;
+    assert(core.set_tab(7, &tab) == KILN_OK);
+
+    const auto render = [&](size_t focus, int action, uint64_t expected_row) {
+        FakeUi ui;
+        ui.pad = true;
+        ui.focus = focus;
+        ui.action = action;
+        ui.enable_art();
+        ui.bounds.w = 560;
+        ui.pointer_available = true;
+        ui.press = 1;
+        ui.click_on_test_num.insert(1);
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, ui));
+        assert(ui.open_frames.empty() && ui.scroll_ends == 1 && ui.registered.size() == 13);
+        assert(!ui.track_tests && !ui.click_calls && ui.texts.back() == "Weiter");
+        assert(ui.first_visible == (focus > 2 ? focus - 2 : 0));
+        int pulses = 0;
+        for (const auto& slice : ui.slices)
+            if (slice.texture == 2 && slice.tint.abgr == ui.skin.gold.abgr && slice.tint.intensity == 2.0f) ++pulses;
+        assert(pulses == 1);
+        if (focus == 12) {
+            assert(ui.requested.empty() && ui.action == action);  // the page handles Next / Back
+        } else if ((focus == 9 || focus == 10) && action != 0) {
+            assert((ui.requested == std::vector<uint8_t>{0, 6, 7}));
+        } else {
+            assert((ui.requested == std::vector<uint8_t>{0}));
+        }
+        KilnCharEditorEvent ev[2]{};
+        uint32_t count = 0;
+        assert(core.poll_events(ev, 2, &count) == KILN_OK);
+        if (expected_row) {
+            assert(ui.action == -1 && count == 1 && ev[0].row_id == expected_row);
+            assert(ev[0].owner == 7 && ev[0].tab_id == tab.tab_id && ev[0].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION);
+        } else {
+            assert(count == 0 && ui.action == action);
+        }
+        return ev[0];
+    };
+    for (int i = 0; i < 4; ++i) assert(render(i, 0, 2).item_index == i);
+    for (int i = 0; i < 2; ++i) assert(render(4 + i, 0, 3).item_index == i);
+    render(5, 7, 0);  // spatial navigation, no action
+    assert(render(6, 0, 5).item_index == 0);
+    assert(render(7, 0, 5).item_index == 1);
+    assert(render(8, 0, 6).toggle_value == 1);
+    assert(render(9, 6, 8).item_index == 2);
+    assert(render(9, 7, 8).item_index == 0);
+    assert(render(9, 0, 8).item_index == 1);
+    assert(render(10, 6, 9).slider_value == 4.5f);
+    assert(render(10, 7, 9).slider_value == 5.0f);
+    assert(render(10, 0, 9).slider_value == 5.5f);
+    render(11, 0, 12);
+    render(11, 1, 0);  // never steal Back
+    render(12, 0, 0);
+
+    FakeUi entering;
+    entering.pad = true;
+    entering.focus = 99;  // the game has not assigned initial focus yet
+    entering.action = 0;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, entering));
+    assert(entering.action == -1 && entering.requested.size() == 1);
+
+    // Register offscreen rows even before the first layout has supplied a rectangle.
+    FakeUi offscreen;
+    offscreen.pad = true;
+    offscreen.rect_ready = false;
+    offscreen.focus = 11;
+    offscreen.action = 0;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, offscreen));
+    assert(offscreen.registered.size() == 13 && offscreen.first_visible == 9 && offscreen.action == -1);
+    FakeUi missing;
+    missing.pad = true;
+    missing.scroll_enabled = false;
+    missing.click_on_test_num.insert(1);
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, missing));
+    assert(missing.registered.empty() && missing.click_calls && missing.texts.back() != "Weiter");
+    KilnCharEditorEvent events[3]{};
+    uint32_t count = 0;
+    assert(core.poll_events(events, 3, &count) == KILN_OK && count == 2);
+    assert(events[0].row_id == 12 && events[1].row_id == 2);
+
+    // More has its own short final line. Picking a pill changes the page without a row event.
+    tab.row_count = 0;
+    for (uint64_t id = 2; id <= 10; ++id) {
+        tab.tab_id = id;
+        tab.order = static_cast<int32_t>(id);
+        assert(core.set_tab(7, &tab) == KILN_OK);
+    }
+    FakeUi more;
+    more.pad = true;
+    more.focus = 4;
+    more.action = 0;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, more));
+    assert(more.registered.size() == 6 && more.first_visible == 2 && more.action == -1);
+    assert(core.poll_events(events, 3, &count) == KILN_OK && count == 0);
+    FakeUi switched;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, switched) && switched.scroll_tab == 10);
 }
 
 void test_tile_art_and_fallbacks() {
@@ -954,9 +1197,9 @@ void test_grid_columns_strip_title_scroll_and_height() {
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
     assert(ui.open_frames.empty() && !ui.scroll_open && ui.scroll_begins == 1 && ui.scroll_ends == 1);
 
-    // Duplicate gold tab title ("Figure") is not repeated inside the tab body (only the standalone "Section" label is unfitted).
+    // Duplicate gold tab title ("Figure") is not repeated inside the tab body.
     for (const auto& t : ui.texts) assert(t != "Figure");
-    assert(ui.unfitted_texts.size() == 1 && ui.unfitted_texts[0] == "Section");
+    assert(ui.unfitted_texts.empty() && ui.fitted_texts[0].text == "Section" && ui.fitted_texts[0].align == 0x0101u);
 
     // Partial grids pad to exact column count; full/multi-row grids do not add extra cells; placeholders are not clickable.
     assert(ui.grids.size() == 5);
@@ -968,11 +1211,11 @@ void test_grid_columns_strip_title_scroll_and_height() {
     assert(ui.click_calls == 2 + 2 + 5 + 1 + 1);
 
     // All tile captions use draw_text_fitted (mode 3, pref_w = 0, clipped).
-    assert(ui.fitted_texts.size() == 4);
-    assert(ui.fitted_texts[0].text == "A" && ui.fitted_texts[0].align == 0x0202u);
-    assert(ui.fitted_texts[1].text == "Very long portrait name that must not widen" && ui.fitted_texts[1].align == 0x0202u);
-    assert(ui.fitted_texts[2].text == "Tiny" && ui.fitted_texts[2].align == 0x0202u);
-    assert(ui.fitted_texts[3].text == "Tall" && ui.fitted_texts[3].align == 0x0202u);
+    assert(ui.fitted_texts.size() == 5);
+    assert(ui.fitted_texts[1].text == "A" && ui.fitted_texts[1].align == 0x0202u);
+    assert(ui.fitted_texts[2].text == "Very long portrait name that must not widen" && ui.fitted_texts[2].align == 0x0202u);
+    assert(ui.fitted_texts[3].text == "Tiny" && ui.fitted_texts[3].align == 0x0202u);
+    assert(ui.fitted_texts[4].text == "Tall" && ui.fitted_texts[4].align == 0x0202u);
 
     // Bottom label strips: drawn ONLY on pictured tiles that have a non-empty label (partial_tiles[0] at 30u, short_tiles[0]
     // clamped to inner_h = 28.8 - 4 = 24.8u; multi_tiles have pictures but empty labels so no strips!).
@@ -999,7 +1242,7 @@ void test_grid_columns_strip_title_scroll_and_height() {
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, uploading));
     assert(uploading.open_frames.empty() && uploading.bottom_strip_heights.empty() && uploading.images_drawn.empty());
     for (uint32_t c : uploading.fills) assert(c != kColorLabelStripBg);
-    assert(uploading.fitted_texts.size() == 4 && uploading.fitted_texts[0].text == "A");
+    assert(uploading.fitted_texts.size() == 5 && uploading.fitted_texts[1].text == "A");
 
     // 3. Scroll fallback & unwind: when scroll is unavailable, tabs still render; if root vstack fails, scroll still closes.
     FakeUi no_scroll;
@@ -1175,8 +1418,10 @@ void test_concurrent_stress() {
 int main() {
     test_color_and_slider_math();
     test_tab_bar_and_overflow_paging();
+    test_bar_width_and_indices();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
+    test_controller_rows();
     test_tile_art_and_fallbacks();
     test_switch_panel();
     test_action_panel();

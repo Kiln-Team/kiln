@@ -29,6 +29,29 @@ inline constexpr uint32_t kMaxInlineTabs = 16u;
 inline constexpr uint32_t kMaxDirectModTabs = KILN_CHAR_EDITOR_MAX_MOD_TABS;  // 6 (slots 10..15)
 inline constexpr uint32_t kTabBarEntryStride = 0x30u;                         // 48 B: +0 u8 idx, +4 UiTexture(16), +0x18 GameText(24)
 inline constexpr uint32_t kMaxTabBarEntries = 16u;                            // 10 vanilla + up to 6 mod slots
+// The barber omits Name from the icon strip, but the page reserves record 9 in both modes.
+// The game indexes the heading by button position. Keep the dense bar indices local to its draw.
+struct TabBarLayout {
+    size_t vanilla;
+    size_t count;
+
+    constexpr uint64_t page_index(uint64_t button) const noexcept {
+        return button < vanilla ? button : kVanillaTabCount + (button - vanilla);
+    }
+    constexpr uint64_t button_index(uint64_t page) const noexcept {
+        return page < kVanillaTabCount ? page : vanilla + (page - kVanillaTabCount);
+    }
+    constexpr float icon_side() const noexcept {
+        constexpr size_t side = 50;  // kiln-game-value: sigdb ui/CustomizationTabBarSizeTap
+        constexpr size_t gap = 10;   // kiln-game-value: sigdb ui/CustomizationTabBar (xmm9, test_bar_layout)
+        if (vanilla < kVanillaTabCount - 1 || vanilla > kVanillaTabCount || count <= vanilla || count > kMaxTabBarEntries)
+            return side;
+        // Keep exactly the stock strip budget, independent of the two binding hints, padding and UI scale.
+        // Round down so even rounding each square separately cannot widen the strip.
+        return static_cast<float>(vanilla * (side + gap) / count - gap);
+    }
+};
+
 inline constexpr uint64_t kBarberGoneFrames = 3u;
 inline constexpr uint64_t kCreatorGoneFrames = 60u;
 inline constexpr size_t kMaxEvents = 256u;
@@ -214,12 +237,28 @@ struct EditorArt {
     UiTint dark{}, lit{}, pattern_colour{};
 };
 
+// The game owns focus, directional navigation and scrolling. Adjust rows also read horizontal
+// actions themselves. Next is a navigation stop only, leaving the press to CustomizationPage.
+enum class PadRole { Pick, Adjust, Next };
+struct PadInput {
+    float glow = 0;  // zero when unfocused
+    bool accept = false;
+    int direction = 0;
+};
+float focus_strength(uint64_t time_ns);
+
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
 struct UiOps {
     virtual ~UiOps() = default;
     // Optional scrolling wrapper around the tab body (returns 0 if unavailable; paired with end_scroll).
     virtual uintptr_t begin_scroll(KilnOwner, uint64_t) { return 0; }
     virtual void end_scroll(uintptr_t handle) { (void)handle; }
+    virtual bool gamepad_active() const { return false; }
+    virtual float register_node(uintptr_t) { return 0; }  // returns current player's focus glow, or zero
+    virtual bool take_action(uintptr_t, uint8_t) { return false; }
+    PadInput navigate(uintptr_t h, PadRole role);
+    void finish_navigation(uintptr_t root);
+    virtual std::string next_text() { return "Next"; }
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;
     virtual uintptr_t begin_grid(uint32_t cols, float spacing_x, float spacing_y) = 0;
@@ -256,6 +295,9 @@ struct UiOps {
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;
+
+private:
+    bool had_focus_ = false;
 };
 
 // Resolves a mod preset tile's picture into *image_id; leaves *image_id unchanged (so the game's base preset picture
@@ -410,13 +452,13 @@ public:
     void push_pick(uint32_t kind, uint64_t key, uint64_t pick);
 
     // ---- Native UI tab & rendering helpers (UI thread) ----
+    // A client without the optional bar layout hooks still offers every mod through one More entry.
+    void use_pager_only();
     // Computes active mod tab slots for `mode` (0..6 slots -> indices 10..15).
     std::vector<SlotAssignment> compute_slots(uint32_t mode);
     // Builds combined TabBarEntryRaw vector (vanilla + mod tabs); returns false if no mod tabs apply.
-    bool build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t vanilla_count,
-                       std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
-    // Looks up custom RGBA icon key for a tab_index (10..15); returns true if the slot has a custom image icon.
-    bool slot_icon_image(uint32_t mode, uint32_t tab_index, KilnOwner* out_owner, uint64_t* out_image_key);
+    static bool build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
+                              std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
     // Returns requested camera view for tab_index (10..15), or CAM_DEFAULT.
     uint32_t slot_camera(uint32_t mode, uint32_t tab_index);
     // Renders custom tab `tab_index` (10..15) using `ops`. Returns true if handled (false if tab_index < 10 or empty).
@@ -463,7 +505,9 @@ private:
     uint64_t next_pool_key_ = 1;
     uint32_t image_epoch_ = 0;
 
-    // Overflow pager selection (index into overflow slice visible[5..])
+    bool pager_only_ = false;
+    size_t direct_count_locked(size_t visible) const;
+    // Overflow pager selection relative to the first tab under More.
     uint32_t overflow_selected_ = 0;
 
     // Lifecycle state

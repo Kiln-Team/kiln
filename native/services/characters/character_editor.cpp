@@ -39,6 +39,7 @@ namespace gf = kiln::gate::functions;
 
 constexpr const char* kCapRoot = "ui.character_editor";
 constexpr const char* kCapNative = "ui.character_editor.native";
+constexpr const char* kCapController = "ui.character_editor.controller";
 constexpr const char* kCapPreview = "ui.character_editor.preview";
 constexpr const char* kCapPresets = "ui.character_editor.presets";
 
@@ -67,6 +68,7 @@ constexpr uint64_t kTabOptionsInlineCap = 64;  // kiln-game-value: sigdb ui/Buil
 static_assert(kTabOptionsInlineOff + kTabOptionsInlineCap * kTabOptionStride <= kTabColsOff, "inline options end before columns");
 
 // Layout offsets inside CustomizationTabBar's stack frame at ui/CustomizationTabBarIconTap (pinned by pattern in character-editor-ui.json)
+constexpr uintptr_t kTabBarSizeFromRbp = 0x4b0;  // kiln-game-value: sigdb ui/CustomizationTabBarSizeTap (movsd xmm6, [rbp+0x4b0])
 constexpr intptr_t kTabBarFrameFromRbp = -0x50;  // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (lea rcx, [rbp-0x50])
 constexpr intptr_t kTabBarIdxFromRsp = 0x60;     // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (entry.tab_index at [rsp+0x60])
 constexpr intptr_t kTileFrameFromRsp = 0x40;     // kiln-game-value: sigdb ui/CustomizationTilePictureTap (lea rcx, [rsp+0x40])
@@ -95,6 +97,30 @@ struct ScrollLayoutSpec {
     size_t bar_size20 = 0;
 };
 
+struct ControllerLayout {
+    int64_t open = 0, clock = 0, time = 0;
+    int64_t hint_count = 0, hint_stride = 0, hint_override = 0, next_tag = 0;
+};
+
+// The stock grid's descriptor, copied into the scroll navigator at begin. Only the game stores
+// the focused index. A non-null selection would make movement alone change the mod's selection.
+struct NavigationParams {
+    uint32_t kind = 6;                // search by rectangle, including across different grid widths
+    uint32_t restore = 0;
+    uint64_t initial = 0;
+    uint64_t* selection = nullptr;
+    uint64_t columns = 1;             // spatial mode's final group is the single Next stop
+    uint32_t clamp = 1, wrap = 0;
+    uint8_t enabled = 1, consume = 1, reserved[2]{};
+    uint32_t horizontal = 1, vertical = 2;
+    uint8_t inputs = 0x1b, repeat = 1, padding[2]{};
+    uint8_t sound[16]{};
+    uint8_t focus = 1, reset = 0, tail[6]{};
+    void* input_parent = nullptr;
+};
+static_assert(sizeof(NavigationParams) == 0x58 && offsetof(NavigationParams, columns) == 0x18 &&  // kiln-game-value: sigdb @ui/ScrollNavigation.copy, ui/CustomizationOptionGrid
+              offsetof(NavigationParams, inputs) == 0x34 && offsetof(NavigationParams, focus) == 0x48);
+
 struct Layout {
     // Native UI & text
     uintptr_t ui_app = 0;
@@ -104,10 +130,12 @@ struct Layout {
     int64_t desc_style = 0;
     int32_t desc_node = 0, desc_shown = 0, desc_align = 0, desc_wrap = 0;
     int32_t color_bits = 0, color_flags = 0, color_value = 0, color_flags2 = 0;
+    int64_t heading_mode = 0;
     bool has_fixed_height = false;
     bool has_text_recipe = false;
     bool has_scroll = false;
     ScrollLayoutSpec scroll{};
+    ControllerLayout controller{};
 
     // CustomizationPage / Barber
     int64_t page_draft = 0, page_modified = 0, page_current_tab = 0, tab_stride = 0;
@@ -136,6 +164,8 @@ struct HookSubs {
     gf::Subscription build_tabs_after;
     gf::Subscription tab_bar_override;
     gf::Subscription tab_bar_icon_tap;
+    gf::Subscription tab_bar_size;
+    gf::Subscription tab_bar_heading;
     gf::Subscription option_grid_override;
     gf::Subscription barber_page_before;
     gf::Subscription barber_page_after;
@@ -182,6 +212,8 @@ float g_scroll_offset = 0.0f;
 uint32_t g_scroll_mode = KILN_CHAR_EDITOR_MODE_NONE;
 KilnOwner g_scroll_owner = 0;
 uint64_t g_scroll_tab = 0;
+bool g_scroll_was_pad = false;
+std::atomic<bool> g_controller_ready{false};
 
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
 // Refuse a different reflected style size. Preserve the font and language of the current bundle.
@@ -203,6 +235,9 @@ struct PageTls {
     uint64_t tab_count = kVanillaTabCount;
     bool in_barber = false;
     bool in_tab_bar = false;
+    bool pad_control = false;
+    TabBarLayout bar_layout{};
+    std::vector<SlotAssignment> tab_slots;
     std::vector<TabBarEntryRaw> tab_bar_entries;
     std::vector<std::string> tab_bar_labels;
     // Text handed to the game's UI (tab labels, row text) by pointer: kept for this page frame and the next, so a
@@ -440,8 +475,16 @@ uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, co
 }
 
 // ---- Fault handling ----
+void disable_controller(const char* why) {
+    if (!g_controller_ready.exchange(false)) return;
+    report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    logf(KILN_LOG_WARN, "character_editor: controller unavailable on mod tabs, mouse still active (%s)", why);
+}
+
 void disable_native_tabs(const char* why) {
     if (g_native_faulted.exchange(true)) return;
+    g_controller_ready.store(false);
+    report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, std::memory_order_relaxed);
     {
         std::lock_guard lk(g_reason_mu);
@@ -626,7 +669,8 @@ public:
             return 0;
         }
         // A slot can change hands or show multiple tabs under More. Bind the offset to the actual page.
-        if (owner != g_scroll_owner || tab != g_scroll_tab) {
+        const bool changed = owner != g_scroll_owner || tab != g_scroll_tab;
+        if (changed) {
             g_scroll_offset = 0;
             g_scroll_owner = owner;
             g_scroll_tab = tab;
@@ -649,6 +693,9 @@ public:
         void* outer = nullptr;
         std::memcpy(&outer, g_scroll_layout + g_l.scroll.frame_node, sizeof(outer));
         if (outer) gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
+        if (g_controller_ready.load(std::memory_order_relaxed))
+            begin_navigation(reinterpret_cast<void*>(app), changed || !g_scroll_was_pad);
+        g_scroll_was_pad = gamepad_active();
         const auto sp = gf::ui::scrollLayoutSpeed::call(api_, g_owner, g_scroll_layout);
         if (sp.ok()) gf::ui::scrollLayoutSetSpeed::call(api_, g_owner, g_scroll_layout, sp.value);
         return 1u;
@@ -657,7 +704,41 @@ public:
     void end_scroll(uintptr_t handle) override {
         if (handle == 0 || !scroll_open_) return;
         scroll_open_ = false;
+        pad_app_ = nullptr;
         if (!gf::ui::scrollLayoutEnd::call(api_, g_owner, g_scroll_layout).ok()) faulted_ = true;
+    }
+
+    bool gamepad_active() const override { return pad_app_ != nullptr; }
+
+    float register_node(uintptr_t h) override {
+        if (!pad_app_ || faulted_ || !h || h > top_) return 0;
+        auto* frame = frames_[h - 1].bytes;
+        auto* node = read_node(frame);
+        if (!node) return 0;
+        // Register before any visibility or art tests. Registration takes a node, focus/actions take the frame.
+        if (!gf::ui::registerNavigationNode::call(api_, g_owner, pad_app_, node).ok()) {
+            pad_fault("node registration failed");
+            return 0;
+        }
+        const auto focused = gf::ui::frameFocused::call(api_, g_owner, frame, uint8_t{1});
+        if (!focused.ok()) {
+            pad_fault("frame focus unavailable");
+            return 0;
+        }
+        return focused.value ? pad_glow_ : 0.0f;
+    }
+
+    bool take_action(uintptr_t h, uint8_t action) override {
+        if (!pad_app_ || faulted_ || !h || h > top_) return false;
+        // Settings uses repeat on the two horizontal directions, single press on accept.
+        const uint8_t repeat = action ? 1 : 0;
+        const auto result = gf::ui::frameAction::call(api_, g_owner, frames_[h - 1].bytes, action, uint8_t{1}, repeat);
+        if (!result.ok()) {
+            pad_fault("frame action unavailable");
+            return false;
+        }
+        t_page.pad_control = true;
+        return result.value != 0;
     }
 
     uintptr_t begin_vstack(float spacing) override {
@@ -835,6 +916,16 @@ public:
     std::string toggle_text(bool on) override {
         const auto* a = offsets();
         const auto tag = read_field<BundleRef>(config_, a ? (on ? a->on : a->off) : 0);
+        return localized(tag, UiOps::toggle_text(on));
+    }
+
+    std::string next_text() override {
+        offsets();
+        const auto tag = read_field<BundleRef>(config_, static_cast<size_t>(g_l.controller.next_tag));
+        return localized(tag, UiOps::next_text());
+    }
+
+    std::string localized(const BundleRef& tag, std::string fallback) {
         if (tag.valid()) {
             const auto* content = static_cast<const KilnContentApi*>(g_api->service(ks(KILN_CONTENT_SERVICE), 4));
             if (content && content->header.size >= offsetof(KilnContentApi, text) + sizeof(content->text) && content->text) {
@@ -846,8 +937,8 @@ public:
                     return std::string(text, len);
             }
         }
-        plain("localized switch value unavailable");
-        return UiOps::toggle_text(on);
+        plain("localized control text unavailable");
+        return fallback;
     }
 
     void toggle_sound() override {
@@ -928,6 +1019,29 @@ public:
     }
 
 private:
+    void pad_fault(const char* why) {
+        pad_app_ = nullptr;
+        disable_controller(why);
+    }
+
+    void begin_navigation(void* app, bool reset) {
+        const auto active = gf::ui::scrollGamepadActive::call(api_, g_owner, app);
+        if (!active.ok()) return disable_controller("input mode unavailable");
+        if (!active.value) return;
+        const auto& layout = g_l.controller;
+        if (g_scroll_layout[layout.open]) return disable_controller("scroll navigation already open");
+        alignas(16) NavigationParams params{};
+        params.reset = reset ? 1 : 0;
+        if (!gf::ui::scrollNavigation::call(api_, g_owner, g_scroll_layout, &params).ok() ||
+            !g_scroll_layout[layout.open]) return disable_controller("scroll navigation unavailable");
+        // ScrollLayoutEnd closes this scope and follows the focused rectangle, including on early returns.
+        pad_app_ = app;
+        uintptr_t clock = 0;
+        uint64_t time = 0;
+        if (rd(reinterpret_cast<uintptr_t>(app) + layout.clock, clock) && clock) rd(clock + layout.time, time);
+        pad_glow_ = focus_strength(time);
+    }
+
     const ArtOffsets* offsets() {
         if (!offsets_read_) {
             offsets_read_ = true;
@@ -987,6 +1101,8 @@ private:
     EditorArt art_{};
     bool art_read_ = false;
     bool scroll_open_ = false;
+    void* pad_app_ = nullptr;
+    float pad_glow_ = 0;
     bool faulted_ = false;
 };
 
@@ -1143,6 +1259,7 @@ void hk_push_update_before(gf::ui::pushCustomizationUpdate::BeforeEvent& ev) {
 
 void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.active = true;
+    t_page.pad_control = false;
     t_page.mode = ev.mode ? KILN_CHAR_EDITOR_MODE_CREATOR : KILN_CHAR_EDITOR_MODE_BARBER;
     t_page.state = nullptr;
     t_page.view_out = ev.viewOut;
@@ -1151,9 +1268,11 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     if (ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
+        g_scroll_was_pad = false;
     }
     t_page.tabs_data = 0;
     t_page.tab_count = kVanillaTabCount;
+    t_page.tab_slots.clear();
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
     t_page.styles_prev.swap(t_page.styles_cur);
@@ -1193,6 +1312,23 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     }
 }
 
+// The page gives action zero an explicit Next caption after the grid. When A belongs to a mod
+// control, use the binding's original localized confirm caption. Leave every other hint alone.
+void restore_accept_hint(uintptr_t hints) {
+    const auto& layout = g_l.controller;
+    uint8_t count = 0;
+    if (!hints || !rd(hints + layout.hint_count, count) || count > layout.hint_count / layout.hint_stride) return;
+    for (uint8_t i = 0; i < count; ++i) {
+        const auto entry = hints + i * layout.hint_stride;
+        uint8_t action = 0;
+        if (!rd(entry, action)) return;
+        if (action == 0) {
+            wr(entry + layout.hint_override, uint8_t{0});
+            return;
+        }
+    }
+}
+
 void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     const uint32_t mode = t_page.mode;
     void* state = t_page.state;
@@ -1200,6 +1336,7 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     const uint8_t reset = t_page.reset;
     t_page.active = false;
     if (ev.unwinding()) return;
+    if (t_page.pad_control) restore_accept_hint(reinterpret_cast<uintptr_t>(ev.hints));
     if (g_tiles) g_tiles->page.after_page(reinterpret_cast<uintptr_t>(ev.draft));
 
     uint64_t cur_tab = 0;
@@ -1241,15 +1378,13 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
     t_page.tab_count = hdr.count;
     if (g_tiles && g_tiles->on) g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list());
-    if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs ||
-        hdr.count >= kMaxInlineTabs)
+    if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count != kVanillaTabCount || hdr.cap < kMaxInlineTabs)
         return;
 
-    const auto slots = g_core.compute_slots(mode);
+    // Bind the bar, its labels and icons to exactly the slots appended here, even if a mod changes tabs mid-frame.
+    auto slots = g_core.compute_slots(mode);
     if (slots.empty()) return;
-
-    const size_t max_add = static_cast<size_t>(kMaxInlineTabs - hdr.count);
-    const size_t add_n = std::min(slots.size(), max_add);
+    const size_t add_n = slots.size();
     const auto base = reinterpret_cast<uintptr_t>(hdr.data);
 
     for (size_t i = 0; i < add_n; ++i) {
@@ -1288,7 +1423,10 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
 
     const uint64_t new_count = hdr.count + add_n;
     // kiln-game-value: sigdb @ui/CustomizationPage.tabs (a SmallDynamicArray: its count is the header's second word, SmallArrayHeader.count)
-    if (wr(tabs_addr + 8, new_count)) t_page.tab_count = new_count;
+    if (wr(tabs_addr + 8, new_count)) {
+        t_page.tab_count = new_count;
+        t_page.tab_slots = std::move(slots);
+    }
 }
 
 // Moves the page's current tab back when it names a Kiln tab this frame does not have (a mod removed its tab or
@@ -1333,7 +1471,7 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
             g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
                                       g_core.presets().marked());
     }
-    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !g_core.has_tabs_for_mode(t_page.mode)) {
+    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !ev.state || t_page.tab_slots.empty()) {
         ev.call_original();
         return;
     }
@@ -1343,7 +1481,8 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         uint64_t count;
     };
     TabBarListView in_list{};
-    if (!rd(reinterpret_cast<uintptr_t>(ev.entries), in_list) || !in_list.data || in_list.count == 0 || in_list.count > kVanillaTabCount) {
+    if (!rd(reinterpret_cast<uintptr_t>(ev.entries), in_list) || !in_list.data ||
+        in_list.count < kVanillaTabName || in_list.count > kVanillaTabCount) {
         ev.call_original();
         return;
     }
@@ -1354,35 +1493,60 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         return;
     }
 
-    if (!g_core.build_tab_bar(t_page.mode, vanilla, static_cast<size_t>(in_list.count), &t_page.tab_bar_entries,
-                              &t_page.tab_bar_labels)) {
+    if (!Core::build_tab_bar(t_page.tab_slots, vanilla, static_cast<size_t>(in_list.count), &t_page.tab_bar_entries,
+                             &t_page.tab_bar_labels)) {
         ev.call_original();
         return;
     }
-    // A button sets the current tab to its index: offer only tabs this frame's list has (a tab added after
-    // BuildCustomizationTabs ran shows from the next frame).
-    auto& bar = t_page.tab_bar_entries;
-    bar.erase(std::remove_if(bar.begin(), bar.end(), [](const TabBarEntryRaw& e) { return e.tab_index >= t_page.tab_count; }),
-              bar.end());
+    const TabBarLayout layout{static_cast<size_t>(in_list.count), t_page.tab_bar_entries.size()};
+    const auto current = reinterpret_cast<uintptr_t>(ev.state) + g_l.page_current_tab;
+    uint64_t page = 0;
+    if (layout.vanilla != kVanillaTabCount && rd(current, page) && page >= kVanillaTabCount)
+        wr(current, layout.button_index(page));
 
-    TabBarListView kiln_list{t_page.tab_bar_entries.data(), t_page.tab_bar_entries.size()};
+    TabBarListView kiln_list{t_page.tab_bar_entries.data(), layout.count};
+    t_page.bar_layout = layout;
     t_page.in_tab_bar = true;
     ev.entries = &kiln_list;
     ev.call_original();
     t_page.in_tab_bar = false;
+
+    // The original bar owns mouse and shoulder changes. Restore the page's record index before it draws the grid.
+    uint64_t button = 0;
+    if (layout.vanilla != kVanillaTabCount && rd(current, button) && button >= layout.vanilla)
+        wr(current, layout.page_index(button));
+}
+
+void hk_tab_bar_size(const gf::ui::customizationTabBar::tap_iconSize::Event& ev) {
+    if (!t_page.in_tab_bar || !ev.frame) return;
+    const float side = t_page.bar_layout.icon_side();
+    // The original size setter runs for every icon, before the game reads its rectangle or tests input.
+    wr(reinterpret_cast<uintptr_t>(ev.frame) + kTabBarSizeFromRbp, pack_f2(side, side));
+}
+
+void hk_tab_bar_heading(const gf::ui::customizationTabBar::tap_heading::Event& ev) {
+    if (!t_page.in_tab_bar || !ev.text || !t_page.state) return;
+    uint64_t button = 0;
+    if (!rd(reinterpret_cast<uintptr_t>(t_page.state) + g_l.page_current_tab, button) ||
+        button < t_page.bar_layout.vanilla || button >= t_page.bar_layout.count) return;
+    // NativeTextSetup gives mode 0 and mode 3 the same line flags. Only mode 3 on a relative-width node
+    // suppresses preferred width and clips the title. Leave the game's title style, font size and alignment alone.
+    const auto text = reinterpret_cast<uintptr_t>(ev.text);
+    void* node = nullptr;
+    if (rd(text + g_l.desc_node, node) && node && gf::ui::nodeSize::call(gf_api(), g_owner, node, pack_f2(1, 0)).ok())
+        wr(text + g_l.heading_mode, static_cast<uint8_t>(kNativeTextModeClipFit));
 }
 
 void hk_tab_bar_icon_tap(const gf::ui::customizationTabBar::tap_iconDraw::Event& ev) {
     if (!t_page.in_tab_bar || g_native_faulted.load(std::memory_order_relaxed) || !ev.imageIdPtr || !ev.frame || !ev.stack) return;
     uint8_t tab_index = 0;
-    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) || tab_index < kVanillaTabCount) return;
-
-    KilnOwner owner = 0;
-    uint64_t image_key = 0;
-    if (!g_core.slot_icon_image(t_page.mode, tab_index, &owner, &image_key)) return;
-
+    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) || tab_index < t_page.bar_layout.vanilla) return;
+    const auto index = tab_index - t_page.bar_layout.vanilla;
+    if (index >= t_page.tab_slots.size()) return;
+    const auto& slot = t_page.tab_slots[index];
+    if (!slot.icon_image_key) return;
     const void* widget = reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ev.frame) + kTabBarFrameFromRbp);
-    const uint32_t ui_id = resolve_native_image_for_widget(owner, image_key, widget);
+    const uint32_t ui_id = resolve_native_image_for_widget(slot.owner, slot.icon_image_key, widget);
     if (ui_id != 0) wr(reinterpret_cast<uintptr_t>(ev.imageIdPtr), ui_id);
 }
 
@@ -1850,6 +2014,20 @@ bool load_scroll_layout(const KilnGateFunctionsApi* gf) {
     return true;
 }
 
+bool load_controller_layout(const KilnGateFunctionsApi* gf) {
+    if (!g_l.has_scroll || !feat(kCapController) || !gf::ui::scrollGamepadActive::is_resolved(gf) ||
+        !gf::ui::scrollNavigation::is_resolved(gf) || !gf::ui::registerNavigationNode::is_resolved(gf) ||
+        !gf::ui::frameFocused::is_resolved(gf) || !gf::ui::frameAction::is_resolved(gf)) return false;
+    auto& l = g_l.controller;
+    return cst("ui/customization_page.navigation_open", &l.open) && l.open > 0 && l.open < static_cast<int64_t>(kScrollLayoutRoom) &&
+           cst("ui/customization_page.clock", &l.clock) && l.clock > 0 &&
+           cst("ui/customization_page.time", &l.time) && l.time > 0 &&
+           cst("ui/customization_page.next_tag", &l.next_tag) && l.next_tag > 0 &&
+           cst("ui/customization_page.hint_stride", &l.hint_stride) && l.hint_stride > 0 &&
+           cst("ui/customization_page.hint_count", &l.hint_count) && l.hint_count == 16 * l.hint_stride &&
+           cst("ui/customization_page.hint_override", &l.hint_override) && l.hint_override > 0 && l.hint_override < l.hint_stride;
+}
+
 bool load_preview_layout(std::string* why) {
     int64_t stride = 0, base = 0, c0 = 0, c1 = 0, flag = 0, guid = 0, count = 0, sel_stride = 0;
     int64_t body_last = 0, hair = 0, beard = 0;
@@ -1904,6 +2082,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         }
         report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         return;
@@ -1920,6 +2099,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         }
         report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         return;
@@ -1981,6 +2161,15 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, native_why.c_str());
         }
         if (tabs_ok) {
+            namespace Bar = gf::ui::customizationTabBar;
+            g_subs.tab_bar_size = Bar::tap_iconSize::observe(gf, owner, &hk_tab_bar_size, 0, 0, "chareditor.tabbar.size");
+            if (g_l.has_text_recipe && cst("ui/customization_page.heading_mode", &g_l.heading_mode) &&
+                g_l.heading_mode > 0 && g_l.heading_mode < g_l.text_bytes)
+                g_subs.tab_bar_heading = Bar::tap_heading::observe(gf, owner, &hk_tab_bar_heading, 0, 0, "chareditor.tabbar.heading");
+            if (!g_subs.tab_bar_size.ok() || !g_subs.tab_bar_heading.ok()) {
+                g_core.use_pager_only();
+                logf(KILN_LOG_WARN, "character_editor: tab sizing or fitted heading unavailable, using More for all mod tabs");
+            }
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, std::memory_order_relaxed);
             report_cap(kCapNative, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
             {
@@ -2003,6 +2192,17 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             report_cap(kCapRoot, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
         logf(KILN_LOG_INFO, "character_editor: native tabs unavailable (%s)", native_why.c_str());
+        report_cap(kCapController, KILN_CAP_UNAVAILABLE, rcode, native_why.c_str());
+    } else {
+        const bool held = g_caps && kiln_caps_held(g_caps, ks(kCapController));
+        if (!held && load_controller_layout(gf)) {
+            g_controller_ready.store(true);
+            report_cap(kCapController, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        } else {
+            const char* why = held ? "held by client policy" : "scroll navigation, focus, actions or hints unavailable";
+            report_cap(kCapController, KILN_CAP_UNAVAILABLE, held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, why);
+            logf(KILN_LOG_INFO, "character_editor: controller unavailable on mod tabs, mouse still active (%s)", why);
+        }
     }
 
     // Mods' presets in the first tab: every route of a pick has to be closed, or no tile is offered. Nothing is hooked here.
