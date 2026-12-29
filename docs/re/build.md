@@ -1241,10 +1241,8 @@ server with no players online pauses the world tick and does not run resets).
   pointer+count loops across all 11 pinned builds.
 - **Kiln's repair (`build.voxel_reset_keep`, `native/services/build/voxel_reset.{h,cpp}`, shared
   `scene_reset_boxes.h`):**
-  - Hooks `build/VoxelWorldReset` (`Before`) and qualifies the caller strictly by `build/RetVoxelWorldResetScene`
-    (fast-rejecting direct calls from elsewhere inside the game exe so the world-load caller and both Fog callers stay
-    100% vanilla; bounded 12-frame stack walk only when the direct return address is outside the game exe, never
-    fallback-accepting an unknown caller).
+  - Matches only the direct return address `build/RetVoxelWorldResetScene`. World load, the two Fog calls and
+    unknown callers pass through. Looking deeper could mistake a nested Fog call for the outer scene reset.
   - Uses the shared `scene_reset_boxes.h` planner (also used by `water_reset.h`): snapshots kept 16 m chunks
     overlapping `scene_aabb` (`regions_kept_chunks_in_xz`, releasing `g_mu` before returning), skips chunks wholly
     covered by a native box, merges the rest Y->X->Z into exact disjoint cuboids, sorts largest-volume first, and

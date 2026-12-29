@@ -181,13 +181,11 @@ struct WorldHarness {
     }
 
     StoreResetResult call_voxel_world_reset(ModifiedStore& store, const AABB32& box, uintptr_t caller,
-                                            bool caller_in_game_exe, const std::vector<uintptr_t>& stack = {},
                                             Stats* out_stats = nullptr, size_t* out_span_len = nullptr) {
         Span span{native_boxes.data(), static_cast<uint64_t>(native_boxes.size())};
         std::vector<AABB32> combined;
         Stats st{};
-        if (feature_on &&
-            is_scene_reset_caller(caller, ret_scene, caller_in_game_exe, stack.data(), stack.size())) {
+        if (feature_on && is_scene_reset_caller(caller, ret_scene)) {
             const ChunkRangeXZ range = scene_chunk_range_xz(box);
             const auto kept = snapshot_xz(range);
             if (!kept.empty()) {
@@ -230,7 +228,7 @@ void test_units_and_edges_4m_16m() {
 
     Stats st{};
     const StoreResetResult rr =
-        h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st);
+        h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st);
     check(st.kiln_boxes_added == 1 && st.kiln_chunks_kept == 1, "single kept chunk adds 1 box");
     check(h.solid_store[kept] == kAllBlocksMask, "all 64 4 m blocks inside kept 16 m chunk survive");
     check(rr.blocks_spared == 64, "exact 64 blocks spared");
@@ -262,7 +260,7 @@ void test_negative_coordinates() {
     h.solid_store[{0, -1, -1}] = kAllBlocksMask;   // outside neg_scene (at [0, 16])
 
     Stats st{};
-    h.call_voxel_world_reset(h.solid_store, neg_scene, WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, neg_scene, WorldHarness::kRetScene, &st);
     check(st.kiln_chunks_covered_by_native == 1, "negative native base deduplicates wholly covered negative kept chunk");
     check(st.kiln_boxes_added == 1, "only uncovered negative kept chunk (-1,-1,-1) emits a Kiln box");
     check(h.solid_store[{-3, -1, -3}] == kAllBlocksMask, "negative chunk in negative base survives");
@@ -288,7 +286,7 @@ void test_scene_borders() {
     h.solid_store[{15, 10, 16}] = kAllBlocksMask;  // kept in neighbor scene (0,1)
 
     Stats st{};
-    h.call_voxel_world_reset(h.solid_store, s11, WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, s11, WorldHarness::kRetScene, &st);
     check(st.kiln_boxes_added == 0 && h.hook_replacements == 0, "neighbor-only kept chunks do not touch resetting scene");
     check(h.solid_store[{16, 10, 16}] == 0, "unkept chunk inside scene (1,1) resets");
     check(h.solid_store[{15, 10, 16}] == kAllBlocksMask, "neighbor-scene chunk is untouched by scene (1,1) reset");
@@ -299,7 +297,7 @@ void test_scene_borders() {
     h.solid_store[{16, 0, 16}] = kAllBlocksMask;
     h.solid_store[{31, 191, 31}] = kAllBlocksMask;
     h.solid_store[{17, 0, 16}] = kAllBlocksMask;  // unkept neighbor inside scene (1,1)
-    h.call_voxel_world_reset(h.solid_store, s11, WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, s11, WorldHarness::kRetScene, &st);
     check(st.kiln_boxes_added == 2 && st.kiln_chunks_kept == 2, "border chunks inside scene (1,1) each get a box");
     check(h.solid_store[{16, 0, 16}] == kAllBlocksMask && h.solid_store[{31, 191, 31}] == kAllBlocksMask,
           "both X/Y/Z border kept chunks survive");
@@ -335,7 +333,7 @@ void test_kept_partly_inside_base() {
     // With our repair: (3, 7, 3) is deduplicated; (2, 7, 3) is NOT skipped and all 64 of its 4 m blocks survive;
     // unkept (1, 7, 3) still resets completely.
     Stats st{};
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st);
     check(st.kiln_chunks_covered_by_native == 1, "wholly-in-base chunk is deduplicated");
     check(st.kiln_boxes_added == 1 && st.kiln_chunks_kept == 1, "partly-in-base chunk gets 1 Kiln box");
     check(h.solid_store[{3, 7, 3}] == kAllBlocksMask, "wholly-in-base kept chunk survives");
@@ -349,14 +347,14 @@ void test_no_kept_and_build_release() {
     // Scene (0, 0) with 0 native bases and 0 kept chunks: everything resets, hook does zero span replacement.
     h.solid_store[{4, 4, 4}] = kAllBlocksMask;
     Stats st{};
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st);
     check(h.hook_replacements == 0 && h.solid_store[{4, 4, 4}] == 0, "no kept chunk: vanilla reset, zero hook work");
 
     // Keep chunk (4, 4, 4) with 0 native bases -> survives reset; adjacent GameSave chunk (5, 4, 4) resets.
     h.kept_chunks.insert({4, 4, 4});
     h.solid_store[{4, 4, 4}] = kAllBlocksMask;
     h.solid_store[{5, 4, 4}] = kAllBlocksMask;
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st);
     check(st.native_boxes == 0 && st.kiln_boxes_added == 1, "0 native bases + 1 kept chunk passes 1 Kiln box");
     check(h.solid_store[{4, 4, 4}] == kAllBlocksMask && h.solid_store[{5, 4, 4}] == 0,
           "kept chunk survives with 0 bases while GameSave neighbor resets");
@@ -364,7 +362,7 @@ void test_no_kept_and_build_release() {
     // Simulate Build.Release on (4, 4, 4): the very next SceneChunk reset clears it in the running world!
     h.kept_chunks.erase({4, 4, 4});
     const uint64_t prev_rep = h.hook_replacements;
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st);
     check(h.hook_replacements == prev_rep && h.solid_store[{4, 4, 4}] == 0,
           "Build.Release returns previously kept chunk to vanilla reset on the next SceneChunk reset");
 }
@@ -378,39 +376,26 @@ void test_caller_qualification() {
 
     // Fog caller #1 and #2 (in game exe): MUST behave identically to vanilla (Fog cleared, 0 hook replacements).
     const uint64_t rep0 = h.hook_replacements;
-    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kRetFog1, true);
+    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kRetFog1);
     check(h.hook_replacements == rep0 && h.fog_store[{2, 4, 2}] == 0, "Fog caller #1 untouched (exact vanilla)");
 
     h.fog_store[{2, 4, 2}] = kAllBlocksMask;
-    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kRetFog2, true);
+    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kRetFog2);
     check(h.hook_replacements == rep0 && h.fog_store[{2, 4, 2}] == 0, "Fog caller #2 untouched (exact vanilla)");
 
     // World-load caller (Solid VoxelWorld, in game exe): MUST behave identically to vanilla!
     ModifiedStore load_store = h.solid_store;
-    h.call_voxel_world_reset(load_store, make_game_scene_aabb(0, 0), WorldHarness::kRetWorldLoad, true);
+    h.call_voxel_world_reset(load_store, make_game_scene_aabb(0, 0), WorldHarness::kRetWorldLoad);
     check(h.hook_replacements == rep0 && load_store[{2, 4, 2}] == 0, "world-load caller untouched (exact vanilla)");
 
-    // Foreign detour wrapping Fog (outside game exe, no kRetScene on stack): MUST stay untouched!
+    // A nested call by a foreign hook can have kRetScene deeper on its stack and still target Fog.
     h.fog_store[{2, 4, 2}] = kAllBlocksMask;
-    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kForeignMod, false,
-                             {WorldHarness::kForeignMod, WorldHarness::kRetFog1});
+    h.call_voxel_world_reset(h.fog_store, make_game_scene_aabb(0, 0), WorldHarness::kForeignMod);
     check(h.hook_replacements == rep0 && h.fog_store[{2, 4, 2}] == 0,
-          "foreign detour wrapping Fog is never fallback-intercepted");
-
-    // Foreign detour wrapping SceneChunkReset (outside game exe, kRetScene deeper on stack): intercepted!
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kForeignMod, false,
-                             {WorldHarness::kForeignMod, 0x7FF812340100ull, WorldHarness::kRetScene});
-    check(h.hook_replacements == rep0 + 1 && h.solid_store[{2, 4, 2}] == kAllBlocksMask,
-          "foreign detour wrapping SceneChunkReset is recognized via bounded stack walk");
-
-    // kRetScene beyond kCallerWalkFrames is rejected cleanly.
-    std::vector<uintptr_t> deep(kCallerWalkFrames + 2, WorldHarness::kForeignMod);
-    deep.back() = WorldHarness::kRetScene;
-    check(!is_scene_reset_caller(WorldHarness::kForeignMod, WorldHarness::kRetScene, false, deep.data(), deep.size()),
-          "stack walk respects kCallerWalkFrames bound");
+          "an unknown direct caller cannot borrow an outer scene reset's authority");
 
     // Unresolved return anchor (0) never intercepts anything.
-    check(!is_scene_reset_caller(WorldHarness::kRetScene, 0, true, nullptr, 0), "ret_scene == 0 never matches");
+    check(!is_scene_reset_caller(WorldHarness::kRetScene, 0), "ret_scene == 0 never matches");
 }
 
 // 7. Very many kept chunks (5,000+ in one scene, >255 uncapped disjoint boxes, multi-scene, exact cost measurement).
@@ -430,7 +415,7 @@ void test_very_many_and_cost() {
         size_t span_len = 0;
         const auto t_build0 = std::chrono::steady_clock::now();
         const StoreResetResult rr = h.call_voxel_world_reset(
-            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st, &span_len);
+            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st, &span_len);
         const double total_ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_build0).count();
         check(st.kiln_boxes_added == 1 && span_len == 1, "5,120 contiguous kept chunks merge to 1 box");
@@ -461,7 +446,7 @@ void test_very_many_and_cost() {
         Stats st{};
         size_t span_len = 0;
         const StoreResetResult rr = h.call_voxel_world_reset(
-            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st, &span_len);
+            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st, &span_len);
         check(st.kiln_boxes_added == 20 && span_len == 20, "5,120 chunks across 20 alternating-Y layers merge to 20 slabs");
         check(rr.blocks_reset == 0 && rr.blocks_spared == 5120ull * 64ull, "all 327,680 blocks across 20 slabs survive");
         std::printf("  [cost] 5,120 chunks in 20 alternating-Y slabs -> %zu boxes, %llu tests "
@@ -495,7 +480,7 @@ void test_very_many_and_cost() {
         Stats st{};
         size_t span_len = 0;
         const StoreResetResult rr = h.call_voxel_world_reset(
-            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true, {}, &st, &span_len);
+            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st, &span_len);
         check(st.kiln_boxes_added == 400 && span_len == 400 && st.dropped_boxes == 0,
               "400 (>255) disjoint boxes emitted without dropping a single box");
         check(rr.blocks_spared == 400ull * 64ull && rr.blocks_reset == 100ull * 64ull,
@@ -514,7 +499,7 @@ void test_very_many_and_cost() {
         h.solid_store[{17 * 16 + 3, 5, 3}] = kAllBlocksMask;
         Stats st{};
         size_t span_len = 0;
-        h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(17, 0), WorldHarness::kRetScene, true, {}, &st,
+        h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(17, 0), WorldHarness::kRetScene, &st,
                                  &span_len);
         check(st.kiln_boxes_added == 1 && st.kiln_chunks_kept == 100 && span_len == 1,
               "5,000 chunks across 50 scenes: resetting scene 17 emits 1 box for only its 100 chunks");
@@ -528,14 +513,14 @@ void test_world_change_unload_and_missing_pattern() {
     // World A keeps (2, 4, 2) -> survives reset.
     h.kept_chunks.insert({2, 4, 2});
     h.solid_store[{2, 4, 2}] = kAllBlocksMask;
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene);
     check(h.solid_store[{2, 4, 2}] == kAllBlocksMask, "world A kept chunk survives reset");
 
     // World A unloads, World B opens with 0 kept chunks -> (2, 4, 2) resets in World B (no leak from World A).
     h.close_world();
     h.solid_store[{2, 4, 2}] = kAllBlocksMask;
     const uint64_t rep_b = h.hook_replacements;
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene);
     check(h.hook_replacements == rep_b && h.solid_store[{2, 4, 2}] == 0,
           "world B does not inherit world A's kept chunks after unload");
 
@@ -546,7 +531,7 @@ void test_world_change_unload_and_missing_pattern() {
     h.kept_chunks.insert({2, 4, 2});
     h.solid_store[{2, 4, 2}] = kAllBlocksMask;
     h.solid_store[{9, 4, 9}] = kAllBlocksMask;  // inside native base [144..160]
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene);
     check(h.solid_store[{2, 4, 2}] == 0 && h.solid_store[{9, 4, 9}] == kAllBlocksMask,
           "feature off: kept chunk outside base resets as vanilla while native base survives");
 
@@ -554,7 +539,7 @@ void test_world_change_unload_and_missing_pattern() {
     h.feature_on = true;
     h.ret_scene = 0;
     h.solid_store[{2, 4, 2}] = kAllBlocksMask;
-    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, true);
+    h.call_voxel_world_reset(h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene);
     check(h.solid_store[{2, 4, 2}] == 0 && h.solid_store[{9, 4, 9}] == kAllBlocksMask,
           "missing return-address anchor: hook stays off and behaves identically to vanilla");
 }

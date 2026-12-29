@@ -43,26 +43,9 @@ using scene_reset::merge_chunks_yxz;
 using scene_reset::sort_boxes_for_priority;
 
 inline constexpr float kInsetMetres = scene_reset::kDefaultInsetMetres;
-inline constexpr size_t kCallerWalkFrames = 12;
 
-// Caller qualification for build/VoxelWorldReset:
-//   - Only SceneChunkReset's call (build/RetVoxelWorldResetScene) is intercepted.
-//   - Direct calls from anywhere else inside the game exe (both Fog callers and the world-load caller) return false
-//     at once without walking the stack.
-//   - A call whose direct return address lies outside the game exe (another mod's detour on VoxelWorldReset) is
-//     accepted only when `ret_scene` appears within the first kCallerWalkFrames stack frames; never fallback-accepts
-//     an unknown caller (which could be Fog or world load).
-inline bool is_scene_reset_caller(uintptr_t ret, uintptr_t ret_scene, bool ret_in_game_exe,
-                                  const uintptr_t* stack_frames, size_t stack_count) noexcept {
-    if (!ret_scene) return false;
-    if (ret == ret_scene) return true;
-    if (ret_in_game_exe) return false;
-    if (!stack_frames) return false;
-    const size_t n = std::min(stack_count, kCallerWalkFrames);
-    for (size_t i = 0; i < n; ++i) {
-        if (stack_frames[i] == ret_scene) return true;
-    }
-    return false;
+inline bool is_scene_reset_caller(uintptr_t ret, uintptr_t ret_scene) noexcept {
+    return ret_scene != 0 && ret == ret_scene;
 }
 
 // World-metre BoxFrame for Solid VoxelWorldReset (signed world coords, no clamping, no partial-chunk clipping).

@@ -4,13 +4,10 @@
 // The server resets an unused 256 m SceneChunk 30 minutes after the last player left it (docs/re/build.md;
 // docs/re/world.md "The 30-minute SceneChunk reset"). SceneChunkReset calls build/VoxelWorldReset(solid_vw,
 // &scene_aabb, &exclude_boxes) -> build/VoxelStoreReset, which clears every modified 4 m block inside scene_aabb
-// except those overlapping exclude_boxes (normally Flame Altar base boxes and player-hammer snapping boxes).
+// except those overlapping exclude_boxes (normally Flame Altar build zones).
 //
-// Kiln hooks only build/VoxelWorldReset (Before) and qualifies the caller by its return address
-// build/RetVoxelWorldResetScene (with a bounded stack walk only when the direct return address lies outside the game
-// exe, e.g. another mod's detour):
-//   - Both Fog VoxelWorld callers and the Solid world-load caller sit inside the game exe at other return addresses
-//     and return immediately untouched (zero stack walk, exact vanilla behavior).
+// Only the direct return address build/RetVoxelWorldResetScene identifies this call. A deeper frame may belong
+// to an outer reset while a foreign hook calls the wrapper on Fog.
 //   - For SceneChunkReset, Kiln snapshots kept 16 m chunks overlapping scene_aabb, merges uncovered chunks via the
 //     shared scene_reset_boxes.h helper, and replaces ev.excludeBoxes with a thread-local Span<AABB32> containing the
 //     game's boxes followed by Kiln's merged inset boxes. VoxelWorldReset copies {data, count} by value on entry and
@@ -40,7 +37,6 @@ namespace {
 namespace gf = kiln::gate::functions;
 
 uintptr_t g_ret_scene = 0;
-void* g_game_module = nullptr;
 std::atomic<bool> g_on{false};
 std::atomic<uint64_t> g_resets_helped{0};
 std::atomic<uint64_t> g_boxes_passed{0};
@@ -68,34 +64,10 @@ bool read_native_boxes(const voxel_reset::Span& span, std::vector<voxel_reset::A
     return seh_copy(out.data(), span.data, out.size() * sizeof(voxel_reset::AABB32));
 }
 
-bool caller_is_scene_reset(uintptr_t ret) noexcept {
-    if (ret == g_ret_scene) return g_ret_scene != 0;
-    void* base = nullptr;
-    const bool in_game = ret != 0 && g_game_module != nullptr &&
-                         RtlPcToFileHeader(reinterpret_cast<void*>(ret), &base) != nullptr && base == g_game_module;
-    if (in_game) return false;
-    // Direct return address is outside the game exe (e.g. another mod's detour on VoxelWorldReset): look deeper for
-    // the exact SceneChunkReset return anchor without ever fallback-accepting an unknown caller.
-    void* raw[20]{};
-    const USHORT captured = RtlCaptureStackBackTrace(0, 20, raw, nullptr);
-    USHORT start = captured > 1 ? 1 : 0;
-    for (USHORT i = 0; i < captured; ++i) {
-        if (reinterpret_cast<uintptr_t>(raw[i]) == ret) {
-            start = i;
-            break;
-        }
-    }
-    uintptr_t frames[voxel_reset::kCallerWalkFrames]{};
-    size_t n = 0;
-    for (USHORT i = start; i < captured && n < voxel_reset::kCallerWalkFrames; ++i)
-        frames[n++] = reinterpret_cast<uintptr_t>(raw[i]);
-    return voxel_reset::is_scene_reset_caller(ret, g_ret_scene, false, frames, n);
-}
-
 void on_voxel_world_reset_before(gf::build::voxelWorldReset::BeforeEvent& ev) noexcept {
     if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.voxelWorld || !ev.box || !ev.excludeBoxes)
         return;
-    if (!caller_is_scene_reset(ev.caller())) {
+    if (!voxel_reset::is_scene_reset_caller(ev.caller(), g_ret_scene)) {
         g_non_scene_skipped.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -151,7 +123,6 @@ void voxel_reset_install() noexcept {
             return;
         }
         g_ret_scene = ret_scene;
-        g_game_module = reinterpret_cast<void*>(GetModuleHandleW(nullptr));
         // Flags = 0 (NOT KILN_GF_SUB_NO_CALLER): ev.caller() must be populated to distinguish SceneChunkReset from
         // the Fog callers and the world-load caller.
         auto sub = gf::build::voxelWorldReset::before<&on_voxel_world_reset_before>(
