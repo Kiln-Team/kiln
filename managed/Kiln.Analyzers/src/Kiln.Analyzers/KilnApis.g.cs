@@ -1507,6 +1507,7 @@ internal static partial class KilnApis
         "P:Kiln.Progression.Available=kiln.progression", // T != null: Services.Get("kiln.progression")
         "P:Kiln.ProtectedTeleport.Available=rules.protected_teleport", // Is("rules.protected_teleport")
         "P:Kiln.Queries.CellsAvailable=kiln.queries.cells,queries.cells", // Is("queries.cells"); QueriesNative.Cells != null: Services.Get("kiln.queries.cells")
+        "P:Kiln.Queries.ClientRayAvailable=kiln.queries,queries.client_ray", // [CapabilityGuard("queries.client_ray")]; QueriesNative.ClientRays != null: Services.Get("kiln.queries")
         "P:Kiln.Queries.WaterAvailable=kiln.queries,queries.water", // Is("queries.water"); QueriesNative.Watered != null: Services.Get("kiln.queries")
         "P:Kiln.ReflectedResources.Available=assets.resources,kiln.assets,kiln.types", // via Kiln.GameTypes.Available; via Kiln.ResourceStore.Available
         "P:Kiln.Registry.Registries.Available=kiln.registry,kiln.registry.live", // [CapabilityGuard("kiln.registry")]; [CapabilityGuard("kiln.registry.live")]
