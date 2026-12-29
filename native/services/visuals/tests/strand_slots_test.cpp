@@ -2025,6 +2025,7 @@ void test_zero_cost_and_legacy_regression() {
             void gradient(uint32_t, uint32_t) { trace.push_back("gradient_inst"); }
             void visible(uint32_t, bool) { trace.push_back("visible_inst"); }
             uint32_t pose_for(uint32_t e, uint32_t s) { return kop_t.pose_for(e, s); }
+            bool joint(uint32_t, uint32_t, float*) { return false; }
             bool item_model(uint32_t, uint32_t, kpl::Guid*) { return false; }
         } lp{trace, table};
 
