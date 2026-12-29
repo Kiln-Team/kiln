@@ -8,6 +8,11 @@
 //   ww pour <cells>     pours into every pit; an asleep chunk refuses it. Writes each pit's answer to pits-pour.json
 //   ww level <name>     the water in the pits: how many are wet, how much in all. Writes each pit's water to pits-<name>.json
 //   ww reset <seconds>  the game's SceneChunk reset after <seconds> instead of 30 minutes (this process only, server 27410843)
+//   ww basin <name> <x> <z> <keep|gamesave|base>
+//                       one 3 m wet basin saved to reset-basins.json for tools/labbot/verify_water_reset.py
+//   ww basins-level <tag>
+//                       reads every saved basin's water cells (reloading reset-basins.json after restart) -> basins-<tag>.json
+//   ww basins-clear     forgets saved basins and deletes reset-basins.json
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -22,12 +27,17 @@ public sealed partial class WaterWakeTestMod : Mod
     private static readonly BuildOptions Edit = new() { Flags = BuildFlags.InBases, Journal = false };
     private static readonly WaterOptions Wet = new() { Flags = BuildFlags.InBases, Journal = false, ColumnsPerStep = 64, LoadTimeout = TimeSpan.FromSeconds(5) };
 
+    internal sealed record BasinSpec(string Mode, double X, double FloorY, double LevelY, double Z);
+
     private readonly Dictionary<(int X, int Z), (WorldPosition Floor, double Level)> _pits = new();
+    private Dictionary<string, BasinSpec> _basins = new(StringComparer.Ordinal);
     private IDisposable? _cmd;
     private bool _busy;
 
+    private string BasinsPath => Path.Combine(Context.DataDirectory, "reset-basins.json");
+
     public override void OnLoad() =>
-        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset", description: "water-wake-test (lab)");
+        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear", description: "water-wake-test (lab)");
 
     public override void OnUnload() => _cmd?.Dispose();
 
@@ -46,7 +56,10 @@ public sealed partial class WaterWakeTestMod : Mod
             "pour" => Pour(N(1)),
             "level" => Task.FromResult(Level(c.Args[1])),
             "reset" => Task.FromResult(Reset(N(1))),
-            _ => throw new CommandException("ground | base | pits | pour | level | reset"),
+            "basin" => Basin(c.Args[1], N(2), N(3), c.Args[4]),
+            "basins-level" => BasinsLevel(c.Args[1]),
+            "basins-clear" => Task.FromResult(BasinsClear()),
+            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear"),
         };
         _busy = true;
         _ = Finish(what, work);
@@ -183,6 +196,97 @@ public sealed partial class WaterWakeTestMod : Mod
     {
         Directory.CreateDirectory(Context.DataDirectory);
         File.WriteAllText(Path.Combine(Context.DataDirectory, $"pits-{name}.json"), JsonSerializer.Serialize(what));
+    }
+
+    // ---- SceneChunk reset preservation check (tools/labbot/verify_water_reset.py) ----------------------------------
+
+    private void LoadBasins()
+    {
+        if (!File.Exists(BasinsPath)) return;
+        _basins = JsonSerializer.Deserialize<Dictionary<string, BasinSpec>>(File.ReadAllText(BasinsPath)) ?? new(StringComparer.Ordinal);
+    }
+
+    private void SaveBasins()
+    {
+        Directory.CreateDirectory(Context.DataDirectory);
+        File.WriteAllText(BasinsPath, JsonSerializer.Serialize(_basins));
+    }
+
+    private string BasinsClear()
+    {
+        _basins.Clear();
+        if (File.Exists(BasinsPath)) File.Delete(BasinsPath);
+        return "cleared";
+    }
+
+    private async Task<string> Basin(string name, double x, double z, string mode)
+    {
+        if (mode is not ("keep" or "gamesave" or "base"))
+            throw new ArgumentException($"unknown mode '{mode}' (expected keep, gamesave or base)");
+        double lo = double.MaxValue, hi = double.MinValue;
+        foreach (var (dx, dz) in new[] { (0.0, 0.0), (-2.0, -2.0), (2.0, -2.0), (-2.0, 2.0), (2.0, 2.0) })
+        {
+            if (await Ground(x + dx, z + dz) is not { } g) continue;
+            lo = Math.Min(lo, g); hi = Math.Max(hi, g);
+        }
+        if (hi < lo) throw new InvalidOperationException($"no ground at {F(x)}, {F(z)}");
+        double floor = lo - 2.5, level = lo - 0.5;
+        var insideBase = Build.Bases.Any(b => !b.Abandoned && b.Contains(new WorldPosition(x, floor, z)) && b.Contains(new WorldPosition(x, level, z)));
+        var touchesBase = Build.Bases.Any(b => !b.Abandoned && (b.Contains(new WorldPosition(x, floor, z)) || b.Contains(new WorldPosition(x, level, z))));
+        if (mode == "base" && !insideBase) throw new InvalidOperationException($"base basin at {F(x)}, {F(z)} is not inside an active Flame Altar");
+        if (mode != "base" && touchesBase) throw new InvalidOperationException($"{mode} basin at {F(x)}, {F(z)} overlaps a Flame Altar base");
+
+        var flags = mode switch
+        {
+            "base" => BuildFlags.InBases,
+            "gamesave" => BuildFlags.GameSave,
+            _ => BuildFlags.None,
+        };
+        var digOpts = new BuildOptions { Flags = flags, Journal = false };
+        var wetOpts = new WaterOptions { Flags = flags, Journal = false, ColumnsPerStep = 64, LoadTimeout = TimeSpan.FromSeconds(10) };
+
+        var dug = await Build.Dig(BuildShape.Box(new WorldPosition(x, (floor + hi + 1) / 2, z), PitHalf, (hi + 1 - floor) / 2, PitHalf), digOpts);
+        if (!dug.Ok) throw new InvalidOperationException($"dig failed: {dug.Refusal}");
+        var fill = Build.BoxBetween(new WorldPosition(x - PitHalf + 0.3, floor + 0.3, z - PitHalf + 0.3), new WorldPosition(x + PitHalf - 0.3, level, z + PitHalf - 0.3));
+        var wet = await Water.Fill(fill, wetOpts);
+        if (!wet.Ok || wet.CellsAdded <= 0) throw new InvalidOperationException($"water fill failed: ok={wet.Ok} added={F(wet.CellsAdded)} reason={wet.Reason}");
+
+        if (_basins.Count == 0) LoadBasins();
+        _basins[name] = new BasinSpec(mode, x, floor, level, z);
+        SaveBasins();
+        return $"{name} mode={mode} at {F(x)} {F(floor)} {F(z)} added={F(wet.CellsAdded)}";
+    }
+
+    private async Task<string> BasinsLevel(string tag)
+    {
+        if (_basins.Count == 0) LoadBasins();
+        if (_basins.Count == 0) throw new InvalidOperationException("no saved basins in reset-basins.json");
+        var results = new SortedDictionary<string, double?>(StringComparer.Ordinal);
+        foreach (var (name, b) in _basins.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            var loadBox = Build.BoxBetween(new WorldPosition(b.X - PitHalf - 1, b.FloorY - 1, b.Z - PitHalf - 1), new WorldPosition(b.X + PitHalf + 1, b.LevelY + 2, b.Z + PitHalf + 1));
+            await Build.Load(loadBox, TimeSpan.FromSeconds(20));
+            var box = Build.BoxBetween(new WorldPosition(b.X - PitHalf + 0.3, b.FloorY, b.Z - PitHalf + 0.3), new WorldPosition(b.X + PitHalf - 0.3, b.LevelY + 1.5, b.Z + PitHalf - 0.3));
+            double? total = null;
+            for (var attempt = 0; attempt < 60 && total is null; attempt++)
+            {
+                double sum = 0;
+                var ok = true;
+                for (var cx = box.X; cx < box.X + box.SizeX && ok; cx++)
+                for (var cz = box.Z; cz < box.Z + box.SizeZ && ok; cz++)
+                {
+                    var col = Water.Column(cx, cz, box.Y, box.Y + box.SizeY);
+                    if (!col.Ok) ok = false;
+                    else sum += col.Cells;
+                }
+                if (ok) total = sum;
+                else await Context.Scheduler.NextTick();
+            }
+            results[name] = total;
+        }
+        Directory.CreateDirectory(Context.DataDirectory);
+        File.WriteAllText(Path.Combine(Context.DataDirectory, $"basins-{tag}.json"), JsonSerializer.Serialize(results));
+        return string.Join(" ", results.Select(kv => $"{kv.Key}={(kv.Value is { } v ? F(v) : "unread")}"));
     }
 
     // ---- the reset's 30 minutes ------------------------------------------------------------------------------------
