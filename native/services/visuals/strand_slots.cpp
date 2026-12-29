@@ -585,6 +585,7 @@ void run_emergency_recover_locked(uint64_t session) {
             format_fault(msg, game.fault_name, game.fault);
             disable_strands(KILN_CAP_REASON_FAULTED, msg);
         }
+        if (g_runtime.active()) return;  // the next live Pre must finish a refused removal
     } else {
         g_runtime.world_gone();
     }
