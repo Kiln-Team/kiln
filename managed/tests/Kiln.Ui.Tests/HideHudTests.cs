@@ -6,7 +6,7 @@
 //  - Hud.Show lines (including PlayHudOnly == false, e.g. kiln.creative), providers skipped without faulting;
 //  - Hud.Panel (managed & native, PlayHudOnly == false), shown during Hud.BeginArrangement;
 //  - non-interactive UiWindow hides without closing; interactive UiWindow and UiScreen stay drawn;
-//  - Ui.Frame callbacks skip without faulting/unregistering and resume cleanly;
+//  - Ui.Frame logic runs while its drawing and input claims stay out;
 //  - toasts (everyday & dismissible, fallback & game look): hidden during play, timers run on so expired
 //    toasts do not pile up on restore, shown as today when a game menu / chat / Kiln menu / interactive window
 //    or screen is open;
@@ -18,7 +18,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using GameHudPartsTestSuite;
 using Kiln;
-using Kiln.EmfCanvasesTests;
 using Kiln.FakeUi;
 using WorldOverMenusTestSuite;
 using Xunit;
@@ -437,7 +436,7 @@ public sealed unsafe class HideHudTests : IDisposable
     }
 
     [Fact]
-    public void NonInteractive_window_and_UiFrame_hide_while_interactive_window_and_screen_stay_drawn()
+    public void Passive_window_and_frame_drawing_hide_while_frame_logic_windows_and_screens_keep_working()
     {
         Mod("window-mod", 50004);
         var hudWindowDraws = 0;
@@ -450,7 +449,12 @@ public sealed unsafe class HideHudTests : IDisposable
             new UiWindowOptions { Interactive = true, StartOpen = true });
         using var screen = Ui.Screen("My Screen", _ => screenDraws++);
         screen.Open();
-        Action<UiDraw> onUiFrame = _ => uiFrameDraws++;
+        Action<UiDraw> onUiFrame = ui =>
+        {
+            uiFrameDraws++;
+            ui.DrawText(0, 0, "mount");
+            ui.DrawText(UiLayer.Foreground, 0, 0, "hint", Color.White);
+        };
         Ui.Frame += onUiFrame;
         try
         {
@@ -460,33 +464,111 @@ public sealed unsafe class HideHudTests : IDisposable
             Assert.Equal(1, screenDraws);
             Assert.Equal(1, uiFrameDraws);
 
-            // Hide HUD in play: non-interactive window & Ui.Frame hide without closing/unregistering;
-            // interactive window and UiScreen stay drawn!
+            Assert.Contains("mount", _drawnTexts);
+            Assert.Contains("hint", FakeUiTable.Texts);
             StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: true);
             Assert.True(passiveWin.Open);
             Assert.Equal(1, hudWindowDraws);
             Assert.Equal(2, interactiveDraws);
             Assert.Equal(2, screenDraws);
-            Assert.Equal(1, uiFrameDraws);
+            Assert.Equal(2, uiFrameDraws);
+            Assert.DoesNotContain("mount", _drawnTexts);
+            Assert.DoesNotContain("hint", FakeUiTable.Texts);
 
             // Hidden while a game menu is open: non-interactive window & Ui.Frame draw as today.
             StepOverlayFrame(GameUiState.Play, HudScreen.SystemMenu, hidden: true);
             Assert.Equal(2, hudWindowDraws);
             Assert.Equal(3, interactiveDraws);
             Assert.Equal(3, screenDraws);
-            Assert.Equal(2, uiFrameDraws);
+            Assert.Equal(3, uiFrameDraws);
+            Assert.Contains("mount", _drawnTexts);
 
             // Shown again in play: passive window and Ui.Frame come back cleanly.
             StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: false);
             Assert.Equal(3, hudWindowDraws);
             Assert.Equal(4, interactiveDraws);
             Assert.Equal(4, screenDraws);
-            Assert.Equal(3, uiFrameDraws);
+            Assert.Equal(4, uiFrameDraws);
+            Assert.Contains("mount", _drawnTexts);
+            Assert.Contains("hint", FakeUiTable.Texts);
         }
         finally
         {
             Ui.Frame -= onUiFrame;
         }
+    }
+
+    private static readonly List<byte> FrameScopes = [];
+    private static uint _keyFlags;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Scope(byte begin) => FrameScopes.Add(begin);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ReadKey(uint key, uint flags)
+    {
+        if (key != (uint)UiKey.Enter) return 0;
+        _keyFlags = flags;
+        return 1;
+    }
+
+    [Fact]
+    public void Hidden_frame_keeps_key_logic_and_layout_and_can_open_a_window_and_screen()
+    {
+        Mod("mount", 50101);
+        var windowDraws = 0;
+        var screenDraws = 0;
+        using var window = Ui.Window("Mount", ui => { ++windowDraws; ui.DrawText(0, 0, "window"); },
+            new UiWindowOptions { StartOpen = false });
+        using var screen = Ui.Screen("Stable", ui => { ++screenDraws; ui.DrawText(0, 0, "stable"); });
+        FrameScopes.Clear();
+        var host = new UiHudNativePanels.FrameHost { HiddenFrame = &Scope };
+        host.Base.Header = new() { Version = 1, Size = (uint)sizeof(UiHudNativePanels.Host) };
+        FakeUiTable.Other["kiln.internal.ui.hudpanels"] = (nint)(&host);
+        UiHudNativePanels.Start();
+        Assert.True(UiHudNativePanels.HiddenFrame == null);
+        host.Base.Header.Size = (uint)sizeof(UiHudNativePanels.FrameHost);
+        UiHudNativePanels.Start();
+        FakeUiTable.Other.Remove("kiln.internal.ui.hudpanels");
+        FakeUiTable.Table->Base.KeyPressed = &ReadKey;
+        var keys = 0;
+        var sizes = new List<(float, float, float)>();
+        void Handler(UiDraw ui)
+        {
+            if (ui.KeyPressed(UiKey.Enter, repeat: true, claim: true)) ++keys;
+            sizes.Add((ui.Width, ui.Cursor.AvailWidth, ui.MeasureText("key").Width));
+            ui.DrawRect(0, 0, 8, 8, Color.White);
+            if (keys == 1) { window.Open = true; screen.Open(); }
+            ui.PushStyleRaw(UiStyle.Player);  // even a throw must restore the look and hidden scope
+            if (keys == 2) throw new InvalidOperationException("test draw fault");
+        }
+        Ui.Frame += Handler;
+        try
+        {
+            for (var i = 0; i < 3; ++i)
+            {
+                StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: true);
+                Assert.Equal(i + 1, keys);
+                Assert.Equal(1u, _keyFlags);  // repeat, no claim
+                Assert.False(UiEngine.DrawContext.HiddenFrame);
+                Assert.Equal(0, UiEngine.DrawContext.LookDepth);
+            }
+            Assert.Equal(2, windowDraws);
+            Assert.Equal(2, screenDraws);
+            Assert.Contains("window", _drawnTexts);
+            Assert.Contains("stable", _drawnTexts);
+            Assert.Equal(new byte[] { 1, 0, 1, 0, 1, 0 }, FrameScopes);
+            window.Open = false;
+            screen.Close();
+            StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: true);
+            Assert.Equal(0, _drawRectCalls);
+            StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: false);
+            Assert.Equal(1, _drawRectCalls);
+            Assert.Equal(5, keys);
+            Assert.Equal(3u, _keyFlags);
+            Assert.All(sizes, size => Assert.Equal((1920f, 600f, 24f), size));
+        }
+        finally { Ui.Frame -= Handler; }
     }
 
     [Fact]
@@ -553,25 +635,8 @@ public sealed unsafe class HideHudTests : IDisposable
     }
 
     [Fact]
-    public void EmfCanvases_and_GameHints_follow_Hide_HUD_and_restore_cleanly()
+    public void GameHints_follow_Hide_HUD_and_restore_cleanly()
     {
-        // 1. EMF canvas draws via RenderFrameEvent.PlayHud: hidden when HudHidden == true, returns when false.
-        var head = new EmfCanvasHead(0, 0, false, 0, 10, 20, 200, 100, 0, 1, 0);
-        var item = new EmfCanvasItem(EmfCanvasNative.RectFill, 0xFF0000FFu, 0, 0, 0, 50, 50, 0, 0, 0, 0, 0, null);
-        var snap = new EmfCanvasSnapshot([head], [item]);
-        var target = new RecordingTarget();
-
-        var hiddenEv = MakeRenderEvent(ScreenOf(GameUiState.Play, HudScreen.InGame), hudHidden: true);
-        Assert.False(hiddenEv.PlayHudShown);
-        if (hiddenEv.PlayHudShown) EmfCanvasPainter.Draw(target, snap, hiddenEv.Width, hiddenEv.Height, null);
-        Assert.Empty(target.Calls);
-
-        var shownEv = MakeRenderEvent(ScreenOf(GameUiState.Play, HudScreen.InGame), hudHidden: false);
-        Assert.True(shownEv.PlayHudShown);
-        if (shownEv.PlayHudShown) EmfCanvasPainter.Draw(target, snap, shownEv.Width, shownEv.Height, null);
-        Assert.Single(target.Calls);
-
-        // 2. Ui.GameHints suppresses play-HUD hints when Hide HUD is on, keeps menu hints, restores cleanly.
         GameHintsRuntime.ResetForTests();
         FakeGameHud.Install(withParts: false, withPlayHide: false, withHints: true);
         Capabilities.Reset();

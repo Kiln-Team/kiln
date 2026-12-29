@@ -1142,7 +1142,7 @@ public sealed unsafe partial class UiDraw
         UiLayer layer = UiLayer.Window)
     {
         var t = ThemeNative.T;
-        if (t == null || string.IsNullOrEmpty(text)) return;
+        if (HiddenFrame || t == null || string.IsNullOrEmpty(text)) return;
         uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
         t->Text((uint)style, x, y, Utf8.Of(text), ContentSize(style, size), flags, (uint)layer);
     }
@@ -1172,13 +1172,13 @@ public sealed unsafe partial class UiDraw
         return (w, h);
     }
 
-    private static bool DrawNine(ulong handle, float x0, float y0, float x1, float y1, Color? tint, UiLayer layer, UiNineSliceOptions? o)
+    private bool DrawNine(ulong handle, float x0, float y0, float x1, float y1, Color? tint, UiLayer layer, UiNineSliceOptions? o)
     {
         var t = ThemeNative.T;
         if (t == null) return false;
         var d = new ThemeNative.NineSlice
         {
-            Size = (uint)sizeof(ThemeNative.NineSlice), Layer = (uint)layer, X0 = x0, Y0 = y0, X1 = x1, Y1 = y1,
+            Size = (uint)sizeof(ThemeNative.NineSlice), Layer = (uint)(HiddenFrame ? UiLayer.Window : layer), X0 = x0, Y0 = y0, X1 = x1, Y1 = y1,
             Tint = tint?.Rgba ?? 0, Scale = o?.Scale ?? 0,
         };
         if (o != null)

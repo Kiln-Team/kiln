@@ -10,6 +10,7 @@
 // blocking it, and the press on the list's empty space the rail sees in the frame of the press; no pointer over the
 // overlay; and the table's append-only layout.
 #include "../draw_slots.h"
+#include "../hidden_frame.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -297,6 +298,44 @@ int main() {
         (void)measure_tip(k_cjk);
         CHECK(kui::g_text_cjk.load(std::memory_order_relaxed));
     }
+
+    // The hidden Ui.Frame root and its child must not intercept a click on the window behind
+    // them. ImGui picks the hovered window from the preceding frame, so exercise several frames.
+    move(105, 115);
+    int clicked = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (i == 2) button(true);
+        if (i == 3) button(false);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(60, 60));
+        ImGui::SetNextWindowSize(ImVec2(300, 230));
+        ImGui::Begin("Stable", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        const auto* stable = ImGui::GetCurrentWindowRead();
+        if (ImGui::Button("Open", ImVec2(160, 65))) ++clicked;
+        ImGui::End();
+        const auto* outer = ImGui::GetCurrentWindowRead();
+        auto* focus = GImGui->NavWindow;
+        const auto alpha = ImGui::GetStyle().Alpha;
+        kui::hidden_frame::begin();
+        auto* hidden = ImGui::GetCurrentWindowRead();
+        CHECK(hidden->Size.x == outer->Size.x && hidden->Size.y == outer->Size.y);
+        ImGui::BeginChild("mount", ImVec2(200, 170));
+        auto* child = ImGui::GetCurrentWindowRead();
+        CHECK(!ImGui::Button("Attack", ImVec2(160, 65)));
+        CHECK(!ImGui::IsItemHovered() && !ImGui::IsItemActive() && !ImGui::IsWindowHovered());
+        ImGui::EndChild();
+        kui::hidden_frame::end();
+        CHECK(ImGui::GetCurrentWindowRead() == outer && GImGui->NavWindow == focus && ImGui::GetStyle().Alpha == alpha);
+        CHECK(hidden->Hidden && child->Hidden && (child->Flags & ImGuiWindowFlags_NoMouseInputs));
+        ImGui::Render();
+        bool visible = false;
+        for (auto* list : ImGui::GetDrawData()->CmdLists) {
+            CHECK(list != hidden->DrawList && list != child->DrawList && list != outer->DrawList);
+            visible |= list == stable->DrawList;
+        }
+        CHECK(visible);
+    }
+    CHECK(clicked == 1);
 
     ImGui::DestroyContext();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

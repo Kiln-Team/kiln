@@ -155,7 +155,6 @@ internal static unsafe class UiTooltipBridge
     private static long _layoutRevision;
     private static bool _watching;
     private static readonly Action<UiDraw> Watch = WatchWindow;
-    internal static bool IsWatcher(Action<UiDraw> fn) => ReferenceEquals(fn, Watch);
     private static List<string> _cache = [];
 
     /// <summary>The usable screen (pixels and scale), null when Kiln's overlay is not here. Tests replace it.</summary>

@@ -733,16 +733,7 @@ internal static unsafe partial class UiEngine
         }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
-        if (!hideKiln)
-        {
-            foreach (var (h, owner) in FrameHandlers.Snapshot())
-            {
-                if (hideGameHud && !UiTooltipBridge.IsWatcher(h)) continue;
-                var looks = ui.LookDepth;
-                if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
-                ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
-            }
-        }
+        if (!hideKiln) RunFrameHandlers(ui, hideGameHud);
         var hudLooks = ui.LookDepth;
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
@@ -757,6 +748,33 @@ internal static unsafe partial class UiEngine
         finally
         {
             ui.RestoreLooks(hudLooks);
+        }
+    }
+
+    private static void RunFrameHandlers(UiDraw ui, bool hidden)
+    {
+        var handlers = FrameHandlers.Snapshot();
+        if (handlers.Length == 0) return;
+        var scope = UiHudNativePanels.HiddenFrame;
+        if (hidden && scope != null) scope(1);
+        ui.HiddenFrame = hidden;
+        try
+        {
+            foreach (var (h, owner) in handlers)
+            {
+                var looks = ui.LookDepth;
+                try
+                {
+                    if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler"))
+                        FrameHandlers.Remove(h);
+                }
+                finally { ui.RestoreLooks(looks); }
+            }
+        }
+        finally
+        {
+            ui.HiddenFrame = false;
+            if (hidden && scope != null) scope(0);
         }
     }
 

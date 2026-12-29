@@ -32,6 +32,7 @@
 #include "ui.h"
 #include "overlay_text.h"
 #include "hud_panels.h"
+#include "hidden_frame.h"
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
@@ -767,6 +768,22 @@ KilnResult KILN_CALL t_claim_back() {
     g_back.claim(now_ms());
     return KILN_OK;
 }
+// Private Kiln.Ui handshake. Keep the v1 prefix for older managed hosts.
+struct HudHost {
+    panels::Host base;
+    void(KILN_CALL* hidden_frame)(bool);
+};
+void KILN_CALL t_hidden_frame(bool begin) {
+    if (!in_frame()) return;
+    if (begin) {
+        hidden_frame::begin();
+        widgets_window_begun();
+    } else {
+        widgets_window_ending();
+        hidden_frame::end();
+    }
+}
+constexpr HudHost kHudHost{{{sizeof(HudHost), 1}, &panels::attach}, &t_hidden_frame};
 bool KILN_CALL t_hud_hidden() { return game_hud_hidden(); }
 KilnHandle KILN_CALL t_font_load(KilnOwner o, const void* data, size_t len) {
     if (!overlay_drawing_on()) return 0;
@@ -1150,9 +1167,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.
-    if (result == KILN_OK && owner_cleanup && overlay_draws() &&
+    // The private layout scope also serves Ui.Frame without any registered panels.
+    // Only expose the public panel service when owner retirement is available.
+    if (result == KILN_OK && overlay_draws() &&
         api->register_service(owner, KilnStr{"kiln.internal.ui.hudpanels", sizeof("kiln.internal.ui.hudpanels") - 1},
-                              &panels::host) == KILN_OK)
+                              &kHudHost) == KILN_OK && owner_cleanup)
         api->register_service(owner, KilnStr{KILN_UI_HUDPANELS_SERVICE, sizeof(KILN_UI_HUDPANELS_SERVICE) - 1}, &panels::api);
     if (!overlay_drawing_on()) report_drawing_off(g_overlay_reason);
     return result;
