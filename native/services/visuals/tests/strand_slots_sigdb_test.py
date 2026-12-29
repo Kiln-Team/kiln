@@ -47,7 +47,6 @@ ALL_FEATURES = (FEATURE,) + NEIGHBOR_FEATURES
 
 DEFAULT_BINS = [
     Path(os.environ["KILN_GAME_EXES"]) if "KILN_GAME_EXES" in os.environ else None,
-    Path("/mnt/Dongus/kiln-wave/sfi/out/binaries"),
     Path.home() / "kiln-runner/game-exes/sfi-binaries",
 ]
 CLIENTS = {
