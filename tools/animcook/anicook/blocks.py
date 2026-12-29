@@ -363,7 +363,9 @@ def _feet(feet, name, states, where):
     if mode not in ("game", "planned"):
         raise BlocksError(f"{where}, feet.mode: expected game or planned")
     # The rig-specific plan is validated by Kiln.Blocks against the existing graph sidecar.
-    feet.pop("plans", None)
+    plans = feet.pop("plans", None)
+    if plans is not None and not isinstance(plans, dict):
+        raise BlocksError(f"{where}, feet.plans: expected a map from foot joint to leg plan")
     seconds = feet.pop("leadSeconds", 0)
     overrides = feet.pop("leadSecondsByFoot", {})
     body = feet.pop("leadFromBody", False)

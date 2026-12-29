@@ -21,7 +21,7 @@ public sealed unsafe class LegPlanTests
         },
     };
     private static readonly NpcCompiler.Graph Graph = new("moves", Guid.Empty, Guid.Empty,
-        new() { ["jump"] = (11, null, null) }, [], false, JointCount: 4, Feet: (23, 1),
+        new() { ["jump"] = (11, null, null), ["Fall"] = (13, null, "Fall"), ["Stagger"] = (17, null, null) }, [], false, JointCount: 4, Feet: (23, 1),
         Joints: ["root", "base", "knee", "tip"],
         JointRest: [(Vector3.Zero, Quaternion.Identity), (new Vector3(0, 2, 0), Quaternion.Identity),
                     (Vector3.UnitY, Quaternion.Identity), (Vector3.Zero, Quaternion.Identity)]);
@@ -200,6 +200,169 @@ public sealed unsafe class LegPlanTests
         Assert.Throws<BlockError>(() => Plans.Prepare(ctx, Feet(Hinge), Graph with { JointRest = null }, "test"));
     }
 
+    [Fact]
+    public void Off_states_resolve_stagger_deduplicate_and_reject_blank_entries_and_bad_strength()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        var feet = Feet(Hinge) with { Off = ["jump", "fall", "stagger", "Fall"] };
+        var setup = Plans.Prepare(ctx, feet, Graph, "test");
+        Assert.Equal([11u, 13u, 17u], setup.Off);
+        Assert.Equal("feet.off[0]", Assert.Throws<BlockError>(() => Plans.Check(ctx, Feet(Hinge) with { Off = [""] }, "feet")).Field);
+        Assert.Equal("feet.off[1]", Assert.Throws<BlockError>(() => Plans.Check(ctx, Feet(Hinge) with { Off = ["jump", null!] }, "feet")).Field);
+        foreach (var bad in new[] { "", "  ", "0x0", "bad:" })
+            Assert.Equal("feet.strength", Assert.Throws<BlockError>(() => Plans.Check(ctx, Feet(Hinge) with { Strength = bad }, "feet")).Field);
+    }
+
+    [Fact]
+    public void Plan_and_hinge_key_typos_and_reach_errors_name_their_own_field()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        string CheckField(FeetBlock feet) => Assert.Throws<BlockError>(() => Plans.Check(ctx, feet, "feet")).Field!;
+        var plan = new LegPlanBlock { Hinges = new Dictionary<string, LegHingeBlock> { ["knee"] = Hinge } };
+        Assert.Equal("feet.plans[hoof]", CheckField(Feet(Hinge) with { Plans = new Dictionary<string, LegPlanBlock> { ["hoof"] = plan } }));
+        Assert.Equal("feet.plans[tip]", CheckField(Feet(Hinge) with { Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = null! } }));
+        Assert.Equal("feet.plans[tip].hinges[kene]", CheckField(Feet(Hinge) with
+        {
+            Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = new() { Hinges = new Dictionary<string, LegHingeBlock> { ["kene"] = Hinge } } },
+        }));
+        Assert.Equal("feet.plans[tip].hinges[tip]", CheckField(Feet(Hinge) with
+        {
+            Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = new() { Hinges = new Dictionary<string, LegHingeBlock> { ["tip"] = Hinge } } },
+        }));
+
+        string PrepField(FeetBlock feet) => Assert.Throws<BlockError>(() => Plans.Prepare(ctx, feet, Graph, "test")).Field!;
+        Assert.Equal("animation.feet.plans[tip].minReachMetres", PrepField(Feet(Hinge) with
+        {
+            Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = plan with { MinReachMetres = 2.5 } },
+        }));
+        Assert.Equal("animation.feet.plans[tip].minReachMetres", PrepField(Feet(Hinge) with
+        {
+            Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = plan with { MinReachMetres = 2.5, MaxReachMetres = 3 } },
+        }));
+        Assert.Equal("animation.feet.plans[knee].maxReachMetres", PrepField(new FeetBlock
+        {
+            Mode = "planned", Legs = [["base", "knee"]],
+            Plans = new Dictionary<string, LegPlanBlock> { ["knee"] = new() { MaxReachMetres = 0.5 } },
+        }));
+    }
+
+    [Fact]
+    public void Multi_leg_mounts_from_4_to_8_legs_and_3_to_6_joints_across_sizes_prepare_cleanly()
+    {
+        var ctx = new BlockContext(new ModBlocks("riders", 9), "mount");
+        // 4-legged, 5-joint hoofed mount (hip, elbow, knee, fetlock=ankleIndex 3, hoof), with along helpers outside chains.
+        var horseJoints = new List<string> { "root", "body" };
+        var horseRest = new List<(Vector3 Pos, Quaternion Rot)>
+        {
+            (Vector3.Zero, Quaternion.Identity),
+            (new Vector3(0, 1.3f, 0), Quaternion.Identity),
+        };
+        var horseLegs = new List<IReadOnlyList<string>>();
+        var horsePlans = new Dictionary<string, LegPlanBlock>();
+        foreach (var (p, x, z) in new[] { ("fl", -0.25f, 0.6f), ("fr", 0.25f, 0.6f), ("hl", -0.25f, -0.6f), ("hr", 0.25f, -0.6f) })
+        {
+            horseJoints.AddRange([$"{p}_hip", $"{p}_elbow", $"{p}_knee", $"{p}_fetlock", $"{p}_toe", $"{p}_hoof"]);
+            horseRest.AddRange([
+                (new Vector3(x, 1.3f, z), Quaternion.Identity),
+                (new Vector3(x, 0.95f, z - 0.12f), Quaternion.Identity),
+                (new Vector3(x, 0.55f, z + 0.04f), Quaternion.Identity),
+                (new Vector3(x, 0.16f, z - 0.01f), Quaternion.Identity),
+                (new Vector3(x, 0.02f, z + 0.06f), Quaternion.Identity),
+                (new Vector3(x, 0.0f, z + 0.06f), Quaternion.Identity),
+            ]);
+            horseLegs.Add([$"{p}_hip", $"{p}_elbow", $"{p}_knee", $"{p}_fetlock", $"{p}_toe"]);
+            horsePlans[$"{p}_toe"] = new()
+            {
+                AnkleIndex = 3,
+                Hinges = new Dictionary<string, LegHingeBlock>
+                {
+                    [$"{p}_elbow"] = new() { Axis = -Vector3.UnitX, MinDegrees = -60, MaxDegrees = 60, FoldWeight = 1.0 },
+                    [$"{p}_knee"] = new() { Axis = -Vector3.UnitX, MinDegrees = -95, MaxDegrees = 20, FoldWeight = -1.4 },
+                    [$"{p}_fetlock"] = new() { MinDegrees = -45, MaxDegrees = 45, FoldWeight = 0 },
+                },
+                LiftThresholdMetres = 0.025, LandThresholdMetres = 0.015,
+            };
+        }
+        var horseGraph = new NpcCompiler.Graph("horse", Guid.Empty, Guid.Empty,
+            new() { ["jump"] = (11, null, null), ["Fall"] = (13, null, "Fall"), ["Stagger"] = (17, null, null) }, [], false,
+            JointCount: horseJoints.Count, Feet: (31, 4), Joints: horseJoints, JointRest: horseRest);
+        var horseFeet = new FeetBlock
+        {
+            Mode = "planned", Legs = horseLegs, Off = ["jump", "fall", "stagger"], Strength = "groundSpeed",
+            Along = new Dictionary<string, string> { ["fl_hoof"] = "fl_toe", ["fr_hoof"] = "fr_toe" },
+            Plans = horsePlans,
+        };
+        var horse = Plans.Prepare(ctx, horseFeet, horseGraph, "riders");
+        Assert.Equal(4, horse.Rows.Length);
+        Assert.Equal(20, horse.Links.Length);
+        Assert.Equal([11u, 13u, 17u], horse.Off);
+        Assert.Equal(ActorAnimations.GraphInputId("groundSpeed"), horse.Strength);
+        Assert.Equal(new uint[] { 0, 0, 1, 1 }, horse.Rows.Select(r => r.Group));
+        Assert.Equal(new uint[] { 0, 1, 0, 1 }, horse.Rows.Select(r => r.Side));
+        Assert.All(horse.Rows, r =>
+        {
+            Assert.Equal(3u, r.Ankle);
+            Assert.Equal(0.02f, r.Rest, 4);
+            Assert.True(r.Maximum < 1.25f && r.Maximum > 1.1f); // excludes fetlock->toe segment below ankle
+            Assert.Equal(0.025f, r.LiftThresholdMetres);
+            Assert.Equal(0.015f, r.LandThresholdMetres);
+            Assert.True(float.IsNaN(r.MaxLiftMetres));
+        });
+        Assert.Equal(0f, horse.Links[3].Fold); // explicit 0 foldWeight preserved on fetlock
+
+        // 8-legged, 6-joint sprawling creature in both tiny (0.3 m) and giant (15 m) scales.
+        foreach (var (scale, lift, land, rayAbove, rayDown) in new[]
+        {
+            (0.15f, 0.008, 0.004, 0.3, 0.8),
+            (7.5f, 0.3, 0.15, 12.0, 30.0),
+        })
+        {
+            var spiderJoints = new List<string> { "root" };
+            var spiderRest = new List<(Vector3 Pos, Quaternion Rot)> { (Vector3.Zero, Quaternion.Identity) };
+            var spiderLegs = new List<IReadOnlyList<string>>();
+            var spiderPlans = new Dictionary<string, LegPlanBlock>();
+            for (int g = 0; g < 4; ++g)
+                for (int s = 0; s < 2; ++s)
+                {
+                    float sign = s == 0 ? -1f : 1f;
+                    float z = (1.5f - g) * 0.25f * scale;
+                    string tag = $"l{g}_{s}";
+                    string[] names = [$"{tag}_coxa", $"{tag}_troch", $"{tag}_femur", $"{tag}_patella", $"{tag}_tibia", $"{tag}_tarsus"];
+                    spiderJoints.AddRange(names);
+                    spiderRest.AddRange([
+                        (new Vector3(sign * 0.2f * scale, 0.5f * scale, z), Quaternion.Identity),
+                        (new Vector3(sign * 0.4f * scale, 0.65f * scale, z), Quaternion.Identity),
+                        (new Vector3(sign * 0.7f * scale, 0.75f * scale, z), Quaternion.Identity),
+                        (new Vector3(sign * 0.95f * scale, 0.55f * scale, z), Quaternion.Identity),
+                        (new Vector3(sign * 1.15f * scale, 0.25f * scale, z), Quaternion.Identity),
+                        (new Vector3(sign * 1.25f * scale, 0.0f, z), Quaternion.Identity),
+                    ]);
+                    spiderLegs.Add(names);
+                    spiderPlans[names[^1]] = new()
+                    {
+                        PairGroup = g, Side = s, Sprawling = true,
+                        LiftThresholdMetres = lift, LandThresholdMetres = land,
+                        RayStartAboveMetres = rayAbove, RayMaxDownMetres = rayDown,
+                        Hinges = new Dictionary<string, LegHingeBlock>
+                        {
+                            [names[1]] = new() { MinDegrees = -40, MaxDegrees = 40 },
+                            [names[2]] = new() { MinDegrees = -60, MaxDegrees = 60 },
+                            [names[3]] = new() { MinDegrees = -60, MaxDegrees = 60 },
+                            [names[4]] = new() { MinDegrees = -50, MaxDegrees = 50 },
+                        },
+                    };
+                }
+            var spiderGraph = new NpcCompiler.Graph("spider", Guid.Empty, Guid.Empty, new(), [], false,
+                JointCount: spiderJoints.Count, Feet: (41, 8), Joints: spiderJoints, JointRest: spiderRest);
+            var spider = Plans.Prepare(ctx, new FeetBlock { Mode = "planned", Legs = spiderLegs, Plans = spiderPlans }, spiderGraph, "riders");
+            Assert.Equal(8, spider.Rows.Length);
+            Assert.Equal(48, spider.Links.Length);
+            Assert.All(spider.Rows, r => Assert.Equal(1u, r.Sprawling));
+            // Flipping back to game mode keeps the plans untouched without error.
+            Plans.Check(ctx, new FeetBlock { Mode = "game", Legs = spiderLegs, Plans = spiderPlans }, "feet");
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Prefix { internal Lead.Table Lead; internal Plans.Table* Planned; }
 
@@ -348,6 +511,108 @@ public sealed unsafe class LegPlanTests
             Plans.Forget(mod);
             _owner = 0;
             _two = false;
+            Lead.TableForTests = null;
+        }
+    }
+
+    private static readonly Dictionary<Guid, (ulong Owner, Plans.Target Target)> _store = [];
+    private static readonly List<ulong> _forgotten = [];
+    private static int _setResult;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int MultiSet(ulong owner, Guid* template, uint solver, uint strength, Plans.LegRow* rows, uint count,
+        Plans.Link* links, uint linkCount, Quaternion* rest, uint joints, uint* off, uint n)
+    {
+        if (_setResult != 0) return _setResult;
+        _store[*template] = (owner, new Plans.Target
+        {
+            Template = *template, X = owner, Y = 1, Z = 2, Normal = Vector3.UnitY, State = 1, BlendWeight = 1f, SwingPhase = 0f,
+        });
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int MultiGet(uint id, Plans.Target* result, uint room, uint* count)
+    {
+        int i = 0;
+        foreach (var (_, entry) in _store)
+        {
+            if (id != (uint)entry.Owner) continue;
+            result[i++] = entry.Target;
+            *count = 1;
+            return 0;
+        }
+        return 2;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void MultiForget(ulong owner)
+    {
+        _forgotten.Add(owner);
+        foreach (var key in _store.Where(x => x.Value.Owner == owner).Select(x => x.Key).ToArray())
+            _store.Remove(key);
+    }
+
+    [Fact]
+    public void Unload_and_reload_forgets_both_data_and_code_owners_without_touching_other_mods()
+    {
+        using var scope = new NpcFixtureScope();
+        var table = new Plans.Table
+        {
+            Size = (uint)sizeof(Plans.Table), Version = 2, Set = &MultiSet, Get = &MultiGet, Forget = &MultiForget,
+            RowSize = (uint)sizeof(Plans.LegRow), DefaultLift = 0.032f, DefaultLand = 0.02f,
+        };
+        var prefix = new Prefix { Lead = new() { Size = (uint)sizeof(Prefix), Version = 1 }, Planned = &table };
+        Lead.TableForTests = (nint)(&prefix);
+        NpcServerSide.IsClient = () => true;
+        var modA = new ModBlocks("mod-a", 10);
+        var modB = new ModBlocks("mod-b", 30);
+        try
+        {
+            var setupA1 = Plans.Prepare(new BlockContext(modA, "a1"), Feet(Hinge), Graph, "mod-a");
+            var setupA2 = Plans.Prepare(new BlockContext(modA, "a2"), Feet(Hinge), Graph, "mod-a");
+            var setupB = Plans.Prepare(new BlockContext(modB, "b"), Feet(Hinge), Graph, "mod-b");
+            Guid tplA1 = Guid.NewGuid(), tplA2 = Guid.NewGuid(), tplB = Guid.NewGuid();
+            // Data pass registers tplA1 under owner 10, then code takes over with owner 20 and registers tplA2.
+            Plans.Add(modA, tplA1, setupA1);
+            modA.DataOwner = 10;
+            modA.Owner = 20;
+            Plans.Add(modA, tplA2, setupA2);
+            Plans.Add(modB, tplB, setupB);
+            Assert.Same(setupA1.Settings[0], CreatureFeet.Landing(new EntityId(10), 0).Settings);
+            Assert.Same(setupA2.Settings[0], CreatureFeet.Landing(new EntityId(20), 0).Settings);
+            Assert.Same(setupB.Settings[0], CreatureFeet.Landing(new EntityId(30), 0).Settings);
+
+            // A native invalid-argument refusal leaves HasLegPlans and Active untouched for a new mod.
+            var modC = new ModBlocks("mod-c", 50);
+            _setResult = 1;
+            Plans.Add(modC, Guid.NewGuid(), setupB);
+            _setResult = 0;
+            Assert.False(modC.HasLegPlans);
+
+            // Unloading modA clears both its data and code owners, never passes owner 0, and leaves modB intact.
+            _forgotten.Clear();
+            modA.Reset();
+            Assert.Contains(10ul, _forgotten);
+            Assert.Contains(20ul, _forgotten);
+            Assert.DoesNotContain(0ul, _forgotten);
+            Assert.Null(CreatureFeet.Landing(new EntityId(10), 0).Settings);
+            Assert.Null(CreatureFeet.Landing(new EntityId(20), 0).Settings);
+            Assert.Same(setupB.Settings[0], CreatureFeet.Landing(new EntityId(30), 0).Settings);
+
+            // Reloading modA under a fresh owner registers cleanly again.
+            modA.DataOwner = null;
+            modA.Owner = 40;
+            Plans.Add(modA, tplA1, setupA1);
+            Assert.Same(setupA1.Settings[0], CreatureFeet.Landing(new EntityId(40), 0).Settings);
+        }
+        finally
+        {
+            Plans.Forget(modA);
+            Plans.Forget(modB);
+            _store.Clear();
+            _forgotten.Clear();
+            _setResult = 0;
             Lead.TableForTests = null;
         }
     }

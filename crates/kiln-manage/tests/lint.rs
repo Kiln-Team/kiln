@@ -520,7 +520,25 @@ fn animation_feet_are_known() {
     assert_eq!(said(tuned), Vec::<String>::new());
     let defaults = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": null}}}"#;
     assert_eq!(said(defaults), Vec::<String>::new());
+    let eight_legs = format!(
+        r#"{{"legs": [{}], "mode": "planned", "off": ["jump", "fall", "stagger"], "plans": {{"l7_5": {{"ankleIndex": 3, "pairGroup": 3, "side": 1, "sprawling": true, "hinges": {{"l7_1": {{"minDegrees": -40, "maxDegrees": 40}}}}}}}}}}"#,
+        (0..8).map(|i| format!(r#"["l{i}_0","l{i}_1","l{i}_2","l{i}_3","l{i}_4","l{i}_5"]"#)).collect::<Vec<_>>().join(",")
+    );
+    assert_eq!(said(&eight_legs), Vec::<String>::new());
+    let nine_legs_game = format!(r#"{{"legs": [{}]}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&nine_legs_game), Vec::<String>::new());
+    let seventeen_joints_game = format!(r#"{{"legs": [[{}]]}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    assert_eq!(said(&seventeen_joints_game), Vec::<String>::new());
+    let nine_legs_planned = format!(r#"{{"legs": [{}], "mode": "planned"}}"#, (0..9).map(|i| format!(r#"["a{i}","b{i}"]"#)).collect::<Vec<_>>().join(","));
+    let seventeen_joints_planned = format!(r#"{{"legs": [[{}]], "mode": "planned"}}"#, (0..17).map(|i| format!(r#""j{i}""#)).collect::<Vec<_>>().join(","));
+    let ninety_seven_off_planned = format!(
+        r#"{{"legs": [["thigh", "toe"]], "mode": "planned", "off": [{}]}}"#,
+        (0..97).map(|i| format!(r#""s{i}""#)).collect::<Vec<_>>().join(",")
+    );
     for bad in [
+        nine_legs_planned.as_str(),
+        seventeen_joints_planned.as_str(),
+        ninety_seven_off_planned.as_str(),
         r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"plantLock": 1.01}}}"#,
         r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"rayMaxDownMetres": 0}}}"#,
         r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": 0}}}"#,
