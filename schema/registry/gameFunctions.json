@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.58",
+  "version": "0.1.59",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26428,6 +26428,89 @@
       ],
       "returns": "opaquePtr",
       "notes": "any: it reads two constants and writes to directionOut only."
+    },
+    {
+      "id": "build.waterSceneReset",
+      "displayName": "Reset Water Scene",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterSceneReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.water_reset_keep",
+      "doc": "Resets one 256 m SceneChunk's water inside the water simulation, deleting flows and 8 m water chunks outside the passed simulation-local box span and clipping overlapping chunks cell-by-cell to it (native/services/build/water_reset.cpp).",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sceneXZ",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "boxes",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Before-hook swaps boxes to a thread-local span containing the game's boxes plus Kiln's kept 16 m chunks overlapping the resetting scene; returns at once when none overlap."
+    },
+    {
+      "id": "build.waterReloadChunk",
+      "displayName": "Reload Static Water Chunk",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterReloadChunk",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.water_reset_keep",
+      "doc": "Reloads one 8 m water chunk from a scene's baked static WaterChunkResource after a SceneChunk reset or at world load, merging preserved water inside the simulation world's base-box list with baked water outside it (native/services/build/water_reset.cpp).",
+      "stackArgs": 2,
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "span1",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "span2",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "span3",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "span4",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "chunkId",
+          "type": "u32",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Before/After hooks temporarily substitute the base-box array's {data, count} for this single call only when a Kiln kept chunk overlaps chunkId, and unconditionally restore it in After."
     }
   ]
 }

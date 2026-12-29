@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.58, stable
+- Version: 0.1.59, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -700,6 +700,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
 | `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
 | `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
+| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before | `build.water_reset_keep` | `build/WaterSceneReset` | - |
+| `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 
 ## Signatures and taps
 
@@ -8257,4 +8259,24 @@ Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vecto
 - Stability: internal; capability: `visuals.line_wind`
 - Parameters: directionOut: opaquePtr (rcx)
 - Returns: `opaquePtr`
+
+### `build.waterSceneReset`
+
+Resets one 256 m SceneChunk's water inside the water simulation, deleting flows and 8 m water chunks outside the passed simulation-local box span and clipping overlapping chunks cell-by-cell to it (native/services/build/water_reset.cpp).
+
+- Stable id: `0x00360535`
+- Symbol: `build/WaterSceneReset` (both, any, win64)
+- Stability: internal; capability: `build.water_reset_keep`
+- Parameters: simulation: opaquePtr (rcx), sceneXZ: u64 (rdx), boxes: constOpaquePtr (r8)
+- Returns: `u8`
+
+### `build.waterReloadChunk`
+
+Reloads one 8 m water chunk from a scene's baked static WaterChunkResource after a SceneChunk reset or at world load, merging preserved water inside the simulation world's base-box list with baked water outside it (native/services/build/water_reset.cpp).
+
+- Stable id: `0x00360536`
+- Symbol: `build/WaterReloadChunk` (both, any, win64)
+- Stability: internal; capability: `build.water_reset_keep`
+- Parameters: simulation: opaquePtr (rcx), span1: constOpaquePtr (rdx), span2: constOpaquePtr (r8), span3: constOpaquePtr (r9), span4: constOpaquePtr (stack0), chunkId: u32 (stack1)
+- Returns: `u8`
 
