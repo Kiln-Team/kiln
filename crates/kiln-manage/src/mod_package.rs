@@ -507,7 +507,7 @@ fn inspect_archive(path: &Path, mode: InspectMode<'_>, workers: usize, stop: &dy
 }
 
 #[cfg(feature = "zip")]
-fn zip_error(e: zip::result::ZipError) -> Error { Error::new(ErrorCode::Parse, format!(".kiln: {e}")) }
+fn zip_error(e: zip::result::ZipError) -> Error { Error::new(ErrorCode::Parse, format!(".kiln: {}", crate::util::zip_says(&e))) }
 
 /// Integrity check used before the import's legacy folder/zip policy limits. Packages have their own declared bounds.
 #[cfg(feature = "zip")]
