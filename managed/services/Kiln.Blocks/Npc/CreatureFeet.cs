@@ -70,13 +70,15 @@ internal static unsafe class FootLeadRuntime
         var off = new List<uint>();
         foreach (var state in feet.Off ?? [])
         {
-            // Same lookup as anicook.feet.off_values, including engine names such as "fall".
-            if (!graph.States.TryGetValue(state, out var row))
+            if (string.IsNullOrWhiteSpace(state)) return Missing("An off state name is empty.");
+            // Same lookup as anicook.blocks._feet / anicook.feet.off_values, including engine names ("fall") and "stagger".
+            if (!graph.States.TryGetValue(state, out var row) &&
+                !(string.Equals(state, "stagger", StringComparison.OrdinalIgnoreCase) && graph.States.TryGetValue("Stagger", out row)))
             {
                 row = graph.States.Values.FirstOrDefault(x => string.Equals(x.Engine, state, StringComparison.OrdinalIgnoreCase));
                 if (row.Engine == null) return Missing($"The cooked graph has no state named {state}.");
             }
-            off.Add(row.Hash);
+            if (!off.Contains(row.Hash)) off.Add(row.Hash);
         }
         return new Setup(solved.Solver, legs, feet.LeadFromBody, off.ToArray());
     }
@@ -129,8 +131,8 @@ internal static unsafe class FootLeadRuntime
         mod.HasFootLead = false;
         var table = Native;
         if (table == null) return;
-        table->Forget(mod.Owner);
-        if (mod.DataOwner is { } dataOwner && dataOwner != mod.Owner) table->Forget(dataOwner);
+        if (mod.Owner != 0) table->Forget(mod.Owner);
+        if (mod.DataOwner is > 0 and var dataOwner && dataOwner != mod.Owner) table->Forget(dataOwner);
     }
 
     internal static float? TargetHeight(EntityId creature, int leg)

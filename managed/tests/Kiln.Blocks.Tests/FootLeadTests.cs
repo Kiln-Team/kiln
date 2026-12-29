@@ -15,10 +15,10 @@ public sealed unsafe class FootLeadTests
         LeadSeconds = 0.1,
         LeadFromBody = true,
         LeadSecondsByFoot = new Dictionary<string, double> { ["toeL"] = 0.6, ["hind"] = 0 },
-        Off = ["jump", "fall"],
+        Off = ["jump", "fall", "stagger", "Fall"],
     };
     private static readonly NpcCompiler.Graph Graph = new("moves", Guid.Empty, Guid.Empty,
-        new() { ["jump"] = (11, null, null), ["Fall"] = (13, null, "Fall") }, [], false,
+        new() { ["jump"] = (11, null, null), ["Fall"] = (13, null, "Fall"), ["Stagger"] = (17, null, null) }, [], false,
         Feet: (23, 3), Joints: ["toeR", "toeL", "hind"],
         JointRest: [(new Vector3(0, 0.02f, 0), Quaternion.Identity), (new Vector3(0, 0.08f, 0), Quaternion.Identity),
                     (new Vector3(0, 0.04f, 0), Quaternion.Identity)]);
@@ -56,13 +56,14 @@ public sealed unsafe class FootLeadTests
         var x = Assert.IsType<Lead.Setup>(Lead.Prepare(ctx, Feet, Graph));
         Assert.Equal(23u, x.Solver);
         Assert.True(x.FromBody);
-        Assert.Equal(new uint[] { 11, 13 }, x.Off);
+        Assert.Equal(new uint[] { 11, 13, 17 }, x.Off);
         Assert.Equal(new float[] { 0.6f, 0.1f, 0 }, x.Legs.Select(l => l.Seconds));
         Assert.Equal(new float[] { 0.08f, 0.02f, 0 }, x.Legs.Select(l => l.Rest));
         Assert.Null(Lead.Prepare(ctx, Feet, Graph with { JointRest = null }));
         Assert.Contains("Cook the mod again", Assert.Single(ctx.Warnings).Note);
         Assert.Null(Lead.Prepare(ctx, Feet, Graph with { Feet = (23, 1) }));
         Assert.Null(Lead.Prepare(ctx, Feet with { Off = ["absent"] }, Graph));
+        Assert.Null(Lead.Prepare(ctx, Feet with { Off = [null!] }, Graph));
     }
 
     private static ulong _owner;
