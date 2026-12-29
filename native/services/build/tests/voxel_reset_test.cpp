@@ -302,6 +302,19 @@ void test_scene_borders() {
     check(h.solid_store[{16, 0, 16}] == kAllBlocksMask && h.solid_store[{31, 191, 31}] == kAllBlocksMask,
           "both X/Y/Z border kept chunks survive");
     check(h.solid_store[{17, 0, 16}] == 0, "unkept chunk next to border kept chunk resets");
+
+    // A base ending exactly at the scene's left edge touches a 4 m block, but the game's scene test
+    // skips its block loop entirely. A kept chunk at the far corner must not switch that base on.
+    WorldHarness edge;
+    edge.native_boxes.push_back(AABB32{{224, 0, 256}, 0, {256, 32, 288}, 0});
+    edge.solid_store[{16, 0, 16}] = kAllBlocksMask;
+    auto vanilla = edge.solid_store;
+    run_game_voxel_store_reset(vanilla, s11, Span{edge.native_boxes.data(), 1});
+    edge.kept_chunks.insert({31, 0, 31});
+    size_t span_len = 0;
+    edge.call_voxel_world_reset(edge.solid_store, s11, WorldHarness::kRetScene, &st, &span_len);
+    check(vanilla[{16, 0, 16}] == 0 && edge.solid_store == vanilla && span_len == 1,
+          "a remote kept chunk does not activate a base in the adjacent scene");
 }
 
 // 4. Kept chunk wholly inside a base vs partly inside a base.

@@ -98,7 +98,7 @@ inline bool chunk_box_to_world_aabb(const ChunkBox& box, AABB32& out, float inse
 }
 
 // Build the exclude-box list for VoxelWorldReset(solid_vw, &scene_aabb, &exclude_boxes) during a SceneChunk reset.
-// Native boxes come first and are never dropped. Uncovered kept 16 m chunks overlapping `scene_aabb` on all three axes
+// Native boxes the game tests against blocks come first. Uncovered kept 16 m chunks overlapping `scene_aabb` on all three axes
 // are merged Y->X->Z via the shared scene_reset::plan_kept_boxes helper, sorted largest volume first, and appended as
 // inset world-metre AABB32 boxes (no 255-entry cap). Leaves `out` empty when no Kiln box is needed so the hook does
 // not replace the game's span.
@@ -113,6 +113,20 @@ inline void build_voxel_reset_boxes(const AABB32& scene_aabb, const AABB32* nati
     for (int a = 0; a < 3; ++a)
         if (!(scene_aabb.min[a] < scene_aabb.max[a])) return;
 
+    // At 0x85366e the game skips ALL native block tests if no native box overlaps the inset scene. Adding
+    // our first box would otherwise activate distant bases (and spare a border block touching a base next door).
+    // A native box containing a tested chunk necessarily overlaps that scene too.
+    // kiln-game-value: kept: VoxelStoreReset insets the caller's scene bounds by 0.25 m (S:0x853325..0x85338b).
+    constexpr float store_inset = 0.25f;
+    bool native_active = false;
+    for (size_t i = 0; i < native_count && !native_active; ++i) {
+        native_active = true;
+        for (int a = 0; a < 3; ++a)
+            if (!(native[i].max[a] >= scene_aabb.min[a] + store_inset &&
+                  native[i].min[a] <= scene_aabb.max[a] - store_inset))
+                native_active = false;
+    }
+    if (!native_active) native_count = 0;
     const BoxFrame frame = make_voxel_frame(inset_metres);
     const std::vector<ChunkBox> merged = scene_reset::plan_kept_boxes(
         kept_chunks, frame, native, native_count,
