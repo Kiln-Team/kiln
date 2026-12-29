@@ -46,9 +46,9 @@ clients (`26430625`, `27054636`, `27063612`, `27093864`, `27234833`, `27410447`)
   hold on a new base pose, and zero for non-strand sets so figures without strands match `abbfd00eac`). `strand_figure`
   reads drawn placed parts via `kpl::preview_placed_drawn` and swaps routed placed parts onto the same per-preview
   scene-local strand pose shared with the figure's 24 slots.
-- Hook priority is `+100` on `preview/Update` BEFORE and AFTER (after `preview_shape` and `preview_parts` at priority
+- Hook priority is `-100` on `preview/Update` BEFORE and `+100` on AFTER (after `preview_shape` and `preview_parts` at priority
   `0`), so `strand_figure` sees `preview_parts`'s updated hide/fit masks in BEFORE and sees placed parts plus
-  `body_regions` hidden-region blend shapes already applied in AFTER. An optional `+100` observe tap on
+  `body_regions` hidden-region blend shapes already applied in AFTER. An optional `-100` observe tap on
   `preview/HairGradientTap` captures modded barber/creator hair and beard gradients after `character_editor.cpp`.
 
 ## 3. Clock, first-update hold, shape thickness, and clean-up

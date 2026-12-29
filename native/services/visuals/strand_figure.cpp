@@ -57,7 +57,7 @@ constexpr const char* kCap = "visuals.strands_figure";
 constexpr uintptr_t kMinUser = 0x10000;
 // kiln-game-value: not a game value: buffer room for preview options copy (matches preview_parts.cpp kMaxOptions)
 constexpr uint32_t kMaxOptions = 0x1000;
-// kiln-game-value: not a game value: priority after preview_shape/preview_parts (priority 0) in BEFORE and AFTER
+// kiln-game-value: not a game value: Gate visits lower priorities last in BEFORE and taps, first in AFTER
 constexpr int32_t kUpdatePriority = 100;
 // kiln-game-value: not a game value: creation budget per preview update (matches body_places.cpp kMakesPerStep)
 constexpr int kMakesPerUpdate = 4;
@@ -814,12 +814,12 @@ void sync_hooks() {
         }
         if (!g_update_before) {
             g_update_before = gf::preview::update::before<&on_update_before>(
-                g_owner, kUpdatePriority, 0, "visuals/StrandFigureUpdate", &on_update_disabled);
+                g_owner, -kUpdatePriority, 0, "visuals/StrandFigureUpdate", &on_update_disabled);
         }
         if (!g_grad_tap && !g_grad_tap_faulted.load(std::memory_order_acquire) &&
             gf::preview::update::tap_hairGradient::is_resolved()) {
             g_grad_tap = gf::preview::update::tap_hairGradient::observe<&on_hair_gradient_tap>(
-                g_owner, kUpdatePriority, 0, "visuals/StrandFigureGradient", &on_grad_tap_disabled);
+                g_owner, -kUpdatePriority, 0, "visuals/StrandFigureGradient", &on_grad_tap_disabled);
         }
         if (!g_subject_used) {
             if (kpw::use(kpw::kStrands, true, &on_subject_lost) == KILN_OK) g_subject_used = true;

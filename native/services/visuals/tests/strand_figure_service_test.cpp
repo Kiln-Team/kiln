@@ -858,13 +858,14 @@ void setup_core() {
     };
 }
 
-// Dispatches all subscribed callbacks for a function phase in ascending priority order (matching Gate).
+// Gate enters in descending priority order and leaves in reverse order.
 void run_phase(uint32_t func_id, uint32_t phase, KilnGameFuncCall* call) {
     std::vector<FuncSub> matching;
     for (const FuncSub& s : g_func_subs)
         if (s.desc.func_id == func_id && s.desc.phase == phase) matching.push_back(s);
     std::stable_sort(matching.begin(), matching.end(),
-                     [](const FuncSub& a, const FuncSub& b) { return a.desc.priority < b.desc.priority; });
+                     [](const FuncSub& a, const FuncSub& b) { return a.desc.priority > b.desc.priority; });
+    if (phase == KILN_GF_PHASE_AFTER) std::reverse(matching.begin(), matching.end());
     for (const FuncSub& s : matching) s.fn(call, s.user);
 }
 
@@ -873,8 +874,13 @@ void run_tap(uint32_t func_id, uint32_t tap_index, KilnRegisters* regs, uintptr_
     for (const TapSub& s : g_tap_subs)
         if (s.desc.func_id == func_id && s.desc.tap_index == tap_index) matching.push_back(s);
     std::stable_sort(matching.begin(), matching.end(),
-                     [](const TapSub& a, const TapSub& b) { return a.desc.priority < b.desc.priority; });
+                     [](const TapSub& a, const TapSub& b) { return a.desc.priority > b.desc.priority; });
     for (const TapSub& s : matching) s.fn(regs, caller, s.user);
+}
+
+uint32_t editor_texture = 0;
+void editor_gradient(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
+    ev.texture = editor_texture;
 }
 
 // Fake memory-laid-out engine Preview object + Selection slot wrapper + Graph pose stack.
@@ -1057,11 +1063,11 @@ struct EnginePreview {
                         fi->set_views(kAllViews);
                     }
                     if (s == kHairSlot && tap_grad_override) {
-                        // Simulate preview/HairGradientTap after character_editor modified eax!
+                        editor_texture = tap_grad_override;
                         KilnRegisters tregs{};
                         tregs.r12 = kHairSlot;
                         tregs.r14 = reinterpret_cast<uintptr_t>(preview_mem);
-                        tregs.rax = tap_grad_override;
+                        tregs.rax = 5;
                         run_tap(gf::preview::update::kStableId, gf::preview::update::tap_hairGradient::kTapIndex, &tregs, caller);
                     }
                 }
@@ -1195,6 +1201,8 @@ int main(int argc, char** argv) {
     if (g_res_ready_fn) g_res_ready_fn(g_res_ready_user);
     // Hooks armed automatically on set load even in main-menu creator!
     CHECK(!g_func_subs.empty());
+    auto editor = gf::preview::update::tap_hairGradient::modify<&editor_gradient>(
+        kModOwner, 0, 0, "editor.gradient", nullptr);
 
     // 3. Unmarked preview (journal producer) and non-game caller keep rest model!
     pv.produce_prefix(kJournalRet, 0, src_bytes, 5, 0.0f, 0);
@@ -1339,6 +1347,7 @@ int main(int argc, char** argv) {
     CHECK(g_models_mgr.total_refs() == 0);
 
     // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
+    editor.reset();
     CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
 
