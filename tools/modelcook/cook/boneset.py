@@ -40,6 +40,8 @@ MAX_OWN = 255 - GAME_JOINTS  # 153: chains and colliders hold joint numbers in a
 HIERARCHY = "keen::ModelHierarchyResource"
 MOVED_M = 0.002  # a bone of the player's further than this from where the game has it is said (refused in a rest pose file)
 REST_LINK_TOL_M = 0.001  # a link in a rest pose file may differ from bind by at most 1 mm (scale included)
+SAME_POSE_POS_M = 1e-5  # 0.01 mm: rest pose warning threshold against bind
+SAME_POSE_ANGLE_DEG = 0.01  # 0.01 degrees: rest pose warning threshold against bind
 NAME = re.compile(r"[A-Za-z0-9_]+", re.ASCII)
 BODY = "reference_body"  # what `kiln skeleton player` names the game's body it puts in to model around
 PLAYERS_NAMES = re.compile(r"j\d", re.ASCII)  # j and a digit: the player's bones
@@ -281,12 +283,6 @@ class OwnSet:
             "name": self.full, "number": self.number, "hash": hashlib.sha256(self.file()).hexdigest(),
             "swingsOnly": False, "hasStrands": True, "source": S._norm_guid(source_guid),
         }
-        bodies = self._effective_bodies()
-        body = bodies[1] if (female and self.has_female) else bodies[0]
-        t.strand_bones = tuple(
-            (idx, f"{s.root_joint}..{s.tip_joint}", chain)
-            for idx, (s, chain) in enumerate(zip(body.strands, body.strand_chains))
-        )
         t.strand_companion = True
         return t
 
@@ -385,7 +381,17 @@ def _local(parent_bind, bind):
 
 
 def _poses_differ(a, b):
-    return len(a) != len(b) or any(SK._diff(ma, mb) > 1e-6 for ma, mb in zip(a, b))
+    """True when any own bone moves by >= 0.01 mm or turns by >= 0.01 degrees between poses `a` and `b`."""
+    if len(a) != len(b):
+        return True
+    for ma, mb in zip(a, b):
+        if math.dist(CH.pos(ma), CH.pos(mb)) >= SAME_POSE_POS_M:
+            return True
+        trace = sum(ma[r][c] * mb[r][c] for r in range(3) for c in range(3))
+        cos_t = max(-1.0, min(1.0, (trace - 1.0) * 0.5))
+        if math.degrees(math.acos(cos_t)) >= SAME_POSE_ANGLE_DEG:
+            return True
+    return False
 
 
 def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where):
@@ -443,7 +449,10 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
                 f"{where}: {rb.file}: bone {rb.names[node]!r} is not at scale 1: {bad}. "
                 "Apply the armature's transforms without scaling bones (in Blender: Ctrl+A, All Transforms)")
     rest_local = [_local(player.bind[p] if p < GAME_JOINTS else rest_world[p - GAME_JOINTS], w) for p, w in zip(bind_parents, rest_world)]
-    return rest_world, rest_local, body_warning(rb.file, rb.bodies)
+    warns = body_warning(rb.file, rb.bodies)
+    if not _poses_differ(rest_world, bind_world):
+        warns.append(f"{where}: {rb.file}: the rest file has the same pose as the model; was the pose exported?")
+    return rest_world, rest_local, warns
 
 
 def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest=None, female=None):

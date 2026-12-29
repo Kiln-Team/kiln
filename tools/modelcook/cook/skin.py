@@ -90,8 +90,8 @@ class Target:
         self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
         # strand sets: REST model folds own bone weights onto nearest player ancestor while checking each bone's real bind
         # (and when rest_bake is set, first moves vertices/normals/tangents/morphs from bind to resting pose using real weights);
-        # COMPANION model keeps all 102+N joints and verifies every strand bone carries weight.
-        self.fold_to = self.fold_bind = self.fold_real = self.rest_bake = self.strand_bones = None
+        # COMPANION model keeps all 102+N joints.
+        self.fold_to = self.fold_bind = self.fold_real = self.rest_bake = None
         self.strand_companion = False
 
     def with_own(self, names, bind, parents, guid, joint_count, source):

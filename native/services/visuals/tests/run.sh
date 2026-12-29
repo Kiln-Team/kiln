@@ -172,7 +172,7 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 # Strand sets in .kbones (strand_file_core.h): KBN1 + optional KST1 block, limits, dependent ordering, cook roundtrip and fuzzing
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
     -I"$abi" -I"$here/.." "$here/strand_file_test.cpp" -o "$out/strand-file-asan"
-"$out/strand-file-asan" "$out/bones/cooked/strand.kbones" "$out/bones/cooked/all_presets.kbones"
+"$out/strand-file-asan" "$out/bones/cooked/strand.kbones" "$out/bones/cooked/all_presets.kbones" "$out/bones/cooked/strand_female.kbones"
 
 # Vendored strands solver core (native/third_party/strands/): checksums + upstream line_solver_test.cpp under strict FP
 (cd "$here/../../../third_party/strands" && sha256sum -c SHA256SUMS)

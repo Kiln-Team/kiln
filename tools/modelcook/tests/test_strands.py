@@ -183,12 +183,34 @@ def _build_armature_nodes(own=(), *, world_pos_own=None, extra_rot=None, player_
     return bones, nodes, at
 
 
-def _rest_pose_gltf(path, own=(), *, world_pos_own=None, extra_rot=None, player_shift=None, own_scale=None):
-    """Write an armature-only resting-pose glTF (no meshes, no skins, as Blender exports for `rest`)."""
-    _, nodes, _ = _build_armature_nodes(own, world_pos_own=world_pos_own, extra_rot=extra_rot, player_shift=player_shift, own_scale=own_scale)
-    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes}
+def _rest_pose_gltf(path, own=(), *, world_pos_own=None, extra_rot=None, player_shift=None, own_scale=None, stale_bind_skin=False):
+    """Write a resting-pose glTF.
+    Default (`stale_bind_skin=False`): clean armature-only export (Apply Pose as Rest Pose, no mesh/skin).
+    `stale_bind_skin=True`: simulates Blender 5.3 exporting a posed armature with old bind-pose inverseBindMatrices
+    that disagree with the posed node transforms (A2-rest.md 'Blender's trap')."""
+    bones, nodes, at = _build_armature_nodes(own, world_pos_own=world_pos_own, extra_rot=extra_rot, player_shift=player_shift, own_scale=own_scale)
+    if not stale_bind_skin:
+        doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes}
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(doc))
+        return Path(path)
+    # Compute stale inverse bind matrices from the UN-POSED bind armature so they intentionally disagree with `nodes`!
+    _, bind_nodes, bind_at = _build_armature_nodes(own, world_pos_own=world_pos_own)
+    bind_world = G.world_matrices(bind_nodes)
+    skin = [at[n] for n, _, _ in bones]
+    stale_ibm = [CH.inv_rigid(bind_world[bind_at[n]]) for n, _, _ in bones]
+    # Add a tiny skinned triangle so the file carries a real glTF skin with disagreeing IBMs (no refusal allowed!).
+    s0 = skin.index(at[bones[-1][0]])
+    prim = {
+        "positions": [(0.0, 1.5, 0.0), (0.01, 1.5, 0.0), (0.0, 1.51, 0.0)],
+        "indices": [0, 1, 2],
+        "joints": [(s0, 0, 0, 0)] * 3,
+        "weights": [(1.0, 0.0, 0.0, 0.0)] * 3,
+    }
+    nodes[0]["children"].append(len(nodes))
+    nodes.append({"name": "posed_mesh", "mesh": 0, "skin": 0})
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps(doc))
+    write_gltf(path, [[prim]], nodes, skins=[{"joints": skin, "ibm": stale_ibm}])
     return Path(path)
 
 
@@ -1165,6 +1187,7 @@ class StrandCookTests(unittest.TestCase):
         with self.assertRaisesRegex(BS.BoneSetError, "sit at the same place"):
             BS.read(zero_path, self.player, MOD, "zero", strands=[{"rootJoint": "z0", "tipJoint": "z1"}], where="s")
 
+        # Partial strand bone weights are allowed (a0 and a1 weighted, a2 unweighted: scalp root / tip past tips).
         _strand_gltf(mod / "models/unweighted.glb", own, ["j17_Head", "a0", "a1"])
         cook_path = mod / "assets/cook.json"
         cook_path.write_text(json.dumps({
@@ -1174,8 +1197,22 @@ class StrandCookTests(unittest.TestCase):
                 {"op": "worn", "model": "models/unweighted.glb", "bones": "s1", "materials": {"*": fakegame.MATERIAL}},
             ],
         }))
-        with self.assertRaisesRegex(steps.StepError, r"strand a0\.\.a2.*has bone\(s\) with no weight \(a2\)"):
-            recipe.run(cook_path, self.k_client, self.types)
+        rep_unw = recipe.run(cook_path, self.k_client, self.types, update_manifest=True, cache=False)
+        self.assertTrue(rep_unw["ok"], rep_unw)
+        bs_unw = next(st for st in rep_unw["steps"] if st.get("op") == "boneSet")
+        self.assertEqual(bs_unw["warnings"], [])
+        kb_unw = _decode_kst1((mod / "assets/cooked/s1.kbones").read_bytes())
+        self.assertEqual((kb_unw["strands"][0]["root"], kb_unw["strands"][0]["tip"]), (102, 104))
+        self.assertEqual(kb_unw["names"][:3], ["a0", "a1", "a2"])
+        skel_unw = Decoder(self.types, max_array=1 << 26).decode(
+            self.types.get(HIERARCHY)["hash"], (mod / "assets/cooked/s1.skeleton").read_bytes()
+        )
+        self.assertEqual(skel_unw["jointCount"], 102 + len(own))
+        comp_unw_stem = ST.companion_stem("models_unweighted", kb_unw["routes"][0][1])
+        comp_unw_side = json.loads((mod / f"assets/cooked/{comp_unw_stem}.model.json").read_text())
+        self.assertIn(102, comp_unw_side["joints"])
+        self.assertIn(103, comp_unw_side["joints"])
+        self.assertNotIn(104, comp_unw_side["joints"])
 
         cook_path.write_text(json.dumps({
             "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
@@ -1186,6 +1223,94 @@ class StrandCookTests(unittest.TestCase):
         }))
         with self.assertRaisesRegex(steps.StepError, "skinned to the set's bones rather than attached rigidly"):
             recipe.run(cook_path, self.k_client, self.types)
+
+    def test_unweighted_bones_in_lod_hat_variant_and_unused_strand_warning(self):
+        """New unweighted-strand rule:
+        - Coarse LOD dropping weight on one bone of a strand cooks cleanly with no warning.
+        - Hat variant dropping weight on an entire strand cooks cleanly with no warning while base hair weights it.
+        - A strand weighted on NO model of the set (or with sub-byte weight rounding to 0) cooks cleanly with a warning.
+        """
+        own = [
+            ("a0", "j17_Head", (0.0, -0.05, 0.0)), ("a1", "a0", (0.0, -0.05, 0.0)), ("a2", "a1", (0.0, -0.05, 0.0)),
+            ("b0", "j17_Head", (0.05, -0.05, 0.0)), ("b1", "b0", (0.05, -0.05, 0.0)),
+        ]
+        # 1. Coarse LOD without a2's weight + hat variant omitting whole strand a0..a2 (only b0..b1 weighted)
+        mod1 = self.make_mod("unw_lod_hat")
+        _strand_gltf(mod1 / "models/base.glb", own, ["j17_Head", "a0", "a1", "a2", "b0", "b1"])
+        _strand_gltf(mod1 / "models/base_lod1.glb", own, ["j17_Head", "a0", "a1", "b0", "b1"])  # a2 absent in LOD1
+        _strand_gltf(mod1 / "models/hat.glb", own, ["j17_Head", "b0", "b1"])  # whole strand a0..a2 absent in hat
+        (mod1 / "blocks/h.json").write_text(json.dumps({
+            "boneSets": {
+                "hat_set": {
+                    "model": "models/base.glb",
+                    "strands": [
+                        {"rootJoint": "a0", "tipJoint": "a2", "preset": "hair"},
+                        {"rootJoint": "b0", "tipJoint": "b1", "preset": "frontLock"},
+                    ],
+                }
+            },
+            "hair": {
+                "with_hat": {
+                    "look": {
+                        "model": "models/base.glb",
+                        "lods": ["models/base_lod1.glb"],
+                        "variants": {"hat": "models/hat.glb"},
+                        "bones": "hat_set",
+                        "materials": {"*": fakegame.MATERIAL},
+                    }
+                }
+            },
+        }))
+        cp1 = mod1 / "assets/cook.json"
+        cp1.write_text(json.dumps({"format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked", "steps": []}))
+        rep1 = recipe.run(cp1, self.k_client, self.types, update_manifest=True, cache=False)
+        self.assertTrue(rep1["ok"], rep1)
+        bs1 = next(st for st in rep1["steps"] if st.get("op") == "boneSet")
+        self.assertEqual(bs1["warnings"], [])
+        kb1 = _decode_kst1((mod1 / "assets/cooked/hat_set.kbones").read_bytes())
+        hat_src = derive(MOD, "model", "models/hat")
+        hat_comp = ST.companion_guid(MOD, hat_src, "hat_set")
+        hat_side = json.loads((mod1 / f"assets/cooked/{ST.companion_stem('models_hat', hat_comp)}.model.json").read_text())
+        self.assertEqual(sorted(hat_side["joints"]), [17, 105, 106])  # only joints hat actually uses
+
+        # 2. Strand b0..b1 weighted nowhere (including sub-byte weight 0.0001 rounding to 0) -> cooks with warning!
+        mod2 = self.make_mod("unw_warn")
+        bones, nodes, at = _build_armature_nodes(own)
+        world = G.world_matrices(nodes)
+        skin = [at[n] for n, _, _ in bones]
+        s_head, s_a0, s_b0 = skin.index(at["j17_Head"]), skin.index(at["a0"]), skin.index(at["b0"])
+        w_a0 = world[at["a0"]]
+        pos = [(w_a0[0][3] + dx, w_a0[1][3] + dy, w_a0[2][3]) for dx, dy in ((-0.01, -0.01), (0.01, -0.01), (-0.01, 0.01), (0.01, 0.01))]
+        # b0 gets 0.0001 weight -> quantizes to 0/255, same as unweighted!
+        prim = {
+            "positions": pos,
+            "indices": [0, 1, 2, 2, 1, 3],
+            "joints": [(s_a0, s_head, s_b0, 0)] * 4,
+            "weights": [(0.6, 0.3999, 0.0001, 0.0)] * 4,
+        }
+        nodes[0]["children"].append(len(nodes))
+        nodes.append({"name": "hair_mesh", "mesh": 0, "skin": 0})
+        (mod2 / "models").mkdir(exist_ok=True)
+        write_gltf(mod2 / "models/tiny.glb", [[prim]], nodes, skins=[{"joints": skin, "ibm": [CH.inv_rigid(world[n]) for n in skin]}])
+        cp2 = mod2 / "assets/cook.json"
+        cp2.write_text(json.dumps({
+            "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+            "steps": [
+                {"op": "boneSet", "name": "warn_set", "model": "models/tiny.glb", "strands": [
+                    {"rootJoint": "a0", "tipJoint": "a2"},
+                    {"rootJoint": "b0", "tipJoint": "b1"},
+                ]},
+                {"op": "worn", "model": "models/tiny.glb", "bones": "warn_set", "materials": {"*": fakegame.MATERIAL}},
+            ],
+        }))
+        rep2 = recipe.run(cp2, self.k_client, self.types, update_manifest=True, cache=False)
+        self.assertTrue(rep2["ok"], rep2)
+        bs2 = next(st for st in rep2["steps"] if st.get("op") == "boneSet")
+        self.assertTrue(
+            any("'b0' to 'b1'" in w and "nothing visible hangs on it" in w for w in bs2["warnings"]),
+            bs2["warnings"],
+        )
+        self.assertFalse(any("'a0' to 'a2'" in w for w in bs2["warnings"]), bs2["warnings"])
 
         for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("leaveOut", [5]), ("delay", 0.14)):
             cook_path.write_text(json.dumps({
@@ -1225,6 +1350,14 @@ class StrandCookTests(unittest.TestCase):
             }))
             rep = recipe.run(cp, self.k_client, self.types, update_manifest=True, cache=False)
             self.assertTrue(rep["ok"], rep)
+            bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+            if with_rest:
+                self.assertTrue(
+                    any("the rest file has the same pose as the model; was the pose exported?" in w for w in bs_rep["warnings"]),
+                    bs_rep["warnings"],
+                )
+            else:
+                self.assertEqual(bs_rep["warnings"], [])
             cdir = mod / "assets/cooked"
             cooked[label] = {
                 p.name: p.read_bytes()
@@ -1234,6 +1367,134 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(set(cooked["omitted"]), set(cooked["same_as_bind"]))
         for name in cooked["omitted"]:
             self.assertEqual(cooked["omitted"][name], cooked["same_as_bind"][name], f"rest=bind differed from omitted in {name}")
+
+    def test_blender_trap_posed_nodes_with_stale_ibms_match_applied_rest_pose_byte_for_byte(self):
+        """A2-rest.md 'Blender's trap': a rest file with posed node transforms and stale bind inverseBindMatrices
+        must not be refused, must read node transforms (not IBMs), must emit no same-pose warning, and must cook
+        byte-for-byte identical outputs to a clean Apply-Pose-as-Rest-Pose armature-only file."""
+        seg = 0.060444
+        own_world = [
+            ("h0", "j17_Head", (0.04, 1.66, -0.05)),
+            ("h1", "h0", (0.04, 1.66 - seg, -0.05)),
+            ("h2", "h1", (0.04, 1.66 - 2 * seg, -0.05)),
+            ("h3", "h2", (0.04, 1.66 - 3 * seg, -0.05)),
+        ]
+        bend_rot = {"h0": TB.quat((1, 0, 0), 16.0), "h1": TB.quat((1, 0, 0), 14.0), "h2": TB.quat((1, 0, 0), 14.0)}
+        out_by_kind = {}
+        for label, stale_ibms in (("clean_applied", False), ("stale_ibms", True)):
+            mod = self.make_mod(f"blender_trap_{label}")
+            _strand_gltf(mod / "models/h.glb", [], ["j17_Head", "h0", "h1", "h2", "h3"], world_pos_own=own_world, multi_weight=True)
+            _rest_pose_gltf(mod / "models/h_rest.glb", world_pos_own=own_world, extra_rot=bend_rot, stale_bind_skin=stale_ibms)
+            cp = mod / "assets/cook.json"
+            cp.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+                "steps": [
+                    {"op": "boneSet", "name": "trap", "model": "models/h.glb", "rest": "models/h_rest.glb",
+                     "strands": [{"rootJoint": "h0", "tipJoint": "h3", "preset": "hair"}]},
+                    {"op": "worn", "model": "models/h.glb", "bones": "trap", "materials": {"*": fakegame.MATERIAL}},
+                ],
+            }))
+            rep = recipe.run(cp, self.k_client, self.types, update_manifest=True, cache=False)
+            self.assertTrue(rep["ok"], rep)
+            bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+            self.assertEqual(bs_rep["warnings"], [], f"{label}: unexpected warning {bs_rep['warnings']}")
+            cdir = mod / "assets/cooked"
+            out_by_kind[label] = {
+                p.name: p.read_bytes()
+                for p in sorted(cdir.iterdir())
+                if p.suffix in (".bin", ".blob", ".kbones", ".skeleton") or p.name.endswith(".model.json")
+            }
+        self.assertEqual(set(out_by_kind["clean_applied"]), set(out_by_kind["stale_ibms"]))
+        for name in out_by_kind["clean_applied"]:
+            self.assertEqual(out_by_kind["clean_applied"][name], out_by_kind["stale_ibms"][name], f"mismatch in {name}")
+
+    def test_maker_rest_files_fixtures(self):
+        """Cook the real Blender-exported MIT fixtures (fixtures/strand-rest/{model,rest_applied,rest_unapplied}.glb):
+        - tip lock_6 bind is (0, 1.579000, -0.150000) and rest is (0, 1.604735, -0.220706) in glTF metres;
+        - both rest_applied.glb and rest_unapplied.glb cook with no refusal and no warning, agree in pose & mesh,
+          and match their companion at resting pose to < 0.1 mm."""
+        import shutil
+        from kfc import animgraph
+
+        fx = HERE / "fixtures" / "strand-rest"
+        rb = BS.read_bones(fx / "model.glb")
+        node_to_j = {node: j for j, node in rb.player.items()}
+        parents = [None if rb.above[rb.player[j]] is None else node_to_j[rb.above[rb.player[j]]] for j in range(102)]
+        places, turns = [], []
+        for j in range(102):
+            p = parents[j]
+            pos, rot = BS._local(SK._identity() if p is None else rb.world[rb.player[p]], rb.world[rb.player[j]])
+            places.append(pos)
+            turns.append(rot)
+        real_player_val = animgraph.skeleton_value(PLAYER, [B.name(j) for j in range(102)], parents, places, turns)[0]
+        k_real = fakegame.build(self.dir / f"real_player_{self.n + 1}", "client", self.types, extra=[(PLAYER, HIERARCHY, real_player_val)])
+        try:
+            real_player = steps.player_target(k_real, self.types)
+            ht = self.types.get(HIERARCHY)["hash"]
+            cooked_by_rest = {}
+            verts_by_rest = {}
+            for label, rfile in (("applied", "rest_applied.glb"), ("unapplied", "rest_unapplied.glb")):
+                mod = self.make_mod(f"fx_{label}")
+                shutil.copy2(fx / "model.glb", mod / "models/model.glb")
+                shutil.copy2(fx / rfile, mod / "models/rest.glb")
+                bs_set = BS.read(
+                    mod / "models/model.glb", real_player, MOD, "fxlock",
+                    strands=[{"rootJoint": "lock_0", "tipJoint": "lock_6", "preset": "hair"}],
+                    rest=mod / "models/rest.glb", where="s",
+                )
+                self.assertEqual(bs_set.warnings, [], label)
+                tip_i = bs_set.names.index("lock_6")
+                bind_tip_gltf = ST.from_game(CH.pos(bs_set.bind[tip_i]))
+                rest_tip_gltf = ST.from_game(CH.pos(bs_set.rest_world[tip_i]))
+                for got, want in zip(bind_tip_gltf, (0.0, 1.579000, -0.150000)):
+                    self.assertAlmostEqual(got, want, delta=1e-5, msg=f"{label} bind tip {bind_tip_gltf}")
+                for got, want in zip(rest_tip_gltf, (0.0, 1.604735, -0.220706)):
+                    self.assertAlmostEqual(got, want, delta=1e-5, msg=f"{label} rest tip {rest_tip_gltf}")
+
+                cp = mod / "assets/cook.json"
+                cp.write_text(json.dumps({
+                    "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+                    "steps": [
+                        {"op": "boneSet", "name": "fxlock", "model": "models/model.glb", "rest": "models/rest.glb",
+                         "strands": [{"rootJoint": "lock_0", "tipJoint": "lock_6", "preset": "hair"}]},
+                        {"op": "worn", "model": "models/model.glb", "bones": "fxlock", "materials": {"*": fakegame.MATERIAL}},
+                    ],
+                }))
+                rep = recipe.run(cp, k_real, self.types, update_manifest=True, cache=False)
+                self.assertTrue(rep["ok"], rep)
+                bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+                self.assertEqual(bs_rep["warnings"], [], label)
+
+                kb = _decode_kst1((mod / "assets/cooked/fxlock.kbones").read_bytes())
+                skel = Decoder(self.types, max_array=1 << 26).decode(ht, (mod / "assets/cooked/fxlock.skeleton").read_bytes())
+                comp_stem = ST.companion_stem("models_model", kb["routes"][0][1])
+                _, v_rest, _ = _lbs_vertices(self.types, (mod / "assets/cooked/models_model.bin").read_bytes(),
+                                             (mod / "assets/cooked/models_model.blob").read_bytes(), real_player_val)
+                _, v_comp, _ = _lbs_vertices(self.types, (mod / f"assets/cooked/{comp_stem}.bin").read_bytes(),
+                                             (mod / f"assets/cooked/{comp_stem}.blob").read_bytes(), skel)
+                worst = max(math.dist(a, b) for a, b in zip(v_rest, v_comp))
+                self.assertLess(worst, 1e-4, f"{label}: rest vs companion differed by {worst * 1000:.4f} mm")
+                cooked_by_rest[label] = {
+                    p.name: p.read_bytes()
+                    for p in sorted((mod / "assets/cooked").iterdir())
+                    if p.suffix in (".bin", ".blob", ".kbones", ".skeleton") or p.name.endswith(".model.json")
+                }
+                verts_by_rest[label] = (v_rest, kb)
+
+            # Both rest_applied.glb and rest_unapplied.glb agree in cooked companion bytes, REST geometry (< 1 um), and KST1 poses (< 1e-5)
+            comp_bin_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".bin"))
+            comp_blob_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".blob"))
+            self.assertEqual(cooked_by_rest["applied"][comp_bin_name], cooked_by_rest["unapplied"][comp_bin_name])
+            self.assertEqual(cooked_by_rest["applied"][comp_blob_name], cooked_by_rest["unapplied"][comp_blob_name])
+            v_app, kb_app = verts_by_rest["applied"]
+            v_unapp, kb_unapp = verts_by_rest["unapplied"]
+            diff_v = max(math.dist(a, b) for a, b in zip(v_app, v_unapp))
+            self.assertLess(diff_v, 1e-5, f"applied vs unapplied REST vertices differed by {diff_v * 1000:.5f} mm")
+            for (pa, ra), (pu, ru) in zip(kb_app["bodies"][0]["rest"], kb_unapp["bodies"][0]["rest"]):
+                self.assertLess(math.dist(pa, pu), 1e-5)
+                self.assertLess(max(abs(x - y) for x, y in zip(ra, ru)), 1e-5)
+        finally:
+            k_real.close()
 
     def test_bent_rest_pose_44deg_93mm_bakes_rest_model_under_0_1mm_from_companion(self):
         """A2 proof: 44-degree cumulative bend (~93 mm tip shift) between bind and resting pose.

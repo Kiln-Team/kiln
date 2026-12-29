@@ -1142,6 +1142,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     use_female = bool(st.get("femaleBody")) and bone_set.has_female
                     step["strand_pending"] = ("rest", bone_set, comp_guid, use_female, gl, base_guid, rest_kw)
                     comp_step = {"i": i, "op": op, "st": comp_st, "deferred": deferred, "blocks": step["blocks"], "warnings": [],
+                                 "strand_set": bone_set.full,
                                  "strand_pending": ("companion", bone_set, source_guid, use_female, gl, base_guid, comp_kw)}
                     if own_look:
                         comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
@@ -1222,6 +1223,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     reserved = None
     own_looks, left_out = {}, []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
+    strand_weighted = {}  # bone_set.full -> set of skeleton joint indices carrying non-zero byte weight across all companion models
+    bone_set_reports = {}  # bone_set.full -> step report dict
 
     for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
@@ -1250,6 +1253,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         f, e, r = made
         if op == "model":
             r["warnings"] = r.get("warnings", []) + step["warnings"]
+            if "strand_set" in step:
+                seen_j = strand_weighted.setdefault(step["strand_set"], set())
+                for rel, raw in f.items():
+                    if rel.endswith(".model.json"):
+                        seen_j.update(json.loads(raw).get("joints") or ())
+        elif op == "boneSet" and isinstance(r.get("name"), str):
+            bone_set_reports[r["name"]] = r
         r["step"] = i
         if "own" in step and reserved is None:  # every ordinary output precedes the extras, including on a Linux authoring machine
             reserved = {Path(rel).name.casefold() for rel in files}
@@ -1272,6 +1282,27 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         reports.append(r)
     if unreadable is not None:
         raise unreadable
+
+    # Warn (never refuse) only when an entire strand has no weight on ANY model that uses the bone set.
+    if not server:
+        for s in sets.values():
+            if not s.has_strands or s.full not in strand_weighted:
+                continue
+            weighted = strand_weighted[s.full]
+            bs_rep = bone_set_reports.get(s.full)
+            if bs_rep is None:
+                continue
+            warned_pairs = set()
+            for body in s._effective_bodies():
+                for st_s, chain in zip(body.strands, body.strand_chains, strict=True):
+                    pair = (st_s.root_joint, st_s.tip_joint)
+                    if pair in warned_pairs:
+                        continue
+                    if weighted.isdisjoint(chain):
+                        warned_pairs.add(pair)
+                        bs_rep["warnings"].append(
+                            f"{s.full}: strand {st_s.root_joint!r} to {st_s.tip_joint!r} has no weight on any model that uses this bone set: nothing visible hangs on it"
+                        )
 
     unused = sorted(set(physics.models) - with_physics)
     if unused:

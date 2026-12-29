@@ -361,8 +361,6 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
                 [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
                 for n, m in sorted(target.rest_bake.items())
             ]
-        if target.strand_bones is not None:
-            target_info["strand_bones"] = [[idx, label, list(ch)] for idx, label, ch in target.strand_bones]
         if target.strand_companion:
             target_info["strand_companion"] = True
         if global_scale is None:

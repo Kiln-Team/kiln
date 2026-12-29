@@ -94,30 +94,35 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
   `u16 flags` (bit 0: every own bone swings), `u8 skeleton[16]`, `u8 cloth_collider[16]` (all zero), `u32 number` (FNV-1a 32 of
   `"mod:name"`, non-zero).
 - **Own bone rows (`own * 48` bytes):** `u16 parent` (`< 102 + i`), `u16 flags` (bit 0: native swing), `f32 rot[4]` (xyzw),
-  `f32 pos[3]`, `f32 scale[3]`, `u32 name_offset` (from file start).
+  `f32 pos[3]`, `f32 scale[3]`, `u32 name_offset` (from file start). For strand sets, these rows hold body 0's resting pose (`bodies[0].rest`).
 - **Names:** `own` NUL-terminated UTF-8 strings starting at `48 + 48 * own`. Sets without strands end immediately after the last
   NUL byte.
 - **Optional `KST1` tagged block (starts right after the last name's NUL byte):** present only for sets with `strands`. When
   present, `KBN1.flags` bit 0 and every bone's swing bit stay `0`.
   - **Block header (12 bytes):** `char[4] "KST1"`, `u16 version` (1), `u16 solver_version` (1), `u32 payload_length` (must reach
     exact EOF).
-  - **Set header (12 bytes):** `u16 strand_count` (1..76), `u16 collider_count` (0..32; at most 16 when any strand uses body shapes, leaving 16 of the solver's 32 slots for Kiln's body shapes), `u16 route_count` (0..4096),
-    `u16 reserved` (0), `u32 flags` (0).
-  - **Strands (`strand_count` entries):** `u16 root_joint`, `u16 tip_joint` (both own joints `102..102+own-1`, 2..153 bones along
-    one branch, disjoint; any strand anchored on a bone of another strand comes after its carrier), `u32 collider_mask` (bit `i`
-    enables collider `i`, bits `>= collider_count` zero), `u16 body_shapes` (16-bit mask: bit `n` enables Kiln body shape `n`;
-    strand uses the body when `body_shapes != 0`; every mask value is accepted), `u16 settings_count`
-    (`>= 32`, `<= 256`), `u8 support_kind` (`0` none, `1` own collider `< collider_count`, `2` body shape `< 16` requiring `body_shapes != 0`, bit need not be set),
-    `u8 support_index` (`0` when kind `0`), `u16 reserved` (`0`), `f32 outward[3]` (upright game bind model space, `|c| <= 1000`,
-    zero = solver derives it), followed at byte 28 by `f32[settings_count]` in exact `kiln::strands::v1::Settings` order: 8 curves of 3 floats
-    (`bendStiffness` `[0, 32]`, `damping` `[0, 30]`, `lag` `[0, 3]`, `gravityScale` `[-10, 10]`, `inertia` `[0, 10]`, `wind` `[0, 10]`,
-    `radius` `[0, 0.5]`, `cohesion` `[0, 1]`), 5 scalars (`delay` `[0, 0.5]`, `drag` `[0, 10]`, `angular` `[0, 10]`,
-    `maxSlope` `[0.01, 4]`, `lift` `[-4, 4]`), and 1 vector (`axisResponse` `[0, 32]` each). Trailing floats past 32 are checked finite and ignored
-    by v1.
-  - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`; an active collider used by strand `i`
-    must not attach to a bone owned by or below strand `>= i`), `f32 a[3]`, `f32 b[3]` (upright game bind model space, `|c| <= 100` m;
-    sphere repeats joint and point), `f32 radius` (`[0.01, 0.50]` m). At runtime the file's own
-    colliders come first (keeping their `collider_mask` bits) and Kiln's body shapes follow.
+  - **Set header (12 bytes):** `u16 body_count` (`1` or `2`), `u16 route_count` (0..4096), `u32 flags` (0), `u32 reserved` (0).
+  - **Bind pose (`own * 28` bytes, always present):** `own` × `{ f32 turn[4] (xyzw), f32 place[3] (xyz) }` relative to parent in
+    game space (scale 1), exposed as `kst::File::bind`.
+  - **Bodies (`body_count` entries, accessed via `kst::File::body(bool female)`):** each starts with an 8-byte body header
+    (`u16 strand_count` 1..76, `u16 collider_count` 0..32 or 0..16 when any strand in that body uses body shapes, `u32 reserved` 0).
+    Body 0 takes its `rest` pose from KBN1's own rows; body 1 (optional female) writes its own resting pose (`own * 28` bytes,
+    same `{ f32 turn[4], f32 place[3] }` layout) right after its body header. Then that body's strands and colliders:
+    - **Strands (`strand_count` entries):** `u16 root_joint`, `u16 tip_joint` (both own joints `102..102+own-1`, 2..153 bones along
+      one branch, disjoint within the body; any strand anchored on a bone of another strand comes after its carrier), `u32 collider_mask` (bit `i`
+      enables body collider `i`, bits `>= collider_count` zero), `u16 body_shapes` (16-bit mask: bit `n` enables Kiln body shape `n`;
+      strand uses the body when `body_shapes != 0`; every mask value is accepted), `u16 settings_count`
+      (`>= 32`, `<= 256`), `u8 support_kind` (`0` none, `1` own collider `< collider_count`, `2` body shape `< 16` requiring `body_shapes != 0`, bit need not be set),
+      `u8 support_index` (`0` when kind `0`), `u16 reserved` (`0`), `f32 outward[3]` (upright game bind model space, `|c| <= 1000`,
+      zero = solver derives it), followed at byte 28 by `f32[settings_count]` in exact `kiln::strands::v1::Settings` order: 8 curves of 3 floats
+      (`bendStiffness` `[0, 32]`, `damping` `[0, 30]`, `lag` `[0, 3]`, `gravityScale` `[-10, 10]`, `inertia` `[0, 10]`, `wind` `[0, 10]`,
+      `radius` `[0, 0.5]`, `cohesion` `[0, 1]`), 5 scalars (`delay` `[0, 0.5]`, `drag` `[0, 10]`, `angular` `[0, 10]`,
+      `maxSlope` `[0.01, 4]`, `lift` `[-4, 4]`), and 1 vector (`axisResponse` `[0, 32]` each). Trailing floats past 32 are checked finite and ignored
+      by v1.
+    - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`; an active collider used by strand `i`
+      must not attach to a bone owned by or below strand `>= i`), `f32 a[3]`, `f32 b[3]` (upright game bind model space, `|c| <= 100` m;
+      sphere repeats joint and point), `f32 radius` (`[0.01, 0.50]` m). At runtime the file's own
+      colliders come first (keeping their `collider_mask` bits) and Kiln's body shapes follow.
   - **Routes (`route_count * 32` bytes):** `u8 source_guid[16]` (REST model GUID, non-zero, unique), `u8 companion_guid[16]`
     (derived companion GUID, non-zero, `!= source_guid`).
 

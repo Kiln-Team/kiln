@@ -2207,6 +2207,9 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
             if let Some(strands) = s.get("strands") {
                 check_strand_list(out, &f.display, strands, &format!("/steps/{i}/strands"));
             }
+            if let Some(fem_strands) = s.get("female").and_then(|fem| fem.get("strands")) {
+                check_strand_list(out, &f.display, fem_strands, &format!("/steps/{i}/female/strands"));
+            }
         }
         if tool == "soundcook" {
             if let Some(nm) = s.get("name")
@@ -3451,6 +3454,9 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
         "boneSets" => {
             if let Some(strands) = n.get("strands") {
                 check_strand_list(out, file, strands, &format!("{ptr}/strands"));
+            }
+            if let Some(fem_strands) = n.get("female").and_then(|fem| fem.get("strands")) {
+                check_strand_list(out, file, fem_strands, &format!("{ptr}/female/strands"));
             }
         }
         _ => {}

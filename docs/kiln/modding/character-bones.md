@@ -101,6 +101,8 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
 | `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
 | `strands` | Strands of your bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8; cannot be set together with `swing`). Available in the next patch, not yet seen in a real game ([below](#strands-next-patch)) |
+| `rest` | Optional `.glb` or `.gltf` with the same own bones in a resting pose of their own (no mesh needed; only for sets with `strands`). Left out: the bind pose of `model` ([below](#resting-pose-and-per-body-female)) |
+| `female` | Optional `{ "rest": "...", "strands": [...] }` overrides for the female body (only for sets with `strands`; either field may be omitted to keep the set's own) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
@@ -116,7 +118,9 @@ error. A glTF file is used with one set, or with none, everywhere it appears.
 Available in the next patch (`KILNX037`), not yet seen in a real game; the full authoring guide comes later. A `boneSets` block
 (or `boneSet` step in `assets/cook.json`) should take `strands` beside `swing` (never both on one set) to drive chains of 2 to
 153 own bones with Kiln's own hair and strand solver. A strand may hang on a player bone, a static own bone, or a bone of an
-earlier strand in the same list (put the carrying strand first). Every bone along a strand must carry weight on the mesh.
+earlier strand in the same list (put the carrying strand first). Bones of a strand without weight are allowed (for example a root
+inside the scalp, a tip past the mesh, coarse LODs, or hat variants); the cook warns only if an entire strand carries no weight
+on any model that uses the set.
 
 ```jsonc
 // blocks/bones.json
@@ -146,9 +150,26 @@ earlier strand in the same list (put the carrying strand first). Every bone alon
 | `inertia` | Acceleration response multiplier, `[0, 10]`. One number or `[root, middle, tip]` |
 | `radius` | Lock thickness in metres added to contact surfaces, `[0, 0.5]` (warns above `0.1` m). One number or `[root, middle, tip]` |
 | `cohesion` | Fraction blended toward nearby strands, `[0, 1]`. One number or `[root, middle, tip]` |
-| `colliders` | Omitted: the preset's body-shape choice (`beard`, `frontLock`, and `frontCurl` leave out the shoulders and upper arms). `"body"`: all built-in body shapes. `"none"`: no colliders. List: custom spheres and capsules on any bone of the player or an earlier bone of the set (up to 32 distinct colliders across the set, or 16 when any strand uses the body; endpoints in `[-100, 100]` m, `radius` in `[0.01, 0.50]` m, both ends of a capsule share one `radius`) |
+| `colliders` | Omitted: the preset's body-shape choice (`beard`, `frontLock`, and `frontCurl` leave out the shoulders and upper arms). `"body"`: all built-in body shapes. `"none"`: no colliders. List: custom spheres and capsules on any bone of the player or an earlier bone of the set (up to 32 distinct colliders across the set, or 16 when any strand uses the body; endpoints in `[-100, 100]` m, `radius` in `[0.01, 0.50]` m, both ends of a capsule share one `radius`). Write full skeleton bone names (`j1_Pelvis`, `j2`, `j3_KneeL`, `j6`, `j7_KneeR`); the cook also accepts short forms like `j3`, and refuses any mistyped name with the nearest valid names |
 
 A braid tassel may dip into the back during a sudden start or glide. Raise the tip `radius` or add a custom collider if it disappears.
+
+Body shapes stop at the chest, so add custom capsules around the pelvis and thighs for a belt ribbon or chain.
+
+#### Resting pose and per-body `female`
+
+When hair or a drape is modelled straight in its bind pose (`model`) but should hang in a curved resting shape, export the posed
+armature into a separate glTF and name it in `"rest"`. The skin and companion model keep the bind pose of `model`, the solver
+settles to the resting pose, and the rest model is baked into the resting shape. If the female body needs a different resting
+pose, different strand settings, or both, add `"female": { "rest": "...", "strands": [...] }` (either field may be left out to
+keep the set's own; a female variant of a look with its own file uses the female resting pose, while a model worn by both bodies
+uses the set's own).
+
+**Exporting a resting pose in Blender:** save the original `.blend`, work on a copy, pose the armature, choose
+**Pose > Apply > Apply Pose as Rest Pose**, and export only the armature with the default settings and no animation. (The cook
+reads the rest file's node transforms, not its inverse binds, and warns if the exported pose still equals the model's bind pose.)
+Keep the same own bones and parents, do not move any player bone by more than 2 mm, and only rotate your own bones so every link
+length stays within 1 mm of the bind pose (scale 1).
 
 ## Clips
 
