@@ -336,6 +336,39 @@ fn server_mods_off_backup_tracks_and_restores_world_files() {
 }
 
 #[test]
+fn an_archive_uses_its_verified_primary_even_if_the_optional_guid_is_missing() {
+    let fx = Fx::new("primary-props");
+    let slot = fx.remote.join("3ad85aea");
+    fx.put(&slot, &sv2c_world(WORLD_A_BYTES, b"primary"));
+    fx.put(&fx.remote.join("3ad85aea-1"), &sv2c_world(WORLD_B_BYTES, b"rolling"));
+    let res = saves::archive::archive_slot_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), slot.to_str().unwrap(), "A", None, false, &|| Ok(false),
+    ).unwrap();
+    let id = &res.archive.id;
+    let manifest = saves::archive::archives_root(&fx.dirs, &fx.install).join(id).join("archive.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    let list = |world: &str| fx.install.path.join(format!("kiln/data/kiln.build/regions/{world}.removed-props.bin"));
+    fx.put(&list(WORLD_A), b"A");
+    fx.put(&list(WORLD_B), b"B");
+    let restore = || saves::archive::restore_archive_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), id, Some("3ad85aea"), true, &|| Ok(false),
+    );
+    // A GUID copied from a rolling save must not redirect the restore to that world's list.
+    m["entityGuid"] = serde_json::json!(WORLD_B);
+    std::fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    assert_eq!(restore().unwrap_err().code, kiln_manage::ErrorCode::Schema);
+    assert_eq!(std::fs::read(list(WORLD_A)).unwrap(), b"A");
+    assert_eq!(std::fs::read(list(WORLD_B)).unwrap(), b"B");
+    m.as_object_mut().unwrap().remove("entityGuid");
+    std::fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    let restored = restore().unwrap();
+    assert!(!list(WORLD_A).exists());
+    assert_eq!(restored.world_files_aside.len(), 1);
+    assert_eq!(std::fs::read(&restored.world_files_aside[0]).unwrap(), b"A");
+    assert_eq!(std::fs::read(list(WORLD_B)).unwrap(), b"B");
+}
+
+#[test]
 fn world_archive_carries_remaps_sets_aside_and_handles_older_archives() {
     let fx = Fx::new("archive");
     fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"A-T0"));

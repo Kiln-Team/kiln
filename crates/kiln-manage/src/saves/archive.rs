@@ -828,8 +828,9 @@ fn read_manifest_from(dir: &Path) -> Result<ArchiveManifest> {
 }
 
 /// Independently reads `archive.json` and verifies EVERY archived entry is a regular file on disk whose byte length and
-/// SHA-256 match the manifest, and whose overall `manifest_sha256` digest matches.
-fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
+/// SHA-256 match the manifest, and whose overall `manifest_sha256` digest matches. Only verified primary
+/// saves identify worlds whose omitted files can be set aside. A rolling copy may belong to another world.
+fn verify_archive_dir(dir: &Path) -> Result<(ArchiveManifest, BTreeSet<String>)> {
     let dir_md = std::fs::symlink_metadata(dir)?;
     if !dir_md.file_type().is_dir() {
         return Err(Error::new(ErrorCode::Refused, format!("archive root is not a real folder: {}", dir.display())));
@@ -885,6 +886,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
         }
         if e.role == "slot"
             && m.archive.kind == ArchiveKind::World
+            && super::primary_world(&e.rel).is_some()
             && let Some(guid) = read_sv2c_guid(&p)
             && let Some(id) = normalize_world_id(&guid)
         {
@@ -928,7 +930,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
                     format!("archive {} entityGuid does not match the archived world file", m.archive.id),
                 ));
             }
-            allowed_worlds.extend(verified_sv2c_worlds);
+            allowed_worlds.extend(verified_sv2c_worlds.iter().cloned());
         } else if let Some(g) = &m.archive.entity_guid
             && let Some(id) = normalize_world_id(g)
         {
@@ -975,12 +977,12 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
             }
         }
     }
-    Ok(m)
+    Ok((m, verified_sv2c_worlds))
 }
 
 pub fn verify_archive(dirs: &DataDirs, install: &GameInstall, archive_id: &str) -> Result<ArchiveManifest> {
     let dir = archive_dir(dirs, install, archive_id)?;
-    verify_archive_dir(&dir)
+    verify_archive_dir(&dir).map(|(m, _)| m)
 }
 
 /// The own name of what an archive holds, from its copy of the save.
@@ -1673,7 +1675,7 @@ pub fn restore_archive_in(
 
     let dir = archive_dir(dirs, install, archive_id)?;
     // Verify EVERY archived file before touching any live file.
-    let m = verify_archive_dir(&dir)?;
+    let (m, primary_worlds) = verify_archive_dir(&dir)?;
     let target_dir = resolve_target_dir(saves, &m.archive)?;
     if crate::util::is_link_path(&target_dir.path, &std::fs::symlink_metadata(&target_dir.path)?) {
         return Err(Error::new(
@@ -1770,14 +1772,7 @@ pub fn restore_archive_in(
     let world_files_omitted = if m.archive.kind == ArchiveKind::World && !old_copy {
         match &m.world_files {
             Some(wf) => {
-                let mut world_ids = BTreeSet::new();
-                // An older archive may have taken its metadata from a rolling copy.
-                if m.entries.iter().any(|e| e.role == "slot" && super::primary_world(&e.rel).is_some())
-                    && let Some(g) = &m.archive.entity_guid
-                    && let Some(id) = normalize_world_id(g)
-                {
-                    world_ids.insert(id);
-                }
+                let mut world_ids = primary_worlds;
                 // Only the world the archive collected its files for (collect_world_files_for_slot). A rolling copy in the
                 // slot can still be of another world, and that one's files are not in here to be put back.
                 if m.archive.slot_format == SlotFormat::LegacyHex
