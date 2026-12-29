@@ -349,8 +349,14 @@ void test_store_limit_and_forest_scale() {
     assert(forest.total_count() == 50000u);
     assert(forest.cell_count() == 200u);
     std::string err;
-    assert(forest.flush(&err));
+    assert(forest.flush(&err, false) && forest.dirty());
+    assert(!std::filesystem::exists(forest.file()));
+    assert(forest.flush(&err, false) && !forest.dirty());
+    // A repeated identical removal is clean. A game save flushes even a just-edited list.
+    forest.record(make_test_entry(0, 0, 0, -2000, 120.5, 0));
     assert(!forest.dirty());
+    forest.record(make_test_entry(0, 0, 0, -1999, 120.5, 0));
+    assert(forest.dirty() && forest.flush(&err) && !forest.dirty());
     // Ensure no temp file left behind.
     assert(!std::filesystem::exists(tmp.path / "11111111-2222-3333-4444-555555555555.removed-props.bin.kiln-tmp"));
 

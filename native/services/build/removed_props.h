@@ -313,7 +313,7 @@ public:
         by_x_.clear();
         by_cell_.clear();
         total_count_ = 0;
-        dirty_ = false;
+        dirty_ = changed_ = false;
         limit_warned_ = false;
         world_ = world_guid;
         file_ = dir_.empty() ? std::filesystem::path{} : dir_ / (world_guid + ".removed-props.bin");
@@ -367,7 +367,7 @@ public:
             if (hit && warn_out && warn_out->empty())
                 *warn_out = "limit reached (" + std::to_string(max_entries_) + ") while merging pending entries";
         }
-        dirty_ = merged_any;
+        dirty_ = changed_ = merged_any;
         if (info_out && loaded > 0) {
             *info_out = std::to_string(loaded) + " removed world prop(s) loaded for world " + world_guid + " (" +
                         path_utf8(file_) + ")";
@@ -386,7 +386,7 @@ public:
         total_count_ = 0;
         world_.clear();
         file_.clear();
-        dirty_ = false;
+        dirty_ = changed_ = false;
         limit_warned_ = false;
         return saved;
     }
@@ -404,7 +404,7 @@ public:
                     by_x_.erase(key(eit->second));
                 }
                 eit->second = e;
-                dirty_ = true;
+                dirty_ = changed_ = true;
                 return RecordResult::Updated;
             }
         }
@@ -424,7 +424,7 @@ public:
             throw;
         }
         ++total_count_;
-        dirty_ = true;
+        dirty_ = changed_ = true;
         return RecordResult::Added;
     }
 
@@ -438,7 +438,7 @@ public:
         if (cit->second.empty()) by_cell_.erase(cit);
         --total_count_;
         if (total_count_ < max_entries_) limit_warned_ = false;
-        dirty_ = true;
+        dirty_ = changed_ = true;
         return true;
     }
 
@@ -467,8 +467,13 @@ public:
         for (const auto& kv : cit->second) out.push_back(kv.second);
     }
 
-    bool flush(std::string* err_out = nullptr) {
+    bool flush(std::string* err_out = nullptr, bool checkpoint = true) {
         if (!dirty_ || file_.empty()) return true;
+        // Coalesce edits spanning many steps. Save and stop always checkpoint, even during a continuous edit.
+        if (!checkpoint && changed_) {
+            changed_ = false;
+            return true;
+        }
         auto fail = [&](const char* msg) {
             if (err_out) *err_out = std::string(msg) + path_utf8(file_);
             return false;
@@ -515,7 +520,7 @@ public:
 #endif
         disk_size_ = bytes.size();
         disk_crc_ = get_u32(bytes.data() + disk_size_ - kTrailerSize);
-        dirty_ = false;
+        dirty_ = changed_ = false;
         return true;
     }
 
@@ -557,6 +562,7 @@ private:
     std::map<uint32_t, std::map<uint32_t, Entry>> by_cell_;
     size_t total_count_ = 0;
     bool dirty_ = false;
+    bool changed_ = false;
     bool limit_warned_ = false;
 };
 

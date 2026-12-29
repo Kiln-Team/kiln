@@ -684,7 +684,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         selftest_pre(tick ? tick->step : g_steps);
         if (g_steps % 24 == 0) {
             regions_flush();
-            removed_props_flush();
+            removed_props_flush(g_steps % 240 == 0);  // also checkpoint continuous edits
         }
         transient_pre(tick ? tick->step : g_steps);
         tasks_pre();

@@ -188,7 +188,7 @@ bool removed_props_active() noexcept;        // true when this world has removed
 void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept;
 void removed_props_forget(KilnEntity entity) noexcept;
 size_t removed_props_release(const double lo[3], const double hi[3]) noexcept;
-void removed_props_flush() noexcept;
+void removed_props_flush(bool checkpoint = true) noexcept;
 void removed_props_world_closed() noexcept;
 void removed_props_debug();                  // the lab debug channel's removedprops (tick thread)
 void terrain_budget_reset();

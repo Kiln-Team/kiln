@@ -364,7 +364,7 @@ size_t removed_props_release(const double lo[3], const double hi[3]) noexcept {
     }
 }
 
-void removed_props_flush() noexcept {
+void removed_props_flush(bool checkpoint) noexcept {
     if (!g_dirty.load(std::memory_order_acquire)) return;
     if (!g_on.load(std::memory_order_acquire) || !regions_lifecycle_safe()) return;
     try {
@@ -373,7 +373,7 @@ void removed_props_flush() noexcept {
         {
             std::lock_guard lock(g_mu);
             bind_world_locked(bind_warn, bind_info);
-            ok = g_store.flush(&err);
+            ok = g_store.flush(&err, checkpoint);
             publish_locked();
         }
         log_bind_messages(bind_warn, bind_info);
