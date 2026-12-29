@@ -1290,7 +1290,8 @@ int main(int argc, char** argv) {
     }
 
     if (argc >= 2 && argv[1][0] != '\0') test_third_party_checksums(argv[1]);
-    if (argc >= 3 && argv[2][0] != '\0') test_cooked_kbones(argv[2]);
+    for (int i = 2; i < argc; ++i)
+        if (argv[i][0] != '\0') test_cooked_kbones(argv[i]);
     test_bent_rest_and_two_bodies();
     test_gaps_teleports_mount_and_figure();
     test_frame_rate_convergence();

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Writes a bone set and a clip with the cook's own writers (tools/modelcook), for the native readers' test bone_files_test.cpp, which knows
 what is in them. Usage: cooked_bones.py <folder>"""
+import math
 import pathlib
 import sys
 
@@ -112,7 +113,6 @@ all_presets_set = boneset.OwnSet(
 (out / "all_presets.kbones").write_bytes(all_presets_set.file())
 # 31 frames, one second: the head turns 90 degrees about z and stays where it is; the first own bone moves up a metre and doubles
 turn, place, size = boneclip.TURN, boneclip.PLACE, boneclip.SIZE
-import math  # noqa: E402
 
 still, one = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
 frames = [f / 30 for f in range(31)]

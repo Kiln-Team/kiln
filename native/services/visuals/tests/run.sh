@@ -185,7 +185,8 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_motion_test.cpp" -o "$out/strand-motion-asan"
-"$out/strand-motion-asan" "$here/../../../third_party/strands" "$out/bones/cooked/strand.kbones"
+"$out/strand-motion-asan" "$here/../../../third_party/strands" "$out/bones/cooked/strand.kbones" \
+    "$out/bones/cooked/strand_female.kbones" "$out/bones/cooked/all_presets.kbones"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
     -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_motion_test.cpp" -o "$out/strand-motion-tsan"
