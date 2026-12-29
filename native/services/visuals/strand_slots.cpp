@@ -68,9 +68,7 @@ const KilnClientApi* g_client = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
 std::atomic<bool> g_requested_resources{false};
 const KilnAssetsInternalApi* g_assets_internal = nullptr;
-std::mutex g_assets_mu;
-bool g_assets_attached = false;
-std::mutex g_rebuild_mu;
+std::atomic_flag g_rebuilding{};
 std::atomic<FigureRoutesHook> g_figure_routes_hook{nullptr};
 HairGradientOverrideFn g_gradient_override = nullptr;
 
@@ -292,12 +290,10 @@ void notify_figure_routes() {
 
 void KILN_CALL on_resources_ready(void*);
 
-void attach_assets_once() {
+// Set up once at service readiness, before either world or figure is enabled. As with
+// g_client, leave the table pointers immutable for callbacks already in flight at unload.
+void attach_assets() {
     if (!g_api || !g_api->service) return;
-    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER)
-        return;
-    std::lock_guard lock(g_assets_mu);
-    if (g_assets_attached) return;
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
     const auto* inside =
         static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
@@ -305,15 +301,21 @@ void attach_assets_once() {
         inside->registry_generation && inside->registry_entry) {
         g_assets_internal = inside;
     }
-    g_assets_attached = true;
 }
 void rebuild_routes_now() {
-    std::lock_guard lock(g_rebuild_mu);
-    if (g_assets_internal && g_assets_internal->registry_generation) {
-        g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
-    }
     std::vector<RouteConflict> conflicts;
-    const bool waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    bool waiting;
+    {
+        // World Pre and preview Update may ask at once. The current rebuild owns the
+        // generation sample. A newer registration invalidates it via RouteTable's ticket.
+        if (g_rebuilding.test_and_set(std::memory_order_acquire)) return;
+        struct Done { ~Done() { g_rebuilding.clear(std::memory_order_release); } } done;
+        if (g_unloaded.load(std::memory_order_acquire)) return;
+        if (g_assets_internal && g_assets_internal->registry_generation)
+            g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
+        waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    }
+    // Already ready: the assets service calls us back inline, including another rebuild.
     if (waiting && g_assets &&
         g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
         g_assets->when_resources_ready && !g_requested_resources.exchange(true)) {
@@ -1154,7 +1156,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
         return;
     }
-    attach_assets_once();
+    attach_assets();
     if (caps && kiln_caps_held(caps, ks(kCap))) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
         return;
@@ -1194,8 +1196,6 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
     }
 
     g_client = static_cast<const KilnClientApi*>(g_api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
-    attach_assets_once();
-
     g_enabled.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            "world strand-solved companion models in equipment slots and placed parts");
@@ -1239,12 +1239,6 @@ void strands_unload() {
         }
     }
     g_routes.clear();
-    {
-        std::lock_guard lock(g_assets_mu);
-        g_assets_attached = false;
-        g_assets = nullptr;
-        g_assets_internal = nullptr;
-    }
     g_requested_resources.store(false, std::memory_order_release);
     g_figure_routes_hook.store(nullptr, std::memory_order_release);
 }
@@ -1261,7 +1255,6 @@ bool has_strand_routes() { return g_routes.has_routes(); }
 
 void refresh_routes_if_dirty() {
     if (g_unloaded.load(std::memory_order_acquire)) return;
-    attach_assets_once();
     if (!g_routes.has_any_sets()) return;
     bool want = g_routes.dirty();
     if (!want && g_assets_internal && g_assets_internal->registry_generation) {

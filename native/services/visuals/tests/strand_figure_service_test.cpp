@@ -549,6 +549,7 @@ std::map<std::string, uint32_t> g_cap_states;
 KilnCharEditorState g_editor_state{};
 using ResourcesReadyFn = void (*)(void*);
 ResourcesReadyFn g_res_ready_fn = nullptr;
+bool g_replay_ready = false;
 void* g_res_ready_user = nullptr;
 uint64_t g_reg_gen = 1;
 std::map<std::string, std::string> g_reg_entries;
@@ -632,6 +633,11 @@ void setup_core() {
 
     g_assets.header = {sizeof g_assets, KILN_ASSETS_VERSION};
     g_assets.when_resources_ready = [](ResourcesReadyFn fn, void* user) -> KilnResult {
+        if (g_replay_ready) {
+            g_comp_ready = true;
+            fn(user);  // assets/store.cpp replays synchronously after resource publication
+            return KILN_OK;
+        }
         g_res_ready_fn = fn;
         g_res_ready_user = user;
         return KILN_OK;
@@ -1202,10 +1208,13 @@ int main(int argc, char** argv) {
     g_reg_entries[kss::guid_hex(src_guid)] =
         R"({"game":true,"layers":[{"who":"kiln.visuals","generation":0,"via":"resource","served":true}]})";
     ++g_reg_gen;
+    g_comp_ready = false;
+    g_replay_ready = true;
     int64_t t = 2'000'000'000LL;
     constexpr int64_t dt = 16'666'667LL;
     pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.0f, 0);
     pv.run_update(t, dt, kGameCaller, 0x7788u);  // Frame 1 hold
+    CHECK(g_comp_ready && kss::has_strand_routes());
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
 
