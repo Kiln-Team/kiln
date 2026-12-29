@@ -6082,7 +6082,7 @@
         "logLevel": "Wie ausführlich kiln.log ist",
         "clr": ".NET und verwaltete Mods starten",
         "plugins": "Kiln-Plugins laden",
-        "blobs": "Mit auto liest Kiln Modelle und Sounds aus den Dateien installierter Mod-Pakete. Mit disk gilt das auch für Ordner-Mods. Mit memory behält Kiln Kopien im Arbeitsspeicher, wenn es Leseanfragen selbst beantwortet. Die Änderung gilt nach einem Neustart.",
+        "blobs": "Mit auto liest Kiln die Dateien installierter Mod-Pakete. Mit disk gilt das auch für Ordner-Mods. Mit memory behält Kiln Kopien im Arbeitsspeicher, wenn es Leseanfragen selbst beantwortet. Die Änderung gilt nach einem Neustart.",
         "nativePolicy": "Wann native Mods geladen werden",
         "faultLimit": "Fehler, bevor eine Mod abgeschaltet wird",
         "faultWindow": "Fehlerzeitraum in Sekunden (0 = ohne Begrenzung)",

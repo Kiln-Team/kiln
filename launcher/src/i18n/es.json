@@ -6082,7 +6082,7 @@
         "logLevel": "Nivel de detalle de kiln.log",
         "clr": "Iniciar .NET y los mods administrados",
         "plugins": "Cargar los plugins de Kiln",
-        "blobs": "Con auto, Kiln lee los modelos y sonidos de los archivos de los mods empaquetados. Con disk, también lo hace para los mods en carpetas. Con memory, Kiln guarda copias en memoria cuando atiende las solicitudes de lectura. Reinicia para aplicar el cambio.",
+        "blobs": "Con auto, Kiln lee los archivos de los mods empaquetados. Con disk, también lo hace para los mods en carpetas. Con memory, Kiln guarda copias en memoria cuando atiende las solicitudes de lectura. Reinicia para aplicar el cambio.",
         "nativePolicy": "Cuándo se cargan los mods nativos",
         "faultLimit": "Fallos antes de que se desactive un mod",
         "faultWindow": "Periodo de fallos en segundos (0 = sin límite)",
