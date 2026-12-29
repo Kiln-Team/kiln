@@ -54,7 +54,9 @@ public sealed class MoveAlongLabMod : Mod
             {
                 case "orders":
                     var meadow = new WorldPosition(3845.25, 770, 1480.25);
-                    await Build.Load(Build.BoxAround(meadow, 55, 45, 55));
+                    foreach (var x in new[] { -27.5, 27.5 })  // in four parts: one call takes at most 4 million cells
+                        foreach (var z in new[] { -27.5, 27.5 })
+                            await Build.Load(Build.BoxAround(meadow with { X = meadow.X + x, Z = meadow.Z + z }, 27.5, 45, 27.5));
                     await Teleport.To(player, Ground(meadow), new TeleportOptions { FindGround = true });
                     await Wait(90);
                     await Wake(player);

@@ -38,7 +38,9 @@ public sealed class FieldLabMod : Mod
     {
         try
         {
-            await Build.Load(Build.BoxAround(Meadow, 55, 45, 55));
+            foreach (var x in new[] { -27.5, 27.5 })  // in four parts: one call takes at most 4 million cells
+                foreach (var z in new[] { -27.5, 27.5 })
+                    await Build.Load(Build.BoxAround(Meadow with { X = Meadow.X + x, Z = Meadow.Z + z }, 27.5, 45, 27.5));
             // Add the base after the fight so it cannot change the enemy's behaviour.
             if (!look)
             {
