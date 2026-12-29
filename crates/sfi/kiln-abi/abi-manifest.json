@@ -15447,6 +15447,7 @@
             "graphics_set": 1016,
             "graphics_status": 1024,
             "header": 0,
+            "hud_hidden": 1144,
             "image": 504,
             "image_button": 512,
             "image_ex": 992,
@@ -15478,7 +15479,7 @@
             "menu_set": 464,
             "menu_shown": 848,
             "mod_keys_blocked": 1136,
-            "outer_window_rect": 1176,
+            "outer_window_rect": 1184,
             "pointer": 1056,
             "pop_color": 744,
             "pop_font": 832,
@@ -15539,14 +15540,14 @@
             "table_next_column": 320,
             "table_next_row": 312,
             "table_setup_column": 296,
-            "table_sort_specs": 1144,
+            "table_sort_specs": 1152,
             "take_pressed_key": 424,
             "text": 96,
             "text_colored": 104,
             "text_disabled": 120,
             "text_size": 416,
             "text_size_ex": 728,
-            "text_strike": 1168,
+            "text_strike": 1176,
             "text_wrapped": 112,
             "theme_create": 928,
             "theme_free": 936,
@@ -15556,12 +15557,12 @@
             "wheel_active": 624,
             "wheel_close": 616,
             "wheel_open": 608,
-            "wheel_open_tree": 1152,
-            "wheel_rings_shown": 1160,
+            "wheel_open_tree": 1160,
+            "wheel_rings_shown": 1168,
             "window_rect": 560,
             "window_state": 1088
           },
-          "size": 1184
+          "size": 1192
         },
         "KilnUiChatCompletion": {
           "align": 4,
@@ -16131,7 +16132,7 @@
           "size": 24
         }
       },
-      "sha256": "940156b513c1f0e8c32c73268ba44b916ce9fa2ca51502ccdb52fe355ef8b6af"
+      "sha256": "3bfc31de86178508eca515026cb215ec9c3d423afa92dfa58ac307e9ac5c2f99"
     },
     "native/core/abi/services/kiln_ui_activity.h": {
       "function_macros": [],
@@ -20243,7 +20244,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "844d259b8f7760684eb290376a0d0ff29d3eff25b3f889e83738fd99f7785ab4",
+    "src/layout.rs": "7c41b8f456ea437e176fef66fc40ad4905970b83cc0cc260105fdb5618a6b6ce",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -20371,7 +20372,7 @@
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "3d204bfdbe8dfbb5ad0f9edc8f44ada1ab3198b976224c6817fae1b1eeb4d440",
+    "src/services/kiln_ui.rs": "c666b254c03cfe9a535d0c5526739e68a9e051f054abf0ea286c938914177340",
     "src/services/kiln_ui_activity.rs": "8cdd0b0e98f32101da8d0767c3be4aa0f0d1894db518abbe35e0d621f25d1ad0",
     "src/services/kiln_ui_ammo.rs": "4c24056ca2e470b2d1c26646eacc1711e810f517bdc2692e447dc935ff3bb2dd",
     "src/services/kiln_ui_blocks.rs": "e52febc461d2270873768f4cba281f0bc8be39247b9bac9f7bda44baa63a8d8f",

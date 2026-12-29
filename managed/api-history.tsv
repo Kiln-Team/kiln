@@ -9888,22 +9888,40 @@ managed	Kiln.Blocks	Kiln.MenuDefinitionResult.Registration.get -> Kiln.StationMe
 managed	Kiln.Blocks	Kiln.MenuDefinitionResult.Registration.init -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.<Clone>$() -> Kiln.ModelChainBlock!	0.2.0-dev.31	0.2.17
+managed	Kiln.Blocks	Kiln.ModelChainBlock.AngleLimits.get -> System.Collections.Generic.IReadOnlyList<double>?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.AngleLimits.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.AngularInertia.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.AngularInertia.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.BendStiffness.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.BendStiffness.init -> void	0.2.0-dev.31	0.2.17
+managed	Kiln.Blocks	Kiln.ModelChainBlock.BendStiffnessTipScale.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.BendStiffnessTipScale.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.CentrifugalInertia.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.CentrifugalInertia.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Colliders.init -> void	0.2.0-dev.33.28	0.2.74
+managed	Kiln.Blocks	Kiln.ModelChainBlock.CompressionLimit.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.CompressionLimit.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Damping.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Damping.init -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Equals(Kiln.ModelChainBlock? other) -> bool	0.2.0-dev.31	0.2.17
+managed	Kiln.Blocks	Kiln.ModelChainBlock.Friction.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.Friction.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.InertiaVertical.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.InertiaVertical.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.ModelChainBlock() -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.ParticleMassKg.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.ParticleMassKg.init -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.ParticleRadius.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.ParticleRadius.init -> void	0.2.0-dev.31	0.2.17
+managed	Kiln.Blocks	Kiln.ModelChainBlock.RestCurvatureScale.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.RestCurvatureScale.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.RootJoint.get -> string!	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.RootJoint.init -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Stiffness.get -> double	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Stiffness.init -> void	0.2.0-dev.31	0.2.17
+managed	Kiln.Blocks	Kiln.ModelChainBlock.StretchLimit.get -> double?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.ModelChainBlock.StretchLimit.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.ModelChainBlock.TipJoint.get -> string!	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.TipJoint.init -> void	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	Kiln.ModelChainBlock.Wind.get -> double?	0.2.0-dev.33.42	0.2.82
@@ -50309,6 +50327,7 @@ managed	Kiln.Ui	Kiln.RenderFrameEvent.Draw.get -> Kiln.RenderDraw!	<=0.2.0-dev.2
 managed	Kiln.Ui	Kiln.RenderFrameEvent.Fps.get -> float	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderFrameEvent.Frame.get -> ulong	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderFrameEvent.Height.get -> float	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.RenderFrameEvent.HudHidden.get -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Ui	Kiln.RenderFrameEvent.MenuOpen.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	Kiln.RenderFrameEvent.PlayHudShown.get -> bool	0.2.0-dev.32.2	0.2.35
@@ -58120,6 +58139,7 @@ native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:font_free	0.2.0-dev.29.16
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:font_load	0.2.0-dev.29.16	0.2.8
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:graphics_set	0.2.0-dev.29.18	0.2.10
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:graphics_status	0.2.0-dev.29.18	0.2.10
+native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:hud_hidden	0.2.0-dev.33.43	0.2.83
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:image	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:image_button	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_ui.h	services/kiln_ui.h:KilnUiApi:image_ex	0.2.0-dev.29.16	0.2.8
