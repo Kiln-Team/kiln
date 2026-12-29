@@ -710,12 +710,17 @@ struct FakePreviewGame {
         if (FakeInstance* inst = scene->live_inst(h)) inst->blends.assign(entries, entries + count);
     }
 
+    bool refuse_show = false;
+    bool refuse_hide = false;
+
     void set_visibility(uint32_t h, uint32_t views, bool visible) {
         if (!check_call("set_visibility") || !scene) return;
         if (!scene->alive) {
             ++scene->gone_scene_calls;
             return;
         }
+        if (visible && refuse_show) return;
+        if (!visible && refuse_hide) return;
         if (FakeInstance* inst = scene->live_inst(h)) {
             if (visible) inst->views |= views;
             else inst->views &= ~views;
@@ -1852,6 +1857,43 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         CHECK(ps_pv.scene.inst_removes == removes_before);
         CHECK(ps_pv.scene.pose_releases == pose_rels_before);
         CHECK(!ps_mgr.has_live_resources());
+    }
+
+    // 1c. Refused visibility handoffs (refuse_show and refuse_hide): read-back detects failure and rolls back to rest!
+    for (int mode = 0; mode < 2; ++mode) {
+        FakeModelManager vm;
+        FakePreview vp(&vm);
+        FakePreviewGame vg{};
+        vg.skel_joints = &skel_joints;
+        vg.rest = make_player_rest();
+        ksf::FigureManager vmgr;
+        FakePreview::Options vopt{};
+        vopt.subject = {ksf::SubjectMode::Barber, 0, 1, 1, 0};
+        vopt.wanted_models[kHairSlot] = src;
+        int64_t vt = 1'000'000'000LL;
+        vp.update(vmgr, vg, snap_v2.get(), vopt, vt, dt);  // frame 1 hold
+        vt += dt;
+        vg.refuse_show = (mode == 0);
+        vg.refuse_hide = (mode == 1);
+        vp.update(vmgr, vg, snap_v2.get(), vopt, vt, dt);
+        // Must have rolled back: companion absent (or hidden), original STILL visible (neither blank nor double-visible)!
+        CHECK(vp.scene.live_inst(vp.records[kHairSlot].primary_handle)->views == kss::kAllViews);
+        const uint32_t ch = vmgr.companion_handle(vp.preview_id(), {kss::SlotKind::GameSlot, kHairSlot});
+        CHECK(ch == 0 || vp.scene.live_inst(ch)->views == 0);
+        // Recovery once renderer accepts visibility again.
+        vg.refuse_show = false;
+        vg.refuse_hide = false;
+        for (int k = 0; k < 40; ++k) {
+            vt += dt;
+            vp.update(vmgr, vg, snap_v2.get(), vopt, vt, dt);
+        }
+        const uint32_t ch2 = vmgr.companion_handle(vp.preview_id(), {kss::SlotKind::GameSlot, kHairSlot});
+        CHECK(ch2 != 0 && vp.scene.live_inst(ch2)->views == kss::kAllViews);
+        CHECK(vp.scene.live_inst(vp.records[kHairSlot].primary_handle)->views == 0);
+        vopt.valid = false;
+        vp.update(vmgr, vg, snap_v2.get(), vopt, 0, 0);
+        CHECK(!vmgr.has_live_resources());
+        CHECK(vp.scene.release_with_links_errors == 0);
     }
 
     // 3. Fault in EVERY single game call: clean stop, zero calls after fault, zero crash!

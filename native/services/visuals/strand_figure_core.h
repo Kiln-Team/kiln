@@ -196,7 +196,7 @@ public:
         if (it != entries_.end()) {
             Entry& e = it->second;
             const bool scene_changed = (e.scene != in.scene || e.renderer != in.renderer || e.pose_store != in.pose_store);
-            const bool device_swapped = (e.models_mgr != nullptr && in.models_mgr != nullptr && e.models_mgr != in.models_mgr);
+            const bool device_swapped = (e.models_mgr != nullptr && e.models_mgr != in.models_mgr);
             if (scene_changed || device_swapped) {
                 const void* old_models = e.models_mgr;
                 // Old scene is gone (or device swapped): NEVER call into it.
