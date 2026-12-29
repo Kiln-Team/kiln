@@ -14,7 +14,6 @@ constexpr uint32_t kColorWhite = 0xffffffffu;            // ABGR white
 constexpr uint32_t kColorGold = 0xff5eb4e6u;             // ABGR warm ember gold (#E6B45E)
 constexpr uint32_t kColorTileBg = 0xcc24201cu;           // ABGR dark slate
 constexpr uint32_t kColorTileFallback = 0xff35302au;     // ABGR neutral stone
-constexpr uint32_t kColorTrackEmpty = 0xcc2e2924u;       // ABGR muted slider track
 constexpr uint32_t kColorButtonBg = 0xe03d342bu;         // ABGR warm dark button
 constexpr uint32_t kColorButtonDisabled = 0x8824201cu;   // ABGR muted disabled button
 constexpr uint32_t kColorTextMuted = 0xff9aa4b0u;        // ABGR muted text
@@ -95,8 +94,8 @@ float snap_slider(float raw, float min_v, float max_v, float step) noexcept {
     if (!std::isfinite(raw)) raw = min_v;
     float v = std::clamp(raw, min_v, max_v);
     if (std::isfinite(step) && step > 0.0f && max_v > min_v) {
-        const float k = std::round((v - min_v) / step);
-        v = std::clamp(min_v + k * step, min_v, max_v);
+        const double k = std::round((static_cast<double>(v) - min_v) / step);
+        v = static_cast<float>(std::clamp(min_v + k * step, static_cast<double>(min_v), static_cast<double>(max_v)));
     }
     return v;
 }
@@ -104,8 +103,9 @@ float snap_slider(float raw, float min_v, float max_v, float step) noexcept {
 float step_slider(float cur, int delta, float min_v, float max_v, float step) noexcept {
     if (!std::isfinite(min_v)) min_v = 0.0f;
     if (!std::isfinite(max_v) || max_v <= min_v) return min_v;
-    const float eff_step = (std::isfinite(step) && step > 0.0f) ? step : ((max_v - min_v) / static_cast<float>(kSliderSegments));
-    return snap_slider(cur + static_cast<float>(delta) * eff_step, min_v, max_v, (std::isfinite(step) && step > 0.0f) ? step : 0.0f);
+    const double eff_step = (std::isfinite(step) && step > 0) ? step : (static_cast<double>(max_v) - min_v) / kSliderSegments;
+    const double value = std::clamp(cur + delta * eff_step, static_cast<double>(min_v), static_cast<double>(max_v));
+    return snap_slider(static_cast<float>(value), min_v, max_v, step);
 }
 
 std::string format_slider_value(float v, float step) {
@@ -1065,6 +1065,110 @@ void draw_selector(UiOps& ops, uint64_t& id, uintptr_t h, const RowDef& row, std
     if (right.h) ops.row_text(value, colour, small, 0x0203u, true);
 }
 
+struct SliderInput {
+    float value;
+    uint8_t state = 0;  // ClickTest 1 press, 2 held. Minus and plus are single presses.
+};
+
+void plain_rule(UiOps& ops, uint64_t id, float height, float thickness, float left, float right, uint32_t colour) {
+    const float y = std::max(0.0f, (height - thickness) * 0.5f);
+    FrameGuard rule(ops, ops.begin_child(id, 0, left, y, right, y));
+    if (rule.h) ops.fill_rect(rule.h, colour, 1);
+}
+
+void draw_track(UiOps& ops, uintptr_t h, uint64_t id, float height, const RowDef& row, bool disabled, SliderInput& input) {
+    const double range = static_cast<double>(row.max_value) - row.min_value;
+    const float fraction = range > 0 ? static_cast<float>((static_cast<double>(row.value) - row.min_value) / range) : 0;
+    const uint32_t active = disabled ? kColorTextMuted : (row.color_rgba ? rgba_to_abgr(row.color_rgba) : kColorGold);
+    const auto* a = ops.art();
+    UiRect r{};
+    const bool measured = ops.frame_rect(h, r) && r.w > 0;
+    const auto pick = [&](float t, uint8_t state) {
+        if (input.state) return;
+        const float raw = static_cast<float>(row.min_value + std::clamp(t, 0.0f, 1.0f) * range);
+        input = {snap_slider(raw, row.min_value, row.max_value, row.step), state};
+    };
+    if (measured) {
+        const float x = fraction * r.w;
+        const float mid = r.y + r.h * 0.5f;
+        const auto line = [&](float start, float end, uint32_t tint) {
+            if (end <= start) return;
+            const UiRect dst{r.x + start, mid - 1.5f, end - start, 3};
+            if (!a || !a->rail.valid() || !ops.draw_nine(h, dst, a->rail, 0, {tint, 1})) {
+                ops.plain("slider line unavailable");
+                plain_rule(ops, ++id, height, 3, start, r.w - end, tint);
+            }
+        };
+        line(0, x, active);
+        line(x, r.w, 0x80ffffffu);
+        if (!a || !a->knob.valid() ||
+            !ops.draw_nine(h, {r.x + x - 10, mid - 10, 20, 20}, a->knob, 0, {disabled ? kColorTextMuted : kColorWhite, 1})) {
+            ops.plain("slider handle unavailable");
+            plain_rule(ops, ++id, height, 20, std::max(0.0f, x - 3), std::max(0.0f, r.w - x - 3),
+                       disabled ? kColorTextMuted : kColorWhite);
+        }
+        float pointer = 0;
+        if (disabled) return;
+        if (ops.pointer_x(h, pointer)) {
+            const auto state = ops.press_state(h);
+            if (state == 1 || state == 2) pick((pointer - r.x) / r.w, state);
+            return;
+        }
+    }
+    // No pointer probe (or no rectangle yet). Continuous-looking line over 21 adjacent click targets.
+    // If we have a rectangle the real art above is already visible, so the targets are transparent.
+    constexpr unsigned stops = 21;
+    FrameGuard hits(ops, ops.begin_columns(stops, 0));
+    if (!hits.h) return;
+    const auto knob = static_cast<unsigned>(std::round(fraction * (stops - 1)));
+    for (unsigned i = 0; i < stops; ++i) {
+        FrameGuard cell(ops, ops.begin_child(++id, 0, 0, 0, 0, 0));
+        if (!cell.h) continue;
+        if (!measured)
+            plain_rule(ops, ++id, height, i == knob ? 20.0f : 3.0f, 0, 0, i <= knob ? active : 0x80ffffffu);
+        if (!disabled && ops.click_test(cell.h)) pick(static_cast<float>(i) / (stops - 1), 1);
+    }
+}
+
+SliderInput draw_slider(UiOps& ops, uintptr_t h, uint64_t& id, const RowDef& row, bool small, bool disabled) {
+    SliderInput input{row.value};
+    draw_panel(ops, h, disabled);
+    const uint32_t ink = disabled ? kColorTextMuted : kColorWhite;
+    UiRect r{};
+    const bool measured = ops.frame_rect(h, r) && r.w >= 300;
+    // Label, minus, track, plus, value. If no measurement is available keep all five parts reachable.
+    const float width = measured ? r.w : 0;
+    const float left = width * 0.32f;
+    const float right = width * 0.82f;
+    const float button = 34;
+    FrameGuard columns(ops, measured ? 0 : ops.begin_columns(5, 4));
+    if (!measured && !columns.h) return input;
+    const auto part = [&](float start, float end) {
+        return ops.begin_child(++id, 0, measured ? start : 0, 0, measured ? width - end : 0, 0);
+    };
+    {
+        FrameGuard label(ops, part(kRowInset, left - 4));
+        if (label.h && !row.label.empty()) ops.row_text(row.label, disabled ? kColorTextMuted : kRowLabel, small, 0x0201u, false);
+    }
+    const auto step = [&](float start, int direction) {
+        FrameGuard key(ops, part(start, start + button));
+        if (!key.h) return;
+        ops.row_text(direction < 0 ? "-" : "+", ink, small, 0x0202u, true);
+        if (!disabled && ops.click_test(key.h) && !input.state)
+            input = {step_slider(row.value, direction, row.min_value, row.max_value, row.step), 1};
+    };
+    step(left, -1);
+    {
+        FrameGuard track(ops, part(left + button, right - button));
+        if (track.h) draw_track(ops, track.h, id, panel_height(small), row, disabled, input);
+        id += 48;  // reserve the fallback hit cells and rules even when the native pointer is available
+    }
+    step(right - button, 1);
+    FrameGuard value(ops, part(right + 4, width - kRowInset));
+    if (value.h) ops.row_text(format_slider_value(input.value, row.step), ink, small, 0x0203u, true);
+    return input;
+}
+
 bool has_tile_art(const EditorArt* art, bool colour) {
     return art && art->tile.valid() && art->corner > 0 && art->corner <= 256 &&
            art->selected.valid() && art->gold.valid() && (!colour || art->shadow.valid());
@@ -1174,67 +1278,28 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_SLIDER: {
-                const std::string header = row.label.empty()
-                                               ? format_slider_value(row.value, row.step)
-                                               : (row.label + ": " + format_slider_value(row.value, row.step));
-                ops.draw_text(header, disabled ? kColorTextMuted : kColorWhite, true, false);
-                FrameGuard bar(ops, ops.begin_grid(kSliderSegments + 2u, 2.0f, 0.0f));
-                if (!bar.h) break;
-                const float range = row.max_value - row.min_value;
-                const float frac = range > 0.0f ? std::clamp((row.value - row.min_value) / range, 0.0f, 1.0f) : 0.0f;
-                const uint32_t filled = static_cast<uint32_t>(std::round(frac * static_cast<float>(kSliderSegments)));
-                bool changed = false;
-                float new_val = row.value;
-
-                // Minus button
+                FrameGuard panel(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
+                if (!panel.h) break;
+                const auto input = draw_slider(ops, panel.h, widget_id, row, small_text, disabled || row.max_value <= row.min_value);
+                if (!input.state) break;
                 {
-                    FrameGuard minus(ops, ops.begin_child(++widget_id, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (minus.h) {
-                        ops.fill_rect(minus.h, disabled ? kColorButtonDisabled : kColorButtonBg, 1.0f);
-                        ops.draw_text("-", disabled ? kColorTextMuted : kColorWhite, true, true);
-                        if (!disabled && ops.click_test(minus.h)) {
-                            new_val = step_slider(row.value, -1, row.min_value, row.max_value, row.step);
-                            changed = true;
-                        }
-                    }
+                    std::lock_guard lk(mu_);
+                    const bool continuing = input.state == 2 && drag_.owner == tab.owner && drag_.tab == tab.tab_id &&
+                                            drag_.row == row.row_id && drag_.mode == mode;
+                    const float last = continuing ? drag_.last : row.value;
+                    drag_ = {tab.owner, tab.tab_id, row.row_id, mode, input.value};
+                    if (input.value == last) break;
                 }
-                // 10 clickable track segments
-                for (uint32_t s = 0; s < kSliderSegments; ++s) {
-                    FrameGuard seg(ops, ops.begin_child(++widget_id, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (!seg.h) continue;
-                    const uint32_t fill_col = (s < filled) ? (row.color_rgba ? rgba_to_abgr(row.color_rgba) : kColorGold)
-                                                           : kColorTrackEmpty;
-                    ops.fill_rect(seg.h, fill_col, 1.0f);
-                    if (!disabled && ops.click_test(seg.h)) {
-                        const float t = static_cast<float>(s + 1u) / static_cast<float>(kSliderSegments);
-                        new_val = snap_slider(row.min_value + t * range, row.min_value, row.max_value, row.step);
-                        changed = true;
-                    }
-                }
-                // Plus button
-                {
-                    FrameGuard plus(ops, ops.begin_child(++widget_id, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (plus.h) {
-                        ops.fill_rect(plus.h, disabled ? kColorButtonDisabled : kColorButtonBg, 1.0f);
-                        ops.draw_text("+", disabled ? kColorTextMuted : kColorWhite, true, true);
-                        if (!disabled && ops.click_test(plus.h)) {
-                            new_val = step_slider(row.value, +1, row.min_value, row.max_value, row.step);
-                            changed = true;
-                        }
-                    }
-                }
-                if (changed) {
-                    KilnCharEditorEvent ev{};
-                    ev.size = sizeof(ev);
-                    ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
-                    ev.mode = mode;
-                    ev.owner = tab.owner;
-                    ev.tab_id = tab.tab_id;
-                    ev.row_id = row.row_id;
-                    ev.item_index = -1;
-                    ev.slider_value = new_val;
-                    out_events.push_back(ev);
-                }
+                KilnCharEditorEvent ev{};
+                ev.size = sizeof(ev);
+                ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
+                ev.mode = mode;
+                ev.owner = tab.owner;
+                ev.tab_id = tab.tab_id;
+                ev.row_id = row.row_id;
+                ev.item_index = -1;
+                ev.slider_value = input.value;
+                out_events.push_back(ev);
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_CHOICE:

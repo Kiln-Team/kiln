@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.62",
+      "version": "0.1.63",
       "since": "0.1.0",
       "history": [
         {
@@ -9143,6 +9143,9 @@
         },
         {
           "version": "0.1.62"
+        },
+        {
+          "version": "0.1.63"
         }
       ],
       "fields": {
@@ -27545,6 +27548,27 @@
             "include:u8@rdx"
           ],
           "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.frameMousePos": {
+          "id": 1338,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameMousePos",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "position:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

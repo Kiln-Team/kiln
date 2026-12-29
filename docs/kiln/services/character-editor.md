@@ -107,6 +107,9 @@ if (CharacterEditor.NativeTabsAvailable)
   Supply nonempty labels and an in-range zero-based index. A click calls `Pick` once with the next index, wrapping
   from the last to zero. Update your selection and call `SetTab` again to display it. A single value is read-only.
   Native callers use `KILN_CHAR_EDITOR_ROW_CHOICE`, `items[].label`, `selected_index` and the returned `item_index`.
+- `EditorSliderRow` also uses 84 units, or 56 with `Small = true`. Click the line or drag the diamond. When pointer
+  coordinates are unavailable, 21 positions along the line still accept clicks. A positive `Step` snaps the result.
+  With `Step = 0`, dragging is continuous and the minus and plus buttons move by a tenth of the range.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
   and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
   are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's

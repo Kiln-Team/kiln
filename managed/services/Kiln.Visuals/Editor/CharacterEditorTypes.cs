@@ -241,7 +241,7 @@ public sealed record EditorTilesRow(
     Action<int>? OnSelect = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A native stepped/segmented slider row with decrement/increment buttons and clickable track segments. Since
+/// <summary>A slider with a clickable track, optional dragging and decrement/increment buttons. Since
 /// 0.2.0-dev.33.18 (experimental).</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the slider.</param>
@@ -262,7 +262,11 @@ public sealed record EditorSliderRow(
     float Step = 0f,
     Color? Color = null,
     Action<float>? OnChange = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
 /// <summary>A selector that advances one value per click and wraps to the first. Since 0.2.0-dev.33.43
 /// (mod API 0.2.83, experimental).</summary>

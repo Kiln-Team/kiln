@@ -178,7 +178,7 @@ typedef struct KilnCharEditorRow {
     int32_t selected_index;          /* -1 = none */
     float min_value;                 /* slider min */
     float max_value;                 /* slider max */
-    float step;                      /* slider step (0 = continuous / 10 steps) */
+    float step;                      /* slider step (0 = continuous drag, +/- move by a tenth) */
     float value;                     /* slider current value */
     uint32_t checked;                /* toggle state (0/1) */
     uint32_t flags;                  /* KILN_CHAR_EDITOR_ROW_* flags */

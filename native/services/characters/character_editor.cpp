@@ -538,6 +538,7 @@ size_t bundle_offset(const KilnTypesApi& types, std::string_view path, std::stri
 struct ArtOffsets {
     size_t corner, gold, tile, selected, shadow;
     size_t panel, outline, pattern, arrow, dark, lit, pattern_colour;
+    size_t rail, knob;
     size_t on, off, sound;
     size_t regular, use_variant, bold, use_upper, upper, use_size, size, small;
 
@@ -554,6 +555,8 @@ struct ArtOffsets {
           dark(bundle_offset(t, "menu.fancyBox.backgroundColorDark", "keen::UiColor", sizeof(UiTint))),
           lit(bundle_offset(t, "menu.fancyBox.backgroundColor", "keen::UiColor", sizeof(UiTint))),
           pattern_colour(bundle_offset(t, "menu.fancyBox.backgroundPatternColor", "keen::UiColor", sizeof(UiTint))),
+          rail(bundle_offset(t, "primitives.separatorLineHorizontalLeftHeavy", "keen::UiTexture", 16)),
+          knob(bundle_offset(t, "primitives.diamond", "keen::UiTexture", 16)),
           on(bundle_offset(t, "locatags.menuStrings.settings.settingOn", "keen::UiLocaTagReference", 16)),
           off(bundle_offset(t, "locatags.menuStrings.settings.settingOff", "keen::UiLocaTagReference", 16)),
           sound(bundle_offset(t, "sounds.menu.settingWidgetToggle", "keen::SoundContainerReference", 16)),
@@ -737,6 +740,8 @@ public:
                 art_.outline = read_field<NineSlice>(cfg, a->outline);
                 art_.pattern = simple_texture(cfg, a->pattern);
                 art_.arrow = simple_texture(cfg, a->arrow);
+                art_.rail = simple_texture(cfg, a->rail);
+                art_.knob = simple_texture(cfg, a->knob);
                 art_.dark = read_field<UiTint>(cfg, a->dark);
                 art_.lit = read_field<UiTint>(cfg, a->lit);
                 art_.pattern_colour = read_field<UiTint>(cfg, a->pattern_colour);
@@ -871,12 +876,26 @@ public:
         return true;
     }
 
-    bool click_test(uintptr_t handle) override {
-        if (faulted_ || handle == 0 || handle > top_) return false;
-        uint32_t state = 0;
-        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), false;
-        return (state & 0xffu) == 1u;
+    bool pointer_x(uintptr_t h, float& x) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        float xy[2]{};
+        auto pos = gf::ui::frameMousePos::call(api_, g_owner, frames_[h - 1].bytes, xy);
+        if (!pos.ok() || pos.value != xy || !std::isfinite(xy[0])) {
+            plain("slider drag unavailable");
+            return false;
+        }
+        x = xy[0];
+        return true;
     }
+
+    uint8_t press_state(uintptr_t handle) override {
+        if (faulted_ || !handle || handle > top_) return 0;
+        uint32_t state = 0;
+        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), 0;
+        return static_cast<uint8_t>(state);
+    }
+
+    bool click_test(uintptr_t handle) override { return press_state(handle) == 1; }
 
     uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) override {
         if (faulted_ || handle == 0 || handle > top_) return 0;

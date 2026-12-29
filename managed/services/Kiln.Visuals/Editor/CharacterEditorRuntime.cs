@@ -315,6 +315,7 @@ internal static unsafe class CharacterEditorRuntime
                                 break;
                             }
                             case EditorSliderRow sl:
+                                if (sl.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowSlider;
                                 nr.MinValue = sl.Min;
                                 nr.MaxValue = sl.Max;

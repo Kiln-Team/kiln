@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26613,6 +26613,32 @@
         }
       ],
       "returns": "u8"
+    },
+    {
+      "id": "ui.frameMousePos",
+      "displayName": "UI frame pointer position",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameMousePos",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

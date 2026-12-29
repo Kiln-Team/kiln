@@ -14,6 +14,8 @@
 [KILNX037]Kiln.EditorChoiceRow.SelectedIndex.init -> void
 [KILNX037]Kiln.EditorChoiceRow.Small.get -> bool
 [KILNX037]Kiln.EditorChoiceRow.Small.init -> void
+[KILNX037]Kiln.EditorSliderRow.Small.get -> bool
+[KILNX037]Kiln.EditorSliderRow.Small.init -> void
 [KILNX037]Kiln.EditorToggleRow.Small.get -> bool
 [KILNX037]Kiln.EditorToggleRow.Small.init -> void
 [KILNX037]Kiln.StrandInfo

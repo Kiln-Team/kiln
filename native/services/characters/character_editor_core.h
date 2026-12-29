@@ -208,6 +208,7 @@ struct EditorArt {
     UiTint gold{};
     NineSlice tile{}, selected{}, shadow{};
     NineSlice panel{}, outline{}, pattern{}, arrow{};
+    NineSlice rail{}, knob{};
     UiTint dark{}, lit{}, pattern_colour{};
 };
 
@@ -247,6 +248,9 @@ struct UiOps {
     }
     virtual std::string toggle_text(bool on) { return on ? "On" : "Off"; }
     virtual void toggle_sound() {}
+    // Pointer and node rectangles must come from the same frame coordinate system.
+    virtual bool pointer_x(uintptr_t, float&) { return false; }
+    virtual uint8_t press_state(uintptr_t handle) { return click_test(handle) ? 1 : 0; }
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;
@@ -448,6 +452,13 @@ private:
     void erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys);
 
     std::mutex mu_;
+    struct Drag {
+        KilnOwner owner{};
+        uint64_t tab{}, row{};
+        uint32_t mode{};
+        float last{};
+    } drag_;  // suppress repeats while a mod is still processing the last snapped value
+
     std::vector<KilnOwner> revoked_;
     std::vector<TabDef> tabs_;
     std::vector<PreviewEntry> previews_;
