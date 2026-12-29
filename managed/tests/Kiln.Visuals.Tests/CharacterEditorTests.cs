@@ -559,6 +559,104 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void Reset_restores_the_draft_and_figure_before_a_handler_can_stage_and_preview_again()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.OwnShape = BodyShape.Uniform(1.1f);
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        var opened = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(opened with { Hair = new(ModHairItem), Shape = BodyShape.Uniform(1.3f) });
+        Assert.NotEmpty(_host.Previews);
+
+        var resets = new List<CharacterEditorDraftResetEvent>();
+        CharacterLook? restored = null;
+        DrawnShape figure = default;
+        bool cleared = false;
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(e =>
+        {
+            resets.Add(e);
+            restored = CharacterEditor.CurrentLook;
+            figure = _host.PreviewShapes[^1];
+            cleared = _host.Previews.Count == 0;
+            CharacterEditor.SetDraft(e.Look.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+            CharacterEditor.SetPreview(e.Look with { Hair = new(ModHairItem) });
+        }));
+        _host.ResetTo(game);
+        CharacterEditorRuntime.Pump();
+
+        var reset = Assert.Single(resets);
+        Assert.Equal(CharacterEditorMode.Barber, reset.Mode);
+        Assert.Equal(opened, reset.Look);
+        Assert.Equal(opened, restored);
+        Assert.Equal(_host.OwnDrawnShape, figure);
+        Assert.True(cleared);
+        Assert.Equal(ModHairItem, _host.Previews[(_owner, CharacterEditorNative.PreviewLayerEditor)].HairItem);
+        Assert.Equal(opened.WithPart(BodyPartSlot.Feet, LookItemRef.None), CharacterEditor.CurrentLook);
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        CharacterEditorRuntime.OnServiceTick(default);
+        var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
+        Assert.True(applied.TryGetPart(BodyPartSlot.Feet, out var feet) && feet == 0);
+        Assert.Equal(0u, applied.Hair);
+        Assert.Null(applied.Shape);  // copying the restored size didn't make a new choice
+        Assert.Single(resets);
+    }
+
+    [Fact]
+    public void Reset_handlers_can_throw_unload_and_replace_tabs_while_the_page_keeps_dispatching()
+    {
+        const uint mode = CharacterEditorNative.ModeBarber;
+        var game = BaseLook();
+        _host.IsHosting = true;
+        _host.EnqueueOpened(mode, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        var clicks = new List<string>();
+        EditorTab Tab(string id) => new(id, id, [new EditorButtonRow("pick", "Pick", () => clicks.Add(id))]);
+        var oldOwner = _owner;
+        _subs.Add(CharacterEditor.SetTab(Tab("old")));
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(_ => throw new InvalidOperationException("broken mod")));
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(_ => CharacterEditorRuntime.OnOwnerUnloaded(oldOwner)));
+        _owner++;
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(_ => _subs.Add(CharacterEditor.SetTab(Tab("new")))));
+        _host.ResetTo(game);
+        _host.EnqueueRowAction(mode, oldOwner, "old", "pick");
+        _host.EnqueueRowAction(mode, _owner, "new", "pick");
+        CharacterEditorRuntime.Pump();
+        Assert.Equal("new", Assert.Single(clicks));
+        Assert.Equal("new", Assert.Single(_host.Tabs).Value.Id);
+        Assert.True(CharacterEditor.IsOpen);
+    }
+
+    [Fact]
+    public void Only_Reset_posts_the_restored_snapshot_even_if_a_later_edit_is_already_visible()
+    {
+        var resets = new List<CharacterEditorDraftResetEvent>();
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(resets.Add));
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        _host.EnqueueTabChanged(CharacterEditorNative.ModeCreator, 0);
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, false, NewCharGuid, "Aldric");
+        _host.IsHosting = true;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game with { Hair = new(ModHairItem) });
+        CharacterEditor.SetDraft(game);
+        CharacterEditor.ClearPreview();
+        _host.PickTile(0, game.Preset);
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(resets);
+
+        _host.ResetTo(game);
+        var newer = game with { NewProportions = !game.NewProportions };
+        newer.EncodeComponent(_host.DraftSetup);
+        CharacterEditorRuntime.Pump();
+        Assert.Equal(game, Assert.Single(resets).Look);
+        Assert.Equal(newer, CharacterEditor.CurrentLook);
+    }
+
+    [Fact]
     public void A_queued_barber_finish_cannot_apply_a_draft_to_the_next_hosted_world()
     {
         _host.IsHosting = true;
@@ -939,6 +1037,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(new EditorButtonRow("b", "").DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorTab("id", "", []).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorOpenedEvent(CharacterEditorMode.Creation, CharacterKey.None, "", BaseLook()).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorDraftResetEvent(CharacterEditorMode.Barber, BaseLook()).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorFinishedEvent(CharacterEditorMode.Barber, true, CharacterKey.None, "", BaseLook()).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorTabChangedEvent(CharacterEditorMode.Creation, 2, null).DisplayName));
     }

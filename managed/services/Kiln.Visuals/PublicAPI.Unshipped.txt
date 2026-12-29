@@ -1,5 +1,9 @@
 #nullable enable
 [KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+[KILNX037]Kiln.CharacterEditorDraftResetEvent
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterEditorDraftResetEvent.Mode.get -> Kiln.CharacterEditorMode
 [KILNX037]Kiln.EditorButtonRow.Small.get -> bool
 [KILNX037]Kiln.EditorButtonRow.Small.init -> void
 [KILNX037]Kiln.EditorChoiceRow

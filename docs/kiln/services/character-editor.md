@@ -12,7 +12,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs`, `CharacterEditorOpenNet.cs` | `KeepsWholeDraft`; the optional channel `kiln:character_editor` v1 ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
-| Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
+| Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
 | Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release) |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
@@ -24,7 +24,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 | Capability | Property | What it gates |
 |---|---|---|
-| `ui.character_editor` | `CharacterEditor.Available` | Creator/barber open, finish and cancel lifecycle events and `SetDraft` |
+| `ui.character_editor` | `CharacterEditor.Available` | Creator and barber lifecycle events, including the barber's Reset, and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
 | `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles in the first tab of the game's creator and barber |
@@ -33,14 +33,20 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 ## Lifecycle events
 
-Subscribe to `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent` and `CharacterEditorTabChangedEvent` through
-`Events` or `[Subscribe]`:
+Use `Events` or `[Subscribe]` on the client. Subscribe to `CharacterEditorTabChangedEvent` to follow the selected tab.
 
 ```csharp
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
     Log.Info($"{e.Mode} opened for {e.Character}: {e.Look.DisplayName}");
+}
+
+[Subscribe]
+void OnDraftReset(CharacterEditorDraftResetEvent e)
+{
+    CharacterEditor.ClearPreview();
+    Log.Info($"Restored {e.Look.DisplayName}");
 }
 
 [Subscribe]
@@ -56,6 +62,22 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
 - **Barber**: `Opened` fires when the in-game barber page opens. `Finished` fires with `Applied == true` when the
   player applies changes, or `Applied == false` when they cancel or close the menu. These client UI lifecycle events
   never duplicate the server-side `CharacterLookChangingEvent` / `CharacterLookChangedEvent` ([appearance.md](appearance.md#events)).
+
+### When the player presses Reset
+
+Since 0.2.0-dev.33.43 (mod API 0.2.83), `CharacterEditorDraftResetEvent` fires once when the player uses **Reset**
+at the open barber. Kiln has already removed the staged changes and refreshed the figure. `Mode` is
+`CharacterEditorMode.Barber`. `Look` is a snapshot of the restored draft, including the character's last known size
+as in `CurrentLook`. It stays the same if another handler edits the draft. `DisplayName` describes the reset.
+
+Restore your tab's switches and sliders to the values you kept when the barber opened. Call `SetTab` with the same
+ID to show those values. Your mod still owns its temporary preview. You can call `ClearPreview`, `SetPreview` or
+`SetDraft` directly in the handler.
+
+The event never fires on opening, a tab or preset change, `SetDraft`, `ClearPreview`, Apply or Cancel.
+On the supported builds the creator has no built-in Reset or Random button. Returning to the first tab keeps the
+draft. Leaving the creator with Back raises `CharacterEditorFinishedEvent` with `Applied == false`. A Random button
+that a mod implements with `SetDraft` counts as an edit.
 
 ## Adding native tabs and controls
 
@@ -245,6 +267,8 @@ void Hover(LookItemRef? chest)
 
 - The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
   picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
+- At the barber, `CurrentLook` can omit parts the character already wears. Use `WithPart` or `WithPlace` on that draft
+  to change just one slot or place. If you keep the opening body and stage no preset, the figure keeps the other worn parts.
 - **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
 - **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
   colours apply. Until a model is loaded, the game's own part shows. A model made for
@@ -284,6 +308,10 @@ if (!CharacterEditor.KeepsWholeDraft)
 - A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
 - **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
   If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.
+- Since 0.2.0-dev.33.43, if the client cannot tell the server to expect a draft, it tries again on the next draft edit
+  and once on Apply if mod changes remain. It sends the draft only after that notice succeeds. If either send still
+  fails, the client logs one warning saying which part of the look was lost and why. The game sends its own fields
+  independently.
 
 ### Choosing size limits in a server mod
 

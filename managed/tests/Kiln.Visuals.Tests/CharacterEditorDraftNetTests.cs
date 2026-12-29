@@ -531,6 +531,179 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
 
     // ---- the client ----
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_failed_announcement_retries_on_the_next_edit_or_once_on_apply(bool editAgain)
+    {
+        CharacterEditorDraftNet.SendNews = m =>
+        {
+            _news.Add(m);
+            if (_news.Count == 1) return false;
+            Hear(m);
+            return true;
+        };
+        CharacterEditorDraftNet.SendDraft = m => { _drafts.Add(m); Hear(m); return true; };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        CharacterEditorRuntime.OnServiceTick(default);
+        var first = Assert.Single(_news);
+        Assert.Equal(EditorBarberNews.Staged, first.What);
+        Assert.Empty(_editor.Logs);
+        var chosen = Tall;
+        if (editAgain)
+        {
+            CharacterEditor.SetDraft(_original with { Shape = BodyShape.Uniform(0.9f) });
+            Assert.Equal(2, _news.Count);
+            chosen = BodyShape.Uniform(1.05f);
+            CharacterEditor.SetDraft(_original with { Shape = chosen });
+        }
+        Close();
+        Assert.Equal(new[] { first, first }, _news);
+        Assert.Equal(first.Opening, Assert.Single(_drafts).Opening);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(chosen, Assert.Single(_changing).Look.Shape);
+        Assert.Equal(chosen, _looks.Store[Key].ShapeOf());
+        Assert.Empty(_editor.Logs);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_failed_final_announcement_warns_once_and_never_sends_an_unannounced_draft(bool throws)
+    {
+        CharacterEditorDraftNet.SendNews = m =>
+        {
+            _news.Add(m);
+            if (throws) throw new ArgumentException("channel limit");
+            return false;
+        };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        CharacterEditor.SetDraft(_original with { Shape = BodyShape.Uniform(0.9f) });
+        Assert.Empty(_editor.Logs);
+        Close();
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Equal(3, _news.Count);
+        Assert.All(_news, m => Assert.Equal(EditorBarberNews.Staged, m.What));
+        Assert.Empty(_drafts);
+        var line = Assert.Single(_editor.Logs);
+        Assert.Contains("body shape", line, StringComparison.Ordinal);
+        Assert.Contains("not saved", line, StringComparison.Ordinal);
+        Assert.Contains(throws ? "channel limit" : "announcement", line, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("reset")]
+    [InlineData("vanilla")]
+    public void An_unannounced_draft_that_went_away_needs_no_retry_or_warning(string how)
+    {
+        CharacterEditorDraftNet.SendNews = m => { _news.Add(m); return false; };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        if (how == "reset") _editor.ResetTo(_original);
+        if (how == "vanilla") CharacterEditor.SetDraft(_original);
+        Close(applied: how != "cancel");
+        Assert.Equal(EditorBarberNews.Staged, Assert.Single(_news).What);
+        Assert.Empty(_drafts);
+        Assert.Empty(_editor.Logs);
+    }
+
+    [Fact]
+    public void Reset_withdraws_the_old_draft_before_a_handler_announces_its_own()
+    {
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(e => CharacterEditor.SetDraft(e.Look with { Shape = Tall })));
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Skin = new(ModLooksTests.Ember) });
+        _editor.ResetTo(_original);
+        CharacterEditorRuntime.Pump();
+        Close();
+        OpenBarber();
+        Close();
+        Assert.Equal([EditorBarberNews.Staged, EditorBarberNews.Nothing, EditorBarberNews.Staged, EditorBarberNews.Opened],
+            _news.Select(m => m.What));
+        var sent = Assert.Single(_drafts);
+        Assert.All(_news.Take(3), m => Assert.Equal(sent.Opening, m.Opening));
+        Assert.True(_news[^1].Opening > sent.Opening);
+        foreach (var m in _news.Take(3)) Hear(m);
+        Hear(sent);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(_original with { Shape = Tall }, Assert.Single(_changing).Look);
+    }
+
+    [Fact]
+    public void A_failed_draft_send_releases_the_wait_and_warns_once()
+    {
+        CharacterEditorDraftNet.SendDraft = m => { _drafts.Add(m); return false; };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        Close();
+        Assert.Single(_drafts);
+        Assert.Equal([EditorBarberNews.Staged, EditorBarberNews.Nothing], _news.Select(m => m.What));
+        Assert.Contains("could not send the draft", Assert.Single(_editor.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_oversized_draft_is_withdrawn_with_a_reason()
+    {
+        OpenBarber();
+        var opening = CharacterEditorRuntime.BarberOpening;
+        CharacterEditorDraftNet.Staged(opening, true);
+        var layer = new LookOverlayValue { Parts = new() { [new string('X', EditorBarberDraft.LayerBytes)] = ModFeet } };
+        CharacterEditorDraftNet.Finished(opening, layer, _editor.DraftSetup);
+        Assert.Empty(_drafts);
+        Assert.Equal([EditorBarberNews.Staged, EditorBarberNews.Nothing], _news.Select(m => m.What));
+        Assert.Contains("32 KiB", Assert.Single(_editor.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_link_that_becomes_ready_at_apply_gets_the_announcement_before_the_draft()
+    {
+        _server = null;
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        Assert.Empty(_news);
+        _server = CharacterEditorOpenTests.Peer(uint.MaxValue);
+        Close();
+        var sent = Assert.Single(_drafts);
+        Assert.Equal(new EditorBarberNews(sent.Opening, EditorBarberNews.Staged), Assert.Single(_news));
+        Assert.Empty(_editor.Logs);
+    }
+
+    [Fact]
+    public void A_failed_announcement_cannot_be_retried_on_a_replacement_connection()
+    {
+        CharacterEditorDraftNet.SendNews = m => { _news.Add(m); return false; };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        _server = CharacterEditorOpenTests.Peer(uint.MaxValue);
+        CharacterEditor.SetDraft(_original with { Shape = BodyShape.Uniform(0.9f) });
+        Close();
+        Assert.Single(_news);
+        Assert.Empty(_drafts);
+        Assert.Contains("connection", Assert.Single(_editor.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_connection_change_between_the_retry_and_the_draft_stops_the_send()
+    {
+        CharacterEditorDraftNet.SendNews = m =>
+        {
+            _news.Add(m);
+            if (_news.Count == 1) return false;
+            _server = CharacterEditorOpenTests.Peer(uint.MaxValue);
+            return true;
+        };
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = Tall });
+        Close();
+        Assert.Equal(2, _news.Count);
+        Assert.Empty(_drafts);
+        Assert.Contains("connection", Assert.Single(_editor.Logs), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Nothing_is_sent_without_a_draft_and_a_cancelled_one_is_taken_back()
     {
@@ -569,6 +742,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Close();
         Assert.Empty(_news);
         Assert.Empty(_drafts);
+        Assert.Empty(_editor.Logs);
 
         _editor.IsHosting = true;
         Assert.True(CharacterEditor.KeepsWholeDraft);

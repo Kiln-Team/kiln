@@ -386,6 +386,28 @@ public sealed class CharacterEditorOpenedEvent : KilnEvent
     public string DisplayName => $"{Mode} opened: {Look.DisplayName}";
 }
 
+/// <summary>Raised on the client after the player presses Reset at the barber and Kiln restores the draft.
+/// A handler can update its tab, set a new draft or change its preview. The creator has no such Reset.
+/// Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class CharacterEditorDraftResetEvent : KilnEvent
+{
+    internal CharacterEditorDraftResetEvent(CharacterEditorMode mode, CharacterLook look)
+    {
+        Mode = mode;
+        Look = look;
+    }
+
+    /// <summary>Which customization screen reset the draft.</summary>
+    public CharacterEditorMode Mode { get; }
+
+    /// <summary>The restored draft, including the character's last known size as in <see cref="CharacterEditor.CurrentLook"/>.</summary>
+    public CharacterLook Look { get; }
+
+    /// <summary>Short description, never empty.</summary>
+    public string DisplayName => $"{Mode} draft reset: {Look.DisplayName}";
+}
+
 /// <summary>Raised on the client when the character creator or the in-game barber closes (either finished/applied or
 /// cancelled). Any draft preview set via <see cref="CharacterEditor.SetPreview(CharacterLook?)"/> is already cleared when
 /// this event runs. Does not duplicate <see cref="CharacterLookChangingEvent"/> or <see cref="CharacterLookChangedEvent"/>.
