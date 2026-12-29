@@ -17,6 +17,7 @@
 //   waterstore                            the water heap: use, capacity, pools, Fallback use, both meters, the trim radius;
 //                                         its chunks: flowing, sleeping, asked to wake, failed wakes, scenes reloading
 //   voxelreset                            kept terrain and blocks across 30-minute SceneChunk resets: hook state and counts
+//   removedprops                          mod-removed baked world props across 30-minute SceneChunk resets: hook state and counts
 //   waterwatch [seconds]                  those chunk counts once a server step: a line when they move, a total at the end
 //   waterballast <MiB> [block KiB]        take MiB more of the water heap (AllowNull blocks); 0 gives it all back
 //   waterfill <x> <y> <z> <units> <radius> [n] [step]
@@ -286,6 +287,8 @@ void run(const std::string& line) {
         }
     } else if (cmd == "voxelreset") {
         voxel_reset_debug();
+    } else if (cmd == "removedprops") {
+        removed_props_debug();
     } else if (water_store_debug(cmd, in)) {
     } else if (cmd == "item") {
         uint32_t id = 0;

@@ -675,7 +675,7 @@ KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
     return fill_info(e, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-KilnResult prop_remove(KilnEntity e) {
+KilnResult prop_remove(KilnEntity e, uint32_t build_flags) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
     if (is_player_entity(e)) return KILN_ERR_INVALID_ARGUMENT;
@@ -688,9 +688,20 @@ KilnResult prop_remove(KilnEntity e) {
     if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
     if (cls.living || cls.non_prop || ancestor_is_excluded(e, info, snap.parent)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = g_spawn->destroy(e);
-    if (rc == KILN_OK) S.props_removed.fetch_add(1, std::memory_order_relaxed);
+    if (rc == KILN_OK) {
+        S.props_removed.fetch_add(1, std::memory_order_relaxed);
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
+        constexpr uint32_t kNoKeepRemoved = KILN_BUILD_F_GAME_SAVE | KILN_BUILD_F_TRANSIENT;
+        if ((build_flags & kNoKeepRemoved) == 0u && snap.has_template)
+            removed_props_record(e, snap.template_guid.b, snap.position);
+#else
+        (void)build_flags;
+#endif
+    }
     return rc;
 }
+
+KilnResult prop_remove(KilnEntity e) { return prop_remove(e, 0u); }
 
 KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
                         size_t* count) {

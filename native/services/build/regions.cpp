@@ -517,6 +517,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     fog_jobs_world_closed();
     water_reset_world_closed();
     voxel_reset_world_closed();
+    removed_props_world_closed();
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }
@@ -1083,6 +1084,7 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
                 transient_before_save();
             } catch (...) {
             }
+            removed_props_flush();
         }
         // Snapshot only the game's active bases, before any Kiln boxes are appended.
         if (act.begin_voxel_save) voxel_save_begin(r && !status ? list : nullptr, ev.zones);
