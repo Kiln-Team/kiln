@@ -15,7 +15,8 @@
 // * Work on the scratch joints only. No writes outside registered rotations. Return
 //   active and leg_count, land_valid with world point + unit normal for EVERY leg,
 //   and exact rays_used. On failure return inactive. Never retain query_ctx. Unknown
-//   invalidates this frame. Miss is known empty space. Kiln commits state only with
+//   keeps the last plan. Return inactive only after 0.25 s without known ground on
+//   a leg (or no usable plan). Miss is known empty space. Kiln commits state only with
 //   a validated pose. Guidance fields never move the body. +Y up, +Z forward, +X right.
 #pragma once
 

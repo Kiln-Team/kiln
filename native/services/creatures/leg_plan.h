@@ -32,8 +32,8 @@ inline bool valid_rig(Rig& r) {
             leg.min_reach_m <= leg.max_reach_m && leg.max_reach_m <= 100 && leg.max_hip_swing_deg >= 0 &&
             leg.max_hip_swing_deg <= 180 && std::abs(leg.rest_foot_height_m) <= 100 &&
             t.plan_ahead_s >= 0.15f && t.plan_ahead_s <= 1 && t.swing_clearance_m >= 0 && t.swing_clearance_m <= 2 &&
-            t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && t.blend_in_s >= 0 && t.blend_in_s <= 5 &&
-            t.blend_out_s >= 0 && t.blend_out_s <= 5)) return false;
+            t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && t.blend_in_s >= 0.04f && t.blend_in_s <= 5 &&
+            t.blend_out_s >= 0.04f && t.blend_out_s <= 5)) return false;
         for (int k = 0; k < leg.joint_count; ++k) {
             const int j = leg.joints[k];
             if (j < 0 || j >= r.count || r.slot[j]) return false;
@@ -59,12 +59,14 @@ struct Plan {
     FrameInput frame{};
     CreatureState state{};
     Quat turns[max_turns]{};
-    float share[kMaxLegs]{};
+    bool committed = false;
+    float elapsed[kMaxLegs]{};
+    bool complete[kMaxLegs]{};
     StepOutput output{};
 };
 inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
     const auto& p = prev.key;
-    if (!prev.output.active || p.instance != now.instance || p.generation != now.generation || p.entity != now.entity ||
+    if (!prev.committed || p.instance != now.instance || p.generation != now.generation || p.entity != now.entity ||
         p.graph != now.graph || p.rig != now.rig || now.counter != p.counter + 1 || now.step != p.step + 1 ||
         p.ns < 0 || now.ns <= p.ns || now.ns - p.ns > 250000000) return false;
     const auto& old = prev.frame.body_pos;
@@ -110,7 +112,7 @@ struct Budget {
             std::abs(x-b.origin.x) <= 100 && std::abs(z-b.origin.z) <= 100 && std::abs(top-b.origin.y) <= 100) {
             ++b.used;
             const auto hit = b.cast(b.context, x, top, z, span);
-            if (hit.status == GroundStatus::Miss || (hit.status == GroundStatus::Hit && unit(hit.normal) &&
+            if (hit.status == GroundStatus::Unknown || hit.status == GroundStatus::Miss || (hit.status == GroundStatus::Hit && unit(hit.normal) &&
                 hit.y <= top + 0.005 && hit.y >= top - span - 0.005)) return hit;
         }
         b.failed = true;
@@ -163,40 +165,75 @@ bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joi
             const int j = leg.joints[k];
             p.turns[r.slot[j]-1] = scratch[j].rot;
         }
-        p.share[i] = frame.has_previous ? last.share[i] : 0;
     }
     return true;
 }
 
-// Blend against THIS frame's game pose. Do not ease an invalid game bend
-// through a forbidden angle. In that case prefer the complete legal solution.
-inline bool finish(const Rig& r, Plan& p, const Joint* mixed, Joint* post, float strength) {
-    if (!(strength > 0 && strength <= 1) || !valid_input(r, p.frame, post)) return false;
+// Shortest arc to the current target. A moving destination can extend a fade:
+// never catch it by jumping farther than 180 degrees * dt / duration.
+inline Quat approach(Quat from, Quat to, float fraction, float max_deg, bool& reached) {
+    from = normalized(from);
+    to = normalized(to);
+    float cosine = dot(from, to);
+    if (cosine < 0) {
+        to = {-to.x, -to.y, -to.z, -to.w};
+        cosine = -cosine;
+    }
+    const float angle = std::acos(std::min(1.f, cosine));
+    if (angle < 1.e-6f) return to;
+    const float t = std::min(fraction, max_deg * (kDegToRad/2) / angle);
+    if (t >= 1) return to;
+    reached = false;
+    const float a = std::sin((1-t)*angle), b = std::sin(t*angle);
+    return normalized({a*from.x+b*to.x, a*from.y+b*to.y, a*from.z+b*to.z, a*from.w+b*to.w});
+}
+
+// Never take a rotation from a rejected candidate. On release the only sources are
+// the last actual commit and this frame's original game stack. A reversal starts
+// a fresh fade from what was visible. Completed releases stop writing entirely.
+inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan& last,
+                   Plan& p, const Joint* mixed, Joint* post, bool accepted) {
+    const bool previous = continuous(last, key, frame.body_pos);
+    if (!previous && !accepted) return false;
+    frame.dt_s = previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns)*1.e-9f) : 1.f/60;
+    if (!accepted) {
+        p = last;
+        p.output = {};
+    }
+    p.key = key;
+    p.frame = frame;
+    p.committed = false;
     for (int i = 0; i < r.config.leg_count; ++i) {
         const auto& l = r.config.legs[i];
         const auto& t = r.config.for_leg(i);
-        float& w = p.share[i];
-        const float duration = strength > w ? t.blend_in_s : t.blend_out_s;
-        const float delta = duration > 0 ? p.frame.dt_s / duration : 1;
-        w += std::clamp(strength - w, -delta, delta);
-        const Quat base = model(mixed, l.joints[0]).q;
+        const float duration = accepted ? t.blend_in_s : t.blend_out_s;
+        const bool same = previous && last.output.active == accepted;
+        const float elapsed = same ? last.elapsed[i] : 0;
+        const float dt = std::min(frame.dt_s, duration / 2);
+        const float fraction = duration - elapsed <= dt + 1.e-6f ? 1 : dt / (duration - elapsed);
+        const bool done = same && last.complete[i];
+        bool reached = true;
+        Quat game[kMaxChainJoints];
         for (int k = 0; k < l.joint_count; ++k) {
-            const int j = l.joints[k];
-            post[j].rot = blend(post[j].rot, p.turns[r.slot[j]-1], w);
+            const int j = l.joints[k], at = r.slot[j]-1;
+            game[k] = post[j].rot;
+            if (!unit(game[k])) return false;
+            if (accepted) post[j].rot = p.turns[at];
         }
-        if (!legal(l, post, base)) {
-            for (int k = 0; k < l.joint_count; ++k) {
-                const int j = l.joints[k];
-                post[j].rot = p.turns[r.slot[j]-1];
-            }
-            if (!legal(l, post, base)) return false;
-        }
+        // Recheck the complete solution against the REAL post translations and scales.
+        if (accepted && !legal(l, post, model(mixed, l.joints[0]).q)) return false;
         for (int k = 0; k < l.joint_count; ++k) {
-            const int j = l.joints[k];
-            if (!unit(post[j].rot)) return false;
-            p.turns[r.slot[j]-1] = post[j].rot;
+            const int j = l.joints[k], at = r.slot[j]-1;
+            const Quat target = accepted ? p.turns[at] : game[k];
+            const Quat start = previous ? last.turns[at] : game[k];
+            const Quat q = done ? target : approach(start, target, fraction, 180 * dt / duration, reached);
+            if (!unit(q)) return false;
+            p.turns[at] = q;
         }
+        p.elapsed[i] = std::min(duration, elapsed + dt);
+        p.complete[i] = done || (reached && fraction == 1);
+        p.committed |= accepted || !p.complete[i];
     }
-    return true;
+    return p.committed;
 }
 }  // namespace kcr::legs

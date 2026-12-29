@@ -96,11 +96,19 @@ inline StepOutput step(const RigConfig& rig, CreatureState& state, const FrameIn
         const double x = f.body_pos.x + p.x + vx * ahead, z = f.body_pos.z + p.z + vz * ahead;
         const auto hit = query(ctx, x, f.body_pos.y + p.y + t.ray_start_above_m, z, t.ray_max_down_m);
         ++out.rays_used;
-        if (hit.status != GroundStatus::Hit) return out;
+        // This simple planner uses planted_age_s as time without a ground answer.
+        if (hit.status == GroundStatus::Hit) {
+            ls.land_world = {x, hit.y, z};
+            ls.land_normal = hit.normal;
+            ls.land_valid = true;
+            ls.planted_age_s = 0;
+        } else if (hit.status == GroundStatus::Miss || !ls.land_valid || (ls.planted_age_s += f.dt_s) > 0.25f) {
+            return out;
+        }
         auto& plan = out.legs[i];
-        plan.land_world = {x, hit.y, z};
-        plan.land_normal = hit.normal;
-        plan.land_dy = static_cast<float>(hit.y - f.body_pos.y);
+        plan.land_world = ls.land_world;
+        plan.land_normal = ls.land_normal;
+        plan.land_dy = static_cast<float>(ls.land_world.y - f.body_pos.y);
         plan.planted = ls.planted;
         plan.land_valid = true;
         plan.swing_phase = ls.planted ? 0 : std::min(1.f, ls.swing_time_s / t.plan_ahead_s);
