@@ -8,7 +8,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 |---|---|
 | C table | `native/core/abi/services/kiln_build.h` (`kiln.build` v1) |
 | Native | `native/services/build/` → `kiln/services/kiln-build.dll` |
-| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`, `build.voxel_store_dynamic`, `build.water_reset_keep`, `build.voxel_reset_keep`) |
+| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`, `build.voxel_store_dynamic`, `build.water_reset_keep`, `build.voxel_reset_keep`, `build.prop_reset_keep`) |
 | Managed | `managed/services/Kiln.Build/` → `kiln/host/Kiln.Build.dll` (`Build`, `Schematic`, `BuildCommands`, events) |
 | Sample | `mods/samples/Schematics` (the `/build` commands, a built-in outpost, outposts placed once per world) |
 | Test | `mods/tests/build-test` (four boots: SIGINT, kill -9, cleanup) |
@@ -33,11 +33,16 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   whole already, so Kiln's edits are saved like a base; since 0.2.0-dev.33.44, Kiln also spares those kept 16 m chunks
   during the game's 30-minute area reset (`build.voxel_reset_keep` for terrain and building blocks,
   `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart). Inside a Kiln
-  region the players' own digging is kept too; trees, baked props, loot and creatures still come back at the 30-minute
-  reset just as they do after a restart (for example, a respawned tree or boulder standing in a sculpted pit is the
-  game's own behaviour). `Build.Release(box)` forgets kept regions so their terrain, building blocks and water return
-  to the game's rule and revert at the next 30-minute area reset or restart, whichever comes first, unless a player
-  base covers them.
+  region the players' own digging is kept too; what players chop, mine, loot or kill stays gone over a restart (the
+  game saves it in the chunk's delta state) and comes back at the 30-minute area reset, also inside ground Kiln keeps.
+  Natural trees and baked world props removed through Kiln with default flags (`Build.RemoveProp` /
+  `Build.TryRemoveProp`, neither `GameSave` nor `Transient`) stay gone across both restarts and the 30-minute area
+  reset since 0.2.0-dev.33.44 (`build.prop_reset_keep`), stored per world beside the region list in
+  `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin`; removals with `GameSave` or `Transient`, undone
+  removals (`Build.Undo`), and removals made before 0.2.0-dev.33.44 come back at the next 30-minute area reset.
+  `Build.Release(box)` forgets kept regions and mod-removed world props inside the box: their terrain, building blocks
+  and water revert at the next 30-minute area reset or restart, whichever comes first (unless a player base covers
+  them), and released removed props return at the next 30-minute area reset.
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
@@ -270,11 +275,17 @@ edits) are spared in the running world on dedicated servers and hosted games (`b
 building blocks, `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart),
 without turning those regions into base zones. Adjacent 4 m blocks outside a kept 16 m chunk, unkept areas, edits placed
 with `GameSave` or `Transient`, and regions released with `Build.Release` still reset at the next 30-minute area reset
-or restart, whichever comes first. Inside a kept region, trees, baked props, loot and creatures still come back at the
-reset just as they do after a restart (a respawned tree or boulder in a sculpted pit is the game's own behaviour).
-`build.voxel_reset_keep` and `build.water_reset_keep` are separate features: on a build where either does not resolve,
-`kiln.log` says so once at start and only that part falls back to the game's own reset while the other and the rest of
-`kiln.build` stay on.
+or restart, whichever comes first. What players chop, mine, loot or kill stays gone over a restart (in the game's own
+save) and comes back at the 30-minute area reset, also inside a kept region; natural trees and baked world props a
+mod removed with Kiln's default flags stay gone across both restarts and 30-minute area resets
+(`build.prop_reset_keep`, stored per world in `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin`,
+verified by template and position within 0.25 m so a game update or map mod that shifts indices never removes a wrong
+prop). `Build.Undo` takes a removal off the list (and `Build.Redo` puts it back), `Build.Release(box)` releases
+removed props inside the box so they return at the next area reset, `GameSave` and `Transient` removals never enter
+the list, and removals made before 0.2.0-dev.33.44 are not on the list and come back once more at the next area
+reset. `build.voxel_reset_keep`, `build.water_reset_keep` and `build.prop_reset_keep` are separate features: on a
+build where any of them does not resolve, `kiln.log` says so once at start and only that part falls back to the
+game's own reset while the others and the rest of `kiln.build` stay on.
 
 **Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
 half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge
@@ -1689,6 +1700,11 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 - A prop placed at a scale collides at its template's own size after a restart (the game's save keeps no scale; Kiln sets
   the drawn scale again, [Prop scale](#prop-scale-since-020-dev3217)). Props are not moved in place.
 - At most 4096 cells per axis and 4 M cells per Build call. A schematic can hold whatever fits in one .NET cell array (`Array.MaxLength`); KSCHEM v1 keeps its 32-bit dimensions and packed lengths. This does not enlarge an individual Build call.
+- Mod-removed baked world props (`build.prop_reset_keep`, `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin`)
+  are capped at **131,072 entries per world** (about 4.5 MiB on disk). Past that limit Kiln logs a warning and further
+  removals come back at the next 30-minute area reset until older ones are released with `Build.Release`. Removals made
+  before 0.2.0-dev.33.44 are not recorded and come back once more at the next area reset; a damaged file is ignored
+  with a warning rather than blocking world load.
 - Large areas evict other voxel tiles from the server's cache (the game reloads what it needs near players).
 
 ## The contract (dev.27)

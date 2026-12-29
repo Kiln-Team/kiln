@@ -1212,8 +1212,10 @@ server is active (at least one player online elsewhere, or a hosting player who 
 server with no players online pauses the world tick and does not run resets).
 
 - **Four steps inside `SceneChunkReset` (`S:0x68dd20`, `C:0x9f4c10`):**
-  1. Clears entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`) so
-     trees, baked props, loot, and creatures come back (same as after a restart).
+  1. Clears entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`,
+     `+0x54++`) so destroyed trees, baked props, loot, and creatures come back at the reset (note: over a restart before
+     a reset, the game's save keeps `+0x98` so destroyed placements stay gone until the 30-minute reset; see §21 for
+     mod-removed baked props).
   2. Resets player-hammer snapping/placement overlay boxes in `[world + 0x480]` via `S:0x68d090`, skipping boxes in
      `[scene_mgr + 0x3268]`.
   3. Resets modified Solid voxel blocks via `build/VoxelWorldReset(solid_vw, &scene_aabb, &exclude_boxes)`
@@ -1254,7 +1256,8 @@ server with no players online pauses the world tick and does not run resets).
     the next SceneChunk reset or restart, whichever comes first.
   - Separate sigdb feature from `build.water_reset_keep`: if missing on a build, only this part turns off with one log
     line at start.
-  - Trees, baked props, loot, and creatures in step 1 still respawn as after a restart (not changed).
+  - Player-chopped trees, looted containers, mined ore, and creatures in step 1 still respawn at the 30-minute reset;
+    mod-removed baked props with default flags are handled separately by `build.prop_reset_keep` (§21).
   - *Transient edits and undo:* outside bases and kept chunks, a 30-minute reset clears transient cells early; on next
     start `tj::decide` (`transient_journal.cpp`) sees `cur == before` and retires the entry cleanly without overwriting
     anything. `Kiln.Build`'s `JournalReversal.Step` (`Journal.cs`) checks `now == after` before restoring voxels, so
@@ -1275,3 +1278,81 @@ server with no players online pauses the world tick and does not run resets).
 | Server `27094742` | `0x68e258` | `0x853840` | `0x8532c0` |
 | Server `27235125` | `0x68e0e8` | `0x8536d0` | `0x853150` |
 | Server `27410843` | `0x68e148` | `0x853820` | `0x8532a0` |
+
+## 21. Mod-removed baked world props across 30-minute SceneChunk resets (since 0.2.0-dev.33.44)
+
+**[dis, static; all 11 pinned builds; not seen in a game].** When a mod removes a baked world placement (natural tree,
+bush, boulder, baked chest/prop — entity ID with bit 31 set: `[31]=1`, `[30:20]=cell 0..2047`, `[19:18]=load gen 0..3`,
+`[17:0]=placement index 0..262143`) via `Build.RemoveProp` / `Build.TryRemoveProp`, `kiln.spawn`'s `DestroyEntity`
+sets its bit in the chunk's `destroyed` bitset (`[chunk + 0x38]`, increments `+0x50` and `+0x54`). On chunk unload
+(`S:0x634eee`) or world save (`S:0x631fe6`), `S:0x6a2810` serializes `+0x38` into `[chunk + 0x98]` (`SceneChunkState`
+delta blob), which the world save writes and `S:0x6a0f10` restores at boot — so destroyed baked props stay gone over a
+server restart. At the 30-minute `SceneChunkReset` (`S:0x68dd20` / `C:0x9f4c10`), the game frees `[chunk + 0x98]` and
+zeroes `[chunk + 0x38]` (`+0x50 = 0`, `+0x54++`), bringing every destroyed placement outside Flame Altar bases back.
+
+- **How Flame Altar bases escape the reset (`SceneChunk`, `sizeof == 0xb0`):**
+  - `+0x38` (`+0x40` bit count, `+0x50` set count, `+0x54` version checked by peer replicator `S:0x6cb680`): `destroyed`
+    bitset. Cleared by `SceneChunkReset`.
+  - `+0x58` (`+0x60` bit count): `suppressed_by_build_zone` bitset. Set in `SceneChunkLoadStep` (`S:0x671d9f..0x671de1`)
+    when `S:0x670440(scene_mgr + 0x230, &pos)` reports a placement lies inside a build zone; never cleared by
+    `SceneChunkReset`.
+  - `+0x70` (`+0x78` bit count): `captured_by_build_zone` bitset. Set by `S:0x6cc630` on loaded chunks when build zones
+    change, also setting `BYTE [entity_record + 0x34] |= 4` so the entity is kept loaded/saved and skipped on unload
+    (`S:0x6cc39e`) and reload (`S:0x671c85`); never cleared by `SceneChunkReset`.
+- **Why Kiln hooks `build/SceneChunkLoadStep` (`Before`) instead of `SceneChunkReset` alone:**
+  1. When saving an unloaded chunk (`[chunk + 0x01] == 0`), `S:0x631dd0..0x631eb1` only serializes `[chunk + 0x98]`
+     (not `+0x38`). Because `SceneChunkReset` frees `+0x98` and releases `sceneAsset` at `S:0x68e183`, re-setting
+     `+0x38` inside `SceneChunkReset` would both lack `sceneAsset` for template/position verification and lose the bits
+     if the server autosaved and restarted before anyone revisited the reset chunk.
+  2. `build/SceneChunkLoadStep(worldCtx, sceneChunk, sceneAsset, budget)` (`S:0x6719d0`, `C:0x9d8b70`) has **exactly
+     one direct caller** in `.text` across all 11 pinned builds (`S:0x6cc582` / `C:0xa32d62`), which always zeroes
+     `cursor (+0x8c)` when entering load state (`state = 1`, `S:0x6cc42f..0x6cc439`). It runs only when a chunk loads
+     (zero per-tick cost) and hands Kiln `sceneAsset` (`keen::SceneEntityChunkResource`, RTTI size `0x8c`) directly in
+     `r8`:
+     - `+0x00`: `templates : BlobArray<TemplateReference>` (`{i32 rel_off, u32 count}`, 16-byte GUIDs, `shl r9, 4`).
+     - `+0x18`: `entities : BlobArray<SceneEntityChunkSpawnEntry>` (`{i32 rel_off, u32 count}`, 20-byte entries, align 2:
+       `+0x00` `u16 templateIndex`; `+0x02/+0x04`, `+0x06/+0x08`, `+0x0a/+0x0c` signed `i32` x/y/z in `1/65536 m`,
+       shifted `<< 16` into 32.32 fixed-point `WorldTransform.position`).
+  3. On first load after boot before `+0x38` is allocated (`[chunk + 0x40] != [asset + 0x1c]`), `SceneChunkLoadStep`
+     allocates `+0x38/+0x58/+0x70` first (`S:0x671a14..0x671ae6`) and then returns `false` without spawning if `*budget
+     == 0` (`S:0x671be3..0x671bfa`). Kiln's `Before` hook swaps `ev.budget` to a thread-local zero for one step
+     (guarded against repeat deferral on OOM by `DeferTracker`), so the next step (~33 ms) arrives with `cursor == 0`
+     and `+0x38` allocated.
+- **Kiln's repair (`build.prop_reset_keep`, `native/services/build/removed_props.{h,cpp}`, internal service
+  `kiln.internal.build.removed_props` v1):**
+  - Records only baked placements (`entity & 0x80000000u`) removed via Kiln with default flags (neither
+    `KILN_BUILD_F_GAME_SAVE` nor `KILN_BUILD_F_TRANSIENT`). Player chopping/mining/looting/killing never enters the
+    list.
+  - Stored per world beside regions in `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin` (atomic
+    `.kiln-tmp` write so launcher/core backups skip temp files and carry the final file with zero launcher changes):
+    versioned binary format `"KRP1"` v1 (24-byte header + `count * 36`-byte sorted entries `{u16 cell, u16 0, u32 index,
+    u8 guid[16], i32 pos_fixed[3]}` + IEEE CRC-32 trailer), capped at `131,072` entries per world with a one-time
+    warning at the cap.
+  - At `cursor == 0`, snapshots the cell's entries under `g_mu`, releases `g_mu` before touching game memory, verifies
+    every entry's index bounds, exact 16-byte template GUID, and position (within `0.25 m` = `16384` fixed-point units)
+    against `sceneAsset` in two phases (read-only verify before writing), sets clear bits in `+0x38`, and bumps `+0x50`
+    and `+0x54` (replicating to vanilla clients via `S:0x6cb680` and preventing parent, INIT-spawned children, and
+    colliders from spawning). Mismatches from shifted indices are skipped cleanly.
+  - `Build.Release(box)` erases entries whose positions fall inside the box's world-metre bounds; `Build.Undo` forgets
+    the baked placement via `kiln.internal.build.removed_props` (and `Build.Redo` remembers it again).
+  - Separate sigdb feature from `build.voxel_reset_keep` and `build.water_reset_keep`: if missing, logs one info line
+    at start and behaves as before.
+- **Verified RVAs (11/11 builds; `native/services/build/tests/removed_props_sigdb_test.py`):**
+
+| Build | `SceneChunkLoadStep` | Single direct caller |
+|---|---:|---:|
+| Client `26430625` | `0x9d1e10` | `0xa2bf12` |
+| Client `27054636` | `0x9d8580` | `0xa32562` |
+| Client `27063612` | `0x9d84f0` | `0xa324d2` |
+| Client `27093864` | `0x9d8830` | `0xa32a22` |
+| Client `27234833` | `0x9d8aa0` | `0xa32c92` |
+| Client `27410447` | `0x9d8b70` | `0xa32d62` |
+| Server `26430253` | `0x66dd00` | `0x6c87c2` |
+| Server `27054986` | `0x671940` | `0x6cc2e2` |
+| Server `27094742` | `0x671ae0` | `0x6cc692` |
+| Server `27235125` | `0x671970` | `0x6cc522` |
+| Server `27410843` | `0x6719d0` | `0x6cc582` |
+
+All 8 layout constants are identical across all 11 builds: `scene_chunk.cell = 0x30`, `destroyed_bits = 0x38`,
+`destroyed_bits_count = 0x40`, `destroyed_set = 0x50`, `destroyed_ver = 0x54`, `cursor = 0x8c`,
+`scene_asset.entities = 0x18`, `entities_count = 0x1c`.

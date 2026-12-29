@@ -151,17 +151,19 @@ public enum BuildFlags
     /// <summary>Gone after the next restart (and outside bases and kept chunks, at the game's 30-minute area reset in
     /// the running world): no save region of Kiln's, and where the game keeps the cells anyway (inside a base, or in a
     /// chunk another edit keeps) Kiln puts back the earlier cells at the next start; a cell changed since keeps that
-    /// change. Not with <see cref="Unloaded"/> (<see cref="ArgumentException"/>); refused
-    /// (<see cref="BuildException"/>) when the transient journal is full or cannot be written (a full disk), or
+    /// change. On prop removal (since 0.2.0-dev.33.44), never enters Kiln's removed-props list so a removed baked world
+    /// prop comes back at the next 30-minute area reset. Not with <see cref="Unloaded"/> (<see cref="ArgumentException"/>);
+    /// refused (<see cref="BuildException"/>) when the transient journal is full or cannot be written (a full disk), or
     /// the world's identity is unknown (no kiln.saves).</summary>
     Transient = 1 << 5,
-    /// <summary>Write and shape: the game's own save and reset rule, no save region of Kiln's. The game keeps the cells
-    /// inside player bases' build zones (and in a chunk another Kiln edit keeps); elsewhere it resets them about 30
-    /// minutes after the last player leaves the area or at the next restart, as for the game's own tools and
-    /// ShroudForge's voxel writes. Cells of the transient journal it sets leave the journal as a kept write's do. Not
-    /// with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
-    /// <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since 0.2.0-dev.31.18 (an older one ignores it and keeps the
-    /// chunks), the managed member since 0.2.0-dev.32.1.</summary>
+    /// <summary>The game's own save and reset rule, no save region or removed-prop entry of Kiln's. For writes and
+    /// shapes, the game keeps the cells inside player bases' build zones (and in a chunk another Kiln edit keeps);
+    /// elsewhere it resets them about 30 minutes after the last player leaves the area or at the next restart, as for
+    /// the game's own tools and ShroudForge's voxel writes. For prop removal (since 0.2.0-dev.33.44), a removed baked
+    /// world prop stays gone over a restart in the game's save and comes back at the next 30-minute area reset. Cells
+    /// of the transient journal a write sets leave the journal as a kept write's do. Not with <see cref="Transient"/>
+    /// (<see cref="ArgumentException"/>). Native <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since
+    /// 0.2.0-dev.31.18 (an older one ignores it and keeps the chunks), the managed member since 0.2.0-dev.32.1.</summary>
     GameSave = 1 << 6,
 }
 

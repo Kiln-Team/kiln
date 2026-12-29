@@ -351,7 +351,7 @@ public static class BuildCommands
     {
         Require(c);
         var n = Build.Release(Sel(c));
-        c.Reply($"released {n} chunk(s): their terrain, blocks and water revert at the next 30-minute area reset or restart unless a base covers them");
+        c.Reply($"released {n} chunk(s): their terrain, blocks and water revert at the next 30-minute area reset or restart unless a base covers them, and released removed world props return at the next area reset");
     }
 }
 

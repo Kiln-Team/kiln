@@ -19,8 +19,10 @@ namespace Kiln;
 /// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. Outside bases, the game resets terrain,
 /// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
 /// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.44) spares them during the 30-minute area reset
-/// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Trees, baked props, loot and
-/// creatures still come back at the reset as they do after a restart.
+/// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Natural trees and baked world
+/// props removed through Kiln with default flags also stay gone across the 30-minute area reset (since
+/// 0.2.0-dev.33.44); what players chop, mine, loot or kill stays gone over a restart in the game's save and comes back
+/// at the 30-minute area reset, also inside ground Kiln keeps.
 /// </remarks>
 [ServerOnly]
 public static partial class Build
@@ -754,10 +756,13 @@ public static partial class Build
         return (rc, id);
     }
 
-    /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
-    /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
-    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items; <see cref="TryRemoveProp"/> says
-    /// which.</summary>
+    /// <summary>Removes a prop (any static entity; never creatures, villagers or players). Natural trees and baked world
+    /// props removed with default flags stay gone across both restarts and 30-minute area resets (since
+    /// 0.2.0-dev.33.44; removals made before 0.2.0-dev.33.44, removals with <see cref="BuildFlags.GameSave"/> or
+    /// <see cref="BuildFlags.Transient"/>, undone removals, and props released with <see cref="Release"/> come back at
+    /// the next area reset). False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
+    /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items;
+    /// <see cref="TryRemoveProp"/> says which.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
@@ -879,8 +884,8 @@ public static partial class Build
 
     /// <summary>Adds a box to Kiln's kept 16 m regions: the game then saves every terrain, block and water change
     /// there, players' digging included, and (since 0.2.0-dev.33.44) spares them across 30-minute area resets too (as
-    /// inside a base; trees, baked props, loot and creatures still respawn as after a restart). Kiln's own edits are
-    /// kept by default.</summary>
+    /// inside a base; what players chop, mine, loot or kill still comes back at the 30-minute area reset, while baked
+    /// world props removed through Kiln with default flags stay gone). Kiln's own edits are kept by default.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe void Keep(CellBox box)
@@ -892,9 +897,9 @@ public static partial class Build
         Check(t->Keep(o, d), "keep");
     }
 
-    /// <summary>Forgets the kept regions inside a box: their terrain, building blocks and water revert at the next
-    /// 30-minute area reset or restart, whichever comes first, unless a base covers them. Returns the 16 m chunks
-    /// released.</summary>
+    /// <summary>Forgets the kept regions and mod-removed world props inside a box: their terrain, building blocks and
+    /// water revert at the next 30-minute area reset or restart, whichever comes first (unless a base covers them), and
+    /// released removed world props return at the next 30-minute area reset. Returns the 16 m chunks released.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe long Release(CellBox box)
