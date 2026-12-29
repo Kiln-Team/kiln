@@ -20,9 +20,9 @@ namespace Kiln;
 /// works). Kiln's edits bypass <c>Gameplay.Protect</c> zones unless <see cref="BuildFlags.RespectZones"/> is set and
 /// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. Outside bases, the game resets terrain,
 /// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
-/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.44) spares them during the 30-minute area reset
+/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.43) spares them during the 30-minute area reset
 /// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Natural trees and baked world
-/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.44).
+/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.43).
 /// The game handles player actions as usual. A tree a player chopped can return at a reset even on kept ground.
 /// </remarks>
 [ServerOnly]
@@ -829,7 +829,7 @@ public static partial class Build
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). Natural trees and baked world
-    /// props normally stay gone over a restart. Since 0.2.0-dev.33.44 Kiln also records default removals across area
+    /// props normally stay gone over a restart. Since 0.2.0-dev.33.43 Kiln also records default removals across area
     /// resets while the map placement still matches. Earlier removals, <see cref="BuildFlags.GameSave"/> and
     /// <see cref="BuildFlags.Transient"/> follow the game's rules. Undo and <see cref="Release"/> let a recorded prop
     /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
@@ -855,21 +855,20 @@ public static partial class Build
         var loot = into is null ? default : LootToKeep(info.Entity);  // since 1.0: so that no chest comes back full
         // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
         // (out of memory included) never loses it; taken back when the prop is still there.
-        var keptBaked = RemovedPropsNative.IsBakedSceneEntity(info.Entity)
-            && (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0
-            ? info : null;
+        var baked = into is not null && RemovedPropsNative.IsBakedSceneEntity(info.Entity)
+            ? new BakedSource(info, (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0) : null;
         var first = into is { Literal: true };
         var mark = first ? into!.States.Count : 0;
-        if (first) into!.AddRemoved(info, states, items, loot, keptBaked);
+        if (first) into!.AddRemoved(info, states, items, loot, baked);
         int rc;
         if (!RemovedPropsNative.TryPropRemoveFlags(Services.CallerOwner, info.Entity.Value, (uint)flags, out rc))
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
         // A removal that answers an error can still have destroyed the prop: recorded then too (since 1.0).
-        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot, keptBaked);
+        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot, baked);
         Check(rc, "remove prop");
-        if (!first) into?.AddRemoved(info, states, items, loot, keptBaked);
+        if (!first) into?.AddRemoved(info, states, items, loot, baked);
         return true;
     }
 

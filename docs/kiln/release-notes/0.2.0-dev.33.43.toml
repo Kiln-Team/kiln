@@ -2,12 +2,12 @@ schema   = 1
 version  = "0.2.0-dev.33.43"
 api      = "0.2.83"
 channels = ["dev", "beta"]
-headline = "Modpacks can hold very large mods, servers should prepare their mods by themselves, and the game's Hide HUD should hide mods' displays too."
-summary  = "Kiln, the framework for Enshrouded mods: modpacks can hold very large mods, a server should prepare its mods by itself when it starts, the game's Hide HUD should hide mods' displays too, and there are more fixes."
+headline = "Hair, beards and tails of mods should hang and swing, what mods change in the world should stay, and modpacks can hold very large mods."
+summary  = "Kiln, the framework for Enshrouded mods: hair, beards and tails of mods should hang and swing, what mods change outside a Flame Altar's area should stay, modpacks can hold very large mods, a server should prepare its mods by itself, and Hide HUD should hide mods' displays too."
 hold     = ""
 
 [nexus]
-banner = "Kiln 0.2.0-dev.33.43: modpacks can hold very large mods, servers should prepare their mods by themselves, and Hide HUD should hide mods' displays too."
+banner = "Kiln 0.2.0-dev.33.43: hair, beards and tails of mods should hang and swing, what mods change in the world should stay, and modpacks can hold very large mods."
 files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
 
 [build]

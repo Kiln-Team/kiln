@@ -144,7 +144,7 @@ public sealed partial class HandshakeLimitTests
     public void So_many_mods_fit_a_welcome_to_a_player_without_their_channels()
     {
         var kiln = Enumerable.Range(0, 64).Select(i => new Wire.ChannelEntry(0, $"kiln:channel{i:D2}", "1", false)).ToList();
-        Wire.Welcome Of(int n) => new(Wire.Protocol, "0.2.0-dev.33.44", 7, "refuse", 262144, ModList(n),
+        Wire.Welcome Of(int n) => new(Wire.Protocol, "0.2.0-dev.33.43", 7, "refuse", 262144, ModList(n),
             [.. kiln, .. Enumerable.Range(0, n * 6).Select(i => new Wire.ChannelEntry(0, $"some-community-mod-{i / 6:D3}:part-{i:D3}", "1", true))], [],
             new Dictionary<string, string> { ["kiln.rest"] = new string('r', 1100), [PlayerGraphGate.KeyStates] = new string('s', 2048) });
         var has = kiln.ToDictionary(c => c.Name, c => c.Version);

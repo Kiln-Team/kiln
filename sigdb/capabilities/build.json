@@ -779,7 +779,7 @@
         "docs/re/build.md#21-mod-removed-baked-world-props-across-30-minute-scenechunk-resets-since-020-dev3344"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.44. Independent of build.voxel_reset_keep and build.water_reset_keep so a game build missing one keeps the others. On with no setting on dedicated servers and hosting clients; a joined client runs no server-storage SceneChunk loads. Off with one line at start when build.prop_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds. Written from disassembly and host-test models; not yet seen in a running game."
+      "note": "Since 0.2.0-dev.33.43. Independent of build.voxel_reset_keep and build.water_reset_keep so a game build missing one keeps the others. On with no setting on dedicated servers and hosting clients; a joined client runs no server-storage SceneChunk loads. Off with one line at start when build.prop_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds. Written from disassembly and host-test models; not yet seen in a running game."
     },
     "build.prop_scale": {
       "kind": "service-row",
@@ -1338,7 +1338,7 @@
         "docs/re/world.md#the-water-store-world-capacity-water-since-020-dev3317"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.44. On with no setting wherever this process runs a world's water (dedicated server or hosting player's game); a joined client creates no WaterSimulation and does nothing. Off with one line at start when build.water_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (including 26430253/26430625). Written from disassembly and host-test models; not yet seen in a running game."
+      "note": "Since 0.2.0-dev.33.43. On with no setting wherever this process runs a world's water (dedicated server or hosting player's game); a joined client creates no WaterSimulation and does nothing. Off with one line at start when build.water_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (including 26430253/26430625). Written from disassembly and host-test models; not yet seen in a running game."
     },
     "build.voxel_reset_keep": {
       "kind": "sigdb-feature",
@@ -1385,7 +1385,7 @@
         "docs/re/build.md#21-the-30-minute-scenechunk-reset-of-terrain-and-building-blocks-since-020-dev3344"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.44. Independent of build.water_reset_keep so a game build missing one keeps the other. On with no setting on dedicated servers and hosting clients; a joined client runs no SceneChunk resets. Off with one line at start when build.voxel_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (and proves VoxelStoreReset's uncapped pointer+count loops on all 11). Written from disassembly and host-test models; not yet seen in a running game."
+      "note": "Since 0.2.0-dev.33.43. Independent of build.water_reset_keep so a game build missing one keeps the other. On with no setting on dedicated servers and hosting clients; a joined client runs no SceneChunk resets. Off with one line at start when build.voxel_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (and proves VoxelStoreReset's uncapped pointer+count loops on all 11). Written from disassembly and host-test models; not yet seen in a running game."
     },
     "build.water_display_dynamic": {
       "kind": "sigdb-feature",

@@ -347,11 +347,13 @@ internal static unsafe class RemovedPropsNative
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> PropRemoveFlags;
         public delegate* unmanaged[Cdecl]<ulong, uint, int> Forget;
         public delegate* unmanaged[Cdecl]<ulong, uint, BuildNative.GuidBytes*, BuildNative.Vec3, int> Remember;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint*, uint*, int> ProbeCopy;
     }
 
     // Test seams (null in production): offline xUnit tests verify flag forwarding and undo/redo forget/remember.
     internal static Func<ulong, uint, uint, int>? PropRemoveFlagsForTests;
     internal static Action<EntityId>? ForgetForTests;
+    internal static Func<EntityId, EntityId, (uint Stamp, EntityId Live)?>? ProbeForTests;
     internal static Action<EntityId, Guid, WorldPosition>? RememberForTests;
 
     private static Table* _table;
@@ -361,10 +363,10 @@ internal static unsafe class RemovedPropsNative
         get
         {
             if (_table != null) return _table;
-            if (sizeof(Table) != 32)
+            if (sizeof(Table) != 40)
                 throw new InvalidOperationException("Kiln.Build: removed-props internal table layout mismatch");
             var raw = (Table*)Backend.Current.Service(ServiceName, 1);
-            if (raw != null && raw->Header.Size >= (uint)sizeof(Table)) _table = raw;
+            if (raw != null && raw->Header.Size >= 32) _table = raw; // original v1 prefix through Remember
             return _table;
         }
     }
@@ -380,6 +382,18 @@ internal static unsafe class RemovedPropsNative
         if (t == null || t->PropRemoveFlags == null) { rc = 0; return false; }
         rc = t->PropRemoveFlags(owner, entity, buildFlags);
         return true;
+    }
+
+    // A missing incarnation retires a watch. Busy is inconclusive and the next tick can try again.
+    public static (uint Stamp, EntityId Live)? Probe(EntityId copy, EntityId original = default)
+    {
+        if (ProbeForTests is { } test) return test(copy, original);
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(Table) || t->ProbeCopy == null) return (0u, default);
+        uint stamp, live;
+        int rc = t->ProbeCopy(copy.Value, original.Value, &stamp, &live);
+        if (rc == BuildNative.Ok) return (stamp, new EntityId(live));
+        return rc is BuildNative.NotFound or BuildNative.Unavailable ? (0u, EntityId.None) : null;
     }
 
     public static void Forget(EntityId entity)

@@ -1224,6 +1224,24 @@ uint32_t model_readiness(const KilnModelRefApi* mr) {
 
 }  // namespace
 
+// Ask on the next server ticks. The scene loader can still skip a placement after its destroyed bit clears.
+KilnResult KILN_CALL prop_probe_copy(KilnEntity copy, KilnEntity original, uint32_t* incarnation, KilnEntity* live) {
+    if (!incarnation || !live) return KILN_ERR_INVALID_ARGUMENT;
+    *live = *incarnation = 0;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    const auto* life = lifetime_api();
+    if (!life) return KILN_ERR_UNAVAILABLE;
+    const auto rc = life->current(copy, incarnation);
+    if (rc != KILN_OK || !original) return rc;
+    // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields (two generation bits at 18)
+    for (uint32_t i = 0; i < 4; ++i) {
+        const auto id = original ^ (i << 18u);
+        uint32_t stamp = 0;
+        if (life->current(id, &stamp) == KILN_OK && stamp) { *live = id; break; }
+    }
+    return KILN_OK;
+}
+
 KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider) {
     if (!out || out->size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;
     geometry_init(out, e);

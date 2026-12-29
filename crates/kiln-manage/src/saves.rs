@@ -1160,7 +1160,7 @@ pub(super) fn world_file_dir(kiln_root: Option<&Path>, saves: &[SaveDir], label:
     Ok(None)
 }
 
-// 33.44 already stores these in the regular regions entries. Keep that format so earlier clients
+// 33.43 already stores these in the regular regions entries. Keep that format so earlier clients
 // restore them too, but protect the live file just like transient and spawn data during a restore.
 fn removed_props_world(label: &str, name: &str) -> Option<String> {
     if label != "kiln-build-regions" { return None; }

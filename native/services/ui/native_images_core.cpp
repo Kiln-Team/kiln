@@ -383,7 +383,7 @@ KilnResult Core::supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t 
             *status = v.status, *why = v.why;
             return true;
         }
-        if (!avail_ || off_ || (world_ == 0 && !pools_.at(pool).picture)) {
+        if (!avail_ || off_) {
             *status = kDeferred, *why = kNotReady;
             return true;
         }

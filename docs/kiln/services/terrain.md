@@ -84,7 +84,7 @@ permission check. Kiln never writes a voxel itself.
 | 1 | Kiln's protection zones are asked about the whole sphere (`Gameplay.IsDeniedInSphere(actor, center, radius, Terraform, ...)`; the actor is `Owner` when it is a player, else `Gameplay.Unowned`). `RespectKilnZones = false` skips this and lets the impact through kiln.gameplay's own check until the game's answer is seen (at most 300 steps). | `KilnZone` (`ZoneId`) |
 | 2 | The ground under the sphere is loaded (`Build.Load`, `LoadTimeout`, 10 s by default); without kiln.build nothing waits. | `NotLoaded` |
 | 3 | The impact runs. With a player `Owner` the game checks that player: the right to terraform, and to build in a base the sphere touches. An unowned blast (no owner, or one that is no player) skips that check, as the game's barrels and mines do: it digs through bases. | `GamePermission` |
-| 4 | `Keep`: `Build.Keep` over the sphere's box, so the crater survives 30-minute area resets (since 0.2.0-dev.33.44) and restarts outside a base. | |
+| 4 | `Keep`: `Build.Keep` over the sphere's box, so the crater survives 30-minute area resets (since 0.2.0-dev.33.43) and restarts outside a base. | |
 | 5 | The task ends with the game's answer to the call (`Confirmed`), a step or two later. Without the answer (observing natives is off) `Ran` is true and `Confirmed` false. | `Failed` (another error) |
 
 - **Strength** (`TerrainStrength`): the damage per hardness category a cell takes, as the game's own blasts carry it.
@@ -170,7 +170,7 @@ public sealed record TerrainPatch(string Id, int Version, CellBox Region, Terrai
     `AddOnTop`: only cells that hold less matter than the patch wants are written; nothing is dug.
   - A signed-distance source is not declared in this version.
 - `Persistence` defaults to `Kept`. Kiln records the patch in the ledger, saves it with the world and, since
-  0.2.0-dev.33.44, protects it during 30-minute area resets outside bases.
+  0.2.0-dev.33.43, protects it during 30-minute area resets outside bases.
   `Transient` adds no ledger entry or save region. The mod can apply it again. An area reset can clear it early.
   At the next start Kiln restores the previous cells where a saved overlay still matches the transient write.
   See [BuildFlags.Transient and gaps between edits](build.md).

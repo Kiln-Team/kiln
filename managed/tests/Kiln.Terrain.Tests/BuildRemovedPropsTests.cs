@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Managed Kiln.Build tests for mod-removed baked world props (since 0.2.0-dev.33.44):
+// Managed Kiln.Build tests for mod-removed baked world props (since 0.2.0-dev.33.43):
 //   - BuildFlags (default vs GameSave vs Transient) forwarded to kiln.internal.build.removed_props.
 //   - Refused removals (canceled event, KeepFilledContainers, NotFound) never touch removed-props.
 //   - Undo forgets kept baked props, Redo remembers them again, second Undo forgets them again (also in transactions).
@@ -24,8 +24,18 @@ public sealed class BuildRemovedPropsTests
         public List<EntityId> Forgotten { get; } = [];
         public List<(EntityId Entity, Guid Template, WorldPosition Position)> Remembered { get; } = [];
 
+        public uint Stamp = 71;
+        public bool Busy;
+        public EntityId Live;
+        public int Probes;
+
         public RemovedPropsProbe()
         {
+            RemovedPropsNative.ProbeForTests = (_, original) =>
+            {
+                if (!original.IsNone) Probes++;
+                return Busy ? null : (Stamp, original.IsNone ? default : Live);
+            };
             RemovedPropsNative.PropRemoveFlagsForTests = (owner, entity, flags) =>
             {
                 Removals.Add((owner, entity, flags));
@@ -39,6 +49,7 @@ public sealed class BuildRemovedPropsTests
         {
             RemovedPropsNative.PropRemoveFlagsForTests = null;
             RemovedPropsNative.ForgetForTests = null;
+            RemovedPropsNative.ProbeForTests = null;
             RemovedPropsNative.RememberForTests = null;
         }
     }
@@ -245,6 +256,133 @@ public sealed class BuildRemovedPropsTests
         using var next = Start();
         Assert.Null(await next.Run(() => Build.Undo(owner)));
         Assert.Empty(probe.Forgotten);
+    }
+
+    [Theory]
+    [InlineData(BuildFlags.None, 95108u)]
+    [InlineData(BuildFlags.GameSave, 95111u)]
+    [InlineData(BuildFlags.Transient, 95112u)]
+    public async Task A_returned_original_retires_only_its_live_copy_even_after_eviction(BuildFlags flags, uint actor)
+    {
+        using var kiln = Start();
+        using var probe = new RemovedPropsProbe();
+        var owner = $"player:{actor}";
+        var template = Guid.NewGuid();
+        var tree = FakeBuildTable.SeedBakedProp(Baked(17, 2), template, TreePos);
+        var neighbor = kiln.Run(() => Build.PlaceProp(template, TreePos, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(tree, Options(actor, flags))));
+        Assert.Equal(1, (await kiln.Run(() => Build.Undo(owner)))!.PropsRestored);
+        var copy = FakeBuildTable.LastPlaced;
+        kiln.Run(() => Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0 }, owner));
+        Assert.Empty(kiln.Run(() => Build.RedoHistory(owner)));
+        kiln.Step(2); // still suppressed in a base or by the game's destruction state
+        Assert.NotNull(kiln.Run(() => Build.Prop(copy)));
+        probe.Live = Baked(17, 2, 3);
+        kiln.Step(1); // identity published, other reads have not caught up
+        Assert.NotNull(kiln.Run(() => Build.Prop(copy)));
+        FakeBuildTable.SeedBakedProp(probe.Live, template, TreePos);
+        probe.Busy = true;
+        kiln.Step(1);
+        Assert.NotNull(kiln.Run(() => Build.Prop(copy)));
+        probe.Busy = false;
+        kiln.Step(2);
+        Assert.Null(kiln.Run(() => Build.Prop(copy)));
+        Assert.NotNull(kiln.Run(() => Build.Prop(probe.Live)));
+        Assert.NotNull(kiln.Run(() => Build.Prop(neighbor)));
+        Assert.Equal((copy.Value, (uint)BuildFlags.GameSave), (probe.Removals.Last().Entity, probe.Removals.Last().Flags));
+        Assert.Empty(probe.Remembered);
+    }
+
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("reused")]
+    [InlineData("moved")]
+    [InlineData("different template")]
+    [InlineData("original moved")]
+    [InlineData("original changed")]
+    [InlineData("filled")]
+    [InlineData("no incarnation")]
+    public async Task The_copy_cleanup_leaves_an_unverified_or_changed_prop_alone(string change)
+    {
+        using var kiln = Start();
+        using var probe = new RemovedPropsProbe();
+        if (change == "no incarnation") probe.Stamp = 0;
+        var tpl = Guid.NewGuid();
+        var tree = FakeBuildTable.SeedBakedProp(Baked(33, 51), tpl, TreePos);
+        Assert.True(kiln.Run(() => Build.RemoveProp(tree, Options(95109))));
+        Assert.Equal(1, (await kiln.Run(() => Build.Undo("player:95109")))!.PropsRestored);
+        var copy = FakeBuildTable.LastPlaced;
+        if (change == "gone")
+        {
+            FakeBuildTable.RemovePropDirect(copy.Value);
+            probe.Stamp = 0;
+            kiln.Step(1);
+            probe.Stamp = 71;
+            FakeBuildTable.SeedBakedProp(copy, tpl, TreePos);
+        }
+        if (change == "reused") probe.Stamp++;
+        if (change == "moved") FakeBuildTable.MoveProp(copy);
+        if (change == "different template") FakeBuildTable.SeedBakedProp(copy, Guid.NewGuid(), TreePos);
+        if (change == "filled")
+        {
+            var items = (FakeJournalItems)JournalItems.IO;
+            items.ContainerTemplates.Add(tpl);
+            items.Put(copy, 0, new ItemId(1), 3);
+        }
+        probe.Live = FakeBuildTable.SeedBakedProp(Baked(33, 51, 0), change == "original changed" ? Guid.NewGuid() : tpl, TreePos);
+        if (change == "original moved") FakeBuildTable.MoveProp(probe.Live);
+        kiln.Step(2);
+        Assert.Single(probe.Removals);
+        Assert.NotNull(kiln.Run(() => Build.Prop(copy)));
+        Assert.NotNull(kiln.Run(() => Build.Prop(probe.Live)));
+        if (change == "reused")
+        {
+            var redo = await kiln.Run(() => Build.Redo("player:95109"));
+            Assert.False(redo!.Complete);
+            Assert.NotNull(kiln.Run(() => Build.Prop(copy)));
+        }
+    }
+
+    [Fact]
+    public void The_watch_rotates_through_large_undos_with_bounded_work_per_tick()
+    {
+        using var kiln = Start();
+        using var probe = new RemovedPropsProbe();
+        var tree = FakeBuildTable.SeedBakedProp(Baked(8, 12), Guid.NewGuid(), TreePos);
+        kiln.Run(() =>
+        {
+            var source = new BakedSource(Build.Prop(tree)!, true);
+            for (uint i = 0; i < 100; i++) new RestoredCopy(new EntityId(5000 + i), source).Watch();
+        });
+        kiln.Step(1);
+        Assert.Equal(64, probe.Probes);
+        probe.Stamp = 0; // every copy is gone
+        kiln.Step(3);
+        Assert.Equal(164, probe.Probes);
+    }
+
+    [Fact]
+    public async Task Redo_cancels_the_watch_and_a_new_world_has_none()
+    {
+        using var probe = new RemovedPropsProbe();
+        using (var first = Start())
+        {
+            var tree = FakeBuildTable.SeedBakedProp(Baked(8, 12), Guid.NewGuid(), TreePos);
+            Assert.True(first.Run(() => Build.RemoveProp(tree, Options(95110))));
+            Assert.Equal(1, (await first.Run(() => Build.Undo("player:95110")))!.PropsRestored);
+            Assert.Equal(1, (await first.Run(() => Build.Redo("player:95110")))!.PropsRemoved);
+            probe.Probes = 0;
+            first.Step(2);
+            Assert.Equal(0, probe.Probes);
+            Assert.Equal(1, (await first.Run(() => Build.Undo("player:95110")))!.PropsRestored);
+            first.Step(1);
+            Assert.True(probe.Probes > 0);
+            first.Stop();
+        }
+        probe.Probes = 0;
+        using var next = Start();
+        next.Step(2);
+        Assert.Equal(0, probe.Probes);
     }
 
     [Fact]

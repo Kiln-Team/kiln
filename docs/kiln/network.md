@@ -832,12 +832,12 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   letters and a channel name of 31). Towards a 33.x server one over that cannot be sent: the player's kiln.log says so once
   per connection, with the number of mods and channels, and Kiln stays off on that server.
 - A server whose WELCOME or channel table is too big for one frame sends a player who takes no parts only the channels that
-  player has too (since 0.2.0-dev.33.44). The others are of no use to them, and one they open later comes with the answer to
+  player has too (since 0.2.0-dev.33.43). The others are of no use to them, and one they open later comes with the answer to
   their next HELLO. That leaves room for about 180 mods, more than a HELLO holds. If the WELCOME is still too big, that player
-  is no Kiln player here (before 0.2.0-dev.33.44 the server counted them as joined): "Clients without Kiln" decides whether
+  is no Kiln player here (before 0.2.0-dev.33.43 the server counted them as joined): "Clients without Kiln" decides whether
   they may play, and a refusal tells them to update Kiln. The player who hosts the world is never refused for this. A player
   already in the game keeps the channels they know until an update fits again.
-- Between two 1.0 sides the same pack goes in parts. A server before 0.2.0-dev.33.44 can drop an oversized WELCOME and still
+- Between two 1.0 sides the same pack goes in parts. A server before 0.2.0-dev.33.43 can drop an oversized WELCOME and still
   ping the game. In that case 1.0 logs that it received Kiln traffic without a reply to the handshake and keeps Kiln off.
   The server owner can shorten the list or update Kiln.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client

@@ -185,7 +185,7 @@ typedef struct KilnCharEditorRow {
     KilnStr label;                   /* UTF-8 label/header/button text */
     uint32_t color_rgba;             /* 0 = default; else 0xRRGGBBAA */
     uint32_t columns;                /* 0 = default (8 swatches, 4 tiles); drawn as 1..16 swatches, 1..10 tiles */
-    float tile_aspect;               /* tile height, 1.0f = 72 px; 0 = 1.0f; clamped to 0.4..2.5 */
+    float tile_aspect;               /* tile height, 1.0f = 72 px; 0 = 1.0f; clamped to 0.4..6.0 */
     int32_t selected_index;          /* -1 = none */
     float min_value;                 /* slider min */
     float max_value;                 /* slider max */

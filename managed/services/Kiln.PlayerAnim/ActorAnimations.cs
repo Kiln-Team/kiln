@@ -236,7 +236,7 @@ public static unsafe partial class ActorAnimations
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)
         {
-            if (!PlayerAnimNative.HasRuntime(table) || TaskBackend.Current?.ServerSession != target.Session)
+            if (!PlayerAnimNative.HasRuntime(table) || TaskBackend.Current?.ServerSession != layers.World)
             {
                 foreach (var request in layers.Requests.ToArray()) End(request, AnimationPlaybackStatus.Unavailable);
                 Layers.Remove(target);
@@ -349,6 +349,9 @@ public static unsafe partial class ActorAnimations
     private sealed class ActorLayers(PlayerAnimNative.Target target)
     {
         public PlayerAnimNative.Target Target = target;
+        // The server world this began in, by the counter Step compares. Target.Session is native's own: it goes up at every start
+        // AND stop of a world, so the two are equal in a process's first world only.
+        public readonly ulong? World = TaskBackend.Current?.ServerSession;
         public readonly List<Request> Requests = new();
         public LocomotionLayer Locomotion;
         public bool HasLocomotion;

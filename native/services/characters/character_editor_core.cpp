@@ -59,7 +59,23 @@ struct FrameGuard {
     FrameGuard& operator=(const FrameGuard&) = delete;
 };
 
+struct ScrollGuard {
+    UiOps& ops;
+    uintptr_t h;
+    explicit ScrollGuard(UiOps& o, uintptr_t handle) : ops(o), h(handle) {}
+    ~ScrollGuard() {
+        if (h) ops.end_scroll(h);
+    }
+    ScrollGuard(const ScrollGuard&) = delete;
+    ScrollGuard& operator=(const ScrollGuard&) = delete;
+};
+
 }  // namespace
+
+bool render_preset_tile_caption(std::string_view name, bool has_custom_picture, UiOps& ops) {
+    if (name.empty() || has_custom_picture) return false;
+    return ops.draw_text_fitted(name, kColorWhite, true, 0x0302u);
+}
 
 float snap_slider(float raw, float min_v, float max_v, float step) noexcept {
     if (!std::isfinite(min_v)) min_v = 0.0f;
@@ -148,7 +164,7 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
         rd.label = copy_str(r.label);
         rd.color_rgba = r.color_rgba;
         rd.columns = r.columns;
-        rd.tile_aspect = (std::isfinite(r.tile_aspect) && r.tile_aspect > 0.0f) ? std::clamp(r.tile_aspect, 0.4f, 2.5f) : 1.0f;
+        rd.tile_aspect = (std::isfinite(r.tile_aspect) && r.tile_aspect > 0.0f) ? std::clamp(r.tile_aspect, 0.4f, 6.0f) : 1.0f;
         rd.selected_index = r.selected_index;
         rd.min_value = std::isfinite(r.min_value) ? r.min_value : 0.0f;
         rd.max_value = (std::isfinite(r.max_value) && r.max_value >= rd.min_value) ? r.max_value : rd.min_value;
@@ -291,6 +307,9 @@ KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uin
         existing->height = height;
         existing->rgba8 = std::move(pixels);
         existing->needs_supply = true;
+        existing->refused = false;
+        existing->defer_count = 0u;
+        existing->retry_after_frame = 0u;
         if (out_replaced_pool_key) *out_replaced_pool_key = existing->pool_key;
         existing->pool_key = next_pool_key_++;  // fresh pool key because native_image keys are immutable
         if (out_pool_key) *out_pool_key = existing->pool_key;
@@ -324,27 +343,76 @@ KilnResult Core::release_image(KilnOwner owner, uint64_t key, uint64_t* out_pool
     return KILN_OK;
 }
 
-bool Core::has_pending_image_uploads(uint32_t current_epoch) {
+bool Core::has_pending_image_uploads(uint32_t current_epoch, uint64_t ui_frame) {
     std::lock_guard lk(mu_);
     if (images_.empty()) return false;
-    if (current_epoch != image_epoch_) return true;
-    return std::any_of(images_.begin(), images_.end(), [](const ImageAsset& a) { return a.needs_supply; });
+    if (current_epoch != image_epoch_) {
+        return std::any_of(images_.begin(), images_.end(), [](const ImageAsset& a) { return !a.refused; });
+    }
+    return std::any_of(images_.begin(), images_.end(), [ui_frame](const ImageAsset& a) {
+        return a.needs_supply && !a.refused && ui_frame >= a.retry_after_frame;
+    });
 }
 
-std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch) {
+std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch, uint64_t ui_frame, uint32_t* out_epoch) {
     std::lock_guard lk(mu_);
     std::vector<ImageAsset> out;
     if (current_epoch != image_epoch_) {
         image_epoch_ = current_epoch;
-        for (auto& a : images_) a.needs_supply = true;
+        for (auto& a : images_) {
+            if (a.refused) continue;
+            a.needs_supply = true;
+            a.defer_count = 0u;
+            a.retry_after_frame = 0u;
+        }
     }
+    if (out_epoch) *out_epoch = image_epoch_;
     for (auto& a : images_) {
-        if (a.needs_supply) {
+        if (a.needs_supply && !a.refused && ui_frame >= a.retry_after_frame) {
             a.needs_supply = false;
             out.push_back(a);
         }
     }
     return out;
+}
+
+void Core::defer_image_uploads(const uint64_t* pool_keys, size_t count, uint64_t ui_frame, bool made_progress,
+                               uint32_t batch_epoch) {
+    if (!pool_keys || count == 0) return;
+    std::lock_guard lk(mu_);
+    if (batch_epoch != image_epoch_) return;  // epoch moved meanwhile; already re-queued immediately
+    for (size_t i = 0; i < count; ++i) {
+        const uint64_t pk = pool_keys[i];
+        if (!pk) continue;
+        for (auto& a : images_) {
+            if (a.pool_key != pk || a.refused) continue;
+            a.needs_supply = true;
+            if (made_progress) {
+                a.defer_count = 1u;
+            } else if (a.defer_count < 4u) {
+                ++a.defer_count;
+            }
+            const uint32_t shift = a.defer_count > 0u ? (a.defer_count - 1u) : 0u;
+            const uint64_t delay = std::min<uint64_t>(kImageDeferMaxFrames, kImageDeferMinFrames << shift);
+            a.retry_after_frame = ui_frame > std::numeric_limits<uint64_t>::max() - delay
+                                      ? std::numeric_limits<uint64_t>::max()
+                                      : ui_frame + delay;
+            break;
+        }
+    }
+}
+
+bool Core::refuse_image_upload(uint64_t pool_key) {
+    if (!pool_key) return false;
+    std::lock_guard lk(mu_);
+    for (auto& a : images_) {
+        if (a.pool_key != pool_key) continue;
+        if (a.refused) return false;
+        a.refused = true;
+        a.needs_supply = false;
+        return true;
+    }
+    return false;
 }
 
 uint64_t Core::lookup_image_pool_key(KilnOwner owner, uint64_t key) {
@@ -360,7 +428,12 @@ void Core::note_image_epoch_moved(uint32_t new_epoch) {
     std::lock_guard lk(mu_);
     if (new_epoch == image_epoch_) return;
     image_epoch_ = new_epoch;
-    for (auto& a : images_) a.needs_supply = true;
+    for (auto& a : images_) {
+        if (a.refused) continue;
+        a.needs_supply = true;
+        a.defer_count = 0u;
+        a.retry_after_frame = 0u;
+    }
 }
 
 void Core::push_event_locked(const KilnCharEditorEvent& ev) {
@@ -1027,8 +1100,6 @@ uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
 }
 
 void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events) {
-    ops.draw_text(tab.title, kColorGold, false, false);
-
     uint64_t widget_id = 0x4b494c4e00000000ull ^ (tab.tab_id << 16);
     for (size_t ri = 0; ri < tab.rows.size(); ++ri) {
         const RowDef& row = tab.rows[ri];
@@ -1071,6 +1142,14 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         out_events.push_back(ev);
                     }
                 }
+                if (!row.items.empty() && row.items.size() < cols) {
+                    for (size_t p = row.items.size(); p < cols; ++p) {
+                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, 36.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+                        if (pad_cell.h) {
+                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
+                        }
+                    }
+                }
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_TILES: {
@@ -1098,7 +1177,17 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                                 ops.fill_rect(inner.h, it.color_rgba ? rgba_to_abgr(it.color_rgba) : kColorTileFallback, 1.0f);
                             }
                             if (!it.label.empty()) {
-                                ops.draw_text(it.label, kColorWhite, true, true);
+                                if (drew_img) {
+                                    const float inner_h = std::max(1.0f, tile_h - 2.0f * inset);
+                                    const float strip_h = std::min(kTileLabelStripHeight, inner_h);
+                                    FrameGuard strip(ops, ops.begin_bottom_strip(++widget_id, strip_h));
+                                    if (strip.h) {
+                                        ops.fill_rect(strip.h, kColorLabelStripBg, 1.0f);
+                                        ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
+                                    }
+                                } else {
+                                    ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
+                                }
                             }
                         }
                     }
@@ -1112,6 +1201,14 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         ev.row_id = row.row_id;
                         ev.item_index = static_cast<int32_t>(i);
                         out_events.push_back(ev);
+                    }
+                }
+                if (!row.items.empty() && row.items.size() < cols) {
+                    for (size_t p = row.items.size(); p < cols; ++p) {
+                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, tile_h, 0.0f, 0.0f, 0.0f, 0.0f));
+                        if (pad_cell.h) {
+                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 2.0f, 2.0f, 2.0f, 2.0f));
+                        }
                     }
                 }
                 break;
@@ -1261,6 +1358,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     std::vector<KilnCharEditorEvent> generated;
     uint32_t new_overflow_sel = overflow_sel;
 
+    ScrollGuard scroll(ops, ops.begin_scroll());
     FrameGuard root(ops, ops.begin_vstack(10.0f));
     if (!root.h) return true;
 
@@ -1279,7 +1377,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                     FrameGuard pill(ops, ops.begin_child(0x4b494c4effff0000ull + i, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f));
                     if (!pill.h) continue;
                     ops.fill_rect(pill.h, (i == new_overflow_sel) ? kColorGold : kColorButtonBg, 1.0f);
-                    ops.draw_text(drawn[i].title, kColorWhite, true, true);
+                    ops.draw_text_fitted(drawn[i].title, kColorWhite, true, 0x0202u);
                     if (ops.click_test(pill.h)) new_overflow_sel = static_cast<uint32_t>(i);
                 }
             }

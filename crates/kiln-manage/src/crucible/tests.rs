@@ -2429,7 +2429,7 @@ fn kiln_fit_compares_large_pack_range_across_versions() {
         let f = kiln_fit_for(&large, v);
         assert_eq!((f.ok, f.needs.as_deref()), (false, Some(">=0.2.0-dev.33.43")), "large on {v}");
     }
-    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "0.2.0-dev.33.44", "1.0.0-beta.1", "1.0.0"] {
+    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "1.0.0-beta.1", "1.0.0"] {
         assert!(kiln_fit_for(&large, v).ok, "large on {v}");
     }
 }

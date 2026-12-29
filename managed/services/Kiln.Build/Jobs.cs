@@ -461,6 +461,7 @@ public static partial class Build
         var pending = Jobs.ToArray();
         Jobs.Clear(); _jobCursor = 0;  // the next server's first job goes first
         foreach (var job in pending) job.EndSession();
+        RestoredCopy.Clear();
         EndHistory();
     }
     // The jobs' tick rate test, as of the last tick: the server is behind (since 1.0 a paced undo or redo asks it too).
@@ -476,6 +477,7 @@ public static partial class Build
         _rollbackWater = WaterStepsPerTick;
         // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
         RunHistorySteps();
+        RestoredCopy.Tick();
         var budget = _jobSettings.CellsPerTick;
         var paused = TickSlow;
         PumpOwnPaced(paused);

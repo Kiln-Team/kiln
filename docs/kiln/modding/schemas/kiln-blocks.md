@@ -653,7 +653,7 @@ Bones of a mod's own on the player's skeleton, read from one glTF file made from
 | `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
 | `name` | string |  | The set's name as players read it. |
 | `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
-| `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.44, not yet seen in a real game. max items 76 |
+| `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game. max items 76 |
 | `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
 | `was` | [name](#name) |  |  |
 
@@ -2423,7 +2423,7 @@ Type: [ref](#ref) or [status](#status)
 
 ## strand
 
-A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.44, not yet seen in a real game.
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.43, not yet seen in a real game.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

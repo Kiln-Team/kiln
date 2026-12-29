@@ -19,30 +19,81 @@ namespace {
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
 struct FakeUi final : UiOps {
+    struct FittedCall {
+        std::string text;
+        uint32_t abgr = 0;
+        bool small_text = false;
+        uint16_t align = 0;
+    };
+    struct GridRecord {
+        uintptr_t handle = 0;
+        uint32_t cols = 0;
+        int direct_children = 0;
+    };
+
     uintptr_t next_id = 1;
     std::vector<uintptr_t> open_frames;
     std::vector<std::string> texts;
+    std::vector<std::string> unfitted_texts;
+    std::vector<FittedCall> fitted_texts;
     std::vector<uint32_t> fills;
     std::vector<uint32_t> images_drawn;
+    std::vector<float> child_heights;
+    std::vector<float> bottom_strip_heights;
+    std::vector<GridRecord> grids;
     std::set<int> click_on_test_num;  // 1-based click_test call index that returns true
     int click_calls = 0;
     uint32_t fake_image_id = 777;
     bool fail_next_begin = false;
+    bool scroll_enabled = true;
+    bool scroll_open = false;
+    int scroll_begins = 0;
+    int scroll_ends = 0;
 
+    uintptr_t begin_scroll() override {
+        if (!scroll_enabled) return 0;
+        assert(!scroll_open);
+        scroll_open = true;
+        ++scroll_begins;
+        return 1u;
+    }
+    void end_scroll(uintptr_t handle) override {
+        assert(handle == 1u && scroll_open && open_frames.empty());
+        scroll_open = false;
+        ++scroll_ends;
+    }
     uintptr_t begin_vstack(float) override {
         if (fail_next_begin) return fail_next_begin = false, 0;
         const uintptr_t h = next_id++;
         open_frames.push_back(h);
         return h;
     }
-    uintptr_t begin_grid(uint32_t, float, float) override {
+    uintptr_t begin_grid(uint32_t cols, float, float) override {
         if (fail_next_begin) return fail_next_begin = false, 0;
+        const uintptr_t h = next_id++;
+        open_frames.push_back(h);
+        grids.push_back(GridRecord{h, cols, 0});
+        return h;
+    }
+    uintptr_t begin_child(uint64_t, float fixed_height, float, float, float, float) override {
+        if (fail_next_begin) return fail_next_begin = false, 0;
+        if (!open_frames.empty()) {
+            const uintptr_t parent = open_frames.back();
+            for (auto& g : grids) {
+                if (g.handle == parent) {
+                    ++g.direct_children;
+                    break;
+                }
+            }
+        }
+        child_heights.push_back(fixed_height);
         const uintptr_t h = next_id++;
         open_frames.push_back(h);
         return h;
     }
-    uintptr_t begin_child(uint64_t, float, float, float, float, float) override {
+    uintptr_t begin_bottom_strip(uint64_t, float height) override {
         if (fail_next_begin) return fail_next_begin = false, 0;
+        bottom_strip_heights.push_back(height);
         const uintptr_t h = next_id++;
         open_frames.push_back(h);
         return h;
@@ -61,6 +112,12 @@ struct FakeUi final : UiOps {
     }
     bool draw_text(std::string_view text, uint32_t, bool, bool) override {
         texts.emplace_back(text);
+        unfitted_texts.emplace_back(text);
+        return true;
+    }
+    bool draw_text_fitted(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) override {
+        texts.emplace_back(text);
+        fitted_texts.push_back(FittedCall{std::string(text), abgr, small_text, align});
         return true;
     }
     bool click_test(uintptr_t) override {
@@ -315,6 +372,334 @@ void test_owner_retirement_and_images() {
     assert(core.lookup_image_pool_key(10, 1) == 0);
     assert(core.set_tab(10, &t) == KILN_ERR_REVOKED);
     assert(core.supply_image(10, 2, 2, 2, px, 8) == KILN_ERR_REVOKED);
+}
+
+void test_image_upload_retry_and_refusal() {
+    Core core;
+    uint8_t px[16]{};
+    // 50 pending pictures: a Deferred reply stops the batch after the first call and backs off cheaply.
+    for (uint64_t k = 1; k <= 50; ++k) assert(core.supply_image(10, k, 2, 2, px, 8) == KILN_OK);
+
+    int supply_calls = 0;
+    int refused_logs = 0;
+    auto defer_all = [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+        ++supply_calls;
+        *st = kNativeImageSupplyDeferred;
+        *why = 4u;  // not ready
+        return KILN_OK;
+    };
+    auto count_refused = [&](const ImageAsset&, uint32_t) { ++refused_logs; };
+
+    core.pump_image_uploads(0, 1, defer_all, count_refused);
+    assert(supply_calls == 1 && refused_logs == 0);
+    for (uint64_t f = 2; f < 1 + kImageDeferMinFrames; ++f) assert(!core.has_pending_image_uploads(0, f));
+    assert(core.has_pending_image_uploads(0, 1 + kImageDeferMinFrames));
+
+    // Repeated deferrals with no progress double up to kImageDeferMaxFrames (15 -> 30 -> 60 -> 120 -> 120).
+    uint64_t f = 1 + kImageDeferMinFrames;  // 16
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 2 && !core.has_pending_image_uploads(0, f + 29) && core.has_pending_image_uploads(0, f + 30));
+    f += 30;  // 46
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 3 && !core.has_pending_image_uploads(0, f + 59) && core.has_pending_image_uploads(0, f + 60));
+    f += 60;  // 106
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 4 && !core.has_pending_image_uploads(0, f + 119) && core.has_pending_image_uploads(0, f + 120));
+    f += 120;  // 226
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 5 && !core.has_pending_image_uploads(0, f + 119) && core.has_pending_image_uploads(0, f + 120));
+    f += 120;  // 346
+
+    // Partial progress (Busy after 10 accepted): remaining 40 retry after kImageDeferMinFrames, not 120.
+    int accepted = 0;
+    int wave_calls = 0;
+    core.pump_image_uploads(
+        0, f,
+        [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++wave_calls;
+            if (accepted < 10) {
+                ++accepted;
+                *st = kNativeImageSupplyAccepted;
+                *why = 0u;
+            } else {
+                *st = kNativeImageSupplyDeferred;
+                *why = 10u;  // busy
+            }
+            return KILN_OK;
+        },
+        count_refused);
+    assert(accepted == 10 && wave_calls == 11);
+    assert(!core.has_pending_image_uploads(0, f + kImageDeferMinFrames - 1));
+    assert(core.has_pending_image_uploads(0, f + kImageDeferMinFrames));
+    f += kImageDeferMinFrames;
+    core.pump_image_uploads(
+        0, f,
+        [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++accepted;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(accepted == 50 && !core.has_pending_image_uploads(0, f));
+
+    // Refused picture: logged once in plain words, does not block siblings, stays quiet across epoch moves until replaced.
+    assert(core.supply_image(10, 200, 2, 2, px, 8) == KILN_OK);
+    assert(core.supply_image(10, 201, 2, 2, px, 8) == KILN_OK);
+    uint64_t refused_key = 0;
+    uint32_t refused_why = 0;
+    int good_accepted = 0;
+    core.pump_image_uploads(
+        0, f + 1,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            if (a.key == 200) {
+                *st = kNativeImageSupplyRefused;
+                *why = 3u;  // too large
+            } else {
+                ++good_accepted;
+                *st = kNativeImageSupplyAccepted;
+                *why = 0u;
+            }
+            return KILN_OK;
+        },
+        [&](const ImageAsset& a, uint32_t why) {
+            ++refused_logs;
+            refused_key = a.key;
+            refused_why = why;
+        });
+    assert(refused_logs == 1 && refused_key == 200 && refused_why == 3u && good_accepted == 1);
+    assert(std::string_view(native_image_refusal_reason(refused_why)).find("too large") != std::string_view::npos);
+    assert(!core.has_pending_image_uploads(0, f + 1000));
+
+    // Epoch move re-uploads the 51 good images immediately, skips the refused one, and clears any pending backoff.
+    int reuploaded = 0;
+    core.note_image_epoch_moved(1);
+    assert(core.has_pending_image_uploads(1, f + 2));
+    core.pump_image_uploads(
+        1, f + 2,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            assert(a.key != 200);
+            ++reuploaded;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(reuploaded == 51 && refused_logs == 1 && !core.has_pending_image_uploads(1, f + 2));
+
+    // Replacing the refused image clears its refusal and uploads the new copy.
+    assert(core.supply_image(10, 200, 2, 2, px, 8) == KILN_OK);
+    assert(core.has_pending_image_uploads(1, f + 3));
+    int replaced_accepted = 0;
+    core.pump_image_uploads(
+        1, f + 3,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            assert(a.key == 200);
+            ++replaced_accepted;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(replaced_accepted == 1 && !core.has_pending_image_uploads(1, f + 3));
+
+    // A deferred image is retried immediately (without waiting for backoff) when an epoch transition happens.
+    assert(core.supply_image(10, 300, 2, 2, px, 8) == KILN_OK);
+    core.pump_image_uploads(1, f + 10, defer_all, count_refused);
+    assert(!core.has_pending_image_uploads(1, f + 11));
+    core.note_image_epoch_moved(2);
+    assert(core.has_pending_image_uploads(2, f + 11));
+}
+
+void test_grid_columns_strip_title_scroll_and_height() {
+    Core core;
+
+    KilnCharEditorItem swatches[2]{};
+    swatches[0] = {sizeof(KilnCharEditorItem), 0xff0000ffu, 0, ks("Red")};
+    swatches[1] = {sizeof(KilnCharEditorItem), 0x00ff00ffu, 0, ks("Green")};
+
+    KilnCharEditorItem partial_tiles[2]{};
+    partial_tiles[0] = {sizeof(KilnCharEditorItem), 0x334455ffu, 55, ks("A")};
+    partial_tiles[1] = {sizeof(KilnCharEditorItem), 0x667788ffu, 0, ks("Very long portrait name that must not widen")};
+
+    KilnCharEditorItem multi_tiles[5]{};
+    for (int i = 0; i < 5; ++i) multi_tiles[i] = {sizeof(KilnCharEditorItem), 0x223344ffu, 55, ks("")};
+
+    KilnCharEditorItem short_tiles[1]{};
+    short_tiles[0] = {sizeof(KilnCharEditorItem), 0x112233ffu, 55, ks("Tiny")};
+
+    KilnCharEditorItem tall_tiles[1]{};
+    tall_tiles[0] = {sizeof(KilnCharEditorItem), 0x112233ffu, 0, ks("Tall")};
+
+    KilnCharEditorRow rows[6]{};
+    rows[0] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_LABEL, 1, ks("Section"), 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, nullptr, 0, 0};
+    rows[1] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_SWATCHES, 2, ks(""), 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, swatches, 2, 0};
+    rows[2] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 3, ks(""), 0, 3, 3.61f, 0, 0, 0, 0, 0, 0, 0, partial_tiles, 2, 0};
+    rows[3] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 4, ks(""), 0, 3, 1.0f, -1, 0, 0, 0, 0, 0, 0, multi_tiles, 5, 0};
+    rows[4] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 5, ks(""), 0, 2, 0.1f, -1, 0, 0, 0, 0, 0, 0, short_tiles, 1, 0};
+    rows[5] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 6, ks(""), 0, 2, 9.0f, -1, 0, 0, 0, 0, 0, 0, tall_tiles, 1, 0};
+
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 77;
+    tab.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    tab.title = ks("Figure");
+    tab.rows = rows;
+    tab.row_count = 6;
+    assert(core.set_tab(7, &tab) == KILN_OK);
+
+    // 1. With pictures resolved: no duplicate tab title, equal padded columns, bottom strips only on pictured labeled tiles,
+    //    tile_aspect clamped to 0.4..6.0, and scroll wrapper balanced around the root VStack.
+    FakeUi ui;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
+    assert(ui.open_frames.empty() && !ui.scroll_open && ui.scroll_begins == 1 && ui.scroll_ends == 1);
+
+    // Duplicate gold tab title ("Figure") is not repeated inside the tab body (only the standalone "Section" label is unfitted).
+    for (const auto& t : ui.texts) assert(t != "Figure");
+    assert(ui.unfitted_texts.size() == 1 && ui.unfitted_texts[0] == "Section");
+
+    // Partial grids pad to exact column count; full/multi-row grids do not add extra cells; placeholders are not clickable.
+    assert(ui.grids.size() == 5);
+    assert(ui.grids[0].cols == 4 && ui.grids[0].direct_children == 4);  // 2 swatches + 2 placeholders
+    assert(ui.grids[1].cols == 3 && ui.grids[1].direct_children == 3);  // 2 tiles + 1 placeholder
+    assert(ui.grids[2].cols == 3 && ui.grids[2].direct_children == 5);  // 5 tiles >= 3 cols -> no padding
+    assert(ui.grids[3].cols == 2 && ui.grids[3].direct_children == 2);  // 1 tile + 1 placeholder
+    assert(ui.grids[4].cols == 2 && ui.grids[4].direct_children == 2);  // 1 tile + 1 placeholder
+    assert(ui.click_calls == 2 + 2 + 5 + 1 + 1);
+
+    // All tile captions use draw_text_fitted (mode 3, pref_w = 0, clipped).
+    assert(ui.fitted_texts.size() == 4);
+    assert(ui.fitted_texts[0].text == "A" && ui.fitted_texts[0].align == 0x0202u);
+    assert(ui.fitted_texts[1].text == "Very long portrait name that must not widen" && ui.fitted_texts[1].align == 0x0202u);
+    assert(ui.fitted_texts[2].text == "Tiny" && ui.fitted_texts[2].align == 0x0202u);
+    assert(ui.fitted_texts[3].text == "Tall" && ui.fitted_texts[3].align == 0x0202u);
+
+    // Bottom label strips: drawn ONLY on pictured tiles that have a non-empty label (partial_tiles[0] at 30u, short_tiles[0]
+    // clamped to inner_h = 28.8 - 4 = 24.8u; multi_tiles have pictures but empty labels so no strips!).
+    assert(ui.bottom_strip_heights.size() == 2);
+    assert(std::fabs(ui.bottom_strip_heights[0] - kTileLabelStripHeight) < 1e-4f);
+    assert(std::fabs(ui.bottom_strip_heights[1] - (72.0f * 0.4f - 4.0f)) < 1e-4f);
+    int strip_fills = 0;
+    for (uint32_t c : ui.fills)
+        if (c == kColorLabelStripBg) ++strip_fills;
+    assert(strip_fills == 2);
+
+    // Tile heights reflect 0.4..6.0 clamp (3.61 -> ~260u, 0.1 -> 0.4 = 28.8u, 9.0 -> 6.0 = 432u).
+    bool saw_260 = false, saw_min = false, saw_max = false;
+    for (float h : ui.child_heights) {
+        if (std::fabs(h - 72.0f * 3.61f) < 1e-2f) saw_260 = true;
+        if (std::fabs(h - 72.0f * 0.4f) < 1e-2f) saw_min = true;
+        if (std::fabs(h - 72.0f * 6.0f) < 1e-2f) saw_max = true;
+    }
+    assert(saw_260 && saw_min && saw_max);
+
+    // 2. While pictures are still uploading (resolve_image returns 0): no strip drawn, captions stay centered via draw_text_fitted.
+    FakeUi uploading;
+    uploading.fake_image_id = 0;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, uploading));
+    assert(uploading.open_frames.empty() && uploading.bottom_strip_heights.empty() && uploading.images_drawn.empty());
+    for (uint32_t c : uploading.fills) assert(c != kColorLabelStripBg);
+    assert(uploading.fitted_texts.size() == 4 && uploading.fitted_texts[0].text == "A");
+
+    // 3. Scroll fallback & unwind: when scroll is unavailable, tabs still render; if root vstack fails, scroll still closes.
+    FakeUi no_scroll;
+    no_scroll.scroll_enabled = false;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, no_scroll));
+    assert(no_scroll.scroll_begins == 0 && no_scroll.scroll_ends == 0 && no_scroll.open_frames.empty());
+
+    FakeUi unwind_scroll;
+    unwind_scroll.fail_next_begin = true;  // fails begin_vstack right after begin_scroll succeeded
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, unwind_scroll));
+    assert(unwind_scroll.scroll_begins == 1 && unwind_scroll.scroll_ends == 1 && !unwind_scroll.scroll_open &&
+           unwind_scroll.open_frames.empty());
+}
+
+void test_preset_tile_caption_and_main_menu_picture() {
+    // 1. NativeTextLine mode/wrap contract: fitted captions use mode 3 + wrap 0 (pref_w = 0, clipped), never widening Body type.
+    assert(native_text_line_mode(true) == 3u && native_text_wrap_flag(true) == 0u);
+    assert(native_text_line_mode(false) == 1u && native_text_wrap_flag(false) == 1u);
+
+    FakeUi ui;
+    assert(render_preset_tile_caption("Orc Hunter", false, ui));
+    assert(ui.unfitted_texts.empty());
+    assert(ui.fitted_texts.size() == 1 && ui.fitted_texts[0].text == "Orc Hunter" && ui.fitted_texts[0].small_text &&
+           ui.fitted_texts[0].align == 0x0302u);
+    // Once a custom picture replaced the base preset picture, no fallback caption is drawn.
+    assert(!render_preset_tile_caption("Orc Hunter", true, ui));
+    assert(!render_preset_tile_caption("", false, ui));
+    assert(ui.fitted_texts.size() == 1);
+
+    // 2. Preset tile picture flow at the main menu: base picture stays until custom picture is ready, then replaces it,
+    //    and re-supplies across menu -> world -> menu epoch moves.
+    Core core;
+    KilnCharEditorPresetTile def{};
+    def.size = sizeof(def);
+    def.key = 1001;
+    def.base_preset = 0x12345678u;
+    def.image_key = 900;
+    def.name = ks("Orc Hunter");
+    assert(core.presets().set(10, &def, 1) == KILN_OK);
+    const auto list = core.presets().list();
+    assert(list.size() == 1 && core.presets().owner() == 10);
+
+    uint8_t px[16]{};
+    uint64_t pool_key = 0;
+    assert(core.supply_image(10, 900, 2, 2, px, 8, &pool_key) == KILN_OK && pool_key != 0);
+
+    // Deferred once (e.g. before native images finished ready), then accepted on retry at main menu (epoch 0).
+    int attempts = 0;
+    core.pump_image_uploads(
+        0, 1,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++attempts;
+            assert(a.pool_key == pool_key);
+            *st = kNativeImageSupplyDeferred;
+            *why = 4u;
+            return KILN_OK;
+        },
+        [](const ImageAsset&, uint32_t) { assert(false); });
+    assert(attempts == 1 && !core.has_pending_image_uploads(0, 1 + kImageDeferMinFrames - 1));
+    assert(core.has_pending_image_uploads(0, 1 + kImageDeferMinFrames));
+    core.pump_image_uploads(
+        0, 1 + kImageDeferMinFrames,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++attempts;
+            assert(a.pool_key == pool_key);
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        [](const ImageAsset&, uint32_t) { assert(false); });
+    assert(attempts == 2 && !core.has_pending_image_uploads(0, 1 + kImageDeferMinFrames));
+
+    // While GPU upload is still pending: base preset's picture stays untouched, fallback caption draws fitted.
+    uint32_t tile_image_id = 0xba5e0001u;
+    const bool replaced_pending = apply_preset_tile_picture(
+        core.presets().owner(), &list[0], &tile_image_id,
+        [&](KilnOwner owner, uint64_t key) -> uint32_t {
+            assert(core.lookup_image_pool_key(owner, key) == pool_key);
+            return 0u;  // PENDING
+        });
+    assert(!replaced_pending && tile_image_id == 0xba5e0001u);
+    FakeUi pending_ui;
+    assert(render_preset_tile_caption(list[0].name, replaced_pending, pending_ui));
+    assert(pending_ui.fitted_texts.size() == 1 && pending_ui.fitted_texts[0].text == "Orc Hunter");
+
+    // Once READY: custom picture replaces base preset's picture and fallback caption is omitted.
+    const bool replaced_ready = apply_preset_tile_picture(
+        core.presets().owner(), &list[0], &tile_image_id,
+        [&](KilnOwner owner, uint64_t key) -> uint32_t {
+            assert(core.lookup_image_pool_key(owner, key) == pool_key);
+            return 0xc0570042u;  // READY
+        });
+    assert(replaced_ready && tile_image_id == 0xc0570042u);
+    FakeUi ready_ui;
+    assert(!render_preset_tile_caption(list[0].name, replaced_ready, ready_ui));
+    assert(ready_ui.texts.empty());
+
+    // After menu -> world -> menu (epoch moved): preset tile picture is immediately re-queued for upload.
+    core.note_image_epoch_moved(2);
+    assert(core.has_pending_image_uploads(2, 50));
 }
 
 // The page indexes its tab list with the current tab and no bounds check: a Kiln index past this frame's list must be
@@ -688,6 +1073,9 @@ int main() {
     test_open_event_pressure();
     test_open_fast_frames();
     test_open_slow_frames();
+    test_image_upload_retry_and_refusal();
+    test_grid_columns_strip_title_scroll_and_height();
+    test_preset_tile_caption_and_main_menu_picture();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

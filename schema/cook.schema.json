@@ -251,7 +251,7 @@
               "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The set's name: mod:name in the game." },
               "model": { "$ref": "#/$defs/modPath", "description": "The glTF file: the player's 102 bones and the mod's own below them." },
               "swing": { "type": "array", "items": { "type": "object" }, "description": "Lines of the set's own bones that swing by themselves, each as physics.json writes a chain." },
-              "strands": { "type": "array", "maxItems": 76, "items": { "$ref": "#/$defs/strand" }, "description": "Strands of the set's own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand). Cannot be set together with swing. Since 0.2.0-dev.33.44, not yet seen in a real game." },
+              "strands": { "type": "array", "maxItems": 76, "items": { "$ref": "#/$defs/strand" }, "description": "Strands of the set's own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game." },
               "rest": { "$ref": "#/$defs/modPath", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model." },
               "female": {
                 "type": "object",
@@ -958,7 +958,7 @@
       "type": "object",
       "required": ["rootJoint", "tipJoint"],
       "additionalProperties": false,
-      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Since 0.2.0-dev.33.44, not yet seen in a real game.",
+      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Since 0.2.0-dev.33.43, not yet seen in a real game.",
       "properties": {
         "rootJoint": { "type": "string", "minLength": 1, "description": "The first bone of the strand, as the glTF file names it." },
         "tipJoint": { "type": "string", "minLength": 1, "description": "The last bone of the strand, below rootJoint along one branch (2 to 153 bones)." },

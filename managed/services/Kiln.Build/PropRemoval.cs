@@ -76,7 +76,7 @@ public static partial class Build
     /// <see cref="BuildEditingEvent"/> handler canceled it, <see cref="BuildOptions.KeepFilledContainers"/> left a prop
     /// that holds items (or whose items could not be read), or (since 1.0) <see cref="BuildFlags.RespectZones"/> refused it.
     /// <see cref="RemoveProp"/> answers the same call with <see cref="PropRemoveResult.Ok"/>. Since
-    /// 0.2.0-dev.32.18. Since 0.2.0-dev.33.44 Kiln records default removals
+    /// 0.2.0-dev.32.18. Since 0.2.0-dev.33.43 Kiln records default removals
     /// of baked props across area resets while the placement matches. <see cref="BuildFlags.GameSave"/> and
     /// <see cref="BuildFlags.Transient"/> leave resets to the game.</summary>
     /// <remarks>With <see cref="BuildOptions.KeepFilledContainers"/> an inventory the game has not set up yet always stays

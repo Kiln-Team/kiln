@@ -140,6 +140,7 @@ KilnResult prop_remove_owned(KilnOwner owner, KilnEntity e, uint32_t build_flags
 KilnResult props_in_box(KilnVec3 min, KilnVec3 max, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
                         size_t* count);
 KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out);
+KilnResult KILN_CALL prop_probe_copy(KilnEntity copy, KilnEntity original, uint32_t* incarnation, KilnEntity* live);
 uint32_t item_material(uint32_t item);
 KilnResult item_template(uint32_t item, KilnGuid* out);
 
