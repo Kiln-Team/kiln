@@ -216,38 +216,39 @@ def load(path, given=None, *, extra_looks=True):
         if tool == TOOL and st.get("op") == "boneSet":
             if not all(isinstance(st.get(x), str) and st[x] for x in ("name", "model")):
                 raise RecipeError(f"step {i} (boneSet): name and model, the glTF file relative to the mod's folder")
+            where = f"{p.name}: step {i} (boneSet) {st['name']}"
             if st.get("swing") and st.get("strands"):
-                raise RecipeError(f"step {i} (boneSet): swing and strands cannot both be set on one bone set: keep one")
+                raise RecipeError(f"{where}: swing and strands cannot both be set on one bone set: keep one")
             if st.get("strands") is not None:
                 try:
-                    ST.parse_strands(st["strands"], f"step {i} (boneSet).strands")
+                    ST.parse_strands(st["strands"], f"{where}.strands")
                 except ST.StrandError as e:
                     raise RecipeError(str(e)) from e
             if st.get("rest") is not None:
                 if not isinstance(st["rest"], str) or not st["rest"]:
-                    raise RecipeError(f"step {i} (boneSet).rest: expected a glTF file path relative to the mod's folder")
+                    raise RecipeError(f"{where}.rest: expected a glTF file path relative to the mod's folder")
                 if st.get("swing"):
-                    raise RecipeError(f"step {i} (boneSet).rest: rest cannot be used with swing: rest is only for bone sets with strands")
+                    raise RecipeError(f"{where}.rest: rest cannot be used with swing: rest is only for bone sets with strands")
                 if not st.get("strands"):
-                    raise RecipeError(f"step {i} (boneSet).rest: rest is only for bone sets with strands: add \"strands\" or remove \"rest\"")
+                    raise RecipeError(f"{where}.rest: rest is only for bone sets with strands: add \"strands\" or remove \"rest\"")
             if st.get("female") is not None:
                 fem = st["female"]
                 if not isinstance(fem, dict):
-                    raise RecipeError(f"step {i} (boneSet).female: expected an object with \"rest\" and/or \"strands\"")
+                    raise RecipeError(f"{where}.female: expected an object with \"rest\" and/or \"strands\"")
                 bad_f = [k for k in fem if k not in ("rest", "strands")]
                 if bad_f:
-                    raise RecipeError(f"step {i} (boneSet).female.{bad_f[0]}: not a field here (known: rest, strands)")
+                    raise RecipeError(f"{where}.female.{bad_f[0]}: not a field here (known: rest, strands)")
                 if st.get("swing"):
-                    raise RecipeError(f"step {i} (boneSet).female: female cannot be used with swing: female is only for bone sets with strands")
+                    raise RecipeError(f"{where}.female: female cannot be used with swing: female is only for bone sets with strands")
                 if not st.get("strands"):
-                    raise RecipeError(f"step {i} (boneSet).female: female is only for bone sets with strands: add \"strands\" or remove \"female\"")
+                    raise RecipeError(f"{where}.female: female is only for bone sets with strands: add \"strands\" or remove \"female\"")
                 if fem.get("rest") is not None and (not isinstance(fem["rest"], str) or not fem["rest"]):
-                    raise RecipeError(f"step {i} (boneSet).female.rest: expected a glTF file path relative to the mod's folder")
+                    raise RecipeError(f"{where}.female.rest: expected a glTF file path relative to the mod's folder")
                 if fem.get("strands") is not None:
                     if not isinstance(fem["strands"], list) or not fem["strands"]:
-                        raise RecipeError(f"step {i} (boneSet).female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
+                        raise RecipeError(f"{where}.female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
                     try:
-                        ST.parse_strands(fem["strands"], f"step {i} (boneSet).female.strands")
+                        ST.parse_strands(fem["strands"], f"{where}.female.strands")
                     except ST.StrandError as e:
                         raise RecipeError(str(e)) from e
         if tool == TOOL and st.get("op") == "boneClip" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "gltf")):
@@ -766,8 +767,8 @@ def _bone_sets(doc, p, mod_dir, k, t):
         raise RecipeError(f"{'boneSets' if steps else 'boneClips'}: {e}") from e
     out, numbers = {}, {}
     for i, st in steps:
-        where = st.get("from") or f"step {i} (boneSet)"
         name = st["name"]
+        where = st.get("from") or f"{Path(p).name}: step {i} (boneSet) {name}"
         if name in out:
             raise RecipeError(f"{where}: two steps name the bone set {name!r}")
         rest_path = None
