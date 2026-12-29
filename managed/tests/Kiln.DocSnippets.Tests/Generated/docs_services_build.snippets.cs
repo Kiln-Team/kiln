@@ -15,7 +15,7 @@ namespace DocSnippets.docs_services_build_5
     {
         public async Task Run()
         {
-#line 635 "docs/kiln/services/build.md"
+#line 636 "docs/kiln/services/build.md"
 // A pasted chest stays empty unless the server owner turns fresh loot on.
 if (!Capabilities.Is("kiln.build")) return;
 var loot = freshLoot ? PropLoot.Fresh : PropLoot.None;
@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_build_6
     {
         public async Task Run()
         {
-#line 849 "docs/kiln/services/build.md"
+#line 850 "docs/kiln/services/build.md"
 if (!Capabilities.Is("kiln.build")) return;
 if (!Capabilities.Is("build.transactions")) return;
 var group = Build.BeginTransaction(new BuildOptions { Label = "gatehouse" });
@@ -73,7 +73,7 @@ namespace DocSnippets.docs_services_build_11
     {
         public async Task Run()
         {
-#line 1142 "docs/kiln/services/build.md"
+#line 1143 "docs/kiln/services/build.md"
 if (!Capabilities.Is("build.placement")) return;
 var spot = Build.CheckAltarPlacement(at);
 if (spot.Allowed == false) Log.Info($"No altar here: {spot.DisplayName}");
