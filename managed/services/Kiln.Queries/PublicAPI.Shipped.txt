@@ -112,7 +112,7 @@ Kiln.ClientRayMask
 Kiln.ClientRayMask.None = 0 -> Kiln.ClientRayMask
 Kiln.ClientRayMask.Solid = 8 -> Kiln.ClientRayMask
 Kiln.ClientRayMask.World = 1 -> Kiln.ClientRayMask
-Kiln.ClientRayMask.WorldAndSolid = 9 -> Kiln.ClientRayMask
+Kiln.ClientRayMask.WorldAndSolid = Kiln.ClientRayMask.World | Kiln.ClientRayMask.Solid -> Kiln.ClientRayMask
 Kiln.ClientRayReading
 Kiln.ClientRayReading.ClientRayReading() -> void
 Kiln.ClientRayReading.ClientRayReading(bool Ok, string? Reason, Kiln.ClientRayMask Layer, Kiln.WorldPosition Position, Kiln.WorldPosition Normal, double Distance, double Length, Kiln.EntityId Entity) -> void
