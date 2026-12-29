@@ -454,6 +454,9 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
         raise BoneSetError(
             f"{where}: {rb.file} is missing own bone(s) {', '.join(repr(n) for n in missing[:6])}{more} from {bind_file}: "
             f"export the resting pose from the same armature as {bind_file}")
+    for n in by_name:
+        if n not in bind_names:
+            raise BoneSetError(f"{where}: {rb.file} has an extra bone {n!r}, so export the resting pose from the same armature as {bind_file}")
     joint = {node: j for j, node in rb.player.items()}
     joint.update((by_name[n], GAME_JOINTS + i) for i, n in enumerate(bind_names))
     rest_world = [rb.world[by_name[n]] for n in bind_names]

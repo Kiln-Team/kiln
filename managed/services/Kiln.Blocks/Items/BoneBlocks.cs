@@ -491,5 +491,8 @@ internal static partial class Compiler
             if (!string.Equals(wantParent, gotParent, StringComparison.Ordinal))
                 throw new BlockError(ctx.Block, field, $"{restFile}: bone \"{bone}\" hangs on \"{(gotParent.Length > 0 ? gotParent : "no bone")}\", while in {bindFile} it hangs on \"{wantParent}\": keep the same bone hierarchy as {bindFile}");
         }
+        foreach (var bone in restOwn.Keys)
+            if (!bindOwn.ContainsKey(bone))
+                throw new BlockError(ctx.Block, field, $"{restFile} has an extra bone \"{bone}\", so export the resting pose from the same armature as {bindFile}");
     }
 }
