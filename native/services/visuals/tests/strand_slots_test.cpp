@@ -400,7 +400,7 @@ struct FakeScene {
         return pack(idx, inst.generation);
     }
 
-    void unlink_if_live(uint32_t h, FakeInstance& inst) {
+    void unlink_if_live(FakeInstance& inst) {
         if (!inst.pose) return;
         FakePose* oldp = live_pose(inst.pose);
         if (!oldp) return;  // Stale old pose: real game skips clearing prev/next!
@@ -427,7 +427,7 @@ struct FakeScene {
         FakeInstance* inst = live_inst(h);
         if (!inst || inst->pose == pose) return;
         if (pose != 0 && fail_bind_verify) return;  // simulates stale/rejected bind
-        unlink_if_live(h, *inst);
+        unlink_if_live(*inst);
         if (pose == 0) {
             inst->pose = 0;
             return;
@@ -454,7 +454,7 @@ struct FakeScene {
         FakeInstance* inst = live_inst(h);
         CHECK(inst != nullptr);
         if (!inst) return;
-        unlink_if_live(h, *inst);
+        unlink_if_live(*inst);
         --mgr.get(inst->model).refs;
         CHECK(mgr.get(inst->model).refs >= 0);
         inst->alive = false;

@@ -730,7 +730,6 @@ public:
             seen_in_pass_.insert(ei.entity);
             visited_entities.push_back(ei.entity);
 
-            const bool female = (ei.blend_mask & kpl::kFemale) != 0;
             const auto existing_ent = entities_.find(ei.entity);
 
             // Identify which incoming slots match a live route.
