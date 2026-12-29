@@ -575,6 +575,9 @@ struct FakeGame {
     kop::Table* kop_table = nullptr;  // optional clips/turns source
 
     std::string fault_on;
+    bool refuse_detach = false;
+    bool fault_after_hide = false;
+    int builds = 0;
     bool is_faulted = false;
     int calls_after_fault = 0;
     int total_game_calls = 0;
@@ -621,6 +624,7 @@ struct FakeGame {
     }
     void build_own_rest(uint32_t entity, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest,
                         int64_t now_ms, std::vector<kop::Joint>& out) {
+        ++builds;
         if (kop_table) {
             kop_table->build_for_entity(entity, set, game_102, own_rest, now_ms, out);
         } else {
@@ -670,12 +674,13 @@ struct FakeGame {
         return scene->create_instance(*models, g, t);
     }
     void remove_instance(uint32_t h) {
-        if (hit("RemoveInstances")) return;
+        if (hit("RemoveInstances") || refuse_detach) return;
         scene->remove_instance(*models, h);
     }
     void bind_pose(uint32_t h, uint32_t pose) {
-        if (hit("InstanceBindPose")) return;
+        if (hit("InstanceBindPose") || (!pose && refuse_detach)) return;
         scene->bind_pose(h, pose);
+        if (pose && fault_on == "after_bind") is_faulted = true;
     }
     bool read_instance_pose(uint32_t h, uint32_t* out_pose) {
         if (hit("InstanceLookup")) return false;
@@ -712,6 +717,8 @@ struct FakeGame {
     void set_visibility(uint32_t h, uint32_t views, bool visible) {
         if (hit("InstanceSetVisibility")) return;
         scene->set_visibility(h, views, visible);
+        if (fault_after_hide && !visible && scene->live_inst(h) &&
+            scene->live_inst(h)->model == make_guid(1501)) is_faulted = true;
     }
     bool player_rest(ksm::PlayerRest* out) {
         if (!have_player_rest) return false;
@@ -1020,6 +1027,21 @@ void test_routes_and_conflicts() {
     CHECK(table.snapshot()->find(srcA) == nullptr);
     CHECK(table.snapshot()->find(srcB) == nullptr);  // Unknown + 2 claimants -> none!
 
+    // The second claimant is still a claimant when its companion is late.
+    table.rebuild([](const kpl::Guid&) { return kss::SourceOwner{}; },
+                  [&](const kpl::Guid& g, const kop::Uuid&, uint32_t) {
+                      return g == compB2 ? kss::CompanionCheck::NotReady : kss::CompanionCheck::Ready;
+                  });
+    CHECK(!table.snapshot()->find(srcA));
+    CHECK(!table.snapshot()->find(srcB));
+
+    // A reload can retire the owner during the unlocked registry lookup.
+    table.rebuild([&](const kpl::Guid&) {
+        table.retire(1);
+        return kss::SourceOwner{kss::SourceOwnerKind::Game, ""};
+    }, [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    CHECK(!table.has_any_sets() && !table.has_routes());
+
     // Retiring owner clears all sets and routes.
     table.retire(1);
     table.rebuild([](const kpl::Guid&) { return kss::SourceOwner{}; },
@@ -1139,6 +1161,7 @@ void test_slow_failed_refused_and_late_pose() {
     CHECK(rt5.slot_state(5, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Fallback);
     CHECK(rt5.companion_handle(5, {kss::SlotKind::GameSlot, 1}) == 0);
     CHECK(scene5.live_inst(ch5.eq.handles[1])->views == kss::kAllViews);
+    CHECK(rt5.stats().companions_created == 1);  // refuse once, then back off
 
     // Solver Style refusal (rest-scaled collider >= 10 m) -> logs once and keeps REST!
     auto bad_file = make_strand_file(11, "m:giant_col", 11, {{src, comp}}, false, 4, true);
@@ -1694,7 +1717,7 @@ void test_fault_in_every_call() {
         "RemoveInstances",      "InstanceBindPose",      "InstanceLookup",     "InstanceSetTransforms",
         "InstanceTeleport",     "InstanceSetColor",      "InstanceSetGradient","InstanceSetBlendShapes",
         "InstanceSetVisibility","ownpose/Create",        "ownpose/Submit",     "ownpose/Release",
-        "read_pose_locals",
+        "read_pose_locals", "after_bind", "after_hide",
     };
 
     for (const char* target : calls) {
@@ -1723,6 +1746,7 @@ void test_fault_in_every_call() {
         }
 
         game.fault_on = target;
+        game.fault_after_hide = game.fault_on == "after_hide";
         if (std::strcmp(target, "InstanceTeleport") == 0) {
             ch.teleport = true;
             tick_frame(scene, mgr, game, rt, snap, chars, 3);
@@ -1737,6 +1761,90 @@ void test_fault_in_every_call() {
         CHECK(game.calls_after_fault == 0);
         CHECK(scene.release_with_links_errors == 0);
         CHECK(scene.gone_scene_calls == 0);
+        // Pre gets a fresh adapter. Check the real linked list and live instances after recovery.
+        game.fault_on.clear();
+        game.is_faulted = game.fault_after_hide = false;
+        rt.emergency_recover(game, scene.session, reinterpret_cast<uintptr_t>(&scene));
+        CHECK(scene.release_with_links_errors == 0);
+        if (ch.eq.handles[1]) CHECK(scene.live_inst(ch.eq.handles[1])->views == kss::kAllViews);
+        for (const auto& instance : scene.instances) CHECK(!instance.alive || instance.model != comp);
+    }
+}
+
+void test_stale_stage_and_handles() {
+    const auto src = make_guid(1501), comp = make_guid(1601);
+    auto file = make_strand_file(70, "m:test", 70, {{src, comp}});
+    kss::RouteTable routes;
+    routes.set_sets(1, {{70, 0, "m:test", "m", file}});
+    routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{kss::SourceOwnerKind::Game, ""}; },
+                   [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    const auto snap = routes.snapshot();
+    const kss::SlotKey key{kss::SlotKind::GameSlot, 1};
+    for (int mode = 0; mode < 5; ++mode) {
+        FakeModelManager mgr;
+        FakeScene scene;
+        FakeGame game;
+        game.scene = &scene;
+        game.models = &mgr;
+        FakeCharacter ch(40, game.rest);
+        ch.wanted_models[1] = src;
+        std::vector<FakeCharacter*> chars{&ch};
+        kss::Runtime rt;
+        tick_frame(scene, mgr, game, rt, snap, chars, 1);
+        tick_frame(scene, mgr, game, rt, snap, chars, 2);
+        const uint32_t h = rt.companion_handle(40, key);
+        CHECK(h && rt.pose_dep_count(rt.pose_handle(40, 70)) == 1);
+        if (mode == 0) {
+            // A recycled index with another generation must never swallow the original's views.
+            scene.remove_instance(mgr, h);
+            const auto other = scene.create_instance(mgr, make_guid(1701), ch.transform);
+            CHECK(other != h && FakeScene::idx_of(other) == FakeScene::idx_of(h));
+            tick_frame(scene, mgr, game, rt, snap, chars, 3);
+            CHECK(scene.live_inst(other) && scene.live_inst(other)->views == kss::kAllViews);
+        } else if (mode == 1) {
+            // Both void calls can be ignored. Never release the pose on that evidence.
+            game.refuse_detach = true;
+            rt.emergency_recover(game, scene.session, reinterpret_cast<uintptr_t>(&scene));
+            CHECK(scene.release_with_links_errors == 0);
+            CHECK(scene.live_inst(h)->views == 0);
+            game.refuse_detach = false;
+        } else if (mode == 2) {
+            // Equipment still runs. No pose visits, even though the wrap claims to be healthy.
+            const int before = game.builds;
+            bool recovered = false;
+            for (uint64_t step = 3; step <= 3 + kss::kStalePreSteps; ++step) {
+                if (rt.pre_check(scene.session, step, true, true)) {
+                    recovered = true;
+                    break;
+                }
+                tick_frame(scene, mgr, game, rt, snap, chars, step, 16'666'667, true, 0, nullptr, false);
+                CHECK(game.builds > before);  // unchanged 102, but a new clip time
+            }
+            CHECK(recovered);
+        } else if (mode == 3) {
+            // The worker hid the slot this time. An unrelated failure must not restore yesterday's mask.
+            ch.first_person = true;
+            ch.wanted_models[3] = src;
+            game.fault_on = "AcquireModel";
+            tick_frame(scene, mgr, game, rt, snap, chars, 3);
+            CHECK(game.faulted());
+            game.is_faulted = false;
+            game.fault_on.clear();
+            rt.emergency_recover(game, scene.session, reinterpret_cast<uintptr_t>(&scene));
+            CHECK(scene.live_inst(ch.eq.handles[1])->views == 0);
+        } else {
+            // The set disappears while its next pose is waiting for joints.
+            const uint32_t old = rt.pose_handle(40, 70);
+            scene.live_pose(old)->init_delay = 2;
+            tick_frame(scene, mgr, game, rt, snap, chars, 3);
+            kop::OwnPoseRef ref{};
+            uint32_t count = 0;
+            rt.own_poses(40, &ref, 1, &count);
+            CHECK(count == 0);
+        }
+        rt.emergency_recover(game, scene.session, reinterpret_cast<uintptr_t>(&scene));
+        CHECK(scene.release_with_links_errors == 0);
+        CHECK(!scene.live_inst(h));
     }
 }
 
@@ -1934,6 +2042,7 @@ int main(int argc, char** argv) {
         test_placed_parts_with_strands();
         test_reload_despawn_world_change_and_pre_recovery();
         test_fault_in_every_call();
+        test_stale_stage_and_handles();
         test_zero_cost_and_legacy_regression();
         test_threads();
     }
