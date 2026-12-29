@@ -37,7 +37,9 @@ test("Install works at once: progress on the button, then Installed, in the prof
   await ready(page);
   await search(page, "lantern", "lantern-glow");
   const b = say(page, "lantern-glow");
-  const box = await b.boundingBox();
+  // the list may still be taking in the search: measure once the button stands
+  let box = await b.boundingBox();
+  await expect.poll(async () => (box = await b.boundingBox())).not.toBeNull();
   await b.click();
   await expect(b).toHaveAttribute("data-state", "going");
   await expect(b).toHaveRole("progressbar");
