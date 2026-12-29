@@ -183,12 +183,34 @@ def _build_armature_nodes(own=(), *, world_pos_own=None, extra_rot=None, player_
     return bones, nodes, at
 
 
-def _rest_pose_gltf(path, own=(), *, world_pos_own=None, extra_rot=None, player_shift=None, own_scale=None):
-    """Write an armature-only resting-pose glTF (no meshes, no skins, as Blender exports for `rest`)."""
-    _, nodes, _ = _build_armature_nodes(own, world_pos_own=world_pos_own, extra_rot=extra_rot, player_shift=player_shift, own_scale=own_scale)
-    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes}
+def _rest_pose_gltf(path, own=(), *, world_pos_own=None, extra_rot=None, player_shift=None, own_scale=None, stale_bind_skin=False):
+    """Write a resting-pose glTF.
+    Default (`stale_bind_skin=False`): clean armature-only export (Apply Pose as Rest Pose, no mesh/skin).
+    `stale_bind_skin=True`: simulates Blender 5.3 exporting a posed armature with old bind-pose inverseBindMatrices
+    that disagree with the posed node transforms (A2-rest.md 'Blender's trap')."""
+    bones, nodes, at = _build_armature_nodes(own, world_pos_own=world_pos_own, extra_rot=extra_rot, player_shift=player_shift, own_scale=own_scale)
+    if not stale_bind_skin:
+        doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes}
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(doc))
+        return Path(path)
+    # Compute stale inverse bind matrices from the UN-POSED bind armature so they intentionally disagree with `nodes`!
+    _, bind_nodes, bind_at = _build_armature_nodes(own, world_pos_own=world_pos_own)
+    bind_world = G.world_matrices(bind_nodes)
+    skin = [at[n] for n, _, _ in bones]
+    stale_ibm = [CH.inv_rigid(bind_world[bind_at[n]]) for n, _, _ in bones]
+    # Add a tiny skinned triangle so the file carries a real glTF skin with disagreeing IBMs (no refusal allowed!).
+    s0 = skin.index(at[bones[-1][0]])
+    prim = {
+        "positions": [(0.0, 1.5, 0.0), (0.01, 1.5, 0.0), (0.0, 1.51, 0.0)],
+        "indices": [0, 1, 2],
+        "joints": [(s0, 0, 0, 0)] * 3,
+        "weights": [(1.0, 0.0, 0.0, 0.0)] * 3,
+    }
+    nodes[0]["children"].append(len(nodes))
+    nodes.append({"name": "posed_mesh", "mesh": 0, "skin": 0})
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps(doc))
+    write_gltf(path, [[prim]], nodes, skins=[{"joints": skin, "ibm": stale_ibm}])
     return Path(path)
 
 
@@ -1225,6 +1247,14 @@ class StrandCookTests(unittest.TestCase):
             }))
             rep = recipe.run(cp, self.k_client, self.types, update_manifest=True, cache=False)
             self.assertTrue(rep["ok"], rep)
+            bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+            if with_rest:
+                self.assertTrue(
+                    any("the rest file has the same pose as the model; was the pose exported?" in w for w in bs_rep["warnings"]),
+                    bs_rep["warnings"],
+                )
+            else:
+                self.assertEqual(bs_rep["warnings"], [])
             cdir = mod / "assets/cooked"
             cooked[label] = {
                 p.name: p.read_bytes()
@@ -1234,6 +1264,46 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(set(cooked["omitted"]), set(cooked["same_as_bind"]))
         for name in cooked["omitted"]:
             self.assertEqual(cooked["omitted"][name], cooked["same_as_bind"][name], f"rest=bind differed from omitted in {name}")
+
+    def test_blender_trap_posed_nodes_with_stale_ibms_match_applied_rest_pose_byte_for_byte(self):
+        """A2-rest.md 'Blender's trap': a rest file with posed node transforms and stale bind inverseBindMatrices
+        must not be refused, must read node transforms (not IBMs), must emit no same-pose warning, and must cook
+        byte-for-byte identical outputs to a clean Apply-Pose-as-Rest-Pose armature-only file."""
+        seg = 0.060444
+        own_world = [
+            ("h0", "j17_Head", (0.04, 1.66, -0.05)),
+            ("h1", "h0", (0.04, 1.66 - seg, -0.05)),
+            ("h2", "h1", (0.04, 1.66 - 2 * seg, -0.05)),
+            ("h3", "h2", (0.04, 1.66 - 3 * seg, -0.05)),
+        ]
+        bend_rot = {"h0": TB.quat((1, 0, 0), 16.0), "h1": TB.quat((1, 0, 0), 14.0), "h2": TB.quat((1, 0, 0), 14.0)}
+        out_by_kind = {}
+        for label, stale_ibms in (("clean_applied", False), ("stale_ibms", True)):
+            mod = self.make_mod(f"blender_trap_{label}")
+            _strand_gltf(mod / "models/h.glb", [], ["j17_Head", "h0", "h1", "h2", "h3"], world_pos_own=own_world, multi_weight=True)
+            _rest_pose_gltf(mod / "models/h_rest.glb", world_pos_own=own_world, extra_rot=bend_rot, stale_bind_skin=stale_ibms)
+            cp = mod / "assets/cook.json"
+            cp.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+                "steps": [
+                    {"op": "boneSet", "name": "trap", "model": "models/h.glb", "rest": "models/h_rest.glb",
+                     "strands": [{"rootJoint": "h0", "tipJoint": "h3", "preset": "hair"}]},
+                    {"op": "worn", "model": "models/h.glb", "bones": "trap", "materials": {"*": fakegame.MATERIAL}},
+                ],
+            }))
+            rep = recipe.run(cp, self.k_client, self.types, update_manifest=True, cache=False)
+            self.assertTrue(rep["ok"], rep)
+            bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+            self.assertEqual(bs_rep["warnings"], [], f"{label}: unexpected warning {bs_rep['warnings']}")
+            cdir = mod / "assets/cooked"
+            out_by_kind[label] = {
+                p.name: p.read_bytes()
+                for p in sorted(cdir.iterdir())
+                if p.suffix in (".bin", ".blob", ".kbones", ".skeleton") or p.name.endswith(".model.json")
+            }
+        self.assertEqual(set(out_by_kind["clean_applied"]), set(out_by_kind["stale_ibms"]))
+        for name in out_by_kind["clean_applied"]:
+            self.assertEqual(out_by_kind["clean_applied"][name], out_by_kind["stale_ibms"][name], f"mismatch in {name}")
 
     def test_bent_rest_pose_44deg_93mm_bakes_rest_model_under_0_1mm_from_companion(self):
         """A2 proof: 44-degree cumulative bend (~93 mm tip shift) between bind and resting pose.

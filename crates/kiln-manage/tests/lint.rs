@@ -2211,6 +2211,31 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         assert_eq!(cook_errors.is_empty(), *expected, "cook case {i}: {cook_text} -> {cook_errors:?}");
         cook_files.push((cook_path, *expected));
     }
+    // Additional rest & female boneSet cases (valid + refusals) in both blocks/*.json and assets/cook.json.
+    let rest_cases: [(&str, bool); 9] = [
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}]"#, true),
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2","preset":"layeredHair"}]}"#, true),
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb"}"#, true),
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb""#, false), // rest without strands
+        (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}]"#, false), // rest with swing
+        (r#""model":"models/hair.glb","female":{"rest":"models/hair_f_rest.glb"}"#, false), // female without strands
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[]}"#, false), // female empty strands
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[{"rootJoint":"a0","tipJoint":"a0"}]}"#, false), // female semantic rule
+        (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"bogus":1}"#, false), // unknown key in female
+    ];
+    for (j, (body, expected)) in rest_cases.iter().enumerate() {
+        let block_text = format!(r#"{{"format":1,"boneSets":{{"hair":{{{body}}}}}}}"#);
+        let block_errors = refuses(&lint_as(&dir, &format!("rb{j}/blocks/bones.json"), &block_text), &[]);
+        assert_eq!(block_errors.is_empty(), *expected, "rest blocks case {j}: {block_text} -> {block_errors:?}");
+
+        let cook_text = format!(r#"{{"format":1,"tool":"modelcook","steps":[{{"op":"boneSet","name":"hair",{body}}}]}}"#);
+        let cook_path = dir.join(format!("rc{j}/assets/cook.json"));
+        std::fs::create_dir_all(cook_path.parent().unwrap()).unwrap();
+        std::fs::write(&cook_path, &cook_text).unwrap();
+        let cook_errors = refuses(&lint::lint_text(&cook_path, &cook_text, &opts()), &[]);
+        assert_eq!(cook_errors.is_empty(), *expected, "rest cook case {j}: {cook_text} -> {cook_errors:?}");
+        cook_files.push((cook_path, *expected));
+    }
     // Cross-check every cook.json case against Python modelcook.load
     let script = repo().join("crates/kiln-manage/tests/lint/py-check.py");
     let mut cmd = std::process::Command::new("python3");

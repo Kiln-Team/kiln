@@ -32,8 +32,30 @@ public sealed record BoneSetBlock : IBlock
     /// Cannot be set together with <see cref="Swing"/>. Not yet seen in a real game.</summary>
     public IReadOnlyList<StrandBlock> Strands { get; init; } = [];
 
+    /// <summary>Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed;
+    /// only for sets with <see cref="Strands"/>). Null: use the bind pose from <see cref="Model"/>. Not yet seen in a real game.</summary>
+    public string? Rest { get; init; }
+
+    /// <summary>Optional per-body overrides for the female body on a set with <see cref="Strands"/>: a female resting pose file,
+    /// a female strand list, or both (either omitted keeps the set's own). Not yet seen in a real game.</summary>
+    public BoneSetFemaleBlock? Female { get; init; }
+
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+}
+
+/// <summary>Per-body overrides for the female body on a <see cref="BoneSetBlock"/> with <see cref="BoneSetBlock.Strands"/>.
+/// Either <see cref="Rest"/> or <see cref="Strands"/> may be left null to keep the set's own. Not yet seen in a real game.</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed record BoneSetFemaleBlock
+{
+    /// <summary>Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
+    /// Null: use the set's own resting pose.</summary>
+    public string? Rest { get; init; }
+
+    /// <summary>Optional strand list for the female body (1 to 76 strands over the same own bones).
+    /// Null: use the set's own strands.</summary>
+    public IReadOnlyList<StrandBlock>? Strands { get; init; }
 }
 
 /// <summary>A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Kiln plays it while the
@@ -167,6 +189,21 @@ internal static partial class Compiler
         }
         CheckSwing(ctx, s, gltf, swinging);
         BoneStrands.Check(ctx, s, gltf);
+        if (s.Rest is not null)
+        {
+            var restFile = BoneSource(ctx, mod, s.Rest, "rest");
+            if (restFile != null && gltf != null)
+                CheckRestPoseGltf(ctx, ReadGltf(ctx, restFile, s.Rest, "rest"), s.Rest, "rest", gltf, s.Model, bones);
+        }
+        if (s.Female is { } female)
+        {
+            if (female.Rest is not null)
+            {
+                var femRestFile = BoneSource(ctx, mod, female.Rest, "female.rest");
+                if (femRestFile != null && gltf != null)
+                    CheckRestPoseGltf(ctx, ReadGltf(ctx, femRestFile, female.Rest, "female.rest"), female.Rest, "female.rest", gltf, s.Model, bones);
+            }
+        }
         if (file != null && BonesDrawnHere())
         {
             var path = Cooked(ctx, mod, name + ".kbones");
@@ -417,6 +454,40 @@ internal static partial class Compiler
         catch (Exception e) when (BoneGltf.Unreadable(e))
         {
             throw new BlockError(ctx.Block, path, $"{file} is not a glTF file Kiln can read: {e.Message}");
+        }
+    }
+
+    private static void CheckRestPoseGltf(BlockContext ctx, BoneGltf restGltf, string restFile, string field, BoneGltf bindGltf, string bindFile, IReadOnlyList<string> bindBones)
+    {
+        var restOwn = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < restGltf.Names.Length; i++)
+        {
+            if (!restGltf.IsOwn(i)) continue;
+            if (!restOwn.TryAdd(restGltf.Names[i], i))
+                throw new BlockError(ctx.Block, field, $"{restFile}: two bones are named \"{restGltf.Names[i]}\": keep the same armature as {bindFile}");
+        }
+        var bindOwn = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < bindGltf.Names.Length; i++)
+            if (bindGltf.IsOwn(i)) bindOwn[bindGltf.Names[i]] = i;
+
+        static string ParentKey(BoneGltf g, int node)
+        {
+            for (int at = g.Parents[node], steps = 0; at >= 0 && steps < g.Names.Length; at = g.Parents[at], steps++)
+            {
+                if (BoneGltf.PlayerJoint(g.Names[at]) is { } pj) return BodyBoneNames.Name(pj);
+                if (g.IsOwn(at)) return g.Names[at];
+            }
+            return "";
+        }
+
+        foreach (var bone in bindBones)
+        {
+            if (!restOwn.TryGetValue(bone, out var rNode))
+                throw new BlockError(ctx.Block, field, $"{restFile} is missing own bone \"{bone}\" from {bindFile}: export the resting pose from the same armature as {bindFile}");
+            var wantParent = ParentKey(bindGltf, bindOwn[bone]);
+            var gotParent = ParentKey(restGltf, rNode);
+            if (!string.Equals(wantParent, gotParent, StringComparison.Ordinal))
+                throw new BlockError(ctx.Block, field, $"{restFile}: bone \"{bone}\" hangs on \"{(gotParent.Length > 0 ? gotParent : "no bone")}\", while in {bindFile} it hangs on \"{wantParent}\": keep the same bone hierarchy as {bindFile}");
         }
     }
 }

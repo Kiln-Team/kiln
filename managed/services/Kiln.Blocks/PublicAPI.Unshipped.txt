@@ -17,8 +17,20 @@ Kiln.ModelChainBlock.RestCurvatureScale.get -> double?
 Kiln.ModelChainBlock.RestCurvatureScale.init -> void
 Kiln.ModelChainBlock.StretchLimit.get -> double?
 Kiln.ModelChainBlock.StretchLimit.init -> void
+[KILNX037]Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
+[KILNX037]Kiln.BoneSetBlock.Female.init -> void
+[KILNX037]Kiln.BoneSetBlock.Rest.get -> string?
+[KILNX037]Kiln.BoneSetBlock.Rest.init -> void
 [KILNX037]Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!
 [KILNX037]Kiln.BoneSetBlock.Strands.init -> void
+[KILNX037]Kiln.BoneSetFemaleBlock
+[KILNX037]Kiln.BoneSetFemaleBlock.<Clone>$() -> Kiln.BoneSetFemaleBlock!
+[KILNX037]Kiln.BoneSetFemaleBlock.BoneSetFemaleBlock() -> void
+[KILNX037]Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool
+[KILNX037]Kiln.BoneSetFemaleBlock.Rest.get -> string?
+[KILNX037]Kiln.BoneSetFemaleBlock.Rest.init -> void
+[KILNX037]Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?
+[KILNX037]Kiln.BoneSetFemaleBlock.Strands.init -> void
 [KILNX037]Kiln.StrandBlock
 [KILNX037]Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!
 [KILNX037]Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?
@@ -64,6 +76,9 @@ Kiln.ModelChainBlock.StretchLimit.init -> void
 [KILNX037]Kiln.StrandCurve.StrandCurve(double all) -> void
 [KILNX037]Kiln.StrandCurve.Tip.get -> double
 [KILNX037]Kiln.StrandCurve.Tip.init -> void
+[KILNX037]override Kiln.BoneSetFemaleBlock.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneSetFemaleBlock.GetHashCode() -> int
+[KILNX037]override Kiln.BoneSetFemaleBlock.ToString() -> string!
 [KILNX037]override Kiln.StrandBlock.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandBlock.GetHashCode() -> int
 [KILNX037]override Kiln.StrandBlock.ToString() -> string!
@@ -73,6 +88,8 @@ Kiln.ModelChainBlock.StretchLimit.init -> void
 ~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
 [KILNX037]override Kiln.StrandCurve.GetHashCode() -> int
 ~[KILNX037]override Kiln.StrandCurve.ToString() -> string
+[KILNX037]static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
+[KILNX037]static Kiln.BoneSetFemaleBlock.operator ==(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!
