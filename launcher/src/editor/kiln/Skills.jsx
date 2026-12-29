@@ -10,8 +10,9 @@ import { Button } from '../../ui';
 import { skills, skillName, descricaoDe, ATRIBUTOS, atributosDaArvore } from '../src/gamedata.js';
 import { ui, tex } from '../src/ui.js';
 import { totalKey as totalKeyOf, checkTree, gameTotal } from '../src/treecheck.js';
-import { t } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 import { t as tv } from '../src/i18n.js';
+import { gameName } from './game-names.js';
 import { useDeckActions, useEditorEnv } from './env.jsx';
 import { readOnly } from './session.js';
 import { move as moveFocus } from '../../deck/focus';
@@ -30,6 +31,7 @@ const byId = new Map(nodes.map((n) => [n.id, n]));
 const adj = new Map(nodes.map((n) => [n.id, new Set()]));
 for (const [a, b] of skills.links) { adj.get(a)?.add(b); adj.get(b)?.add(a); }
 const BASE_ATTR = 10;
+const hexId = (id) => '0x' + ((Number(id) || 0) >>> 0).toString(16).padStart(8, '0');
 
 // A server profile can supply its own point budget. Null means it depends on the player at login.
 export default function Skills({ model, setModel, profileBudget }) {
@@ -37,6 +39,8 @@ export default function Skills({ model, setModel, profileBudget }) {
   const disabled = readOnly(model);
   const [focused, setFocused] = useState(null);
   const levels = useMemo(() => new Map(model.skills.map((s) => [s.id, s.level])), [model.skills]);
+  const modSkills = useMemo(() => model.skills.filter((s) => !byId.has(s.id)), [model.skills]);
+  const hasActiveModSkills = modSkills.some((s) => s.level > 0);
   const active = (id) => byId.get(id)?.type === 'Root' || (levels.get(id) || 0) > 0;
   const stateOf = (n) => (active(n.id) ? 'on' : [...adj.get(n.id)].some(active) ? 'reach' : 'off');
   const used = model.skills.reduce((s, x) => s + (byId.get(x.id)?.cost || 0) * x.level, 0);
@@ -108,6 +112,7 @@ export default function Skills({ model, setModel, profileBudget }) {
     const el = box.current;
     if (!el) return undefined;
     const wheel = (e) => {
+      if (e.target instanceof Element && e.target.closest('.ke-tree-mods-list')) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       zoomAt(e.deltaY > 0 ? 0.88 : 1.14, e.clientX - r.left, e.clientY - r.top);
@@ -222,6 +227,30 @@ export default function Skills({ model, setModel, profileBudget }) {
             : <button type="button" className={'ke-tree-avail k-num' + (total - used < 0 ? ' neg' : '')} title={t('editor.skills.changeTotal')} onClick={() => askTotal(total)}>{total - used}</button>}
         </div>
         {derived !== null && <span className="ke-note ke-tree-from-game">{t('editor.skills.totalFromGame', { total })}</span>}
+        {modSkills.length > 0 && (
+          <section className="ke-tree-mods" data-testid="mod-skills">
+            <details className="ke-tree-mods-details">
+              <summary className="ke-tree-mods-summary" data-deck-id="mod-skills" data-deck-focus={env.deck ? '' : undefined}>
+                <span className="k-label">{t('editor.skills.fromMods', { count: modSkills.length })}</span>
+              </summary>
+              <ul className="ke-tree-mods-list">
+                {modSkills.map((s) => {
+                  const name = gameName('skills', s.id, currentLocale());
+                  return (
+                    <li key={s.id}>
+                      <span className={name ? undefined : 'k-mono'}>{name ?? hexId(s.id)}</span>
+                      {' '}
+                      <span className="k-mono k-muted">{t('editor.common.levelN', { n: s.level })}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+            <span className="ke-note">
+              {hasActiveModSkills ? t('editor.skills.fromModsPointsNote') : t('editor.skills.fromModsNote')}
+            </span>
+          </section>
+        )}
         {editTotal && (
           <div className="ke-tree-total">
             <span className="ke-note">{t('editor.skills.totalHint')}</span>
