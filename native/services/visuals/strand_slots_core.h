@@ -479,6 +479,7 @@ struct LogMessage {
 // Counters for tests and diagnostics.
 struct Stats {
     uint64_t solver_steps = 0;
+    double solver_seconds = 0.0;  // sum of the uncapped intervals delivered to successful solves
     uint64_t solver_skips_budget = 0;
     uint64_t solver_skips_distant = 0;
     uint64_t solver_skips_hidden = 0;
@@ -719,11 +720,13 @@ public:
             }
             ++pass_id_;
             double dt_s = 0.0;
-            // stepDelta covers a single game step. After a missed equipment program,
-            // measure the full interval between visits without forcing a discontinuity.
+            // Client stepDelta is this picture's elapsed time, even without a Pre.
+            // Mixing in callback times would subtract the work done only on ticked
+            // pictures. A missed Pre interval still needs the full time between visits.
             if (opts.use_explicit_dt) {
                 dt_s = opts.explicit_dt_s;
-            } else if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step == pass_step_ + 1)) {
+            } else if (have_step_delta && step_delta_ns >= 0 &&
+                       (!pass_started_ || step == pass_step_ || step == pass_step_ + 1)) {
                 dt_s = static_cast<double>(step_delta_ns) * 1e-9;
             } else if (has_prev_pass_ns_ && now_ns >= prev_pass_ns_) {
                 dt_s = static_cast<double>(now_ns - prev_pass_ns_) * 1e-9;
@@ -1169,6 +1172,7 @@ public:
                         if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
                         pe.pending_jump = false;
                         ++stats_.solver_steps;
+                        stats_.solver_seconds += real_seconds;
 
                         full_out_ = wp.full_input;
                         std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),

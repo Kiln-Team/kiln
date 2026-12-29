@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -1511,6 +1512,127 @@ void test_time_slices_budget_and_multi() {
     CHECK(scene.release_with_links_errors == 0);
 }
 
+// The client samples time before running prediction (ticked pictures only) and the
+// equipment program. Keep that timestamp independent of the time of our callback.
+void test_equipment_clock() {
+    const auto src = make_guid(910);
+    kss::RouteTable routes;
+    routes.set_sets(1, {{40, 0, "m:hair", "m", make_strand_file(40, "m:hair", 40, {{src, make_guid(911)}})}});
+    routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{kss::SourceOwnerKind::Game, ""}; },
+                   [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    const auto snap = routes.snapshot();
+    constexpr int64_t second = 1'000'000'000;
+    constexpr int64_t uneven_ms[] = {5, 22, 7, 29, 9, 5, 23};  // 100 ms
+    // Nearest-nanosecond frame stamps can be half a nanosecond short at a tick boundary.
+    const auto ticks = [](int64_t ns) { return (ns * 60 + 30) / second; };
+    const auto distance = [](kbc::Vec3 a, kbc::Vec3 b) {
+        return 1000.0 * std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    };
+    enum Activity { Stand, Walk, Turn };
+    for (Activity activity : {Stand, Walk, Turn}) {
+        std::array<kbc::Vec3, 601> reference{};
+        double travel60 = 0, peak60 = 0;
+        for (int hz : {60, 30, 40, 62, 68, 90, 120, 144, 240, 0}) {
+            FakeModelManager mgr;
+            FakeScene scene;
+            FakeGame game;
+            game.scene = &scene;
+            game.models = &mgr;
+            game.wind[0] = ksm::kWindSpeedMps;
+            FakeCharacter ch(1, game.rest);
+            ch.wanted_models[1] = src;
+            std::vector<FakeCharacter*> chars{&ch};
+            kss::Runtime rt;
+            uint64_t step = 0;
+            const auto frame = [&](int64_t dt) {
+                tick_frame(scene, mgr, game, rt, snap, chars, step, dt, true, ch.entity);
+                KilnOwnBonesDrawn tip{};
+                CHECK(rt.drawn(ch.entity, 40, 105, game.rest.parents, &tip));
+                // Remove rigid movement so a walking character cannot hide a trembling tip.
+                const auto world = kss::place_of_transform(ch.transform);
+                const auto q = ch.transform.turn;
+                return kop::Table::rotate({-q.x, -q.y, -q.z, q.w},
+                                          {float(tip.position[0] - world.at[0]), float(tip.position[1] - world.at[1]),
+                                           float(tip.position[2] - world.at[2])});
+            };
+            ch.transform = make_transform(10, 0, 0);
+            for (step = 1; step < 60; ++step) tick_frame(scene, mgr, game, rt, snap, chars, step);
+            auto prev = frame(16'666'667);
+            if (hz == 60) reference[0] = prev;
+            const auto start = rt.stats();
+            const auto epoch = game.now_ns;
+            int64_t elapsed = 0;
+            int pictures = 0;
+            double travel = 0, error2 = 0, jump = 0, peak = 0;
+            while (elapsed < 10 * second) {
+                const int64_t next = hz ? ((pictures + 1) * second + hz / 2) / hz
+                                        : elapsed + uneven_ms[pictures % std::size(uneven_ms)] * 1'000'000;
+                // Even when the game clock advances twice there is just one Pre.
+                const bool ticked = ticks(next) != ticks(elapsed);
+                if (ticked) ++step;
+                // tick_frame adds the picture's dt. Prediction costs 1 ms when it runs.
+                game.now_ns = epoch + elapsed + (ticked ? 1'000'000 : 0);
+                const double t = double(next) / second;
+                if (activity == Walk)
+                    ch.transform = make_transform(10 + 0.04 * std::sin(2 * kPi * t), 0.025 * (1 - std::cos(4 * kPi * t)),
+                                                  1.5 * (t - (1 - std::exp(-3 * t)) / 3));
+                if (activity == Turn) ch.transform = make_transform(10, 0, 0, 75 * std::sin(kPi * t));
+                const auto tip = frame(next - elapsed);
+                ++pictures;
+                if (hz == 60) reference.at(pictures) = tip;
+                const double d = distance(tip, prev);
+                travel += d;
+                jump = std::max(jump, d);
+                peak = std::max(peak, d * second / (next - elapsed));
+                const int i = std::min(599, int(t * 60));
+                const double err = distance(tip, kbc::lerp(reference[i], reference[i + 1], float(t * 60 - i)));
+                error2 += err * err;
+                prev = tip;
+                elapsed = next;
+            }
+            const auto end = rt.stats();
+            const double seconds = end.solver_seconds - start.solver_seconds;
+            const double rms = std::sqrt(error2 / pictures);
+            if (hz == 60) {
+                travel60 = travel;
+                peak60 = peak;
+            }
+            const std::string rate = hz ? std::to_string(hz) + " Hz" : "uneven";
+            std::printf("clock %s %6s: %.6f s, %.3f mm/s, %.4f mm max jump, %.3f mm/s peak, %.4f mm RMS vs 60\n",
+                        activity == Stand ? "stand" : activity == Walk ? "walk" : "turn", rate.c_str(), seconds,
+                        travel / 10, jump, peak, rms);
+            CHECK(end.solver_steps - start.solver_steps == uint64_t(pictures));
+            CHECK(std::abs(seconds - 10) <= 0.1);
+            // Compare distance travelled and worst jump per unit time (a 30 Hz
+            // picture lasts twice as long), and check phase against the 60 Hz path.
+            CHECK(std::abs(travel - travel60) < 0.05 * travel60);
+            CHECK(peak < 1.05 * peak60);
+            CHECK(rms < 0.25);
+
+            if (hz != 144) continue;
+            // Paused: no equipment calls. Resume before the next Pre. A reported
+            // zero with a live callback must also hold the last pose.
+            game.now_ns += 2 * second;
+            const auto resumed = frame(6'944'444);
+            const double after_pause = rt.stats().solver_seconds;
+            CHECK(std::abs(after_pause - end.solver_seconds - 0.006944444) < 1e-9);
+            game.now_ns += 6'944'444;
+            CHECK(distance(resumed, frame(0)) == 0);
+            CHECK(rt.stats().solver_seconds == after_pause);
+            // A real half-second hitch reaches Motion uncapped. Missing an
+            // equipment pass (two Pre callbacks) must carry both intervals.
+            ++step;
+            const double before_gap = rt.stats().solver_seconds;
+            frame(500'000'000);
+            CHECK(std::abs(rt.stats().solver_seconds - before_gap - 0.5) < 1e-9);
+            step += 2;
+            game.now_ns += 16'666'667;
+            frame(16'666'667);
+            CHECK(std::abs(rt.stats().solver_seconds - before_gap - 0.533333334) < 1e-9);
+        }
+    }
+}
+
 // =========================================================================
 // Test 6: Placed parts with strands (REST instance as original, views never read back, restore on unload)
 // =========================================================================
@@ -2132,6 +2254,7 @@ int main(int argc, char** argv) {
         test_appearance_hat_hood_hidden_first_person_and_variants();
         test_same_guid_new_pose_barber_female_size_teleport_and_drawn();
         test_time_slices_budget_and_multi();
+        test_equipment_clock();
         test_placed_parts_with_strands();
         test_reload_despawn_world_change_and_pre_recovery();
         test_fault_in_every_call();
