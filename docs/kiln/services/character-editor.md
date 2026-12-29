@@ -115,13 +115,14 @@ if (CharacterEditor.NativeTabsAvailable)
   `new EditorTilesRow("group", "", [new EditorTile("Face"), new EditorTile("Body")], 0, OnSelect: Pick) { TextTabs = true }`.
   This draws one 40-unit line in the capitalization you supply. The selected word is white and bold. The tabs
   divide the available width evenly and ignore images, colours, `Columns` and `TileAspect`.
+- The game draws the tab title once. A nonempty label above swatches, tiles or text tabs uses the game's regular
+  font in light grey. Leave the label empty to start immediately with the grid.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
   and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
   are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's
   width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
-  in swatch and tile grids stay equal width even on partial rows or with long tile captions; captions that exceed a tile
-  clip inside the tile instead of widening its column (the same applies to fallback names on mod preset tiles in the
-  Body type list).
+  in swatch and tile grids stay equal width even on partial rows or with long tile captions. Long captions
+  clip inside the tile, including fallback names on mod preset tiles in the Body type list.
 - Custom tabs scroll inside the space above `Next` and `Back` when their rows are taller than the panel (~780 usable UI
   units at both 1080p and 1440p at UI scale 1.0, out of ~805 UI units between the tab bar and the bottom buttons; taller
   UI scales leave proportionally less space before scrolling begins).

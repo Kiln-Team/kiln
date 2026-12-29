@@ -289,6 +289,9 @@ void test_all_row_widgets_and_actions() {
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, ui));
     assert(ui.open_frames.empty());
     assert(ui.images_drawn.size() == 1 && ui.images_drawn[0] == 777u);
+    assert(ui.fitted_texts.front().text == "Skin" && ui.fitted_texts.front().align == 0x0201u);
+    assert(ui.fitted_texts.front().abgr == 0xffd5cdc0u && !ui.bold[0] && !ui.bold[1]);
+    assert(ui.fitted_texts[1].text == "Presets" && !ui.fitted_texts[1].small_text);
 
     KilnCharEditorEvent evs[16]{};
     uint32_t n = 0;

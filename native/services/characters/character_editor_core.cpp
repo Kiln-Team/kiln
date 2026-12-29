@@ -1242,7 +1242,8 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
             }
             case KILN_CHAR_EDITOR_ROW_SWATCHES:
             case KILN_CHAR_EDITOR_ROW_TILES: {
-                if (!row.label.empty()) ops.draw_text(row.label, kColorWhite, true, false);
+                if (!row.label.empty())
+                    ops.row_text(row.label, disabled ? kColorTextMuted : kRowLabel, false, 0x0201u, false);
                 const bool colour = row.kind == KILN_CHAR_EDITOR_ROW_SWATCHES;
                 if (row.items.empty()) break;
                 const bool tabs = !colour && (row.flags & KILN_CHAR_EDITOR_ROW_TEXT_TABS);
