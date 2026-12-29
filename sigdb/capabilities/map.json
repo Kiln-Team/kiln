@@ -167,7 +167,10 @@
           "ui/play.hud_screen",
           "ui/sys.frame_arg",
           "ui/sys.canvas_w",
-          "ui/sys.canvas_h"
+          "ui/sys.canvas_h",
+          "ui/data.options_rev",
+          "ui/data.options",
+          "ui/options.hide_hud"
         ]
       },
       "hooks": [

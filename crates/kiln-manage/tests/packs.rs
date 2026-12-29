@@ -100,6 +100,7 @@ fn a_pack_is_built_deterministically_from_a_profile_and_verifies() {
     assert_eq!(a.file.file_name().unwrap(), "ember-run-1.0.0.kilnpack");
     let ix = pack::verify(&a.file, Some(&a.sha256)).unwrap();
     assert_eq!(ix, a.index);
+    assert_eq!(ix.kiln.as_deref(), Some(">=1.0.0-beta"));
     assert_eq!((ix.format, ix.kind.as_str(), ix.id.as_str()), (2, "pack", "ember-run"));
     // beta was switched off in the profile: optional, off by default
     let beta = ix.mods.iter().find(|m| m.id == "beta").unwrap();
@@ -669,6 +670,7 @@ fn native_generated_output_only_shares_exactly_the_imported_files() {
     assert!(!library::changed_on_disk(&at, &library::record(&dirs, &r).unwrap()), "nested output is not a Changed on disk row");
     assert_ne!(kiln_manage::hash::dirhash(&at).unwrap(), r.hash);
     let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).expect("only recognized runtime output was added");
+    assert_eq!(built.index.kiln.as_deref(), Some(">=0.2.0-dev"));
     assert_eq!(pack::verify(&built.file, None).unwrap().mods[0].hash, r.hash);
     let packed = archive_records(&built.file);
     let prefix = "mods/native/cross-base-storage/";

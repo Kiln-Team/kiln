@@ -28,7 +28,7 @@ namespace Kiln;
 ///     float y = 40 * f.Scale;
 ///     foreach (PetViewEntry pet in view.Entries)
 ///     {
-///         f.Draw.Text(20 * f.Scale, y, $"{pet.DisplayName}  {pet.Current}/{pet.Maximum}  {pet.Life}", new Color(240, 240, 240, 255), 14 * f.Scale);
+///         f.PlayHud.Text(20 * f.Scale, y, $"{pet.DisplayName}  {pet.Current}/{pet.Maximum}  {pet.Life}", new Color(240, 240, 240, 255), 14 * f.Scale);
 ///         y += 18 * f.Scale;
 ///     }
 /// });
@@ -240,6 +240,9 @@ public static class PetsClient
         var state = State;
         if (state != _posted) PostState();
         if (state != PetViewState.Current) return;   // stale or none: the bar is hidden until the next snapshot
+        // Keep connection and snapshot notifications live. The bar uses raw drawing so it can still
+        // appear over game menus, but it follows Hide HUD in play like the recovery markers.
+        if (f.HudHidden && !f.Screen.CoversWorld) return;
         var view = Cache.View;
         var o = Options;
         foreach (var row in PetHudLayout.Rows(view, o, f.Width, f.Height, f.Scale))

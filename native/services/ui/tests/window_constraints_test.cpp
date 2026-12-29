@@ -60,8 +60,9 @@ static_assert(offsetof(KilnUiApi, draw_scope_end) == offsetof(KilnUiApi, draw_sc
 // is_window_hovered (0.2.0-dev.32.28, the scroll rail's press) after them
 static_assert(offsetof(KilnUiApi, is_window_hovered) == offsetof(KilnUiApi, draw_scope_end) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, mod_keys_blocked) == offsetof(KilnUiApi, is_window_hovered) + sizeof(void*));
+static_assert(offsetof(KilnUiApi, hud_hidden) == offsetof(KilnUiApi, mod_keys_blocked) + sizeof(void*));
 // table_sort_specs (sortable tables) after it
-static_assert(offsetof(KilnUiApi, table_sort_specs) == offsetof(KilnUiApi, mod_keys_blocked) + sizeof(void*));
+static_assert(offsetof(KilnUiApi, table_sort_specs) == offsetof(KilnUiApi, hud_hidden) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, wheel_open_tree) == offsetof(KilnUiApi, table_sort_specs) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, wheel_rings_shown) == offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*));
 // text_strike (struck-through text, 1.0), then outer_window_rect (1.0) last

@@ -272,6 +272,7 @@ public sealed unsafe partial class UiDraw
         if (_textBuf == null || _textBuf.Length < maxBytes + 1) _textBuf = GC.AllocateArray<byte>(maxBytes + 1, pinned: true);
         var whole = Fill(text, _textBuf, maxBytes);
         var flags = options.Flags | (whole ? 0 : WidgetsNative.FDisabled);
+        if (HiddenFrame) flags |= WidgetsNative.FNoFindKeys;
         uint r;
         fixed (byte* p = _textBuf)
             r = Noted(w->Search(Utf8.Of(id), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error)));

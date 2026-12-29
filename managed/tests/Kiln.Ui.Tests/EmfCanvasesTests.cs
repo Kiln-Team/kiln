@@ -578,7 +578,12 @@ public sealed class EmfCanvasesTests : IDisposable
         _svc.Set([Canvas()], [Dot]);
         EmfCanvases.Tick();
         var playing = new RecordingTarget();
-        EmfCanvases.DrawFrame(Frame(Screen(GameUiState.Play, HudScreen.InGame)), playing);
+        var play = Frame(Screen(GameUiState.Play, HudScreen.InGame));
+        play.HudHidden = true;
+        EmfCanvases.DrawFrame(play, playing);
+        Assert.Empty(playing.Calls);
+        play.HudHidden = false;
+        EmfCanvases.DrawFrame(play, playing);
         Assert.Single(playing.Rects);
         foreach (var (state, hud) in new[] { (GameUiState.Play, HudScreen.Map), (GameUiState.Play, HudScreen.Backpack), (GameUiState.PreGame, HudScreen.Invalid), (GameUiState.Play, HudScreen.SettingsMenu) })
         {

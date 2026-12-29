@@ -21,7 +21,7 @@ public sealed unsafe partial class UiDraw
     /// recentres the cursor for mouse look, so it means something only while a pointer is shown: a Kiln screen, the Kiln menu,
     /// or one of the game's own menus. Whole pixels.</remarks>
     /// <example><c>if (ui.Pointer is { } p &amp;&amp; ui.ButtonHeld(UiMouseButton.Left)) ui.DrawRect(p.X - 4, p.Y - 4, p.X + 4, p.Y + 4, Color.White);</c></example>
-    public Vector2? Pointer => ReadPointer(out var p) && (p.Flags & UiNative.PointerValid) != 0 ? new Vector2(p.X, p.Y) : null;
+    public Vector2? Pointer => !HiddenFrame && ReadPointer(out var p) && (p.Flags & UiNative.PointerValid) != 0 ? new Vector2(p.X, p.Y) : null;
 
     /// <summary>
     /// <paramref name="button"/> is held down now (pressed in an earlier frame or this one, not yet released), wherever the

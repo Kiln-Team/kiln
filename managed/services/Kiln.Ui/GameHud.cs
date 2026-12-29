@@ -172,9 +172,9 @@ public sealed class PlayDisplayHoldOptions
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>Also hide Kiln's own play-time overlays (mod HUD lines, <see cref="RenderFrameEvent"/> overlays,
-    /// <see cref="Ui.Frame"/> callbacks, non-interactive <see cref="UiWindow"/>s, everyday toasts, native markers and
+    /// <see cref="Ui.Frame"/> drawing, non-interactive <see cref="UiWindow"/>s, everyday toasts, native markers and
     /// creature speech bubbles) while playing. Default: <c>false</c>, so a mod's subtitles or skip prompt stay visible
-    /// over the hidden game display. Interactive windows, screens, confirmations, safety notices and the Kiln menu
+    /// over the hidden game display. Frame handlers keep running. Interactive windows, screens, confirmations, safety notices and the Kiln menu
     /// always stay visible.</summary>
     public bool HideKilnOverlay { get; init; }
 
@@ -775,6 +775,13 @@ internal static unsafe class GameHintsRuntime
         lock (Lock) Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod));
     }
 
+    internal static void ResetForTests()
+    {
+        lock (Lock) Entries.Clear();
+        Volatile.Write(ref _prepared, 0);
+        _pushed = [];
+    }
+
     /// <summary>The keyboard half and the controller half an entry shows now (None: nothing there).</summary>
     internal static (KeyChord Key, KeyChord Pad) Halves(GameHint h)
     {
@@ -851,8 +858,9 @@ internal static unsafe class GameHintsRuntime
             Volatile.Write(ref _prepared, (s.Ready & GameHudNative.Hints) != 0 ? 1 : -1);
         }
         if (_prepared < 0) return;
+        var hidePlayHints = screen.State == GameUiState.Play && !screen.CoversWorld && UiNative.HudHidden();
         var count = 0;
-        if (any)
+        if (any && !hidePlayHints)
         {
             var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             var language = GameLanguage.KeyOf(screen.LanguageId);

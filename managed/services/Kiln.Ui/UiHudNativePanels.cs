@@ -49,6 +49,17 @@ internal static unsafe class UiHudNativePanels
         public delegate* unmanaged[Cdecl]<Provider*, int> Attach;
     }
 
+    // Private tail after the original host. A frame handler may also read keys or open a window.
+    // Its widgets still lay out in a non-interactive window which never enters the render lists.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FrameHost
+    {
+        public Host Base;
+        public delegate* unmanaged[Cdecl]<byte, void> HiddenFrame;
+    }
+
+    internal static delegate* unmanaged[Cdecl]<byte, void> HiddenFrame;
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct Owners
     {
@@ -68,12 +79,13 @@ internal static unsafe class UiHudNativePanels
     {
         // Only a process-lifetime Kiln.Ui can lend a callback table to kiln-ui.dll. Probe the host view
         // directly so an older core or overlay never gets a public capability row for a private service.
-        if (!UiEngine.HudReady || typeof(UiHudNativePanels).Assembly.IsCollectible) return;
+        if (!UiEngine.HudReady) return;
         try
         {
             var host = (Host*)Backend.Current.Service("kiln.internal.ui.hudpanels", 1);
-            if (host == null || host->Header.Version < 1 || host->Header.Size < sizeof(Host) ||
-                host->Attach == null || LookupOwners() == null) return;
+            if (host == null || host->Header.Version < 1 || host->Header.Size < sizeof(Host)) return;
+            if (host->Header.Size >= sizeof(FrameHost)) HiddenFrame = ((FrameHost*)host)->HiddenFrame;
+            if (typeof(UiHudNativePanels).Assembly.IsCollectible || host->Attach == null || LookupOwners() == null) return;
             var provider = new Provider
             {
                 Header = new() { Size = (uint)sizeof(Provider), Version = 1 },

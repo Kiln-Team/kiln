@@ -576,14 +576,21 @@ internal static unsafe partial class UiEngine
 
     /// <summary>A toast; <paramref name="dismiss"/>: one the player clicks away (no timer: <see cref="ToastItem.Dismiss"/>).
     /// An everyday toast past the eight shown pushes the oldest everyday one out, never one waiting to be clicked away.</summary>
-    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at, bool dismiss)
+    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at, bool dismiss) =>
+        AddToastAt(text, kind, seconds, at, DateTime.UtcNow, dismiss);
+
+    internal static void AddToastAt(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now, bool dismiss = false)
     {
         if (at is not (HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight or HudAnchor.BottomLeft)) at = HudAnchor.BottomRight;
         lock (Toasts)
         {
-            if (Toasts.Count >= 8 && Toasts.FindIndex(t => !t.Dismiss) is var oldest and >= 0) Toasts.RemoveAt(oldest);
-            else if (Toasts.Count >= 8) Toasts.RemoveAt(0);
-            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, DateTime.UtcNow, dismiss));
+            if (Toasts.Count >= 8)
+            {
+                var oldest = Toasts.FindIndex(static t => !t.Dismiss || t.DismissedAt != null);
+                if (oldest < 0 && !dismiss) return;
+                Toasts.RemoveAt(Math.Max(0, oldest));
+            }
+            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, now, dismiss));
         }
         Recount();
     }
@@ -843,13 +850,14 @@ internal static unsafe partial class UiEngine
         UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
-        var screen = HudPanels.PlanFrame(f);
+        var screen = HudPanels.PlanFrame(f, out var gameHudHidden);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
         var hideKiln = GameHudPlayHide.ShouldHideKilnOverlay(screen, host);
-        if (!hideKiln) RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        var hideGameHud = gameHudHidden && screen.State == GameUiState.Play && !screen.CoversWorld && !HudPanels.Arranging;
+        RenderDispatch.Frame(ui, screen, gameHudHidden, hideKiln);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         HudPanels.DrawPreviews(ui);
         ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
@@ -885,13 +893,15 @@ internal static unsafe partial class UiEngine
             EndMenuFrame();
         }
         UiWindow[] windows;
+        UiScreen[] screens;
         HudLine[] hud;
         lock (Lock)
         {
             windows = _windows;
+            screens = _screens;
             hud = _hud;
         }
-        DrawWindows(ui, windows, hideNonInteractive: hideKiln);
+        DrawWindows(ui, windows, hideNonInteractive: hideKiln || hideGameHud);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
         EquipmentBoxes.Draw(ui);  // the same slots as boxes on the Character page, while the Equipment Manager is on
@@ -921,26 +931,49 @@ internal static unsafe partial class UiEngine
         }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
-        if (!hideKiln)
-        {
-            foreach (var (h, owner) in FrameHandlers.Snapshot())
-            {
-                var looks = ui.LookDepth;
-                if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
-                ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
-            }
-        }
+        // Only an older kiln.ui lacks a safe place to lay out invisible widgets during a display hold.
+        if (!hideKiln || UiHudNativePanels.HiddenFrame != null)
+            RunFrameHandlers(ui, hideGameHud || hideKiln);
         var hudLooks = ui.LookDepth;
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
         {
-            if (!earlyLines && !hideKiln) DrawHud(ui, hud, screen);
-            DrawToasts(ui, hideEveryday: hideKiln);
+            if (!earlyLines && !hideKiln && !hideGameHud) DrawHud(ui, hud, screen);
+            var hideAllToasts = hideGameHud && screen.Kind != ScreenKind.Chat && host == MenuHost.None &&
+                !KilnShell.Visible && f.Capturing == 0 && !HasInteractiveOverlayOpen(windows, screens);
+            DrawToasts(ui, hideEveryday: hideKiln, hideAll: hideAllToasts, DateTime.UtcNow);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
         finally
         {
             ui.RestoreLooks(hudLooks);
+        }
+    }
+
+    private static void RunFrameHandlers(UiDraw ui, bool hidden)
+    {
+        var handlers = FrameHandlers.Snapshot();
+        if (handlers.Length == 0) return;
+        var scope = UiHudNativePanels.HiddenFrame;
+        if (hidden && scope != null) scope(1);
+        ui.HiddenFrame = hidden;
+        try
+        {
+            foreach (var (h, owner) in handlers)
+            {
+                var looks = ui.LookDepth;
+                try
+                {
+                    if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler"))
+                        FrameHandlers.Remove(h);
+                }
+                finally { ui.RestoreLooks(looks); }
+            }
+        }
+        finally
+        {
+            ui.HiddenFrame = false;
+            if (hidden && scope != null) scope(0);
         }
     }
 
@@ -1399,34 +1432,49 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static void DrawToasts(UiDraw ui, bool hideEveryday = false)
+    private static bool HasInteractiveOverlayOpen(UiWindow[] windows, UiScreen[] screens)
     {
-        List<ToastItem> list;
-        var now = DateTime.UtcNow;
+        for (var i = 0; i < windows.Length; i++)
+            if (windows[i].Open && !windows[i].Disposed && windows[i].Options.Interactive) return true;
+        for (var i = 0; i < screens.Length; i++)
+            if (screens[i].IsOpen && !screens[i].Disposed) return true;
+        return false;
+    }
+
+    internal static void DrawToasts(UiDraw ui, bool hideEveryday, bool hideAll, DateTime now)
+    {
+        var gameLook = !hideAll && UiToastsLook.Active;
+        List<ToastItem>? list;
         bool changed;
-        if (UiToastsLook.Active)
+        lock (Toasts)
         {
-            // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
-            lock (Toasts) list = Toasts.ToList();
-            if (list.Count == 0) return;
-            if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
-            if (list.Count == 0) return;
+            var before = Toasts.Count;
+            if (before == 0) return;
+            for (var i = before - 1; i >= 0; --i)
+            {
+                var t = Toasts[i];
+                // On visible frames chrome owns its stagger and fade. Age hidden notices through
+                // the first frame back, without queueing a fresh entrance for each missed notice.
+                if ((!gameLook || t.WasHidden) && t.Until <= now) Toasts.RemoveAt(i);
+                else
+                {
+                    t.WasHidden = hideAll;
+                    if (hideAll && t.DelayMs < 0) t.DelayMs = 0;
+                }
+            }
+            changed = Toasts.Count != before;
+            list = hideAll ? null : hideEveryday ? Toasts.FindAll(static t => t.Dismiss) : Toasts.ToList();
+        }
+        if (changed) Recount();
+        if (list is not { Count: > 0 }) return;
+        if (gameLook)
+        {
             var gone = UiToastsLook.Draw(list, now, HudPanels.Boxes(includeLines: false));
             if (gone.Count == 0) return;
             lock (Toasts) Toasts.RemoveAll(gone.Contains);
             Recount();
             return;
         }
-        lock (Toasts)
-        {
-            var before = Toasts.Count;
-            Toasts.RemoveAll(t => t.Until <= now);
-            changed = Toasts.Count != before;
-            list = Toasts.ToList();
-        }
-        if (changed) Recount();
-        if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
-        if (list.Count == 0) return;
         var s = ui.Scale;
         var stack = new UiToastsLook.FallbackStack(HudPanels.Boxes(includeLines: true), ui.Width, ui.Height, s);
         // each place its own stack, the newest nearest its edge (newest first): a bottom stack grows up, a top one down

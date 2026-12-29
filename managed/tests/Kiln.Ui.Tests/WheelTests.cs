@@ -206,9 +206,9 @@ public sealed class WheelTests : IDisposable
         UiNative.WheelTreeDef d;
         Assert.Equal(36, (int)((byte*)&d.ItemSize - (byte*)&d));
         Assert.Equal(40, (int)((byte*)&d.HoldKey - (byte*)&d));
-        Assert.Equal(1152, sizeof(UiNative.TableSort));
-        Assert.Equal(1160, sizeof(UiNative.TableWheelTree));  // wheel_open_tree at 1152
-        Assert.Equal(1168, sizeof(UiNative.TableWheelRings)); // wheel_rings_shown at 1160
+        Assert.Equal(1160, sizeof(UiNative.TableSort));
+        Assert.Equal(1168, sizeof(UiNative.TableWheelTree));  // wheel_open_tree at 1160
+        Assert.Equal(1176, sizeof(UiNative.TableWheelRings)); // wheel_rings_shown at 1168
     }
 
     [Fact]
@@ -455,9 +455,9 @@ public sealed class WheelTests : IDisposable
             table->WheelOpenTree = (delegate* unmanaged[Cdecl]<ulong, UiNative.WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int>)0x1234;
             FakeKilnUi.Table = (UiNative.Table2*)table;
             FakeKilnUi.Table->Base.Header.Version = 7;
-            foreach (var (size, there) in new[] { (1144u, false), (1152u, false), (1159u, false), (1160u, true), (1168u, true) })
+            foreach (var (size, there) in new[] { (1152u, false), (1160u, false), (1167u, false), (1168u, true), (1176u, true) })
             {
-                FakeKilnUi.Table->Base.Header.Size = size;  // 1152: a kiln.ui that ends with table_sort_specs
+                FakeKilnUi.Table->Base.Header.Size = size;  // 1160: a kiln.ui that ends with table_sort_specs
                 UiNative.ResetForTests();
                 Assert.Equal(there, UiNative.WheelOpenTreeSlot != null);
             }
@@ -486,8 +486,8 @@ public sealed class WheelTests : IDisposable
             table->WheelRingsShown = &RingsOff;
             FakeKilnUi.Table = (UiNative.Table2*)table;
             FakeKilnUi.Table->Base.Header.Version = 7;
-            // no rings; rings without the switch: shown; from 1168 bytes on the switch answers (off here)
-            foreach (var (size, shown) in new[] { (1152u, false), (1160u, true), (1167u, true), (1168u, false), (1176u, false) })
+            // no rings; rings without the switch: shown; from 1176 bytes on the switch answers (off here)
+            foreach (var (size, shown) in new[] { (1160u, false), (1168u, true), (1175u, true), (1176u, false), (1184u, false) })
             {
                 FakeKilnUi.Table->Base.Header.Size = size;
                 UiNative.ResetForTests();

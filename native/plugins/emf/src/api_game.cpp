@@ -1430,8 +1430,19 @@ void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
     std::erase_if(g_notes, [now](const Note& n) { return n.until < now; });
     const float lh = 20.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f);
     float y[3] = {f->height * 0.25f, f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f), f->height - 40.0f * (f->dpi_scale > 0 ? f->dpi_scale : 1.0f)};
+    bool hide_hud = false, hide_notes = false;
+    if (S.ui && S.ui->header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(S.ui->hud_hidden) &&
+        S.ui->hud_hidden && S.ui->hud_hidden()) {
+        KilnUiScreen sc{};
+        sc.size = sizeof sc;
+        if (S.ui->screen && S.ui->screen(&sc) == KILN_OK && sc.available && sc.ui_state == KILN_UI_STATE_PLAY &&
+            (sc.hud_screen == KILN_UI_HUD_INGAME || sc.hud_screen == KILN_UI_HUD_NO_UI || sc.hud_screen == KILN_UI_HUD_TEXT_CHAT)) {
+            hide_hud = true;
+            hide_notes = !f->menu_open && !f->capturing && sc.hud_screen != KILN_UI_HUD_TEXT_CHAT;
+        }
+    }
     // A consumer of kiln.emf.hud (Kiln.Ui's line boxes) draws the lines while its claim holds; the notes below stay here
-    if (!consumer_attached(now)) {
+    if (!hide_hud && !consumer_attached(now)) {
         // bottom places grow upwards: count lines first
         int count[3] = {0, 0, 0};
         for (const auto& [id, l] : g_hud) count[std::min<uint32_t>(l.place, 2)]++;
@@ -1447,16 +1458,18 @@ void KILN_CALL hud_frame(const KilnUiFrame* f, void*) {
         }
     }
     // a note is at most three rows that fit the screen (EMF: "an on-screen note has 3 rows"), each centred
-    const auto text_width = [](std::string_view t) {
-        float w = 0, h = 0;
-        S.ui->text_size(kstr(t), 0, &w, &h);
-        return w;
-    };
-    float ny = 60.0f;
-    for (const auto& n : g_notes) {
-        for (const auto& row : v26::note_rows(n.text, f->width * 0.8f, 3, text_width)) {
-            S.ui->draw_text((f->width - text_width(row)) * 0.5f, ny, 0xFFE9A0FFu, 0, kstr(row));
-            ny += lh;
+    if (!hide_notes) {
+        const auto text_width = [](std::string_view t) {
+            float w = 0, h = 0;
+            S.ui->text_size(kstr(t), 0, &w, &h);
+            return w;
+        };
+        float ny = 60.0f;
+        for (const auto& n : g_notes) {
+            for (const auto& row : v26::note_rows(n.text, f->width * 0.8f, 3, text_width)) {
+                S.ui->draw_text((f->width - text_width(row)) * 0.5f, ny, 0xFFE9A0FFu, 0, kstr(row));
+                ny += lh;
+            }
         }
     }
     if (g_hud.empty() && g_notes.empty() && !windows_want_frame()) S.ui->set_demand(0);

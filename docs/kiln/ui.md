@@ -1931,7 +1931,23 @@ settings, the main menu, loading and cinematic screens); in the text chat, on a 
 screen is not known it shows. By default a line shows over the menus too. `GameScreen.CoversWorld`
 (`Ui.Screens.Current.CoversWorld`) is the same test for your own windows and `Ui.Frame` drawing.
 
-`Ui.Frame += ui => …` runs every overlay frame. [`RenderFrameEvent`](render.md) draws pixels and world markers
+**When the game's "Hide HUD" is on** (since 0.2.0-dev.33.43): when the player turns on **Hide HUD** in the game's Esc
+menu, Kiln follows it while playing (outside game menus and HUD arrangement). Hidden in play: all `Hud.Show` lines
+(including Kiln's Creative badge and EMF HUD lines), all `Hud.Panel` panels (`panel.IsVisible` is false, managed and
+native), `RenderFrameEvent.PlayHud` and `RenderFrameEvent.World`, drawing in `Ui.Frame`, non-interactive `UiWindow`s
+(`Interactive = false`), EMF canvases, map canvases on the play HUD, play-HUD key hints (`Ui.GameHints`), native
+markers, Kiln's graphics readout and all Kiln/mod toasts (toast timers keep running so expired toasts do not pile up
+when the HUD comes back). Still drawn: interactive windows and screens the player opened (`Interactive = true`,
+`Ui.Screen`, Kiln's Mods menu, chat), anything shown over a game menu as today (including toasts raised while a game
+menu or player-opened window/screen/chat is on screen), and raw full-screen drawing (`RenderFrameEvent.Draw` and
+`RenderFrameEvent.WorldOverMenus`), so a photo mode can draw its own controls. Everything comes back by itself when
+the HUD is shown again, with no state lost. Mods can read `RenderFrameEvent.HudHidden` (next to `PlayHudShown`, which
+is false while `HudHidden` is true).
+
+`Ui.Frame += ui => …` runs every overlay frame. Both frame handlers keep running with the HUD hidden.
+Keys, layout and measurements still work. Hidden widgets take no input. Give a window a key to open it
+if its only button is on the HUD. An interactive window takes input for as long as it is open. Use
+`Interactive = false` for a passive card. [`RenderFrameEvent`](render.md) draws pixels and world markers
 under Kiln's windows and turns off a handler that is too slow. To let a separate editor move or resize a HUD
 you draw yourself, [register a panel](#mod-hud-panels).
 
@@ -4121,7 +4137,8 @@ To migrate existing drawing, replace the fixed origin with `panel.Rect.X` and `Y
 font sizes and image sizes by `panel.Scale` **once**. The rectangle is already in screen pixels. Keep your
 content inside it. If you previously returned early for missing content or input capture, set `panel.Visible`
 before returning. This tells Kiln when to leave space for the panel. `panel.IsVisible` is the final decision
-for ordinary drawing, including the player's hidden setting and `PlayHudOnly` when a game menu covers the world.
+for ordinary drawing, including the player's hidden setting, `PlayHudOnly` when a game menu covers the world, and the
+game's own Esc-menu "Hide HUD" toggle while playing.
 
 ### Choose units and an anchor
 

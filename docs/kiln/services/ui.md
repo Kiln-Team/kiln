@@ -382,9 +382,26 @@ Check `header.size >= offsetof(KilnUiApi, is_window_hovered) + sizeof(void*)` an
   a popup, a child window under the strip, a list drawn with NoInputs and a held item; `ScrollRailTests` (Kiln.Ui.Tests) plays
   the rail with the slot's answers and without the slot.
 
+## The game's Hide HUD toggle: hud_hidden (since 0.2.0-dev.33.43)
+
+One slot after `mod_keys_blocked`, a size-guarded tail: `hud_hidden` at byte 1144; the table is 1152 bytes (1144 before).
+Check `header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(void*)` and the pointer. `KILN_UI_VERSION` stays 7.
+
+- `bool hud_hidden(void)`: true while the game's own Esc-menu **Hide HUD** toggle (`GameplaySettings.hideHUD`) is on,
+  as read from `GameUiData` after the last completed UI frame. False when the toggle is off, before the game's options
+  snapshot revision (`ui/data.options_rev`) is non-zero, or on a game build where the optional sigdb constants
+  (`ui/data.options_rev`, `ui/data.options`, `ui/options.hide_hud`) did not resolve (in which case kiln.ui logs one info
+  line at start and behaves as before). Any thread; one atomic load.
+- Managed: `UiNative.TableHudHidden` (1152 bytes) / `UiNative.HudHidden()`, read once per overlay frame in
+  `HudPanels.PlanFrame` and exposed to mods through `RenderFrameEvent.HudHidden` (with `PlayHudShown` false). Also read
+  by `kiln.markers` (`surfaces.cpp`) and `kiln-emf` (`api_game.cpp`); `kiln.map` (`ui_map_canvas.cpp`) reads the same
+  three optional constants directly so play-HUD map canvases hide while menu canvases stay visible.
+- Tests: `native/services/ui/tests/hud_hidden_host_test.cpp`, `native/services/ui/tests/hud_hidden_sigdb_test.py`,
+  `native/core/tests/ui_map_canvas_test.inc`, and `managed/tests/Kiln.Ui.Tests/HideHudTests.cs`.
+
 ## Struck-through text: text_strike (since 1.0)
 
-One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1168; the table is 1176 bytes. Check
+One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1176; the table is 1184 bytes. Check
 `header.size >= offsetof(KilnUiApi, text_strike) + sizeof(void*)` and the pointer. `KILN_UI_VERSION` stays 7.
 
 - `void text_strike(bool on)`: inside a draw callback, `true` begins struck-through text on this thread and `false` ends it.
@@ -397,7 +414,7 @@ One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1
 
 ## The window around a region: outer_window_rect (since 1.0)
 
-After `text_strike`, a size-guarded tail: `outer_window_rect` at byte 1176; the table is 1184 bytes.
+After `text_strike`, a size-guarded tail: `outer_window_rect` at byte 1184; the table is 1192 bytes.
 
 - `void outer_window_rect(float* x, float* y, float* width, float* height)`: the window being drawn, in overlay pixels; inside
   a child region (`begin_child`, a scrolling table) the window that holds it, where `window_rect` gives the region. A popup is

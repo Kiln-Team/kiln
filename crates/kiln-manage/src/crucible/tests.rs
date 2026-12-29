@@ -4,7 +4,7 @@
 
 use super::sign::testing::Signer;
 use super::*;
-use crate::modpack::pack::kiln_takes;
+use crate::modpack::pack::{kiln_fit_for, kiln_takes};
 use crate::net::{Response, WireRequest};
 use crate::task::NoProgress;
 use std::sync::Mutex;
@@ -2311,4 +2311,125 @@ fn pack_review_overrides_are_bounded_before_collecting_cached_bytes() {
     assert!(override_blobs(&a, &c, &ix, &Value::Null, &mut 0).is_err());
     ix.overrides = (0..17).map(|i| pack::PackOverride { path: format!("mod{i}.ini"), size: Some(pack::MAX_OVERRIDE), ..entry.clone() }).collect();
     assert!(pack::check_index(&ix).is_err());
+}
+
+#[test]
+fn archive_totals_include_each_mod_the_layer_and_the_override_once() {
+    let t = tmp("sharing-counts");
+    let (dirs, pid) = creator(&t);
+    let cfg = dirs.profile(&pid).join("config");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("alpha.json"), br#"{"enabled":true}"#).unwrap();
+    let layer = t.0.join("layer");
+    std::fs::create_dir_all(layer.join("content")).unwrap();
+    std::fs::write(layer.join("content/items.json"), br#"{"format":1,"items":{}}"#).unwrap();
+    let req = pack::BuildRequest {
+        profile: pid, version: "1.0.0".into(), layer: Some(layer),
+        overrides: vec![pack::OverrideSpec { path: "alpha.json".into(), side: pack::PartSide::Both, keys: vec![] }],
+        ..Default::default()
+    };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let files = archives(&dirs, &built, &mut NoProgress).unwrap();
+    assert_eq!(files.index.kiln.as_deref(), Some(">=1.0.0-beta"));
+    assert_eq!(files.paths.len(), 4);
+    assert_eq!(files.total, files.paths.values().map(|p| p.metadata().unwrap().len()).sum::<u64>());
+    assert_eq!(pack::verify(&built.file, Some(&built.sha256)).unwrap(), built.index);
+}
+
+#[test]
+fn apply_archive_kiln_raises_floor_for_oversized_archives_and_totals() {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let base = |mod_size: u64, layer_size: Option<u64>, kiln: &str| -> PackIndex {
+        let layer = layer_size.map(|size| serde_json::json!({
+            "id": "pack.demo", "version": "1.0.0", "path": "layer", "hash": "kdh1:0",
+            "file": { "sha256": "b".repeat(64), "size": size }
+        }));
+        serde_json::from_value(serde_json::json!({
+            "format": 2, "kind": "pack", "id": "demo", "name": "Demo", "version": "1.0.0",
+            "kiln": kiln,
+            "mods": [{
+                "kind": "kiln", "id": "alpha", "version": "1.0.0", "path": "mods/kiln/alpha", "hash": "kdh1:0",
+                "file": { "sha256": "a".repeat(64), "size": mod_size }
+            }],
+            "layer": layer,
+        })).unwrap()
+    };
+    for (what, mod_size, layer_size, total, start, want) in [
+        ("at every limit", 512 * MIB, Some(512 * MIB), 2 * GIB, ">=0.2.0-dev", ">=0.2.0-dev"),
+        ("mod archive over 512 MiB", 512 * MIB + 1, None, 512 * MIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("layer archive over 512 MiB", 10 * MIB, Some(512 * MIB + 1), 522 * MIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("total with overrides over 2 GiB", 400 * MIB, None, 2 * GIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("already raised stays raised", 10 * MIB, None, 10 * MIB, ">=0.2.0-dev.33.43", ">=0.2.0-dev.33.43"),
+    ] {
+        let mut ix = base(mod_size, layer_size, start);
+        apply_archive_kiln(&mut ix, total);
+        assert_eq!(ix.kiln.as_deref(), Some(want), "{what}");
+    }
+}
+
+#[test]
+fn large_archives_never_lower_the_requirement_of_a_mod_built_for_one() {
+    let t = tmp("large-one");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let src = kiln_mod(&t.0, "one", "1.0.0");
+    let manifest = src.join("kiln.mod.json");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace("0.2", "1.0");
+    std::fs::write(&manifest, text).unwrap();
+    let imported = crate::library::import(&dirs, &[src], &mut NoProgress).unwrap();
+    let m = imported.imported.into_iter().next().unwrap();
+    let mut profile = crate::profile::create(&dirs, "One", None).unwrap();
+    profile.mods.kiln.push(crate::profile::ProfileMod { id: m.id, version: m.version, hash: m.hash, enabled: true });
+    crate::profile::save(&dirs, &profile).unwrap();
+    let req = pack::BuildRequest { profile: profile.id, version: "1.0.0".into(), ..Default::default() };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let files = archives(&dirs, &built, &mut NoProgress).unwrap();
+    // The size rule sees only these measured byte counts. Exercise each limit independently.
+    for (size, total) in [(1, (2 << 30) + 1), ((512 << 20) + 1, (512 << 20) + 1)] {
+        let mut ix = files.index.clone();
+        ix.mods[0].file.as_mut().unwrap().size = size;
+        apply_archive_kiln(&mut ix, total);
+        assert_eq!(ix.kiln.as_deref(), Some(">=1.0.0-beta"));
+        assert_eq!(ix.api.as_deref(), Some(">=1.0.0"));
+    }
+}
+
+#[test]
+fn kiln_fit_compares_large_pack_range_across_versions() {
+    let pack = |kiln: Option<&str>| -> PackIndex {
+        serde_json::from_value(serde_json::json!({
+            "format": 2, "kind": "pack", "id": "demo", "name": "Demo", "version": "1.0.0",
+            "kiln": kiln, "mods": []
+        })).unwrap()
+    };
+    for (build, release) in [
+        ("0.2.0-dev.33.43", "0.2.0"),
+        ("0.2.0-dev.33.43.local", "0.2.0"),
+        ("1.0.0-beta.1", "1.0.0"),
+    ] {
+        for r in [format!(">={release}"), format!("={release}"), format!("[{release},2.0.0)"), format!(">={release} || >=3")] {
+            let ix = pack(Some(&r));
+            // 33.43 compares the actual build. From 1.0, a range without a prerelease also tests its release.
+            let range = crate::semver::VersionRange::try_parse(&r).unwrap();
+            assert!(!range.satisfies(&crate::semver::SemVersion::parse(build).unwrap()), "{r} on {build}");
+            assert!(kiln_fit_for(&ix, build).ok, "{r} on {build}");
+            assert!(kiln_fit_for(&ix, release).ok, "{r} on {release}");
+        }
+        assert!(kiln_fit_for(&pack(Some("*")), build).ok);
+        assert!(kiln_fit_for(&pack(Some("invalid")), build).ok);
+    }
+    let small = pack(Some(">=0.2.0-dev"));
+    let large = pack(Some(">=0.2.0-dev.33.43"));
+    let none = pack(None);
+    for v in ["0.2.0-dev", "0.2.0-dev.33.42", "0.2.0-dev.33.42.local", "0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "1.0.0-beta.1", "1.0.0"] {
+        assert!(kiln_fit_for(&small, v).ok, "small on {v}");
+        assert!(kiln_fit_for(&none, v).ok, "none on {v}");
+    }
+    for v in ["0.2.0-dev", "0.2.0-dev.33.42", "0.2.0-dev.33.42.local"] {
+        let f = kiln_fit_for(&large, v);
+        assert_eq!((f.ok, f.needs.as_deref()), (false, Some(">=0.2.0-dev.33.43")), "large on {v}");
+    }
+    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "0.2.0-dev.33.44", "1.0.0-beta.1", "1.0.0"] {
+        assert!(kiln_fit_for(&large, v).ok, "large on {v}");
+    }
 }

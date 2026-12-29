@@ -130,12 +130,12 @@ public sealed unsafe class UiTableSortingTests : IDisposable
     }
 
     [Fact]
-    public void The_sort_tail_sits_after_mod_keys_blocked()
+    public void The_sort_tail_sits_after_hud_hidden()
     {
-        // kiln_ui.h: mod_keys_blocked at 1136, table_sort_specs at 1144, sizeof(KilnUiApi) 1152; KilnUiTableSort 16 bytes
-        Assert.Equal(1136, (int)Marshal.OffsetOf<UiNative.TableSort>(nameof(UiNative.TableSort.ModKeysBlocked)));
-        Assert.Equal(1144, (int)Marshal.OffsetOf<UiNative.TableSort>(nameof(UiNative.TableSort.SortSpecsFn)));
-        Assert.Equal(1152, sizeof(UiNative.TableSort));
+        // kiln_ui.h: mod_keys_blocked at 1136, hud_hidden at 1144, table_sort_specs at 1152; KilnUiTableSort 16 bytes
+        Assert.Equal(1136, (int)Marshal.OffsetOf<UiNative.TableModKeys>(nameof(UiNative.TableModKeys.ModKeysBlocked)));
+        Assert.Equal(1152, (int)Marshal.OffsetOf<UiNative.TableSort>(nameof(UiNative.TableSort.SortSpecsFn)));
+        Assert.Equal(1160, sizeof(UiNative.TableSort));
         Assert.Equal(16, sizeof(UiNative.TableSortInfo));
         Assert.Equal(4, (int)Marshal.OffsetOf<UiNative.TableSortInfo>(nameof(UiNative.TableSortInfo.Column)));
         Assert.Equal(8, (int)Marshal.OffsetOf<UiNative.TableSortInfo>(nameof(UiNative.TableSortInfo.Direction)));
@@ -143,11 +143,11 @@ public sealed unsafe class UiTableSortingTests : IDisposable
     }
 
     [Fact]
-    public void A_kiln_ui_that_ends_at_mod_keys_blocked_draws_no_sort_headers_and_reads_no_sort()
+    public void A_kiln_ui_that_ends_at_hud_hidden_draws_no_sort_headers_and_reads_no_sort()
     {
-        // the kiln.ui just before the slot: its table ends after mod_keys_blocked (1144 bytes). The slot's bytes are there in
+        // the kiln.ui just before the slot: its table ends after hud_hidden (1152 bytes). The slot's bytes are there in
         // this fake, so reaching them would answer a sort: the size guard alone keeps the table unsortable
-        FakeUiTable.Table->Base.Base.Base.Header.Size = 1144;
+        FakeUiTable.Table->Base.Base.Base.Header.Size = 1152;
         _sortAnswer = new UiNative.TableSortInfo { Column = 1, Direction = UiNative.SortAscending, Changed = 1 };
         Assert.True(_ui.BeginTableWith("cats", new UiTableOptions { Sortable = true }, new UiTableColumn("Name")));
         Assert.Equal($"table cats 1 {TableFlags}", Calls[0]);

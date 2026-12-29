@@ -24,13 +24,13 @@ public sealed unsafe class OuterWindowRectTests
         var backend = Backend.Current;
         try
         {
-            Assert.Equal(1184, sizeof(UiNative.TableOuterRect));  // outer_window_rect at 1176
+            Assert.Equal(1192, sizeof(UiNative.TableOuterRect));  // outer_window_rect at 1184
             ((UiNative.Table*)table)->WindowRect = &Region;
             table->OuterWindowRect = &Outer;
             UiWheelTests.FakeKilnUi.Table = (UiNative.Table2*)table;
             UiWheelTests.FakeKilnUi.Table->Base.Header.Version = 7;
             Backend.Current = new UiWheelTests.FakeKilnUi.Backend();
-            foreach (var (size, there) in new[] { (1176u, false), (1183u, false), (1184u, true), (1192u, true) })
+            foreach (var (size, there) in new[] { (1184u, false), (1191u, false), (1192u, true), (1200u, true) })
             {
                 UiWheelTests.FakeKilnUi.Table->Base.Header.Size = size;
                 UiNative.ResetForTests();
