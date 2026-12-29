@@ -1760,7 +1760,8 @@ pub fn restore_archive_in(
         if !targets.insert(key) {
             return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
         }
-        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
+        let keep_aside = super::removed_props_world(&e.role, &e.rel).is_some();
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside });
     }
 
     // An old copy claims no world's files either: those there are today's, as Kiln's other records are.
@@ -1799,7 +1800,7 @@ pub fn restore_archive_in(
                     plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: true });
                 }
                 if !world_ids.is_empty() {
-                    for (_, _, live_path) in collect_world_files(Some(&install.path), &[], Some(&world_ids), true)? {
+                    for (_, _, live_path) in super::restore_world_files(Some(&install.path), &[], &world_ids)? {
                         if !targets.contains(&path_key(&live_path)) {
                             will_overwrite_any = true;
                             asides.push(live_path);

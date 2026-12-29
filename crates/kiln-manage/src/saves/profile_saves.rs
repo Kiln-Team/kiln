@@ -783,7 +783,9 @@ fn worlds_in_set(stash: &Path, entries: &[SaveSetEntry]) -> (BTreeSet<String>, b
                 }
             }
             "kiln-worldtables" | "kiln-build-regions" => {
-                if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
+                if let Some(id) = super::removed_props_world(&e.dir, &e.rel) {
+                    ids.insert(id);
+                } else if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
                     && let Some(id) = normalize_world_id(stem)
                 {
                     ids.insert(id);

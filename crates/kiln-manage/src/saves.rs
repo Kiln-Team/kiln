@@ -523,6 +523,9 @@ pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
 fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     walk(&d.path, "", d.recursive, guarded, &mut out)?;
+    if d.label == "kiln-build-regions" {
+        out.retain(|(rel, _)| !is_removed_props_aside(rel));
+    }
     // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.33)
     // its old copies: the game has Steam forget them, so no cloud and no other PC has them.
     if d.steam_id.is_some() && !d.recursive {
@@ -1157,6 +1160,52 @@ pub(super) fn world_file_dir(kiln_root: Option<&Path>, saves: &[SaveDir], label:
     Ok(None)
 }
 
+// 33.44 already stores these in the regular regions entries. Keep that format so earlier clients
+// restore them too, but protect the live file just like transient and spawn data during a restore.
+fn removed_props_world(label: &str, name: &str) -> Option<String> {
+    if label != "kiln-build-regions" { return None; }
+    let guid = name.strip_suffix(".removed-props.bin")?;
+    normalize_world_id(guid).filter(|id| id.len() == 32)
+}
+
+fn is_removed_props_aside(name: &str) -> bool {
+    name.split_once(".before-restore-").is_some_and(|(file, _)| removed_props_world("kiln-build-regions", file).is_some())
+}
+
+fn restore_world_files(
+    kiln_root: Option<&Path>,
+    saves: &[SaveDir],
+    worlds: &std::collections::BTreeSet<String>,
+) -> Result<Vec<(String, String, PathBuf)>> {
+    let mut files = collect_world_files(kiln_root, saves, Some(worlds), true)?;
+    let label = "kiln-build-regions";
+    let dir = match kiln_root {
+        Some(game) => restore_path(game, kiln_restore_folder(label).unwrap())?,
+        None => match saves.iter().find(|d| d.label == label) {
+            Some(d) => d.path.clone(),
+            None => return Ok(files),
+        },
+    };
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(files),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !removed_props_world(label, &name).is_some_and(|id| worlds.contains(&id)) { continue; }
+        let path = entry.path();
+        let md = std::fs::symlink_metadata(&path)?;
+        if crate::util::is_link_path(&path, &md) || !md.is_file() {
+            return Err(Error::new(ErrorCode::Refused, format!("not a regular world file: {}", path.display())));
+        }
+        files.push((label.into(), name, path));
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Collects live per-world files (`kiln-transient` `.bin`/`.log` and `kiln-spawn` `.json`), optionally filtered to
 /// normalized world ids in `filter`. Deterministic sort order (`.bin` before `.log`).
 pub(super) fn collect_world_files(
@@ -1351,7 +1400,9 @@ fn worlds_in_backup(backup_dir: &Path, entries: &[BackupEntry], world_files: &[B
                 }
             }
             "kiln-worldtables" | "kiln-build-regions" => {
-                if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
+                if let Some(id) = removed_props_world(&e.dir, &e.rel) {
+                    ids.insert(id);
+                } else if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
                     && let Some(id) = normalize_world_id(stem)
                 {
                     ids.insert(id);
@@ -1493,7 +1544,8 @@ pub(super) fn restore_in_protect(
         if sha != e.sha256 || size != e.size {
             return Err(Error::new(ErrorCode::HashMismatch, format!("backup {backup_id}: {}/{} is damaged", e.dir, e.rel)));
         }
-        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
+        let keep_aside = removed_props_world(&e.dir, &e.rel).is_some();
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside });
     }
     let world_files_omitted = match &m.world_files {
         Some(wf) => {
@@ -1520,7 +1572,7 @@ pub(super) fn restore_in_protect(
             }
             let worlds = worlds_in_backup(&dir, &m.entries, wf);
             if !worlds.is_empty() {
-                for (_, _, live_path) in collect_world_files(store.kiln_root, saves, Some(&worlds), true)? {
+                for (_, _, live_path) in restore_world_files(store.kiln_root, saves, &worlds)? {
                     if !targets.contains(&path_key(&live_path)) {
                         asides.push(live_path);
                     }

@@ -92,6 +92,10 @@ impl Fx {
         self.install.path.join("kiln/data/kiln.build/transient").join(name)
     }
 
+    fn removed_props(&self, world: &str) -> PathBuf {
+        self.install.path.join("kiln/data/kiln.build/regions").join(format!("{world}.removed-props.bin"))
+    }
+
     fn spawn(&self, name: &str) -> PathBuf {
         self.install.path.join("kiln/data/spawn").join(name)
     }
@@ -857,6 +861,63 @@ fn a_switch_begun_by_33x_and_recovered_here_loses_no_world_files() {
     }
 }
 
+#[test]
+fn removed_props_follow_backups_and_isolated_profiles_even_when_the_older_save_had_none() {
+    let fx = Fx::new("removed-props");
+    let a = fx.removed_props(WORLD_A);
+    let b = fx.removed_props(WORLD_B);
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"A"));
+    let backup = || backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, None, None).unwrap();
+    let empty = backup();
+    fx.put(&a, b"KRP1\0shared");
+    let saved = backup();
+    fx.put(&b, b"KRP1\0other");
+    restore_to_outcome(&fx.dirs, &fx.install, &fx.save_dirs(), &empty.id).unwrap();
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"KRP1\0other");
+    assert_eq!(fx.set_aside_files(a.parent().unwrap(), &format!("{WORLD_A}.removed-props.bin")).len(), 1);
+    restore_to_outcome(&fx.dirs, &fx.install, &fx.save_dirs(), &saved.id).unwrap();
+    assert_eq!(std::fs::read(&a).unwrap(), b"KRP1\0shared");
+
+    let profile = profile_saves::SaveOwner::Profile { profile_id: "p1".into() };
+    let switch = |owner: &profile_saves::SaveOwner| profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), owner, &|| Ok(false)).unwrap();
+    switch(&profile);
+    assert!(!a.exists() && !b.exists());
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"profile"));
+    fx.put(&a, b"KRP1\0profile");
+    switch(&profile_saves::SaveOwner::Shared);
+    assert_eq!(std::fs::read(&a).unwrap(), b"KRP1\0shared");
+    assert_eq!(std::fs::read(&b).unwrap(), b"KRP1\0other");
+    switch(&profile);
+    assert_eq!(std::fs::read(&a).unwrap(), b"KRP1\0profile");
+    assert!(!b.exists());
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn removed_props_round_trip_in_regions_and_a_full_import_sets_newer_removals_aside() {
+    let fx = Fx::new("transfer-props");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"A"));
+    let a = fx.removed_props(WORLD_A);
+    let empty = fx.root.join("empty.zip");
+    let saved = fx.root.join("trees.zip");
+    let export = |zip: &Path| transfer::export_transfer_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), zip,
+        transfer::TransferScope::Full, &|| Ok(false)).unwrap();
+    let import = |zip: &Path| transfer::import_transfer_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), zip, true, &|| Ok(false)).unwrap();
+    export(&empty);
+    fx.put(&a, b"KRP1\0old");
+    export(&saved);
+    fx.put(&a, b"KRP1\0new");
+    fx.put(&fx.removed_props(WORLD_B), b"other");
+    import(&empty);
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(fx.removed_props(WORLD_B)).unwrap(), b"other");
+    import(&saved);
+    assert_eq!(std::fs::read(&a).unwrap(), b"KRP1\0old");
+    let aside = fx.set_aside_files(a.parent().unwrap(), &format!("{WORLD_A}.removed-props.bin"));
+    assert_eq!(std::fs::read(&aside[0]).unwrap(), b"KRP1\0new");
+}
+
 /// A slot can hold a rolling copy of another world. Restoring the archived slot leaves that world's files alone: the
 /// archive has none of them to put back.
 #[test]
@@ -870,6 +931,8 @@ fn restoring_an_archived_world_leaves_the_files_of_another_world_in_its_rolling_
     let archived = archive::archive_slot_in(
         &fx.dirs, &fx.install, &fx.raw_save_dirs(), &slot_path, "World A", None, false, &|| Ok(false),
     ).unwrap();
+    fx.put(&fx.removed_props(WORLD_A), b"A-T1-trees");
+    fx.put(&fx.removed_props(WORLD_B), b"B-trees");
     fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-T1-bin");
     fx.put(&fx.transient(&format!("{WORLD_A}.log")), b"A-T1-log");
     fx.put(&fx.spawn(&format!("{WORLD_B}.json")), br#"{"w":"b"}"#);
@@ -879,6 +942,8 @@ fn restoring_an_archived_world_leaves_the_files_of_another_world_in_its_rolling_
     ).unwrap();
     assert!(!out.world_files_omitted);
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"A-T0-bin");
+    assert!(!fx.removed_props(WORLD_A).exists());
+    assert_eq!(std::fs::read(fx.removed_props(WORLD_B)).unwrap(), b"B-trees");
     assert!(!fx.transient(&format!("{WORLD_A}.log")).exists(), "world A had no log in the archive");
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_B}.bin"))).unwrap(), b"B-bin");
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_B}.json"))).unwrap(), br#"{"w":"b"}"#);

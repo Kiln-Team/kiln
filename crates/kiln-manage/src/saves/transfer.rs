@@ -833,7 +833,8 @@ fn collect_export_candidates(
                     files = archived_characters(files);
                 } else if category == "kiln-build-regions" {
                     files.retain(|(rel, ..)| {
-                        !(installed_world_file(category, rel).is_some() && live_wf_names.contains(&fold_name(rel)))
+                        !super::is_removed_props_aside(rel)
+                            && !(installed_world_file(category, rel).is_some() && live_wf_names.contains(&fold_name(rel)))
                     });
                 }
                 for (rel, abs_path, size) in files {
@@ -1879,7 +1880,10 @@ fn build_import_plan(
                 }
                 "kiln-worldtables" | "kiln-build-regions" => {
                     has_world_entry = true;
-                    if let Some(stem) = entry.rel.strip_suffix(".json").or_else(|| entry.rel.strip_suffix(".JSON"))
+                    if let Some(id) = super::removed_props_world(&entry.category, &entry.rel) {
+                        keep_aside = true;
+                        transfer_worlds.insert(id);
+                    } else if let Some(stem) = entry.rel.strip_suffix(".json").or_else(|| entry.rel.strip_suffix(".JSON"))
                         && let Some(id) = normalize_world_id(stem)
                     {
                         transfer_worlds.insert(id);
@@ -1973,10 +1977,10 @@ fn build_import_plan(
     let world_files_omitted = if verified.manifest.world_files.is_some() {
         if !transfer_worlds.is_empty() {
             for (wf_label, wf_name, live_path) in
-                collect_world_files(Some(&install.path), &[], Some(&transfer_worlds), true)?
+                super::restore_world_files(Some(&install.path), &[], &transfer_worlds)?
             {
                 if !targets.contains(&path_key(&live_path)) {
-                    let rel_root = world_file_restore_folder(&wf_label).unwrap_or("");
+                    let rel_root = world_file_restore_folder(&wf_label).or_else(|| kiln_restore_folder(&wf_label)).unwrap_or("");
                     overwrite_files.push(format!("{rel_root}/{wf_name}"));
                     asides.push(live_path);
                 }
