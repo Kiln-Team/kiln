@@ -114,7 +114,15 @@ public sealed record LegPlanBlock
 
 /// <summary>How the client placed a leg in the last completed step. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 [Experimental("KILNX039")]
-public enum FootPlanState { Fallback, Stance, Swing }
+public enum FootPlanState
+{
+    /// <summary>No plan holds this leg: the game's own pose shows, or Kiln is easing back to it.</summary>
+    Fallback,
+    /// <summary>The foot stands on the ground.</summary>
+    Stance,
+    /// <summary>The foot is in the air, on its way to the next landing.</summary>
+    Swing,
+}
 
 /// <summary>A fresh per-leg observation. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 [Experimental("KILNX039")]
@@ -123,6 +131,7 @@ public readonly struct FootLanding
     internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight,
         float swingPhase, LegPlanBlock? settings)
         => (State, Point, Normal, BlendWeight, SwingPhase, Settings) = (state, point, normal, blendWeight, swingPhase, settings);
+    /// <summary>Whether the foot stands, swings or follows the game's own pose.</summary>
     public FootPlanState State { get; }
     /// <summary>World metres. Null while falling back, including a fade to the game.</summary>
     public WorldPosition? Point { get; }
