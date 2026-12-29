@@ -5,6 +5,11 @@
 // Builds solver state from cooked KBN1/KST1 bone sets (`kop::Set` + `kst::File`) and the player skeleton's rest pose,
 // steps strands without game reads or per-step allocations, and schedules characters within a per-slice time budget.
 #pragma once
+
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST)
+#error "strand_motion_core.h requires strict floating point (no -ffast-math or /fp:fast)"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -15,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -22,7 +28,19 @@
 #include "own_pose_core.h"
 #include "strand_file_core.h"
 
+#if defined(__has_include)
+#if __has_include("strands/strand_pose.h")
+#include "strands/strand_pose.h"
+#else
+#include "../../third_party/strands/strand_pose.h"
+#endif
+#else
+#include "strands/strand_pose.h"
+#endif
+
 namespace ksm {
+
+namespace sv1 = kiln::strands::v1;
 
 // kiln-game-value: kept: bone_clip_core.h's count of the player's joints
 inline constexpr uint32_t kGameJoints = kop::kGameJoints;
@@ -32,11 +50,18 @@ inline constexpr uint32_t kBodyShapeCount = 14;
 // kiln-game-value: not a game value: 16 of the solver's 32 collider slots reserved for body shapes (14..15 reserved)
 inline constexpr uint32_t kBodyShapeSlots = kst::kBodyColliderSlots;
 // kiln-game-value: not a game value: solver state and scratch alignment (kiln::strands::v1::state_alignment)
-inline constexpr size_t kStateAlignment = 16;
+inline constexpr size_t kStateAlignment = sv1::state_alignment;
 // kiln-game-value: not a game value: per-slice time limit in microseconds (matches kbr::kSliceTime)
 inline constexpr int64_t kBudgetLimitUs = 400;
 // kiln-game-value: not a game value: unphased mean breeze speed in m/s (matches klw::kSpeed; solver adds gust phase)
 inline constexpr float kWindSpeedMps = 4.0f;
+
+static_assert(kStateAlignment == 16, "solver state and workspace require 16-byte alignment");
+static_assert(kGameJoints == static_cast<uint32_t>(sv1::Game), "game joint count must match solver core");
+static_assert(kMaxOwn == static_cast<uint32_t>(sv1::Own), "max own joint count must match solver core");
+static_assert(sizeof(kop::Joint) == sizeof(sv1::Joint), "joint size must match solver core");
+static_assert(std::is_trivially_copyable_v<kop::Joint> && std::is_trivially_copyable_v<sv1::Joint>,
+              "joint structs must be trivially copyable");
 
 struct PlayerRest {
     uint16_t parents[kop::kGameJoints]{};
@@ -96,7 +121,7 @@ inline constexpr std::array<BodyShapeSpec, kBodyShapeCount> kBodyShapes = {{
 
 namespace detail {
 
-inline bool finite_f(float v) noexcept { return std::isfinite(v); }
+inline bool finite_f(float v) noexcept { return sv1::detail::finite(v); }
 
 inline bool valid_joint(const kop::Joint& j) noexcept {
     for (int i = 0; i < 4; ++i)
@@ -109,6 +134,75 @@ inline bool valid_joint(const kop::Joint& j) noexcept {
     }
     return true;
 }
+
+inline sv1::Joint to_solver_joint(const kop::Joint& src) noexcept {
+    sv1::Joint dst{};
+    for (int i = 0; i < 4; ++i) dst.turn[i] = src.turn[i];
+    for (int i = 0; i < 3; ++i) dst.place[i] = src.place[i];
+    dst.place[3] = 0.0f;
+    for (int i = 0; i < 3; ++i) dst.size[i] = src.size[i];
+    dst.size[3] = 0.0f;
+    return dst;
+}
+
+inline kop::Joint from_solver_joint(const sv1::Joint& src) noexcept {
+    kop::Joint dst{};
+    for (int i = 0; i < 4; ++i) dst.turn[i] = src.turn[i];
+    for (int i = 0; i < 3; ++i) dst.place[i] = src.place[i];
+    dst.place[3] = 0.0f;
+    for (int i = 0; i < 3; ++i) dst.size[i] = src.size[i];
+    dst.size[3] = 0.0f;
+    return dst;
+}
+
+inline sv1::Curve to_solver_curve(const kst::Curve& c) noexcept { return sv1::Curve{c.root, c.middle, c.tip}; }
+
+inline sv1::Settings to_solver_settings(const kst::Settings& s) noexcept {
+    sv1::Settings out{};
+    out.bendStiffness = to_solver_curve(s.bend_stiffness);
+    out.damping = to_solver_curve(s.damping);
+    out.lag = to_solver_curve(s.lag);
+    out.gravityScale = to_solver_curve(s.gravity_scale);
+    out.inertia = to_solver_curve(s.inertia);
+    out.wind = to_solver_curve(s.wind);
+    out.radius = to_solver_curve(s.radius);
+    out.cohesion = to_solver_curve(s.cohesion);
+    out.delay = s.delay;
+    out.drag = s.drag;
+    out.angular = s.angular;
+    out.maxSlope = s.max_slope;
+    out.lift = s.lift;
+    out.axisResponse = {s.axis_response.x, s.axis_response.y, s.axis_response.z};
+    return out;
+}
+
+inline const char* solver_refusal_reason(const sv1::Check& c) noexcept {
+    if (!c.field) return "the strand solver refused the set";
+    if (std::strcmp(c.field, "version") == 0) return "the strand solver refused the motion version";
+    if (std::strcmp(c.field, "own") == 0) return "the strand solver refused the own bone count";
+    if (std::strcmp(c.field, "count") == 0) return "the strand solver refused the strand count";
+    if (std::strcmp(c.field, "colliderCount") == 0) return "the strand solver refused the collider count";
+    if (std::strcmp(c.field, "parents") == 0) return "the strand solver refused the skeleton parent hierarchy";
+    if (std::strcmp(c.field, "bind") == 0) return "the strand solver refused a bind joint transform";
+    if (std::strcmp(c.field, "rest") == 0) return "the strand solver refused a rest joint transform";
+    if (std::strcmp(c.field, "bind.length") == 0) return "the strand solver refused a strand link bind length";
+    if (std::strcmp(c.field, "rest.length") == 0) return "the strand solver refused a strand link rest length";
+    if (std::strcmp(c.field, "rootJoint") == 0) return "the strand solver refused a strand root joint";
+    if (std::strcmp(c.field, "tipJoint") == 0) return "the strand solver refused a strand tip joint";
+    if (std::strcmp(c.field, "overlap") == 0) return "the strand solver refused overlapping strands";
+    if (std::strcmp(c.field, "strandOrder") == 0) return "the strand solver refused strand dependency order";
+    if (std::strcmp(c.field, "colliderOrder") == 0) return "the strand solver refused collider dependency order";
+    if (std::strcmp(c.field, "support") == 0) return "the strand solver refused a strand support index";
+    if (std::strcmp(c.field, "outward") == 0) return "the strand solver refused a strand outward vector";
+    if (std::strcmp(c.field, "jointA") == 0 || std::strcmp(c.field, "jointB") == 0)
+        return "the strand solver refused a collider joint index";
+    if (std::strcmp(c.field, "a") == 0 || std::strcmp(c.field, "b") == 0)
+        return "the strand solver refused a collider endpoint";
+    if (std::strcmp(c.field, "colliders.radius") == 0) return "the strand solver refused a collider radius";
+    return c.field;
+}
+
+inline size_t align_up(size_t bytes) noexcept { return (bytes + kStateAlignment - 1) & ~(kStateAlignment - 1); }
 
 struct PlayerRestStore {
     std::mutex mu;
@@ -165,9 +259,9 @@ inline bool player_rest(PlayerRest* out) noexcept {
 inline bool world_wind(const float direction[3], float out_mps[3], float speed_mps = kWindSpeedMps) noexcept {
     if (out_mps) out_mps[0] = out_mps[1] = out_mps[2] = 0.0f;
     if (!direction || !out_mps) return false;
-    if (!std::isfinite(speed_mps) || speed_mps < 0.0f || speed_mps > 500.0f) return false;
+    if (!detail::finite_f(speed_mps) || speed_mps < 0.0f || speed_mps > 500.0f) return false;
     for (int i = 0; i < 3; ++i)
-        if (!std::isfinite(direction[i])) return false;
+        if (!detail::finite_f(direction[i])) return false;
     const double x = direction[0], y = direction[1], z = direction[2];
     const double n = std::sqrt(x * x + y * y + z * z);
     if (!(n > 0.5 && n < 2.0)) return false;
@@ -179,6 +273,7 @@ inline bool world_wind(const float direction[3], float out_mps[3], float speed_m
 }
 
 class Style;
+class Motion;
 
 // One per calling thread: grown before the call, 16-byte aligned, reused across steps without per-step allocation.
 class Scratch {
@@ -200,7 +295,7 @@ public:
 
     bool reserve(size_t bytes) noexcept {
         if (bytes <= capacity_) return true;
-        const size_t aligned = (bytes + kStateAlignment - 1) & ~(kStateAlignment - 1);
+        const size_t aligned = detail::align_up(bytes);
         void* fresh = ::operator new(aligned, std::align_val_t{kStateAlignment}, std::nothrow);
         if (!fresh) return false;
         release();
@@ -244,18 +339,144 @@ public:
         if (set.own() != file.set.own() || set.parents != file.set.parents)
             return refuse("the bone set does not match the parsed KST1 file");
         if (set.swings_only) return refuse("a strand set cannot also use legacy swing");
+        for (uint8_t sw : set.swings)
+            if (sw != 0) return refuse("a strand set cannot mark own bones as swinging");
         if (file.strands.empty() || file.strands.size() > kst::kMaxStrands)
             return refuse("the strand set has an invalid strand count");
         if (!valid_player_rest(rest)) return refuse("the player rest pose is invalid");
+
+        bool any_body = false;
+        for (const kst::Strand& st : file.strands)
+            if (st.uses_body()) any_body = true;
+
+        const uint32_t own_colliders = static_cast<uint32_t>(file.colliders.size());
+        if (any_body && own_colliders > kst::kMaxOwnCollidersWithBody)
+            return refuse("a strand set using body shapes cannot have more than 16 own colliders");
+        if (!any_body && own_colliders > kst::kMaxColliders)
+            return refuse("a strand set cannot have more than 32 colliders");
+
+        const uint32_t valid_own_mask =
+            own_colliders == 32 ? 0xffffffffu : (own_colliders == 0 ? 0u : ((uint32_t{1} << own_colliders) - 1u));
 
         try {
             auto style = std::shared_ptr<Style>(new Style());
             style->set_number_ = set.number;
             style->own_ = set.own();
-            style->strand_count_ = static_cast<uint32_t>(file.strands.size());
-            style->collider_count_ = static_cast<uint32_t>(file.colliders.size());
             style->female_ = female;
             style->rest_own_ = set.rest;
+
+            // Combined 102 + own parents and parent-local bind joints in game space.
+            const uint32_t total = kGameJoints + style->own_;
+            style->parents_.resize(total);
+            style->bind_.resize(total);
+            for (uint32_t i = 0; i < kGameJoints; ++i) {
+                style->parents_[i] = rest.parents[i] == 0xffffu ? int16_t{-1} : static_cast<int16_t>(rest.parents[i]);
+                style->bind_[i] = detail::to_solver_joint(rest.bind[i]);
+            }
+            for (uint32_t i = 0; i < style->own_; ++i) {
+                if (set.parents[i] >= kGameJoints + i)
+                    return refuse("an own bone parent does not precede it");
+                style->parents_[kGameJoints + i] = static_cast<int16_t>(set.parents[i]);
+                style->bind_[kGameJoints + i] = detail::to_solver_joint(set.rest[i]);
+            }
+
+            // Colliders: own colliders first, then Kiln's 14 body shapes (16 slots reserved in the 32-collider budget).
+            style->colliders_.reserve(own_colliders + (any_body ? kBodyShapeCount : 0));
+            for (const kst::Collider& col : file.colliders) {
+                sv1::Collider sc{};
+                sc.jointA = col.joint_a;
+                sc.jointB = col.joint_b;
+                sc.a = {col.a.x, col.a.y, col.a.z};
+                sc.b = {col.b.x, col.b.y, col.b.z};
+                sc.radius = col.radius;
+                style->colliders_.push_back(sc);
+            }
+            if (any_body) {
+                for (const BodyShapeSpec& shape : kBodyShapes) {
+                    sv1::Collider sc{};
+                    sc.jointA = shape.joint_a;
+                    sc.jointB = shape.joint_b;
+                    sc.a = {shape.a[0], shape.a[1], shape.a[2]};
+                    sc.b = {shape.b[0], shape.b[1], shape.b[2]};
+                    sc.radius = female ? shape.female_radius : shape.male_radius;
+                    style->colliders_.push_back(sc);
+                }
+            }
+
+            // Per strand: own collider mask + shifted "collides" body shapes in body_shapes + bit of its support.
+            // Unknown body shape numbers (>= 14) are ignored; an unknown body support becomes none (-1).
+            style->strands_.reserve(file.strands.size());
+            for (const kst::Strand& st : file.strands) {
+                if ((st.collider_mask & ~valid_own_mask) != 0)
+                    return refuse("a strand collider mask references a collider past collider_count");
+
+                uint32_t mask = st.collider_mask;
+                if (st.uses_body()) {
+                    for (uint32_t b = 0; b < kBodyShapeCount; ++b) {
+                        if (kBodyShapes[b].collides && st.uses_body_shape(static_cast<uint8_t>(b)))
+                            mask |= (uint32_t{1} << (own_colliders + b));
+                    }
+                }
+
+                int16_t support = -1;
+                if (st.support_kind == kst::kSupportNone) {
+                    if (st.support_index != 0) return refuse("a strand without support has a non-zero support index");
+                } else if (st.support_kind == kst::kSupportOwnCollider) {
+                    if (st.support_index >= own_colliders)
+                        return refuse("a strand support references a collider past collider_count");
+                    support = static_cast<int16_t>(st.support_index);
+                    mask |= (uint32_t{1} << static_cast<uint32_t>(support));
+                } else if (st.support_kind == kst::kSupportBodyShape) {
+                    if (!st.uses_body()) return refuse("a strand body support requires body_shapes != 0");
+                    if (st.support_index < kBodyShapeCount) {
+                        support = static_cast<int16_t>(own_colliders + st.support_index);
+                        mask |= (uint32_t{1} << static_cast<uint32_t>(support));
+                    } else {
+                        support = -1;  // unknown future body shape number -> treated as none
+                    }
+                } else {
+                    return refuse("a strand has an unknown support kind");
+                }
+
+                sv1::Strand out{};
+                out.rootJoint = st.root_joint;
+                out.tipJoint = st.tip_joint;
+                out.settings = detail::to_solver_settings(st.settings);
+                out.colliderMask = mask;
+                out.support = support;
+                out.outward = {st.outward.x, st.outward.y, st.outward.z};
+                style->strands_.push_back(out);
+            }
+
+            style->solver_set_.own = static_cast<int>(style->own_);
+            style->solver_set_.count = static_cast<int>(style->strands_.size());
+            style->solver_set_.colliderCount = static_cast<int>(style->colliders_.size());
+            style->solver_set_.parents = style->parents_.data();
+            style->solver_set_.bind = style->bind_.data();
+            style->solver_set_.strands = style->strands_.data();
+            style->solver_set_.colliders = style->colliders_.empty() ? nullptr : style->colliders_.data();
+            style->solver_set_.rest = nullptr;
+            style->solver_set_.version = sv1::MotionVersion;
+
+            const sv1::Check checked = sv1::check(style->solver_set_);
+            if (checked.verdict == sv1::Verdict::refused) return refuse(detail::solver_refusal_reason(checked));
+
+            const size_t state_sz = sv1::state_size(style->solver_set_);
+            const size_t solver_ws = sv1::workspace_size(style->solver_set_);
+            if (state_sz == 0 || solver_ws == 0) return refuse("the strand solver refused the set dimensions");
+
+            // Probe configure() once so any rest/shape/contact failure is reported here with a clear reason.
+            void* probe = ::operator new(state_sz, std::align_val_t{kStateAlignment}, std::nothrow);
+            if (!probe) return refuse("out of memory while verifying strand style");
+            const sv1::Check configured = sv1::configure(probe, state_sz, style->solver_set_);
+            ::operator delete(probe, std::align_val_t{kStateAlignment});
+            if (configured.verdict == sv1::Verdict::refused) return refuse(detail::solver_refusal_reason(configured));
+
+            style->state_bytes_ = state_sz;
+            style->solver_workspace_bytes_ = detail::align_up(solver_ws);
+            const size_t io_bytes =
+                (static_cast<size_t>(kGameJoints) + 2u * static_cast<size_t>(style->own_)) * sizeof(sv1::Joint);
+            style->workspace_bytes_ = detail::align_up(style->solver_workspace_bytes_ + io_bytes);
             return style;
         } catch (...) {
             return refuse("out of memory while preparing strand style");
@@ -269,24 +490,32 @@ public:
 
     uint32_t set_number() const noexcept { return set_number_; }
     uint32_t own_joints() const noexcept { return own_; }
-    uint32_t strand_count() const noexcept { return strand_count_; }
-    uint32_t collider_count() const noexcept { return collider_count_; }
+    uint32_t strand_count() const noexcept { return static_cast<uint32_t>(strands_.size()); }
+    uint32_t collider_count() const noexcept { return static_cast<uint32_t>(colliders_.size()); }
     bool female() const noexcept { return female_; }
     size_t state_bytes() const noexcept { return state_bytes_; }
     size_t workspace_bytes() const noexcept { return workspace_bytes_; }
     const kop::Joint* rest_own() const noexcept { return rest_own_.data(); }
 
 private:
+    friend class Motion;
     Style() = default;
+
+    const sv1::Set& solver_set() const noexcept { return solver_set_; }
+    size_t solver_workspace_bytes() const noexcept { return solver_workspace_bytes_; }
 
     uint32_t set_number_ = 0;
     uint32_t own_ = 0;
-    uint32_t strand_count_ = 0;
-    uint32_t collider_count_ = 0;
     bool female_ = false;
     size_t state_bytes_ = 0;
+    size_t solver_workspace_bytes_ = 0;
     size_t workspace_bytes_ = 0;
+    std::vector<int16_t> parents_;
+    std::vector<sv1::Joint> bind_;
+    std::vector<sv1::Strand> strands_;
+    std::vector<sv1::Collider> colliders_;
     std::vector<kop::Joint> rest_own_;
+    sv1::Set solver_set_{};
 };
 
 inline bool Scratch::reserve(const Style& style) noexcept { return reserve(style.workspace_bytes()); }
@@ -298,27 +527,40 @@ public:
     Motion() noexcept = default;
 
     explicit Motion(std::shared_ptr<const Style> style) noexcept {
-        if (!style || style->own_joints() == 0) return;
+        if (!style || style->own_joints() == 0 || style->state_bytes() == 0) return;
+        void* mem = ::operator new(style->state_bytes(), std::align_val_t{kStateAlignment}, std::nothrow);
+        if (!mem) return;
+        const sv1::Check c = sv1::configure(mem, style->state_bytes(), style->solver_set());
+        if (c.verdict == sv1::Verdict::refused) {
+            ::operator delete(mem, std::align_val_t{kStateAlignment});
+            return;
+        }
         try {
             last_.assign(style->rest_own(), style->rest_own() + style->own_joints());
         } catch (...) {
+            ::operator delete(mem, std::align_val_t{kStateAlignment});
             return;
         }
+        state_ = mem;
         style_ = std::move(style);
         valid_ = true;
+        has_last_ = false;
     }
 
-    ~Motion() noexcept = default;
+    ~Motion() noexcept { release(); }
     Motion(const Motion&) = delete;
     Motion& operator=(const Motion&) = delete;
     Motion(Motion&& other) noexcept
         : style_(std::move(other.style_)),
+          state_(std::exchange(other.state_, nullptr)),
           last_(std::move(other.last_)),
           valid_(std::exchange(other.valid_, false)),
           has_last_(std::exchange(other.has_last_, false)) {}
     Motion& operator=(Motion&& other) noexcept {
         if (this != &other) {
+            release();
             style_ = std::move(other.style_);
+            state_ = std::exchange(other.state_, nullptr);
             last_ = std::move(other.last_);
             valid_ = std::exchange(other.valid_, false);
             has_last_ = std::exchange(other.has_last_, false);
@@ -334,26 +576,114 @@ public:
     bool has_last() const noexcept { return has_last_; }
 
     // Steps the strand solver without allocating or throwing.
-    // On refusal returns false and leaves `own_out` holding `frame.pose`'s own joints (or the style's rest when
-    // `frame.pose` or `frame.count` cannot be read safely).
-    bool step(const Frame& frame, kop::Joint* own_out, Scratch&) noexcept {
-        if (!own_out || !valid_ || !style_) return false;
+    // On refusal returns false and leaves `own_out` holding `frame.pose`'s own joints (when readable and finite,
+    // else the style's configured rest pose).
+    bool step(const Frame& frame, kop::Joint* own_out, Scratch& scratch) noexcept {
+        if (!own_out || !valid_ || !style_ || !state_) return false;
         const uint32_t own = style_->own_joints();
+        const size_t own_bytes = static_cast<size_t>(own) * sizeof(kop::Joint);
         const bool readable = frame.pose != nullptr && frame.count == kGameJoints + own;
-        auto write_rest = [&]() noexcept {
-            if (readable)
-                std::memcpy(own_out, frame.pose + kGameJoints, static_cast<size_t>(own) * sizeof(kop::Joint));
-            else
-                std::memcpy(own_out, style_->rest_own(), static_cast<size_t>(own) * sizeof(kop::Joint));
+
+        auto write_fallback = [&]() noexcept {
+            if (readable) {
+                const kop::Joint* src = frame.pose + kGameJoints;
+                bool all_valid = true;
+                for (uint32_t i = 0; i < own; ++i) {
+                    if (!detail::valid_joint(src[i])) {
+                        all_valid = false;
+                        break;
+                    }
+                }
+                if (all_valid) {
+                    std::memmove(own_out, src, own_bytes);
+                    return;
+                }
+            }
+            std::memcpy(own_out, style_->rest_own(), own_bytes);
         };
+
         if (!readable || frame.female != style_->female()) {
-            write_rest();
+            write_fallback();
             return false;
         }
+        if (!scratch.data() || scratch.capacity() < style_->workspace_bytes() ||
+            (reinterpret_cast<uintptr_t>(scratch.data()) % kStateAlignment) != 0) {
+            write_fallback();
+            return false;
+        }
+
+        // Inspect raw IEEE-754 bits before any FP comparison (handles NaN, Inf, negative and signed zero).
+        uint64_t sec_bits = 0;
+        std::memcpy(&sec_bits, &frame.seconds, sizeof sec_bits);
+        const uint64_t sec_mag = sec_bits & 0x7fffffffffffffffULL;
+        const bool sec_neg = (sec_bits >> 63) != 0;
+        if (sec_mag >= 0x7ff0000000000000ULL || (sec_neg && sec_mag != 0)) {
+            start_from_rest();
+            write_fallback();
+            return false;
+        }
+
         if (frame.jumped) start_from_rest();
-        // Stand-in rest-shape path: replaced by the kiln::strands::v1 solver in the next commit.
-        write_rest();
-        std::memcpy(last_.data(), own_out, static_cast<size_t>(own) * sizeof(kop::Joint));
+
+        if (sec_mag == 0) {
+            if (has_last_) {
+                std::memcpy(own_out, last_.data(), own_bytes);
+            } else {
+                write_fallback();
+                std::memcpy(last_.data(), own_out, own_bytes);
+            }
+            return true;
+        }
+
+        // Lay out transient solver-joint I/O arrays after the solver workspace inside Scratch (zero stack pressure).
+        unsigned char* ws_base = static_cast<unsigned char*>(scratch.data());
+        unsigned char* io_base = ws_base + style_->solver_workspace_bytes();
+        auto* game_buf = ::new (static_cast<void*>(io_base)) sv1::Joint[kGameJoints];
+        for (uint32_t i = 0; i < kGameJoints; ++i) game_buf[i] = detail::to_solver_joint(frame.pose[i]);
+
+        const kop::Joint* own_in = frame.pose + kGameJoints;
+        const kop::Joint* base_rest = style_->rest_own();
+        bool custom_rest = false;
+        for (uint32_t i = 0; i < own; ++i) {
+            if (std::memcmp(&own_in[i], &base_rest[i], sizeof(kop::Joint)) != 0) {
+                custom_rest = true;
+                break;
+            }
+        }
+        sv1::Joint* rest_buf = nullptr;
+        if (custom_rest) {
+            rest_buf = ::new (static_cast<void*>(io_base + static_cast<size_t>(kGameJoints) * sizeof(sv1::Joint)))
+                sv1::Joint[own];
+            for (uint32_t i = 0; i < own; ++i) rest_buf[i] = detail::to_solver_joint(own_in[i]);
+        }
+        auto* out_buf =
+            ::new (static_cast<void*>(io_base + static_cast<size_t>(kGameJoints + own) * sizeof(sv1::Joint)))
+                sv1::Joint[own];
+
+        sv1::Input in{};
+        in.seconds = frame.seconds;
+        in.game = game_buf;
+        in.rest = custom_rest ? rest_buf : nullptr;
+        in.world.place[0] = frame.world.at[0];
+        in.world.place[1] = frame.world.at[1];
+        in.world.place[2] = frame.world.at[2];
+        for (int i = 0; i < 4; ++i) in.world.turn[i] = frame.world.turn[i];
+        for (int i = 0; i < 3; ++i) in.world.size[i] = frame.world.size[i];
+        in.wind = {frame.wind[0], frame.wind[1], frame.wind[2]};
+        in.thickness = frame.thickness;
+
+        if (!sv1::step(state_, in, out_buf, ws_base)) {
+            std::memcpy(last_.data(), style_->rest_own(), own_bytes);
+            has_last_ = false;
+            write_fallback();
+            return false;
+        }
+
+        for (uint32_t i = 0; i < own; ++i) {
+            const kop::Joint j = detail::from_solver_joint(out_buf[i]);
+            last_[i] = j;
+            own_out[i] = j;
+        }
         has_last_ = true;
         return true;
     }
@@ -365,13 +695,22 @@ public:
     }
 
     void start_from_rest() noexcept {
-        if (!valid_ || !style_) return;
+        if (!valid_ || !style_ || !state_) return;
+        sv1::start_from_rest(state_);
         std::memcpy(last_.data(), style_->rest_own(), static_cast<size_t>(style_->own_joints()) * sizeof(kop::Joint));
         has_last_ = false;
     }
 
 private:
+    void release() noexcept {
+        if (state_) ::operator delete(state_, std::align_val_t{kStateAlignment});
+        state_ = nullptr;
+        valid_ = false;
+        has_last_ = false;
+    }
+
     std::shared_ptr<const Style> style_;
+    void* state_ = nullptr;
     std::vector<kop::Joint> last_;
     bool valid_ = false;
     bool has_last_ = false;
@@ -447,7 +786,7 @@ public:
             const Candidate& c = candidates[i];
             Track& tr = tracks_[c.id];
             tr.last_seen = run_id;
-            if (std::isfinite(c.seconds) && c.seconds >= 0.0)
+            if (sv1::detail::finite(c.seconds) && c.seconds >= 0.0)
                 tr.pending_seconds += c.seconds;
             else
                 tr.pending_seconds = c.seconds;
