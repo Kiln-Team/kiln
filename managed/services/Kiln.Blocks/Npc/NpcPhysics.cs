@@ -92,7 +92,7 @@ public sealed record ModelChainBlock
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? GravityScale { get; init; }
-    /// <summary>How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint. Null: no limit. Since
+    /// <summary>How far two adjacent links may bend away from straight, in degrees from 0 to 180, the same at every bend. Null: no limit. Since
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? AngleLimit { get; init; }
@@ -312,7 +312,7 @@ internal static class NpcPhysics
         if (c.AngleLimit is not null && c.AngleLimits is not null)
             throw new BlockError(ctx.Block, $"{at}.angleLimits", "angleLimit and angleLimits cannot both be set on one chain: keep one");
         Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
-        Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a joint may bend away from its rest");
+        Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a bend may deviate from straight");
         Held(ctx, c.Inertia, MaxInertia, $"{at}.inertia", "how much of the body's own motion the joints take over");
         if (c.Wind is { } wind)
         {

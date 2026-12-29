@@ -491,6 +491,8 @@ class Chains(Game, unittest.TestCase):
         # angleLimits: [0, 90, 180] -> 65535, 32768, then 0 for the rest; single entry repeats; 7 entries fill all 7
         self.assertEqual(list(cfg(angleLimits=[0, 90, 180])["angleLimitCos"]), [65535, 32768, 0, 0, 0, 0, 0])
         self.assertEqual(list(cfg(angleLimits=[90])["angleLimitCos"]), [32768] * 7)
+        # Both spellings hold the same bend from straight even when the chain keeps its bind curve.
+        self.assertEqual(cfg(angleLimit=90, restCurvatureScale=1), cfg(angleLimits=[90], restCurvatureScale=1))
         self.assertEqual(list(cfg(angleLimits=[0, 45, 90, 120, 150, 170, 180])["angleLimitCos"]),
                          [CH._angle_cos(a) for a in (0, 45, 90, 120, 150, 170, 180)])
         # inertiaVertical overrides vertical alone, also without inertia (sideways stays 0.2 = 6554)

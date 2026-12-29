@@ -1399,7 +1399,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
+| `angleLimit` | number |  | Degrees two adjacent links may bend away from straight, the same at every bend. Use either angleLimit or angleLimits. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
 | `angleLimits` | array of number |  | Degrees each bend may turn away from straight, 1 to 7 values from the first bend (between the first two links) onward; the last stands for those after it (a seventh value changes nothing). Cannot be set together with angleLimit. Not given: angleLimit if set, else no limit. Since 0.2.0-dev.33.43 (mod API 0.2.83). min items 1 max items 7 |
 | `angularInertia` | number |  | How much of the body's turning the joints take over. The game's own chains use [0, 0.5]; higher values warn. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `0.2`. min 0 max 1 |
 | `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |

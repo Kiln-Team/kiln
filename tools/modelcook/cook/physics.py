@@ -492,7 +492,7 @@ def parse_chain(v, where):
                  gravity_scale=None if v.get("gravityScale") is None else _held(v["gravityScale"], _at(where, "gravityScale"), MAX_GRAVITY_SCALE,
                                                                                 "the game keeps it as a byte of hundredths"),
                  angle_limit=None if v.get("angleLimit") is None else _held(v["angleLimit"], _at(where, "angleLimit"), 180.0,
-                                                                            "degrees a joint may bend away from its rest"),
+                                                                            "degrees a bend may deviate from straight"),
                  reach=None if v.get("reach") is None else _reach(v["reach"], _at(where, "reach")),
                  inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
                                                                      "how much of the body's own motion the joints take over"),

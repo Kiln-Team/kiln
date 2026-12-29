@@ -571,7 +571,7 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients (float32); values outside warn |
 | `particleRadius` | 0, [0, 1] m | stored in u16 millimetres (up to 65.535 m); values above 1 m warn |
 | `gravityScale` (chain, since 0.2.0-dev.33.34) | 1, [0, 2.55] | how much of gravity pulls on the chain; 0 floats |
-| `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | the degrees each link may bend away from its rest (cannot be used together with `angleLimits`) |
+| `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | how far two neighbouring links may bend away from straight, in degrees. Use this for the same limit at every bend or `angleLimits` for different limits. Choose one |
 | `reach` (chain, since 0.2.0-dev.33.34) | 1, 2, 3, 3… m | how far each joint may get from where the pose has it: one number, or up to 7 from the root on, the last standing for the joints after it |
 | `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over (both sideways and up-and-down unless `inertiaVertical` is also set) |
 | `wind` (chain, since 0.2.0-dev.33.42) | 0, [0, 10] | how much the game's breeze moves the chain: 0 not at all, 1 a little, for long hair ([Wind on a chain](#wind-on-a-chain)); values above 10 warn |
