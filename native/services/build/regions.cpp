@@ -515,6 +515,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     transient_world_closed();
     block_world_closed();
     fog_jobs_world_closed();
+    water_reset_world_closed();
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }
@@ -1329,6 +1330,21 @@ std::vector<KeptChunk> regions_kept_chunks() {
         out.push_back(k);
     }
     return out;
+}
+
+// Snapshot kept 16 m chunks in an X/Z slice for the water simulation's SceneChunk reset and static-water reload
+// (water_reset.cpp). Takes g_mu only for the copy and never holds it across a game call.
+void regions_kept_chunks_in_xz(int32_t min_kx, int32_t max_kx, int32_t min_kz, int32_t max_kz,
+                               std::vector<std::array<int32_t, 3>>& out) {
+    out.clear();
+    if (!F.persist || min_kx > max_kx || min_kz > max_kz) return;
+    std::lock_guard lock(g_mu);
+    load_locked();
+    if (g_chunks.empty()) return;
+    auto it = g_chunks.lower_bound({min_kx, INT32_MIN, INT32_MIN});
+    for (; it != g_chunks.end() && (*it)[0] <= max_kx; ++it) {
+        if ((*it)[2] >= min_kz && (*it)[2] <= max_kz) out.push_back(*it);
+    }
 }
 
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes) {

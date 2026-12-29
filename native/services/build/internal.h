@@ -170,6 +170,10 @@ bool water_store_debug(const std::string& cmd, std::istringstream& in);
 // ---- sleeping water the game would never wake again (water_wake.cpp, docs/re/world.md "Waking a sleeping chunk") ----
 void water_wake_install() noexcept;  // kiln_plugin_main: hook WaterMaintenance
 void water_wake_debug();             // the lab debug channel's waterstore (tick thread)
+// ---- kept water across the game's 30-minute SceneChunk reset (water_reset.cpp, docs/re/world.md) ----
+void water_reset_install() noexcept;       // kiln_plugin_main: hook WaterSceneReset + WaterReloadChunk
+void water_reset_world_closed() noexcept;  // world stop: clear per-world drop-warning latch
+void water_reset_debug();                  // the lab debug channel's waterstore (tick thread)
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);
@@ -182,6 +186,9 @@ size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chu
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
 std::vector<KeptChunk> regions_kept_chunks();  // since 0.2.0-dev.33.2: a copy of the kept chunks, ascending (x, y, z)
+// Snapshot kept 16 m chunks with kx in [min_kx, max_kx] and kz in [min_kz, max_kz]; releases g_mu before returning.
+void regions_kept_chunks_in_xz(int32_t min_kx, int32_t max_kx, int32_t min_kz, int32_t max_kz,
+                               std::vector<std::array<int32_t, 3>>& out);
 std::string regions_world();        // the running world's GUID text from kiln.saves ("" while unknown); any thread
 bool regions_saves_written(uint64_t* written);  // kiln.saves' count of world files written this session
 

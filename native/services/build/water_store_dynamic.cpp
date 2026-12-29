@@ -685,6 +685,7 @@ void debug_store() {
         say_wakes("water chunks", water_wake::read_counts(sim, g_wake, &seh_copy));
     }
     water_wake_debug();
+    water_reset_debug();
 }
 
 // Ballast: blocks taken from the water heap through its own vtable (AllowNull, so a full heap answers null instead of

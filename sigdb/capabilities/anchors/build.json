@@ -345,6 +345,9 @@
       "gf::Subscription save_sub",
       "gf::build::waterSaveRecord::before"
     ],
+    "native/services/build/regions.cpp#regions_kept_chunks_in_xz": [
+      "void regions_kept_chunks_in_xz"
+    ],
     "native/services/build/regions.cpp#sites_notice": [
       "SitesNotice sites_notice"
     ],
@@ -425,6 +428,21 @@
     "native/services/build/voxel_tasks.cpp#Grid::grid_for_session": [
       "// The gate's view: the",
       "EcsGateScope scope(*"
+    ],
+    "native/services/build/water_reset.cpp#on_reload_chunk_before": [
+      "void on_reload_chunk_before"
+    ],
+    "native/services/build/water_reset.cpp#on_scene_reset_before": [
+      "void on_scene_reset_before"
+    ],
+    "native/services/build/water_reset.cpp#water_reset_install": [
+      "void water_reset_install"
+    ],
+    "native/services/build/water_reset.h#kInsetMetres": [
+      "inline constexpr float kInsetMetres"
+    ],
+    "native/services/build/water_reset.h#kMaxCellY": [
+      "inline constexpr int32_t kMaxCellY"
     ],
     "native/services/build/water_store_dynamic.cpp#display_install": [
       "void display_install",
