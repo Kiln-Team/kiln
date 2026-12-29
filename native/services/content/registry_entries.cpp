@@ -481,27 +481,16 @@ void refuse_restart_values(RegistryLive& in) {
         if (front_end_definition(d) || registry_entry_backend(ref.registry) != EntryBackend::Content) continue;
         const auto* spec = in.schema->registry(ref.registry);
         if (!spec) continue;
-        auto refuse = [&](const std::string& mod, const std::string& source, registry::Stage stage, uint32_t n, const std::string& field) {
-            in.result.refused.push_back({mod, source, stage, n,
-                                         ref.registry + "[" + ref.id + "]." + field + ": the game's start writes this field, and only for the game's own entries; "
-                                         "the new entry keeps the value of " + d.like + ". This value was not applied",
-                                         "", ref.registry, ref.id, field});
-        };
-        auto restart = [&](const std::string& field) {
-            const auto* f = spec->field(field);
-            return f && !f->read_only && !takes_first_value(*f);
-        };
-        for (const auto& mod : in.mods)
-            for (const auto& batch : mod.batches)
-                for (const auto& e : batch.edits)
-                    if (e.entry == registry::EntryOp::Add && e.registry == ref.registry && e.add_id == ref.id)
-                        for (const auto& [field, value] : e.add_fields)
-                            if (restart(field)) refuse(mod.id, batch.source, batch.stage, e.n, field);
         for (auto it = in.result.fields.lower_bound({ref.registry, ref.id, ""});
              it != in.result.fields.end() && it->first.registry == ref.registry && it->first.id == ref.id;) {
-            if (!restart(it->first.field)) { ++it; continue; }
+            const auto* f = spec->field(it->first.field);
+            if (!f || f->read_only || takes_first_value(*f)) { ++it; continue; }
             for (const auto& row : it->second.chain)
-                if (!row.mod.empty()) refuse(row.mod, row.source, row.stage, row.n, it->first.field);
+                if (!row.mod.empty())
+                    in.result.refused.push_back({row.mod, row.source, row.stage, row.n,
+                                                 ref.registry + "[" + ref.id + "]." + it->first.field + ": the game's start writes this field, and only for the "
+                                                 "game's own entries; the new entry keeps the value of " + d.like + ". This value was not applied",
+                                                 "", ref.registry, ref.id, it->first.field});
             in.boot_fields.erase(it->first);
             it = in.result.fields.erase(it);
         }
