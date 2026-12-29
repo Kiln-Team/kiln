@@ -125,6 +125,7 @@ ReloadModelResult run_game_reload_chunk(uint32_t wx, uint32_t wz, const Span& wo
 struct WorldHarness {
     Layout layout{0x40, 0x78, 0x84, 0x8c, 0x1330, 0x1338, 255, 32};
     bool feature_on = true;
+    const void* reset_sim = nullptr;
     bool drop_warned = false;
     int drop_warnings = 0;
     int32_t origin[3]{0, 0, 0};
@@ -138,6 +139,7 @@ struct WorldHarness {
     }
 
     void close_world() {
+        reset_sim = nullptr;
         kept_chunks.clear();
         sim_base_boxes.clear();
         sync_live_span();
@@ -172,6 +174,7 @@ struct WorldHarness {
                     ++drop_warnings;
                 }
                 if (st.kiln_boxes_added > 0 && !combined.empty()) {
+                    reset_sim = this;
                     span.data = combined.data();
                     span.count = static_cast<uint64_t>(combined.size());
                 }
@@ -187,7 +190,7 @@ struct WorldHarness {
         std::vector<AABB32> temp;
         Stats st{};
         bool swapped = false;
-        if (feature_on && layout.valid()) {
+        if (feature_on && layout.valid() && reset_sim == this) {
             const ChunkRangeXZ range = water_chunk_range_xz(wx, wz, origin);
             const auto kept = snapshot_xz(range);
             if (!kept.empty()) {
@@ -463,6 +466,7 @@ void test_five_thousand_and_caps() {
         h.kept_chunks.insert({0, 100, 0});
         h.kept_chunks.insert({0, 101, 0});
 
+        (void)h.scene_reset(0, 0);
         Stats rlst{};
         const ReloadModelResult rl = h.reload_chunk(0, 0, false, &rlst);
         check(!rl.overflowed, "WaterReloadChunk NEVER overflows its 32-box cap");
@@ -521,12 +525,16 @@ void test_world_change_and_unload() {
     WorldHarness h;
     // World A keeps chunk (2, 1, 2) and triggers a reload drop warning.
     for (int32_t i = 0; i < 34; ++i) h.kept_chunks.insert({2, i * 2, 2});
+    check(h.reload_chunk(4, 4).overwrote_whole_chunk && h.drop_warnings == 0,
+          "initial static load does not consult saved keeps");
+    (void)h.scene_reset(0, 0);
     (void)h.reload_chunk(4, 4);
     check(h.drop_warnings == 1, "World A logs its drop warning");
 
     // Unload World A -> load World B with a completely different kept chunk (10, 1, 10).
     h.close_world();
     h.kept_chunks.insert({10, 1, 10});
+    check(h.reload_chunk(20, 20).overwrote_whole_chunk, "reused simulation address stays vanilla during load");
 
     const ResetModelResult rr_b = h.scene_reset(0, 0);
     check(rr_b.kept_boxes.count({4, 4}) == 0, "World A's kept chunks do not survive into World B");

@@ -39,6 +39,9 @@ namespace gf = kiln::gate::functions;
 water_reset::Layout g_layout{};
 std::atomic<bool> g_on{false};
 std::atomic<bool> g_drop_warned{false};
+// Initial loading also calls WaterReloadChunk. Only a simulation that received kept boxes at a live reset
+// can have preserved water awaiting reload. Reload can span many steps and move between workers.
+std::atomic<void*> g_reset_sim{nullptr};
 std::atomic<uint64_t> g_resets_helped{0};
 std::atomic<uint64_t> g_reloads_helped{0};
 std::atomic<uint64_t> g_boxes_passed{0};
@@ -116,6 +119,7 @@ void on_scene_reset_before(gf::build::waterSceneReset::BeforeEvent& ev) noexcept
         t_reset_span.data = t_reset_boxes.data();
         t_reset_span.count = static_cast<uint64_t>(t_reset_boxes.size());
         ev.boxes = &t_reset_span;
+        g_reset_sim.store(ev.simulation, std::memory_order_release);
         g_resets_helped.fetch_add(1, std::memory_order_relaxed);
         g_boxes_passed.fetch_add(st.kiln_boxes_added, std::memory_order_relaxed);
     } catch (...) {
@@ -125,6 +129,7 @@ void on_scene_reset_before(gf::build::waterSceneReset::BeforeEvent& ev) noexcept
 
 void on_reload_chunk_before(gf::build::waterReloadChunk::BeforeEvent& ev) noexcept {
     if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.simulation || t_reload_swap.active) return;
+    if (g_reset_sim.load(std::memory_order_acquire) != ev.simulation) return;
     try {
         const auto* sim = static_cast<const uint8_t*>(ev.simulation);
         uintptr_t world = 0;
@@ -240,6 +245,7 @@ void water_reset_install() noexcept {
 }
 
 void water_reset_world_closed() noexcept {
+    g_reset_sim.store(nullptr, std::memory_order_release);
     g_drop_warned.store(false, std::memory_order_relaxed);
 }
 
