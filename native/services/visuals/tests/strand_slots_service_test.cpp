@@ -7,6 +7,7 @@
 #undef NDEBUG
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -87,10 +89,15 @@ void parts_fault(const char*) {}
 }  // namespace kpp
 
 static int g_thickness_published = 0;
+static const void* g_thickness_file = nullptr;
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void> file, uint64_t) {
+    g_thickness_file = file.get();
     ++g_thickness_published;
+}
+void withdraw_pose_thickness(uint32_t, const void* file) {
+    if (g_thickness_file == file) g_thickness_file = nullptr;
 }
 }  // namespace kbl
 
@@ -319,7 +326,10 @@ uint32_t fn_pose_create(void*, const kop::Uuid*, const kop::Uuid*) { return g_en
 void fn_pose_submit(void*, uint32_t pose, const Span* s) {
     if (s && s->data) g_env->poses.submit(pose, static_cast<const kop::Joint*>(s->data), static_cast<uint32_t>(s->count));
 }
-void fn_pose_release(void*, uint32_t pose) { g_env->poses.release(pose); }
+void fn_pose_release(void*, uint32_t pose) {
+    CHECK(!g_thickness_file);  // the next allocation can immediately reuse this locals address
+    g_env->poses.release(pose);
+}
 void* fn_graph_instance(void*, uint32_t h) { return h ? reinterpret_cast<void*>(0x40000) : nullptr; }
 Span* fn_graph_joints(Span* out, void*) {
     if (g_fail_graph) throw 1;
@@ -355,9 +365,11 @@ void fn_inst_blends(void*, uint32_t h, const void* sp) {
     const auto* s = static_cast<const Span*>(sp);
     if (FakeInst* in = g_env->live_inst(h)) in->blend_count = static_cast<uint32_t>(s->count);
 }
+static uint32_t g_refuse_show = 0, g_refuse_hide = 0;
 void fn_inst_visible(void*, const Span* handles, uint32_t views, bool visible) {
     const auto* p = static_cast<const uint32_t*>(handles->data);
     for (uint64_t i = 0; i < handles->count; ++i) {
+        if (p[i] == (visible ? g_refuse_show : g_refuse_hide)) continue;
         if (FakeInst* in = g_env->live_inst(p[i])) {
             const uint32_t cur = in->views();
             in->set_views(visible ? (cur | views) : (cur & ~views));
@@ -917,12 +929,19 @@ int main(int argc, char** argv) {
     CHECK(env.poses.creates == 2);                  // base pose + 1 strand pose!
 
     // EquipmentWorker rewrites original views on every visit before Stage 2 runs.
+    const uint32_t comp_h = (1u << 24) | 2u;
+    if (mode == "show") g_refuse_show = comp_h;
+    if (mode == "hide") g_refuse_hide = eq.handles[1];
     env.live_inst(eq.handles[1])->set_views(kAllViews);
     run_stage(10, 2, sd);
     CHECK(env.poses.submits == submits_before_s1 + 1);          // Stage 2 submitted once!
+    if (mode == "hide" || mode == "show") {
+        CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
+        CHECK(!env.live_inst(comp_h) || !env.live_inst(comp_h)->views());
+        return g_fails != 0;
+    }
     CHECK(env.live_inst(eq.handles[1])->views() == 0);          // original hidden in same visit!
     CHECK(env.creates == 2);                                    // original + companion!
-    const uint32_t comp_h = (1u << 24) | 2u;
     CHECK(env.live_inst(comp_h) != nullptr);
     CHECK(env.live_inst(comp_h)->views() == kAllViews);         // companion visible!
     CHECK(env.live_inst(comp_h)->color[0] == 0x112233u);        // colors copied!
@@ -934,6 +953,24 @@ int main(int argc, char** argv) {
     CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
     CHECK(std::fabs(drawn.position[0] - 10.0) < 1.0 && std::fabs(drawn.position[2] - 5.0) < 1.0);
 
+    if (mode == "unload") {
+        // Drawn can run on a mod thread while the client is shutting down.
+        std::atomic<bool> started{false}, stop{false};
+        std::thread reader([&] {
+            KilnOwnBonesDrawn read{};
+            read.size = sizeof read;
+            do {
+                (void)g_own_bones->drawn(kEntity, parsed.set.number, 102, &read);
+                started.store(true, std::memory_order_relaxed);
+            } while (!stop.load(std::memory_order_relaxed));
+        });
+        while (!started.load(std::memory_order_relaxed)) std::this_thread::yield();
+        kss::strands_unload();
+        stop.store(true, std::memory_order_relaxed);
+        reader.join();
+        CHECK(!env.live_inst(comp_h) && env.live_inst(eq.handles[1])->views() == kAllViews);
+        return g_fails != 0;
+    }
     if (mode == "renderer") {
         // Same session, renderer replaced while both programs are silent.
         void* gone = nullptr;

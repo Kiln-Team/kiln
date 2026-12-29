@@ -212,7 +212,9 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_slots_service_test.cpp" "$here/../strand_slots.cpp" "$here/../own_pose.cpp" \
     "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
-"$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones"
+for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload; do
+    "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
+done
 
 # Preview figure strand slots (strand_figure_core.h + strand_figure.cpp): inventory, tinting, barber and creator figures
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \

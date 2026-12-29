@@ -1567,6 +1567,19 @@ void test_placed_parts_with_strands() {
     CHECK(rt.companion_handle(25, {kss::SlotKind::PlacedPart, 900}) == 0);
     CHECK(scene.live_inst(ch.placed[0].handle)->views == kss::kAllViews);
     CHECK(rt.stats().live_poses == 0 && rt.stats().retiring_poses == 0);
+    CHECK(rt.stats().cached_styles == 0);
+
+    // If a transform read failed, the adapter supplied only an entity id. The normal
+    // worker never restores this still-live placed part with cached visibility.
+    tick_frame(scene, mgr, game, rt, snap, chars, 10);
+    tick_frame(scene, mgr, game, rt, snap, chars, 11);
+    CHECK(scene.live_inst(ch.placed[0].handle)->views == 0);
+    kss::EntityInput failed_row{};
+    failed_row.entity = ch.entity;
+    rt.finish_slice(game, snap.get(), scene.session, reinterpret_cast<uintptr_t>(&scene), &mgr, 12, 16'666'667,
+                    true, 0, nullptr, {failed_row});
+    CHECK(scene.live_inst(ch.placed[0].handle)->views == kss::kAllViews);
+    CHECK(rt.stats().live_companions == 0);
 }
 
 // =========================================================================
@@ -1606,6 +1619,7 @@ void test_reload_despawn_world_change_and_pre_recovery() {
                    [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 3);
     CHECK(scene.live_pose(old_pose) == nullptr);  // released AFTER companions detached!
+    CHECK(rt.stats().cached_styles == 1);
     CHECK(scene.release_with_links_errors == 0);
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 4);
     CHECK(rt.slot_state(30, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
@@ -1800,6 +1814,30 @@ void test_many_slices_and_skipped_teleport() {
         }
     }
     CHECK(rt.stats().solver_skips_distant == people.size());
+
+    // The entire equipment program missed two frames. Compare stepDelta on the resumed
+    // frame with the steady time between the two submissions.
+    const auto after_gap = [&](bool delta_available) {
+        FakeModelManager models;
+        FakeScene world;
+        FakeGame clock;
+        clock.scene = &world;
+        clock.models = &models;
+        kss::Runtime runtime;
+        FakeCharacter actor(42, clock.rest);
+        actor.wanted_models[1] = src;
+        std::vector<FakeCharacter*> one{&actor};
+        for (uint64_t step : {1, 2, 3, 6}) {
+            if (step == 6) clock.now_ns += 2 * 16'666'667;
+            actor.transform = make_transform(10 + step * 0.025, 2, 1);
+            tick_frame(world, models, clock, runtime, snap, one, step, 16'666'667, delta_available);
+        }
+        std::array<kop::Joint, 106> out{};
+        CHECK(world.read_pose_locals(runtime.pose_handle(42, 70), out.data(), out.size()));
+        return out;
+    };
+    const auto delta = after_gap(true), elapsed = after_gap(false);
+    CHECK(std::memcmp(delta.data(), elapsed.data(), sizeof delta) == 0);
 
     // Two identical histories. Only the first character teleports while hidden or skipped.
     // On the next solve, compare with an explicit teleport in that frame on the second.

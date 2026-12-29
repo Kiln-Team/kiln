@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "../owner_retire.h"
 #include "bone_run.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose_core.h"
@@ -413,29 +414,25 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         if (!bad_file(f) && Set::parse(f.bytes, f.size, *set, &why)) {
             if (set->number == f.number) {
                 set->name = name_of(f);
-                const size_t table_end = kSetHeaderBytes + static_cast<size_t>(set->own()) * kSetBoneBytes;
-                if (f.size >= table_end + kst::kExtHeaderBytes) {
+                // Older providers may leave name offsets unused. A joint named "KST1" is
+                // ordinary text. Only inspect the tag immediately after the last packed name.
+                size_t tail = kSetHeaderBytes + static_cast<size_t>(set->own()) * kSetBoneBytes;
+                for (uint32_t j = 0; j < set->own() && tail < f.size; ++j) {
+                    const auto* nul = static_cast<const uint8_t*>(std::memchr(f.bytes + tail, 0, f.size - tail));
+                    tail = nul ? static_cast<size_t>(nul - f.bytes) + 1 : f.size;
+                }
+                if (tail + 3 <= f.size && std::memcmp(f.bytes + tail, "KST", 3) == 0) {
+                    set->has_strands = true;
+                    strand_nums.push_back(set->number);
                     auto sf = std::make_shared<kst::File>();
                     const char* strand_why = nullptr;
-                    if (kst::parse(f.bytes, f.size, *sf, &strand_why)) {
-                        if (sf->has_strands) {
-                            set->has_strands = true;
-                            sf->set.has_strands = true;
-                            sf->set.name = set->name;
-                            strand_nums.push_back(set->number);
-                            strand_files.push_back(std::move(sf));
-                        }
+                    if (kst::parse(f.bytes, f.size, *sf, &strand_why) && sf->has_strands) {
+                        sf->set.has_strands = true;
+                        sf->set.name = set->name;
+                        strand_files.push_back(std::move(sf));
                     } else {
-                        const std::string_view tail(reinterpret_cast<const char*>(f.bytes + table_end), f.size - table_end);
-                        const bool has_kst_hint = tail.find("KST1") != std::string_view::npos ||
-                                                  (strand_why && (std::strstr(strand_why, "KST1") != nullptr ||
-                                                                  std::strstr(strand_why, "strand") != nullptr));
-                        if (has_kst_hint) {
-                            logf(KILN_LOG_WARN, "own bones: ignoring strand data in bone set %.200s: %s (showing rest model)",
-                                 set->name.c_str(), strand_why ? strand_why : "invalid extension");
-                            set->has_strands = true;
-                            strand_nums.push_back(set->number);
-                        }
+                        logf(KILN_LOG_WARN, "own bones: ignoring strand data in %.200s.kbones: %s (showing rest model)",
+                             set->name.c_str(), strand_why ? strand_why : "invalid extension");
                     }
                 }
                 sets.push_back(std::move(set));
@@ -446,14 +443,17 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         logf(KILN_LOG_WARN, "own bones: the bone set %.200s is refused: %s", name_of(f).c_str(), why);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.set_sets(owner, std::move(sets));
     {
         std::lock_guard slock(g_strand_sets_mu);
+        // Retirement marks the owner before taking this same lock. Admit the pose set,
+        // placed-part classification and routes as one operation with respect to retirement.
+        if (!strand_nums.empty() && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+        g_table.set_sets(owner, std::move(sets));
         if (strand_nums.empty()) g_strand_sets.erase(owner);
         else g_strand_sets[owner] = std::move(strand_nums);
         g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
+        if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     }
-    if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     return KILN_OK;
 }
 
@@ -584,13 +584,7 @@ KilnResult KILN_CALL drawn(KilnEntity entity, uint32_t set, uint32_t joint, Kiln
 
 KilnResult KILN_CALL clear_owner(KilnOwner owner) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    g_table.retire(owner);
-    {
-        std::lock_guard slock(g_strand_sets_mu);
-        g_strand_sets.erase(owner);
-        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
-    }
-    if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
+    retire(owner);
     return KILN_OK;
 }
 
@@ -742,12 +736,10 @@ void ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 }
 
 void retire(KilnOwner owner) {
+    std::lock_guard slock(g_strand_sets_mu);
     g_table.retire(owner);
-    {
-        std::lock_guard slock(g_strand_sets_mu);
-        g_strand_sets.erase(owner);
-        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
-    }
+    g_strand_sets.erase(owner);
+    g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
 }
 
@@ -756,7 +748,12 @@ void unload() {
     g_supported.store(false, std::memory_order_release);
     remove_stage();
     // the handles are left to the render scene: nothing of ours runs in the program any more to release them there
-    g_table.forget_all();
+    {
+        std::lock_guard slock(g_strand_sets_mu);
+        g_table.forget_all();
+        g_strand_sets.clear();
+        g_has_strand_sets.store(false, std::memory_order_release);
+    }
     {
         std::lock_guard rlock(g_player_rest.mu);
         g_player_rest.have_parents = false;

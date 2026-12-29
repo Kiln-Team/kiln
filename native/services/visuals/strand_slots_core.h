@@ -295,7 +295,13 @@ public:
             std::vector<const Candidate*> valid;
             valid.reserve(list.size());
             for (const Candidate& c : list) {
-                const CompanionCheck cc = check_companion(c.companion, c.rec->file->set.skeleton, c.rec->file->own());
+                const auto& skeleton = c.rec->file->set.skeleton;
+                const auto own = c.rec->file->own();
+                CompanionCheck cc;
+                if constexpr (requires { check_companion(c.companion, skeleton, own, c.rec->name); })
+                    cc = check_companion(c.companion, skeleton, own, c.rec->name);
+                else
+                    cc = check_companion(c.companion, skeleton, own);
                 if (cc == CompanionCheck::NotReady) {
                     needs_recheck = true;
                 } else if (cc == CompanionCheck::Ready) {
@@ -320,7 +326,7 @@ public:
                     ambiguous = true;
                     first_name = matches[0]->rec->name;
                     second_name = matches[1]->rec->name;
-                    why = "two strand sets in mod " + owner.mod + " claim the same model";
+                    why = first_name + ".kbones and " + second_name + ".kbones claim the same model";
                 }
                 // matches.empty(): another mod without a strand route replaced the source model -> keep REST as-is.
             } else if (owner.kind == SourceOwnerKind::Game) {
@@ -330,7 +336,7 @@ public:
                     ambiguous = true;
                     first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
                     second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
-                    why = "two strand sets claim the same game model and neither owns a replacement for it";
+                    why = list[0].rec->name + ".kbones and " + list[1].rec->name + ".kbones claim the same game model";
                 }
             } else {
                 // SourceOwnerKind::Unknown: kiln.assets cannot identify the served owner.
@@ -338,7 +344,8 @@ public:
                     ambiguous = true;
                     first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
                     second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
-                    why = "two strand sets claim the same model and Kiln cannot tell whose model is served";
+                    why = "cannot tell whether " + list[0].rec->name + ".kbones or " + list[1].rec->name +
+                          ".kbones owns this model";
                 }
             }
 
@@ -483,6 +490,7 @@ struct Stats {
     size_t live_companions = 0;
     size_t live_poses = 0;
     size_t retiring_poses = 0;
+    size_t cached_styles = 0;
 };
 
 // ---- Runtime (two-stage world strand handoff engine, completely game-free) ----
@@ -601,7 +609,7 @@ public:
                     pe.retry_in = std::min(pe.retry_in * 2, kMaxPoseRetrySteps);
                     if (told_pose_refused_.size() < kMaxLogEntries && told_pose_refused_.insert(pe.set_number).second && logs) {
                         logs->push_back({true, "strands: the game made no pose for bone set " + pe.set_name +
-                                                   " (no room, or a skeleton it can't open): showing rest model; Kiln keeps trying"});
+                                                   ".kbones (no room or inaccessible skeleton). Showing the rest model and retrying."});
                     }
                     continue;
                 }
@@ -670,6 +678,20 @@ public:
         }
         if (cleanup_pending_) return;
 
+        // A new catalog invalidates only the retired styles. Keeping the others preserves
+        // solver history when an unrelated mod reloads or a new companion becomes ready.
+        if (!routes) {
+            styles_.clear();
+            style_generation_ = 0;
+        } else if (style_generation_ != routes->generation) {
+            style_generation_ = routes->generation;
+            std::set<std::pair<uint32_t, uint64_t>> revisions;
+            for (const auto& r : routes->routes) revisions.emplace(r.set_number, r.set_revision);
+            std::erase_if(styles_, [&](const auto& row) {
+                return !revisions.contains({row.first.set_number, row.first.set_revision});
+            });
+        }
+
         // 2. Release leftover model refs that belong to the still-live model manager.
         release_leftover_models(game, models_mgr);
         if (game.faulted()) return;
@@ -697,9 +719,11 @@ public:
             }
             ++pass_id_;
             double dt_s = 0.0;
+            // stepDelta covers a single game step. After a missed equipment program,
+            // measure the full interval between visits without forcing a discontinuity.
             if (opts.use_explicit_dt) {
                 dt_s = opts.explicit_dt_s;
-            } else if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step != pass_step_)) {
+            } else if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step == pass_step_ + 1)) {
                 dt_s = static_cast<double>(step_delta_ns) * 1e-9;
             } else if (has_prev_pass_ns_ && now_ns >= prev_pass_ns_) {
                 dt_s = static_cast<double>(now_ns - prev_pass_ns_) * 1e-9;
@@ -713,7 +737,8 @@ public:
             pass_start_ns_ = now_ns;
             pass_started_ = true;
             seen_in_pass_.clear();
-            budget_.prune_unseen(4);
+            // Budget counts slices, so even a visible character can be many runs old
+            // by the end of one pass. Prune by pose lifetime via forget() at both erases.
         }
 
         // 5. Per-entity slot reconciliation, model loading, and pose demand collection.
@@ -804,6 +829,10 @@ public:
                     if (cur != input_by_key.end() && cur->second->orig_handle == sr.orig_handle && cur->second->views_valid) {
                         const uint32_t restore = sr.suppressed_views & cur->second->intended_views;
                         if (restore) game.set_visibility(sr.orig_handle, restore, true);
+                    } else if (cur == input_by_key.end()) {
+                        // A failed row read can leave the same placed instance live, with
+                        // the runner still caching it as shown. There is no game rewrite.
+                        restore_suppressed(game, ei.entity, it->first, sr);
                     }
                 }
                 if (game.faulted()) return;
@@ -910,6 +939,7 @@ public:
             pe.wanted_revision = wp.route.set_revision;
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
+            pe.pending_jump |= ei.teleport;
             // Consume even when hidden or refused. Identical player joints do not prove that
             // clips, turns and their sample time still match on a later visit.
             const bool prepared_this_visit = std::exchange(pe.prepared.valid, false);
@@ -1026,6 +1056,8 @@ public:
                 }
             }
             if (ei.teleport || opts.force_jumped || (opts.reset_motion_on_style_change && wp.style_changed)) wp.jumped = true;
+            pe.pending_jump |= wp.jumped;
+            wp.jumped = pe.pending_jump;
             if (wp.jumped) budget_.reset_pending(bid);
 
             double visit_dt =
@@ -1130,6 +1162,7 @@ public:
 
                         if (!pe.motion.step(frame, own_out_.data(), scratch_)) return;
                         if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
+                        pe.pending_jump = false;
                         ++stats_.solver_steps;
 
                         full_out_ = wp.full_input;
@@ -1183,6 +1216,10 @@ public:
                 if (sr.comp_handle != 0) {
                     game.set_visibility(sr.comp_handle, kAllViews, false);
                     if (game.faulted()) return;
+                    if (!views_match(game, sr.comp_handle, 0)) {
+                        if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                        fail_companion_load(sr, ws.route, logs, "could not be hidden");
+                    }
                 }
                 sr.suppressed_views = 0;
                 continue;
@@ -1300,10 +1337,23 @@ public:
             }
             game.set_visibility(sr.comp_handle, si.intended_views, true);
             if (game.faulted()) return;
-            sr.orig_handle = si.orig_handle;
-            sr.suppressed_views = si.intended_views;
-            game.set_visibility(si.orig_handle, si.intended_views, false);
-            if (game.faulted()) return;
+            // Both visibility calls return void. Do not hide a working original until
+            // its replacement is visible, and roll back if the original stays visible.
+            bool switched = views_match(game, sr.comp_handle, si.intended_views);
+            if (switched) {
+                sr.orig_handle = si.orig_handle;
+                sr.suppressed_views = si.intended_views;
+                game.set_visibility(si.orig_handle, si.intended_views, false);
+                if (game.faulted()) return;
+                switched = views_match(game, si.orig_handle, 0);
+            }
+            if (!switched) {
+                if (game.faulted()) return;
+                restore_suppressed(game, ei.entity, si.key, sr);
+                if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                fail_companion_load(sr, ws.route, logs, "could not take over the slot's views");
+                continue;
+            }
             sr.state = SlotState::Switched;
         }
 
@@ -1374,11 +1424,8 @@ public:
         for (auto& [entity, es] : entities_) {
             for (auto& [key, sr] : es.slots) {
                 if (game.faulted()) break;
-                if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                    game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                }
+                restore_suppressed(game, entity, key, sr);
                 if (game.faulted()) return;
-                sr.suppressed_views = 0;
             }
         }
         // Step 2: unbind every companion from its pose, then remove it; release held model refs.
@@ -1407,6 +1454,7 @@ public:
         cleanup_pending_ = false;
         entities_.clear();
         poses_.clear();
+        styles_.clear();
         retiring_poses_.clear();
         seen_in_pass_.clear();
         pass_started_ = false;
@@ -1474,6 +1522,7 @@ public:
         s.live_poses = 0;
         for (const auto& [k, pe] : poses_) s.live_poses += (pe.pose_handle != 0);
         s.retiring_poses = retiring_poses_.size();
+        s.cached_styles = styles_.size();
         return s;
     }
 
@@ -1521,6 +1570,7 @@ private:
         ksm::Motion motion;
         bool solved_once = false;
         bool solved_this_pass = false;
+        bool pending_jump = false;  // carried through a hidden slot, late pose or scheduling skip
         uint64_t last_pass_id = 0;
         bool has_last_world_size = false;
         float last_world_size[3]{1.0f, 1.0f, 1.0f};
@@ -1593,7 +1643,7 @@ private:
         if (!built && refusal_out) {
             const std::string dedup = route.set_name + "|" + (female ? "F" : "M") + "|" + std::to_string(route.set_revision);
             if (told_style_refused_.size() < kMaxLogEntries && told_style_refused_.insert(dedup).second) {
-                *refusal_out = "strands: bone set " + route.set_name + " (" + (female ? "female" : "default") +
+                *refusal_out = "strands: bone set " + route.set_name + ".kbones (" + (female ? "female" : "default") +
                                ") refused by solver (" + (why ? why : "unknown reason") + "): showing rest model";
             }
         }
@@ -1628,6 +1678,10 @@ private:
             if constexpr (requires { game.unpublish_pose_thickness(pe.pose_handle); }) {
                 game.unpublish_pose_thickness(pe.pose_handle);
             }
+            // Matrix thickening indexes locals by address. A release can return that
+            // address to a different model before the next bone-layer pass.
+            if constexpr (requires { game.withdraw_pose_thickness(pe.entity, pe.file.get()); })
+                game.withdraw_pose_thickness(pe.entity, pe.file.get());
             if (pe.dep_handles.empty() && !game.faulted()) {
                 game.release_pose(pe.pose_handle);
                 ++stats_.pose_releases;
@@ -1642,6 +1696,24 @@ private:
         pe.dep_handles.clear();
         pe.prepared.valid = false;
         pe.motion = ksm::Motion{};
+    }
+
+    template <class Game>
+    static bool views_match(Game& game, uint32_t handle, uint32_t expected) {
+        if constexpr (requires { game.instance_has_views(handle, expected); })
+            return game.instance_has_views(handle, expected);
+        return true;
+    }
+
+    template <class Game>
+    void restore_suppressed(Game& game, uint32_t entity, SlotKey key, SlotRecord& sr) {
+        if (sr.suppressed_views && sr.orig_handle && game.instance_alive(sr.orig_handle)) {
+            bool restore = true;
+            if constexpr (requires { game.may_restore(session_, entity, key, sr.orig_handle); })
+                restore = game.may_restore(session_, entity, key, sr.orig_handle);
+            if (restore) game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
+        }
+        if (!game.faulted()) sr.suppressed_views = 0;
     }
 
     template <class Game>
@@ -1731,7 +1803,7 @@ private:
             sr.load_failed = true;
             if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
                 logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                           " has not loaded yet: showing rest model; Kiln keeps waiting"});
+                                           ".kbones has not loaded yet. Showing the rest model while waiting."});
             }
         }
     }
@@ -1762,11 +1834,8 @@ private:
                     // If the original handle is still alive (e.g. entity temporarily culled/skipped, or a placed part
                     // whose cached visibility stayed true), restore our suppressed view bits before removing the
                     // companion so neither version is left invisible. Dead despawned handles fail instance_alive.
-                    if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                        game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                        if (game.faulted()) return;
-                    }
-                    sr.suppressed_views = 0;
+                    restore_suppressed(game, entity, key, sr);
+                    if (game.faulted()) return;
                     if (!detach_and_remove_slot(game, sr)) return;
                 }
                 entities_.erase(eit);
@@ -1801,6 +1870,7 @@ private:
         retiring_poses_.clear();
         seen_in_pass_.clear();
         budget_.clear();
+        styles_.clear();
         pass_started_ = false;
         pass_step_ = 0;
         pass_start_ns_ = 0;
@@ -1866,6 +1936,7 @@ private:
     std::map<std::pair<uint32_t, uint32_t>, PoseEntry> poses_;
     std::vector<RetiringPose> retiring_poses_;
     std::vector<std::pair<const void*, const void*>> leftover_models_;
+    uint64_t style_generation_ = 0;
     std::map<StyleKey, std::shared_ptr<const ksm::Style>> styles_;
 
     std::set<uint32_t> told_pose_refused_;
