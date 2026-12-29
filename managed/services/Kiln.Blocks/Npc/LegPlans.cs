@@ -68,8 +68,8 @@ public enum FootPlanState { Fallback, Stance, Swing }
 [Experimental("KILNX039")]
 public readonly struct FootLanding
 {
-    internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, LegPlanBlock? settings)
-        => (State, Point, Normal, Settings) = (state, point, normal, settings);
+    internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight, LegPlanBlock? settings)
+        => (State, Point, Normal, BlendWeight, Settings) = (state, point, normal, blendWeight, settings);
     public FootPlanState State { get; }
     /// <summary>World metres. Null while falling back, including a fade to the game.</summary>
     public WorldPosition? Point { get; }
@@ -77,6 +77,9 @@ public readonly struct FootLanding
     public double? Height => Point?.Y;
     /// <summary>World unit surface normal.</summary>
     public Vector3? Normal { get; }
+    /// <summary>Share of the planner in the host fade, zero to one. Falls to zero during release.
+    /// Independent of graph strength and the walker's internal correction.</summary>
+    public float BlendWeight { get; }
     /// <summary>Effective settings, including the defaults derived from the rig, while the client tracks this leg.</summary>
     public LegPlanBlock? Settings { get; }
 }
@@ -87,6 +90,12 @@ public static partial class CreatureFeet
     /// plan reads Fallback with no point. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
     [Experimental("KILNX039"), ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
     public static FootLanding Landing(EntityId creature, int leg) => LegPlans.Landing(creature, leg);
+
+    /// <summary>Reads one client Post snapshot in leg order. Reuse an eight-entry buffer. Returns the number
+    /// of legs or zero without an evaluated pose, on a server or if the destination is too short.
+    /// Unused entries are cleared. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [Experimental("KILNX039"), ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
+    public static int Landings(EntityId creature, Span<FootLanding> destination) => LegPlans.Read(creature, destination);
 }
 
 internal static unsafe class LegPlans
@@ -287,6 +296,7 @@ internal static unsafe class LegPlans
         internal double X, Y, Z;
         internal Vector3 Normal;
         internal uint State;
+        internal float BlendWeight;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -294,7 +304,7 @@ internal static unsafe class LegPlans
     {
         internal uint Size, Version;
         internal delegate* unmanaged[Cdecl]<ulong, Guid*, uint, uint, LegRow*, uint, Link*, uint, Quaternion*, uint, uint*, uint, int> Set;
-        internal delegate* unmanaged[Cdecl]<uint, uint, Target*, int> Get;
+        internal delegate* unmanaged[Cdecl]<uint, Target*, uint, uint*, int> Get;
         internal delegate* unmanaged[Cdecl]<ulong, void> Forget;
     }
 
@@ -338,18 +348,41 @@ internal static unsafe class LegPlans
 
     internal static FootLanding Landing(EntityId creature, int leg)
     {
-        if (creature.IsNone || leg is < 0 or >= 8 || !NpcServerSide.IsClient()) return default;
+        if (leg is < 0 or >= 8) return default;
+        FootLanding one = default;
+        Read(creature, MemoryMarshal.CreateSpan(ref one, 1), leg);
+        return one;
+    }
+
+    internal static int Read(EntityId creature, Span<FootLanding> destination, int index = -1)
+    {
+        destination.Clear();
+        if (creature.IsNone || destination.IsEmpty || !NpcServerSide.IsClient()) return 0;
         var t = Native;
-        Target target;
-        if (t == null || t->Get(creature.Value, (uint)leg, &target) != 0) return default;
-        LegPlanBlock? settings = null;
+        Target* targets = stackalloc Target[8];
+        uint count = 0;
+        if (t == null || t->Get(creature.Value, targets, 8, &count) != 0 || count is 0 or > 8 || index >= (int)count) return 0;
+        int first = index < 0 ? 0 : index, length = index < 0 ? (int)count : 1;
+        if (length > destination.Length) return 0;
+        LegPlanBlock[]? settings = null;
         lock (Active)
-            if (Active.TryGetValue(target.Template, out var active) && leg < active.Settings.Length)
-                settings = active.Settings[leg];
-        if (target.State is not (1 or 2) || !double.IsFinite(target.X) || !double.IsFinite(target.Y) || !double.IsFinite(target.Z) ||
-            !(Math.Abs(target.Normal.LengthSquared() - 1) <= 0.002f))
-            return new FootLanding(FootPlanState.Fallback, null, null, settings);
-        return new FootLanding((FootPlanState)target.State, new WorldPosition(target.X, target.Y, target.Z), target.Normal, settings);
+            if (Active.TryGetValue(targets[0].Template, out var active)) settings = active.Settings;
+        for (int i = 0; i < length; ++i)
+        {
+            int leg = first + i;
+            var target = targets[leg];
+            var plan = settings != null && leg < settings.Length ? settings[leg] : null;
+            bool weight = target.BlendWeight is >= 0 and <= 1;
+            if (!weight || target.State is not (1 or 2) || !double.IsFinite(target.X) ||
+                !double.IsFinite(target.Y) || !double.IsFinite(target.Z) ||
+                !(Math.Abs(target.Normal.LengthSquared() - 1) <= 0.002f))
+                destination[i] = new FootLanding(FootPlanState.Fallback, null, null,
+                    weight && target.State == 0 ? target.BlendWeight : 0, plan);
+            else
+                destination[i] = new FootLanding((FootPlanState)target.State,
+                    new WorldPosition(target.X, target.Y, target.Z), target.Normal, target.BlendWeight, plan);
+        }
+        return length;
     }
 
     internal static void Forget(ModBlocks mod)

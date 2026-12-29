@@ -385,7 +385,8 @@
       "api": [
         "FeetBlock.Mode",
         "FeetBlock.Plans",
-        "CreatureFeet.Landing"
+        "CreatureFeet.Landing",
+        "CreatureFeet.Landings"
       ],
       "evidence": [
         "sigdb/symbols/client.d/leg-solver.json#creatures.leg_solver",

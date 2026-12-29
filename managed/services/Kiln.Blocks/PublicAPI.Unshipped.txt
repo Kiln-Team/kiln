@@ -113,6 +113,7 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX039]Kiln.FeetBlock.Plans.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegPlanBlock!>?
 [KILNX039]Kiln.FeetBlock.Plans.init -> void
 [KILNX039]Kiln.FootLanding
+[KILNX039]Kiln.FootLanding.BlendWeight.get -> float
 [KILNX039]Kiln.FootLanding.FootLanding() -> void
 [KILNX039]Kiln.FootLanding.Height.get -> double?
 [KILNX039]Kiln.FootLanding.Normal.get -> System.Numerics.Vector3?
@@ -180,6 +181,7 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX039]override Kiln.LegPlanBlock.GetHashCode() -> int
 [KILNX039]override Kiln.LegPlanBlock.ToString() -> string!
 [KILNX039]static Kiln.CreatureFeet.Landing(Kiln.EntityId creature, int leg) -> Kiln.FootLanding
+[KILNX039]static Kiln.CreatureFeet.Landings(Kiln.EntityId creature, System.Span<Kiln.FootLanding> destination) -> int
 [KILNX039]static Kiln.LegHingeBlock.operator !=(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
 [KILNX039]static Kiln.LegHingeBlock.operator ==(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
 [KILNX039]static Kiln.LegPlanBlock.operator !=(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool

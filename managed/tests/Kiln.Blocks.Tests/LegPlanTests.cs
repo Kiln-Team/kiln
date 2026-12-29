@@ -96,6 +96,8 @@ public sealed unsafe class LegPlanTests
 
     private static ulong _owner;
     private static Plans.Target _target;
+    private static bool _two;
+    private static int _reads;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Set(ulong owner, Guid* template, uint solver, uint strength, Plans.LegRow* rows, uint count,
@@ -104,15 +106,24 @@ public sealed unsafe class LegPlanTests
         if (solver != 23 || strength == 0 || count != 1 || rows->Ankle != 2 || linkCount != 3 || links[1].Min != -110 ||
             joints != 4 || rest[3] != Quaternion.Identity || n != 1 || off[0] != 11) return 1;
         _owner = owner;
-        _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2 };
+        _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2, BlendWeight = 0.75f };
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Get(uint id, uint leg, Plans.Target* result)
+    private static int Get(uint id, Plans.Target* result, uint room, uint* count)
     {
-        *result = _target;
-        return _owner != 0 && id == 42 && leg == 0 ? 0 : 2;
+        ++_reads;
+        if (_owner == 0 || id != 42 || room < 2) return 2;
+        *count = _two ? 2u : 1u;
+        result[0] = _target;
+        if (_two)
+        {
+            result[1] = _target;
+            result[1].State = 0;
+            result[1].BlendWeight = 0.25f;
+        }
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -127,7 +138,7 @@ public sealed unsafe class LegPlanTests
         using var scope = new NpcFixtureScope();
         Assert.Equal(68, sizeof(Plans.LegRow));
         Assert.Equal(28, sizeof(Plans.Link));
-        Assert.Equal(56, sizeof(Plans.Target));
+        Assert.Equal(64, sizeof(Plans.Target));
         var table = new Plans.Table { Size = (uint)sizeof(Plans.Table), Version = 1, Set = &Set, Get = &Get, Forget = &Forget };
         var prefix = new Prefix { Lead = new() { Size = (uint)sizeof(Prefix), Version = 1 }, Planned = &table };
         Lead.TableForTests = (nint)(&prefix);
@@ -149,6 +160,25 @@ public sealed unsafe class LegPlanTests
             Assert.Equal(new WorldPosition(13, 4.25, -9), land.Point);
             Assert.Equal(4.25, land.Height);
             Assert.Equal(Vector3.UnitY, land.Normal);
+            Assert.Equal(0.75f, land.BlendWeight);
+            var all = new FootLanding[8];
+            _two = true;
+            _reads = 0;
+            Assert.Equal(2, CreatureFeet.Landings(id, all));
+            Assert.Equal(1, _reads);
+            Assert.Equal(land.Point, all[0].Point);
+            Assert.Equal(FootPlanState.Fallback, all[1].State);
+            Assert.Equal(0.25f, all[1].BlendWeight);
+            Assert.Null(all[1].Point);
+            Assert.Equal(0, CreatureFeet.Landings(id, all.AsSpan(0, 1)));
+            Assert.Null(all[0].Point);
+            _two = false;
+            Assert.Equal(1, CreatureFeet.Landings(id, all));
+            Assert.Equal(0f, all[1].BlendWeight);
+            NpcServerSide.IsClient = () => false;
+            Assert.Equal(0, CreatureFeet.Landings(id, all));
+            Assert.Null(all[0].Point);
+            NpcServerSide.IsClient = () => true;
             Assert.Same(setup.Settings[0], land.Settings);
             Assert.Equal(2d, land.Settings!.MaxReachMetres);
             Assert.Equal(-110d, land.Settings.Hinges!["knee"].MinDegrees);
@@ -169,6 +199,7 @@ public sealed unsafe class LegPlanTests
         {
             Plans.Forget(mod);
             _owner = 0;
+            _two = false;
             Lead.TableForTests = null;
         }
     }
