@@ -200,7 +200,6 @@ struct Live {
     const void* items = nullptr;
     const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
     bool in_world = true;  // false: the figure of the character preview
-    const void* scene = nullptr;     // preview's RenderScene when !in_world
     uint32_t current_base_pose = 0;  // character's normal 102-joint player pose (for strand-set REST placed parts)
     const PreviewItems* resolved = nullptr;
     kvis::seh::Fault fault;
@@ -797,7 +796,7 @@ void KILN_CALL wing_stage(KilnGameSlice* slice, void*) {
     if (!rows) return;
     std::lock_guard lock(g_stage_mu);
     if (!g_session || g_world->game_world_session(KILN_WORLD_CLIENT) != g_session) return;
-    WingPass pass{{slice, nullptr, 0, false, {}}, *rows};
+    WingPass pass{{slice, nullptr, 0, false, false, {}}, *rows};
     (void)g_world->game_slice_iterate(slice, &move_wing, &pass);
     if (pass.p.game.faulted) {
         char why[160]{};
