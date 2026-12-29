@@ -78,20 +78,31 @@ It sends NaN for each omitted optional tuning value. Each registration starts wi
 defaults, applies the supplied values per leg, then checks the effective ranges. The table also exposes the
 two threshold defaults so the managed client can name a single override that crosses its defaulted partner.
 
-The step number advances at client Post and on a client world change. Instance identity is an opaque equality
-token. The join also checks entity, registration generation, graph, rig, step, update counter and graph time.
+Pictures and client steps do not go one to one. The client world has 60 steps a second. Above that rate the game
+poses the creature in pictures without a step as well, and Kiln's client Post does not run in them. Below it several
+steps can pass between two pictures. So the step number is the creature's own: it advances with each new value of the
+graph's update counter or clock (at least 1 ms on), in whichever phase sees it first. Client steps only date the published landings and retire
+unused tracks. Instance identity is an opaque equality token. The join also checks entity, registration generation,
+graph, rig, step, update counter and graph time. A second instance of the same entity (a portrait) gets no plan while
+the first one is drawn. The same pose asked for twice gets the same turns, without a second step.
 No borrowed address survives the callback. One reserved track has one writer. The registry lock covers
 reservation, publication, retirement and the guarded writes. It is released before queries and solver work.
 A retiring owner or world invalidates even a job currently in a cast. Its track stays reserved until that job
-returns. On client Post discard unconsumed candidates, publish only the completed step and expire missing
-landings. One native read copies every landing and per-leg fade weight under the same lock. A missed
-evaluation has no published count. A hidden or unchanged graph can skip the slot callback. Do not reuse a prior landing as new data.
+returns. On client Post publish the last completed picture since the Post before. One native read copies every landing
+and per-leg fade weight under the same lock. Steps without a picture keep the published landings for 15 steps (0.25 s,
+as long as a plan can go on), then the count is zero. A hidden or unchanged graph can skip the slot callback.
+
+A picture for which the graph's clock did not move keeps the committed turns, and the next step measures from the last
+plan: never a dt of zero, no time counted twice. A picture for which the game asked for no ground, while the solver
+runs, is planned in pass 1 over the ground known from the last 50 ms. New rays go out at most every 12 ms of graph
+time. The pictures in between take the surfaces that look hit, within 0.25 m, and cast a ray only for a new place.
 
 ## Planning and continuity
 
 The ABI between host and walker is `native/services/creatures/leg_solver_api.h`. The walker receives
 parent-local mixed joints, parent-local rest orientations derived from body-space rest, the last committed
-turns, and dt in seconds (1/60 on first use, otherwise the positive graph-time difference capped at 0.1).
+turns, and dt in seconds (1/60 on first use, where no speed is measured, otherwise the positive graph-time difference
+capped at 0.1). Every fade and speed runs on it, so the legs move at one pace at any number of pictures.
 The host converts signed limits relative to rest into absolute bends about the supplied axis. That axis is
 a rig axis of the rest pose and turns with the joint above: `axis_now = parent_now * conj(parent_rest) * axis`.
 In the parent's own frame it never moves, so a bend depends on that joint's own turn alone and aiming the
@@ -112,8 +123,9 @@ the last actually committed rotations. Reversals start there too. Each joint fol
 current target, with a step limited to 180° × dt / that leg's fade time and at least two updates per fade.
 The target can move and extend the fade. The public per-leg weight follows the smallest interpolation
 fraction used by its joints on that step. The game end can lie outside author ranges. Once released there
-are no writes. A discontinuous instance, graph, rig, generation, world, counter or step resets history. So
-does a clock gap above 250 ms or movement beyond min(3 m, 0.25 m + 50 m/s × elapsed). Invalid memory
+are no writes. A new instance, graph, rig, generation or world and a counter or clock that runs back reset history. So
+does a clock gap above 250 ms or movement beyond min(3 m, 0.25 m + 50 m/s × elapsed), with at least one client step
+of 1/60 s counted as elapsed. Invalid memory
 layout, ownership or counts prevent writes immediately. No previous valid pose means there is nothing to fade.
 
 ## Static pins and cost
@@ -137,6 +149,6 @@ For N joints and padded stride S, two mixed reads, one final pose and two parent
 100 × N + 48 × S bytes from game memory. At 110 joints that is 16,376 bytes, at 186 it is 27,624.
 Add three guarded template lookups, two chain checks, a node lookup, transforms and inputs, the private
 working copies, two range checks per leg and up to 16 bytes written per registered joint. There are at most
-eight extra ray calls per update. The first planned registration reserves roughly 7.7 MiB for 128 reusable
+eight extra ray calls per update and at most 84 updates with rays a second. The first planned registration reserves roughly 8.8 MiB for 128 reusable
 tracks with both pose buffers, two plans and saved rotations. Templates cost about 9 KiB each. No frame
 allocation in the adapter. The estimates count work, with no measurement of frame time or visibility cutoffs.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The planner runs transactionally on private memory. Only a matching, accepted
-// pass 1 advances history. No game types, borrowed pointers or clocks in a Plan.
+// pass 1 advances history, by the time the animation itself went on. No game types, borrowed pointers or clocks in a Plan.
 #pragma once
 #include <cstring>
 #include "leg_geometry.h"
@@ -89,14 +89,26 @@ inline bool same_rig(const Stamp& a, const Stamp& b) {
     return a.instance == b.instance && a.generation == b.generation && a.entity == b.entity &&
            a.graph == b.graph && a.rig == b.rig;
 }
+// Whether this picture goes on from the last plan. The animation's own update counter and clock say so, never the number of
+// client steps: the game draws pictures without a step above 60 a second and takes steps without a picture below it.
+// No time gone by is the same moment drawn again (repeat below).
 inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
     const auto& p = prev.key;
-    if (!prev.committed || !same_rig(p, now) || now.counter != p.counter + 1 || now.step != p.step + 1 ||
-        p.ns < 0 || now.ns <= p.ns || now.ns - p.ns > 250000000) return false;
+    const uint32_t updates = now.counter - p.counter;
+    if (!prev.committed || !same_rig(p, now) || updates > INT32_MAX || p.ns < 0 || now.ns < p.ns ||
+        now.ns - p.ns > 250000000) return false;
     const auto& old = prev.frame.body_pos;
     const double x = pos.x - old.x, y = pos.y - old.y, z = pos.z - old.z;
-    const double limit = std::min(3., 0.25 + 50.e-9 * static_cast<double>(now.ns - p.ns));
+    // The body can go on by a client step while the animation's clock stands.
+    const double limit = std::min(3., 0.25 + 50.e-9 * static_cast<double>(std::max<int64_t>(now.ns - p.ns, 16666667)));
     return x*x + y*y + z*z <= limit*limit;
+}
+// A picture for which the animation's clock did not move keeps the turns on screen. The plan stays where it was in time,
+// so the next step measures over both pictures: no speed from a time of zero, and no time counted twice.
+inline void repeat(const Stamp& key, const Plan& last, Plan& p) {
+    p = last;
+    p.key.step = key.step;
+    p.key.counter = key.counter;
 }
 // Compressed clips move each axis of a joint's scale on its own: 0.0005 in one clip, twice that in a blend of two.
 inline bool uniform(Vec3 s) {
@@ -193,7 +205,7 @@ bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joi
     if (key.ns < 0 || !valid_input(r, frame, mixed)) return false;
     // Only an accepted step hands on its history and its turns. After a rejection or a release the planner starts
     // fresh, and the fade in finish() alone brings the visible turns back: two fades on top of each other lag and jerk.
-    frame.has_previous = last.output.active && continuous(last, key, frame.body_pos);
+    frame.has_previous = last.output.active && continuous(last, key, frame.body_pos) && key.ns > last.key.ns;
     frame.dt_s = frame.has_previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns) * 1.e-9f) : 1.f/60;
     p.key = {};
     p.frame = frame;
@@ -262,7 +274,7 @@ inline Quat approach(Quat from, Quat to, float fraction, float max_deg, float& p
 // a fresh fade from what was visible. Completed releases stop writing entirely.
 inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan& last,
                    Plan& p, const Joint* mixed, Joint* post, bool accepted) {
-    const bool previous = continuous(last, key, frame.body_pos);
+    const bool previous = continuous(last, key, frame.body_pos) && key.ns > last.key.ns;
     accepted = accepted && p.key == key;
     // Validate all chains against the actual post translations and scales before
     // mixing even one rotation. A rejected solution uses the release path below.
